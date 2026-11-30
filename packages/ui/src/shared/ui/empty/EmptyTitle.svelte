@@ -10,11 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLParagraphElement>> = $props()
 </script>
 
-<p
-  bind:this={ref}
-  data-slot="empty-title"
-  class={cn('text-base font-semibold text-foreground', className)}
-  {...restProps}
->
+<p bind:this={ref} data-slot="empty-title" class={cn('font-semibold', className)} {...restProps}>
   {@render children?.()}
 </p>

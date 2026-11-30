@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { Check, Copy } from '@lucide/svelte'
-  import { cn, focusRing } from '#shared/lib/utils.js'
+  import { cn } from '#shared/lib/utils.js'
 
   let {
     for: target,
@@ -95,10 +95,7 @@
     commandfor={target}
     aria-label={`${what}を${label}`}
     data-state={status}
-    class={cn(
-      'inline-flex h-5.5 min-w-6 cursor-pointer items-center gap-1 rounded-sm px-1.5 font-sans text-xs text-muted-foreground transition-colors duration-120 hover:bg-accent hover:text-foreground data-[state=failed]:text-destructive',
-      focusRing,
-    )}
+    class="inline-flex h-5.5 min-w-6 items-center gap-1 rounded-sm px-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[state=failed]:text-destructive"
     {@attach listen}
   >
     {#if status === 'copied'}

@@ -9,4 +9,4 @@
  * every row but the first.
  */
 export const settingsRow =
-  'flex min-h-10 items-center justify-between gap-3 border-t border-border ps-3 pe-2 text-sm first:border-t-0'
+  'flex min-h-10 items-center justify-between gap-3 border-t ps-3 pe-2 text-sm first:border-t-0'

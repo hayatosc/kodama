@@ -19,23 +19,22 @@
   what it is given, block elements as Markdown renders them; turning Markdown into elements
   comes with Streamdown. Long URLs and code break where they must, so a reply never widens a
   phone screen. Wrap a code block in ProseCodeBlock and a table in ProseTable. The elements are
-  not Prose's own, so they cannot carry classes: the scoped style below dresses them with @apply.
+  not Prose's own, so they cannot carry classes: the scoped style below styles them directly
+  without @apply.
 -->
 <div
   bind:this={ref}
   data-slot="prose"
   data-streaming={streaming || undefined}
-  class={cn('prose text-base leading-7 wrap-anywhere text-foreground', className)}
+  class={cn('prose text-base leading-7 wrap-anywhere', className)}
   {...restProps}
 >
   {@render children?.()}
 </div>
 
 <style>
-  @reference '../../../app/styles/index.css';
-
   .prose :global(:where(h1, h2, h3, h4, p, ul, ol, blockquote, figure, table, hr)) {
-    @apply my-0;
+    margin-block: 0;
   }
 
   /*
@@ -46,89 +45,131 @@
    * later one wins.
    */
   .prose > :global(:where(* + *)) {
-    @apply mt-2;
+    margin-block-start: var(--spacing-2);
   }
 
   .prose > :global(:where(* + :is(figure, blockquote, [data-slot='prose-table'], hr))),
   .prose > :global(:where(:is(figure, blockquote, [data-slot='prose-table'], hr) + *)) {
-    @apply mt-4;
+    margin-block-start: var(--spacing-4);
   }
 
   .prose > :global(:where(* + :is(h1, h2, h3))) {
-    @apply mt-6;
+    margin-block-start: var(--spacing-6);
   }
 
   .prose > :global(:where(* + h4)) {
-    @apply mt-4;
+    margin-block-start: var(--spacing-4);
   }
 
   .prose > :global(:where(:is(h1, h2, h3, h4) + *)) {
-    @apply mt-1;
+    margin-block-start: var(--spacing-1);
   }
 
   .prose
     > :global(
       :where(:is(h1, h2, h3, h4) + :is(figure, blockquote, [data-slot='prose-table'], hr))
     ) {
-    @apply mt-2;
+    margin-block-start: var(--spacing-2);
   }
 
   /* h1 and h2 look like h3. */
   .prose :global(:is(h1, h2, h3)) {
-    @apply text-lg leading-7 font-semibold;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 28px;
   }
 
   .prose :global(h4) {
-    @apply text-base leading-7 font-semibold;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 28px;
+  }
+
+  .prose :global(:is(ul, ol)) {
+    padding-inline-start: 20px;
   }
 
   .prose :global(ul) {
-    @apply list-disc ps-5;
+    list-style: disc;
   }
 
   .prose :global(ol) {
-    @apply list-decimal ps-5;
+    list-style: decimal;
   }
 
   .prose :global(li + li) {
-    @apply mt-1;
+    margin-block-start: var(--spacing-1);
   }
 
   .prose :global(strong) {
-    @apply font-semibold;
+    font-weight: 600;
   }
 
   .prose :global(a) {
-    @apply text-live underline decoration-1 underline-offset-2;
+    color: var(--live);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
   }
 
   .prose :global(:not(pre) > code) {
-    @apply rounded-sm bg-accent px-1 font-mono text-sm/7;
+    padding-inline: var(--spacing-1);
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 28px;
   }
 
   .prose :global(blockquote) {
-    @apply border-s-2 border-s-input ps-3 text-muted-foreground;
+    padding-inline-start: var(--spacing-3);
+    border-inline-start: 2px solid var(--input);
+    color: var(--muted-foreground);
   }
 
   .prose :global(table) {
-    @apply w-full border-collapse text-sm leading-5;
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    line-height: 20px;
   }
 
   .prose :global(th) {
-    @apply text-start font-normal text-muted-foreground;
+    font-weight: 400;
+    text-align: start;
+    color: var(--muted-foreground);
   }
 
   .prose :global(:is(th, td)) {
-    @apply border-b border-border px-2 py-1.5;
+    padding: 6px 8px;
+    border-block-end: 1px solid var(--border);
   }
 
   .prose :global(hr) {
-    @apply border-x-0 border-t border-b-0 border-border;
+    border: 0;
+    border-block-start: 1px solid var(--border);
   }
 
   /* The caret is generated content with no text, so screen readers pass over it. */
   .prose[data-streaming] > :global(:last-child)::after {
     content: '';
-    @apply ms-0.5 inline-block h-3.75 w-1.75 bg-foreground translate-y-0.5 forced-colors:bg-[CanvasText] motion-safe:animate-caret;
+    display: inline-block;
+    inline-size: 7px;
+    block-size: 15px;
+    margin-inline-start: 2px;
+    transform: translateY(2px);
+    background: var(--foreground);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .prose[data-streaming] > :global(:last-child)::after {
+      animation: var(--animate-caret);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .prose[data-streaming] > :global(:last-child)::after {
+      background: CanvasText;
+    }
   }
 </style>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
-  import { cn, focusRing, type WithElementRef } from '#shared/lib/utils.js'
+  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import type { HTMLAttributes } from 'svelte/elements'
 
   let {
@@ -20,9 +20,8 @@
   bind:this={ref}
   data-slot="accordion-trigger"
   class={cn(
-    'flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden',
-    'min-h-11 rounded-md py-2 text-sm font-semibold text-foreground transition-colors duration-120 hover:text-foreground/80',
-    focusRing,
+    'flex min-h-11 items-center gap-2 rounded-md py-2',
+    'text-sm font-semibold transition-colors hover:text-foreground/80',
     className,
   )}
   {...restProps}
@@ -30,7 +29,7 @@
   <ChevronDownIcon
     aria-hidden="true"
     strokeWidth={1.75}
-    class="size-4 shrink-0 -rotate-90 text-muted-foreground rtl:rotate-90 [[open]>*>&]:rotate-0 motion-safe:transition-[rotate] motion-safe:duration-200"
+    class="size-4 shrink-0 -rotate-90 text-muted-foreground motion-safe:transition-[rotate] motion-safe:duration-200 rtl:rotate-90 [[open]>*>&]:rotate-0"
   />
   {@render children?.()}
 </summary>

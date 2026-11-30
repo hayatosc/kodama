@@ -13,7 +13,7 @@
 <td
   bind:this={ref}
   data-slot="table-cell"
-  class={cn('border-b border-border px-3 py-2.5 align-middle', className)}
+  class={cn('border-b px-3 py-2.5 align-middle', className)}
   {...restProps}
 >
   {@render children?.()}

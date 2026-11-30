@@ -50,7 +50,7 @@
   const scrim = [
     '[&:modal]:overscroll-contain',
     'backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-transparent backdrop:transition-[background-color,display,overlay] backdrop:duration-150 backdrop:transition-discrete',
-    'open:not-data-closing:backdrop:bg-[rgb(0_0_0/0.32)] starting:open:not-data-closing:backdrop:bg-transparent',
+    'open:not-data-closing:backdrop:bg-black/32 starting:open:not-data-closing:backdrop:bg-transparent',
   ]
 
   function close(): void {
@@ -121,8 +121,8 @@
   aria-describedby={dialog.described ? `${dialog.id}-description` : undefined}
   data-slot="dialog-content"
   class={cn(
-    'm-auto max-h-[calc(100%-2rem)] w-100 max-w-[calc(100%-2rem)] overflow-y-auto',
-    'rounded-xl border border-border bg-popover p-6 text-foreground shadow-lg',
+    'm-auto max-h-[calc(100%-2rem)] w-dialog max-w-[calc(100%-2rem)] overflow-y-auto',
+    'rounded-xl border bg-popover p-6 shadow-lg',
     'open:flex open:flex-col open:gap-6',
     showCloseButton && '[&>[data-slot=dialog-header]]:pr-8',
     motion,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn, focusRing, type WithElementRef } from '#shared/lib/utils.js'
+  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import type { HTMLInputAttributes } from 'svelte/elements'
 
@@ -44,10 +44,9 @@
     role="switch"
     {...attributes}
     class={cn(
-      'peer absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full border border-transparent',
+      'peer absolute inset-0 m-0 size-full appearance-none rounded-full border border-transparent',
       'bg-input transition-colors duration-150 checked:bg-primary',
       'disabled:cursor-not-allowed disabled:opacity-40',
-      focusRing,
     )}
     {...nativeSwitch}
     {...restProps}

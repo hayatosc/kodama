@@ -3,6 +3,8 @@
   import DialogContent from '../dialog/DialogContent.svelte'
   import type { ComponentProps } from 'svelte'
 
+  type Side = 'right' | 'left' | 'bottom'
+
   let {
     ref = $bindable(null),
     side = 'right',
@@ -10,8 +12,23 @@
     ...restProps
   }: ComponentProps<typeof DialogContent> & {
     /** The edge the drawer slides in from. */
-    side?: 'right' | 'left' | 'bottom'
+    side?: Side
   } = $props()
+
+  const SIDES: Record<Side, string> = {
+    right: [
+      'ms-auto me-0 my-0 h-full max-h-full w-dialog max-w-[calc(100%-3rem)] border-0 border-s',
+      'motion-safe:translate-x-full motion-safe:starting:open:not-data-closing:translate-x-full',
+    ].join(' '),
+    left: [
+      'ms-0 me-auto my-0 h-full max-h-full w-dialog max-w-[calc(100%-3rem)] border-0 border-e',
+      'motion-safe:-translate-x-full motion-safe:starting:open:not-data-closing:-translate-x-full',
+    ].join(' '),
+    bottom: [
+      'mx-0 mt-auto mb-0 max-h-[calc(100%-3rem)] w-full rounded-t-xl border-0 border-t pb-[max(24px,env(safe-area-inset-bottom))]',
+      'motion-safe:translate-y-full motion-safe:starting:open:not-data-closing:translate-y-full',
+    ].join(' '),
+  }
 </script>
 
 <!--
@@ -24,20 +41,10 @@
   bind:ref
   data-side={side}
   class={cn(
-    'max-w-none rounded-none border-border [&>[data-slot=dialog-footer]]:mt-auto',
-    'motion-safe:scale-100 motion-safe:starting:open:not-data-closing:scale-100 motion-safe:transition-[opacity,translate,display,overlay] motion-safe:duration-200 motion-safe:open:not-data-closing:translate-0',
-    side === 'right' &&
-      'motion-safe:translate-x-full motion-safe:starting:open:not-data-closing:translate-x-full',
-    side === 'left' &&
-      'motion-safe:-translate-x-full motion-safe:starting:open:not-data-closing:-translate-x-full',
-    side === 'bottom' &&
-      'motion-safe:translate-y-full motion-safe:starting:open:not-data-closing:translate-y-full',
-    side === 'right' &&
-      'ms-auto me-0 my-0 h-full max-h-full w-100 max-w-[calc(100%-3rem)] border-0 border-s',
-    side === 'left' &&
-      'ms-0 me-auto my-0 h-full max-h-full w-100 max-w-[calc(100%-3rem)] border-0 border-e',
-    side === 'bottom' &&
-      'mx-0 mt-auto mb-0 max-h-[calc(100%-3rem)] w-full rounded-t-xl border-0 border-t pb-[max(24px,env(safe-area-inset-bottom))]',
+    'max-w-none rounded-none [&>[data-slot=dialog-footer]]:mt-auto',
+    'motion-safe:scale-100 motion-safe:starting:open:not-data-closing:scale-100',
+    'motion-safe:transition-[opacity,translate,display,overlay] motion-safe:duration-200 motion-safe:open:not-data-closing:translate-0',
+    SIDES[side],
     className,
   )}
   {...restProps}

@@ -64,8 +64,9 @@ and `#shared/*` aliases.
 - `src/widgets/profile-panel/`: `ui/ProfilePanel.svelte`, an agent's profile in the right pane,
   with its 詳細, 記憶, and ツール tabs; `model/profile.ts` holds its routines, memories, and tools,
   and the memory search.
-- `src/shared/lib/utils.ts`: `cn`, the prop helper types the components import, and
-  `focusRing`, the shared focus style (an outline, so it survives forced colors mode).
+- `src/shared/lib/utils.ts`: `cn` (backed by `extendTailwindMerge` for named layout tokens) and
+  the prop helper types the components import; the shared focus ring (an outline, so it survives
+  forced colors mode) lives in `@layer base` of `src/app/styles/index.css`.
 - `src/shared/ui/`: the UI kit, general-purpose parts in the shape of shadcn-svelte's
   (`Dialog.Root`, `Dialog.Trigger`, `Dialog.Content`, …), restyled from
   `design/components/bundle.css`. Where the platform has the element, they are built on it, as
@@ -82,23 +83,26 @@ and `#shared/*` aliases.
   Command (the searchable list) stay on bits-ui, which the platform has no element for. Button
   and Badge are shadcn-svelte's own. Combobox, the searchable select, is Popover with Command.
   SettingsList is a card of label and value rows whose destructive action asks first in an
-  AlertDialog. Variant tables and their types live in a `variants.ts` next to
+  AlertDialog. Variant maps (`Record` + `cn`) and their types live in a `variants.ts` next to
   the component, because type-aware Oxlint cannot read named exports from `.svelte` files.
   `components.json` is written by hand because `shadcn-svelte init` asks for a preset
   interactively; `pnpm dlx shadcn-svelte@1.7.2 add <name>` still adds a bits-ui component to
   restyle, where no native element fits; rename its files to PascalCase after the component
   (`accordion-item.svelte` becomes `AccordionItem.svelte`), as every component here is named.
-- Styles are Tailwind utilities in the components themselves, including what the native elements
-  need: the dialog and popover transitions and backdrop, the select's menu, the checkbox, radio,
-  and slider drawn on their native inputs, the `<details>` chevron and slide, and the progress
-  bar and spinner. `src/app/styles/index.css` holds what utilities cannot express alone: the
-  keyframes and their `--animate-*` names in `@theme`, the `anchored:`, `unanchored:`, and
-  `base-select:` variants for anchor positioning and the customizable select. Icons, the check
-  marks and chevrons of native controls included, are `@lucide/svelte` components; where an
-  element cannot hold one (`<input>`, `<select>`), a wrapper holds both, as Switch does. Two
-  kinds of component keep a scoped `<style>`: the agent illustrations (`Bird`, `Birdhouse`,
-  `AgentAvatar`), whose SVG strokes and pose keyframes belong to them alone, and `Prose`, whose
-  Markdown elements are not its own to put classes on, so its style dresses them with `@apply`.
+- Styles are Tailwind utilities directly on each element or subcomponent (`Select.Item`,
+  `Select.Group`, `Select.Separator`, etc.), including what native elements need: the dialog and
+  popover transitions and backdrop, the select's menu, the checkbox, radio, and slider drawn on
+  their native inputs, the `<details>` chevron and slide, and the progress bar and spinner.
+  `src/app/styles/index.css` holds `@theme` defaults (`120ms ease-out`, named layout widths, and
+  keyframes), `@layer base` defaults (border color, cursor, focus ring), and custom variants
+  (`anchored:`, `unanchored:`, `base-select:`, `picker:`, `checkmark:`, and the `webkit-*` /
+  `moz-*` pseudo-element variants). Icons, the check marks and chevrons of native controls
+  included, are `@lucide/svelte` components; where an element cannot hold one (`<input>`,
+  `<select>`), a wrapper holds both, as Switch does. Two kinds of component keep a scoped
+  `<style>`: the agent illustrations (`Bird`, `Birdhouse`, `AgentAvatar`), whose SVG strokes and
+  pose keyframes belong to them alone, and `Prose`, whose Markdown elements are not its own to
+  put classes on, so its scoped style styles them with standard CSS and design tokens without
+  `@apply`.
 - `src/shared/lib/user-invalid.ts`: keeps `aria-invalid` in step with `:user-invalid`, so an error shows
   only after the user has interacted, and is announced as well as seen.
 - `src/shared/lib/top-layer.ts`: the dialog fallbacks for browsers without `overlay` (the exit

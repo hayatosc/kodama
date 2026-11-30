@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn, focusRing, type WithElementRef } from '#shared/lib/utils.js'
+  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import type { HTMLInputAttributes } from 'svelte/elements'
 
@@ -51,13 +51,14 @@
   {...attributes}
   style={`--slider-progress: ${progress}%`}
   class={cn(
-    'm-0 h-6 w-full cursor-pointer appearance-none border-0 bg-transparent p-0 pointer-coarse:h-10 disabled:cursor-not-allowed disabled:opacity-40',
-    '[&::-webkit-slider-runnable-track]:h-1 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:[background:linear-gradient(to_right,var(--primary)_var(--slider-progress,50%),var(--input)_var(--slider-progress,50%))] rtl:[&::-webkit-slider-runnable-track]:[background:linear-gradient(to_left,var(--primary)_var(--slider-progress,50%),var(--input)_var(--slider-progress,50%))] forced-colors:[&::-webkit-slider-runnable-track]:[background:CanvasText]',
-    '[&::-webkit-slider-thumb]:-mt-1.5 [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-primary [&::-webkit-slider-thumb]:bg-background [&::-webkit-slider-thumb]:shadow-sm',
-    '[&::-moz-range-track]:h-1 [&::-moz-range-track]:rounded-full [&::-moz-range-track]:bg-input forced-colors:[&::-moz-range-track]:bg-[CanvasText]',
-    '[&::-moz-range-progress]:h-1 [&::-moz-range-progress]:rounded-full [&::-moz-range-progress]:bg-primary',
-    '[&::-moz-range-thumb]:box-border [&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-primary [&::-moz-range-thumb]:bg-background [&::-moz-range-thumb]:shadow-sm',
-    focusRing,
+    'm-0 h-6 w-full appearance-none bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:h-10',
+    'webkit-track:h-1 webkit-track:rounded-full webkit-track:[background:linear-gradient(to_right,var(--primary)_var(--slider-progress,50%),var(--input)_var(--slider-progress,50%))]',
+    'rtl:webkit-track:[background:linear-gradient(to_left,var(--primary)_var(--slider-progress,50%),var(--input)_var(--slider-progress,50%))]',
+    'forced-colors:webkit-track:[background:CanvasText]',
+    'webkit-thumb:-mt-1.5 webkit-thumb:size-4 webkit-thumb:appearance-none webkit-thumb:rounded-full webkit-thumb:border-2 webkit-thumb:border-primary webkit-thumb:bg-background webkit-thumb:shadow-sm',
+    'moz-track:h-1 moz-track:rounded-full moz-track:bg-input forced-colors:moz-track:bg-[CanvasText]',
+    'moz-progress:h-1 moz-progress:rounded-full moz-progress:bg-primary',
+    'moz-thumb:box-border moz-thumb:size-4 moz-thumb:rounded-full moz-thumb:border-2 moz-thumb:border-primary moz-thumb:bg-background moz-thumb:shadow-sm',
     className,
   )}
   {...restProps}

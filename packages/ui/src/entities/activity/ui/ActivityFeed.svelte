@@ -41,8 +41,7 @@
   data-slot="activity-feed"
   class={cn(
     'm-0 list-none p-0',
-    compact ? 'text-sm [--time-column:44px]' : 'text-base [--time-column:52px]',
-    'leading-6',
+    compact ? 'text-sm/6 [--time-column:44px]' : 'text-base/6 [--time-column:52px]',
     className,
   )}
 >
@@ -50,30 +49,31 @@
     {@const Icon = icons[item.kind]}
     <!-- The ::before line runs through the nodes, from the first node to the last. -->
     <li
-      class={[
+      class={cn(
         'relative grid grid-cols-[var(--time-column)_16px_minmax(0,1fr)] items-start gap-x-3',
-        'before:absolute before:inset-y-0 before:start-[calc(var(--time-column)+--spacing(5))] before:w-px before:-translate-x-1/2 before:bg-border rtl:before:translate-x-1/2 first:before:top-3.5 last:before:bottom-auto last:before:h-3.5 first:last:before:hidden forced-colors:before:bg-[CanvasText]',
+        'before:absolute before:inset-y-0 before:start-[calc(var(--time-column)+--spacing(5))] before:w-px before:-translate-x-1/2 before:bg-border',
+        'first:before:top-3.5 last:before:bottom-auto last:before:h-3.5 first:last:before:hidden rtl:before:translate-x-1/2',
+        'forced-colors:before:bg-[CanvasText]',
         compact ? 'py-1' : 'py-1.5',
-      ]}
+      )}
     >
-      <time datetime={item.at} class="text-end font-mono text-xs leading-6 text-muted-foreground"
+      <time datetime={item.at} class="text-end font-mono text-xs/6 text-muted-foreground"
         >{formatActivityTime(item.at, now)}</time
       >
       <!-- The node covers the line with the page's own background. -->
       <span class="relative z-1 grid h-6 w-4 place-items-center bg-background" aria-hidden="true">
         {#if item.active}
-          <span class={[dot, 'bg-running motion-safe:animate-running']}></span>
+          <span class={cn(dot, 'bg-running motion-safe:animate-running')}></span>
         {:else if item.kind === 'error'}
-          <span class={[dot, 'bg-destructive']}></span>
+          <span class={cn(dot, 'bg-destructive')}></span>
         {:else if Icon}
           <Icon class="size-4 text-muted-foreground" strokeWidth={1.75} />
         {:else}
-          <span class={[dot, 'bg-muted-foreground']}></span>
+          <span class={cn(dot, 'bg-muted-foreground')}></span>
         {/if}
       </span>
       <span class="min-w-0">
-        <strong
-          class={cn('font-semibold text-foreground', item.kind === 'error' && 'text-destructive')}
+        <strong class={cn('font-semibold', item.kind === 'error' && 'text-destructive')}
           >{item.subject}</strong
         >
         {#if item.detail}<span class="text-muted-foreground">{item.detail}</span>{/if}

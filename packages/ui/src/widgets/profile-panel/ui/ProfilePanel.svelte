@@ -76,7 +76,7 @@
   aria-label="エージェントの詳細"
   data-slot="profile-panel"
   class={cn(
-    'flex h-full w-80 flex-col gap-4 overflow-y-auto border-s border-border bg-background p-4',
+    'flex h-full w-panel flex-col gap-4 overflow-y-auto border-s bg-background p-4',
     className,
   )}
 >
@@ -88,7 +88,7 @@
 
   <div class="flex flex-col items-center gap-2 pt-4">
     <AgentAvatar color={agent.avatar.color} pose={agent.avatar.pose} size={72} />
-    <h2 class="font-display text-lg leading-7 font-semibold tracking-[-0.01em]">{agent.slug}</h2>
+    <h2 class="type-lg">{agent.slug}</h2>
     <StatusBadge status={agent.status} />
   </div>
 
@@ -154,16 +154,19 @@
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger
                   variant="ghost"
-                  class="h-auto w-full flex-col items-stretch gap-0.5 rounded-lg px-2.5 py-2 text-start font-normal whitespace-normal"
+                  class={cn(
+                    'h-auto w-full flex-col items-stretch gap-0.5 px-2.5 py-2',
+                    'text-start font-normal whitespace-normal',
+                  )}
                 >
-                  <span class="flex items-center gap-2 text-xs leading-4 text-muted-foreground">
+                  <span class="type-xs flex items-center gap-2 text-muted-foreground">
                     <Badge class="h-4.5 px-1.5 text-xs">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
                     <span
                       >{memory.source} ·
                       <time datetime={memory.at}>{formatMemoryDate(memory.at)}</time></span
                     >
                   </span>
-                  <span class="text-sm leading-5 text-foreground">{memory.text}</span>
+                  <span class="text-sm">{memory.text}</span>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content>
                   <DropdownMenu.Item onclick={() => onmemoryedit?.(memory.id)}
@@ -190,10 +193,7 @@
         {#each tools as tool (tool.name)}
           <li class="flex items-center gap-3 px-2.5 py-2">
             <span class="min-w-0 flex-1">
-              <span
-                id={`${id}-${tool.name}`}
-                class="block font-mono text-sm leading-5 font-semibold">{tool.name}</span
-              >
+              <span id={`${id}-${tool.name}`} class="mono-sm block font-semibold">{tool.name}</span>
               <span
                 id={`${id}-${tool.name}-description`}
                 class="block text-xs text-muted-foreground">{tool.description}</span

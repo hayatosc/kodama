@@ -121,8 +121,8 @@
         data-variant={item.variant}
         inert={item.closing}
         class={cn(
-          'flex items-start gap-3 rounded-xl border border-border bg-popover p-4 text-foreground shadow-lg',
-          'transition-opacity duration-150 ease-out starting:opacity-0',
+          'flex items-start gap-3 rounded-xl border bg-popover p-4 shadow-lg',
+          'transition-opacity duration-150 starting:opacity-0',
           'motion-safe:transition-[opacity,translate] motion-safe:starting:translate-y-2',
           item.closing && 'opacity-0 motion-safe:translate-x-4',
         )}
@@ -154,7 +154,7 @@
           size="icon-sm"
           data-slot="toast-close"
           aria-label={closeLabel}
-          class="-mt-1 -me-1"
+          class="-me-1 -mt-1"
           onclick={(event) => {
             close(item, event.currentTarget.closest('li')).catch(() => undefined)
           }}

@@ -26,7 +26,7 @@
   <div
     bind:this={ref}
     data-slot="settings-list"
-    class={cn('rounded-xl border border-border py-1', className)}
+    class={cn('rounded-xl border py-1', className)}
     {...restProps}
   >
     {@render children?.()}

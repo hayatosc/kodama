@@ -18,10 +18,7 @@
 <article
   bind:this={ref}
   data-slot="card"
-  class={cn(
-    '@container flex flex-col gap-4 rounded-xl border border-border bg-card p-5 text-foreground',
-    className,
-  )}
+  class={cn('@container flex flex-col gap-4 rounded-xl border bg-card p-5', className)}
   {...restProps}
 >
   {@render children?.()}

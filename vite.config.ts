@@ -21,8 +21,13 @@ export default defineConfig({
     singleQuote: true,
     trailingComma: 'all',
     printWidth: 100,
+    sortTailwindcss: {
+      stylesheet: './packages/ui/src/app/styles/index.css',
+      functions: ['cn'],
+    },
     ignorePatterns: [
       'pnpm-lock.yaml',
+      'design/**',
       '**/.cloudflare/**',
       '.agents/**',
       '.codex/**',

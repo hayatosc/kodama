@@ -2,7 +2,7 @@
   import { ChevronRight } from '@lucide/svelte'
   import { Button } from '#shared/ui/button/index.js'
   import { Progress } from '#shared/ui/progress/index.js'
-  import { cn, focusRing } from '#shared/lib/utils.js'
+  import { cn } from '#shared/lib/utils.js'
   import { formatDuration, formatElapsed, jsonTokens, type JsonToken } from '../model/format.js'
   import CopyButton from './CopyButton.svelte'
 
@@ -105,12 +105,12 @@
   bind:open
   data-slot="tool-call"
   data-state={props.state}
-  class={cn('group/tool text-muted-foreground', props.class)}
+  class={cn('group/tool', props.class)}
 >
   <summary
     class={cn(
-      '-mx-2 flex h-9 cursor-pointer list-none items-center gap-2 rounded-lg px-2 text-base [contain:inline-size] transition-colors duration-120 hover:bg-accent hover:text-foreground [&::-webkit-details-marker]:hidden',
-      focusRing,
+      '-mx-2 flex h-9 items-center gap-2 rounded-lg px-2 contain-inline-size',
+      'text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
     )}
   >
     {#if props.state === 'running'}
@@ -145,32 +145,30 @@
       )}>{time}</span
     >
   </summary>
-  <div class="mt-1 overflow-hidden rounded-lg border border-border bg-card">
+  <div class="mt-1 overflow-hidden rounded-lg border bg-card">
     <div class="flex items-center justify-between px-3 pt-1.5 text-xs text-muted-foreground">
       <span>引数</span>
       <CopyButton for={argsId} what="引数" />
     </div>
-    <pre
-      id={argsId}
-      class="m-0 px-3 pt-1.5 pb-2.5 font-mono text-sm leading-5 wrap-anywhere whitespace-pre-wrap text-foreground">{#each tokens as token (token.start)}<span
+    <pre id={argsId} class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap">{#each tokens as token (token.start)}<span
           class={tokenClass[token.kind]}>{token.text}</span
         >{/each}</pre>
     {#if props.state === 'running'}
-      <div class="border-t border-border bg-muted">
+      <div class="border-t bg-muted text-muted-foreground">
         <p class="px-3 pt-1.5 text-xs">返事を待っています · {time}</p>
         <Progress
           aria-label="返事を待っています"
-          class="mt-2.5 block h-0.5 rounded-none bg-border [&::-moz-progress-bar]:bg-muted-foreground [&::-webkit-progress-value]:bg-muted-foreground"
+          class="mt-2.5 block h-0.5 rounded-none bg-border webkit-progress-value:bg-muted-foreground moz-progress-bar:bg-muted-foreground"
         />
       </div>
     {:else if props.state === 'error'}
-      <div class="border-t border-border bg-destructive-soft text-destructive">
+      <div class="border-t bg-destructive-soft text-destructive">
         <p class="px-3 pt-1.5 text-xs">エラー</p>
-        <pre class="m-0 truncate px-3 pt-1.5 pb-2.5 font-mono text-sm leading-5">{props.error}</pre>
+        <pre class="mono-sm m-0 truncate px-3 pt-1.5 pb-2.5">{props.error}</pre>
       </div>
     {:else}
-      <div class="border-t border-border bg-muted">
-        <div class="flex items-center justify-between px-3 pt-1.5 text-xs">
+      <div class="border-t bg-muted">
+        <div class="flex items-center justify-between px-3 pt-1.5 text-xs text-muted-foreground">
           <span>結果{props.resultSize ? ` · ${props.resultSize}` : ''}</span>
           <CopyButton for={resultId} what="結果" />
         </div>
@@ -185,7 +183,7 @@
           <pre
             id={resultId}
             {@attach measure}
-            class="m-0 px-3 pt-1.5 pb-2.5 font-mono text-sm leading-5 wrap-anywhere whitespace-pre-wrap">{props.result}</pre>
+            class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">{props.result}</pre>
         </div>
         {#if long}
           <div class="flex justify-center pb-2">

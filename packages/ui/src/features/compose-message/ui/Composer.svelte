@@ -2,7 +2,7 @@
   import { ArrowUp, Plus, Square, X } from '@lucide/svelte'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
-  import { cn, focusRing } from '#shared/lib/utils.js'
+  import { cn } from '#shared/lib/utils.js'
   import { tick } from 'svelte'
 
   let {
@@ -98,26 +98,26 @@
   it is empty it stays one line, so a placeholder too long for a narrow screen is cut off with an
   ellipsis rather than wrapping.
 -->
-<div data-slot="composer" class={cn('mx-auto w-full max-w-180', className)}>
+<div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
     <div
       role="group"
       aria-label="キュー"
-      class="relative z-0 mx-5 -mb-px flex flex-col gap-0.5 rounded-t-xl border border-b-0 border-border bg-card px-1.5 pt-1.5 pb-2"
+      class={cn(
+        'relative z-0 mx-5 -mb-px flex flex-col gap-0.5 px-1.5 pt-1.5 pb-2',
+        'rounded-t-xl border border-b-0 bg-card',
+      )}
     >
       <div class="flex min-h-5.5 items-center gap-3 px-2 pt-0.5 pb-1 text-xs text-muted-foreground">
         {#if queue.length > 0}
           <span class="shrink-0 whitespace-nowrap">キュー {queue.length}</span>
         {/if}
         {#if canQueue && mobile}
-          <button
-            type="button"
-            class={cn(
-              'h-7 cursor-pointer rounded-full border border-input px-3 text-sm font-semibold text-foreground transition-colors duration-120 hover:bg-accent',
-              queue.length > 0 && 'ms-auto',
-              focusRing,
-            )}
-            onclick={addToQueue}>キューに追加</button
+          <Button
+            variant="secondary"
+            size="sm"
+            class={cn('h-7 rounded-full px-3 shadow-none', queue.length > 0 && 'ms-auto')}
+            onclick={addToQueue}>キューに追加</Button
           >
         {:else if canQueue}
           <span id={hintId} class={cn(queue.length > 0 && 'ms-auto')}
@@ -133,9 +133,7 @@
         <ol class="flex flex-col gap-0.5">
           <!-- A queued message is only its text and place; the place is its identity. -->
           {#each queue as item, index (index)}
-            <li
-              class="flex h-8 items-center gap-2 rounded-md ps-2 pe-0.5 text-sm text-foreground hover:bg-accent"
-            >
+            <li class="flex h-8 items-center gap-2 rounded-md ps-2 pe-0.5 text-sm hover:bg-accent">
               <span class="w-3.5 font-mono text-xs text-muted-foreground" aria-hidden="true"
                 >{index + 1}</span
               >
@@ -156,7 +154,10 @@
     </div>
   {/if}
   <form
-    class="relative z-10 flex items-end gap-1 rounded-3xl border border-border bg-background p-1.75 shadow-lg transition-colors duration-120 focus-within:border-input"
+    class={cn(
+      'relative z-10 flex items-end gap-1 p-1.75',
+      'rounded-3xl border bg-background shadow-lg transition-colors focus-within:border-input',
+    )}
     onsubmit={(event) => {
       event.preventDefault()
       send()
@@ -172,7 +173,11 @@
       {placeholder}
       aria-label={placeholder}
       aria-describedby={canQueue && !mobile ? hintId : undefined}
-      class="max-h-[8lh] min-w-0 flex-1 resize-none self-center bg-transparent px-2 py-1 text-base leading-6 text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground placeholder-shown:h-8 placeholder-shown:overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap placeholder-shown:[field-sizing:fixed]"
+      class={cn(
+        'max-h-[8lh] min-w-0 flex-1 resize-none self-center bg-transparent px-2 py-1 text-base/6 outline-none',
+        'field-sizing-content placeholder:text-muted-foreground',
+        'placeholder-shown:field-sizing-fixed placeholder-shown:h-8 placeholder-shown:truncate',
+      )}
       {onkeydown}></textarea>
     {#if running && !typed}
       <Button size="icon-sm" class="rounded-full" aria-label="停止" onclick={oncancel}>

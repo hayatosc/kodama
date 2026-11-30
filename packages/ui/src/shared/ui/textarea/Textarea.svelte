@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn, focusRing, type WithElementRef } from '#shared/lib/utils.js'
+  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { syncUserInvalid } from '#shared/lib/user-invalid.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import type { HTMLTextareaAttributes } from 'svelte/elements'
@@ -36,11 +36,10 @@
   data-slot="textarea"
   {...attributes}
   class={cn(
-    'flex max-h-[10lh] min-h-[3lh] w-full min-w-0 resize-y rounded-lg border border-input bg-background px-3 py-2 text-base text-foreground field-sizing-content',
+    'flex field-sizing-content max-h-[10lh] min-h-[3lh] w-full min-w-0 resize-y rounded-lg border border-input bg-background px-3 py-2 text-base',
     'placeholder:text-muted-foreground',
     'user-invalid:border-destructive aria-invalid:border-destructive',
     'disabled:cursor-not-allowed disabled:opacity-40',
-    focusRing,
     className,
   )}
   {@attach controlled ? undefined : syncUserInvalid}

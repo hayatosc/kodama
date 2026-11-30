@@ -13,6 +13,6 @@
 <hr
   bind:this={ref}
   data-slot="dropdown-menu-separator"
-  class={cn('-mx-1 my-1 h-0 border-0 border-t border-border', className)}
+  class={cn('-mx-1 my-1 h-0 border-0 border-t', className)}
   {...restProps}
 />

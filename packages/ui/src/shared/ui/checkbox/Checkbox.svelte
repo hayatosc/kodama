@@ -1,7 +1,7 @@
 <script lang="ts">
   import CheckIcon from '@lucide/svelte/icons/check'
   import MinusIcon from '@lucide/svelte/icons/minus'
-  import { cn, focusRing, type WithElementRef } from '#shared/lib/utils.js'
+  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import { choiceControl } from './control.js'
   import type { HTMLInputAttributes } from 'svelte/elements'
@@ -28,7 +28,7 @@
 
   /** A mark over the box, scaled in with its state. */
   const mark =
-    'pointer-events-none col-start-1 row-start-1 size-2.5 scale-0 text-primary-foreground motion-safe:transition-[scale] motion-safe:duration-120'
+    'pointer-events-none col-start-1 row-start-1 size-2.5 scale-0 text-primary-foreground motion-safe:transition-[scale]'
 </script>
 
 <!--
@@ -55,7 +55,6 @@
       'peer col-start-1 row-start-1 rounded-sm',
       choiceControl,
       'indeterminate:border-primary indeterminate:bg-primary',
-      focusRing,
     )}
     {...restProps}
   />

@@ -5,7 +5,7 @@
  * @module
  */
 
-import { cn, focusRing } from '#shared/lib/utils.js'
+import { cn } from '#shared/lib/utils.js'
 import type { Attachment } from 'svelte/attachments'
 import type { ClassValue } from 'svelte/elements'
 import type { DropdownMenuState } from './context.js'
@@ -96,11 +96,9 @@ export function menuItemClass(
   className: ClassValue | null | undefined,
 ): string {
   return cn(
-    'flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm',
-    'text-foreground select-none pointer-coarse:min-h-11',
-    'hover:bg-accent focus-visible:bg-accent',
-    focusRing,
-    'focus-visible:-outline-offset-2',
+    'flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm select-none',
+    'pointer-coarse:min-h-11',
+    'hover:bg-accent focus-visible:bg-accent focus-visible:-outline-offset-2',
     'disabled:pointer-events-none disabled:opacity-40',
     'aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground aria-disabled:hover:bg-transparent',
     "before:size-4 before:shrink-0 before:content-[''] has-[>svg]:before:hidden",

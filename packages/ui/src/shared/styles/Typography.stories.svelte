@@ -113,7 +113,7 @@
   <div class="flex max-w-2xl flex-col gap-0.5">
     <code class="mono-xs">type-base leading-7</code>
     <span class="text-xs text-muted-foreground">16/28 · 400</span>
-    <p class="type-base leading-7 mt-2">
+    <p class="type-base mt-2 leading-7">
       昨日の夜に届いた論文を読んで要点を三つにまとめ、research
       にも論文側の確認を頼んでおきましたが、図の解釈だけは明日の朝に回すことにしました。
     </p>

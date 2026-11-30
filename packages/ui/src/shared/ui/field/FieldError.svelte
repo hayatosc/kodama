@@ -35,7 +35,7 @@
   id={field ? `${field.id}-error` : undefined}
   data-slot="field-error"
   aria-live="polite"
-  class={cn('flex items-start gap-1 text-xs leading-4 text-destructive empty:-mt-1.5', className)}
+  class={cn('type-xs flex items-start gap-1 text-destructive empty:-mt-1.5', className)}
   {...restProps}
 >
   {#if shown}<CircleAlertIcon

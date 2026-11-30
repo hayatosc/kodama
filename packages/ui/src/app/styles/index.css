@@ -42,9 +42,33 @@
   }
 }
 
+/*
+ * Pseudo-elements of native controls (<select>, range <input>, <progress>). Each vendor
+ * pseudo-element has its own variant because browsers drop a selector list with one they do not know.
+ */
+@custom-variant picker (&::picker(select));
+@custom-variant checkmark (&::checkmark);
+@custom-variant webkit-track (&::-webkit-slider-runnable-track);
+@custom-variant webkit-thumb (&::-webkit-slider-thumb);
+@custom-variant moz-track (&::-moz-range-track);
+@custom-variant moz-progress (&::-moz-range-progress);
+@custom-variant moz-thumb (&::-moz-range-thumb);
+@custom-variant webkit-progress-bar (&::-webkit-progress-bar);
+@custom-variant webkit-progress-value (&::-webkit-progress-value);
+@custom-variant moz-progress-bar (&::-moz-progress-bar);
+
 @theme {
-  /* One easing for every transition that names none (unslop — Motion): ease-out. */
+  /* Default motion for interactive state transitions (design/README.md — Motion): 120ms ease-out. */
+  --default-transition-duration: 120ms;
   --default-transition-timing-function: ease-out;
+
+  /* Named layout widths from design/README.md (Spacing and layout). */
+  --container-message: 560px;
+  --container-composer: 720px;
+  --container-conversation: 960px;
+  --container-dialog: 400px;
+  --spacing-sidebar: 280px;
+  --spacing-panel: 320px;
 
   /*
    * The running dot's blink (design/README.md — Motion): 1.6s, three times. Blinking that lasts
@@ -155,10 +179,43 @@
   }
 
   * {
-    @apply border-border;
+    border-color: var(--border);
   }
 
   body {
-    @apply bg-background font-sans text-base text-foreground antialiased;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 24px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Browser UA sheets set CanvasText on <dialog> and [popover]; inherit the theme foreground. */
+  :where(dialog, [popover]) {
+    color: inherit;
+  }
+
+  /* kiso covers buttons, selects, radios, and checkboxes; include range sliders as well. */
+  :where(input[type='range']):enabled {
+    cursor: pointer;
+  }
+
+  /*
+   * Shared keyboard focus indicator (design/README.md — Focus): an outline rather than a
+   * box-shadow so forced colors mode preserves it. Zero-specificity :where() lets utilities override.
+   */
+  :where(
+    a[href],
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex='-1'])
+  ):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }

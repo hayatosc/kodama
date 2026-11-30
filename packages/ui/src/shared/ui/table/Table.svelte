@@ -42,7 +42,7 @@
   role="region"
   aria-label={label}
   data-slot="table-container"
-  class="relative w-full overflow-x-auto rounded-lg outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+  class="relative w-full overflow-x-auto rounded-lg"
   {@attach focusableWhileScrolling}
 >
   <table

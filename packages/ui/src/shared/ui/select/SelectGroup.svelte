@@ -11,6 +11,14 @@
 </script>
 
 <!-- An <optgroup>; its `label` is the group's heading. -->
-<optgroup bind:this={ref} data-slot="select-group" class={cn(className)} {...restProps}>
+<optgroup
+  bind:this={ref}
+  data-slot="select-group"
+  class={cn(
+    'base-select:pt-1.5 base-select:text-xs base-select:font-normal base-select:text-muted-foreground base-select:*:mt-1',
+    className,
+  )}
+  {...restProps}
+>
   {@render children?.()}
 </optgroup>

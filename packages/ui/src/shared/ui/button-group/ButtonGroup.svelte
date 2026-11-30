@@ -24,7 +24,7 @@
   data-slot="button-group"
   data-orientation={orientation}
   class={cn(
-    'flex w-fit items-stretch [&>*]:focus-visible:relative [&>*]:focus-visible:z-[1]',
+    'flex w-fit items-stretch [&>*]:focus-visible:relative [&>*]:focus-visible:z-1',
     orientation === 'horizontal'
       ? '[&>*:not(:first-child)]:-ms-px [&>*:not(:first-child)]:rounded-s-none [&>*:not(:last-child)]:rounded-e-none'
       : 'flex-col [&>*:not(:first-child)]:-mt-px [&>*:not(:first-child)]:rounded-t-none [&>*:not(:last-child)]:rounded-b-none',

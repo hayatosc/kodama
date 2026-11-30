@@ -14,7 +14,7 @@
  * radio in its group is checked, so styling it here would fill an unanswered group with primary.
  */
 export const choiceControl = [
-  'm-0 inline-grid size-4 shrink-0 cursor-pointer appearance-none place-content-center border border-input bg-background',
+  'inline-grid size-4 shrink-0 appearance-none place-content-center border border-input bg-background',
   'checked:border-primary checked:bg-primary',
   'user-invalid:border-destructive aria-invalid:border-destructive',
   'disabled:cursor-not-allowed',

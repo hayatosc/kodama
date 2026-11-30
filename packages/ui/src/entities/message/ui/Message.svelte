@@ -43,7 +43,9 @@
     data-slot="message"
     data-role="user"
     class={cn(
-      'ms-auto w-fit max-w-[70%] rounded-3xl bg-primary px-3.5 py-1.75 text-base leading-7 font-semibold wrap-anywhere whitespace-pre-wrap text-primary-foreground',
+      'ms-auto w-fit max-w-[70%] px-3.5 py-1.75',
+      'rounded-3xl bg-primary text-primary-foreground',
+      'leading-7 font-semibold wrap-anywhere whitespace-pre-wrap',
       props.class,
     )}
   >
@@ -54,7 +56,8 @@
     data-slot="message"
     data-role="thinking"
     class={cn(
-      'inline-flex w-fit max-w-full items-center gap-2 rounded-2xl bg-muted px-3.5 py-1.5 text-base leading-7 text-foreground',
+      'inline-flex w-fit max-w-full items-center gap-2 px-3.5 py-1.5',
+      'rounded-2xl bg-muted leading-7',
       props.class,
     )}
   >
@@ -63,10 +66,10 @@
       <span class="inline-flex gap-0.75" aria-hidden="true">
         {#each ['', 'motion-safe:[animation-delay:0.2s]', 'motion-safe:[animation-delay:0.4s]'] as delay (delay)}
           <i
-            class={[
-              'size-1.25 rounded-full bg-muted-foreground forced-colors:bg-[CanvasText] motion-safe:animate-typing',
+            class={cn(
+              'size-1.25 rounded-full bg-muted-foreground motion-safe:animate-typing forced-colors:bg-[CanvasText]',
               delay,
-            ]}
+            )}
           ></i>
         {/each}
       </span>
@@ -76,7 +79,7 @@
   <div
     data-slot="message"
     data-role="assistant"
-    class={cn('w-fit max-w-140 rounded-2xl bg-muted px-3.5 py-2.5', props.class)}
+    class={cn('w-fit max-w-message rounded-2xl bg-muted px-3.5 py-2.5', props.class)}
   >
     <Prose streaming={props.streaming}>{@render props.children()}</Prose>
   </div>
@@ -84,10 +87,7 @@
   <div
     data-slot="message"
     data-role="peer"
-    class={cn(
-      'w-fit max-w-140 rounded-2xl border border-border bg-background px-3.5 py-2.5',
-      props.class,
-    )}
+    class={cn('w-fit max-w-message rounded-2xl border bg-background px-3.5 py-2.5', props.class)}
   >
     <p class="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
       <AgentAvatar color={props.from.color} pose={props.from.pose} size={20} badge={false} /><span

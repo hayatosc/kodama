@@ -1,8 +1,9 @@
 <script lang="ts">
   import { Plus, Search, Settings } from '@lucide/svelte'
   import { AgentAvatar, STATUS_WORDS, type RunState } from '#entities/agent/index.js'
+  import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
-  import { cn, focusRing } from '#shared/lib/utils.js'
+  import { cn } from '#shared/lib/utils.js'
   import {
     formatRelativeTime,
     formatUnread,
@@ -47,10 +48,8 @@
     error: 'text-destructive',
   }
 
-  const rowLink = cn(
-    'flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-start text-foreground transition-colors duration-120 hover:bg-accent aria-[current=true]:bg-muted',
-    focusRing,
-  )
+  const rowLink =
+    'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start transition-colors hover:bg-accent aria-[current=true]:bg-muted'
 </script>
 
 <!--
@@ -63,7 +62,7 @@
 <nav
   aria-label="エージェント"
   data-slot="sidebar"
-  class={cn('flex h-full w-70 flex-col gap-0.5 bg-sidebar p-3', className)}
+  class={cn('flex h-full w-sidebar flex-col gap-0.5 bg-sidebar p-3', className)}
 >
   <div class="flex justify-end gap-2 pb-2">
     <Button variant="secondary" size="icon-sm" class="rounded-full bg-background" aria-label="検索">
@@ -88,9 +87,7 @@
     <AgentAvatar color={main.avatar.color} pose={main.avatar.pose} size={56} />
     <span class="min-w-0 flex-1">
       <span class="block text-xs text-muted-foreground">メイン</span>
-      <span class="block truncate font-display text-lg leading-7 font-semibold tracking-[-0.01em]"
-        >{main.slug}</span
-      >
+      <span class="type-lg block truncate">{main.slug}</span>
       <span class="block truncate text-sm text-muted-foreground"
         ><span class={stateColor[main.status]}>{STATUS_WORDS[main.status]}</span> · {main.latest}</span
       >
@@ -123,11 +120,11 @@
                   )}>{agent.slug}</span
                 >
                 {#if agent.unread > 0}
-                  <span
-                    class="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center self-center rounded-full border border-transparent bg-live px-1.25 text-xs font-semibold text-primary-foreground"
+                  <Badge
+                    class="h-4.5 min-w-4.5 justify-center self-center rounded-full bg-live px-1.25 text-primary-foreground"
                     ><span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span
                       class="sr-only">件</span
-                    ></span
+                    ></Badge
                   >
                 {:else}
                   <time datetime={agent.latestAt} class="shrink-0 text-xs text-muted-foreground"
