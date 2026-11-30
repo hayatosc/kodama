@@ -67,7 +67,7 @@
     strokeWidth={1.75}
     class={cn(
       'pointer-events-none col-start-1 row-start-1 hidden size-4 self-center justify-self-end text-muted-foreground',
-      'peer-open:rotate-180 peer-disabled:opacity-40 motion-safe:transition-[rotate] motion-safe:duration-150 base-select:block',
+      'peer-open:rotate-180 peer-disabled:opacity-40 motion-safe:transition-transform motion-safe:duration-150 base-select:block',
       size === 'default' ? 'me-2.5' : 'me-2',
     )}
   />

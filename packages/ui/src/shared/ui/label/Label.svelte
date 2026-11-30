@@ -21,7 +21,7 @@
   for={htmlFor ?? (field ? `${field.id}-control` : undefined)}
   class={cn(
     'type-sm-semibold inline-flex items-center gap-2 select-none',
-    'peer-disabled:cursor-not-allowed peer-disabled:opacity-40 peer-has-[:disabled]:cursor-not-allowed peer-has-[:disabled]:opacity-40',
+    'peer-disabled:cursor-not-allowed peer-disabled:opacity-40 peer-has-disabled:cursor-not-allowed peer-has-disabled:opacity-40',
     className,
   )}
   {...restProps}

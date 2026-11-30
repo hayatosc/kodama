@@ -17,8 +17,7 @@ Run these from `packages/ui`:
 - `pnpm typecheck:compat`: run the same UI check when CI checks agents with `tsc`.
 - `pnpm test`: run the unit tests, such as the check that the token copy matches `design/`.
 
-Format from the repository root with `pnpm format`. Vite+ formats non-Svelte files;
-`scripts/format-svelte.ts` passes the same settings from the root `vite.config.ts` to `rsvelte-fmt`.
+Format from the repository root with `pnpm format` (Vite+ formats all files including `.svelte`).
 
 ## Layout
 
@@ -119,12 +118,11 @@ and `#shared/*` aliases.
 The Svelte tools are [rsvelte](https://github.com/baseballyama/rsvelte), a Rust port of the
 Svelte 5 compiler and its tooling. It is pre-1.0, so each tool can be swapped back on its own:
 
-| Job                                  | rsvelte                                                                               | Official tool it replaces              |
-| ------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
-| Compile (Vite, SvelteKit, Storybook) | `@rsvelte/vite-plugin-svelte`, through the `overrides` entry in `pnpm-workspace.yaml` | `@sveltejs/vite-plugin-svelte`         |
-| Type check                           | `rsvelte-check --tsgo`                                                                | `svelte-check --tsgo`                  |
-| Format                               | `rsvelte-fmt` for `.svelte` files, with Vite+ formatting settings                     | Prettier with `prettier-plugin-svelte` |
-| Lint                                 | `@rsvelte/oxlint-plugin` in the root `vite.config.ts`                                 | eslint-plugin-svelte                   |
+| Job                                  | rsvelte                                                                               | Official tool it replaces      |
+| ------------------------------------ | ------------------------------------------------------------------------------------- | ------------------------------ |
+| Compile (Vite, SvelteKit, Storybook) | `@rsvelte/vite-plugin-svelte`, through the `overrides` entry in `pnpm-workspace.yaml` | `@sveltejs/vite-plugin-svelte` |
+| Type check                           | `rsvelte-check --tsgo`                                                                | `svelte-check --tsgo`          |
+| Lint                                 | `@rsvelte/oxlint-plugin` in the root `vite.config.ts`                                 | eslint-plugin-svelte           |
 
 The override makes `pnpm peers check` report `@sveltejs/vite-plugin-svelte` 0.5.3 where
 SvelteKit and Storybook ask for 7; that warning is expected.

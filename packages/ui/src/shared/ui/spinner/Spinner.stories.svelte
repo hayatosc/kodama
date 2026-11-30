@@ -33,8 +33,8 @@
 <Story name="Sizes" asChild>
   <div class="flex items-center gap-4 text-foreground">
     <Spinner />
-    <Spinner class="[--spinner-size:24px]" />
-    <Spinner class="text-muted-foreground [--spinner-size:32px] [--spinner-thickness:3px]" />
+    <Spinner class="size-6" />
+    <Spinner class="size-8 text-muted-foreground spinner-thick" />
   </div>
 </Story>
 

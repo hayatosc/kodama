@@ -39,11 +39,8 @@
 -->
 <ol
   data-slot="activity-feed"
-  class={cn(
-    'm-0 list-none p-0',
-    compact ? 'text-sm/6 [--time-column:44px]' : 'text-base/6 [--time-column:52px]',
-    className,
-  )}
+  data-compact={compact || undefined}
+  class={cn('m-0 list-none p-0', compact ? 'text-sm/6' : 'text-base/6', className)}
 >
   {#each items as item (item.id)}
     {@const Icon = icons[item.kind]}

@@ -41,7 +41,7 @@
   bind:ref
   data-side={side}
   class={cn(
-    'max-w-none rounded-none [&>[data-slot=dialog-footer]]:mt-auto',
+    'max-w-none rounded-none',
     'motion-safe:scale-100 motion-safe:starting:open:not-data-closing:scale-100',
     'motion-safe:transition-[opacity,translate,display,overlay] motion-safe:duration-200 motion-safe:open:not-data-closing:translate-0',
     SIDES[side],

@@ -150,7 +150,9 @@
       <span>引数</span>
       <CopyButton for={argsId} what="引数" />
     </div>
-    <pre id={argsId} class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap">{#each tokens as token (token.start)}<span
+    <pre
+      id={argsId}
+      class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap">{#each tokens as token (token.start)}<span
           class={tokenClass[token.kind]}>{token.text}</span
         >{/each}</pre>
     {#if props.state === 'running'}
@@ -158,7 +160,7 @@
         <p class="px-3 pt-1.5 text-xs">返事を待っています · {time}</p>
         <Progress
           aria-label="返事を待っています"
-          class="mt-2.5 block h-0.5 rounded-none bg-border [--progress-color:var(--muted-foreground)]"
+          class="mt-2.5 block h-0.5 rounded-none bg-border progress-muted"
         />
       </div>
     {:else if props.state === 'error'}

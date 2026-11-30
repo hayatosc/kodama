@@ -41,7 +41,7 @@
 <span
   data-slot="checkbox"
   class={cn(
-    'peer relative inline-grid size-4 shrink-0 place-items-center has-[:disabled]:opacity-40',
+    'peer relative inline-grid size-4 shrink-0 place-items-center has-disabled:opacity-40',
     className,
   )}
 >

@@ -42,10 +42,7 @@
   data-slot="tooltip-trigger"
   {variant}
   interestfor={tooltip.id}
-  class={cn(
-    '[--interest-delay-end:0.2s] [--interest-delay-start:0.4s] [interest-delay-end:var(--interest-delay-end)] [interest-delay-start:var(--interest-delay-start)]',
-    className,
-  )}
+  class={cn(className)}
   {@attach register}
   {...restProps}
 />

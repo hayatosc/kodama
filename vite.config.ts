@@ -21,6 +21,7 @@ export default defineConfig({
     singleQuote: true,
     trailingComma: 'all',
     printWidth: 100,
+    svelte: true,
     sortTailwindcss: {
       stylesheet: './packages/ui/src/app/styles/index.css',
       functions: ['cn'],

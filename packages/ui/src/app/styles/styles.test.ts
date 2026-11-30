@@ -238,6 +238,9 @@ describe('UI Tailwind architecture', () => {
         if (/\[&_svg:not\(\[class\*='size-'\]\)\]/.test(line)) {
           violations.push(`${rel}:${index + 1}: redundant [&_svg] size rule`)
         }
+        if (/\[--[a-z0-9-]+:/i.test(line) && (line.includes('class=') || line.includes('cn('))) {
+          violations.push(`${rel}:${index + 1}: inline [--custom-prop:...] in class`)
+        }
       })
     }
     expect(violations).toEqual([])

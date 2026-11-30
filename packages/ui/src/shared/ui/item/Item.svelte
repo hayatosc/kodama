@@ -29,11 +29,7 @@
   this={inGroup ? 'li' : 'div'}
   bind:this={ref}
   data-slot="item"
-  class={cn(
-    itemVariants({ variant, size }),
-    'relative transition-colors has-[[data-slot=item-title]>:is(a,button):hover]:bg-accent',
-    className,
-  )}
+  class={cn(itemVariants({ variant, size }), 'relative transition-colors', className)}
   {...restProps}
 >
   {@render children?.()}

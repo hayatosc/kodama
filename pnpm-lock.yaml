@@ -186,9 +186,6 @@ importers:
 
   .:
     devDependencies:
-      '@rsvelte/fmt':
-        specifier: 0.7.25
-        version: 0.7.25(oxfmt@0.76.0(svelte@5.57.3)(vite-plus@1.5.0(@types/node@26.6.5)(@vitest/coverage-istanbul@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(svelte@5.57.3)(tsx@4.23.15)(typescript@7.1.0-beta)))(prettier@3.9.10)
       '@rsvelte/oxlint-plugin':
         specifier: 0.2.6
         version: 0.2.6(svelte@5.57.3)
@@ -1731,42 +1728,6 @@ packages:
       svelte: ^5.0.0
     peerDependenciesMeta:
       svelte:
-        optional: true
-
-  '@rsvelte/fmt-darwin-arm64@0.7.25':
-    resolution: {integrity: sha512-NDGodWqYQ3xHoW9JHrNWeT5UsI4XFGXw+a1RYi9+bGTcQv64QkJ5Xj6HjSPhu18eqHlRWpzdOk3D/k1udddInQ==}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@rsvelte/fmt-darwin-x64@0.7.25':
-    resolution: {integrity: sha512-teJS156x/f1we0TOsumpR1zhffM+J+2TfaIi4U0m5mX6A96yeP7peqQKUvT6V8UVJAYTojKmuDLB0grq8ixDjg==}
-    cpu: [x64]
-    os: [darwin]
-
-  '@rsvelte/fmt-linux-arm64-gnu@0.7.25':
-    resolution: {integrity: sha512-Bpt8ZghyhXL5GaQxtbTrPNDzk6dmKWeM8yIzNCOboH9YjK0NysldbbnNbT2AoIxjY8HZ8OtJhkjLpgBoNN8QCQ==}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
-  '@rsvelte/fmt-linux-x64-gnu@0.7.25':
-    resolution: {integrity: sha512-G0zKPqgz1ze6PwRnmmFRM7wqr1gdg53hFT1UUNutNiUVSqGE+JOW4AxCYnjNX1Uy1if1Eyazv2WPnwRrIW5g2w==}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
-  '@rsvelte/fmt-win32-x64-msvc@0.7.25':
-    resolution: {integrity: sha512-qDtXlENe52wWCPQBScYYLE35eaEh24mK40PgCMYjEylJ6uIOBqxmuUmbvuP+V1K7ZIYhLs+AiqOXdORNuZxv4Q==}
-    cpu: [x64]
-    os: [win32]
-
-  '@rsvelte/fmt@0.7.25':
-    resolution: {integrity: sha512-PWKoCzbs0uRPs3NwuI0z1177QpST8IEFqnyV6S2c0bhxe5tP6kn6JodTAnRt1VMZ6sh+DOLaTjW9AoSqa7A3hw==}
-    hasBin: true
-    peerDependencies:
-      oxfmt: '*'
-    peerDependenciesMeta:
-      oxfmt:
         optional: true
 
   '@rsvelte/lint-darwin-arm64@0.12.6':
@@ -3409,61 +3370,6 @@ packages:
     resolution: {integrity: sha512-zkd+e9S1AQHhmaBKye9zlFHWjOwVgqXl1q3ECYy8561K7qxR2cREf/STLskulBFd78k6AOFeA+ff1TtEzk9bAA==}
     engines: {node: ^10 || ^12 || >=14}
 
-  prettier-plugin-tailwindcss@0.8.1:
-    resolution: {integrity: sha512-iaFMYqDsE4ffdDkn5qup0j5f2aCEBFZrdrZnvu9QKTlWx/iGPeQ4HHu7b7fCPMxeo9nwQBiOAh2nSypdFYWJkw==}
-    engines: {node: '>=20.19'}
-    peerDependencies:
-      '@ianvs/prettier-plugin-sort-imports': '*'
-      '@prettier/plugin-hermes': '*'
-      '@prettier/plugin-oxc': '*'
-      '@prettier/plugin-pug': '*'
-      '@shopify/prettier-plugin-liquid': '*'
-      '@trivago/prettier-plugin-sort-imports': '*'
-      '@zackad/prettier-plugin-twig': '*'
-      prettier: ^3.0
-      prettier-plugin-astro: '*'
-      prettier-plugin-css-order: '*'
-      prettier-plugin-jsdoc: '*'
-      prettier-plugin-marko: '*'
-      prettier-plugin-multiline-arrays: '*'
-      prettier-plugin-organize-attributes: '*'
-      prettier-plugin-organize-imports: '*'
-      prettier-plugin-sort-imports: '*'
-      prettier-plugin-svelte: '*'
-    peerDependenciesMeta:
-      '@ianvs/prettier-plugin-sort-imports':
-        optional: true
-      '@prettier/plugin-hermes':
-        optional: true
-      '@prettier/plugin-oxc':
-        optional: true
-      '@prettier/plugin-pug':
-        optional: true
-      '@shopify/prettier-plugin-liquid':
-        optional: true
-      '@trivago/prettier-plugin-sort-imports':
-        optional: true
-      '@zackad/prettier-plugin-twig':
-        optional: true
-      prettier-plugin-astro:
-        optional: true
-      prettier-plugin-css-order:
-        optional: true
-      prettier-plugin-jsdoc:
-        optional: true
-      prettier-plugin-marko:
-        optional: true
-      prettier-plugin-multiline-arrays:
-        optional: true
-      prettier-plugin-organize-attributes:
-        optional: true
-      prettier-plugin-organize-imports:
-        optional: true
-      prettier-plugin-sort-imports:
-        optional: true
-      prettier-plugin-svelte:
-        optional: true
-
   prettier@3.9.10:
     resolution: {integrity: sha512-skGHTH1Yb9QvaTC4hWnRTzEYtCpApF0UMBPz+t/0ZPzP8ihefo/btKd+QA7pUE0fEwA1SbS/NmhyEcstdXOIdA==}
     engines: {node: '>=14'}
@@ -5030,50 +4936,6 @@ snapshots:
   '@rsvelte/compiler@0.12.6(svelte@5.57.3)':
     optionalDependencies:
       svelte: 5.57.3
-
-  '@rsvelte/fmt-darwin-arm64@0.7.25':
-    optional: true
-
-  '@rsvelte/fmt-darwin-x64@0.7.25':
-    optional: true
-
-  '@rsvelte/fmt-linux-arm64-gnu@0.7.25':
-    optional: true
-
-  '@rsvelte/fmt-linux-x64-gnu@0.7.25':
-    optional: true
-
-  '@rsvelte/fmt-win32-x64-msvc@0.7.25':
-    optional: true
-
-  '@rsvelte/fmt@0.7.25(oxfmt@0.76.0(svelte@5.57.3)(vite-plus@1.5.0(@types/node@26.6.5)(@vitest/coverage-istanbul@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(svelte@5.57.3)(tsx@4.23.15)(typescript@7.1.0-beta)))(prettier@3.9.10)':
-    dependencies:
-      prettier-plugin-tailwindcss: 0.8.1(prettier@3.9.10)
-    optionalDependencies:
-      '@rsvelte/fmt-darwin-arm64': 0.7.25
-      '@rsvelte/fmt-darwin-x64': 0.7.25
-      '@rsvelte/fmt-linux-arm64-gnu': 0.7.25
-      '@rsvelte/fmt-linux-x64-gnu': 0.7.25
-      '@rsvelte/fmt-win32-x64-msvc': 0.7.25
-      oxfmt: 0.76.0(svelte@5.57.3)(vite-plus@1.5.0(@types/node@26.6.5)(@vitest/coverage-istanbul@5.1.0)(@vitest/ui@5.1.0)(esbuild@0.28.2)(jiti@2.7.0)(svelte@5.57.3)(tsx@4.23.15)(typescript@7.1.0-beta))
-    transitivePeerDependencies:
-      - '@ianvs/prettier-plugin-sort-imports'
-      - '@prettier/plugin-hermes'
-      - '@prettier/plugin-oxc'
-      - '@prettier/plugin-pug'
-      - '@shopify/prettier-plugin-liquid'
-      - '@trivago/prettier-plugin-sort-imports'
-      - '@zackad/prettier-plugin-twig'
-      - prettier
-      - prettier-plugin-astro
-      - prettier-plugin-css-order
-      - prettier-plugin-jsdoc
-      - prettier-plugin-marko
-      - prettier-plugin-multiline-arrays
-      - prettier-plugin-organize-attributes
-      - prettier-plugin-organize-imports
-      - prettier-plugin-sort-imports
-      - prettier-plugin-svelte
 
   '@rsvelte/lint-darwin-arm64@0.12.6':
     optional: true
@@ -6730,11 +6592,8 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  prettier-plugin-tailwindcss@0.8.1(prettier@3.9.10):
-    dependencies:
-      prettier: 3.9.10
-
-  prettier@3.9.10: {}
+  prettier@3.9.10:
+    optional: true
 
   pretty-format@27.5.1:
     dependencies:

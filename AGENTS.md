@@ -61,13 +61,13 @@ mise installs the toolchain pinned in `mise.toml`: Node.js and pnpm 12.14.0. Run
 - From `packages/ui`, `pnpm storybook` starts the Storybook mockups and `pnpm build-storybook` builds them.
 - `pnpm test`: run workspace tests.
 - From `packages/agents`, `pnpm test:coverage` runs the tests with Istanbul coverage (text summary and `coverage/` HTML report).
-- `pnpm format`: format the repository through Vite+ and `.svelte` files through `rsvelte-fmt`, sharing the root `vite.config.ts` settings via `scripts/format-svelte.ts`; review resulting changes.
+- `pnpm format`: format the repository (including `.svelte` files via `fmt.svelte: true`) through Vite+ (`vp fmt`); review resulting changes.
 - From `packages/agents`, `pnpm build` builds without deploying, and `pnpm cf:types` regenerates runtime types.
 - From `packages/agents`, `pnpm db:prepare` rebuilds `.reylo/typecheck.sqlite` from the SQL migrations (`sql/`) and emits `.d.sql.ts` mirrors under `.reylo/types/` for Oxlint. New Durable Object SQL migrations under `sql/durable-object/migrations/` must also be added to `localMigrations` in `src/agent/local-db/local.ts`.
 
 ## Coding Style & Naming Conventions
 
-Use strict TypeScript with two-space indentation, single quotes, no semicolons, trailing commas, and a 100-column formatting width. Vite+ runs Oxfmt (`vp fmt` via `pnpm format`) for formatting and type-aware Oxlint (`vp lint` via `pnpm lint`) for type safety, both configured in the root `vite.config.ts`; `rsvelte-fmt` adds `.svelte` formatting with the same settings, and `@rsvelte/oxlint-plugin` adds Svelte lint rules. Use type-only imports and handle promises explicitly. Never use `any`, type assertions (`as Type` or `<Type>`), non-null assertions, or TypeScript suppression comments (`@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`). Const assertions (`as const`) are allowed. Fix the types and implementation instead of disabling lint rules, weakening checks, or using an equivalent workaround.
+Use strict TypeScript with two-space indentation, single quotes, no semicolons, trailing commas, and a 100-column formatting width. Vite+ runs Oxfmt (`vp fmt` via `pnpm format`) for formatting (including `.svelte` files) and type-aware Oxlint (`vp lint` via `pnpm lint`) for type safety, both configured in the root `vite.config.ts`; `@rsvelte/oxlint-plugin` adds Svelte lint rules. Use type-only imports and handle promises explicitly. Never use `any`, type assertions (`as Type` or `<Type>`), non-null assertions, or TypeScript suppression comments (`@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`). Const assertions (`as const`) are allowed. Fix the types and implementation instead of disabling lint rules, weakening checks, or using an equivalent workaround.
 
 Document with TSDoc: every file opens with a module comment ending in `@module`, and every export has a `/** */` comment that states intent and non-obvious constraints without restating the types. Cite the docs with `@see docs/memory.md — Section`, and use `@param name - text`, `@returns`, `@throws {@link TypeError} When …`, and `@remarks` only where they add something.
 
