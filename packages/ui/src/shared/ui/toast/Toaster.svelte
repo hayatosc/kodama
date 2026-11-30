@@ -106,7 +106,7 @@
   data-slot="toaster"
   class={cn(
     'inset-auto end-0 bottom-0 m-0 max-h-dvh w-full overflow-y-auto border-0 bg-transparent p-4',
-    'sm:w-98',
+    'sm:w-96',
     className,
   )}
   {@attach followToasts}

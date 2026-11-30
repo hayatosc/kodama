@@ -121,7 +121,7 @@
                 >
                 {#if agent.unread > 0}
                   <Badge
-                    class="h-4.5 min-w-4.5 justify-center self-center rounded-full bg-live px-1.25 text-primary-foreground"
+                    class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
                     ><span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span
                       class="sr-only">件</span
                     ></Badge

@@ -45,7 +45,7 @@
     'peer rounded-full disabled:opacity-40',
     choiceControl,
     'before:size-1.5 before:scale-0 before:rounded-full before:bg-primary-foreground',
-    'checked:before:scale-100 motion-safe:before:transition-[scale] forced-colors:before:bg-[CanvasText]',
+    'checked:before:scale-100 motion-safe:before:transition-[scale] forced-colors:before:bg-canvas-text',
     className,
   )}
   {...restProps}

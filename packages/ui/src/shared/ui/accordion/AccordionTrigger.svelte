@@ -29,7 +29,7 @@
   <ChevronDownIcon
     aria-hidden="true"
     strokeWidth={1.75}
-    class="size-4 shrink-0 -rotate-90 text-muted-foreground motion-safe:transition-[rotate] motion-safe:duration-200 rtl:rotate-90 [[open]>*>&]:rotate-0"
+    class="size-4 shrink-0 -rotate-90 text-muted-foreground group-open/accordion:rotate-0 motion-safe:transition-[rotate] motion-safe:duration-200 rtl:rotate-90"
   />
   {@render children?.()}
 </summary>

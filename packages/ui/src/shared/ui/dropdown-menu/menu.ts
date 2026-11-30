@@ -102,8 +102,7 @@ export function menuItemClass(
     'disabled:pointer-events-none disabled:opacity-40',
     'aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground aria-disabled:hover:bg-transparent',
     "before:size-4 before:shrink-0 before:content-[''] has-[>svg]:before:hidden",
-    "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-    variant === 'destructive' && 'text-destructive [&_svg]:text-destructive',
+    variant === 'destructive' && 'text-destructive',
     className,
   )
 }

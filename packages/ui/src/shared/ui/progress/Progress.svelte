@@ -29,13 +29,6 @@
   {...attributes}
   class={cn(
     '@container h-1.5 w-full appearance-none overflow-clip rounded-full bg-muted',
-    'forced-colors:border forced-colors:border-[CanvasText]',
-    '[--progress-duration:1.5s] motion-reduce:[--progress-duration:10s] rtl:[--progress-direction:reverse]',
-    'webkit-progress-bar:bg-transparent',
-    'webkit-progress-value:rounded-full webkit-progress-value:bg-primary webkit-progress-value:[transition:inline-size_300ms]',
-    'indeterminate:webkit-progress-value:animate-progress forced-colors:webkit-progress-value:bg-[CanvasText]',
-    'moz-progress-bar:rounded-full moz-progress-bar:bg-primary',
-    'indeterminate:moz-progress-bar:animate-progress forced-colors:moz-progress-bar:bg-[CanvasText]',
     className,
   )}
   {...restProps}

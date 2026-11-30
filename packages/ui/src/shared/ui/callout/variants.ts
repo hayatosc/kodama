@@ -10,8 +10,8 @@ import { cn } from '#shared/lib/utils.js'
 export type CalloutVariant = 'neutral' | 'live' | 'running' | 'destructive'
 
 const BASE = [
-  'grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-xl border px-4 py-3 text-sm',
-  'has-[>svg]:grid-cols-[16px_1fr] has-[>svg]:gap-x-3 [&>svg]:mt-0.5 [&>svg]:size-4',
+  'grid w-full grid-cols-[auto_1fr] items-start gap-y-0.5 rounded-xl border px-4 py-3 text-sm',
+  'has-[>svg]:gap-x-3 [&>svg]:mt-0.5 [&>svg]:size-4',
 ]
 
 const VARIANTS: Record<CalloutVariant, string> = {

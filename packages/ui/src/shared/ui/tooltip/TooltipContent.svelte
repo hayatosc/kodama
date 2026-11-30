@@ -36,10 +36,8 @@
   popover="hint"
   data-slot="tooltip-content"
   class={cn(
-    'max-w-70 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-md',
-    'forced-colors:border forced-colors:border-[CanvasText]',
-    'anchored:inset-auto anchored:my-1.5 anchored:[position-area:block-start] anchored:[position-try-fallbacks:flip-block]',
-    'unanchored:fixed unanchored:inset-auto unanchored:m-0',
+    'anchor-tooltip max-w-72 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-lg',
+    'forced-colors:border forced-colors:border-canvas-text',
     'opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-150',
     'open:opacity-100 open:duration-100 starting:open:opacity-0',
     className,

@@ -108,7 +108,7 @@
         'rounded-t-xl border border-b-0 bg-card',
       )}
     >
-      <div class="flex min-h-5.5 items-center gap-3 px-2 pt-0.5 pb-1 text-xs text-muted-foreground">
+      <div class="flex min-h-6 items-center gap-3 px-2 pt-0.5 pb-1 text-xs text-muted-foreground">
         {#if queue.length > 0}
           <span class="shrink-0 whitespace-nowrap">キュー {queue.length}</span>
         {/if}
@@ -124,7 +124,7 @@
             ><KeyboardKey.Root>Tab</KeyboardKey.Root> でキューに追加</span
           >
         {:else}
-          <span class="ms-auto min-w-0 text-end [word-break:keep-all]"
+          <span class="ms-auto min-w-0 text-end break-keep"
             >実行が終わったら<wbr />順に送ります</span
           >
         {/if}
@@ -141,7 +141,7 @@
               <Button
                 variant="ghost"
                 size="icon-sm"
-                class="size-6.5 rounded-full text-muted-foreground hover:text-foreground"
+                class="size-7 rounded-full text-muted-foreground hover:text-foreground"
                 aria-label={`${index + 1} 件目をキューから外す`}
                 onclick={() => remove(index)}
               >
@@ -155,7 +155,7 @@
   {/if}
   <form
     class={cn(
-      'relative z-10 flex items-end gap-1 p-1.75',
+      'relative z-10 flex items-end gap-1 p-2',
       'rounded-3xl border bg-background shadow-lg transition-colors focus-within:border-input',
     )}
     onsubmit={(event) => {

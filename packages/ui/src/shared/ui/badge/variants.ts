@@ -10,8 +10,8 @@ import { cn } from '#shared/lib/utils.js'
 export type BadgeVariant = 'neutral' | 'outline' | 'live' | 'running' | 'destructive'
 
 const BASE = [
-  'inline-flex h-5.5 w-fit shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2',
-  "text-xs font-semibold whitespace-nowrap [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-3",
+  'inline-flex h-5 w-fit shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2',
+  'text-xs font-semibold whitespace-nowrap',
 ]
 
 const VARIANTS: Record<BadgeVariant, string> = {

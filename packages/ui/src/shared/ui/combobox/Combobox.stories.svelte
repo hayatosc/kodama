@@ -78,7 +78,7 @@
   }}
 >
   <div
-    class="flex min-h-10 w-80 max-w-full items-center justify-between gap-3 rounded-xl border border-border ps-3 pe-2 text-sm"
+    class="flex min-h-10 w-80 max-w-full items-center justify-between gap-3 rounded-xl border ps-3 pe-2 text-sm"
   >
     <span>モデル</span>
     <Combobox label="モデル" options={models} variant="inline" mono bind:value={model} />

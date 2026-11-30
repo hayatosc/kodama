@@ -24,8 +24,7 @@
     'data-[state=active]:bg-muted data-[state=active]:text-foreground',
     "after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:content-['']",
     'data-[state=active]:after:border data-[state=active]:after:border-input',
-    "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-    'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
+    'data-disabled:pointer-events-none data-disabled:opacity-40',
     className,
   )}
   {...restProps}

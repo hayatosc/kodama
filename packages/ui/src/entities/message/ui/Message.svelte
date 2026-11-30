@@ -43,7 +43,7 @@
     data-slot="message"
     data-role="user"
     class={cn(
-      'ms-auto w-fit max-w-[70%] px-3.5 py-1.75',
+      'ms-auto w-fit max-w-3/4 px-3.5 py-2',
       'rounded-3xl bg-primary text-primary-foreground',
       'leading-7 font-semibold wrap-anywhere whitespace-pre-wrap',
       props.class,
@@ -63,11 +63,11 @@
   >
     <span>{@render props.children()}</span>
     {#if props.typing}
-      <span class="inline-flex gap-0.75" aria-hidden="true">
+      <span class="inline-flex gap-1" aria-hidden="true">
         {#each ['', 'motion-safe:[animation-delay:0.2s]', 'motion-safe:[animation-delay:0.4s]'] as delay (delay)}
           <i
             class={cn(
-              'size-1.25 rounded-full bg-muted-foreground motion-safe:animate-typing forced-colors:bg-[CanvasText]',
+              'size-1.5 rounded-full bg-muted-foreground motion-safe:animate-typing forced-colors:bg-canvas-text',
               delay,
             )}
           ></i>

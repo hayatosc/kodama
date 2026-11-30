@@ -30,7 +30,7 @@
   {...restProps}
 >
   <figcaption
-    class="mono-xs flex h-7.5 items-center justify-between border-b ps-3 pe-1.5 text-muted-foreground"
+    class="mono-xs flex h-8 items-center justify-between border-b ps-3 pe-1.5 text-muted-foreground"
   >
     {language}
     <CopyButton for={codeId} what={`${language} のコード`} />

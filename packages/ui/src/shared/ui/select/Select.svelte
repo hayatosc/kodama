@@ -29,18 +29,6 @@
     }),
   )
   const controlled = $derived(attributes['aria-invalid'] !== undefined)
-
-  /**
-   * The menu surface of design/components/Select, faded in from @starting-style. It opens below
-   * the trigger and flips only when it would not fit; the browser's default opens toward whichever
-   * side has more room, which puts it above a trigger in the lower half for no reason.
-   */
-  const picker = [
-    'picker:my-1 picker:max-h-65 picker:rounded-xl picker:border picker:bg-popover picker:p-1 picker:shadow-lg',
-    'picker:[appearance:base-select] picker:[min-inline-size:anchor-size(width)] picker:[position-try-order:normal]',
-    'picker:opacity-0 picker:transition-[opacity,display,overlay] picker:duration-150 picker:transition-discrete',
-    'open:picker:opacity-100 starting:open:picker:opacity-0',
-  ]
 </script>
 
 <!--
@@ -61,15 +49,13 @@
     data-size={size}
     {...attributes}
     class={cn(
-      'col-start-1 row-start-1 inline-flex w-full items-center justify-between gap-2 text-base md:text-sm',
-      'border border-input bg-background',
-      'base-select:[appearance:base-select] base-select:[&::picker-icon]:hidden',
+      'peer col-start-1 row-start-1 inline-flex w-full items-center justify-between gap-2',
+      'border border-input bg-background text-base md:text-sm',
       'user-invalid:border-destructive aria-invalid:border-destructive',
       'disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:h-12',
       size === 'default'
-        ? 'h-9 min-w-55 rounded-lg px-2.5 base-select:pe-8.5'
+        ? 'h-9 min-w-56 rounded-lg px-2.5 base-select:pe-9'
         : 'h-7 rounded-md px-2 hover:bg-accent base-select:pe-8',
-      picker,
     )}
     {@attach controlled ? undefined : syncUserInvalid}
     {...restProps}
@@ -81,7 +67,7 @@
     strokeWidth={1.75}
     class={cn(
       'pointer-events-none col-start-1 row-start-1 hidden size-4 self-center justify-self-end text-muted-foreground',
-      'motion-safe:transition-[rotate] motion-safe:duration-150 base-select:block [select:disabled~&]:opacity-40 [select:open~&]:rotate-180',
+      'peer-open:rotate-180 peer-disabled:opacity-40 motion-safe:transition-[rotate] motion-safe:duration-150 base-select:block',
       size === 'default' ? 'me-2.5' : 'me-2',
     )}
   />

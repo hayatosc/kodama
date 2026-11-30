@@ -60,9 +60,9 @@
     },
   }}
 >
-  <div class="flex max-w-240 flex-col gap-3">
+  <div class="flex max-w-conversation flex-col gap-3">
     <Message role="user">Durable Objects のアラーム、来週の発表用にまとめておいて</Message>
-    <div class="flex max-w-140 flex-col items-start gap-2">
+    <div class="flex max-w-message flex-col items-start gap-2">
       <Message role="thinking">research に論文側を頼んでくる。</Message>
       <ToolCall
         class="w-full"

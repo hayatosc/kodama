@@ -20,8 +20,7 @@
   data-slot="input-group-addon"
   data-align={align}
   class={cn(
-    'flex h-full shrink-0 items-center gap-1.5 text-sm text-muted-foreground [&_svg]:pointer-events-none',
-    "[&_svg:not([class*='size-'])]:size-4",
+    'flex h-full shrink-0 items-center gap-1.5 text-sm text-muted-foreground',
     align === 'inline-start' ? 'order-first ps-3' : 'order-last pe-1.5',
     className,
   )}

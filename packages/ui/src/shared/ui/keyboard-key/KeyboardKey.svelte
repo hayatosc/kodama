@@ -15,8 +15,7 @@
   bind:this={ref}
   data-slot="keyboard-key"
   class={cn(
-    'inline-flex h-5 min-w-5.5 items-center justify-center gap-1 rounded-sm border border-b-2 bg-background px-1.25 font-mono text-xs leading-none',
-    "[&_svg:not([class*='size-'])]:size-3",
+    'inline-flex h-5 min-w-5 items-center justify-center gap-1 rounded-sm border border-b-2 bg-background px-1.5 font-mono text-xs leading-none',
     className,
   )}
   {...restProps}

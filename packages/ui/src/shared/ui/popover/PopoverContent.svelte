@@ -21,9 +21,9 @@
 
   /** Where it opens below the trigger, and the corner it scales from. */
   const placement = {
-    start: 'anchored:[position-area:block-end_span-inline-end] anchored:origin-top-left',
-    center: 'anchored:[position-area:block-end] anchored:origin-top',
-    end: 'anchored:[position-area:block-end_span-inline-start] anchored:origin-top-right',
+    start: 'anchor-end-start',
+    center: 'anchor-end-center',
+    end: 'anchor-end-end',
   }
 
   /**
@@ -75,12 +75,10 @@
   data-align={align}
   style={`position-anchor: --${popover.id}`}
   class={cn(
-    'min-w-55 rounded-xl border bg-popover p-1 shadow-lg',
+    'anchor-popover min-w-56 rounded-xl border bg-popover p-1 shadow-lg',
     'opacity-0 transition-[opacity,scale,display,overlay] transition-discrete duration-150 motion-reduce:duration-100',
     'open:not-data-closing:opacity-100 starting:open:not-data-closing:opacity-0',
     'motion-safe:scale-96 motion-safe:open:not-data-closing:scale-100 motion-safe:starting:open:not-data-closing:scale-96',
-    'anchored:inset-auto anchored:my-1 anchored:[position-try-fallbacks:flip-block,flip-inline,flip-block_flip-inline]',
-    'unanchored:fixed unanchored:inset-auto unanchored:m-0',
     placement[align],
     className,
   )}

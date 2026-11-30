@@ -51,7 +51,7 @@
     <li
       class={cn(
         'relative grid grid-cols-[var(--time-column)_16px_minmax(0,1fr)] items-start gap-x-3',
-        'before:absolute before:inset-y-0 before:start-[calc(var(--time-column)+--spacing(5))] before:w-px before:-translate-x-1/2 before:bg-border',
+        'before:start-[calc(var(--time-column)+--spacing(5))] before:absolute before:inset-y-0 before:w-px before:-translate-x-1/2 before:bg-border',
         'first:before:top-3.5 last:before:bottom-auto last:before:h-3.5 first:last:before:hidden rtl:before:translate-x-1/2',
         'forced-colors:before:bg-[CanvasText]',
         compact ? 'py-1' : 'py-1.5',

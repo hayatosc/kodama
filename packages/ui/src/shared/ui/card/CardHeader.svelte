@@ -14,11 +14,7 @@
 <header
   bind:this={ref}
   data-slot="card-header"
-  class={cn(
-    'grid gap-1 has-[[data-slot=card-action]]:grid-cols-[1fr_auto]',
-    '[&>[data-slot=card-action]]:col-start-2 [&>[data-slot=card-action]]:row-span-2 [&>[data-slot=card-action]]:row-start-1 [&>[data-slot=card-action]]:self-start',
-    className,
-  )}
+  class={cn('grid gap-1 has-data-[slot=card-action]:grid-cols-[1fr_auto]', className)}
   {...restProps}
 >
   {@render children?.()}

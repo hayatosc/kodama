@@ -32,7 +32,6 @@
   class={cn(
     itemVariants({ variant, size }),
     'relative transition-colors has-[[data-slot=item-title]>:is(a,button):hover]:bg-accent',
-    '[&_[data-slot=item-actions]]:relative [&_[data-slot=item-actions]]:z-1',
     className,
   )}
   {...restProps}

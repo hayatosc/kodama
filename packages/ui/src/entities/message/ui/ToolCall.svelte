@@ -158,7 +158,7 @@
         <p class="px-3 pt-1.5 text-xs">返事を待っています · {time}</p>
         <Progress
           aria-label="返事を待っています"
-          class="mt-2.5 block h-0.5 rounded-none bg-border webkit-progress-value:bg-muted-foreground moz-progress-bar:bg-muted-foreground"
+          class="mt-2.5 block h-0.5 rounded-none bg-border [--progress-color:var(--muted-foreground)]"
         />
       </div>
     {:else if props.state === 'error'}
@@ -177,7 +177,7 @@
           class={cn(
             long &&
               !showAll &&
-              'relative max-h-26 overflow-hidden after:absolute after:inset-x-0 after:bottom-0 after:h-10 after:bg-[linear-gradient(transparent,var(--muted))]',
+              'relative max-h-28 overflow-hidden after:absolute after:inset-x-0 after:bottom-0 after:h-10 after:bg-linear-to-b after:from-transparent after:to-muted',
           )}
         >
           <pre

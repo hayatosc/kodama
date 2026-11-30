@@ -144,7 +144,7 @@
     },
   }}
 >
-  <div class="mx-auto max-w-97.5 py-4">
+  <div class="mx-auto max-w-sm py-4">
     <Composer
       agentName="assistant"
       running

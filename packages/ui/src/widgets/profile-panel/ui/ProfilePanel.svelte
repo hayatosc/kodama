@@ -102,18 +102,10 @@
     <Tabs.Content value="details" class="gap-4">
       <SettingsList.Root heading="ルーティン">
         {#each routines as routine (routine.id)}
-          <SettingsList.Value
-            label={routine.name}
-            value={routine.schedule}
-            class="[&>span:last-child]:text-xs"
-          />
+          <SettingsList.Value label={routine.name} value={routine.schedule} valueClass="text-xs" />
         {/each}
         {#if nextAlarm}
-          <SettingsList.Value
-            label="次のアラーム"
-            value={nextAlarm}
-            class="[&>span:last-child]:text-xs"
-          />
+          <SettingsList.Value label="次のアラーム" value={nextAlarm} valueClass="text-xs" />
         {/if}
       </SettingsList.Root>
       <SettingsList.Root heading="設定">
@@ -160,7 +152,7 @@
                   )}
                 >
                   <span class="type-xs flex items-center gap-2 text-muted-foreground">
-                    <Badge class="h-4.5 px-1.5 text-xs">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
+                    <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
                     <span
                       >{memory.source} ·
                       <time datetime={memory.at}>{formatMemoryDate(memory.at)}</time></span

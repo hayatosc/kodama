@@ -29,7 +29,7 @@
 </Story>
 
 <Story name="With an action" asChild>
-  <Empty.Root class="w-96 max-w-full border border-dashed border-border">
+  <Empty.Root class="w-96 max-w-full border border-dashed">
     <Empty.Media><BrainIcon strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
     <Empty.Title>記憶はまだありません</Empty.Title>
     <Empty.Description>

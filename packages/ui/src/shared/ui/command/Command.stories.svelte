@@ -19,7 +19,7 @@
 </script>
 
 <Story name="Default" asChild>
-  <div class="w-65 max-w-full rounded-xl border border-border bg-popover">
+  <div class="w-64 max-w-full rounded-xl border bg-popover">
     <Command.Root>
       <Command.Input placeholder="検索" aria-label="エージェントを検索" />
       <Command.List>

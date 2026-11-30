@@ -79,9 +79,7 @@
   popover="auto"
   data-slot="dropdown-menu-content"
   class={cn(
-    'min-w-50 rounded-xl border bg-popover p-1 shadow-lg',
-    'anchored:inset-auto anchored:my-1 anchored:[position-area:block-end_span-inline-end] anchored:[position-try-fallbacks:flip-block,flip-inline,flip-block_flip-inline]',
-    'unanchored:fixed unanchored:inset-auto unanchored:m-0',
+    'anchor-popover min-w-48 anchor-end-start rounded-xl border bg-popover p-1 shadow-lg',
     'opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-150',
     'open:opacity-100 open:duration-100 starting:open:opacity-0',
     'motion-safe:-translate-y-1 motion-safe:open:translate-y-0 motion-safe:starting:open:-translate-y-1',

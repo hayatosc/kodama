@@ -26,7 +26,6 @@ const BASE = [
   'motion-safe:active:scale-[0.97] motion-reduce:active:opacity-80',
   'disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none',
   'aria-disabled:pointer-events-none aria-disabled:opacity-40',
-  "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
 ]
 
 const VARIANTS: Record<ButtonVariant, string> = {

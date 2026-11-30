@@ -24,12 +24,7 @@
   bind:open
   name={accordion?.name}
   data-slot="accordion-item"
-  class={cn(
-    'border-b details-content:overflow-clip details-content:contain-layout details-content:[interpolate-size:allow-keywords]',
-    'not-open:details-content:h-0',
-    'motion-safe:details-content:transition-[block-size,content-visibility] motion-safe:details-content:transition-discrete motion-safe:details-content:duration-200 motion-safe:details-content:ease-[ease-in-out]',
-    className,
-  )}
+  class={cn('group/accordion border-b', className)}
   {...restProps}
 >
   {@render children?.()}

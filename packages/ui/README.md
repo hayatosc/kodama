@@ -89,14 +89,7 @@ and `#shared/*` aliases.
   interactively; `pnpm dlx shadcn-svelte@1.7.2 add <name>` still adds a bits-ui component to
   restyle, where no native element fits; rename its files to PascalCase after the component
   (`accordion-item.svelte` becomes `AccordionItem.svelte`), as every component here is named.
-- Styles are Tailwind utilities directly on each element or subcomponent (`Select.Item`,
-  `Select.Group`, `Select.Separator`, etc.), including what native elements need: the dialog and
-  popover transitions and backdrop, the select's menu, the checkbox, radio, and slider drawn on
-  their native inputs, the `<details>` chevron and slide, and the progress bar and spinner.
-  `src/app/styles/index.css` holds `@theme` defaults (`120ms ease-out`, named layout widths, and
-  keyframes), `@layer base` defaults (border color, cursor, focus ring), and custom variants
-  (`anchored:`, `unanchored:`, `base-select:`, `picker:`, `checkmark:`, and the `webkit-*` /
-  `moz-*` pseudo-element variants). Icons, the check marks and chevrons of native controls
+- Styles are Tailwind utilities directly on each element or subcomponent, while `src/app/styles/index.css` locks `@theme` to discrete spacing steps, named layout widths, and design-system colors/weights/radii/shadows (`120ms ease-out`, keyframes, enforced by `src/app/styles/styles.test.ts`), provides `anchor-*` `@utility` helpers for CSS anchor positioning, and holds `@layer base` defaults (border color, cursor, focus ring, icon sizing, and native `<select>` / `<input type="range">` / `<progress>` / `<details>` pseudo-element rules) alongside `dark:` and `base-select:` variants. Icons, the check marks and chevrons of native controls
   included, are `@lucide/svelte` components; where an element cannot hold one (`<input>`,
   `<select>`), a wrapper holds both, as Switch does. Two kinds of component keep a scoped
   `<style>`: the agent illustrations (`Bird`, `Birdhouse`, `AgentAvatar`), whose SVG strokes and

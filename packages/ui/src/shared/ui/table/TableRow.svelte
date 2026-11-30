@@ -16,8 +16,8 @@
   class={cn(
     'transition-colors hover:bg-accent/60',
     // A selected row is more than a darker hover: a bar in the text color marks its start edge.
-    'has-[[aria-selected=true]]:bg-accent has-[[aria-selected=true]]:shadow-[inset_2px_0_0_var(--foreground)]',
-    'forced-colors:has-[[aria-selected=true]]:bg-[Highlight] forced-colors:has-[[aria-selected=true]]:text-[HighlightText]',
+    'has-aria-selected:bg-accent has-aria-selected:inset-shadow-selected',
+    'forced-colors:has-aria-selected:bg-highlight forced-colors:has-aria-selected:text-highlight-text',
     className,
   )}
   {...restProps}

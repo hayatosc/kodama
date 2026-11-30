@@ -13,7 +13,7 @@
 <div
   bind:this={ref}
   data-slot="item-actions"
-  class={cn('flex shrink-0 items-center gap-1', className)}
+  class={cn('relative z-1 flex shrink-0 items-center gap-1', className)}
   {...restProps}
 >
   {@render children?.()}

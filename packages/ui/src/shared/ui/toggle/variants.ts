@@ -18,9 +18,8 @@ const BASE = [
   'transition-[color,background-color,border-color]',
   'hover:bg-accent hover:text-foreground',
   'aria-pressed:border-input aria-pressed:bg-accent aria-pressed:text-foreground',
-  'forced-colors:aria-pressed:bg-[Highlight] forced-colors:aria-pressed:text-[HighlightText]',
+  'forced-colors:aria-pressed:bg-highlight forced-colors:aria-pressed:text-highlight-text',
   'disabled:pointer-events-none disabled:opacity-40',
-  "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
 ]
 
 const VARIANTS: Record<ToggleVariant, string> = {
