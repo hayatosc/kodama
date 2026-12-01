@@ -33,6 +33,10 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
   SubmissionResponse,
+  MemoryPage,
+  MemoryQuery,
+  ScheduledTaskPage,
+  ScheduledTaskQuery,
   AgentStatus,
   AgentSummary,
   ConfigVersion,
@@ -53,6 +57,8 @@ import { managementDb } from './control-plane/db.ts'
 import type { AgentUse } from './control-plane/lifecycle.ts'
 import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
+import { agentScope, memoryDb } from './memory/store/db.ts'
+import { listScopeMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
@@ -67,6 +73,8 @@ import {
   RenameAgentSchema,
   NotificationQuerySchema,
   NotificationReadSchema,
+  MemoryQuerySchema,
+  ScheduledTaskQuerySchema,
   parseAgentId,
   parseAgentRef,
   parseIngestEvent,
@@ -493,6 +501,34 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     using page = await (await this.#agent(agentId, 'read')).notifications(input)
     return {
       notifications: page.notifications,
+      ...(page.nextBefore === undefined ? {} : { nextBefore: page.nextBefore }),
+    }
+  }
+
+  /** The admitted working agent's reservations; paused and archived agents remain readable. */
+  async scheduledTasks(
+    agentId: string,
+    query: ScheduledTaskQuery = {},
+  ): Promise<ScheduledTaskPage> {
+    const input = parseInput(ScheduledTaskQuerySchema, query)
+    using page = await (await this.#agent(agentId, 'read')).scheduledTasks(input)
+    return {
+      tasks: page.tasks,
+      ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
+    }
+  }
+
+  /**
+   * The admitted working agent's own active memories, newest first. Shared spaces are not
+   * included, and reading does not count as a use.
+   */
+  async memories(agentId: string, query: MemoryQuery = {}): Promise<MemoryPage> {
+    const input = parseInput(MemoryQuerySchema, query)
+    const id = parseAgentId(agentId)
+    await admitAgent(managementDb(this.env.MANAGEMENT_DB), id, 'read')
+    const page = await listScopeMemories(memoryDb(this.env.MEMORY_DB), agentScope(id), input)
+    return {
+      memories: page.memories,
       ...(page.nextBefore === undefined ? {} : { nextBefore: page.nextBefore }),
     }
   }

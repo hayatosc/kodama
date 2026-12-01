@@ -809,3 +809,33 @@ describe('scheduled dispatch and receipts', () => {
     }
   })
 })
+
+describe('scheduledTasks', () => {
+  it('lists reservations with their rule and next time, filtered by state', async () => {
+    const id = await enabled()
+    const task = await due(id, true)
+    const page = await exports.default.scheduledTasks(id)
+    expect(page).toEqual({
+      tasks: [
+        {
+          taskId: task.id,
+          rule: task.rule,
+          instruction: 'Read https://example.org/scheduled-only',
+          category: 'schedule',
+          sessionMode: 'new',
+          state: 'active',
+          nextDue: task.nextDue,
+        },
+      ],
+    })
+    expect((await exports.default.scheduledTasks(id, { state: 'paused' })).tasks).toEqual([])
+  })
+
+  it('rejects an invalid cursor before reaching the agent', async () => {
+    const id = await enabled()
+    for (const cursor of ['', 'x'.repeat(101)])
+      await expect(Promise.resolve(exports.default.scheduledTasks(id, { cursor }))).rejects.toThrow(
+        TypeError,
+      )
+  })
+})

@@ -28,6 +28,7 @@ import insertSkill from './insert_skill.sql'
 import insertTaskProgress from './insert_task_progress.sql'
 import listActiveRecordContents from './list_active_record_contents.sql'
 import listActiveRecordsById from './list_active_records_by_id.sql'
+import listAgentMemories from './list_agent_memories.sql'
 import listChangedScopesAfter from './list_changed_scopes_after.sql'
 import listChangedScopesAll from './list_changed_scopes_all.sql'
 import listChangedScopesWrap from './list_changed_scopes_wrap.sql'
@@ -87,6 +88,7 @@ export const queries = {
   insertTaskProgress,
   listActiveRecordContents,
   listActiveRecordsById,
+  listAgentMemories,
   listChangedScopesAfter,
   listChangedScopesAll,
   listChangedScopesWrap,
