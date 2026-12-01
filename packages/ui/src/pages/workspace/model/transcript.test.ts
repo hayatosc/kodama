@@ -145,14 +145,11 @@ describe('lookOf', () => {
     expect(activityOf(broken)).toBe('答えられませんでした')
   })
 
-  test('stretches when a reservation wakes it', () => {
+  test('stretches when a reservation wakes it, and a new run ends a passing pose', () => {
     const live = play([event.runStart(1), event.entry(scheduledEntry(1, 'task-1', 0))])
     expect(lookOf(live, 1001)).toEqual({ pose: 'stretch' })
-    expect(
-      lookOf(play([event.entry(scheduledEntry(1, 'task-1', 0)), event.runStart(1)]), 1001),
-    ).toEqual({
-      pose: 'stretch',
-    })
+    const next = play([event.unanswered(1, 'aborted'), event.runStart(2)])
+    expect(lookOf(next, 1001)).toEqual({ pose: 'idle' })
   })
 })
 

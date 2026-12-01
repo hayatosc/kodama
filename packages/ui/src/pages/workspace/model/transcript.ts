@@ -284,7 +284,7 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
     case 'snapshot':
       return fromSnapshot(event)
     case 'run_start':
-      return { ...live, running: true, outcome: undefined }
+      return { ...live, running: true, outcome: undefined, flash: undefined }
     case 'run_end':
       return { ...live, running: false, draft: undefined }
     case 'message_start':
