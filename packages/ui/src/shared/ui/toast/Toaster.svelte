@@ -92,6 +92,12 @@
     item.action?.onclick()
     close(item, element).catch(() => undefined)
   }
+
+  const toastItem = cn(
+    'flex items-start gap-3 rounded-xl border bg-popover p-4 shadow-lg',
+    'transition-opacity duration-150 starting:opacity-0',
+    'motion-safe:transition-[opacity,translate] motion-safe:starting:translate-y-2',
+  )
 </script>
 
 <!--
@@ -120,12 +126,7 @@
         data-slot="toast"
         data-variant={item.variant}
         inert={item.closing}
-        class={cn(
-          'flex items-start gap-3 rounded-xl border bg-popover p-4 shadow-lg',
-          'transition-opacity duration-150 starting:opacity-0',
-          'motion-safe:transition-[opacity,translate] motion-safe:starting:translate-y-2',
-          item.closing && 'opacity-0 motion-safe:translate-x-4',
-        )}
+        class={cn(toastItem, item.closing && 'opacity-0 motion-safe:translate-x-4')}
         {@attach autoDismiss(item)}
       >
         {#if item.variant === 'success'}

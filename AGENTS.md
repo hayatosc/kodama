@@ -27,7 +27,7 @@ pnpm monorepo (`packages/agents`, `packages/ui`) plus `design/` (design-system e
 - `src/app/styles/index.css`: Tailwind v4 + `kiso.css` reset, locked `@theme inline` tokens, `@custom-variant`s, small `@utility` helpers, and bare `@layer base` defaults (no `[data-slot]` rules or `@apply`).
 - `src/shared/styles/tokens.css`: copy of `design/tokens.css` without CDN font imports (`tokens.test.ts` checks parity; Oxfmt ignores it).
 - `src/shared/ui/`: native elements first (`<dialog>`, Popover API, customizable `<select>`, `switch`), `bits-ui` otherwise. Style via Tailwind classes (`cn()` / `variants()` from `#shared/lib/utils.js`, shared presets in `#shared/lib/styles.js`), lucide icons (never hand-written SVG), and no `<style>` blocks except agent illustrations (`Bird`, `Birdhouse`, `AgentAvatar`) and `Prose`.
-- Oxfmt sorts Tailwind classes; Oxlint (`better-tailwindcss` + `no-restricted-imports` in `vite.config.ts`) enforces class hygiene, no arbitrary `px`, and no `clsx` / `tailwind-merge` / `tailwind-variants`.
+- Oxfmt sorts Tailwind classes; Oxlint (`better-tailwindcss` + `no-restricted-imports` in `vite.config.ts`) enforces `@theme`-only classes, logical horizontal properties, and bans arbitrary `px`/colors/`z-[...]`, `dark:`, `transition-all`, `h-screen`, `backdrop-blur`, and legacy class libs. Put multi-line `cn()`/`variants()` in `<script>` so Oxlint checks them, reuse `#shared/ui/*` primitives instead of styling raw elements, and never add decorations outside `design/`.
 - Stories live beside components as `<Name>.stories.svelte`. Update `design/` in the Design System artifact first, then export.
 
 ## Commands

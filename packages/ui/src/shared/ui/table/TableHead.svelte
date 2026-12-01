@@ -9,6 +9,10 @@
     children,
     ...restProps
   }: WithElementRef<HTMLThAttributes, HTMLTableCellElement> = $props()
+
+  const head = cn(
+    'h-10 border-b px-3 text-start align-middle text-xs font-normal whitespace-nowrap text-muted-foreground',
+  )
 </script>
 
 <!-- A header cell: `col` heads a column (the default), `row` heads a row. -->
@@ -17,7 +21,7 @@
   data-slot="table-head"
   {scope}
   class={cn(
-    'h-10 border-b px-3 text-start align-middle text-xs font-normal whitespace-nowrap text-muted-foreground',
+    head,
     scope === 'row' && 'h-auto py-2.5 text-sm font-semibold text-foreground',
     className,
   )}

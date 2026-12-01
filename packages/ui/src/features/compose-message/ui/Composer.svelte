@@ -88,6 +88,17 @@
       addToQueue()
     }
   }
+
+  const queueSheet = cn(
+    'relative z-0 mx-5 -mb-px flex flex-col gap-0.5 px-1.5 pt-1.5 pb-2',
+    'rounded-t-xl border border-b-0 bg-card',
+  )
+
+  const promptInput = cn(
+    'max-h-[8lh] min-w-0 flex-1 resize-none self-center bg-transparent px-2 py-1 text-base/6 outline-none',
+    'field-sizing-content placeholder:text-muted-foreground',
+    'placeholder-shown:field-sizing-fixed placeholder-shown:h-8 placeholder-shown:truncate',
+  )
 </script>
 
 <!--
@@ -100,14 +111,7 @@
 -->
 <div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
-    <div
-      role="group"
-      aria-label="キュー"
-      class={cn(
-        'relative z-0 mx-5 -mb-px flex flex-col gap-0.5 px-1.5 pt-1.5 pb-2',
-        'rounded-t-xl border border-b-0 bg-card',
-      )}
-    >
+    <div role="group" aria-label="キュー" class={queueSheet}>
       <div class="flex min-h-6 items-center gap-3 px-2 pt-0.5 pb-1 text-xs text-muted-foreground">
         {#if queue.length > 0}
           <span class="shrink-0 whitespace-nowrap">キュー {queue.length}</span>
@@ -173,11 +177,7 @@
       {placeholder}
       aria-label={placeholder}
       aria-describedby={canQueue && !mobile ? hintId : undefined}
-      class={cn(
-        'max-h-[8lh] min-w-0 flex-1 resize-none self-center bg-transparent px-2 py-1 text-base/6 outline-none',
-        'field-sizing-content placeholder:text-muted-foreground',
-        'placeholder-shown:field-sizing-fixed placeholder-shown:h-8 placeholder-shown:truncate',
-      )}
+      class={promptInput}
       {onkeydown}></textarea>
     {#if running && !typed}
       <Button size="icon-sm" class="rounded-full" aria-label="停止" onclick={oncancel}>

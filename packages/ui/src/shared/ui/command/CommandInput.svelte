@@ -9,6 +9,17 @@
     value = $bindable(''),
     ...restProps
   }: CommandPrimitive.InputProps = $props()
+
+  const wrapper = cn(
+    'sticky top-0 z-10 -mx-1 -mt-1 mb-1 flex h-10 shrink-0 items-center gap-2',
+    'rounded-t-xl border-b bg-popover px-3 text-muted-foreground',
+    'has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring',
+  )
+
+  const input = cn(
+    'h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none',
+    'placeholder:text-muted-foreground',
+  )
 </script>
 
 <!--
@@ -16,23 +27,13 @@
   ring of its own, so the row shows the focus ring (an inset outline, inside the scroll area, so
   it is not clipped and stays visible in forced colors mode).
 -->
-<div
-  data-slot="command-input-wrapper"
-  class={cn(
-    'sticky top-0 z-10 -mx-1 -mt-1 mb-1 flex h-10 shrink-0 items-center gap-2',
-    'rounded-t-xl border-b bg-popover px-3 text-muted-foreground',
-    'has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring',
-  )}
->
+<div data-slot="command-input-wrapper" class={wrapper}>
   <SearchIcon class="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
   <CommandPrimitive.Input
     bind:value
     bind:ref
     data-slot="command-input"
-    class={cn(
-      'h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground',
-      className,
-    )}
+    class={cn(input, className)}
     {...restProps}
   />
 </div>
