@@ -1,0 +1,174 @@
+/**
+ * The workspace's live state: each agent's events from `AgentService.subscribe`, folded with
+ * {@link applyEvent}, and what the screen draws from them: the rows' poses, states, and lines,
+ * the letters flying between agents, and the queue behind a run.
+ *
+ * @module
+ */
+
+import {
+  activityOf,
+  applyEvent,
+  emptyLive,
+  failed,
+  lookOf,
+  type AgentLive,
+  type TurnItem,
+} from './transcript.js'
+import type { AgentPose } from '#entities/agent/index.js'
+import type { QueuedMessage } from '#features/compose-message/index.js'
+import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
+import type { AgentEvent } from '@kodama/agents/protocol'
+
+/** A letter flying from one agent's avatar to another's, for `contact_agent`. */
+export type Flight = { id: number; from: string; to: string }
+
+/** Poses an agent rests in between runs; any other registry pose rests as `idle`. */
+const RESTING: ReadonlySet<AgentPose> = new Set(['idle', 'live', 'sleep', 'worried', 'paused'])
+
+/** The agent a `contact_agent` target names: a UUID, a slug, or a unique UUID prefix. */
+export function resolveTarget(
+  agents: readonly SidebarAgent[],
+  target: string,
+): SidebarAgent | undefined {
+  const exact = agents.find((agent) => agent.agentId === target || agent.slug === target)
+  if (exact) return exact
+  const prefixed = agents.filter((agent) => agent.agentId.startsWith(target))
+  return prefixed.length === 1 ? prefixed[0] : undefined
+}
+
+/** The target of a `contact_agent` call, from its arguments. */
+function targetOf(args: unknown): string | undefined {
+  if (typeof args !== 'object' || args === null || !('target' in args)) return undefined
+  return typeof args.target === 'string' ? args.target : undefined
+}
+
+/** The first line of the last reply, for an idle agent's row. */
+function lastReply(items: readonly TurnItem[]): string | undefined {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]
+    if (item?.kind === 'assistant') return item.text.trim().split('\n')[0]
+  }
+  return undefined
+}
+
+/**
+ * A live workspace over the registry rows `registry` returns. Rows without events stay as the
+ * registry and notifications describe them.
+ *
+ * @param clock - The time events happen at; tests and stories pass their own.
+ */
+export function createLiveWorkspace(
+  registry: () => readonly SidebarAgent[],
+  clock: () => number = Date.now,
+) {
+  const lives: Record<string, AgentLive> = $state({})
+  const lastAt: Record<string, number> = $state({})
+  /** Follow-ups this screen sent, by submission ID, so the queue can show their text. */
+  const sent: Record<number, string> = $state({})
+  let flights: Flight[] = $state([])
+  let now = $state(clock())
+  let nextFlight = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  /** Wakes once the earliest passing pose ends, so the avatar returns to rest on its own. */
+  function wake(): void {
+    clearTimeout(timer)
+    const ends = Object.values(lives).flatMap((live) =>
+      live.flash && live.flash.until > now ? [live.flash.until] : [],
+    )
+    if (ends.length === 0) return
+    timer = setTimeout(
+      () => {
+        now = clock()
+        wake()
+      },
+      Math.min(...ends) - now,
+    )
+  }
+
+  /** Sends a letter for a contact: out when the call starts, back when it returns. */
+  function fly(agentId: string, item: AgentEvent): void {
+    if (item.type === 'tool_execution_start' && item.toolName === 'contact_agent') {
+      const target = resolveTarget(registry(), targetOf(item.args) ?? '')
+      if (target) flights.push({ id: nextFlight++, from: agentId, to: target.agentId })
+    }
+    if (item.type === 'tool_execution_end' && item.toolName === 'contact_agent') {
+      const call = lives[agentId]?.items.find(
+        (entry) => entry.kind === 'tool' && entry.toolCallId === item.toolCallId,
+      )
+      const target =
+        call?.kind === 'tool' ? resolveTarget(registry(), targetOf(call.args) ?? '') : undefined
+      if (target) flights.push({ id: nextFlight++, from: target.agentId, to: agentId })
+    }
+  }
+
+  /** The registry row with what the agent's events say about it now. */
+  function decorate(row: SidebarAgent): SidebarAgent {
+    const live = lives[row.agentId]
+    if (!live || row.status === 'paused' || row.status === 'archived') return row
+    const rest = RESTING.has(row.avatar.pose) ? row.avatar.pose : 'idle'
+    const status = live.running
+      ? 'running'
+      : failed(live)
+        ? 'error'
+        : live.inbox.length > 0
+          ? 'queued'
+          : row.status === 'running'
+            ? 'live'
+            : row.status
+    const at = lastAt[row.agentId]
+    return {
+      ...row,
+      status,
+      avatar: { color: row.avatar.color, ...lookOf(live, now, rest) },
+      latest: activityOf(live) ?? lastReply(live.items) ?? row.latest,
+      latestAt: at === undefined ? row.latestAt : new Date(at).toISOString(),
+    }
+  }
+
+  return {
+    /** The registry rows as the screen shows them now. */
+    get agents(): SidebarAgent[] {
+      return registry().map(decorate)
+    },
+    /** Letters in the air; the screen calls {@link land} when one arrives. */
+    get flights(): readonly Flight[] {
+      return flights
+    },
+    /** One agent's conversation and run. */
+    live(agentId: string): AgentLive {
+      return lives[agentId] ?? emptyLive()
+    },
+    /** The follow-ups waiting behind an agent's run, with the text this screen sent. */
+    queue(agentId: string): QueuedMessage[] {
+      return (lives[agentId]?.inbox ?? []).map((submissionId) => ({
+        submissionId,
+        text: sent[submissionId] ?? '',
+      }))
+    },
+    /** One event from an agent's stream. */
+    dispatch(agentId: string, item: AgentEvent): void {
+      now = clock()
+      fly(agentId, item)
+      lives[agentId] = applyEvent(lives[agentId] ?? emptyLive(), item, now)
+      lastAt[agentId] = now
+      wake()
+    },
+    /** Remembers the text of a follow-up this screen sent, by its submission ID. */
+    remember(submissionId: number, text: string): void {
+      sent[submissionId] = text
+    },
+    /** A letter arrived. */
+    land(id: number): void {
+      flights = flights.filter((flight) => flight.id !== id)
+    },
+    /** Stops the timer; call when the screen goes away. */
+    dispose(): void {
+      clearTimeout(timer)
+    },
+  }
+}
+
+/** The live workspace {@link createLiveWorkspace} returns. */
+export type LiveWorkspace = ReturnType<typeof createLiveWorkspace>

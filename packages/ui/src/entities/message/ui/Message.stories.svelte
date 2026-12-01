@@ -5,7 +5,7 @@
   import type { PeerSender } from '../model/message.js'
 
   const research: PeerSender = {
-    slug: 'research',
+    name: 'research',
     agentId: '7f3a9c21-4d1e-4b8a-9c3f-2e6d8a1b5c07',
     hop: 1,
     color: 'violet',

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronLeft, Info, X } from '@lucide/svelte'
+  import { ChevronLeft, Info, Mail, X } from '@lucide/svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
@@ -7,14 +7,15 @@
   import * as Drawer from '#shared/ui/drawer/index.js'
   import { Sidebar, type SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import { ProfilePanel } from '#widgets/profile-panel/index.js'
+  import type { Flight } from '../model/live.svelte.js'
   import type { ComponentProps, Snippet } from 'svelte'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
-    main,
     agents,
-    system,
+    mainAgentId,
     account,
-    currentSlug = $bindable(),
+    currentAgentId = $bindable(),
     profile,
     provider = $bindable(''),
     model = $bindable(''),
@@ -23,18 +24,23 @@
     detailsOpen = $bindable(false),
     composer,
     children,
+    peek = false,
+    flights = [],
+    onland,
     now = new Date(),
+    class: className,
   }: {
-    /** The main agent, at the top of the list and on screen when nothing else is chosen. */
-    main: SidebarAgent
-    /** The other working agents. */
+    /** Every agent `AgentService.listAgents` returns, with what the screen shows about it now. */
     agents: readonly SidebarAgent[]
-    /** The dedicated agents, under 「システム」. */
-    system: readonly SidebarAgent[]
-    /** The signed-in user, at the bottom of the list. */
+    /** The working agent the operator picked as main, a UI setting; the registry has none. */
+    mainAgentId?: string
+    /** The signed-in operator, at the bottom of the list. */
     account: { name: string }
-    /** The agent on screen; choosing a row in the list sets it. Unset means the main agent. */
-    currentSlug?: string
+    /**
+     * The agent on screen; choosing a row in the list sets it. Unset means the main agent, or the
+     * first working agent without one.
+     */
+    currentAgentId?: string
     /** The agent on screen as the right pane, or the details sheet, shows it. */
     profile: Omit<
       ComponentProps<typeof ProfilePanel>,
@@ -55,8 +61,19 @@
     composer: Snippet<[mobile: boolean]>
     /** The conversation, which scrolls above the Composer. */
     children: Snippet
+    /**
+     * The operator is typing while the agent runs: its bird listens, peering over the Composer
+     * (design/components/AgentAvatar — User is typing).
+     */
+    peek?: boolean
+    /** Letters in the air between agents' avatars, for `contact_agent`. */
+    flights?: readonly Flight[]
+    /** A letter arrived, or had nowhere on screen to fly. */
+    onland?: (id: number) => void
     /** The time the list and the activity are written against; mock data passes a fixed one. */
     now?: Date
+    /** Classes for the root; it fills the viewport's height (`h-dvh`) unless told otherwise. */
+    class?: string
   } = $props()
 
   /** Tailwind's `lg` and `xl`: below 1024px is a phone, from 1280px the details are a pane. */
@@ -66,12 +83,52 @@
   let tab: 'details' | 'memory' | 'tools' = $state('details')
 
   const current = $derived(
-    [main, ...agents, ...system].find((agent) => agent.slug === currentSlug) ?? main,
+    agents.find((agent) => agent.agentId === currentAgentId) ??
+      agents.find((agent) => agent.agentId === mainAgentId) ??
+      agents.find((agent) => agent.kind === 'working'),
   )
-  const dedicated = $derived(current.kind === 'dedicated')
 
-  function choose(slug: string): void {
-    currentSlug = slug
+  let root: HTMLElement | undefined = $state()
+
+  /**
+   * Flies a letter from one agent's avatar to another's on an arc, with the Web Animations API.
+   * Without both avatars on screen, or under reduced motion, it lands at once.
+   */
+  function flight(item: Flight): Attachment<HTMLElement> {
+    return (letter) => {
+      const avatar = (agentId: string) =>
+        root?.querySelector(`[data-agent-id="${agentId}"] .avatar`)?.getBoundingClientRect()
+      const from = avatar(item.from)
+      const to = avatar(item.to)
+      const box = root?.getBoundingClientRect()
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (!from || !to || !box || still) {
+        onland?.(item.id)
+        return
+      }
+      const point = (rect: DOMRect) => ({
+        x: rect.left - box.left + rect.width / 2 - 10,
+        y: rect.top - box.top + rect.height / 2 - 10,
+      })
+      const [a, b] = [point(from), point(to)]
+      const lift = Math.min(60, Math.abs(b.y - a.y) / 2 + 24)
+      const animation = letter.animate(
+        [
+          { transform: `translate(${a.x}px, ${a.y}px) scale(0.6)` },
+          {
+            transform: `translate(${(a.x + b.x) / 2 + 40}px, ${Math.min(a.y, b.y) - lift}px) scale(1.1) rotate(-12deg)`,
+          },
+          { transform: `translate(${b.x}px, ${b.y}px) scale(0.6)` },
+        ],
+        { duration: 900, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
+      )
+      animation.finished.then(() => onland?.(item.id)).catch(() => {})
+      return () => animation.cancel()
+    }
+  }
+
+  function choose(agentId: string): void {
+    currentAgentId = agentId
     pane = 'conversation'
   }
 </script>
@@ -85,7 +142,11 @@
   button, and the details open as a sheet from the bottom. The conversation has no header bar on
   wider screens; the list's current row and the details already say who it is with.
 -->
-<div data-slot="workspace" class="flex h-dvh overflow-hidden bg-background">
+<div
+  bind:this={root}
+  data-slot="workspace"
+  class={cn('relative flex h-dvh overflow-hidden bg-background', className)}
+>
   {#if !phone.current}
     {@render list()}
   {:else if pane === 'list'}
@@ -93,26 +154,22 @@
     <main class="flex min-w-0 flex-1">{@render list()}</main>
   {/if}
 
-  {#if !phone.current || pane === 'conversation'}
-    <main aria-label={`${current.slug} との会話`} class="relative flex min-w-0 flex-1 flex-col">
+  {#if current && (!phone.current || pane === 'conversation')}
+    <main
+      aria-label={`${current.displayName} との会話`}
+      class="relative flex min-w-0 flex-1 flex-col"
+    >
       {#if phone.current}
         <header class="flex h-14 shrink-0 items-center gap-2 border-b px-2">
           <Button variant="ghost" size="icon" aria-label="戻る" onclick={() => (pane = 'list')}>
             <ChevronLeft aria-hidden="true" strokeWidth={1.75} />
           </Button>
-          <AgentAvatar
-            color={dedicated ? 'system' : current.avatar.color}
-            pose={current.avatar.pose}
-            size={32}
-          />
+          <span class="contents" data-agent-id={current.agentId}>
+            <AgentAvatar {...current.avatar} size={32} />
+          </span>
           <div class="flex min-w-0 flex-1 flex-col">
-            <h1
-              class={cn(
-                'truncate font-display text-base/snug font-semibold',
-                dedicated && 'font-mono text-sm',
-              )}
-            >
-              {current.slug}
+            <h1 class="truncate font-display text-base/snug font-semibold">
+              {current.displayName}
             </h1>
             <p class="truncate text-xs text-muted-foreground">
               <span class={statusTextVariants({ status: current.status }) || undefined}
@@ -125,7 +182,7 @@
         </header>
       {:else}
         <!-- No header bar here; the heading is for screen readers moving by headings. -->
-        <h1 class="sr-only">{current.slug}</h1>
+        <h1 class="sr-only">{current.displayName}</h1>
         {#if !wide.current}
           <div class="absolute inset-e-3 top-3 z-10">{@render detailsButton()}</div>
         {/if}
@@ -137,7 +194,19 @@
         </div>
       </div>
       <div class="shrink-0 px-3 pt-1 pb-safe lg:px-10 lg:pt-4">
-        {@render composer(phone.current)}
+        <div class="relative mx-auto w-full max-w-composer">
+          <!-- Behind the Composer, so only its head clears the top edge. -->
+          <span
+            aria-hidden="true"
+            class={cn(
+              'pointer-events-none absolute inset-e-16 top-0 z-0 transition-[translate,opacity] duration-300 ease-out motion-reduce:transition-none',
+              peek ? '-translate-y-7 opacity-100' : 'translate-y-2 opacity-0',
+            )}
+          >
+            <AgentAvatar color={current.avatar.color} pose="listen" size={36} badge={false} />
+          </span>
+          {@render composer(phone.current)}
+        </div>
       </div>
     </main>
   {/if}
@@ -156,7 +225,7 @@
     <Drawer.Root bind:open={detailsOpen}>
       <Drawer.Content
         side={phone.current ? 'bottom' : 'right'}
-        aria-label={`${profile.agent.slug} の詳細`}
+        aria-label={`${profile.agent.displayName} の詳細`}
         showCloseButton={false}
         class={cn(phone.current ? 'rounded-t-3xl px-4 pt-2 open:gap-2' : 'w-panel p-0')}
       >
@@ -187,15 +256,23 @@
       </Drawer.Content>
     </Drawer.Root>
   {/if}
+  {#each flights as item (item.id)}
+    <span
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-s-0 top-0 z-20 grid size-5 place-items-center rounded-sm bg-background text-foreground shadow-sm"
+      {@attach flight(item)}
+    >
+      <Mail class="size-4" strokeWidth={1.75} />
+    </span>
+  {/each}
 </div>
 
 {#snippet list()}
   <Sidebar
-    {main}
     {agents}
-    {system}
+    {mainAgentId}
     {account}
-    currentSlug={phone.current ? undefined : current.slug}
+    currentAgentId={phone.current ? undefined : current?.agentId}
     onselect={choose}
     mobile={phone.current}
     {now}

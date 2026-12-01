@@ -281,6 +281,9 @@ importers:
         specifier: 1.2.4
         version: 1.2.4
     devDependencies:
+      '@kodama/agents':
+        specifier: workspace:*
+        version: link:../agents
       '@rsvelte/svelte-check':
         specifier: 0.5.32
         version: 0.5.32

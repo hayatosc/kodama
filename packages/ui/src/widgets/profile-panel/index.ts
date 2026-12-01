@@ -7,14 +7,19 @@
 
 /** Who the agent is, what runs it, what it remembers, and which tools it may use. */
 export { default as ProfilePanel } from './ui/ProfilePanel.svelte'
-/** The panel's data, the memory kinds' words, and the memory search and date. */
+/** The panel's data, the words for memory kinds, origins, and tool policies, and how it writes them. */
 export {
   MEMORY_KIND_WORDS,
+  MEMORY_ORIGIN_WORDS,
+  TOOL_POLICY_WORDS,
+  currentTasks,
   filterMemories,
   formatMemoryDate,
+  formatNextRun,
+  formatRule,
+  nextRun,
+  taskLabel,
   type AgentTool,
-  type MemoryItem,
-  type MemoryKind,
   type ProfileAgent,
-  type Routine,
+  type ToolPolicy,
 } from './model/profile.js'

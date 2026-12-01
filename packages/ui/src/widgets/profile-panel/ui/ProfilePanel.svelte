@@ -6,26 +6,31 @@
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Combobox, type ComboboxOption } from '#shared/ui/combobox/index.js'
-  import * as DropdownMenu from '#shared/ui/dropdown-menu/index.js'
   import * as InputGroup from '#shared/ui/input-group/index.js'
+  import * as Select from '#shared/ui/select/index.js'
   import * as SettingsList from '#shared/ui/settings-list/index.js'
   import { Switch } from '#shared/ui/switch/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
   import {
     MEMORY_KIND_WORDS,
+    MEMORY_ORIGIN_WORDS,
+    TOOL_POLICY_WORDS,
+    currentTasks,
     filterMemories,
     formatMemoryDate,
+    formatNextRun,
+    formatRule,
+    nextRun,
+    taskLabel,
     type AgentTool,
-    type MemoryItem,
     type ProfileAgent,
-    type Routine,
   } from '../model/profile.js'
+  import type { MemoryView, ScheduledTaskView } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
 
   let {
     agent,
-    routines,
-    nextAlarm,
+    tasks,
     provider = $bindable(''),
     providers,
     model = $bindable(''),
@@ -34,32 +39,30 @@
     memories,
     tools = $bindable([]),
     tab = $bindable('details'),
-    onmemoryedit,
-    onmemorydelete,
     sheet = false,
     close,
     now = new Date(),
     class: className,
   }: {
     agent: ProfileAgent
-    routines: readonly Routine[]
-    /** When the next alarm wakes the agent, such as `03:00`. */
-    nextAlarm?: string
+    /** `AgentService.scheduledTasks`: the panel lists the active and paused ones. */
+    tasks: readonly ScheduledTaskView[]
+    /** `AgentConfig.model.provider`. */
     provider?: string
     providers: readonly ComboboxOption[]
+    /** `AgentConfig.model.modelId`. */
     model?: string
     models: readonly ComboboxOption[]
     /** Newest first. */
     activity: readonly ActivityItem[]
-    memories: readonly MemoryItem[]
-    /** Each tool's switch writes back to its `enabled`. */
+    /** `AgentService.memories`: the agent's own memories, newest first. They can only be read. */
+    memories: readonly MemoryView[]
+    /** Each tool's switch writes back to its `enabled`, and its select to its `policy`. */
     tools?: AgentTool[]
     tab?: 'details' | 'memory' | 'tools'
-    onmemoryedit?: (id: string) => void
-    onmemorydelete?: (id: string) => void
     /**
      * The phone's bottom sheet (design/components/Mobile): the avatar and name sit in a row with
-     * `close`, there is no share button, and the settings come before the routines. The sheet
+     * `close`, there is no share button, and the settings come before the reservations. The sheet
      * itself is the landmark, so the panel is no longer an `<aside>`.
      */
     sheet?: boolean
@@ -77,14 +80,16 @@
 
   let query = $state('')
   const shownMemories = $derived(filterMemories(memories, query))
+  const shownTasks = $derived(currentTasks(tasks))
+  const next = $derived(nextRun(tasks))
 </script>
 
 <!--
   design/components/ProfilePanel: the agent's profile in the right pane, 320px wide. A 72px
-  avatar with the name and status badge, then three tabs: 詳細 (routines, settings, and a compact
-  activity feed), 記憶 (a search and the remembered items, each opening an edit and delete menu),
-  and ツール (each tool with a switch; system-managed tools cannot be turned off). Arrow keys move
-  between the tabs. Below 1280px the Workspace opens it in a drawer, and on a phone as a sheet.
+  avatar with the name and status badge, then three tabs: 詳細 (its reservations and next run,
+  its provider and model, and a compact activity feed), 記憶 (a search and its own memories,
+  read-only because no RPC edits them), and ツール (each tool with a switch and a policy; the
+  memory tools are always on, so only their policy changes). Arrow keys move between the tabs. Below 1280px the Workspace opens it in a drawer, and on a phone as a sheet.
 -->
 <svelte:element
   this={sheet ? 'div' : 'aside'}
@@ -99,9 +104,9 @@
 >
   {#if sheet}
     <div class="flex items-center gap-3 pt-1">
-      <AgentAvatar color={agent.avatar.color} pose={agent.avatar.pose} size={56} />
+      <AgentAvatar {...agent.avatar} size={56} />
       <div class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <h2 class="type-lg max-w-full truncate">{agent.slug}</h2>
+        <h2 class="type-lg max-w-full truncate">{agent.displayName}</h2>
         <StatusBadge status={agent.status} />
       </div>
       {@render close?.()}
@@ -115,8 +120,8 @@
     </div>
 
     <div class="flex flex-col items-center gap-2 pt-4">
-      <AgentAvatar color={agent.avatar.color} pose={agent.avatar.pose} size={72} />
-      <h2 class="type-lg">{agent.slug}</h2>
+      <AgentAvatar {...agent.avatar} size={72} />
+      <h2 class="type-lg">{agent.displayName}</h2>
       <StatusBadge status={agent.status} />
     </div>
   {/if}
@@ -168,41 +173,24 @@
       </InputGroup.Root>
       {#if shownMemories.length > 0}
         <ul class="flex flex-col">
-          {#each shownMemories as memory (memory.id)}
-            <li>
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger
-                  variant="ghost"
-                  class={cn(
-                    'h-auto w-full flex-col items-stretch gap-0.5 px-2.5 py-2',
-                    'text-start font-normal whitespace-normal',
-                  )}
+          {#each shownMemories as memory (memory.memoryId)}
+            <li class="flex flex-col gap-0.5 px-2.5 py-2">
+              <span class="type-xs flex items-center gap-2 text-muted-foreground">
+                <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
+                <span
+                  >{MEMORY_ORIGIN_WORDS[memory.origin]} ·
+                  <time datetime={new Date(memory.createdAt).toISOString()}
+                    >{formatMemoryDate(memory.createdAt)}</time
+                  ></span
                 >
-                  <span class="type-xs flex items-center gap-2 text-muted-foreground">
-                    <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
-                    <span
-                      >{memory.source} ·
-                      <time datetime={memory.at}>{formatMemoryDate(memory.at)}</time></span
-                    >
-                  </span>
-                  <span class="text-sm">{memory.text}</span>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Content>
-                  <DropdownMenu.Item onclick={() => onmemoryedit?.(memory.id)}
-                    >編集</DropdownMenu.Item
-                  >
-                  <DropdownMenu.Item
-                    class="text-destructive"
-                    onclick={() => onmemorydelete?.(memory.id)}>削除</DropdownMenu.Item
-                  >
-                </DropdownMenu.Content>
-              </DropdownMenu.Root>
+              </span>
+              <span class="text-sm">{memory.content}</span>
             </li>
           {/each}
         </ul>
       {:else}
         <p class="px-2.5 py-2 text-sm text-muted-foreground" role="status">
-          一致する記憶がありません
+          {memories.length === 0 ? 'まだ何も覚えていません' : '一致する記憶がありません'}
         </p>
       {/if}
     </Tabs.Content>
@@ -210,14 +198,27 @@
     <Tabs.Content value="tools">
       <ul class="flex flex-col">
         {#each tools as tool (tool.name)}
-          <li class="flex items-center gap-3 px-2.5 py-2">
+          <li class="flex items-center gap-2 px-2.5 py-2">
             <span class="min-w-0 flex-1">
-              <span id={`${id}-${tool.name}`} class="mono-sm block font-semibold">{tool.name}</span>
+              <span id={`${id}-${tool.name}`} class="mono-sm block truncate font-semibold"
+                >{tool.name}</span
+              >
               <span
                 id={`${id}-${tool.name}-description`}
                 class="block text-xs text-muted-foreground">{tool.description}</span
               >
             </span>
+            <Select.Root
+              size="sm"
+              bind:value={tool.policy}
+              disabled={!tool.enabled}
+              aria-label={`${tool.name} の方針`}
+              class="w-auto shrink-0"
+            >
+              {#each Object.entries(TOOL_POLICY_WORDS) as [policy, word] (policy)}
+                <Select.Item value={policy}>{word}</Select.Item>
+              {/each}
+            </Select.Root>
             <Switch
               bind:checked={tool.enabled}
               disabled={tool.locked}
@@ -232,12 +233,20 @@
 </svelte:element>
 
 {#snippet routineList()}
-  <SettingsList.Root heading="ルーティン">
-    {#each routines as routine (routine.id)}
-      <SettingsList.Value label={routine.name} value={routine.schedule} valueClass="text-xs" />
+  <SettingsList.Root heading="予約">
+    {#each shownTasks as task (task.taskId)}
+      <SettingsList.Value
+        label={taskLabel(task)}
+        value={task.state === 'paused'
+          ? `${formatRule(task.rule)} · 停止中`
+          : formatRule(task.rule)}
+        valueClass="text-xs"
+      />
+    {:else}
+      <SettingsList.Value label="予約はありません" value="" />
     {/each}
-    {#if nextAlarm}
-      <SettingsList.Value label="次のアラーム" value={nextAlarm} valueClass="text-xs" />
+    {#if next !== undefined}
+      <SettingsList.Value label="次の起動" value={formatNextRun(next, now)} valueClass="text-xs" />
     {/if}
   </SettingsList.Root>
 {/snippet}

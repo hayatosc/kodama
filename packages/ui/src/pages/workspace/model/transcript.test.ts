@@ -1,0 +1,184 @@
+/**
+ * Checks how the screen folds an agent's events into its conversation and avatar.
+ *
+ * @module
+ */
+
+import { describe, expect, test } from 'vite-plus/test'
+import {
+  assistantEntry,
+  block,
+  event,
+  peerEntry,
+  scheduledEntry,
+  toolResultEntry,
+  userEntry,
+} from '#testing/events.js'
+import {
+  activityOf,
+  applyEvent,
+  emptyLive,
+  FLASH_MS,
+  lookOf,
+  type AgentLive,
+} from './transcript.js'
+import type { AgentEvent } from '@kodama/agents/protocol'
+
+/** Applies events one millisecond apart from `start`. */
+function play(events: AgentEvent[], start = 1000, from: AgentLive = emptyLive()): AgentLive {
+  return events.reduce((live, item, index) => applyEvent(live, item, start + index), from)
+}
+
+describe('applyEvent', () => {
+  test('a snapshot replaces the state with its entries, run, and inbox', () => {
+    const before = play([event.runStart(1), event.thinking('考え中')])
+    const live = applyEvent(
+      before,
+      event.snapshot([userEntry(1, 'まとめて'), assistantEntry(2, [block.text('了解')])], {
+        inbox: [4],
+      }),
+      2000,
+    )
+    expect(live.running).toBe(false)
+    expect(live.draft).toBeUndefined()
+    expect(live.inbox).toEqual([4])
+    expect(live.items).toEqual([
+      { kind: 'user', key: 'e1', text: 'まとめて' },
+      { kind: 'assistant', key: 'e2.0', text: '了解' },
+    ])
+  })
+
+  test('streams a reply as a draft and commits it once, by message_end or entry_appended', () => {
+    const reply = assistantEntry(3, [block.thinking('調べる'), block.text('骨組みです')])
+    const streaming = play([
+      event.entry(userEntry(1, 'まとめて')),
+      event.runStart(1),
+      event.messageStart(),
+      event.thinking('調べ'),
+      event.thinking('る'),
+      event.text('骨組み'),
+    ])
+    expect(streaming.draft).toEqual({ thinking: '調べる', text: '骨組み' })
+    const done = play([event.messageEnd(reply), event.entry(reply)], 2000, streaming)
+    expect(done.draft).toBeUndefined()
+    expect(done.items.map((item) => item.kind)).toEqual(['user', 'thinking', 'assistant'])
+  })
+
+  test('tracks a tool call from its start to its result', () => {
+    const call = assistantEntry(2, [block.toolCall('t1', 'web_search', { query: 'alarm' })])
+    const running = play([
+      event.runStart(1),
+      event.messageEnd(call),
+      event.toolStart('t1', 'web_search', { query: 'alarm' }),
+    ])
+    expect(running.tools['t1']).toMatchObject({ state: 'running', startedAt: 1002 })
+    const done = applyEvent(
+      running,
+      event.toolEnd(
+        't1',
+        'web_search',
+        toolResultEntry(3, 't1', 'web_search', '5 件', { durationMs: 2600 }),
+      ),
+      4000,
+    )
+    expect(done.tools['t1']).toEqual({ state: 'done', result: '5 件', durationMs: 2600 })
+    expect(done.items).toEqual([
+      { kind: 'tool', key: 'e2.0', toolCallId: 't1', name: 'web_search', args: { query: 'alarm' } },
+    ])
+  })
+
+  test('reads peer requests with their sender and scheduled runs with their time', () => {
+    const live = play([
+      event.entry(peerEntry(1, 'kodama-id', 1, '論文側をお願い')),
+      event.entry(scheduledEntry(2, 'task-1', 5000)),
+    ])
+    expect(live.items).toEqual([
+      { kind: 'peer', key: 'e1', senderAgentId: 'kodama-id', hop: 1, text: '論文側をお願い' },
+      { kind: 'scheduled', key: 'e2', nominalAt: 5000 },
+    ])
+  })
+
+  test('follows the inbox of queued follow-ups', () => {
+    expect(play([event.inbox(3, 4)]).inbox).toEqual([3, 4])
+    expect(play([event.inbox(3, 4), event.inbox()]).inbox).toEqual([])
+  })
+})
+
+describe('lookOf', () => {
+  test('works through a tool, holds a letter for contact_agent, and writes while replying', () => {
+    const search = play([
+      event.runStart(1),
+      event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'web_search', {})])),
+      event.toolStart('t1', 'web_search', {}),
+    ])
+    expect(lookOf(search, 1003)).toEqual({ pose: 'work' })
+    const contact = play([
+      event.runStart(1),
+      event.messageEnd(
+        assistantEntry(2, [block.toolCall('t2', 'contact_agent', { target: 'research' })]),
+      ),
+      event.toolStart('t2', 'contact_agent', { target: 'research' }),
+    ])
+    expect(lookOf(contact, 1003)).toEqual({ pose: 'idle', prop: 'letter' })
+    expect(lookOf(play([event.runStart(1), event.messageStart(), event.text('骨')]), 1003)).toEqual(
+      {
+        pose: 'write',
+      },
+    )
+  })
+
+  test('is happy for a moment after a submission is done, then rests', () => {
+    const live = play([event.runStart(1), event.done(1, 1, 2), event.runEnd(1)])
+    expect(lookOf(live, 1001)).toEqual({ pose: 'happy' })
+    expect(lookOf(live, 1001 + FLASH_MS)).toEqual({ pose: 'idle' })
+    expect(lookOf(live, 1001 + FLASH_MS, 'sleep')).toEqual({ pose: 'sleep' })
+  })
+
+  test('is surprised by a cancel, tilts at an unanswered input, and shows a failure', () => {
+    const cancelled = play([event.runStart(1), event.unanswered(1, 'aborted'), event.runEnd(1)])
+    expect(lookOf(cancelled, 1002)).toEqual({ pose: 'surprised', mark: '!', prop: null })
+    expect(lookOf(cancelled, 1001 + FLASH_MS)).toEqual({ pose: 'idle' })
+    const unanswered = play([event.runStart(1), event.unanswered(1, 'overflow'), event.runEnd(1)])
+    expect(lookOf(unanswered, 5000)).toEqual({ pose: 'tilt', mark: '?' })
+    const broken = play([event.runStart(1), event.unanswered(1, 'model_error'), event.runEnd(1)])
+    expect(lookOf(broken, 5000)).toEqual({ pose: 'error' })
+    expect(activityOf(broken)).toBe('答えられませんでした')
+  })
+
+  test('stretches when a reservation wakes it', () => {
+    const live = play([event.runStart(1), event.entry(scheduledEntry(1, 'task-1', 0))])
+    expect(lookOf(live, 1001)).toEqual({ pose: 'stretch' })
+    expect(
+      lookOf(play([event.entry(scheduledEntry(1, 'task-1', 0)), event.runStart(1)]), 1001),
+    ).toEqual({
+      pose: 'stretch',
+    })
+  })
+})
+
+describe('activityOf', () => {
+  test('names the running tool, then writing, then the latest thought', () => {
+    expect(activityOf(emptyLive())).toBeUndefined()
+    const tool = play([
+      event.runStart(1),
+      event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'web_fetch', {})])),
+      event.toolStart('t1', 'web_fetch', {}),
+    ])
+    expect(activityOf(tool)).toBe('web_fetch を実行中')
+    const contact = play([
+      event.runStart(1),
+      event.messageEnd(
+        assistantEntry(2, [block.toolCall('t2', 'contact_agent', { target: 'research' })]),
+      ),
+      event.toolStart('t2', 'contact_agent', { target: 'research' }),
+    ])
+    expect(activityOf(contact)).toBe('research の返事待ち')
+    expect(activityOf(play([event.runStart(1), event.messageStart(), event.text('骨')]))).toBe(
+      '返答を書いています',
+    )
+    expect(
+      activityOf(play([event.runStart(1), event.thinking('一行目\n公式と突き合わせ中')])),
+    ).toBe('公式と突き合わせ中')
+    expect(activityOf(play([event.runStart(1)]))).toBe('考えています')
+  })
+})

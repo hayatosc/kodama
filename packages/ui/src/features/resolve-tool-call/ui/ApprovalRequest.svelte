@@ -1,0 +1,59 @@
+<script lang="ts">
+  import { ShieldQuestionMark } from '@lucide/svelte'
+  import { cn } from '#shared/lib/utils.js'
+  import { Button } from '#shared/ui/button/index.js'
+  import { APPROVAL_STATE_WORDS, formatArguments, formatDeadline } from '../model/approval.js'
+  import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
+
+  let {
+    call,
+    onresolve,
+    class: className,
+  }: {
+    /** One of `AgentService.deferredCalls`. */
+    call: DeferredCallView
+    /** 承認 or 拒否: the caller passes it to `resolveDeferredCall` with the request's ID. */
+    onresolve: (decision: ResolveDeferredCallRequest['decision']) => void
+    class?: string
+  } = $props()
+
+  const id = $props.id()
+</script>
+
+<!--
+  A tool call the agent deferred because its policy is 確認, or 自動 judged it risky (docs/agents.md
+  — Tool approvals). It sits in the conversation where the call happened: the tool, why it waits,
+  the arguments, and 承認 or 拒否 until its deadline. The turn has already finished, so the
+  conversation goes on meanwhile; approving lets one retry with these exact arguments run once.
+-->
+<section
+  aria-labelledby={`${id}-title`}
+  data-slot="approval-request"
+  data-state={call.state}
+  class={cn('flex w-full max-w-message flex-col gap-2 rounded-xl border bg-card p-3', className)}
+>
+  <h3 id={`${id}-title`} class="flex items-center gap-2 text-sm font-normal">
+    <ShieldQuestionMark class="text-running" strokeWidth={1.75} aria-hidden="true" />
+    <span><span class="mono-sm font-semibold">{call.toolName}</span> の実行に承認が必要です</span>
+  </h3>
+  <p class="text-sm text-muted-foreground">{call.reason}</p>
+  <pre
+    class="mono-sm m-0 max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap">{formatArguments(
+      call.argumentsJson,
+    )}</pre>
+  {#if call.state === 'pending'}
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <span class="me-auto text-xs text-muted-foreground"
+        >期限 <time datetime={new Date(call.expiresAt).toISOString()}
+          >{formatDeadline(call.expiresAt)}</time
+        ></span
+      >
+      <Button variant="secondary" size="sm" onclick={() => onresolve('deny')}>拒否</Button>
+      <Button size="sm" onclick={() => onresolve('approve')}>承認</Button>
+    </div>
+  {:else}
+    <p class="text-xs text-muted-foreground" role="status">
+      {APPROVAL_STATE_WORDS[call.state]}{call.operatorNote ? ` · ${call.operatorNote}` : ''}
+    </p>
+  {/if}
+</section>

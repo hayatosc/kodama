@@ -1,0 +1,93 @@
+/**
+ * Checks the live workspace: rows follow their agents' events, letters fly for contacts, and the
+ * queue shows the follow-ups this screen sent.
+ *
+ * @module
+ */
+
+import { describe, expect, test } from 'vite-plus/test'
+import { assistantEntry, block, event, toolResultEntry } from '#testing/events.js'
+import { agents, ids } from '#testing/workspace.js'
+import { createLiveWorkspace, resolveTarget } from './live.svelte.js'
+import { FLASH_MS } from './transcript.js'
+
+describe('resolveTarget', () => {
+  test('finds an agent by ID, slug, or a unique ID prefix', () => {
+    expect(resolveTarget(agents, ids.research)?.slug).toBe('research')
+    expect(resolveTarget(agents, 'research')?.agentId).toBe(ids.research)
+    expect(resolveTarget(agents, '7f3a9c21')?.slug).toBe('research')
+    expect(resolveTarget(agents, '019abf00')).toBeUndefined()
+  })
+})
+
+describe('createLiveWorkspace', () => {
+  test('rows follow their events and fall back to the registry without any', () => {
+    let time = 1000
+    const live = createLiveWorkspace(
+      () => agents,
+      () => time,
+    )
+    live.dispatch(ids.kodama, event.runStart(1))
+    live.dispatch(ids.kodama, event.messageStart())
+    live.dispatch(ids.kodama, event.text('骨組み'))
+    const [kodama, research] = live.agents
+    expect(kodama).toMatchObject({
+      status: 'running',
+      avatar: { color: 'ink', pose: 'write' },
+      latest: '返答を書いています',
+    })
+    expect(research).toEqual(agents[1])
+
+    live.dispatch(
+      ids.kodama,
+      event.messageEnd(assistantEntry(2, [block.text('骨組みです\n詳しく')])),
+    )
+    live.dispatch(ids.kodama, event.done(1, 1, 2))
+    live.dispatch(ids.kodama, event.runEnd(1))
+    expect(live.agents[0]).toMatchObject({ status: 'live', avatar: { pose: 'happy' } })
+    expect(live.agents[0]?.latest).toBe('骨組みです')
+    time += FLASH_MS
+    live.dispatch(ids.research, event.inbox())
+    expect(live.agents[0]?.avatar.pose).toBe('idle')
+    live.dispose()
+  })
+
+  test('sends a letter to the contacted agent and back when the call returns', () => {
+    const live = createLiveWorkspace(
+      () => agents,
+      () => 1000,
+    )
+    const call = block.toolCall('t1', 'contact_agent', { target: 'research', message: '論文側を' })
+    live.dispatch(ids.kodama, event.runStart(1))
+    live.dispatch(ids.kodama, event.messageEnd(assistantEntry(2, [call])))
+    live.dispatch(ids.kodama, event.toolStart('t1', 'contact_agent', { target: 'research' }))
+    expect(live.flights).toEqual([{ id: 0, from: ids.kodama, to: ids.research }])
+    expect(live.agents[0]?.avatar).toMatchObject({ pose: 'idle', prop: 'letter' })
+    live.land(0)
+    live.dispatch(
+      ids.kodama,
+      event.toolEnd(
+        't1',
+        'contact_agent',
+        toolResultEntry(3, 't1', 'contact_agent', '3件見つけた'),
+      ),
+    )
+    expect(live.flights).toEqual([{ id: 1, from: ids.research, to: ids.kodama }])
+    live.dispose()
+  })
+
+  test('lists the queue with the text this screen sent', () => {
+    const live = createLiveWorkspace(
+      () => agents,
+      () => 1000,
+    )
+    live.remember(3, '出典のURLも添えて')
+    live.dispatch(ids.kodama, event.inbox(3, 4))
+    expect(live.queue(ids.kodama)).toEqual([
+      { submissionId: 3, text: '出典のURLも添えて' },
+      { submissionId: 4, text: '' },
+    ])
+    expect(live.agents[0]?.status).toBe('queued')
+    live.dispose()
+  })
+})

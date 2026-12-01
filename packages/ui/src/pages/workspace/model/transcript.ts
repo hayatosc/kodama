@@ -1,0 +1,424 @@
+/**
+ * One agent's conversation and run as the screen shows them, folded from the events of
+ * `AgentService.subscribe` (Pi's `AgentEvent`). A `snapshot` replaces the state at any point;
+ * every other event changes it. The functions are pure: the caller passes the time.
+ *
+ * @see docs/agents.md — Events
+ * @module
+ */
+
+import type { AgentLook, AgentPose } from '#entities/agent/index.js'
+import type { ToolCallState } from '#entities/message/index.js'
+import type { AgentEvent } from '@kodama/agents/protocol'
+
+type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
+type SnapshotEvent = Extract<AgentEvent, { type: 'snapshot' }>
+type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
+
+/** One thing in the conversation, keyed for the list. */
+export type TurnItem =
+  | { kind: 'user'; key: string; text: string }
+  | { kind: 'peer'; key: string; senderAgentId: string; hop: number; text: string }
+  | { kind: 'scheduled'; key: string; nominalAt: number }
+  | { kind: 'event'; key: string; source: string; count: number }
+  | { kind: 'thinking'; key: string; text: string }
+  | { kind: 'assistant'; key: string; text: string }
+  | { kind: 'tool'; key: string; toolCallId: string; name: string; args: ToolArgs }
+
+/** How a tool call stands, from its events and its result entry. */
+export type ToolProgress = {
+  state: ToolCallState
+  /** The result's text, once it has one. */
+  result: string
+  /** When it started by the caller's clock, while it runs. */
+  startedAt?: number
+  durationMs: number
+}
+
+/** How the last submission ended, as far as the avatar cares. */
+export type Outcome = { status: 'done' } | { status: 'unanswered'; reason: string }
+
+/** A pose held for a moment after an event, such as `happy` after a tool returns. */
+export type Flash = { look: Omit<AgentLook, 'color'>; until: number }
+
+/** One agent's live state. */
+export type AgentLive = {
+  items: TurnItem[]
+  /** Tool calls by call ID. */
+  tools: Record<string, ToolProgress>
+  /** The assistant message being generated, until `message_end` commits it. */
+  draft: { thinking: string; text: string } | undefined
+  running: boolean
+  /** Submission IDs admitted behind the run (`followUp`). */
+  inbox: number[]
+  outcome: Outcome | undefined
+  flash: Flash | undefined
+}
+
+/** The state before any event. */
+export function emptyLive(): AgentLive {
+  return {
+    items: [],
+    tools: {},
+    draft: undefined,
+    running: false,
+    inbox: [],
+    outcome: undefined,
+    flash: undefined,
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Text blocks of message content, joined; a string stays as it is. */
+function textOf(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .flatMap((block) =>
+      isRecord(block) && block['type'] === 'text' && typeof block['text'] === 'string'
+        ? [block['text']]
+        : [],
+    )
+    .join('\n')
+}
+
+/** The first message of an entry, if it has one. */
+function firstMessage(entry: EntryRecord): Record<string, unknown> | undefined {
+  const message: unknown = entry.model?.[0]
+  return isRecord(message) ? message : undefined
+}
+
+/** A number field of an entry's data. */
+function dataNumber(entry: EntryRecord, key: string): number {
+  const value = isRecord(entry.data) ? entry.data[key] : undefined
+  return typeof value === 'number' ? value : 0
+}
+
+/** A string field of an entry's data. */
+function dataString(entry: EntryRecord, key: string): string {
+  const value = isRecord(entry.data) ? entry.data[key] : undefined
+  return typeof value === 'string' ? value : ''
+}
+
+/** The conversation items an entry adds; bookkeeping entries add none. */
+export function itemsOf(entry: EntryRecord): TurnItem[] {
+  const key = `e${entry.id}`
+  const message = firstMessage(entry)
+  switch (entry.kind) {
+    case 'kodama.operator-message':
+    case 'pi.user':
+      return [{ kind: 'user', key, text: textOf(message?.['content']) }]
+    case 'kodama.agent-message':
+      return [
+        {
+          kind: 'peer',
+          key,
+          senderAgentId: dataString(entry, 'senderAgentId'),
+          hop: dataNumber(entry, 'hop'),
+          text: textOf(message?.['content']),
+        },
+      ]
+    case 'kodama.scheduled-message':
+      return [{ kind: 'scheduled', key, nominalAt: dataNumber(entry, 'nominalAt') }]
+    case 'kodama.event-message':
+      return [
+        {
+          kind: 'event',
+          key,
+          source: dataString(entry, 'source'),
+          count: dataNumber(entry, 'count'),
+        },
+      ]
+    case 'pi.assistant': {
+      const content: unknown = message?.['content']
+      if (!Array.isArray(content)) return []
+      return content.flatMap((block, index): TurnItem[] => {
+        if (!isRecord(block)) return []
+        const blockKey = `${key}.${index}`
+        if (block['type'] === 'thinking' && typeof block['thinking'] === 'string') {
+          return [{ kind: 'thinking', key: blockKey, text: block['thinking'] }]
+        }
+        if (block['type'] === 'text' && typeof block['text'] === 'string') {
+          return [{ kind: 'assistant', key: blockKey, text: block['text'] }]
+        }
+        if (
+          block['type'] === 'toolCall' &&
+          typeof block['id'] === 'string' &&
+          typeof block['name'] === 'string' &&
+          isRecord(block['arguments'])
+        ) {
+          return [
+            {
+              kind: 'tool',
+              key: blockKey,
+              toolCallId: block['id'],
+              name: block['name'],
+              args: argsOf(block['arguments']),
+            },
+          ]
+        }
+        return []
+      })
+    }
+    default:
+      return []
+  }
+}
+
+type JsonValue = ToolArgs[string]
+
+/** A value checked to be JSON, or undefined for anything JSON cannot hold. */
+function jsonOf(value: unknown): JsonValue | undefined {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
+  if (Array.isArray(value)) return value.flatMap((item) => jsonOf(item) ?? [])
+  if (isRecord(value)) return argsOf(value)
+  return undefined
+}
+
+/** Arguments a tool call block carries, checked to be JSON values. */
+function argsOf(value: Record<string, unknown>): ToolArgs {
+  const args: ToolArgs = {}
+  for (const [name, item] of Object.entries(value)) {
+    const json = jsonOf(item)
+    if (json !== undefined) args[name] = json
+  }
+  return args
+}
+
+/** A tool result entry's call ID, text, error flag, and duration. */
+function toolResultOf(
+  entry: EntryRecord,
+):
+  | { toolCallId: string; result: string; error: boolean; durationMs: number | undefined }
+  | undefined {
+  const message = firstMessage(entry)
+  if (entry.kind !== 'pi.tool-result' || typeof message?.['toolCallId'] !== 'string') return
+  const durationMs = message['durationMs']
+  return {
+    toolCallId: message['toolCallId'],
+    result: textOf(message['content']),
+    error: message['isError'] === true,
+    durationMs: typeof durationMs === 'number' ? durationMs : undefined,
+  }
+}
+
+/** Adds an entry's items, once: an entry can come by `message_end` and `entry_appended`. */
+function append(live: AgentLive, entry: EntryRecord, at: number): AgentLive {
+  const result = toolResultOf(entry)
+  if (result) {
+    const before = live.tools[result.toolCallId]
+    return {
+      ...live,
+      tools: {
+        ...live.tools,
+        [result.toolCallId]: {
+          state: result.error ? 'error' : 'done',
+          result: result.result,
+          durationMs:
+            result.durationMs ?? (before?.startedAt === undefined ? 0 : at - before.startedAt),
+        },
+      },
+    }
+  }
+  const key = `e${entry.id}`
+  if (live.items.some((item) => item.key === key || item.key.startsWith(`${key}.`))) return live
+  return { ...live, items: [...live.items, ...itemsOf(entry)] }
+}
+
+/** The state a snapshot describes, replacing everything before it. */
+function fromSnapshot(event: SnapshotEvent): AgentLive {
+  let live: AgentLive = {
+    ...emptyLive(),
+    running: event.run !== undefined,
+    inbox: event.inbox.map((item) => item.id),
+  }
+  for (const entry of event.entries) live = append(live, entry, 0)
+  const partial = event.generation?.message
+  if (partial) {
+    live = {
+      ...live,
+      draft: {
+        thinking: partial.content
+          .flatMap((block) => (block.type === 'thinking' ? [block.thinking] : []))
+          .join('\n'),
+        text: textOf(partial.content),
+      },
+    }
+  }
+  return live
+}
+
+/** The in-flight message after one change. */
+function changeDraft(
+  draft: { thinking: string; text: string },
+  change: Extract<AgentEvent, { type: 'message_update' }>['changes'][number],
+): { thinking: string; text: string } {
+  if (change.type === 'thinking_delta') return { ...draft, thinking: draft.thinking + change.delta }
+  if (change.type === 'text_delta') return { ...draft, text: draft.text + change.delta }
+  if (change.type === 'message') {
+    return {
+      thinking: change.message.content
+        .flatMap((block) => (block.type === 'thinking' ? [block.thinking] : []))
+        .join('\n'),
+      text: textOf(change.message.content),
+    }
+  }
+  return draft
+}
+
+/** How long a passing pose such as `happy` stays, in milliseconds. */
+export const FLASH_MS = 1200
+
+/**
+ * The state after one event at `at` (the caller's clock).
+ *
+ * @remarks
+ * Events this screen does not draw, such as `usage_changed`, leave the state as it is.
+ */
+export function applyEvent(live: AgentLive, event: AgentEvent, at: number): AgentLive {
+  switch (event.type) {
+    case 'snapshot':
+      return fromSnapshot(event)
+    case 'run_start':
+      return { ...live, running: true, outcome: undefined }
+    case 'run_end':
+      return { ...live, running: false, draft: undefined }
+    case 'message_start':
+      return event.message.role === 'assistant'
+        ? { ...live, draft: { thinking: '', text: '' } }
+        : live
+    case 'message_update':
+      return {
+        ...live,
+        draft: event.changes.reduce(changeDraft, live.draft ?? { thinking: '', text: '' }),
+      }
+    case 'message_end':
+      return { ...append(live, event.entry, at), draft: undefined }
+    case 'entry_appended': {
+      const next = append(live, event.entry, at)
+      return event.entry.kind === 'kodama.scheduled-message'
+        ? { ...next, flash: { look: { pose: 'stretch' }, until: at + FLASH_MS } }
+        : next
+    }
+    case 'tool_execution_start':
+      return {
+        ...live,
+        tools: {
+          ...live.tools,
+          [event.toolCallId]: { state: 'running', result: '', startedAt: at, durationMs: 0 },
+        },
+      }
+    case 'tool_execution_end': {
+      const next = event.entry
+        ? append(live, event.entry, at)
+        : {
+            ...live,
+            tools: {
+              ...live.tools,
+              [event.toolCallId]: {
+                state: 'error' as const,
+                result: '',
+                durationMs: at - (live.tools[event.toolCallId]?.startedAt ?? at),
+              },
+            },
+          }
+      return { ...next, flash: { look: { pose: 'happy' }, until: at + FLASH_MS } }
+    }
+    case 'inbox_update':
+      return { ...live, inbox: event.items.map((item) => item.id) }
+    case 'submission': {
+      const record = event.record
+      if (record.type !== 'input') return live
+      if (record.status === 'done') {
+        return {
+          ...live,
+          outcome: { status: 'done' },
+          flash: { look: { pose: 'happy' }, until: at + FLASH_MS },
+        }
+      }
+      if (record.status === 'unanswered') {
+        const outcome: Outcome = { status: 'unanswered', reason: record.reason }
+        return record.reason === 'aborted'
+          ? {
+              ...live,
+              outcome,
+              flash: { look: { pose: 'surprised', mark: '!', prop: null }, until: at + FLASH_MS },
+            }
+          : { ...live, outcome }
+      }
+      return live
+    }
+    default:
+      return live
+  }
+}
+
+/** Reasons a submission goes unanswered because something broke, not because it was cut short. */
+const FAILURES = new Set(['model_error', 'no_model', 'faulted', 'missing_result', 'missing_task'])
+
+/** Whether the last submission failed. */
+export function failed(live: AgentLive): boolean {
+  return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
+}
+
+/** The tool calls still running, oldest first. */
+function runningTools(live: AgentLive): string[] {
+  return Object.entries(live.tools).flatMap(([id, tool]) => (tool.state === 'running' ? [id] : []))
+}
+
+/** The name of a tool call by its ID, from the committed items. */
+export function toolName(live: AgentLive, toolCallId: string): string | undefined {
+  for (const item of live.items) {
+    if (item.kind === 'tool' && item.toolCallId === toolCallId) return item.name
+  }
+  return undefined
+}
+
+/**
+ * What the avatar draws now (design/components/AgentAvatar — the event table): a running tool
+ * (the letter for `contact_agent`), then writing, then a passing pose, then how the last
+ * submission ended, then `rest` (`idle`, or `sleep` for an agent waiting on its schedule).
+ */
+export function lookOf(
+  live: AgentLive,
+  at: number,
+  rest: AgentPose = 'idle',
+): Omit<AgentLook, 'color'> {
+  if (live.running) {
+    const [tool] = runningTools(live)
+    if (tool !== undefined) {
+      return toolName(live, tool) === 'contact_agent'
+        ? { pose: 'idle', prop: 'letter' }
+        : { pose: 'work' }
+    }
+    if (live.draft !== undefined && (live.draft.text || live.draft.thinking))
+      return { pose: 'write' }
+  }
+  if (live.flash && live.flash.until > at) return live.flash.look
+  if (live.running) return { pose: 'idle' }
+  if (failed(live)) return { pose: 'error' }
+  if (live.outcome?.status === 'unanswered' && live.outcome.reason !== 'aborted') {
+    return { pose: 'tilt', mark: '?' }
+  }
+  return { pose: rest }
+}
+
+/** One line on what the agent is doing now, for its row and app bar; undefined when idle. */
+export function activityOf(live: AgentLive): string | undefined {
+  if (!live.running) return failed(live) ? '答えられませんでした' : undefined
+  const [tool] = runningTools(live)
+  if (tool !== undefined) {
+    const call = live.items.find((item) => item.kind === 'tool' && item.toolCallId === tool)
+    if (call?.kind !== 'tool') return 'ツールを実行中'
+    const target = call.args['target']
+    if (call.name === 'contact_agent' && typeof target === 'string') return `${target} の返事待ち`
+    return `${call.name} を実行中`
+  }
+  if (live.draft?.text) return '返答を書いています'
+  const thinking = live.draft?.thinking.trim().split('\n').at(-1)
+  return thinking || '考えています'
+}

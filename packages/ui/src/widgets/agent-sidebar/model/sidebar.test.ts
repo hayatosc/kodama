@@ -13,7 +13,7 @@ const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toIS
 function agent(slug: string, extra: Partial<SidebarAgent>): SidebarAgent {
   return {
     agentId: slug,
-    slug,
+    displayName: slug,
     kind: 'working',
     status: 'live',
     avatar: { color: 'violet', pose: 'idle' },
@@ -32,7 +32,7 @@ describe('sortAgents', () => {
       agent('running', { status: 'running', latestAt: ago(300) }),
       agent('pinned', { pinned: true, latestAt: ago(9000) }),
     ])
-    expect(sorted.map((item) => item.slug)).toEqual(['pinned', 'running', 'recent', 'old'])
+    expect(sorted.map((item) => item.displayName)).toEqual(['pinned', 'running', 'recent', 'old'])
   })
 })
 
