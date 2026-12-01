@@ -12,14 +12,79 @@
 import { readFileSync } from 'node:fs'
 import betterTailwindcss from 'eslint-plugin-better-tailwindcss'
 
-const SCRIPT_OR_STYLE_OR_COMMENT_RE =
-  /<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>/gi
-const STYLE_BLOCK_RE = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
 const ATTR_RE = /\b(class|valueClass)="([^"{}]+)"/g
 
-/** Replaces non-newline characters with spaces so byte offsets and line/column stay exact. */
-function blankPreservingLines(match) {
-  return match.replace(/[^\r\n]/g, ' ')
+/** Returns whether `ch` can end an HTML tag name (whitespace, `>`, or `/`). */
+function isTagNameBoundary(ch) {
+  return ch === undefined || ch === '>' || ch === '/' || /\s/.test(ch)
+}
+
+/** Finds `[start, end, bodyStart, bodyEnd]` ranges for `<tagName ...>...</tagName ...>` blocks. */
+function findElementBlocks(source, lower, tagName) {
+  const openToken = `<${tagName}`
+  const closeToken = `</${tagName}`
+  const blocks = []
+  let cursor = 0
+  while (cursor < lower.length) {
+    const start = lower.indexOf(openToken, cursor)
+    if (start === -1) break
+    if (!isTagNameBoundary(lower[start + openToken.length])) {
+      cursor = start + openToken.length
+      continue
+    }
+    const openEnd = lower.indexOf('>', start + openToken.length)
+    if (openEnd === -1) break
+    let searchClose = openEnd + 1
+    let closeStart = -1
+    let closeEnd = -1
+    while (searchClose < lower.length) {
+      const candidate = lower.indexOf(closeToken, searchClose)
+      if (candidate === -1) break
+      if (isTagNameBoundary(lower[candidate + closeToken.length])) {
+        const gt = lower.indexOf('>', candidate + closeToken.length)
+        if (gt !== -1) {
+          closeStart = candidate
+          closeEnd = gt + 1
+        }
+        break
+      }
+      searchClose = candidate + closeToken.length
+    }
+    if (closeEnd === -1) {
+      blocks.push({ start, end: source.length, bodyStart: openEnd + 1, bodyEnd: source.length })
+      break
+    }
+    blocks.push({ start, end: closeEnd, bodyStart: openEnd + 1, bodyEnd: closeStart })
+    cursor = closeEnd
+  }
+  return blocks
+}
+
+/** Finds `[start, end]` ranges for HTML comments (`<!-- ... -->`). */
+function findCommentBlocks(source) {
+  const blocks = []
+  let cursor = 0
+  while (cursor < source.length) {
+    const start = source.indexOf('<!--', cursor)
+    if (start === -1) break
+    const close = source.indexOf('-->', start + 4)
+    const end = close === -1 ? source.length : close + 3
+    blocks.push({ start, end })
+    cursor = end
+  }
+  return blocks
+}
+
+/** Replaces `[start, end)` spans with spaces while preserving newlines so offsets stay exact. */
+function maskRanges(source, ranges) {
+  if (ranges.length === 0) return source
+  const chars = [...source]
+  for (const { start, end } of ranges) {
+    for (let i = start; i < end; i += 1) {
+      if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' '
+    }
+  }
+  return chars.join('')
 }
 
 /** Computes line start offsets for fast index -> { line, column } lookups. */
@@ -44,10 +109,10 @@ function locFromIndex(starts, index) {
 }
 
 /** Collects `.class-name` selectors declared inside `<style>` blocks of the same component. */
-function scopedStyleClasses(source) {
+function scopedStyleClasses(source, styleBlocks) {
   const names = new Set()
-  for (const match of source.matchAll(STYLE_BLOCK_RE)) {
-    const css = match[1] ?? ''
+  for (const { bodyStart, bodyEnd } of styleBlocks) {
+    const css = source.slice(bodyStart, bodyEnd)
     for (const sel of css.matchAll(/\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g)) {
       if (sel[1]) names.add(sel[1])
     }
@@ -56,8 +121,7 @@ function scopedStyleClasses(source) {
 }
 
 /** Extracts synthetic `SvelteStartTag` nodes for static class attributes in template markup. */
-function extractTemplateTags(source, starts) {
-  const masked = source.replace(SCRIPT_OR_STYLE_OR_COMMENT_RE, blankPreservingLines)
+function extractTemplateTags(masked, starts) {
   const tags = []
   for (const match of masked.matchAll(ATTR_RE)) {
     const attrName = match[1]
@@ -138,12 +202,18 @@ function wrapRule(ruleName, rule) {
           }
           if (!markVisited(filename, ruleName, source)) return
 
+          const lower = source.toLowerCase()
+          const scriptBlocks = findElementBlocks(source, lower, 'script')
+          const styleBlocks = findElementBlocks(source, lower, 'style')
+          const commentBlocks = findCommentBlocks(source)
+          const masked = maskRanges(source, [...scriptBlocks, ...styleBlocks, ...commentBlocks])
+
           const starts = computeLineStarts(source)
-          const tags = extractTemplateTags(source, starts)
+          const tags = extractTemplateTags(masked, starts)
           if (tags.length === 0) return
 
           const scopedClasses =
-            ruleName === 'no-unknown-classes' ? scopedStyleClasses(source) : undefined
+            ruleName === 'no-unknown-classes' ? scopedStyleClasses(source, styleBlocks) : undefined
           const templateSourceCode = createTemplateSourceCode(source, starts)
           const templateCtx = Object.create(ctx, {
             sourceCode: { value: templateSourceCode, enumerable: true },
@@ -167,20 +237,20 @@ function wrapRule(ruleName, rule) {
                 const loc = descriptor.loc?.start
                 const prefix = loc ? `[${loc.line}:${loc.column + 1}] ` : ''
                 const { fix: _omitFix, loc: _omitLoc, node: _omitNode, ...rest } = descriptor
+                const anchor = programNode.loc
+                  ? { start: programNode.loc.start, end: programNode.loc.start }
+                  : undefined
                 if ('message' in rest && typeof rest.message === 'string') {
-                  const anchor = programNode.loc
-                    ? { start: programNode.loc.start, end: programNode.loc.start }
-                    : undefined
                   ctx.report({
                     ...rest,
                     ...(anchor ? { loc: anchor } : { node: programNode }),
                     message: `${prefix}${rest.message}`,
                   })
                 } else {
-                  const anchor = programNode.loc
-                    ? { start: programNode.loc.start, end: programNode.loc.start }
-                    : undefined
-                  ctx.report({ ...rest, ...(anchor ? { loc: anchor } : { node: programNode }) })
+                  ctx.report({
+                    ...rest,
+                    ...(anchor ? { loc: anchor } : { node: programNode }),
+                  })
                 }
               },
               enumerable: true,
