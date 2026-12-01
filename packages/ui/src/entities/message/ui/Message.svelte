@@ -36,14 +36,14 @@
   the right, a thinking pill, the agent's bubble, and a bordered message from another agent with
   its sender above. The conversation is with one agent, so its bubbles carry no name; only peer
   messages do. Screen readers hear the user's pill introduced as theirs, since its shape alone
-  does not say whose it is.
+  does not say whose it is. On a phone the pill may take 85% of the width rather than 75%.
 -->
 {#if props.role === 'user'}
   <div
     data-slot="message"
     data-role="user"
     class={cn(
-      'ms-auto w-fit max-w-3/4 px-3.5 py-2',
+      'ms-auto w-fit max-w-17/20 px-3.5 py-2 lg:max-w-3/4',
       'rounded-3xl bg-primary text-primary-foreground',
       'leading-7 font-semibold wrap-anywhere whitespace-pre-wrap',
       props.class,

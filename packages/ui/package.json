@@ -5,6 +5,7 @@
   "type": "module",
   "imports": {
     "#app/*": "./src/app/*",
+    "#pages/*": "./src/pages/*",
     "#entities/*": "./src/entities/*",
     "#features/*": "./src/features/*",
     "#widgets/*": "./src/widgets/*",

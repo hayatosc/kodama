@@ -23,11 +23,11 @@ Format from the repository root with `pnpm format` (Vite+ formats all files incl
 
 The source follows [Feature-Sliced Design](https://feature-sliced.design/): layers from `app`
 down to `shared`, where a layer imports only the layers below it, and slices in one layer do not
-import each other except through an `@x` file named after the slice that uses it. `widgets`,
-`features`, and `entities` hold Kodama's own components so far; `pages` comes with the screens.
+import each other except through an `@x` file named after the slice that uses it. `pages` holds
+the screens, and `widgets`, `features`, and `entities` the components they are made of.
 SvelteKit keeps its own `src/routes/`, `src/app.html`, and `src/app.d.ts`, and a route renders a
-page from `pages`. Imports go through the `#app/*`, `#widgets/*`, `#features/*`, `#entities/*`,
-and `#shared/*` aliases.
+page from `pages`. Imports go through the `#app/*`, `#pages/*`, `#widgets/*`, `#features/*`,
+`#entities/*`, and `#shared/*` aliases.
 
 - `src/app/styles/index.css`: the app layer's global stylesheet: kiso.css (the reset, in place of
   Tailwind Preflight), Tailwind's theme and utilities, the fonts from npm (`gen-interface-jp`,
@@ -41,7 +41,8 @@ and `#shared/*` aliases.
   holds the colors, poses, and props and how each pose is drawn. Each pose's motion is CSS that
   stops under a reduced-motion request; leaving, entering, and flying between birdhouses come with
   the live screen in stage 7. `ui/StatusBadge.svelte` shows a run state as a dot and a word, and
-  `model/status.ts` holds the states' words and how a registry lifecycle state maps onto one.
+  `model/status.ts` holds the states' words, their colors where a word stands beside what the
+  agent is doing, and how a registry lifecycle state maps onto one.
   `@x/message.ts` lends the avatar to the message entity.
 - `src/entities/activity/`: the activity entity. `ui/ActivityFeed.svelte` is the timeline of what
   an agent did, with a compact form for the right pane; `model/activity.ts` holds its events and
@@ -59,10 +60,16 @@ and `#shared/*` aliases.
 - `src/widgets/agent-sidebar/`: `ui/Sidebar.svelte`, the agent list in the left pane: the main
   agent, the working agents, and the system agents. Its rows are buttons that choose an agent
   until the app has a route for each agent, when they become links through `resolve()`.
-  `model/sidebar.ts` orders the agents and writes a row's time and unread count.
+  `model/sidebar.ts` orders the agents and writes a row's time and unread count. With `mobile` it
+  is the phone's list screen under a 「Kodama」 heading.
 - `src/widgets/profile-panel/`: `ui/ProfilePanel.svelte`, an agent's profile in the right pane,
   with its 詳細, 記憶, and ツール tabs; `model/profile.ts` holds its routines, memories, and tools,
-  and the memory search.
+  and the memory search. With `sheet` it is the content of the phone's details sheet.
+- `src/pages/workspace/`: `ui/Workspace.svelte`, the whole screen, one layout that changes with
+  the width: three panes from 1280px, the details in a drawer from 1024px, and below that one
+  pane at a time (the list or the conversation) with the details in a sheet from the bottom. The
+  caller passes the conversation and the Composer; `MediaQuery` switches the parts whose props
+  differ on a phone.
 - `src/shared/lib/utils.ts`: `cn` (configured through `cn/config` for custom theme tokens and
   platform utilities), `variants` / `VariantProps`, and the prop helper types the components
   import; the shared focus ring (an outline, so it survives forced colors mode) lives in
@@ -158,7 +165,8 @@ The mockups are built in small steps, each reviewed in Storybook before the next
    ToolCall, and Composer with its queue.
 5. **Panel parts** (done): Sidebar, ActivityFeed, SettingsList, and ProfilePanel, with
    StatusBadge and the searchable Combobox they use.
-6. **Screens**: Workspace (three panes) and Mobile (list, conversation, sheet).
+6. **Screens** (done): Workspace, one screen from three panes down to the phone's list,
+   conversation, and details sheet, with a story for each width.
 7. **Live screen**: WorkspaceLive, which replays an event sequence.
 
 Streaming Markdown (Streamdown) and the connection to `AgentService` come after the mockups:

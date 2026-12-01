@@ -26,11 +26,12 @@ export {
 } from './model/avatar.js'
 /** An agent's run state as a dot and a word, or the dot alone in list rows. */
 export { default as StatusBadge } from './ui/StatusBadge.svelte'
-/** The run states, their words, and how a registry lifecycle state maps onto one. */
+/** The run states, their words and word colors, and how a registry lifecycle state maps onto one. */
 export {
   RUN_STATES,
   STATUS_WORDS,
   runStateOf,
+  statusTextVariants,
   type AgentLifecycle,
   type RunState,
 } from './model/status.js'
