@@ -11,6 +11,11 @@
 </script>
 
 <!-- One control at the end of the header, such as a menu button. -->
-<div bind:this={ref} data-slot="card-action" class={cn(className)} {...restProps}>
+<div
+  bind:this={ref}
+  data-slot="card-action"
+  class={cn('col-start-2 row-span-2 row-start-1 self-start', className)}
+  {...restProps}
+>
   {@render children?.()}
 </div>

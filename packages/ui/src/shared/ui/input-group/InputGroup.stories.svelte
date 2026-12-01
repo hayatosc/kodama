@@ -1,7 +1,7 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import SearchIcon from '@lucide/svelte/icons/search'
   import XIcon from '@lucide/svelte/icons/x'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import * as Field from '../field/index.js'
   import * as KeyboardKey from '../keyboard-key/index.js'
   import * as InputGroup from './index.js'

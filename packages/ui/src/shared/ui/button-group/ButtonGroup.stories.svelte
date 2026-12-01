@@ -1,8 +1,8 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
   import MinusIcon from '@lucide/svelte/icons/minus'
   import PlusIcon from '@lucide/svelte/icons/plus'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import { Button } from '../button/index.js'
   import { ButtonGroup } from './index.js'
 

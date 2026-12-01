@@ -14,7 +14,7 @@
   bind:this={ref}
   data-slot="empty-media"
   class={cn(
-    "flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground [&_svg:not([class*='size-'])]:size-5",
+    'flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground icon:size-5',
     className,
   )}
   {...restProps}

@@ -3,8 +3,8 @@
   import CircleCheckIcon from '@lucide/svelte/icons/circle-check'
   import XIcon from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
-  import { Button } from '#shared/ui/button/index.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { Button } from '#shared/ui/button/index.js'
   import { dismissToast, listToasts, releaseHeldToasts, type Toast } from './state.svelte.js'
   import type { Attachment } from 'svelte/attachments'
   import type { HTMLAttributes } from 'svelte/elements'
@@ -92,6 +92,12 @@
     item.action?.onclick()
     close(item, element).catch(() => undefined)
   }
+
+  const toastItem = cn(
+    'flex items-start gap-3 rounded-xl border bg-popover p-4 shadow-lg',
+    'transition-opacity duration-150 starting:opacity-0',
+    'motion-safe:transition-[opacity,translate] motion-safe:starting:translate-y-2',
+  )
 </script>
 
 <!--
@@ -106,7 +112,7 @@
   data-slot="toaster"
   class={cn(
     'inset-auto end-0 bottom-0 m-0 max-h-dvh w-full overflow-y-auto border-0 bg-transparent p-4',
-    'sm:w-[392px]',
+    'sm:w-96',
     className,
   )}
   {@attach followToasts}
@@ -120,12 +126,7 @@
         data-slot="toast"
         data-variant={item.variant}
         inert={item.closing}
-        class={cn(
-          'flex items-start gap-3 rounded-xl border border-border bg-popover p-4 text-foreground shadow-lg',
-          'transition-opacity duration-150 ease-out starting:opacity-0',
-          'motion-safe:transition-[opacity,translate] motion-safe:starting:translate-y-2',
-          item.closing && 'opacity-0 motion-safe:translate-x-4',
-        )}
+        class={cn(toastItem, item.closing && 'opacity-0 motion-safe:translate-x-4')}
         {@attach autoDismiss(item)}
       >
         {#if item.variant === 'success'}
@@ -154,7 +155,7 @@
           size="icon-sm"
           data-slot="toast-close"
           aria-label={closeLabel}
-          class="-mt-1 -me-1"
+          class="-me-1 -mt-1"
           onclick={(event) => {
             close(item, event.currentTarget.closest('li')).catch(() => undefined)
           }}

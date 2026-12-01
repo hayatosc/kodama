@@ -1,9 +1,9 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import CircleAlertIcon from '@lucide/svelte/icons/circle-alert'
   import InfoIcon from '@lucide/svelte/icons/info'
   import LoaderIcon from '@lucide/svelte/icons/loader'
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import CalloutRoot from './Callout.svelte'
   import * as Callout from './index.js'
 

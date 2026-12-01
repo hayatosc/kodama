@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import StatusBadge from './StatusBadge.svelte'
   import { RUN_STATES } from '../model/status.js'
+  import StatusBadge from './StatusBadge.svelte'
 
   const { Story } = defineMeta({
     title: 'Kodama/StatusBadge',

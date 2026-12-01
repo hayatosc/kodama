@@ -4,8 +4,8 @@
  * @module
  */
 
-import Item from './RadioGroupItem.svelte'
 import Root from './RadioGroup.svelte'
+import Item from './RadioGroupItem.svelte'
 
 /** The parts of a radio group: Root holds the value, and each Item is a native radio. */
 export { Root, Item }

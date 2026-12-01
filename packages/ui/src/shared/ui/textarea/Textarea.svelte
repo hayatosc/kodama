@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { cn, focusRing, type WithElementRef } from '#shared/lib/utils.js'
+  import { controlDisabled } from '#shared/lib/styles.js'
   import { syncUserInvalid } from '#shared/lib/user-invalid.js'
+  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import type { HTMLTextareaAttributes } from 'svelte/elements'
 
@@ -23,6 +24,13 @@
     }),
   )
   const controlled = $derived(attributes['aria-invalid'] !== undefined)
+
+  const textarea = cn(
+    'flex field-sizing-content max-h-[10lh] min-h-[3lh] w-full min-w-0 resize-y',
+    'rounded-lg border border-input bg-background px-3 py-2 text-base',
+    'placeholder:text-muted-foreground invalid:border-destructive',
+    controlDisabled,
+  )
 </script>
 
 <!--
@@ -35,13 +43,6 @@
   bind:value
   data-slot="textarea"
   {...attributes}
-  class={cn(
-    'flex max-h-[10lh] min-h-[3lh] w-full min-w-0 resize-y rounded-lg border border-input bg-background px-3 py-2 text-base text-foreground field-sizing-content',
-    'placeholder:text-muted-foreground',
-    'user-invalid:border-destructive aria-invalid:border-destructive',
-    'disabled:cursor-not-allowed disabled:opacity-40',
-    focusRing,
-    className,
-  )}
+  class={cn(textarea, className)}
   {@attach controlled ? undefined : syncUserInvalid}
   {...restProps}></textarea>

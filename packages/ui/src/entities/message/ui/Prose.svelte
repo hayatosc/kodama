@@ -17,35 +17,32 @@
 <!--
   The look of Markdown rendered in an agent's reply (design/components/Prose). It only styles
   what it is given, block elements as Markdown renders them; turning Markdown into elements
-  comes with Streamdown. h1 and h2 look like h3. Wrap a code block in ProseCodeBlock and a table
-  in ProseTable.
+  comes with Streamdown. Long URLs and code break where they must, so a reply never widens a
+  phone screen. Wrap a code block in ProseCodeBlock and a table in ProseTable. The elements are
+  not Prose's own, so they cannot carry classes: the scoped style below styles them directly
+  without @apply.
 -->
 <div
   bind:this={ref}
   data-slot="prose"
   data-streaming={streaming || undefined}
-  class={cn('prose text-base leading-7 text-foreground', className)}
+  class={cn('prose text-base leading-7 wrap-anywhere', className)}
   {...restProps}
 >
   {@render children?.()}
 </div>
 
 <style>
-  /* Long URLs and code break where they must, so a reply never widens a phone screen. */
-  .prose {
-    overflow-wrap: anywhere;
-  }
-
   .prose :global(:where(h1, h2, h3, h4, p, ul, ol, blockquote, figure, table, hr)) {
     margin-block: 0;
   }
 
   /*
    * The rhythm between blocks. Text follows text 8px apart. Code blocks, quotes, tables, and
-   * rules stand apart from the text, 16px on each side. A heading opens a section: 24px (h3) or
-   * 16px (h4) from what comes before, and 4px above its own text (8px above a boxed block), so it
-   * reads with what follows.
-   * The selectors are in :where() so the rules weigh the same and the later one wins.
+   * rules stand apart from the text, 16px on each side. A heading opens a section: 24px (h1 to h3)
+   * or 16px (h4) from what comes before, and 4px above its own text (8px above a boxed block), so
+   * it reads with what follows. The selectors are in :where() so the rules weigh the same and the
+   * later one wins.
    */
   .prose > :global(:where(* + *)) {
     margin-block-start: var(--spacing-2);
@@ -75,6 +72,7 @@
     margin-block-start: var(--spacing-2);
   }
 
+  /* h1 and h2 look like h3. */
   .prose :global(:is(h1, h2, h3)) {
     font-size: 18px;
     font-weight: 600;
@@ -120,6 +118,7 @@
     background: var(--accent);
     font-family: var(--font-mono);
     font-size: 14px;
+    line-height: 28px;
   }
 
   .prose :global(blockquote) {
@@ -158,19 +157,13 @@
     inline-size: 7px;
     block-size: 15px;
     margin-inline-start: 2px;
-    vertical-align: -2px;
+    transform: translateY(2px);
     background: var(--foreground);
   }
 
   @media (prefers-reduced-motion: no-preference) {
     .prose[data-streaming] > :global(:last-child)::after {
-      animation: blink 1s steps(2) infinite;
-    }
-  }
-
-  @keyframes blink {
-    50% {
-      opacity: 0.35;
+      animation: var(--animate-caret);
     }
   }
 

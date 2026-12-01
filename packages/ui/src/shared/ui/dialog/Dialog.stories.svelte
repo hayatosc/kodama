@@ -159,12 +159,12 @@
 >
   <Dialog.Root>
     <Dialog.Trigger>利用規約を読む</Dialog.Trigger>
-    <Dialog.Content class="w-[480px] max-w-full">
+    <Dialog.Content class="w-lg max-w-full">
       <Dialog.Header>
         <Dialog.Title>利用規約</Dialog.Title>
         <Dialog.Description>2026 年 11 月 1 日改定</Dialog.Description>
       </Dialog.Header>
-      <ol class="flex list-decimal flex-col gap-3 pl-5 text-sm leading-6">
+      <ol class="flex list-decimal flex-col gap-3 ps-5 text-sm/6">
         {#each [...terms, ...terms] as term, index (index)}
           <li>{term}</li>
         {/each}

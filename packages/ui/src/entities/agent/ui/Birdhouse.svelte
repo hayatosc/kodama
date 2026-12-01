@@ -1,8 +1,8 @@
 <svelte:options namespace="svg" />
 
 <script lang="ts">
-  import type { Snippet } from 'svelte'
   import type { AgentColor } from '../model/avatar.js'
+  import type { Snippet } from 'svelte'
 
   let {
     color,

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { cn, focusRing, type WithElementRef } from '#shared/lib/utils.js'
+  import { controlDisabled } from '#shared/lib/styles.js'
+  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import type { HTMLInputAttributes } from 'svelte/elements'
 
@@ -30,13 +31,26 @@
 
   /** The filled share of the track, which WebKit cannot read from the input itself. */
   const progress = $derived(max > min ? ((value - min) / (max - min)) * 100 : 0)
+
+  const track = cn(
+    'webkit-track:h-1 webkit-track:rounded-full webkit-track:slider-fill forced-colors:webkit-track:bg-canvas-text forced-colors:webkit-track:bg-none',
+    'moz-track:h-1 moz-track:rounded-full moz-track:bg-input forced-colors:moz-track:bg-canvas-text',
+    'moz-progress:h-1 moz-progress:rounded-full moz-progress:bg-primary',
+  )
+
+  const thumb = cn(
+    'webkit-thumb:-mt-1.5 webkit-thumb:size-4 webkit-thumb:appearance-none webkit-thumb:rounded-full webkit-thumb:border-2 webkit-thumb:border-primary webkit-thumb:bg-background webkit-thumb:shadow-sm',
+    'moz-thumb:box-border moz-thumb:size-4 moz-thumb:rounded-full moz-thumb:border-2 moz-thumb:border-primary moz-thumb:bg-background moz-thumb:shadow-sm',
+  )
 </script>
 
 <!--
   A native range input with the design's track and thumb (slider guide): the browser keeps the
   keyboard, pointer, and touch handling. The fill is passed as --slider-progress, since typed
   attr() is not in every browser. Show the value in text beside it, and set aria-valuetext when
-  the number needs a unit.
+  the number needs a unit. The track is 4px and fills with primary up to the thumb, a 16px thumb
+  with a primary ring; the 24px box (40px on touch screens) is the interaction area. Forced colors
+  mode removes the gradient fill, so the track is drawn in the text color there.
 -->
 <input
   bind:this={ref}
@@ -48,6 +62,12 @@
   {step}
   {...attributes}
   style={`--slider-progress: ${progress}%`}
-  class={cn(focusRing, className)}
+  class={cn(
+    'm-0 h-6 w-full appearance-none bg-transparent p-0 pointer-coarse:h-10',
+    controlDisabled,
+    track,
+    thumb,
+    className,
+  )}
   {...restProps}
 />

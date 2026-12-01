@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { type WithElementRef } from '#shared/lib/utils.js'
   import { calloutVariants, type CalloutVariant } from './variants.js'
   import type { HTMLAttributes } from 'svelte/elements'
 
@@ -20,7 +20,7 @@
 <div
   bind:this={ref}
   data-slot="callout"
-  class={cn(calloutVariants({ variant }), className)}
+  class={calloutVariants({ variant, class: className })}
   {...restProps}
 >
   {@render children?.()}

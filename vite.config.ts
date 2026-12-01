@@ -15,21 +15,54 @@ const svelteRules = Object.fromEntries(
   }),
 )
 
+const tailwindLintOptions = {
+  cwd: './packages/ui',
+  entryPoint: './src/app/styles/index.css',
+  callees: [
+    ['cn', [{ match: 'strings' }]],
+    ['variants', [{ match: 'objectValues', pathPattern: '^(?:base|variants\\..*)$' }]],
+  ],
+  attributes: ['class', 'valueClass'],
+}
+
 export default defineConfig({
   fmt: {
     semi: false,
     singleQuote: true,
     trailingComma: 'all',
     printWidth: 100,
+    svelte: true,
+    sortTailwindcss: {
+      stylesheet: './packages/ui/src/app/styles/index.css',
+      functions: ['cn', 'variants'],
+      attributes: ['valueClass'],
+    },
+    overrides: [
+      {
+        files: ['packages/ui/**/*.{ts,svelte}'],
+        options: {
+          sortImports: {
+            newlinesBetween: false,
+            groups: [
+              'builtin',
+              'external',
+              ['internal', 'subpath'],
+              ['parent', 'sibling', 'index'],
+              'style',
+              'type',
+              'unknown',
+            ],
+          },
+        },
+      },
+    ],
     ignorePatterns: [
       'pnpm-lock.yaml',
-      '**/.cloudflare/**',
+      'design/**',
+      'packages/ui/src/shared/styles/tokens.css',
       '.agents/**',
       '.codex/**',
       '.aws/**',
-      '**/.mise/**',
-      '**/.wrangler/**',
-      '**/.reylo/**',
     ],
   },
   lint: {
@@ -70,11 +103,106 @@ export default defineConfig({
     jsPlugins: [
       '@rsvelte/oxlint-plugin',
       {
+        name: 'better-tailwindcss',
+        specifier: './packages/ui/oxlint-tailwindcss-svelte.js',
+      },
+      {
         name: 'vite-plus',
         specifier: 'vite-plus/oxlint-plugin',
       },
     ],
     overrides: [
+      {
+        files: ['packages/ui/src/**/*.ts', 'packages/ui/src/**/*.svelte'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                {
+                  regex: '^(?:clsx|tailwind-merge|tailwind-variants)(?:/.*)?$',
+                  message: 'Use `cn` and `variants` from `#shared/lib/utils.js` instead.',
+                },
+              ],
+            },
+          ],
+          'better-tailwindcss/no-duplicate-classes': ['error', tailwindLintOptions],
+          'better-tailwindcss/no-conflicting-classes': ['error', tailwindLintOptions],
+          'better-tailwindcss/no-deprecated-classes': ['error', tailwindLintOptions],
+          'better-tailwindcss/no-unnecessary-whitespace': ['error', tailwindLintOptions],
+          'better-tailwindcss/enforce-shorthand-classes': ['error', tailwindLintOptions],
+          'better-tailwindcss/enforce-canonical-classes': ['error', tailwindLintOptions],
+          'better-tailwindcss/no-unknown-classes': [
+            'error',
+            {
+              ...tailwindLintOptions,
+              ignore: ['^prose$', '^(?:type|mono)-(?:xs|sm|base|lg|xl|2xl)(?:-semibold)?$'],
+            },
+          ],
+          'better-tailwindcss/no-restricted-classes': [
+            'error',
+            {
+              ...tailwindLintOptions,
+              restrict: [
+                {
+                  pattern: '\\[\\d+(?:\\.\\d+)?px\\]',
+                  message:
+                    'Use Tailwind spacing tokens or @theme tokens instead of arbitrary px values.',
+                },
+                {
+                  pattern: "^\\[&_svg:not\\(\\[class\\*='size-'\\]\\)\\]",
+                  message: 'Base `.lucide` sizing already handles default 16px icons.',
+                },
+                {
+                  pattern: '^dark:',
+                  message: 'Use semantic theme tokens instead of inline `dark:` overrides.',
+                },
+                {
+                  pattern: '^transition-all$',
+                  message:
+                    'Animate specific properties (e.g. `transition-colors`) instead of `transition-all`.',
+                },
+                {
+                  pattern: '\\[(?:#|(?:rgb|hsl|oklch)\\()',
+                  message: 'Use semantic `@theme` color tokens instead of arbitrary colors.',
+                },
+                {
+                  pattern: '^animate-(?:bounce|ping|pulse|spin)$',
+                  message:
+                    'Use Kodama `@theme` animations (e.g. `animate-spinner`, `animate-running`).',
+                },
+                {
+                  pattern: '^z-\\[\\d+\\]$',
+                  message: 'Avoid arbitrary z-index values.',
+                },
+                {
+                  pattern: '^(?:min-|max-)?h-screen$',
+                  message: 'Use `dvh` (`h-dvh` / `min-h-dvh`) instead of `h-screen`.',
+                },
+                {
+                  pattern: '^backdrop-blur',
+                  message: 'Avoid unrequested glassmorphism outside `design/`.',
+                },
+                {
+                  pattern: '^(?:.*:)?-?(?:ml|mr|pl|pr)-',
+                  message:
+                    'Use logical spacing (`ms-`, `me-`, `ps-`, `pe-`) instead of `ml-`/`mr-`/`pl-`/`pr-`.',
+                },
+                {
+                  pattern: '^(?:.*:)?text-(?:left|right)$',
+                  message:
+                    'Use logical alignment (`text-start` / `text-end`) instead of `text-left`/`text-right`.',
+                },
+                {
+                  pattern: '^(?:.*:)?border-[lr](?:-|$)',
+                  message:
+                    'Use logical borders (`border-s` / `border-e`) instead of `border-l`/`border-r`.',
+                },
+              ],
+            },
+          ],
+        },
+      },
       {
         files: ['packages/agents/src/**/*.ts', 'packages/agents/cli/**/*.ts'],
         rules: {

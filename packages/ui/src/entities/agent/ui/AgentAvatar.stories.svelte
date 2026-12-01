@@ -1,6 +1,5 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import AgentAvatar from './AgentAvatar.svelte'
   import {
     POSES,
     WORKING_COLORS,
@@ -8,6 +7,7 @@
     type AgentMark,
     type AgentPose,
   } from '../model/avatar.js'
+  import AgentAvatar from './AgentAvatar.svelte'
 
   const colors: AgentColor[] = [...WORKING_COLORS, 'ink', 'system']
 

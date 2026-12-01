@@ -113,7 +113,7 @@
 </script>
 
 <Story name="Default" asChild>
-  <div class="h-[760px]">
+  <div class="h-dvh">
     <Sidebar
       {main}
       {agents}

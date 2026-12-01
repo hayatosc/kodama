@@ -30,7 +30,7 @@
     <Field.Root class="w-72 max-w-full">
       <div class="flex items-center justify-between">
         <Field.Label>記憶を整理しています</Field.Label>
-        <span class="text-sm tabular-nums text-muted-foreground">{args.value}%</span>
+        <span class="text-sm text-muted-foreground tabular-nums">{args.value}%</span>
       </div>
       <Progress {...args} />
     </Field.Root>

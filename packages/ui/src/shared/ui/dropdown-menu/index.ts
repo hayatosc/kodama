@@ -5,6 +5,7 @@
  * @module
  */
 
+import Root from './DropdownMenu.svelte'
 import CheckboxItem from './DropdownMenuCheckboxItem.svelte'
 import Content from './DropdownMenuContent.svelte'
 import Group from './DropdownMenuGroup.svelte'
@@ -14,7 +15,6 @@ import RadioItem from './DropdownMenuRadioItem.svelte'
 import Separator from './DropdownMenuSeparator.svelte'
 import Shortcut from './DropdownMenuShortcut.svelte'
 import Trigger from './DropdownMenuTrigger.svelte'
-import Root from './DropdownMenu.svelte'
 
 /**
  * The parts of a popup menu, used as `DropdownMenu.Root`, `DropdownMenu.Item`, …. Content must

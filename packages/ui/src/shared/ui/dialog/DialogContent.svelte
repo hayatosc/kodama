@@ -1,8 +1,9 @@
 <script lang="ts">
   import XIcon from '@lucide/svelte/icons/x'
-  import { Button } from '#shared/ui/button/index.js'
+  import { topLayerFadeScale } from '#shared/lib/styles.js'
   import { closeDialog, closeOnBackdrop, supportsTopLayerExit } from '#shared/lib/top-layer.js'
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { cn, variants, type WithElementRef } from '#shared/lib/utils.js'
+  import { Button } from '#shared/ui/button/index.js'
   import { getDialogState } from './context.js'
   import type { Attachment } from 'svelte/attachments'
   import type { HTMLDialogAttributes } from 'svelte/elements'
@@ -11,6 +12,7 @@
     ref = $bindable(null),
     class: className,
     closedby = 'any',
+    presentation = 'modal',
     showCloseButton = true,
     closeLabel = '閉じる',
     onclose,
@@ -22,6 +24,8 @@
      * backdrop (the default), `closerequest` on Esc only, `none` only from code or a button.
      */
     closedby?: 'any' | 'closerequest' | 'none'
+    /** `modal` centers and scales the dialog; `drawer` lets DrawerContent own placement and slide motion. */
+    presentation?: 'modal' | 'drawer'
     /** The × button at the top right. */
     showCloseButton?: boolean
     /** The × button's accessible name. */
@@ -29,6 +33,36 @@
   } = $props()
 
   const dialog = getDialogState()
+
+  /**
+   * The scrim fades with the dialog. overflow and overscroll-behavior keep scrolling over the scrim
+   * or inside the dialog from moving the page behind it (prevent-page-scroll-under-modal-dialog).
+   */
+  const scrim = cn(
+    '[&:modal]:overscroll-contain',
+    'backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-transparent backdrop:transition-[background-color,display,overlay] backdrop:transition-discrete backdrop:duration-150',
+    'shown:backdrop:bg-black/32 starting:shown:backdrop:bg-transparent',
+  )
+
+  const dialogVariants = variants({
+    base: [
+      'group/dialog overflow-y-auto bg-popover p-6 shadow-lg',
+      'open:flex open:flex-col open:gap-6',
+      scrim,
+    ],
+    variants: {
+      presentation: {
+        modal: [
+          'm-auto max-h-[calc(100%-2rem)] w-dialog max-w-[calc(100%-2rem)] rounded-xl border',
+          topLayerFadeScale,
+        ],
+        drawer: '',
+      },
+    },
+    defaultVariants: {
+      presentation: 'modal',
+    },
+  })
 
   function close(): void {
     dialog.open = false
@@ -88,7 +122,7 @@
   A native modal <dialog> (dialog guide): the browser makes the page inert, traps and returns
   focus, puts the dialog in the top layer, and closes it on Esc. It is named by Title and
   described by Description. design/components/Dialog: 400px wide, 24px padding, rounded-xl,
-  the large shadow; the scrim and the transitions are in src/shared/styles/native.css.
+  the large shadow, and a 32% black scrim.
 -->
 <dialog
   bind:this={ref}
@@ -97,13 +131,8 @@
   aria-labelledby={dialog.labelled ? `${dialog.id}-title` : undefined}
   aria-describedby={dialog.described ? `${dialog.id}-description` : undefined}
   data-slot="dialog-content"
-  class={cn(
-    'm-auto max-h-[calc(100%-2rem)] w-[400px] max-w-[calc(100%-2rem)] overflow-y-auto',
-    'rounded-xl border border-border bg-popover p-6 text-foreground shadow-lg',
-    'open:flex open:flex-col open:gap-6',
-    showCloseButton && '[&>[data-slot=dialog-header]]:pr-8',
-    className,
-  )}
+  data-closable={showCloseButton || undefined}
+  class={dialogVariants({ presentation, class: className })}
   onclose={(event) => {
     close()
     onclose?.(event)

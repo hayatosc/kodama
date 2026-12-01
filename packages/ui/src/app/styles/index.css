@@ -12,30 +12,39 @@
 @import '@fontsource/geist-mono/600.css';
 /* In the base layer so utilities still override the type-* classes it declares. */
 @import '../../shared/styles/tokens.css' layer(base);
-/* After the reset, so the native dialog, popover, and select styles build on it. */
-@import '../../shared/styles/native.css' layer(components);
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+@custom-variant anchored (@supports (position-area: block-end));
+@custom-variant unanchored (@supports not (position-area: block-end));
+@custom-variant base-select (@supports (appearance: base-select));
+@custom-variant icon (& > .lucide);
+@custom-variant has-icon (&:has(> .lucide));
+@custom-variant shown (&:is([open], :popover-open, :open):not([data-closing]));
+@custom-variant invalid (&:is(:user-invalid, [aria-invalid='true']));
 
-@theme {
-  /* One easing for every transition that names none (unslop — Motion): ease-out. */
-  --default-transition-timing-function: ease-out;
-
-  /*
-   * The running dot's blink (design/README.md — Motion): 1.6s, three times. Blinking that lasts
-   * over five seconds would need a pause control (WCAG 2.2.2), so it stops after 4.8s. Apply it
-   * with motion-safe: so it never runs under a reduced-motion request.
-   */
-  --animate-blink: blink 1.6s ease-in-out 3;
-
-  @keyframes blink {
-    50% {
-      opacity: 0.35;
-    }
-  }
-}
+/* Native control pseudo-elements (separate rules so browsers never drop an unknown vendor selector). */
+@custom-variant picker (&::picker(select));
+@custom-variant checkmark (&::checkmark);
+@custom-variant webkit-track (&::-webkit-slider-runnable-track);
+@custom-variant webkit-thumb (&::-webkit-slider-thumb);
+@custom-variant moz-track (&::-moz-range-track);
+@custom-variant moz-progress (&::-moz-range-progress);
+@custom-variant moz-thumb (&::-moz-range-thumb);
+@custom-variant webkit-progress-bar (&::-webkit-progress-bar);
+@custom-variant webkit-progress-value (&::-webkit-progress-value);
+@custom-variant moz-progress-bar (&::-moz-progress-bar);
 
 @theme inline {
+  /* Lock palette, fonts, weights, and shadows to design tokens. */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-black: #000;
+  --color-white: #fff;
+  --color-canvas: Canvas;
+  --color-canvas-text: CanvasText;
+  --color-highlight: Highlight;
+  --color-highlight-text: HighlightText;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-sidebar: var(--sidebar);
@@ -69,25 +78,178 @@
   --color-agent-ink: var(--agent-ink);
   --color-agent-system: var(--agent-system);
 
-  /* tokens.css declares these in the base layer, which wins over the theme layer. */
+  --font-*: initial;
   --font-sans: var(--font-sans);
   --font-display: var(--font-display);
   --font-mono: var(--font-mono);
+
+  --font-weight-*: initial;
+  --font-weight-normal: 400;
+  --font-weight-semibold: 600;
+
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
   --shadow-sm: var(--shadow-sm);
   --shadow-lg: var(--shadow-lg);
+  --inset-shadow-selected: inset 2px 0 0 var(--foreground);
+
+  /* Named layout widths from design/README.md (Spacing and layout). */
+  --container-message: 560px;
+  --container-composer: 720px;
+  --container-conversation: 960px;
+  --container-dialog: 400px;
+  --spacing-sidebar: 280px;
+  --spacing-panel: 320px;
+
+  /* Default motion for interactive state transitions (design/README.md — Motion): 120ms ease-out. */
+  --default-transition-duration: 120ms;
+  --default-transition-timing-function: ease-out;
+
+  /* Blink stops after 3 cycles (4.8s < 5s for WCAG 2.2.2); running/typing/caret run while active. */
+  --animate-blink: blink 1.6s ease-in-out 3;
+  --animate-running: blink 1.6s ease-in-out infinite;
+  --animate-typing: blink 1.2s ease-in-out infinite;
+  --animate-caret: blink 1s steps(2) infinite;
+  --animate-spinner: spinner-turn 800ms linear infinite;
+  --animate-progress: progress-indeterminate 1.5s linear infinite;
+
+  @keyframes blink {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @keyframes progress-indeterminate {
+    from,
+    to {
+      inline-size: 30%;
+      margin-right: auto;
+    }
+    from {
+      translate: -100%;
+    }
+    to {
+      translate: 100cqi;
+    }
+  }
+  @keyframes spinner-turn {
+    to {
+      rotate: 1turn;
+    }
+  }
+}
+
+/* Utilities for CSS platform features Tailwind v4 does not include out of the box. */
+@utility position-area-below-start {
+  position-area: block-end span-inline-end;
+}
+@utility position-area-below {
+  position-area: block-end;
+}
+@utility position-area-below-end {
+  position-area: block-end span-inline-start;
+}
+@utility position-area-above {
+  position-area: block-start;
+}
+@utility try-flip {
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+}
+@utility try-flip-block {
+  position-try-fallbacks: flip-block;
+}
+@utility allow-keywords {
+  interpolate-size: allow-keywords;
+}
+@utility select-base {
+  appearance: base-select;
+  &::picker(select) {
+    appearance: base-select;
+    min-inline-size: anchor-size(width);
+    position-try-order: normal;
+  }
+  &::picker-icon {
+    display: none;
+  }
+}
+@utility pb-safe {
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+@utility slider-fill {
+  background: linear-gradient(
+    var(--slider-dir, to right),
+    var(--primary) var(--slider-progress, 50%),
+    var(--input) var(--slider-progress, 50%)
+  );
 }
 
 @layer base {
-  /* kiso gives form controls a 1px border; Kodama controls opt into borders with utilities. */
+  :root,
+  [data-theme='light'] {
+    color-scheme: light;
+  }
+  [data-theme='dark'] {
+    color-scheme: dark;
+  }
+  :where([dir='rtl']) {
+    --slider-dir: to left;
+  }
   :where(button, input, select, textarea, ::file-selector-button) {
     border-width: 0;
   }
-
   * {
-    @apply border-border;
+    border-color: var(--border);
   }
 
   body {
-    @apply bg-background font-sans text-base text-foreground antialiased;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :where(dialog, [popover]) {
+    color: inherit;
+  }
+
+  :where(input[type='range']):enabled {
+    cursor: pointer;
+  }
+
+  :where(input[type='search'])::-webkit-search-cancel-button {
+    appearance: none;
+  }
+
+  :where([interestfor]) {
+    interest-delay-start: 0.4s;
+    interest-delay-end: 0.2s;
+  }
+
+  /* Lucide icons default to 16px (design/README.md — Icons); utilities override via zero specificity. */
+  :where(.lucide) {
+    inline-size: 1rem;
+    block-size: 1rem;
+    flex-shrink: 0;
+    pointer-events: none;
+  }
+
+  :where(
+    a[href],
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex='-1'])
+  ):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }

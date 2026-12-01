@@ -12,15 +12,24 @@
   }: WithElementRef<HTMLDetailsAttributes, HTMLDetailsElement> = $props()
 
   const accordion = getAccordionState()
+
+  const disclosure = cn(
+    'details-content:overflow-clip details-content:contain-layout details-content:allow-keywords not-open:details-content:h-0',
+    'motion-safe:details-content:transition-[block-size,content-visibility] motion-safe:details-content:transition-discrete motion-safe:details-content:duration-200 motion-safe:details-content:ease-in-out',
+  )
 </script>
 
-<!-- One item: a native <details>, sharing the group's name when only one may be open. -->
+<!--
+  One item: a native <details>, sharing the group's name when only one may be open. The content
+  slides through ::details-content, only without a reduced-motion request; where
+  interpolate-size is missing it opens at once.
+-->
 <details
   bind:this={ref}
   bind:open
   name={accordion?.name}
   data-slot="accordion-item"
-  class={cn('border-b border-border', className)}
+  class={cn('group/accordion border-b', disclosure, className)}
   {...restProps}
 >
   {@render children?.()}

@@ -1,10 +1,10 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import ArrowRightIcon from '@lucide/svelte/icons/arrow-right'
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
   import PlusIcon from '@lucide/svelte/icons/plus'
   import SearchIcon from '@lucide/svelte/icons/search'
   import SettingsIcon from '@lucide/svelte/icons/settings'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import { fn } from 'storybook/test'
   import { Button } from './index.js'
 

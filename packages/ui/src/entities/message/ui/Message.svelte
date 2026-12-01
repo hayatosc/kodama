@@ -1,8 +1,8 @@
 <script lang="ts">
   import { AgentAvatar } from '#entities/agent/@x/message.js'
   import { cn } from '#shared/lib/utils.js'
-  import type { PeerSender } from '../model/message.js'
   import Prose from './Prose.svelte'
+  import type { PeerSender } from '../model/message.js'
   import type { Snippet } from 'svelte'
 
   type Props = {
@@ -43,7 +43,9 @@
     data-slot="message"
     data-role="user"
     class={cn(
-      'ms-auto w-fit max-w-[70%] rounded-[20px] bg-primary px-3.5 py-[7px] text-base leading-7 font-semibold wrap-anywhere whitespace-pre-wrap text-primary-foreground',
+      'ms-auto w-fit max-w-3/4 px-3.5 py-2',
+      'rounded-3xl bg-primary text-primary-foreground',
+      'leading-7 font-semibold wrap-anywhere whitespace-pre-wrap',
       props.class,
     )}
   >
@@ -54,20 +56,30 @@
     data-slot="message"
     data-role="thinking"
     class={cn(
-      'inline-flex w-fit max-w-full items-center gap-2 rounded-2xl bg-muted px-3.5 py-1.5 text-base leading-7 text-foreground',
+      'inline-flex w-fit max-w-full items-center gap-2 px-3.5 py-1.5',
+      'rounded-2xl bg-muted leading-7',
       props.class,
     )}
   >
     <span>{@render props.children()}</span>
     {#if props.typing}
-      <span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="inline-flex gap-1" aria-hidden="true">
+        {#each ['', 'delay-200', 'delay-400'] as delay (delay)}
+          <i
+            class={cn(
+              'size-1.5 rounded-full bg-muted-foreground motion-safe:animate-typing forced-colors:bg-canvas-text',
+              delay,
+            )}
+          ></i>
+        {/each}
+      </span>
     {/if}
   </div>
 {:else if props.role === 'assistant'}
   <div
     data-slot="message"
     data-role="assistant"
-    class={cn('w-fit max-w-[min(560px,100%)] rounded-2xl bg-muted px-3.5 py-2.5', props.class)}
+    class={cn('w-fit max-w-message rounded-2xl bg-muted px-3.5 py-2.5', props.class)}
   >
     <Prose streaming={props.streaming}>{@render props.children()}</Prose>
   </div>
@@ -75,10 +87,7 @@
   <div
     data-slot="message"
     data-role="peer"
-    class={cn(
-      'w-fit max-w-[min(560px,100%)] rounded-2xl border border-border bg-background px-3.5 py-2.5',
-      props.class,
-    )}
+    class={cn('w-fit max-w-message rounded-2xl border bg-background px-3.5 py-2.5', props.class)}
   >
     <p class="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
       <AgentAvatar color={props.from.color} pose={props.from.pose} size={20} badge={false} /><span
@@ -90,43 +99,3 @@
     <Prose streaming={props.streaming}>{@render props.children()}</Prose>
   </div>
 {/if}
-
-<style>
-  .typing {
-    display: inline-flex;
-    gap: 3px;
-  }
-
-  .typing i {
-    inline-size: 5px;
-    block-size: 5px;
-    border-radius: var(--radius-full);
-    background: var(--muted-foreground);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .typing i {
-      animation: pulse 1.2s ease-in-out infinite;
-    }
-
-    .typing i:nth-child(2) {
-      animation-delay: 0.2s;
-    }
-
-    .typing i:nth-child(3) {
-      animation-delay: 0.4s;
-    }
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.35;
-    }
-  }
-
-  @media (forced-colors: active) {
-    .typing i {
-      background: CanvasText;
-    }
-  }
-</style>

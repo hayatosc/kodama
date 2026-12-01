@@ -1,8 +1,8 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import BrainIcon from '@lucide/svelte/icons/brain'
   import PlusIcon from '@lucide/svelte/icons/plus'
   import SearchXIcon from '@lucide/svelte/icons/search-x'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import { Button } from '../button/index.js'
   import EmptyRoot from './Empty.svelte'
   import * as Empty from './index.js'
@@ -29,7 +29,7 @@
 </Story>
 
 <Story name="With an action" asChild>
-  <Empty.Root class="w-96 max-w-full border border-dashed border-border">
+  <Empty.Root class="w-96 max-w-full border border-dashed">
     <Empty.Media><BrainIcon strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
     <Empty.Title>記憶はまだありません</Empty.Title>
     <Empty.Description>

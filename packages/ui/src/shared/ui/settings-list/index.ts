@@ -4,10 +4,10 @@
  * @module
  */
 
+import Root from './SettingsList.svelte'
 import Action from './SettingsListAction.svelte'
 import Row from './SettingsListRow.svelte'
 import Value from './SettingsListValue.svelte'
-import Root from './SettingsList.svelte'
 
 /**
  * The parts of a settings card, used as `SettingsList.Root` (the card, with its heading),

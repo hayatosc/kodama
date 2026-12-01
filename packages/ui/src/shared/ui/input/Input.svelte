@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { cn, focusRing, type WithElementRef } from '#shared/lib/utils.js'
+  import { controlDisabled } from '#shared/lib/styles.js'
   import { syncUserInvalid } from '#shared/lib/user-invalid.js'
+  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import type { HTMLInputAttributes } from 'svelte/elements'
 
@@ -27,6 +28,14 @@
   )
   /** Whether the caller or the field sets the invalid state; otherwise :user-invalid drives it. */
   const controlled = $derived(attributes['aria-invalid'] !== undefined)
+
+  const input = cn(
+    'flex h-9 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base pointer-coarse:h-12',
+    'placeholder:text-muted-foreground',
+    'file:-ms-1 file:me-3 file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-semibold',
+    'invalid:border-destructive',
+    controlDisabled,
+  )
 </script>
 
 <!--
@@ -39,15 +48,7 @@
   bind:value
   data-slot="input"
   {...attributes}
-  class={cn(
-    'flex h-9 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base text-foreground pointer-coarse:h-12',
-    'placeholder:text-muted-foreground',
-    'file:-ms-1 file:me-3 file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-semibold file:text-foreground',
-    'user-invalid:border-destructive aria-invalid:border-destructive',
-    'disabled:cursor-not-allowed disabled:opacity-40',
-    focusRing,
-    className,
-  )}
+  class={cn(input, className)}
   {@attach controlled ? undefined : syncUserInvalid}
   {...restProps}
 />

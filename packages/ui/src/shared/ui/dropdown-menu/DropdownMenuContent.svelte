@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { anchoredBase } from '#shared/lib/styles.js'
   import { placeWithoutAnchor } from '#shared/lib/top-layer.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { getDropdownMenuState } from './context.js'
@@ -62,6 +63,18 @@
     }
     onToggleProp?.(event)
   }
+
+  const surface = cn(
+    'min-w-48 rounded-xl border bg-popover p-1 shadow-lg',
+    anchoredBase,
+    'anchored:my-1 anchored:position-area-below-start anchored:try-flip',
+  )
+
+  const motion = cn(
+    'opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-150',
+    'open:opacity-100 open:duration-100 starting:open:opacity-0',
+    'motion-safe:-translate-y-1 motion-safe:open:translate-y-0 motion-safe:starting:open:-translate-y-1',
+  )
 </script>
 
 <!--
@@ -69,16 +82,16 @@
   focusgroup: one Tab stop, arrow keys between items, and roles inferred by the browser. The
   focusgroup sits on an inner element, since Chromium drops its keys on the popover itself.
   Where focusgroup is missing, the group takes role="menu" and its items role="menuitem".
+  The menu sits below its trigger, its implicit anchor (the invoker command sets it), and flips
+  when it would overflow (menu guide). Opening and closing fade with a 4px slide under 150ms, the
+  slide only without a reduced-motion request.
 -->
 <div
   bind:this={ref}
   id={menu.id}
   popover="auto"
   data-slot="dropdown-menu-content"
-  class={cn(
-    'min-w-[200px] rounded-xl border border-border bg-popover p-1 text-foreground shadow-lg',
-    className,
-  )}
+  class={cn(surface, motion, className)}
   {ontoggle}
   {@attach register}
   {@attach followOpen}

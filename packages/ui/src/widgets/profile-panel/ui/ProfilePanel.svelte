@@ -2,6 +2,7 @@
   import { Search, Share } from '@lucide/svelte'
   import { ActivityFeed, type ActivityItem } from '#entities/activity/index.js'
   import { AgentAvatar, StatusBadge } from '#entities/agent/index.js'
+  import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Combobox, type ComboboxOption } from '#shared/ui/combobox/index.js'
@@ -10,7 +11,6 @@
   import * as SettingsList from '#shared/ui/settings-list/index.js'
   import { Switch } from '#shared/ui/switch/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
-  import { cn } from '#shared/lib/utils.js'
   import {
     MEMORY_KIND_WORDS,
     filterMemories,
@@ -76,7 +76,7 @@
   aria-label="エージェントの詳細"
   data-slot="profile-panel"
   class={cn(
-    'flex h-full w-[320px] flex-col gap-4 overflow-y-auto border-s border-border bg-background p-4',
+    'flex h-full w-panel flex-col gap-4 overflow-y-auto border-s bg-background p-4',
     className,
   )}
 >
@@ -88,7 +88,7 @@
 
   <div class="flex flex-col items-center gap-2 pt-4">
     <AgentAvatar color={agent.avatar.color} pose={agent.avatar.pose} size={72} />
-    <h2 class="font-display text-lg leading-7 font-semibold tracking-[-0.01em]">{agent.slug}</h2>
+    <h2 class="type-lg">{agent.slug}</h2>
     <StatusBadge status={agent.status} />
   </div>
 
@@ -102,18 +102,10 @@
     <Tabs.Content value="details" class="gap-4">
       <SettingsList.Root heading="ルーティン">
         {#each routines as routine (routine.id)}
-          <SettingsList.Value
-            label={routine.name}
-            value={routine.schedule}
-            class="[&>span:last-child]:text-xs"
-          />
+          <SettingsList.Value label={routine.name} value={routine.schedule} valueClass="text-xs" />
         {/each}
         {#if nextAlarm}
-          <SettingsList.Value
-            label="次のアラーム"
-            value={nextAlarm}
-            class="[&>span:last-child]:text-xs"
-          />
+          <SettingsList.Value label="次のアラーム" value={nextAlarm} valueClass="text-xs" />
         {/if}
       </SettingsList.Root>
       <SettingsList.Root heading="設定">
@@ -154,18 +146,19 @@
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger
                   variant="ghost"
-                  class="h-auto w-full flex-col items-stretch gap-0.5 rounded-lg px-2.5 py-2 text-start font-normal whitespace-normal"
+                  class={cn(
+                    'h-auto w-full flex-col items-stretch gap-0.5 px-2.5 py-2',
+                    'text-start font-normal whitespace-normal',
+                  )}
                 >
-                  <span class="flex items-center gap-2 text-xs leading-4 text-muted-foreground">
-                    <Badge class="h-[18px] px-1.5 text-[11px]"
-                      >{MEMORY_KIND_WORDS[memory.kind]}</Badge
-                    >
+                  <span class="type-xs flex items-center gap-2 text-muted-foreground">
+                    <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
                     <span
                       >{memory.source} ·
                       <time datetime={memory.at}>{formatMemoryDate(memory.at)}</time></span
                     >
                   </span>
-                  <span class="text-sm leading-5 text-foreground">{memory.text}</span>
+                  <span class="text-sm">{memory.text}</span>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content>
                   <DropdownMenu.Item onclick={() => onmemoryedit?.(memory.id)}
@@ -192,10 +185,7 @@
         {#each tools as tool (tool.name)}
           <li class="flex items-center gap-3 px-2.5 py-2">
             <span class="min-w-0 flex-1">
-              <span
-                id={`${id}-${tool.name}`}
-                class="block font-mono text-sm leading-5 font-semibold">{tool.name}</span
-              >
+              <span id={`${id}-${tool.name}`} class="mono-sm block font-semibold">{tool.name}</span>
               <span
                 id={`${id}-${tool.name}-description`}
                 class="block text-xs text-muted-foreground">{tool.description}</span

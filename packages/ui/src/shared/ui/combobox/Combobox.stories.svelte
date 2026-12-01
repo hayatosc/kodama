@@ -1,8 +1,8 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { regions } from '../command/prefectures.js'
   import Combobox from './Combobox.svelte'
   import type { ComboboxOption } from './options.js'
-  import { regions } from '../command/prefectures.js'
 
   const prefectures: ComboboxOption[] = regions.flatMap((region) =>
     region.prefectures.map((name) => ({ value: name })),
@@ -78,7 +78,7 @@
   }}
 >
   <div
-    class="flex min-h-10 w-80 max-w-full items-center justify-between gap-3 rounded-xl border border-border ps-3 pe-2 text-sm"
+    class="flex min-h-10 w-80 max-w-full items-center justify-between gap-3 rounded-xl border ps-3 pe-2 text-sm"
   >
     <span>モデル</span>
     <Combobox label="モデル" options={models} variant="inline" mono bind:value={model} />

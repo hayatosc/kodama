@@ -13,7 +13,7 @@
 <legend
   bind:this={ref}
   data-slot="field-legend"
-  class={cn('mb-1 text-base font-semibold text-foreground', className)}
+  class={cn('mb-1 font-semibold', className)}
   {...restProps}
 >
   {@render children?.()}

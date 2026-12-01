@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { type WithElementRef } from '#shared/lib/utils.js'
   import { badgeVariants, type BadgeVariant } from './variants.js'
   import type { HTMLAttributes } from 'svelte/elements'
 
@@ -17,7 +17,7 @@
 <span
   bind:this={ref}
   data-slot="badge"
-  class={cn(badgeVariants({ variant }), className)}
+  class={badgeVariants({ variant, class: className })}
   {...restProps}
 >
   {@render children?.()}

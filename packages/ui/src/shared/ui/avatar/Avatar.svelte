@@ -33,7 +33,7 @@
   bind:this={ref}
   data-slot="avatar"
   class={cn(
-    'relative inline-flex size-8 shrink-0 overflow-hidden rounded-full border border-border bg-muted',
+    'relative inline-flex size-8 shrink-0 overflow-hidden rounded-full border bg-muted',
     className,
   )}
   {...restProps}

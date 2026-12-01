@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { anchoredBase, topLayerFadeScale } from '#shared/lib/styles.js'
   import { placeWithoutAnchor } from '#shared/lib/top-layer.js'
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { variants, type WithElementRef } from '#shared/lib/utils.js'
   import { getPopoverState } from './context.js'
   import type { Attachment } from 'svelte/attachments'
   import type { HTMLAttributes } from 'svelte/elements'
@@ -18,6 +19,26 @@
   } = $props()
 
   const popover = getPopoverState()
+
+  /** Surface, top-layer transition, and anchor placement below the trigger. */
+  const popoverVariants = variants({
+    base: [
+      'min-w-56 rounded-xl border bg-popover p-1 shadow-lg',
+      anchoredBase,
+      'anchored:my-1 anchored:try-flip',
+      topLayerFadeScale,
+    ],
+    variants: {
+      align: {
+        start: 'anchored:origin-top-left anchored:position-area-below-start',
+        center: 'anchored:origin-top anchored:position-area-below',
+        end: 'anchored:origin-top-right anchored:position-area-below-end',
+      },
+    },
+    defaultVariants: {
+      align: 'start',
+    },
+  })
 
   /**
    * Shows or hides the popover when `open` changes in code. Closing from code while focus is
@@ -55,8 +76,9 @@
 
 <!--
   A native auto popover (dialog guide, rule 3): the browser puts it in the top layer and closes
-  it on Esc and on a click outside. It sits below the trigger and flips at the viewport's edges;
-  the placement and the transitions are in src/shared/styles/native.css. The menu surface of
+  it on Esc and on a click outside. It sits just below the trigger, tethered with anchor
+  positioning, and flips when it would overflow the viewport (viewport-aware-dropdowns,
+  natural-interactions). It fades in and out like a dialog. The menu surface of
   design/components/Select: popover, 1px border, rounded-xl, shadow-lg.
 -->
 <div
@@ -66,10 +88,7 @@
   data-slot="popover-content"
   data-align={align}
   style={`position-anchor: --${popover.id}`}
-  class={cn(
-    'min-w-[220px] rounded-xl border border-border bg-popover p-1 text-foreground shadow-lg',
-    className,
-  )}
+  class={popoverVariants({ align, class: className })}
   {ontoggle}
   {@attach followOpen}
   {...restProps}

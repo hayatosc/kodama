@@ -17,8 +17,7 @@ Run these from `packages/ui`:
 - `pnpm typecheck:compat`: run the same UI check when CI checks agents with `tsc`.
 - `pnpm test`: run the unit tests, such as the check that the token copy matches `design/`.
 
-Format from the repository root with `pnpm format`. Vite+ formats non-Svelte files;
-`scripts/format-svelte.ts` passes the same settings from the root `vite.config.ts` to `rsvelte-fmt`.
+Format from the repository root with `pnpm format` (Vite+ formats all files including `.svelte`).
 
 ## Layout
 
@@ -64,8 +63,10 @@ and `#shared/*` aliases.
 - `src/widgets/profile-panel/`: `ui/ProfilePanel.svelte`, an agent's profile in the right pane,
   with its 詳細, 記憶, and ツール tabs; `model/profile.ts` holds its routines, memories, and tools,
   and the memory search.
-- `src/shared/lib/utils.ts`: `cn`, the prop helper types the components import, and
-  `focusRing`, the shared focus style (an outline, so it survives forced colors mode).
+- `src/shared/lib/utils.ts`: `cn` (configured through `cn/config` for custom theme tokens and
+  platform utilities), `variants` / `VariantProps`, and the prop helper types the components
+  import; the shared focus ring (an outline, so it survives forced colors mode) lives in
+  `@layer base` of `src/app/styles/index.css`.
 - `src/shared/ui/`: the UI kit, general-purpose parts in the shape of shadcn-svelte's
   (`Dialog.Root`, `Dialog.Trigger`, `Dialog.Content`, …), restyled from
   `design/components/bundle.css`. Where the platform has the element, they are built on it, as
@@ -82,17 +83,20 @@ and `#shared/*` aliases.
   Command (the searchable list) stay on bits-ui, which the platform has no element for. Button
   and Badge are shadcn-svelte's own. Combobox, the searchable select, is Popover with Command.
   SettingsList is a card of label and value rows whose destructive action asks first in an
-  AlertDialog. Variant tables and their types live in a `variants.ts` next to
-  the component, because type-aware Oxlint cannot read named exports from `.svelte` files.
+  AlertDialog. Variant definitions (`variants` + `VariantProps`) live in a `variants.ts` next to
+  the component, because type-aware Oxlint cannot read named exports from `.svelte` files, and
+  Oxfmt sorts classes inside `cn(...)` and `variants(...)`.
   `components.json` is written by hand because `shadcn-svelte init` asks for a preset
   interactively; `pnpm dlx shadcn-svelte@1.7.2 add <name>` still adds a bits-ui component to
   restyle, where no native element fits; rename its files to PascalCase after the component
   (`accordion-item.svelte` becomes `AccordionItem.svelte`), as every component here is named.
-- `src/shared/styles/native.css`: the styles those native elements need beyond utilities: the
-  dialog and popover transitions and backdrop, popover placement, the select's menu, the
-  checkbox, radio, and slider drawn on their native inputs, the `<details>` chevron and slide,
-  the progress bar and spinner, the drawer's slide, and the menu's and tooltip's placement and
-  check marks.
+- Styles are Tailwind utilities directly on each element or subcomponent, while `src/app/styles/index.css` locks `@theme` colors/weights/shadows and named layout widths (`120ms ease-out`, keyframes; Tailwind rules enforced by Oxlint in `vite.config.ts`), defines `@custom-variant`s (`dark:`, `anchored:`, `unanchored:`, `base-select:`, `icon:`, `has-icon:`, and native control pseudo-element variants) plus small platform `@utility` helpers (`position-area-*`, `try-flip*`, `allow-keywords`, `select-base`, `slider-fill`), and holds bare-element `@layer base` defaults (border color, cursor, focus ring, `.lucide` default 16px sizing) with zero component `[data-slot]` rules. Icons, the check marks and chevrons of native controls
+  included, are `@lucide/svelte` components; where an element cannot hold one (`<input>`,
+  `<select>`), a wrapper holds both, as Switch does. Two kinds of component keep a scoped
+  `<style>`: the agent illustrations (`Bird`, `Birdhouse`, `AgentAvatar`), whose SVG strokes and
+  pose keyframes belong to them alone, and `Prose`, whose Markdown elements are not its own to
+  put classes on, so its scoped style styles them with standard CSS and design tokens without
+  `@apply`.
 - `src/shared/lib/user-invalid.ts`: keeps `aria-invalid` in step with `:user-invalid`, so an error shows
   only after the user has interacted, and is announced as well as seen.
 - `src/shared/lib/top-layer.ts`: the dialog fallbacks for browsers without `overlay` (the exit
@@ -116,12 +120,11 @@ and `#shared/*` aliases.
 The Svelte tools are [rsvelte](https://github.com/baseballyama/rsvelte), a Rust port of the
 Svelte 5 compiler and its tooling. It is pre-1.0, so each tool can be swapped back on its own:
 
-| Job                                  | rsvelte                                                                               | Official tool it replaces              |
-| ------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
-| Compile (Vite, SvelteKit, Storybook) | `@rsvelte/vite-plugin-svelte`, through the `overrides` entry in `pnpm-workspace.yaml` | `@sveltejs/vite-plugin-svelte`         |
-| Type check                           | `rsvelte-check --tsgo`                                                                | `svelte-check --tsgo`                  |
-| Format                               | `rsvelte-fmt` for `.svelte` files, with Vite+ formatting settings                     | Prettier with `prettier-plugin-svelte` |
-| Lint                                 | `@rsvelte/oxlint-plugin` in the root `vite.config.ts`                                 | eslint-plugin-svelte                   |
+| Job                                  | rsvelte                                                                               | Official tool it replaces      |
+| ------------------------------------ | ------------------------------------------------------------------------------------- | ------------------------------ |
+| Compile (Vite, SvelteKit, Storybook) | `@rsvelte/vite-plugin-svelte`, through the `overrides` entry in `pnpm-workspace.yaml` | `@sveltejs/vite-plugin-svelte` |
+| Type check                           | `rsvelte-check --tsgo`                                                                | `svelte-check --tsgo`          |
+| Lint                                 | `@rsvelte/oxlint-plugin` in the root `vite.config.ts`                                 | eslint-plugin-svelte           |
 
 The override makes `pnpm peers check` report `@sveltejs/vite-plugin-svelte` 0.5.3 where
 SvelteKit and Storybook ask for 7; that warning is expected.

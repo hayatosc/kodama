@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { cn, variants } from '#shared/lib/utils.js'
   import { badgeVariants, type BadgeVariant } from '#shared/ui/badge/index.js'
-  import { cn } from '#shared/lib/utils.js'
   import { STATUS_WORDS, type RunState } from '../model/status.js'
 
   let {
@@ -19,7 +19,7 @@
 
   const word = $derived(label ?? STATUS_WORDS[status])
 
-  const variants: Record<RunState, BadgeVariant> = {
+  const badgeTone: Record<RunState, BadgeVariant> = {
     live: 'live',
     running: 'running',
     queued: 'neutral',
@@ -34,15 +34,20 @@
    * circle while queued; a hollow square while paused. The shape and the word always come with
    * the color, so no state is told by color alone.
    */
-  const dots: Record<RunState, string> = {
-    live: 'bg-live',
-    running: 'running bg-running',
-    queued: 'border-[1.5px] border-muted-foreground',
-    paused: 'rounded-[2px] border-[1.5px] border-muted-foreground',
-    error: 'bg-destructive',
-    done: 'bg-muted-foreground',
-    archived: 'bg-muted-foreground',
-  }
+  const dotVariants = variants({
+    base: 'size-2 shrink-0 rounded-full border border-transparent',
+    variants: {
+      status: {
+        live: 'bg-live',
+        running: 'bg-running motion-safe:animate-running',
+        queued: 'border-muted-foreground',
+        paused: 'rounded-xs border-muted-foreground',
+        error: 'bg-destructive',
+        done: 'bg-muted-foreground',
+        archived: 'bg-muted-foreground',
+      },
+    },
+  })
 </script>
 
 <!--
@@ -52,11 +57,7 @@
   which forced colors mode draws, so every dot keeps its shape there.
 -->
 {#snippet dot()}
-  <span
-    data-status={status}
-    class={cn('size-2 shrink-0 rounded-full border border-transparent', dots[status])}
-    aria-hidden="true"
-  ></span>
+  <span data-status={status} class={dotVariants({ status })} aria-hidden="true"></span>
 {/snippet}
 
 {#if dotOnly}
@@ -66,22 +67,8 @@
 {:else}
   <span
     data-slot="status-badge"
-    class={cn(badgeVariants({ variant: variants[status] }), className)}
+    class={badgeVariants({ variant: badgeTone[status], class: className })}
   >
     {@render dot()}{word}
   </span>
 {/if}
-
-<style>
-  @media (prefers-reduced-motion: no-preference) {
-    .running {
-      animation: pulse 1.6s ease-in-out infinite;
-    }
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.35;
-    }
-  }
-</style>

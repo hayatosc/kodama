@@ -1,12 +1,21 @@
 <script lang="ts">
   import { Tabs as TabsPrimitive } from 'bits-ui'
-  import { cn, focusRing } from '#shared/lib/utils.js'
+  import { cn } from '#shared/lib/utils.js'
 
   let {
     ref = $bindable(null),
     class: className,
     ...restProps
   }: TabsPrimitive.TriggerProps = $props()
+
+  const trigger = cn(
+    'relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-semibold whitespace-nowrap',
+    'text-muted-foreground transition-colors hover:text-foreground',
+    'data-[state=active]:bg-muted data-[state=active]:text-foreground',
+    'after:pointer-events-none after:absolute after:inset-0 after:rounded-md',
+    'data-[state=active]:after:border data-[state=active]:after:border-input',
+    'data-disabled:pointer-events-none data-disabled:opacity-40',
+  )
 </script>
 
 <!--
@@ -18,16 +27,6 @@
 <TabsPrimitive.Trigger
   bind:ref
   data-slot="tabs-trigger"
-  class={cn(
-    'relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3 text-sm font-semibold whitespace-nowrap',
-    'text-muted-foreground transition-colors duration-[120ms] hover:text-foreground',
-    'data-[state=active]:bg-muted data-[state=active]:text-foreground',
-    "after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:content-['']",
-    'data-[state=active]:after:border data-[state=active]:after:border-input',
-    "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-    'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
-    focusRing,
-    className,
-  )}
+  class={cn(trigger, className)}
   {...restProps}
 />

@@ -170,7 +170,7 @@
           {#each group.swatches as swatch (swatch.token)}
             <li class="flex flex-col gap-1">
               <span
-                class="mb-1 h-14 rounded-lg border border-border shadow-sm"
+                class="mb-1 h-14 rounded-lg border shadow-sm"
                 style:background={`var(--${swatch.token})`}
               ></span>
               <span class="type-sm-semibold">{swatch.token}</span>

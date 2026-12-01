@@ -10,4 +10,9 @@
 </script>
 
 <!-- An <hr>, which the HTML parser allows inside <select> between options and groups. -->
-<hr bind:this={ref} data-slot="select-separator" class={cn(className)} {...restProps} />
+<hr
+  bind:this={ref}
+  data-slot="select-separator"
+  class={cn('-mx-1 my-1 border-0 border-t', className)}
+  {...restProps}
+/>

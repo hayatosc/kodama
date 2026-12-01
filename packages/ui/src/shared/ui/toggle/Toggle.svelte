@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { type WithElementRef } from '#shared/lib/utils.js'
   import { toggleVariants, type ToggleSize, type ToggleVariant } from './variants.js'
   import type { HTMLButtonAttributes } from 'svelte/elements'
 
@@ -33,7 +33,7 @@
   type="button"
   data-slot="toggle"
   aria-pressed={pressed}
-  class={cn(toggleVariants({ variant, size }), className)}
+  class={toggleVariants({ variant, size, class: className })}
   onclick={toggle}
   {...restProps}
 >

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { variants, type WithElementRef } from '#shared/lib/utils.js'
   import type { HTMLAttributes } from 'svelte/elements'
 
   let {
@@ -11,6 +11,20 @@
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
     orientation?: 'horizontal' | 'vertical'
   } = $props()
+
+  const buttonGroupVariants = variants({
+    base: 'flex w-fit items-stretch *:focus-visible:relative *:focus-visible:z-1',
+    variants: {
+      orientation: {
+        horizontal: '*:not-first:-ms-px *:not-first:rounded-s-none *:not-last:rounded-e-none',
+        vertical:
+          'flex-col *:not-first:-mt-px *:not-first:rounded-t-none *:not-last:rounded-b-none',
+      },
+    },
+    defaultVariants: {
+      orientation: 'horizontal',
+    },
+  })
 </script>
 
 <!--
@@ -23,13 +37,7 @@
   role="group"
   data-slot="button-group"
   data-orientation={orientation}
-  class={cn(
-    'flex w-fit items-stretch [&>*]:focus-visible:relative [&>*]:focus-visible:z-[1]',
-    orientation === 'horizontal'
-      ? '[&>*:not(:first-child)]:-ms-px [&>*:not(:first-child)]:rounded-s-none [&>*:not(:last-child)]:rounded-e-none'
-      : 'flex-col [&>*:not(:first-child)]:-mt-px [&>*:not(:first-child)]:rounded-t-none [&>*:not(:last-child)]:rounded-b-none',
-    className,
-  )}
+  class={buttonGroupVariants({ orientation, class: className })}
   {...restProps}
 >
   {@render children?.()}

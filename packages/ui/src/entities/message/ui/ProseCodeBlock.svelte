@@ -26,18 +26,16 @@
 <figure
   bind:this={ref}
   data-slot="prose-code-block"
-  class={cn('overflow-hidden rounded-lg border border-border bg-card', className)}
+  class={cn('overflow-hidden rounded-lg border bg-card', className)}
   {...restProps}
 >
   <figcaption
-    class="flex h-[30px] items-center justify-between border-b border-border ps-3 pe-1.5 font-mono text-xs text-muted-foreground"
+    class="mono-xs flex h-8 items-center justify-between border-b ps-3 pe-1.5 text-muted-foreground"
   >
     {language}
     <CopyButton for={codeId} what={`${language} のコード`} />
   </figcaption>
-  <pre
-    id={codeId}
-    class="m-0 px-3 py-2.5 font-mono text-sm leading-5 wrap-anywhere whitespace-pre-wrap text-foreground"><code
+  <pre id={codeId} class="mono-sm m-0 px-3 py-2.5 wrap-anywhere whitespace-pre-wrap"><code
       >{@render children?.()}</code
     ></pre>
 </figure>

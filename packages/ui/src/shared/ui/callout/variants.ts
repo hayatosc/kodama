@@ -4,25 +4,26 @@
  * @module
  */
 
-import { type VariantProps, tv } from 'tailwind-variants'
+import { variants, type VariantProps } from '#shared/lib/utils.js'
 
-/** An callout's box: an icon column and a text column, tinted by tone. */
-export const calloutVariants = tv({
+/** A callout's box: an icon column and a text column, tinted by tone. */
+export const calloutVariants = variants({
   base: [
-    'grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-xl border px-4 py-3 text-sm',
-    'has-[>svg]:grid-cols-[16px_1fr] has-[>svg]:gap-x-3 [&>svg]:mt-0.5 [&>svg]:size-4',
+    'grid w-full grid-cols-[auto_1fr] items-start gap-y-0.5 rounded-xl border px-4 py-3 text-sm',
+    'icon:mt-0.5 has-icon:gap-x-3',
   ],
   variants: {
     variant: {
-      neutral: 'border-border bg-card text-foreground [&>svg]:text-muted-foreground',
-      live: 'border-live/30 bg-live-soft text-foreground [&>svg]:text-live',
-      running: 'border-running/30 bg-running-soft text-foreground [&>svg]:text-running',
-      destructive:
-        'border-destructive/30 bg-destructive-soft text-foreground [&>svg]:text-destructive',
+      neutral: 'bg-card icon:text-muted-foreground',
+      live: 'border-live/30 bg-live-soft icon:text-live',
+      running: 'border-running/30 bg-running-soft icon:text-running',
+      destructive: 'border-destructive/30 bg-destructive-soft icon:text-destructive',
     },
   },
-  defaultVariants: { variant: 'neutral' },
+  defaultVariants: {
+    variant: 'neutral',
+  },
 })
 
 /** One of the callout tones. */
-export type CalloutVariant = VariantProps<typeof calloutVariants>['variant']
+export type CalloutVariant = NonNullable<VariantProps<typeof calloutVariants>['variant']>

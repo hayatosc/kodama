@@ -5,8 +5,8 @@
  * @module
  */
 
-import Group from './KeyboardKeyGroup.svelte'
 import Root from './KeyboardKey.svelte'
+import Group from './KeyboardKeyGroup.svelte'
 
 /** A key (`KeyboardKey.Root`), and the keys of one combination (`KeyboardKey.Group`). */
 export { Root, Group }

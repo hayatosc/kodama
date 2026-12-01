@@ -1,6 +1,6 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import { Badge } from '../badge/index.js'
   import { Button } from '../button/index.js'
   import CardRoot from './Card.svelte'

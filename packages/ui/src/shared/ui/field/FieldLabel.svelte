@@ -10,4 +10,12 @@
   }: ComponentProps<typeof Label> = $props()
 </script>
 
-<Label bind:ref data-slot="field-label" class={cn(className)} {...restProps} />
+<Label
+  bind:ref
+  data-slot="field-label"
+  class={cn(
+    'group-data-[orientation=horizontal]/field:cursor-pointer group-data-[orientation=horizontal]/field:after:absolute group-data-[orientation=horizontal]/field:after:inset-0',
+    className,
+  )}
+  {...restProps}
+/>

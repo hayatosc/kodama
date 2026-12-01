@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import Birdhouse from './Birdhouse.svelte'
   import { WORKING_COLORS, type AgentColor } from '../model/avatar.js'
+  import Birdhouse from './Birdhouse.svelte'
 
   const colors: AgentColor[] = [...WORKING_COLORS, 'ink', 'system']
 
