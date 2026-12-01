@@ -29,6 +29,13 @@
 
   /** A node's dot; the transparent border is what forced colors mode draws. */
   const dot = cn('size-2 rounded-full border border-transparent')
+
+  /** The 1px timeline rail centered behind the node column, from first item to last. */
+  const rail = cn(
+    'relative flex w-4 shrink-0 justify-center self-stretch',
+    'before:absolute before:inset-y-0 before:w-px before:bg-border forced-colors:before:bg-canvas-text',
+    'group-first/item:before:top-3.5 group-last/item:before:bottom-auto group-last/item:before:h-3.5 group-only/item:before:hidden',
+  )
 </script>
 
 <!--
@@ -54,16 +61,7 @@
         )}>{formatActivityTime(item.at, now)}</time
       >
       <!-- The ::before line runs centered through the node column, from first node to last. -->
-      <span
-        aria-hidden="true"
-        class={cn(
-          'relative flex w-4 shrink-0 justify-center self-stretch',
-          'before:absolute before:inset-y-0 before:w-px before:bg-border',
-          'group-first/item:before:top-3.5 group-last/item:before:bottom-auto group-last/item:before:h-3.5 group-only/item:before:hidden',
-          'forced-colors:before:bg-canvas-text',
-          pad,
-        )}
-      >
+      <span aria-hidden="true" class={cn(rail, pad)}>
         <span class="relative z-1 grid h-6 w-4 place-items-center bg-background">
           {#if item.active}
             <span class={cn(dot, 'bg-running motion-safe:animate-running')}></span>

@@ -17,23 +17,23 @@
 
   const drawerVariants = variants({
     base: [
-      'max-w-none rounded-none',
-      'motion-safe:scale-100 motion-safe:starting:open:not-data-closing:scale-100',
-      'motion-safe:transition-[opacity,translate,display,overlay] motion-safe:duration-200 motion-safe:open:not-data-closing:translate-0',
+      'opacity-0 transition-[opacity,display,overlay] transition-discrete duration-150 motion-reduce:duration-100',
+      'shown:opacity-100 starting:shown:opacity-0',
+      'motion-safe:transition-[opacity,translate,display,overlay] motion-safe:duration-200 motion-safe:shown:translate-0',
     ],
     variants: {
       side: {
         right: [
-          'my-0 ms-auto me-0 h-full max-h-full w-dialog max-w-[calc(100%-3rem)] border-0 border-s',
-          'motion-safe:translate-x-full motion-safe:starting:open:not-data-closing:translate-x-full',
+          'my-0 ms-auto me-0 h-full max-h-full w-dialog max-w-[calc(100%-3rem)] border-s',
+          'motion-safe:translate-x-full motion-safe:starting:shown:translate-x-full',
         ],
         left: [
-          'my-0 ms-0 me-auto h-full max-h-full w-dialog max-w-[calc(100%-3rem)] border-0 border-e',
-          'motion-safe:-translate-x-full motion-safe:starting:open:not-data-closing:-translate-x-full',
+          'my-0 ms-0 me-auto h-full max-h-full w-dialog max-w-[calc(100%-3rem)] border-e',
+          'motion-safe:-translate-x-full motion-safe:starting:shown:-translate-x-full',
         ],
         bottom: [
-          'mx-0 mt-auto mb-0 max-h-[calc(100%-3rem)] w-full rounded-t-xl border-0 border-t pb-[max(24px,env(safe-area-inset-bottom))]',
-          'motion-safe:translate-y-full motion-safe:starting:open:not-data-closing:translate-y-full',
+          'mx-0 mt-auto mb-0 max-h-[calc(100%-3rem)] w-full rounded-t-xl border-t pb-safe',
+          'motion-safe:translate-y-full motion-safe:starting:shown:translate-y-full',
         ],
       },
     },
@@ -51,6 +51,7 @@
 -->
 <DialogContent
   bind:ref
+  presentation="drawer"
   data-side={side}
   class={drawerVariants({ side, class: className })}
   {...restProps}

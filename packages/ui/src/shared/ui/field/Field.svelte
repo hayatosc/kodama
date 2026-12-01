@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { variants, type WithElementRef } from '#shared/lib/utils.js'
   import { setFieldState } from './context.js'
   import type { HTMLAttributes } from 'svelte/elements'
 
@@ -39,6 +39,19 @@
       erred = next
     },
   })
+
+  const fieldVariants = variants({
+    base: 'group/field flex gap-1.5',
+    variants: {
+      orientation: {
+        vertical: 'flex-col',
+        horizontal: 'relative min-h-11 items-center gap-3',
+      },
+    },
+    defaultVariants: {
+      orientation: 'vertical',
+    },
+  })
 </script>
 
 <!--
@@ -52,11 +65,7 @@
   data-slot="field"
   data-orientation={orientation}
   data-invalid={invalid || undefined}
-  class={cn(
-    'group/field flex gap-1.5',
-    orientation === 'vertical' ? 'flex-col' : 'relative min-h-11 flex-row items-center gap-3',
-    className,
-  )}
+  class={fieldVariants({ orientation, class: className })}
   {...restProps}
 >
   {@render children?.()}

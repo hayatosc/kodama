@@ -1,7 +1,8 @@
 <script lang="ts">
   import XIcon from '@lucide/svelte/icons/x'
+  import { topLayerFadeScale } from '#shared/lib/styles.js'
   import { closeDialog, closeOnBackdrop, supportsTopLayerExit } from '#shared/lib/top-layer.js'
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { cn, variants, type WithElementRef } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { getDialogState } from './context.js'
   import type { Attachment } from 'svelte/attachments'
@@ -11,6 +12,7 @@
     ref = $bindable(null),
     class: className,
     closedby = 'any',
+    presentation = 'modal',
     showCloseButton = true,
     closeLabel = '閉じる',
     onclose,
@@ -22,6 +24,8 @@
      * backdrop (the default), `closerequest` on Esc only, `none` only from code or a button.
      */
     closedby?: 'any' | 'closerequest' | 'none'
+    /** `modal` centers and scales the dialog; `drawer` lets DrawerContent own placement and slide motion. */
+    presentation?: 'modal' | 'drawer'
     /** The × button at the top right. */
     showCloseButton?: boolean
     /** The × button's accessible name. */
@@ -31,27 +35,34 @@
   const dialog = getDialogState()
 
   /**
-   * Entry and exit (animate-to-from-top-layer): the closed state is the base, and the open state
-   * transitions from @starting-style. `overlay` and discrete `display` keep the dialog in the top
-   * layer while it fades out, and `data-closing` plays the exit where `overlay` is missing (see
-   * closeDialog). It scales only without a reduced-motion request. A drawer replaces the scale
-   * with its slide.
-   */
-  const motion = cn(
-    'opacity-0 transition-[opacity,scale,display,overlay] transition-discrete duration-150 motion-reduce:duration-100',
-    'open:not-data-closing:opacity-100 starting:open:not-data-closing:opacity-0',
-    'motion-safe:scale-96 motion-safe:open:not-data-closing:scale-100 motion-safe:starting:open:not-data-closing:scale-96',
-  )
-
-  /**
    * The scrim fades with the dialog. overflow and overscroll-behavior keep scrolling over the scrim
    * or inside the dialog from moving the page behind it (prevent-page-scroll-under-modal-dialog).
    */
   const scrim = cn(
     '[&:modal]:overscroll-contain',
     'backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-transparent backdrop:transition-[background-color,display,overlay] backdrop:transition-discrete backdrop:duration-150',
-    'open:not-data-closing:backdrop:bg-black/32 starting:open:not-data-closing:backdrop:bg-transparent',
+    'shown:backdrop:bg-black/32 starting:shown:backdrop:bg-transparent',
   )
+
+  const dialogVariants = variants({
+    base: [
+      'group/dialog overflow-y-auto bg-popover p-6 shadow-lg',
+      'open:flex open:flex-col open:gap-6',
+      scrim,
+    ],
+    variants: {
+      presentation: {
+        modal: [
+          'm-auto max-h-[calc(100%-2rem)] w-dialog max-w-[calc(100%-2rem)] rounded-xl border',
+          topLayerFadeScale,
+        ],
+        drawer: '',
+      },
+    },
+    defaultVariants: {
+      presentation: 'modal',
+    },
+  })
 
   function close(): void {
     dialog.open = false
@@ -121,14 +132,7 @@
   aria-describedby={dialog.described ? `${dialog.id}-description` : undefined}
   data-slot="dialog-content"
   data-closable={showCloseButton || undefined}
-  class={cn(
-    'group/dialog m-auto max-h-[calc(100%-2rem)] w-dialog max-w-[calc(100%-2rem)] overflow-y-auto',
-    'rounded-xl border bg-popover p-6 shadow-lg',
-    'open:flex open:flex-col open:gap-6',
-    motion,
-    scrim,
-    className,
-  )}
+  class={dialogVariants({ presentation, class: className })}
   onclose={(event) => {
     close()
     onclose?.(event)

@@ -19,6 +19,8 @@
 @custom-variant base-select (@supports (appearance: base-select));
 @custom-variant icon (& > .lucide);
 @custom-variant has-icon (&:has(> .lucide));
+@custom-variant shown (&:is([open], :popover-open, :open):not([data-closing]));
+@custom-variant invalid (&:is(:user-invalid, [aria-invalid='true']));
 
 /* Native control pseudo-elements (separate rules so browsers never drop an unknown vendor selector). */
 @custom-variant picker (&::picker(select));
@@ -174,6 +176,9 @@
     display: none;
   }
 }
+@utility pb-safe {
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
 @utility slider-fill {
   background: linear-gradient(
     var(--slider-dir, to right),
@@ -187,19 +192,15 @@
   [data-theme='light'] {
     color-scheme: light;
   }
-
   [data-theme='dark'] {
     color-scheme: dark;
   }
-
   :where([dir='rtl']) {
     --slider-dir: to left;
   }
-
   :where(button, input, select, textarea, ::file-selector-button) {
     border-width: 0;
   }
-
   * {
     border-color: var(--border);
   }

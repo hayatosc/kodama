@@ -19,6 +19,7 @@ describe('cn', () => {
       'anchored:position-area-above',
     )
     expect(cn('try-flip', 'try-flip-block')).toBe('try-flip-block')
+    expect(cn('pb-safe', 'pb-4')).toBe('pb-4')
   })
 })
 

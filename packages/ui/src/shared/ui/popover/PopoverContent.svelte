@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { anchoredBase, topLayerFadeScale } from '#shared/lib/styles.js'
   import { placeWithoutAnchor } from '#shared/lib/top-layer.js'
   import { variants, type WithElementRef } from '#shared/lib/utils.js'
   import { getPopoverState } from './context.js'
@@ -23,11 +24,9 @@
   const popoverVariants = variants({
     base: [
       'min-w-56 rounded-xl border bg-popover p-1 shadow-lg',
-      'anchored:inset-auto anchored:my-1 anchored:try-flip',
-      'unanchored:fixed unanchored:inset-auto unanchored:m-0',
-      'opacity-0 transition-[opacity,scale,display,overlay] transition-discrete duration-150 motion-reduce:duration-100',
-      'open:not-data-closing:opacity-100 starting:open:not-data-closing:opacity-0',
-      'motion-safe:scale-96 motion-safe:open:not-data-closing:scale-100 motion-safe:starting:open:not-data-closing:scale-96',
+      anchoredBase,
+      'anchored:my-1 anchored:try-flip',
+      topLayerFadeScale,
     ],
     variants: {
       align: {

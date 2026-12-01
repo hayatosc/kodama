@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { controlDisabled } from '#shared/lib/styles.js'
   import { syncUserInvalid } from '#shared/lib/user-invalid.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
@@ -36,10 +37,10 @@
   data-slot="textarea"
   {...attributes}
   class={cn(
-    'flex field-sizing-content max-h-[10lh] min-h-[3lh] w-full min-w-0 resize-y rounded-lg border border-input bg-background px-3 py-2 text-base',
-    'placeholder:text-muted-foreground',
-    'user-invalid:border-destructive aria-invalid:border-destructive',
-    'disabled:cursor-not-allowed disabled:opacity-40',
+    'flex field-sizing-content max-h-[10lh] min-h-[3lh] w-full min-w-0 resize-y',
+    'rounded-lg border border-input bg-background px-3 py-2 text-base',
+    'placeholder:text-muted-foreground invalid:border-destructive',
+    controlDisabled,
     className,
   )}
   {@attach controlled ? undefined : syncUserInvalid}

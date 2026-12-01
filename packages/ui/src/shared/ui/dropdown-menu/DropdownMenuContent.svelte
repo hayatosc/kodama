@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { anchoredBase } from '#shared/lib/styles.js'
   import { placeWithoutAnchor } from '#shared/lib/top-layer.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { getDropdownMenuState } from './context.js'
@@ -62,6 +63,18 @@
     }
     onToggleProp?.(event)
   }
+
+  const surface = cn(
+    'min-w-48 rounded-xl border bg-popover p-1 shadow-lg',
+    anchoredBase,
+    'anchored:my-1 anchored:position-area-below-start anchored:try-flip',
+  )
+
+  const motion = cn(
+    'opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-150',
+    'open:opacity-100 open:duration-100 starting:open:opacity-0',
+    'motion-safe:-translate-y-1 motion-safe:open:translate-y-0 motion-safe:starting:open:-translate-y-1',
+  )
 </script>
 
 <!--
@@ -78,15 +91,7 @@
   id={menu.id}
   popover="auto"
   data-slot="dropdown-menu-content"
-  class={cn(
-    'min-w-48 rounded-xl border bg-popover p-1 shadow-lg',
-    'anchored:inset-auto anchored:my-1 anchored:position-area-below-start anchored:try-flip',
-    'unanchored:fixed unanchored:inset-auto unanchored:m-0',
-    'opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-150',
-    'open:opacity-100 open:duration-100 starting:open:opacity-0',
-    'motion-safe:-translate-y-1 motion-safe:open:translate-y-0 motion-safe:starting:open:-translate-y-1',
-    className,
-  )}
+  class={cn(surface, motion, className)}
   {ontoggle}
   {@attach register}
   {@attach followOpen}

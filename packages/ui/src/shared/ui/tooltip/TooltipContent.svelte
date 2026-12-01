@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { anchoredBase } from '#shared/lib/styles.js'
   import { placeWithoutAnchor } from '#shared/lib/top-layer.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { getTooltipState } from './context.js'
@@ -21,6 +22,18 @@
     }
     onToggleProp?.(event)
   }
+
+  const surface = cn(
+    'max-w-72 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-lg',
+    anchoredBase,
+    'anchored:my-1.5 anchored:position-area-above anchored:try-flip-block',
+    'forced-colors:border forced-colors:border-canvas-text',
+  )
+
+  const motion = cn(
+    'opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-150',
+    'open:opacity-100 open:duration-100 starting:open:opacity-0',
+  )
 </script>
 
 <!--
@@ -35,15 +48,7 @@
   id={tooltip.id}
   popover="hint"
   data-slot="tooltip-content"
-  class={cn(
-    'max-w-72 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-lg',
-    'anchored:inset-auto anchored:my-1.5 anchored:position-area-above anchored:try-flip-block',
-    'unanchored:fixed unanchored:inset-auto unanchored:m-0',
-    'forced-colors:border forced-colors:border-canvas-text',
-    'opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-150',
-    'open:opacity-100 open:duration-100 starting:open:opacity-0',
-    className,
-  )}
+  class={cn(surface, motion, className)}
   {ontoggle}
   {...restProps}
 >

@@ -95,7 +95,11 @@
     commandfor={target}
     aria-label={`${what}を${label}`}
     data-state={status}
-    class="inline-flex h-6 min-w-6 items-center gap-1 rounded-sm px-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[state=failed]:text-destructive"
+    class={cn(
+      'inline-flex h-6 min-w-6 items-center gap-1 rounded-sm px-1.5',
+      'text-xs text-muted-foreground transition-colors',
+      'hover:bg-accent hover:text-foreground data-[state=failed]:text-destructive',
+    )}
     {@attach listen}
   >
     {#if status === 'copied'}

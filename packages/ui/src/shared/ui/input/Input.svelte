@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { controlDisabled } from '#shared/lib/styles.js'
   import { syncUserInvalid } from '#shared/lib/user-invalid.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
@@ -43,8 +44,8 @@
     'flex h-9 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base pointer-coarse:h-12',
     'placeholder:text-muted-foreground',
     'file:-ms-1 file:me-3 file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-semibold',
-    'user-invalid:border-destructive aria-invalid:border-destructive',
-    'disabled:cursor-not-allowed disabled:opacity-40',
+    'invalid:border-destructive',
+    controlDisabled,
     className,
   )}
   {@attach controlled ? undefined : syncUserInvalid}

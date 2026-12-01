@@ -1,6 +1,6 @@
 <script lang="ts">
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
-  import { cn } from '#shared/lib/utils.js'
+  import { cn, variants } from '#shared/lib/utils.js'
   import * as Command from '../command/index.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import * as Popover from '../popover/index.js'
@@ -66,6 +66,19 @@
     open = false
     onchange?.(option.value)
   }
+
+  const triggerVariants = variants({
+    base: 'text-sm font-normal',
+    variants: {
+      variant: {
+        field: 'h-9 w-56 justify-between px-2.5',
+        inline: 'h-7 max-w-full gap-1 rounded-md px-2',
+      },
+    },
+    defaultVariants: {
+      variant: 'field',
+    },
+  })
 </script>
 
 <!--
@@ -85,12 +98,7 @@
     aria-describedby={attributes['aria-describedby']}
     aria-invalid={attributes['aria-invalid']}
     data-slot="combobox-trigger"
-    class={cn(
-      variant === 'field'
-        ? 'h-9 w-56 justify-between px-2.5 text-sm font-normal'
-        : 'h-7 max-w-full gap-1 rounded-md px-2 text-sm font-normal',
-      className,
-    )}
+    class={triggerVariants({ variant, class: className })}
   >
     <span
       id={valueId}

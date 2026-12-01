@@ -95,6 +95,12 @@
     observer.observe(pre)
     return () => observer.disconnect()
   }
+
+  /** Clips long results to five lines with a fade into the muted background. */
+  const resultClipped = cn(
+    'relative max-h-28 overflow-hidden',
+    'after:absolute after:inset-x-0 after:bottom-0 after:h-10 after:bg-linear-to-b after:from-transparent after:to-muted',
+  )
 </script>
 
 <!--
@@ -124,7 +130,10 @@
       ></span>
     {:else}
       <ChevronRight
-        class="size-4 shrink-0 transition-transform duration-150 group-open/tool:rotate-90 motion-reduce:transition-none"
+        class={cn(
+          'size-4 shrink-0 group-open/tool:rotate-90',
+          'motion-safe:transition-transform motion-safe:duration-150',
+        )}
         aria-hidden="true"
       />
     {/if}
@@ -179,13 +188,7 @@
           <CopyButton for={resultId} what="結果" />
         </div>
         <!-- Clipped to five lines with a fade into the muted section; 「すべて表示」 lifts the clip. -->
-        <div
-          class={cn(
-            long &&
-              !showAll &&
-              'relative max-h-28 overflow-hidden after:absolute after:inset-x-0 after:bottom-0 after:h-10 after:bg-linear-to-b after:from-transparent after:to-muted',
-          )}
-        >
+        <div class={cn(long && !showAll && resultClipped)}>
           <pre
             id={resultId}
             {@attach measure}

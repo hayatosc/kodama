@@ -57,7 +57,8 @@
   })
 
   const rowLink = cn(
-    'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start transition-colors hover:bg-accent aria-[current=true]:bg-muted',
+    'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start',
+    'transition-colors hover:bg-accent aria-[current=true]:bg-muted',
   )
 </script>
 
@@ -161,7 +162,10 @@
 
   <div class="mt-auto flex items-center gap-3 px-1 pt-2">
     <span
-      class="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold text-muted-foreground"
+      class={cn(
+        'grid size-8 shrink-0 place-items-center rounded-full bg-accent',
+        'text-xs font-semibold text-muted-foreground',
+      )}
       aria-hidden="true">{account.name.slice(0, 1).toUpperCase()}</span
     >
     <span class="min-w-0 flex-1 truncate font-semibold">{account.name}</span>

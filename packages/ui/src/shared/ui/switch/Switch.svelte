@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { controlDisabled } from '#shared/lib/styles.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import type { HTMLInputAttributes } from 'svelte/elements'
@@ -27,6 +28,18 @@
       'aria-invalid': invalid,
     }),
   )
+
+  const track = cn(
+    'peer absolute inset-0 m-0 size-full appearance-none rounded-full border border-transparent',
+    'bg-input transition-colors duration-150 checked:bg-primary',
+    controlDisabled,
+  )
+
+  const knob = cn(
+    'pointer-events-none absolute top-0.5 left-0.5 size-4 rounded-full border border-transparent bg-background shadow-sm',
+    'peer-checked:translate-x-4 peer-checked:bg-primary-foreground peer-disabled:opacity-40',
+    'motion-safe:transition-[translate,background-color] motion-safe:duration-150',
+  )
 </script>
 
 <!--
@@ -43,20 +56,9 @@
     type="checkbox"
     role="switch"
     {...attributes}
-    class={cn(
-      'peer absolute inset-0 m-0 size-full appearance-none rounded-full border border-transparent',
-      'bg-input transition-colors duration-150 checked:bg-primary',
-      'disabled:cursor-not-allowed disabled:opacity-40',
-    )}
+    class={track}
     {...nativeSwitch}
     {...restProps}
   />
-  <span
-    aria-hidden="true"
-    class={cn(
-      'pointer-events-none absolute top-0.5 left-0.5 size-4 rounded-full border border-transparent bg-background shadow-sm',
-      'peer-checked:translate-x-4 peer-checked:bg-primary-foreground peer-disabled:opacity-40',
-      'motion-safe:transition-[translate,background-color] motion-safe:duration-150',
-    )}
-  ></span>
+  <span aria-hidden="true" class={knob}></span>
 </span>
