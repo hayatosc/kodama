@@ -58,7 +58,7 @@
 
   const rowLink = cn(
     'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start',
-    'transition-colors hover:bg-accent aria-[current=true]:bg-muted',
+    'transition-colors hover:bg-accent aria-current:bg-muted',
   )
 </script>
 

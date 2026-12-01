@@ -15,6 +15,16 @@ const svelteRules = Object.fromEntries(
   }),
 )
 
+const tailwindLintOptions = {
+  cwd: './packages/ui',
+  entryPoint: './src/app/styles/index.css',
+  callees: [
+    ['cn', [{ match: 'strings' }]],
+    ['variants', [{ match: 'objectValues' }, { match: 'strings' }]],
+  ],
+  attributes: ['class', 'valueClass'],
+}
+
 export default defineConfig({
   fmt: {
     semi: false,
@@ -93,11 +103,55 @@ export default defineConfig({
     jsPlugins: [
       '@rsvelte/oxlint-plugin',
       {
+        name: 'better-tailwindcss',
+        specifier:
+          './packages/ui/node_modules/eslint-plugin-better-tailwindcss/lib/configs/config.js',
+      },
+      {
         name: 'vite-plus',
         specifier: 'vite-plus/oxlint-plugin',
       },
     ],
     overrides: [
+      {
+        files: ['packages/ui/src/**/*.ts', 'packages/ui/src/**/*.svelte'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                {
+                  regex: '^(?:clsx|tailwind-merge|tailwind-variants)(?:/.*)?$',
+                  message: 'Use `cn` and `variants` from `#shared/lib/utils.js` instead.',
+                },
+              ],
+            },
+          ],
+          'better-tailwindcss/no-duplicate-classes': ['error', tailwindLintOptions],
+          'better-tailwindcss/no-conflicting-classes': ['error', tailwindLintOptions],
+          'better-tailwindcss/no-deprecated-classes': ['error', tailwindLintOptions],
+          'better-tailwindcss/no-unnecessary-whitespace': ['error', tailwindLintOptions],
+          'better-tailwindcss/enforce-shorthand-classes': ['error', tailwindLintOptions],
+          'better-tailwindcss/enforce-canonical-classes': ['error', tailwindLintOptions],
+          'better-tailwindcss/no-restricted-classes': [
+            'error',
+            {
+              ...tailwindLintOptions,
+              restrict: [
+                {
+                  pattern: '\\[\\d+(?:\\.\\d+)?px\\]',
+                  message:
+                    'Use Tailwind spacing tokens or @theme tokens instead of arbitrary px values.',
+                },
+                {
+                  pattern: "^\\[&_svg:not\\(\\[class\\*='size-'\\]\\)\\]",
+                  message: 'Base `.lucide` sizing already handles default 16px icons.',
+                },
+              ],
+            },
+          ],
+        },
+      },
       {
         files: ['packages/agents/src/**/*.ts', 'packages/agents/cli/**/*.ts'],
         rules: {

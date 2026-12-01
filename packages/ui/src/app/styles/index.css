@@ -35,7 +35,7 @@
 @custom-variant moz-progress-bar (&::-moz-progress-bar);
 
 @theme inline {
-  /* Lock palette, fonts, weights, and shadows to design tokens (styles.test.ts checks spacing). */
+  /* Lock palette, fonts, weights, and shadows to design tokens. */
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
