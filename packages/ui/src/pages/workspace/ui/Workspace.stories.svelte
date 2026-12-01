@@ -144,13 +144,10 @@
   const details = {
     routines: [{ id: 'morning', name: '毎朝のまとめ', schedule: '09:00 毎日' }],
     nextAlarm: '03:00',
-    provider: 'Anthropic',
     providers,
-    model: 'claude-sonnet-5-5',
     models,
     activity,
     memories,
-    tools,
   } as const
 
   /** Storybook viewports at the three widths the screen is drawn for. */
@@ -178,6 +175,9 @@
 
 <script lang="ts">
   let currentSlug = $state('assistant')
+  let provider = $state('Anthropic')
+  let model = $state('claude-sonnet-5-5')
+  let agentTools = $state(tools.map((tool) => ({ ...tool })))
   let draft = $state('')
   let queue = $state(['出典のURLも添えて', '最後に3行で要約して'])
   const noop = () => {}
@@ -247,6 +247,9 @@
     account={{ name: 'hayatosc' }}
     bind:currentSlug
     {profile}
+    bind:provider
+    bind:model
+    bind:tools={agentTools}
     pane={args.pane}
     detailsOpen={args.detailsOpen}
     {composer}

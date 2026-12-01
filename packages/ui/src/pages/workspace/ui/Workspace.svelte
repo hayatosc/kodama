@@ -16,6 +16,9 @@
     account,
     currentSlug = $bindable(),
     profile,
+    provider = $bindable(''),
+    model = $bindable(''),
+    tools = $bindable([]),
     pane = $bindable('conversation'),
     detailsOpen = $bindable(false),
     composer,
@@ -33,7 +36,17 @@
     /** The agent on screen; choosing a row in the list sets it. Unset means the main agent. */
     currentSlug?: string
     /** The agent on screen as the right pane, or the details sheet, shows it. */
-    profile: Omit<ComponentProps<typeof ProfilePanel>, 'sheet' | 'close' | 'tab' | 'now' | 'class'>
+    profile: Omit<
+      ComponentProps<typeof ProfilePanel>,
+      'provider' | 'model' | 'tools' | 'sheet' | 'close' | 'tab' | 'now' | 'class'
+    >
+    /**
+     * The details' editable settings. They live here, not in the panel, because the panel is
+     * rebuilt when the width moves it between the pane, the drawer, and the sheet.
+     */
+    provider?: string
+    model?: string
+    tools?: ComponentProps<typeof ProfilePanel>['tools']
     /** Below 1024px only one pane shows: the agent list or the conversation. */
     pane?: 'list' | 'conversation'
     /** Whether the details drawer (sheet on a phone) is open; from 1280px it is a pane instead. */
@@ -130,7 +143,15 @@
   {/if}
 
   {#if wide.current && !phone.current}
-    <ProfilePanel {...profile} bind:tab {now} class="shrink-0" />
+    <ProfilePanel
+      {...profile}
+      bind:provider
+      bind:model
+      bind:tools
+      bind:tab
+      {now}
+      class="shrink-0"
+    />
   {:else}
     <Drawer.Root bind:open={detailsOpen}>
       <Drawer.Content
@@ -144,6 +165,9 @@
         {/if}
         <ProfilePanel
           {...profile}
+          bind:provider
+          bind:model
+          bind:tools
           bind:tab
           {now}
           sheet={phone.current}
