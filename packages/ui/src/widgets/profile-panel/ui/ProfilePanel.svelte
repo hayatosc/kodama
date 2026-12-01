@@ -20,6 +20,7 @@
     type ProfileAgent,
     type Routine,
   } from '../model/profile.js'
+  import type { Snippet } from 'svelte'
 
   let {
     agent,
@@ -35,6 +36,8 @@
     tab = $bindable('details'),
     onmemoryedit,
     onmemorydelete,
+    sheet = false,
+    close,
     now = new Date(),
     class: className,
   }: {
@@ -54,6 +57,17 @@
     tab?: 'details' | 'memory' | 'tools'
     onmemoryedit?: (id: string) => void
     onmemorydelete?: (id: string) => void
+    /**
+     * The phone's bottom sheet (design/components/Mobile): the avatar and name sit in a row with
+     * `close`, there is no share button, and the settings come before the routines. The sheet
+     * itself is the landmark, so the panel is no longer an `<aside>`.
+     */
+    sheet?: boolean
+    /**
+     * The button that closes the drawer or sheet holding the panel: beside the share button, or
+     * at the end of the name row in the sheet.
+     */
+    close?: Snippet
     /** The time activity is written against; mock data passes a fixed one. */
     now?: Date
     class?: string
@@ -70,27 +84,42 @@
   avatar with the name and status badge, then three tabs: 詳細 (routines, settings, and a compact
   activity feed), 記憶 (a search and the remembered items, each opening an edit and delete menu),
   and ツール (each tool with a switch; system-managed tools cannot be turned off). Arrow keys move
-  between the tabs. Collapsing below 1280px and the phone's sheet come with the screens.
+  between the tabs. Below 1280px the Workspace opens it in a drawer, and on a phone as a sheet.
 -->
-<aside
-  aria-label="エージェントの詳細"
+<svelte:element
+  this={sheet ? 'div' : 'aside'}
+  aria-label={sheet ? undefined : 'エージェントの詳細'}
   data-slot="profile-panel"
+  data-sheet={sheet || undefined}
   class={cn(
-    'flex h-full w-panel flex-col gap-4 overflow-y-auto border-s bg-background p-4',
+    'flex flex-col',
+    sheet ? 'gap-3' : 'h-full w-panel gap-4 overflow-y-auto border-s bg-background p-4',
     className,
   )}
 >
-  <div class="flex justify-end">
-    <Button variant="secondary" size="icon-sm" class="rounded-full" aria-label="共有">
-      <Share aria-hidden="true" strokeWidth={1.75} />
-    </Button>
-  </div>
+  {#if sheet}
+    <div class="flex items-center gap-3 pt-1">
+      <AgentAvatar color={agent.avatar.color} pose={agent.avatar.pose} size={56} />
+      <div class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+        <h2 class="type-lg max-w-full truncate">{agent.slug}</h2>
+        <StatusBadge status={agent.status} />
+      </div>
+      {@render close?.()}
+    </div>
+  {:else}
+    <div class="flex items-center justify-end gap-2">
+      <Button variant="secondary" size="icon-sm" class="rounded-full" aria-label="共有">
+        <Share aria-hidden="true" strokeWidth={1.75} />
+      </Button>
+      {@render close?.()}
+    </div>
 
-  <div class="flex flex-col items-center gap-2 pt-4">
-    <AgentAvatar color={agent.avatar.color} pose={agent.avatar.pose} size={72} />
-    <h2 class="type-lg">{agent.slug}</h2>
-    <StatusBadge status={agent.status} />
-  </div>
+    <div class="flex flex-col items-center gap-2 pt-4">
+      <AgentAvatar color={agent.avatar.color} pose={agent.avatar.pose} size={72} />
+      <h2 class="type-lg">{agent.slug}</h2>
+      <StatusBadge status={agent.status} />
+    </div>
+  {/if}
 
   <Tabs.Root bind:value={tab}>
     <Tabs.List aria-label="表示する内容">
@@ -100,14 +129,9 @@
     </Tabs.List>
 
     <Tabs.Content value="details" class="gap-4">
-      <SettingsList.Root heading="ルーティン">
-        {#each routines as routine (routine.id)}
-          <SettingsList.Value label={routine.name} value={routine.schedule} valueClass="text-xs" />
-        {/each}
-        {#if nextAlarm}
-          <SettingsList.Value label="次のアラーム" value={nextAlarm} valueClass="text-xs" />
-        {/if}
-      </SettingsList.Root>
+      {#if !sheet}
+        {@render routineList()}
+      {/if}
       <SettingsList.Root heading="設定">
         <SettingsList.Row label="プロバイダー">
           <Combobox
@@ -121,6 +145,9 @@
           <Combobox label="モデル" options={models} variant="inline" mono bind:value={model} />
         </SettingsList.Row>
       </SettingsList.Root>
+      {#if sheet}
+        {@render routineList()}
+      {/if}
       <section aria-labelledby={`${id}-activity`} class="flex flex-col gap-2">
         <h3 id={`${id}-activity`} class="px-1 text-xs font-normal text-muted-foreground">
           アクティビティ
@@ -202,4 +229,15 @@
       </ul>
     </Tabs.Content>
   </Tabs.Root>
-</aside>
+</svelte:element>
+
+{#snippet routineList()}
+  <SettingsList.Root heading="ルーティン">
+    {#each routines as routine (routine.id)}
+      <SettingsList.Value label={routine.name} value={routine.schedule} valueClass="text-xs" />
+    {/each}
+    {#if nextAlarm}
+      <SettingsList.Value label="次のアラーム" value={nextAlarm} valueClass="text-xs" />
+    {/if}
+  </SettingsList.Root>
+{/snippet}

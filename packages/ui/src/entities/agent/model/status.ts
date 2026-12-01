@@ -5,6 +5,8 @@
  * @module
  */
 
+import { variants } from '#shared/lib/utils.js'
+
 /** Every run state, in the order the stories show them. */
 export const RUN_STATES = [
   'live',
@@ -29,6 +31,24 @@ export const STATUS_WORDS: Record<RunState, string> = {
   done: '完了',
   archived: 'アーカイブ',
 }
+
+/**
+ * The color of a state's word written out beside what the agent is doing, as in the sidebar's
+ * main row and the phone's app bar. Only the states that need attention are tinted.
+ */
+export const statusTextVariants = variants({
+  variants: {
+    status: {
+      live: 'text-live',
+      running: 'text-running',
+      error: 'text-destructive',
+      queued: '',
+      paused: '',
+      done: '',
+      archived: '',
+    },
+  },
+})
 
 /**
  * A registry lifecycle state, as `AgentStatus` in packages/agents/src/protocol.ts names it. It is
