@@ -104,8 +104,7 @@ export default defineConfig({
       '@rsvelte/oxlint-plugin',
       {
         name: 'better-tailwindcss',
-        specifier:
-          './packages/ui/node_modules/eslint-plugin-better-tailwindcss/lib/configs/config.js',
+        specifier: './packages/ui/oxlint-tailwindcss-svelte.js',
       },
       {
         name: 'vite-plus',
