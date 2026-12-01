@@ -160,7 +160,7 @@
         <p class="px-3 pt-1.5 text-xs">返事を待っています · {time}</p>
         <Progress
           aria-label="返事を待っています"
-          class="mt-2.5 block h-0.5 rounded-none bg-border progress-muted"
+          class="mt-2.5 block h-0.5 rounded-none bg-border text-muted-foreground"
         />
       </div>
     {:else if props.state === 'error'}

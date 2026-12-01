@@ -36,7 +36,9 @@
   popover="hint"
   data-slot="tooltip-content"
   class={cn(
-    'anchor-tooltip max-w-72 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-lg',
+    'max-w-72 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-lg',
+    'anchored:inset-auto anchored:my-1.5 anchored:position-area-above anchored:try-flip-block',
+    'unanchored:fixed unanchored:inset-auto unanchored:m-0',
     'forced-colors:border forced-colors:border-canvas-text',
     'opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-150',
     'open:opacity-100 open:duration-100 starting:open:opacity-0',

@@ -12,7 +12,7 @@
       docs: {
         description: {
           component:
-            'A ring that turns while work of unknown length runs, on an indeterminate native `<progress>`, so screen readers announce a busy progress bar with its `label`. It takes the text color and is 16px; set `--spinner-size` for another size. Under a reduced-motion request it turns slowly instead of stopping. For work with a known length, use Progress.',
+            'A ring that turns while work of unknown length runs, on an indeterminate native `<progress>`, so screen readers announce a busy progress bar with its `label`. It takes the text color and is 16px (`size-4`); override with `size-*` and `border-*`. Under a reduced-motion request it turns slowly instead of stopping. For work with a known length, use Progress.',
         },
       },
     },
@@ -34,7 +34,7 @@
   <div class="flex items-center gap-4 text-foreground">
     <Spinner />
     <Spinner class="size-6" />
-    <Spinner class="size-8 text-muted-foreground spinner-thick" />
+    <Spinner class="size-8 border-3 text-muted-foreground" />
   </div>
 </Story>
 

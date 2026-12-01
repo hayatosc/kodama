@@ -122,7 +122,7 @@
   data-slot="dialog-content"
   data-closable={showCloseButton || undefined}
   class={cn(
-    'm-auto max-h-[calc(100%-2rem)] w-dialog max-w-[calc(100%-2rem)] overflow-y-auto',
+    'group/dialog m-auto max-h-[calc(100%-2rem)] w-dialog max-w-[calc(100%-2rem)] overflow-y-auto',
     'rounded-xl border bg-popover p-6 shadow-lg',
     'open:flex open:flex-col open:gap-6',
     motion,

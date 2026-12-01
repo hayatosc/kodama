@@ -11,14 +11,14 @@ export type CalloutVariant = 'neutral' | 'live' | 'running' | 'destructive'
 
 const BASE = [
   'grid w-full grid-cols-[auto_1fr] items-start gap-y-0.5 rounded-xl border px-4 py-3 text-sm',
-  'has-[>svg]:gap-x-3 [&>svg]:mt-0.5 [&>svg]:size-4',
+  'has-icon:gap-x-3 icon:mt-0.5',
 ]
 
 const VARIANTS: Record<CalloutVariant, string> = {
-  neutral: 'bg-card [&>svg]:text-muted-foreground',
-  live: 'border-live/30 bg-live-soft [&>svg]:text-live',
-  running: 'border-running/30 bg-running-soft [&>svg]:text-running',
-  destructive: 'border-destructive/30 bg-destructive-soft [&>svg]:text-destructive',
+  neutral: 'bg-card icon:text-muted-foreground',
+  live: 'border-live/30 bg-live-soft icon:text-live',
+  running: 'border-running/30 bg-running-soft icon:text-running',
+  destructive: 'border-destructive/30 bg-destructive-soft icon:text-destructive',
 }
 
 /** A callout's box: an icon column and a text column, tinted by tone. */

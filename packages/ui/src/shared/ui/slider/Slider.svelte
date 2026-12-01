@@ -53,6 +53,11 @@
   class={cn(
     'm-0 h-6 w-full appearance-none bg-transparent p-0',
     'disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:h-10',
+    'webkit-track:h-1 webkit-track:rounded-full webkit-track:slider-fill forced-colors:webkit-track:bg-canvas-text forced-colors:webkit-track:bg-none',
+    'webkit-thumb:-mt-1.5 webkit-thumb:size-4 webkit-thumb:appearance-none webkit-thumb:rounded-full webkit-thumb:border-2 webkit-thumb:border-primary webkit-thumb:bg-background webkit-thumb:shadow-sm',
+    'moz-track:h-1 moz-track:rounded-full moz-track:bg-input forced-colors:moz-track:bg-canvas-text',
+    'moz-progress:h-1 moz-progress:rounded-full moz-progress:bg-primary',
+    'moz-thumb:box-border moz-thumb:size-4 moz-thumb:rounded-full moz-thumb:border-2 moz-thumb:border-primary moz-thumb:bg-background moz-thumb:shadow-sm',
     className,
   )}
   {...restProps}

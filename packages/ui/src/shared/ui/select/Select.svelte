@@ -51,11 +51,15 @@
     class={cn(
       'peer col-start-1 row-start-1 inline-flex w-full items-center justify-between gap-2',
       'border border-input bg-background text-base md:text-sm',
+      'base-select:select-base',
       'user-invalid:border-destructive aria-invalid:border-destructive',
       'disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:h-12',
       size === 'default'
         ? 'h-9 min-w-56 rounded-lg px-2.5 base-select:pe-9'
         : 'h-7 rounded-md px-2 hover:bg-accent base-select:pe-8',
+      'picker:my-1 picker:max-h-64 picker:rounded-xl picker:border picker:bg-popover picker:p-1 picker:shadow-lg',
+      'picker:opacity-0 picker:transition-[opacity,display,overlay] picker:transition-discrete picker:duration-150',
+      'open:picker:opacity-100 starting:open:picker:opacity-0',
     )}
     {@attach controlled ? undefined : syncUserInvalid}
     {...restProps}

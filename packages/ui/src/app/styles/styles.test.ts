@@ -21,6 +21,9 @@ const NON_UTILITY_CLASSES = new Set([
   'group',
   'group/tool',
   'group/accordion',
+  'group/dialog',
+  'group/field',
+  'group/item',
   '@container',
   'type-2xl',
   'type-lg',
@@ -77,6 +80,52 @@ const NON_UTILITY_CLASSES = new Set([
   'hole',
   'hole-rim',
 ])
+
+/** Standard discrete Tailwind spacing steps permitted across UI components. */
+const ALLOWED_SPACING_STEPS = new Set([
+  '0',
+  '0.5',
+  '1',
+  '1.5',
+  '2',
+  '2.5',
+  '3',
+  '3.5',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  '10',
+  '11',
+  '12',
+  '14',
+  '16',
+  '20',
+  '24',
+  '28',
+  '32',
+  '36',
+  '40',
+  '44',
+  '48',
+  '52',
+  '56',
+  '60',
+  '64',
+  '72',
+  '80',
+  '96',
+])
+
+const SPACING_NUMERIC_RE =
+  /(?:^|:)-?(?:p|px|py|ps|pe|pt|pb|pl|pr|m|mx|my|ms|me|mt|mb|ml|mr|gap|gap-x|gap-y|space-x|space-y|w|h|size|min-w|max-w|min-h|max-h|inset|inset-x|inset-y|top|right|bottom|left|start|end|translate-x|translate-y|scroll-m|scroll-mx|scroll-my|scroll-ms|scroll-me|scroll-mt|scroll-mb|scroll-p|scroll-px|scroll-py|scroll-ps|scroll-pe|scroll-pt|scroll-pb|basis)-(\d+(?:\.\d+)?)$/
+
+function isOffScaleSpacing(token: string): boolean {
+  const match = SPACING_NUMERIC_RE.exec(token)
+  return Boolean(match?.[1] && !ALLOWED_SPACING_STEPS.has(match[1]))
+}
 
 function findPackageDir(pkgName: string, base: string): string | null {
   let dir = base
@@ -174,8 +223,11 @@ function extractClassTokens(source: string): string[] {
 }
 
 describe('UI Tailwind architecture', () => {
-  it('compiles all utility classes under the locked design theme', async () => {
+  it('compiles all utility classes under the locked design theme and discrete spacing scale', async () => {
     const css = readFileSync(INDEX_CSS, 'utf8')
+    expect(css).not.toContain('[data-slot=')
+    expect(css.split('\n').length).toBeLessThan(260)
+
     const compiler = await compile(css, {
       base: path.dirname(INDEX_CSS),
       loadStylesheet: async (id, base) => {
@@ -188,17 +240,16 @@ describe('UI Tailwind architecture', () => {
       },
     })
 
-    // Confirm off-scale spacing, disallowed font weights, and default palette colors are rejected.
+    // Confirm disallowed fonts, font weights, default palette colors, and unlisted shadows are rejected.
     const baselineLen = compiler.build([]).length
-    for (const banned of [
-      'px-1.25',
-      'w-55',
-      'font-medium',
-      'font-bold',
-      'bg-red-500',
-      'shadow-md',
-    ]) {
+    for (const banned of ['font-serif', 'font-medium', 'font-bold', 'bg-red-500', 'shadow-md']) {
       expect(compiler.build([banned]).length, `Expected ${banned} to be rejected`).toBe(baselineLen)
+    }
+    for (const offScale of ['px-1.25', 'py-1.75', 'w-13', 'w-55', 'sm:-translate-x-1.25']) {
+      expect(isOffScaleSpacing(offScale), `Expected ${offScale} to be off-scale`).toBe(true)
+    }
+    for (const onScale of ['px-1.5', 'w-12', 'w-1/2', 'max-w-message', 'delay-200', 'border-3']) {
+      expect(isOffScaleSpacing(onScale), `Expected ${onScale} to be allowed`).toBe(false)
     }
 
     const files = walkUiFiles(UI_SRC).filter((file) => /\.(svelte|ts)$/.test(file))
@@ -210,6 +261,14 @@ describe('UI Tailwind architecture', () => {
       const rel = path.relative(UI_SRC, file)
       const content = readFileSync(file, 'utf8')
       for (const token of extractClassTokens(content)) {
+        if (isOffScaleSpacing(token)) {
+          failed.push(`${token} (off-scale spacing in ${rel})`)
+          continue
+        }
+        if (/\[\d+(?:\.\d+)?px\]/.test(token)) {
+          failed.push(`${token} (arbitrary px value in ${rel})`)
+          continue
+        }
         if (seen.has(token)) continue
         seen.add(token)
         const outLen = compiler.build([token]).length

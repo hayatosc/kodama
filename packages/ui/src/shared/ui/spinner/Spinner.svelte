@@ -14,16 +14,20 @@
 </script>
 
 <!--
-  An indeterminate <progress> drawn as a ring (spinner guide), so screen readers announce a busy
-  progress bar with its label. It takes the text color; set its size with --spinner-size. The
-  primary arc is a conic gradient hollowed out by background-clip: border-area, or by a mask where
-  that is missing. Under a reduced-motion request it turns slowly instead of stopping, so the work
-  still reads as ongoing; forced colors mode keeps it, in system colors.
+  An indeterminate <progress> drawn as a ring, so screen readers announce a busy progress bar with
+  its label. Size, thickness, and color use standard utilities (`size-*`, `border-*`, `text-*`).
+  Under a reduced-motion request it turns slowly instead of stopping; forced colors mode keeps it.
 -->
 <progress
   bind:this={ref}
   data-slot="spinner"
   aria-label={label}
-  class={cn('shrink-0 animate-spinner appearance-none rounded-full', className)}
+  class={cn(
+    'size-4 shrink-0 animate-spinner appearance-none rounded-full border-2 border-current/20 border-t-current bg-transparent',
+    'motion-reduce:animation-duration-6000',
+    'webkit-progress-bar:hidden moz-progress-bar:hidden',
+    'forced-colors:border-canvas forced-colors:border-t-canvas-text',
+    className,
+  )}
   {...restProps}
 ></progress>

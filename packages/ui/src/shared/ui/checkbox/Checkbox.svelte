@@ -28,7 +28,7 @@
 
   /** A mark over the box, scaled in with its state. */
   const mark =
-    'pointer-events-none col-start-1 row-start-1 size-2.5 scale-0 text-primary-foreground motion-safe:transition-[scale]'
+    'pointer-events-none col-start-1 row-start-1 size-2.5 scale-0 text-primary-foreground motion-safe:transition-transform'
 </script>
 
 <!--
@@ -41,7 +41,7 @@
 <span
   data-slot="checkbox"
   class={cn(
-    'peer relative inline-grid size-4 shrink-0 place-items-center has-disabled:opacity-40',
+    'peer relative z-1 inline-grid size-4 shrink-0 place-items-center has-disabled:opacity-40',
     className,
   )}
 >
@@ -61,7 +61,7 @@
   <CheckIcon
     aria-hidden="true"
     strokeWidth={3.5}
-    class={cn(mark, 'peer-[:checked:not(:indeterminate)]:scale-100')}
+    class={cn(mark, 'peer-checked:peer-not-indeterminate:scale-100')}
   />
   <MinusIcon aria-hidden="true" strokeWidth={4} class={cn(mark, 'peer-indeterminate:scale-100')} />
 </span>

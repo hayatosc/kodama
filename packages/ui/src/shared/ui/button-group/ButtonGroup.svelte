@@ -23,7 +23,13 @@
   role="group"
   data-slot="button-group"
   data-orientation={orientation}
-  class={cn('flex w-fit items-stretch', orientation === 'vertical' && 'flex-col', className)}
+  class={cn(
+    'flex w-fit items-stretch *:focus-visible:relative *:focus-visible:z-1',
+    orientation === 'horizontal'
+      ? '*:not-first:-ms-px *:not-first:rounded-s-none *:not-last:rounded-e-none'
+      : 'flex-col *:not-first:-mt-px *:not-first:rounded-t-none *:not-last:rounded-b-none',
+    className,
+  )}
   {...restProps}
 >
   {@render children?.()}

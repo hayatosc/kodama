@@ -39,37 +39,44 @@
 -->
 <ol
   data-slot="activity-feed"
-  data-compact={compact || undefined}
   class={cn('m-0 list-none p-0', compact ? 'text-sm/6' : 'text-base/6', className)}
 >
   {#each items as item (item.id)}
     {@const Icon = icons[item.kind]}
-    <!-- The ::before line runs through the nodes, from the first node to the last. -->
-    <li
-      class={cn(
-        'relative grid grid-cols-[var(--time-column)_16px_minmax(0,1fr)] items-start gap-x-3',
-        'before:start-[calc(var(--time-column)+--spacing(5))] before:absolute before:inset-y-0 before:w-px before:-translate-x-1/2 before:bg-border',
-        'first:before:top-3.5 last:before:bottom-auto last:before:h-3.5 first:last:before:hidden rtl:before:translate-x-1/2',
-        'forced-colors:before:bg-[CanvasText]',
-        compact ? 'py-1' : 'py-1.5',
-      )}
-    >
-      <time datetime={item.at} class="text-end font-mono text-xs/6 text-muted-foreground"
-        >{formatActivityTime(item.at, now)}</time
+    {@const pad = compact ? 'py-1' : 'py-1.5'}
+    <li class="group/item flex items-start gap-3">
+      <time
+        datetime={item.at}
+        class={cn(
+          'shrink-0 text-end font-mono text-xs/6 text-muted-foreground',
+          compact ? 'w-11' : 'w-12',
+          pad,
+        )}>{formatActivityTime(item.at, now)}</time
       >
-      <!-- The node covers the line with the page's own background. -->
-      <span class="relative z-1 grid h-6 w-4 place-items-center bg-background" aria-hidden="true">
-        {#if item.active}
-          <span class={cn(dot, 'bg-running motion-safe:animate-running')}></span>
-        {:else if item.kind === 'error'}
-          <span class={cn(dot, 'bg-destructive')}></span>
-        {:else if Icon}
-          <Icon class="size-4 text-muted-foreground" strokeWidth={1.75} />
-        {:else}
-          <span class={cn(dot, 'bg-muted-foreground')}></span>
-        {/if}
+      <!-- The ::before line runs centered through the node column, from first node to last. -->
+      <span
+        aria-hidden="true"
+        class={cn(
+          'relative flex w-4 shrink-0 justify-center self-stretch',
+          'before:absolute before:inset-y-0 before:w-px before:bg-border',
+          'group-first/item:before:top-3.5 group-last/item:before:bottom-auto group-last/item:before:h-3.5 group-only/item:before:hidden',
+          'forced-colors:before:bg-canvas-text',
+          pad,
+        )}
+      >
+        <span class="relative z-1 grid h-6 w-4 place-items-center bg-background">
+          {#if item.active}
+            <span class={cn(dot, 'bg-running motion-safe:animate-running')}></span>
+          {:else if item.kind === 'error'}
+            <span class={cn(dot, 'bg-destructive')}></span>
+          {:else if Icon}
+            <Icon class="text-muted-foreground" strokeWidth={1.75} />
+          {:else}
+            <span class={cn(dot, 'bg-muted-foreground')}></span>
+          {/if}
+        </span>
       </span>
-      <span class="min-w-0">
+      <span class={cn('min-w-0 flex-1', pad)}>
         <strong class={cn('font-semibold', item.kind === 'error' && 'text-destructive')}
           >{item.subject}</strong
         >

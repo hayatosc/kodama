@@ -42,7 +42,7 @@
   disabled={disabled ?? group.disabled}
   onchange={() => (group.value = value)}
   class={cn(
-    'peer rounded-full disabled:opacity-40',
+    'peer relative z-1 rounded-full disabled:opacity-40',
     choiceControl,
     'before:size-1.5 before:scale-0 before:rounded-full before:bg-primary-foreground',
     'checked:before:scale-100 motion-safe:before:transition-transform forced-colors:before:bg-canvas-text',

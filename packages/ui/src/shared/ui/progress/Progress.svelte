@@ -28,7 +28,14 @@
   data-slot="progress"
   {...attributes}
   class={cn(
-    '@container h-1.5 w-full appearance-none overflow-clip rounded-full bg-muted',
+    '@container h-1.5 w-full appearance-none overflow-clip rounded-full bg-muted text-primary',
+    'forced-colors:border forced-colors:border-canvas-text',
+    'webkit-progress-bar:bg-transparent',
+    'webkit-progress-value:rounded-full webkit-progress-value:bg-current webkit-progress-value:transition-[inline-size] webkit-progress-value:duration-300 forced-colors:webkit-progress-value:bg-canvas-text',
+    'moz-progress-bar:rounded-full moz-progress-bar:bg-current forced-colors:moz-progress-bar:bg-canvas-text',
+    'indeterminate:webkit-progress-value:animate-progress indeterminate:moz-progress-bar:animate-progress',
+    'rtl:indeterminate:webkit-progress-value:direction-reverse rtl:indeterminate:moz-progress-bar:direction-reverse',
+    'motion-reduce:indeterminate:webkit-progress-value:animation-duration-10000 motion-reduce:indeterminate:moz-progress-bar:animation-duration-10000',
     className,
   )}
   {...restProps}

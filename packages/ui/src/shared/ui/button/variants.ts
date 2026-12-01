@@ -23,7 +23,7 @@ const BASE = [
   'inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent',
   'font-semibold whitespace-nowrap select-none',
   'transition-[color,background-color,border-color,opacity,scale]',
-  'motion-safe:active:scale-[0.97] motion-reduce:active:opacity-80',
+  'motion-safe:active:scale-97 motion-reduce:active:opacity-80',
   'disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none',
   'aria-disabled:pointer-events-none aria-disabled:opacity-40',
 ]

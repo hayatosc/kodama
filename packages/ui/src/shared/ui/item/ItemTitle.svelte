@@ -14,7 +14,12 @@
 <div
   bind:this={ref}
   data-slot="item-title"
-  class={cn('flex min-w-0 items-center gap-2 truncate leading-5 font-semibold', className)}
+  class={cn(
+    'flex min-w-0 items-center gap-2 truncate leading-5 font-semibold',
+    '[&>:is(a,button)]:outline-none [&>:is(a,button)]:after:absolute [&>:is(a,button)]:after:inset-0 [&>:is(a,button)]:after:rounded-xl',
+    '[&>:is(a,button):focus-visible]:after:outline-2 [&>:is(a,button):focus-visible]:after:outline-offset-2 [&>:is(a,button):focus-visible]:after:outline-ring',
+    className,
+  )}
   {...restProps}
 >
   {@render children?.()}

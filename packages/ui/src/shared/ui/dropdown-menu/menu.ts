@@ -101,7 +101,7 @@ export function menuItemClass(
     'hover:bg-accent focus-visible:bg-accent focus-visible:-outline-offset-2',
     'disabled:pointer-events-none disabled:opacity-40',
     'aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground aria-disabled:hover:bg-transparent',
-    "before:size-4 before:shrink-0 before:content-[''] has-[>svg]:before:hidden",
+    'before:size-4 before:shrink-0 has-icon:before:hidden',
     variant === 'destructive' && 'text-destructive',
     className,
   )

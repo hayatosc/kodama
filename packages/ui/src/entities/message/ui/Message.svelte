@@ -63,10 +63,13 @@
   >
     <span>{@render props.children()}</span>
     {#if props.typing}
-      <span data-slot="typing-dots" class="inline-flex gap-1" aria-hidden="true">
-        {#each [0, 1, 2] as dot (dot)}
+      <span class="inline-flex gap-1" aria-hidden="true">
+        {#each ['', 'delay-200', 'delay-400'] as delay (delay)}
           <i
-            class="size-1.5 rounded-full bg-muted-foreground motion-safe:animate-typing forced-colors:bg-canvas-text"
+            class={cn(
+              'size-1.5 rounded-full bg-muted-foreground motion-safe:animate-typing forced-colors:bg-canvas-text',
+              delay,
+            )}
           ></i>
         {/each}
       </span>

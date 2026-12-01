@@ -53,7 +53,7 @@
   data-orientation={orientation}
   data-invalid={invalid || undefined}
   class={cn(
-    'flex gap-1.5',
+    'group/field flex gap-1.5',
     orientation === 'vertical' ? 'flex-col' : 'relative min-h-11 flex-row items-center gap-3',
     className,
   )}
