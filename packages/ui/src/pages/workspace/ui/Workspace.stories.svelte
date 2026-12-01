@@ -140,8 +140,8 @@
     pose: 'live',
   }
 
-  const profile = {
-    agent: { slug: 'assistant', status: 'running', avatar: { color: 'ink', pose: 'work' } },
+  /** The details' mock data; the agent itself follows the row chosen in the list. */
+  const details = {
     routines: [{ id: 'morning', name: '毎朝のまとめ', schedule: '09:00 毎日' }],
     nextAlarm: '03:00',
     provider: 'Anthropic',
@@ -181,6 +181,14 @@
   let draft = $state('')
   let queue = $state(['出典のURLも添えて', '最後に3行で要約して'])
   const noop = () => {}
+
+  const chosen = $derived(
+    [main, ...agents, ...system].find((agent) => agent.slug === currentSlug) ?? main,
+  )
+  const profile = $derived({
+    ...details,
+    agent: { slug: chosen.slug, status: chosen.status, avatar: chosen.avatar },
+  })
 </script>
 
 {#snippet conversation()}

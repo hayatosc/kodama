@@ -137,7 +137,7 @@
         side={phone.current ? 'bottom' : 'right'}
         aria-label={`${profile.agent.slug} の詳細`}
         showCloseButton={false}
-        class={cn(phone.current ? 'gap-2 rounded-t-3xl px-4 pt-2' : 'w-panel p-0')}
+        class={cn(phone.current ? 'rounded-t-3xl px-4 pt-2 open:gap-2' : 'w-panel p-0')}
       >
         {#if phone.current}
           <div class="mx-auto h-1 w-9 shrink-0 rounded-full bg-input" aria-hidden="true"></div>
