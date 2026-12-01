@@ -1,9 +1,9 @@
 <script lang="ts">
   import { ArrowUp, Plus, Square, X } from '@lucide/svelte'
+  import { tick } from 'svelte'
+  import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
-  import { cn } from '#shared/lib/utils.js'
-  import { tick } from 'svelte'
 
   let {
     value = $bindable(''),

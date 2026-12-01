@@ -1,11 +1,11 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import BoldIcon from '@lucide/svelte/icons/bold'
   import ItalicIcon from '@lucide/svelte/icons/italic'
   import TextAlignCenterIcon from '@lucide/svelte/icons/text-align-center'
   import TextAlignEndIcon from '@lucide/svelte/icons/text-align-end'
   import TextAlignStartIcon from '@lucide/svelte/icons/text-align-start'
   import UnderlineIcon from '@lucide/svelte/icons/underline'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import * as ToggleGroup from './index.js'
   import ToggleGroupRoot from './ToggleGroup.svelte'
 

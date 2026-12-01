@@ -24,18 +24,35 @@ export default defineConfig({
     svelte: true,
     sortTailwindcss: {
       stylesheet: './packages/ui/src/app/styles/index.css',
-      functions: ['cn'],
+      functions: ['cn', 'variants'],
+      attributes: ['valueClass'],
     },
+    overrides: [
+      {
+        files: ['packages/ui/**/*.{ts,svelte}'],
+        options: {
+          sortImports: {
+            newlinesBetween: false,
+            groups: [
+              'builtin',
+              'external',
+              ['internal', 'subpath'],
+              ['parent', 'sibling', 'index'],
+              'style',
+              'type',
+              'unknown',
+            ],
+          },
+        },
+      },
+    ],
     ignorePatterns: [
       'pnpm-lock.yaml',
       'design/**',
-      '**/.cloudflare/**',
+      'packages/ui/src/shared/styles/tokens.css',
       '.agents/**',
       '.codex/**',
       '.aws/**',
-      '**/.mise/**',
-      '**/.wrangler/**',
-      '**/.reylo/**',
     ],
   },
   lint: {

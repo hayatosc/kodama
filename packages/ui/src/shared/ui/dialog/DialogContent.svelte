@@ -1,8 +1,8 @@
 <script lang="ts">
   import XIcon from '@lucide/svelte/icons/x'
-  import { Button } from '#shared/ui/button/index.js'
   import { closeDialog, closeOnBackdrop, supportsTopLayerExit } from '#shared/lib/top-layer.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { Button } from '#shared/ui/button/index.js'
   import { getDialogState } from './context.js'
   import type { Attachment } from 'svelte/attachments'
   import type { HTMLDialogAttributes } from 'svelte/elements'
@@ -37,21 +37,21 @@
    * closeDialog). It scales only without a reduced-motion request. A drawer replaces the scale
    * with its slide.
    */
-  const motion = [
-    'opacity-0 transition-[opacity,scale,display,overlay] duration-150 transition-discrete motion-reduce:duration-100',
+  const motion = cn(
+    'opacity-0 transition-[opacity,scale,display,overlay] transition-discrete duration-150 motion-reduce:duration-100',
     'open:not-data-closing:opacity-100 starting:open:not-data-closing:opacity-0',
     'motion-safe:scale-96 motion-safe:open:not-data-closing:scale-100 motion-safe:starting:open:not-data-closing:scale-96',
-  ]
+  )
 
   /**
    * The scrim fades with the dialog. overflow and overscroll-behavior keep scrolling over the scrim
    * or inside the dialog from moving the page behind it (prevent-page-scroll-under-modal-dialog).
    */
-  const scrim = [
+  const scrim = cn(
     '[&:modal]:overscroll-contain',
-    'backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-transparent backdrop:transition-[background-color,display,overlay] backdrop:duration-150 backdrop:transition-discrete',
+    'backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-transparent backdrop:transition-[background-color,display,overlay] backdrop:transition-discrete backdrop:duration-150',
     'open:not-data-closing:backdrop:bg-black/32 starting:open:not-data-closing:backdrop:bg-transparent',
-  ]
+  )
 
   function close(): void {
     dialog.open = false

@@ -28,7 +28,7 @@
   }
 
   /** A node's dot; the transparent border is what forced colors mode draws. */
-  const dot = 'size-2 rounded-full border border-transparent'
+  const dot = cn('size-2 rounded-full border border-transparent')
 </script>
 
 <!--

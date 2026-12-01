@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Plus, Search, Settings } from '@lucide/svelte'
   import { AgentAvatar, STATUS_WORDS, type RunState } from '#entities/agent/index.js'
+  import { cn, variants } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
-  import { cn } from '#shared/lib/utils.js'
   import {
     formatRelativeTime,
     formatUnread,
@@ -42,14 +42,23 @@
   const systemAgents = $derived(sortAgents(system))
 
   /** The color of the state word in the main row; the word itself always shows. */
-  const stateColor: Partial<Record<RunState, string>> = {
-    live: 'text-live',
-    running: 'text-running',
-    error: 'text-destructive',
-  }
+  const stateTextVariants = variants({
+    variants: {
+      status: {
+        live: 'text-live',
+        running: 'text-running',
+        error: 'text-destructive',
+        queued: '',
+        paused: '',
+        done: '',
+        archived: '',
+      },
+    },
+  })
 
-  const rowLink =
-    'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start transition-colors hover:bg-accent aria-[current=true]:bg-muted'
+  const rowLink = cn(
+    'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start transition-colors hover:bg-accent aria-[current=true]:bg-muted',
+  )
 </script>
 
 <!--
@@ -89,7 +98,10 @@
       <span class="block text-xs text-muted-foreground">メイン</span>
       <span class="type-lg block truncate">{main.slug}</span>
       <span class="block truncate text-sm text-muted-foreground"
-        ><span class={stateColor[main.status]}>{STATUS_WORDS[main.status]}</span> · {main.latest}</span
+        ><span class={stateTextVariants({ status: main.status }) || undefined}
+          >{STATUS_WORDS[main.status]}</span
+        >
+        · {main.latest}</span
       >
     </span>
   </button>

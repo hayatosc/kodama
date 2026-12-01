@@ -1,7 +1,7 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import CopyIcon from '@lucide/svelte/icons/copy'
   import SettingsIcon from '@lucide/svelte/icons/settings'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import * as Tooltip from './index.js'
   import TooltipContent from './TooltipContent.svelte'
 

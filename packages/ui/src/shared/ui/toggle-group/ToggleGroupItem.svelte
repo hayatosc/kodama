@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { type WithElementRef } from '#shared/lib/utils.js'
   import { toggleVariants } from '../toggle/variants.js'
   import { getToggleGroupState } from './context.js'
   import type { HTMLButtonAttributes } from 'svelte/elements'
@@ -33,7 +33,7 @@
   data-slot="toggle-group-item"
   aria-pressed={group.isPressed(value)}
   disabled={disabled ?? group.disabled}
-  class={cn(toggleVariants({ variant: group.variant, size: group.size }), className)}
+  class={toggleVariants({ variant: group.variant, size: group.size, class: className })}
   onclick={press}
   {...restProps}
 >

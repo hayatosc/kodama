@@ -1,8 +1,8 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import BrainIcon from '@lucide/svelte/icons/brain'
   import PlusIcon from '@lucide/svelte/icons/plus'
   import SearchXIcon from '@lucide/svelte/icons/search-x'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import { Button } from '../button/index.js'
   import EmptyRoot from './Empty.svelte'
   import * as Empty from './index.js'

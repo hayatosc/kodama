@@ -1,8 +1,8 @@
 <script lang="ts">
   import { AgentAvatar } from '#entities/agent/@x/message.js'
   import { cn } from '#shared/lib/utils.js'
-  import type { PeerSender } from '../model/message.js'
   import Prose from './Prose.svelte'
+  import type { PeerSender } from '../model/message.js'
   import type { Snippet } from 'svelte'
 
   type Props = {

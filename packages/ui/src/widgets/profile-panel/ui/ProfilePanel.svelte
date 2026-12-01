@@ -2,6 +2,7 @@
   import { Search, Share } from '@lucide/svelte'
   import { ActivityFeed, type ActivityItem } from '#entities/activity/index.js'
   import { AgentAvatar, StatusBadge } from '#entities/agent/index.js'
+  import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Combobox, type ComboboxOption } from '#shared/ui/combobox/index.js'
@@ -10,7 +11,6 @@
   import * as SettingsList from '#shared/ui/settings-list/index.js'
   import { Switch } from '#shared/ui/switch/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
-  import { cn } from '#shared/lib/utils.js'
   import {
     MEMORY_KIND_WORDS,
     filterMemories,

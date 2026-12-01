@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { syncUserInvalid } from '#shared/lib/user-invalid.js'
+  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import type { HTMLTextareaAttributes } from 'svelte/elements'
 

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Button, type ButtonProps } from '#shared/ui/button/index.js'
   import { cn } from '#shared/lib/utils.js'
+  import { Button, type ButtonProps } from '#shared/ui/button/index.js'
 
   let {
     ref = $bindable(null),

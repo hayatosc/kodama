@@ -3,8 +3,8 @@
   import { Button } from '../button/index.js'
   import * as Field from '../field/index.js'
   import { Input } from '../input/index.js'
-  import * as Drawer from './index.js'
   import DrawerContent from './DrawerContent.svelte'
+  import * as Drawer from './index.js'
 
   const { Story } = defineMeta({
     title: 'Patterns/Drawer',

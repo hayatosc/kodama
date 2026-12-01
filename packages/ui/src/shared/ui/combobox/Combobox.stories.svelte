@@ -1,8 +1,8 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { regions } from '../command/prefectures.js'
   import Combobox from './Combobox.svelte'
   import type { ComboboxOption } from './options.js'
-  import { regions } from '../command/prefectures.js'
 
   const prefectures: ComboboxOption[] = regions.flatMap((region) =>
     region.prefectures.map((name) => ({ value: name })),

@@ -10,8 +10,8 @@
     "test": "pnpm -r test",
     "test:coverage": "pnpm -r test:coverage",
     "lint": "vp lint --type-aware",
-    "format": "vp fmt --write .",
-    "format:check": "vp fmt --check .",
+    "format": "vp fmt",
+    "format:check": "vp fmt --check",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
   },
   "devDependencies": {

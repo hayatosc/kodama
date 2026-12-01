@@ -1,7 +1,7 @@
 <script lang="ts">
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { syncUserInvalid } from '#shared/lib/user-invalid.js'
+  import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import type { HTMLSelectAttributes } from 'svelte/elements'
 

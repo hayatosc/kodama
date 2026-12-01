@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { cn } from '#shared/lib/utils.js'
   import { buttonVariants, type ButtonProps } from './variants.js'
 
   let {
@@ -16,7 +15,7 @@
 <button
   bind:this={ref}
   data-slot="button"
-  class={cn(buttonVariants({ variant, size }), className)}
+  class={buttonVariants({ variant, size, class: className })}
   {type}
   {...restProps}
 >

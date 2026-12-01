@@ -1,7 +1,7 @@
 <script lang="ts">
   import { type WithElementRef } from '#shared/lib/utils.js'
   import { getDropdownMenuState } from './context.js'
-  import { closeMenu, fallbackItemRole, focusOnPointer, menuItemClass } from './menu.js'
+  import { closeMenu, fallbackItemRole, focusOnPointer, menuItemVariants } from './menu.js'
   import type { HTMLButtonAttributes } from 'svelte/elements'
 
   let {
@@ -42,7 +42,7 @@
   type="button"
   data-slot="dropdown-menu-item"
   aria-disabled={disabled || undefined}
-  class={menuItemClass(variant, className)}
+  class={menuItemVariants({ variant, class: className })}
   onclick={activate}
   onpointermove={focusOnPointer}
   {@attach fallbackItemRole}

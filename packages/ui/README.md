@@ -63,9 +63,10 @@ and `#shared/*` aliases.
 - `src/widgets/profile-panel/`: `ui/ProfilePanel.svelte`, an agent's profile in the right pane,
   with its 詳細, 記憶, and ツール tabs; `model/profile.ts` holds its routines, memories, and tools,
   and the memory search.
-- `src/shared/lib/utils.ts`: `cn` (backed by `extendTailwindMerge` for named layout tokens) and
-  the prop helper types the components import; the shared focus ring (an outline, so it survives
-  forced colors mode) lives in `@layer base` of `src/app/styles/index.css`.
+- `src/shared/lib/utils.ts`: `cn` (configured through `cn/config` for custom theme tokens and
+  platform utilities), `variants` / `VariantProps`, and the prop helper types the components
+  import; the shared focus ring (an outline, so it survives forced colors mode) lives in
+  `@layer base` of `src/app/styles/index.css`.
 - `src/shared/ui/`: the UI kit, general-purpose parts in the shape of shadcn-svelte's
   (`Dialog.Root`, `Dialog.Trigger`, `Dialog.Content`, …), restyled from
   `design/components/bundle.css`. Where the platform has the element, they are built on it, as
@@ -82,8 +83,9 @@ and `#shared/*` aliases.
   Command (the searchable list) stay on bits-ui, which the platform has no element for. Button
   and Badge are shadcn-svelte's own. Combobox, the searchable select, is Popover with Command.
   SettingsList is a card of label and value rows whose destructive action asks first in an
-  AlertDialog. Variant maps (`Record` + `cn`) and their types live in a `variants.ts` next to
-  the component, because type-aware Oxlint cannot read named exports from `.svelte` files.
+  AlertDialog. Variant definitions (`variants` + `VariantProps`) live in a `variants.ts` next to
+  the component, because type-aware Oxlint cannot read named exports from `.svelte` files, and
+  Oxfmt sorts classes inside `cn(...)` and `variants(...)`.
   `components.json` is written by hand because `shadcn-svelte init` asks for a preset
   interactively; `pnpm dlx shadcn-svelte@1.7.2 add <name>` still adds a bits-ui component to
   restyle, where no native element fits; rename its files to PascalCase after the component

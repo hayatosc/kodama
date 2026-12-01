@@ -2,7 +2,7 @@
   import CheckIcon from '@lucide/svelte/icons/check'
   import { type WithElementRef } from '#shared/lib/utils.js'
   import { getDropdownMenuState } from './context.js'
-  import { CHECKED_CLOSE_DELAY, closeMenu, focusOnPointer, menuItemClass } from './menu.js'
+  import { CHECKED_CLOSE_DELAY, closeMenu, focusOnPointer, menuItemVariants } from './menu.js'
   import type { HTMLButtonAttributes } from 'svelte/elements'
 
   let {
@@ -48,7 +48,7 @@
   role="menuitemcheckbox"
   aria-checked={checked}
   data-slot="dropdown-menu-checkbox-item"
-  class={menuItemClass('default', className)}
+  class={menuItemVariants({ class: className })}
   onclick={toggle}
   onkeydown={keydown}
   onpointermove={focusOnPointer}

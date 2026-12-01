@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { cn } from '#shared/lib/utils.js'
 
   const { Story } = defineMeta({
     title: 'Foundations/Layout',
@@ -74,7 +75,7 @@
   <ul class="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-4">
     {#each radii as radius (radius.name)}
       <li class="flex flex-col gap-1">
-        <span class={['mb-1 h-16 border border-input bg-muted', radius.name]}></span>
+        <span class={cn('mb-1 h-16 border border-input bg-muted', radius.name)}></span>
         <code class="mono-xs">{radius.name}</code>
         <span class="text-xs text-muted-foreground">{radius.size} · {radius.use}</span>
       </li>

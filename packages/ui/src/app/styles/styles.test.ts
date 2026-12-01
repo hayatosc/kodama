@@ -192,9 +192,39 @@ function walkUiFiles(dir: string): string[] {
 }
 
 /**
- * Extracts static utility tokens from `class="..."` attributes, `variants.ts` / `row.ts` /
- * `control.ts` / `menu.ts` style constants, and `cn(...)` string arguments (ignoring comparison
- * literals like `=== 'horizontal'`).
+ * Extracts balanced argument bodies for calls to `fnName(...)`, respecting quotes and nested
+ * parentheses (such as `calc(100%-2rem)` or `:is(a,button)` inside utility classes).
+ */
+function extractCallBodies(source: string, fnName: string): string[] {
+  const bodies: string[] = []
+  const callRe = new RegExp(`\\b${fnName}\\(`, 'g')
+  for (const match of source.matchAll(callRe)) {
+    const openIdx = (match.index ?? 0) + match[0].length - 1
+    let depth = 1
+    let quote: string | null = null
+    let i = openIdx + 1
+    while (i < source.length && depth > 0) {
+      const ch = source[i]
+      if (quote) {
+        if (ch === '\\') i += 1
+        else if (ch === quote) quote = null
+      } else if (ch === "'" || ch === '"' || ch === '`') {
+        quote = ch
+      } else if (ch === '(') {
+        depth += 1
+      } else if (ch === ')') {
+        depth -= 1
+      }
+      i += 1
+    }
+    if (depth === 0) bodies.push(source.slice(openIdx + 1, i - 1))
+  }
+  return bodies
+}
+
+/**
+ * Extracts static utility tokens from `class="..."` / `valueClass="..."` attributes, `cn(...)`
+ * calls, and `variants(...)` definitions.
  */
 function extractClassTokens(source: string): string[] {
   const tokens: string[] = []
@@ -205,15 +235,22 @@ function extractClassTokens(source: string): string[] {
     }
   }
 
-  for (const match of source.matchAll(/\bclass="([^"{}]+)"/g)) {
+  for (const match of source.matchAll(/\b(?:class|valueClass)="([^"{}]+)"/g)) {
     if (match[1]) push(match[1])
   }
 
-  for (const match of source.matchAll(/\bcn\(([\s\S]*?)\)/g)) {
-    const inner = match[1]
-    if (!inner) continue
+  for (const body of extractCallBodies(source, 'cn')) {
     // Strip equality comparisons (=== 'foo' / !== 'foo') before collecting class string literals.
-    const cleaned = inner.replace(/(?:===|!==)\s*(['"])(?:\\.|(?!\1).)*\1/g, '')
+    const cleaned = body.replace(/(?:===|!==)\s*(['"])(?:\\.|(?!\1).)*\1/g, '')
+    for (const str of cleaned.matchAll(/(['"])((?:\\.|(?!\1).)+)\1/g)) {
+      if (str[2]) push(str[2])
+    }
+  }
+
+  for (const body of extractCallBodies(source, 'variants')) {
+    const cleaned = body
+      .replace(/\bdefaultVariants\s*:\s*\{[^}]*\}/g, '')
+      .replace(/(['"])(?:\\.|(?!\1).)+\1\s*:/g, '')
     for (const str of cleaned.matchAll(/(['"])((?:\\.|(?!\1).)+)\1/g)) {
       if (str[2]) push(str[2])
     }
@@ -282,7 +319,7 @@ describe('UI Tailwind architecture', () => {
     expect(failed).toEqual([])
   })
 
-  it('forbids @apply, tailwind-variants, focusRing, and redundant [&_svg] sizing rules', () => {
+  it('forbids @apply, legacy class libraries, focusRing, and redundant [&_svg] sizing rules', () => {
     const violations: string[] = []
     for (const file of walkUiFiles(UI_SRC)) {
       const rel = path.relative(UI_SRC, file)
@@ -291,7 +328,9 @@ describe('UI Tailwind architecture', () => {
         if (/@apply\b/.test(line) && !line.includes('without @apply')) {
           violations.push(`${rel}:${index + 1}: @apply`)
         }
-        if (/\btailwind-variants\b|\bfocusRing\b/.test(line)) {
+        if (
+          /\btailwind-variants\b|\btailwind-merge\b|\bfocusRing\b|from\s+['"]clsx['"]/.test(line)
+        ) {
           violations.push(`${rel}:${index + 1}: banned helper`)
         }
         if (/\[&_svg:not\(\[class\*='size-'\]\)\]/.test(line)) {

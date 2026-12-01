@@ -5,8 +5,8 @@
  * @module
  */
 
-import type { AgentColor, AgentPose, RunState } from '#entities/agent/index.js'
 import { calendarDaysBetween } from '#shared/lib/dates.js'
+import type { AgentColor, AgentPose, RunState } from '#entities/agent/index.js'
 
 /** One agent in the sidebar (design/components/Sidebar). */
 export type SidebarAgent = {

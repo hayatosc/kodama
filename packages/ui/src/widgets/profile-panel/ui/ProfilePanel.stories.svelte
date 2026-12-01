@@ -1,8 +1,8 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import ProfilePanel from './ProfilePanel.svelte'
   import type { ActivityItem } from '#entities/activity/index.js'
   import type { ComboboxOption } from '#shared/ui/combobox/index.js'
-  import ProfilePanel from './ProfilePanel.svelte'
   import type { AgentTool, MemoryItem, ProfileAgent, Routine } from '../model/profile.js'
 
   /** The mock "now" the activity is written against. */

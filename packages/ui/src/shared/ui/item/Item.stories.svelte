@@ -1,8 +1,8 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import BellIcon from '@lucide/svelte/icons/bell'
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right'
   import FileTextIcon from '@lucide/svelte/icons/file-text'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import { Badge } from '../badge/index.js'
   import { Button } from '../button/index.js'
   import { Switch } from '../switch/index.js'

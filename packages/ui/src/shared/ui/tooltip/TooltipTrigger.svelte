@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { Button, type ButtonProps } from '#shared/ui/button/index.js'
   import { wireHint } from '#shared/lib/hint.js'
   import { loadInterestForPolyfill } from '#shared/lib/polyfills.js'
   import { cn } from '#shared/lib/utils.js'
+  import { Button, type ButtonProps } from '#shared/ui/button/index.js'
   import { getTooltipState } from './context.js'
   import type { Attachment } from 'svelte/attachments'
 

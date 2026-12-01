@@ -1,10 +1,10 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
   import ArchiveIcon from '@lucide/svelte/icons/archive'
-  import SettingsListRoot from './SettingsList.svelte'
-  import * as SettingsList from './index.js'
+  import { defineMeta } from '@storybook/addon-svelte-csf'
   import { Combobox, type ComboboxOption } from '../combobox/index.js'
   import { Switch } from '../switch/index.js'
+  import * as SettingsList from './index.js'
+  import SettingsListRoot from './SettingsList.svelte'
 
   const providers: ComboboxOption[] = [
     'Anthropic',

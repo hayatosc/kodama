@@ -1,9 +1,9 @@
 <script lang="ts">
   import { ChevronRight } from '@lucide/svelte'
+  import { cn, variants } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Progress } from '#shared/ui/progress/index.js'
-  import { cn } from '#shared/lib/utils.js'
-  import { formatDuration, formatElapsed, jsonTokens, type JsonToken } from '../model/format.js'
+  import { formatDuration, formatElapsed, jsonTokens } from '../model/format.js'
   import CopyButton from './CopyButton.svelte'
 
   type Props = {
@@ -45,12 +45,16 @@
   const argsId = `${id}-args`
   const resultId = `${id}-result`
 
-  const tokenClass: Record<JsonToken['kind'], string> = {
-    key: 'text-live',
-    string: 'text-running',
-    literal: 'text-destructive',
-    punctuation: '',
-  }
+  const tokenVariants = variants({
+    variants: {
+      kind: {
+        key: 'text-live',
+        string: 'text-running',
+        literal: 'text-destructive',
+        punctuation: '',
+      },
+    },
+  })
   /** The printed arguments, each token keyed by where it starts in the text. */
   const tokens = $derived.by(() => {
     let offset = 0
@@ -153,7 +157,7 @@
     <pre
       id={argsId}
       class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap">{#each tokens as token (token.start)}<span
-          class={tokenClass[token.kind]}>{token.text}</span
+          class={tokenVariants({ kind: token.kind }) || undefined}>{token.text}</span
         >{/each}</pre>
     {#if props.state === 'running'}
       <div class="border-t bg-muted text-muted-foreground">

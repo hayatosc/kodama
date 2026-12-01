@@ -5,10 +5,9 @@
  * @module
  */
 
-import { cn } from '#shared/lib/utils.js'
-import type { Attachment } from 'svelte/attachments'
-import type { ClassValue } from 'svelte/elements'
+import { variants } from '#shared/lib/utils.js'
 import type { DropdownMenuState } from './context.js'
+import type { Attachment } from 'svelte/attachments'
 
 /** How long a checked item stays visible before the menu closes, so the change is seen. */
 export const CHECKED_CLOSE_DELAY = 300
@@ -91,18 +90,22 @@ export function focusOnPointer(event: PointerEvent & { currentTarget: HTMLElemen
  * check mark, shown from the same state as aria-checked so the mark and the announced state never
  * disagree (menu guide). Labels line up either way.
  */
-export function menuItemClass(
-  variant: 'default' | 'destructive',
-  className: ClassValue | null | undefined,
-): string {
-  return cn(
+export const menuItemVariants = variants({
+  base: [
     'flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm select-none',
     'pointer-coarse:min-h-11',
     'hover:bg-accent focus-visible:bg-accent focus-visible:-outline-offset-2',
     'disabled:pointer-events-none disabled:opacity-40',
     'aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground aria-disabled:hover:bg-transparent',
     'before:size-4 before:shrink-0 has-icon:before:hidden',
-    variant === 'destructive' && 'text-destructive',
-    className,
-  )
-}
+  ],
+  variants: {
+    variant: {
+      default: '',
+      destructive: 'text-destructive',
+    },
+  },
+  defaultVariants: {
+    variant: 'default',
+  },
+})

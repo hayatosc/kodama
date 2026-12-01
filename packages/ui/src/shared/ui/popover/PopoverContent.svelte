@@ -1,6 +1,6 @@
 <script lang="ts">
   import { placeWithoutAnchor } from '#shared/lib/top-layer.js'
-  import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { variants, type WithElementRef } from '#shared/lib/utils.js'
   import { getPopoverState } from './context.js'
   import type { Attachment } from 'svelte/attachments'
   import type { HTMLAttributes } from 'svelte/elements'
@@ -19,12 +19,27 @@
 
   const popover = getPopoverState()
 
-  /** Where it opens below the trigger, and the corner it scales from. */
-  const placement = {
-    start: 'anchored:position-area-below-start anchored:origin-top-left',
-    center: 'anchored:position-area-below anchored:origin-top',
-    end: 'anchored:position-area-below-end anchored:origin-top-right',
-  }
+  /** Surface, top-layer transition, and anchor placement below the trigger. */
+  const popoverVariants = variants({
+    base: [
+      'min-w-56 rounded-xl border bg-popover p-1 shadow-lg',
+      'anchored:inset-auto anchored:my-1 anchored:try-flip',
+      'unanchored:fixed unanchored:inset-auto unanchored:m-0',
+      'opacity-0 transition-[opacity,scale,display,overlay] transition-discrete duration-150 motion-reduce:duration-100',
+      'open:not-data-closing:opacity-100 starting:open:not-data-closing:opacity-0',
+      'motion-safe:scale-96 motion-safe:open:not-data-closing:scale-100 motion-safe:starting:open:not-data-closing:scale-96',
+    ],
+    variants: {
+      align: {
+        start: 'anchored:origin-top-left anchored:position-area-below-start',
+        center: 'anchored:origin-top anchored:position-area-below',
+        end: 'anchored:origin-top-right anchored:position-area-below-end',
+      },
+    },
+    defaultVariants: {
+      align: 'start',
+    },
+  })
 
   /**
    * Shows or hides the popover when `open` changes in code. Closing from code while focus is
@@ -74,16 +89,7 @@
   data-slot="popover-content"
   data-align={align}
   style={`position-anchor: --${popover.id}`}
-  class={cn(
-    'min-w-56 rounded-xl border bg-popover p-1 shadow-lg',
-    'anchored:inset-auto anchored:my-1 anchored:try-flip',
-    'unanchored:fixed unanchored:inset-auto unanchored:m-0',
-    'opacity-0 transition-[opacity,scale,display,overlay] transition-discrete duration-150 motion-reduce:duration-100',
-    'open:not-data-closing:opacity-100 starting:open:not-data-closing:opacity-0',
-    'motion-safe:scale-96 motion-safe:open:not-data-closing:scale-100 motion-safe:starting:open:not-data-closing:scale-96',
-    placement[align],
-    className,
-  )}
+  class={popoverVariants({ align, class: className })}
   {ontoggle}
   {@attach followOpen}
   {...restProps}
