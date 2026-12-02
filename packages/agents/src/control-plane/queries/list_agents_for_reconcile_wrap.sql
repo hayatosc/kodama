@@ -11,7 +11,7 @@ SELECT
   created_at AS createdAt,
   updated_at AS updatedAt
 FROM agents
-WHERE (current_version != applied_version OR status = 'provisioning')
+WHERE (current_version != applied_version OR status IN ('provisioning', 'pausing'))
   AND agent_id <= :cursor
 ORDER BY agent_id ASC
 LIMIT :limit;

@@ -22,3 +22,19 @@ export const ADMITTED_STATUSES: Readonly<Record<AgentUse, readonly AgentStatus[]
  * to other agents. Any other state stops the next such call, even in the middle of a turn.
  */
 export const CALLING_STATUSES: readonly AgentStatus[] = ['provisioning', 'active']
+
+/** The moves each state allows; `docs/agents.md` — Lifecycle has the same table. */
+export const LIFECYCLE_MOVES: Readonly<Record<AgentStatus, readonly AgentStatus[]>> = {
+  provisioning: ['active', 'deleting'],
+  active: ['pausing', 'archived', 'deleting'],
+  pausing: ['paused', 'active'],
+  paused: ['active', 'archived', 'deleting'],
+  archived: ['active', 'deleting'],
+  deleting: ['deleted'],
+  deleted: [],
+}
+
+/** Whether an agent in `from` may move to `to`. */
+export function canMove(from: AgentStatus, to: AgentStatus): boolean {
+  return LIFECYCLE_MOVES[from].includes(to)
+}

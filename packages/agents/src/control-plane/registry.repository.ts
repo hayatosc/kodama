@@ -136,6 +136,37 @@ export function activateAgentStatement(
   return prepareQuery(db, queries.updateActivateAgent, params)
 }
 
+/**
+ * Prepare a statement moving a working agent from `expected` to `status`; it changes nothing when
+ * the agent is no longer in `expected`.
+ */
+export function updateStatusStatement(
+  db: ManagementDb,
+  params: { agentId: string; expected: AgentStatus; status: AgentStatus; updatedAt: number },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateAgentStatus, params)
+}
+
+/**
+ * Prepare the audit row of a lifecycle move, written only when the agent now holds `status` as of
+ * `at`, so it follows {@link updateStatusStatement} in the same batch and records only a move that
+ * happened.
+ */
+export function lifecycleAuditStatement(
+  db: ManagementDb,
+  params: {
+    opId: string
+    at: number
+    source: 'operator' | 'system'
+    action: string
+    agentId: string
+    status: AgentStatus
+    detailJson: string
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertLifecycleAudit, { ...params, movedAt: params.at })
+}
+
 /** Prepare a statement updating an agent's display name and/or slug. */
 export function renameAgentStatement(
   db: ManagementDb,

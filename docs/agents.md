@@ -367,10 +367,10 @@ UUID prefix is ambiguous too, so a rename cannot capture messages addressed by t
 
 ### Lifecycle
 
-The table lists the states and their planned moves.
+The table lists the states and their moves.
 [`src/control-plane/lifecycle.ts`](../packages/agents/src/control-plane/lifecycle.ts) defines what each
-state admits; the moves are enforced once the work that carries them out lands. The registry's
-`status` is the source, and each object holds a copy (see [Restrictions](#restrictions)).
+state admits and which moves it allows. The registry's `status` is the source, and each object holds
+a copy (see [Restrictions](#restrictions)).
 
 | State          | May move to                       | Chat | Reads | External calls |
 | -------------- | --------------------------------- | ---- | ----- | -------------- |
@@ -382,8 +382,28 @@ state admits; the moves are enforced once the work that carries them out lands. 
 | `deleting`     | `deleted`                         | no   | no    | no             |
 | `deleted`      | —                                 | no   | no    | no             |
 
-Creation moves an agent from `provisioning` to `active`. Pause, archive, and delete are defined
-here and carried out by later work.
+Creation moves an agent from `provisioning` to `active`.
+[`src/control-plane/workflows/lifecycle.service.ts`](../packages/agents/src/control-plane/workflows/lifecycle.service.ts)
+carries out the moves of working agents; dedicated agents have none. Each move writes the registry
+row and its audit row (`agent.pause`, `agent.pause.complete`, `agent.resume`, `agent.archive`,
+`agent.restore`) in one batch, guarded by the state it moves from, then gives the object the
+registry's state, read again so a move that raced it wins. Asking for the state an agent is already
+in is a harmless repeat; any other move outside the table is refused with `lifecycle_conflict:`.
+
+- **Pause** (`pauseAgent`): `active` → `pausing` refuses new input at once, because admission
+  reads the registry. The object then takes `pausing`, which stops its next model request, tool
+  call, or message to another agent; `cancel` stops the current run, including an in-flight model
+  request, and withdraws queued input, whose submissions settle `unanswered`. Then the agent moves to
+  `paused`. A pause interrupted before that is finished by the daily reconciliation. While paused,
+  due reservations are refused (`admission_refused`), inbox events and messages from other agents
+  are refused, and idle extraction queues no memory work; its pending activity is extracted after
+  the agent resumes. The object's copy is durable, so a restart or eviction keeps the agent paused.
+- **Resume** (`resumeAgent`): `paused` or `pausing` → `active`.
+- **Archive** (`archiveAgent`): `active` or `paused` → `archived`. Execution stops as with a pause.
+  History, memory, configuration, notifications, and usage stay readable; nothing can be sent.
+- **Restore** (`restoreAgent`): `archived` → `active`.
+
+Delete is defined here and carried out by later work.
 
 ### Seed
 
@@ -428,6 +448,8 @@ rows; a disabled principal is refused with `forbidden:`. Roles and permissions a
 | `updateConfig(actor, agentId, request)`                                          | `{ version, apply }` (see [Configuration versions](#configuration-versions)) |
 | `rollbackConfig(actor, agentId, request)`                                        | `{ version, apply }`                                                         |
 | `configHistory(actor, agentId, page)`                                            | versions, newest first                                                       |
+| `pauseAgent(agentId)`, `resumeAgent(agentId)`                                    | the row after the move (see [Lifecycle](#lifecycle))                         |
+| `archiveAgent(agentId)`, `restoreAgent(agentId)`                                 | the row after the move                                                       |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
 and the audit row in one batch, then initializes the object and sets it `active`. Reusing
@@ -1225,6 +1247,10 @@ pnpm agent notifications assistant --unread --limit 20
 pnpm agent notifications assistant --before 42
 pnpm agent notification-read assistant 41
 pnpm agent cancel assistant
+pnpm agent pause second
+pnpm agent resume second
+pnpm agent archive second
+pnpm agent restore second
 pnpm agent send assistant "Hello!" --request-id my-test-1
 pnpm agent send assistant "Change direction." --steer
 pnpm agent send assistant "Hello!" --events
@@ -1269,6 +1295,8 @@ The CLI works like this:
   `notification-read <agent> <seq>` acknowledges exactly one sequence, idempotently, without
   deleting the result. It returns `{ found: false }` for missing or expired metadata.
 - Ctrl+C disconnects the CLI without stopping the agent; `cancel` stops it.
+- `pause`, `resume`, `archive`, and `restore` move an agent through its [lifecycle](#lifecycle)
+  and print its registry row.
 - `artifacts upload/list/download/delete` operates on an admitted working agent's arbitrary binary
   files. Downloads require a new local path, use private file permissions, and never print file bytes
   to the terminal or overwrite an existing file. See [Artifact operations](extensions.md#artifact-operations)

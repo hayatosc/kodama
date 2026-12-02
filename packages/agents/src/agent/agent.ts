@@ -738,6 +738,11 @@ export class Agent extends DurableObject<AgentEnv> {
       await this.#inboxDispatch
     }
     if (purpose === 'extract') {
+      // A paused or archived agent queues no memory work; the pending activity waits for resume.
+      if (this.#refusal() !== undefined) {
+        await setAlarm(this.ctx.storage, 'extract', undefined)
+        return
+      }
       const harness = await this.#harness
       await this.#serial(() => runExtraction(this.#workingMemory(), harness, this.ctx.storage))
     }
@@ -1267,7 +1272,12 @@ export class Agent extends DurableObject<AgentEnv> {
    * @throws {@link TypeError} When `status` is not a lifecycle state.
    */
   async setStatus(status: AgentStatus): Promise<void> {
-    this.ctx.storage.kv.put(STATUS_KEY, parseInput(v.picklist(AGENT_STATUSES), status))
+    const next = parseInput(v.picklist(AGENT_STATUSES), status)
+    const previous = this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)
+    this.ctx.storage.kv.put(STATUS_KEY, next)
+    // Extraction held back while the agent could not call resumes from the idle delay.
+    if (previous !== undefined && previous !== next && this.#refusal() === undefined)
+      await scheduleExtraction(this.ctx.storage)
   }
 
   /**

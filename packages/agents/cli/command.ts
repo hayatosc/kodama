@@ -50,6 +50,7 @@ export const USAGE = `Usage:
   pnpm agent notifications <agent> [--before SEQ] [--limit N] [--unread]
   pnpm agent notification-read <agent> <seq>
   pnpm agent cancel <agent>
+  pnpm agent pause|resume|archive|restore <agent>
   pnpm agent artifacts upload <agent> <path> [--media-type TYPE]
   pnpm agent artifacts list <agent> [--cursor ID] [--limit N]
   pnpm agent artifacts download <agent> <artifact-id> <new-path>
@@ -67,6 +68,16 @@ and accepts a pasted redirect URL without echoing it. Credentials stay in memory
 until write-only registration; reads return metadata only. Seed/create select registered IDs
 explicitly with --credential (repeat once per provider). Seed without IDs only verifies an
 already initialized installation. Login does not seed or create agents.`
+
+/** The lifecycle moves the CLI can ask for. */
+export const LIFECYCLE_ACTIONS = ['pause', 'resume', 'archive', 'restore'] as const
+
+/** One of {@link LIFECYCLE_ACTIONS}. */
+export type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number]
+
+function isLifecycleAction(action: string | undefined): action is LifecycleAction {
+  return LIFECYCLE_ACTIONS.some((candidate) => candidate === action)
+}
 
 /** One CLI invocation. */
 export type Command =
@@ -100,6 +111,7 @@ export type Command =
   | { action: 'credentials/revoke'; credentialId: string }
   | { action: 'dev/seed-credentials' }
   | { action: 'snapshot' | 'cancel' | 'attention'; agentRef: string }
+  | { action: LifecycleAction; agentRef: string }
   | { action: 'notifications'; agentRef: string; query: NotificationQuery }
   | { action: 'notification-read'; agentRef: string; request: NotificationRead }
   | { action: 'send'; agentRef: string; message: SendMessageRequest; events: boolean }
@@ -320,6 +332,8 @@ export function toCommand(
       agentRef: parseAgentRef(rawAgentRef),
       request: parseInput(NotificationReadSchema, { seq: Number(content) }),
     }
+  if (isLifecycleAction(action) && positionals.length === 2)
+    return { action, agentRef: parseAgentRef(rawAgentRef) }
   if (action !== 'seed' && action !== 'send' && action !== 'snapshot' && action !== 'cancel') {
     throw new Error('Invalid command or arguments; see pnpm agent --help')
   }

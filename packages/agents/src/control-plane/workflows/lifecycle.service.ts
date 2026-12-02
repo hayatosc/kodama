@@ -1,0 +1,152 @@
+/**
+ * Lifecycle moves of working agents: pause, resume, archive, and restore. The registry's `status` is
+ * the source; each move writes it with its audit row in one batch, then brings the object's copy
+ * in line, which takes effect at the object's next external call.
+ *
+ * @see docs/agents.md — Lifecycle
+ *
+ * @module
+ */
+import { runBatch } from '../../lib/reylo.ts'
+import { uuidv7 } from '../../lib/uuid.ts'
+import type { AgentStatus, AgentSummary } from '../../protocol.ts'
+import type { AgentRow } from '../db.ts'
+import { canMove } from '../lifecycle.ts'
+import { lifecycleAuditStatement, updateStatusStatement } from '../registry.repository.ts'
+import { agentRow, summaryOf } from '../registry.service.ts'
+import type { ManagementCall } from './agents.service.ts'
+
+/** A lifecycle action as it appears in the audit log, `agent.<action>`. */
+type LifecycleAction = 'pause' | 'pause.complete' | 'resume' | 'archive' | 'restore'
+
+function conflict(row: AgentRow, action: LifecycleAction): Error {
+  return new Error(`lifecycle_conflict: cannot ${action} ${row.agentId} while it is ${row.status}`)
+}
+
+/**
+ * The registry row of a working agent; dedicated agents have no lifecycle moves.
+ *
+ * @throws {@link TypeError} When the registry has no working agent with this ID.
+ */
+async function workingRow(call: ManagementCall, agentId: string): Promise<AgentRow> {
+  const row = await agentRow(call.db, agentId)
+  if (row.kind !== 'working') throw new TypeError(`Unknown agent: ${agentId}`)
+  return row
+}
+
+/**
+ * Move the registry row from its current state to `to` with an audit row, when the current state
+ * is one of `from`. A row already in `to` is returned unchanged, so a repeated call is harmless.
+ *
+ * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is in another state.
+ */
+async function move(
+  call: ManagementCall,
+  agentId: string,
+  from: readonly AgentStatus[],
+  to: AgentStatus,
+  action: LifecycleAction,
+): Promise<AgentRow> {
+  const row = await workingRow(call, agentId)
+  if (row.status === to) return row
+  if (!from.includes(row.status) || !canMove(row.status, to)) throw conflict(row, action)
+  const at = Math.max(call.now, row.updatedAt + 1)
+  const [update] = await runBatch(call.db, [
+    updateStatusStatement(call.db, { agentId, expected: row.status, status: to, updatedAt: at }),
+    lifecycleAuditStatement(call.db, {
+      opId: `agent.${action}:${agentId}:${uuidv7(at)}`,
+      at,
+      source: call.source,
+      action: `agent.${action}`,
+      agentId,
+      status: to,
+      detailJson: JSON.stringify({ from: row.status, to }),
+    }),
+  ])
+  const after = await workingRow(call, agentId)
+  if ((update?.meta.changes ?? 0) > 0 || after.status === to) return after
+  // Another move landed first: decide again from the state it left.
+  if (!from.includes(after.status)) throw conflict(after, action)
+  return move(call, agentId, from, to, action)
+}
+
+/**
+ * Give the object the registry's current state, read again so a move that raced this one wins.
+ *
+ * @returns The row whose state the object now holds.
+ */
+async function syncObject(call: ManagementCall, agentId: string): Promise<AgentRow> {
+  const row = await workingRow(call, agentId)
+  await call.env.AGENTS.getByName(row.objectName).setStatus(row.status)
+  return row
+}
+
+/**
+ * Stop the object's work for a pause or an archive: hold its state so the next external call is
+ * refused, then stop the current run and withdraw queued input.
+ */
+async function stopObject(call: ManagementCall, row: AgentRow): Promise<void> {
+  const stub = call.env.AGENTS.getByName(row.objectName)
+  await stub.setStatus(row.status)
+  await stub.cancel()
+}
+
+/** Finish a pause the registry already holds as `pausing`: stop the object, then mark it paused. */
+export async function completePause(call: ManagementCall, agentId: string): Promise<AgentRow> {
+  const row = await workingRow(call, agentId)
+  if (row.status !== 'pausing') return syncObject(call, agentId)
+  await stopObject(call, row)
+  try {
+    await move(call, agentId, ['pausing'], 'paused', 'pause.complete')
+  } catch (error) {
+    // A resume during the stop wins; the object takes whatever the registry now holds.
+    if (!(error instanceof Error && error.message.startsWith('lifecycle_conflict:'))) throw error
+  }
+  return syncObject(call, agentId)
+}
+
+/**
+ * Pause an active agent: it refuses new input at once, stops its current work before its next
+ * model request or tool call, and stays paused across restarts until it is resumed.
+ *
+ * @throws {@link TypeError} When the agent is unknown or dedicated.
+ * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is archived or being deleted.
+ */
+export async function pauseAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
+  const row = await workingRow(call, agentId)
+  if (row.status === 'paused') return summaryOf(await syncObject(call, agentId))
+  await move(call, agentId, ['active', 'pausing'], 'pausing', 'pause')
+  return summaryOf(await completePause(call, agentId))
+}
+
+/**
+ * Resume a paused (or pausing) agent; it accepts input again from its next call.
+ *
+ * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is not paused.
+ */
+export async function resumeAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
+  await move(call, agentId, ['paused', 'pausing'], 'active', 'resume')
+  return summaryOf(await syncObject(call, agentId))
+}
+
+/**
+ * Archive an active or paused agent: execution stops as with a pause, and its history, memory,
+ * configuration, and usage stay readable. Nothing can be sent to it until it is restored.
+ *
+ * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is pausing or being deleted.
+ */
+export async function archiveAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
+  const row = await move(call, agentId, ['active', 'paused'], 'archived', 'archive')
+  await stopObject(call, row)
+  return summaryOf(await syncObject(call, agentId))
+}
+
+/**
+ * Restore an archived agent to `active`.
+ *
+ * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is not archived.
+ */
+export async function restoreAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
+  await move(call, agentId, ['archived'], 'active', 'restore')
+  return summaryOf(await syncObject(call, agentId))
+}

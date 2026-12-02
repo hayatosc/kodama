@@ -1,6 +1,6 @@
 /**
  * Daily reconciliation service of the registry with the objects: push every desired version an
- * object has not applied, and finish agents stuck in `provisioning`.
+ * object has not applied, finish agents stuck in `provisioning`, and finish interrupted pauses.
  *
  * @see docs/agents.md — Applying versions
  *
@@ -11,6 +11,7 @@ import { listAgentsForReconcile, listAgentsForReconcileWrap } from '../registry.
 import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { finishProvisioning, pushDesired } from './agents.service.ts'
 import type { ManagementCall } from './agents.service.ts'
+import { completePause } from './lifecycle.service.ts'
 
 const RECONCILE_BATCH = 100
 
@@ -37,14 +38,15 @@ async function nextBatch(call: ManagementCall, cursor: string) {
 }
 
 /**
- * Push desired versions that are not applied, and finish provisioning. One agent's failure is
- * logged and does not stop the others.
+ * Push desired versions that are not applied, finish provisioning, and finish pauses left in
+ * `pausing`. One agent's failure is logged and does not stop the others.
  */
 export async function reconcileAgents(call: ManagementCall): Promise<ReconcileResult> {
   const rows = await nextBatch(call, await readCursor(call))
   let behind = 0
   for (const row of rows) {
     try {
+      if (row.status === 'pausing') await completePause(call, row.agentId)
       const after =
         row.status === 'provisioning'
           ? (await finishProvisioning(call, row.agentId)).appliedVersion

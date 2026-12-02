@@ -106,6 +106,7 @@ pnpm agent send second "Hello!"
 pnpm agent send assistant "Continue the conversation."
 pnpm agent snapshot assistant
 pnpm agent cancel assistant
+pnpm agent pause second    # also resume, archive, restore
 ```
 
 Login and registration lazily initialize the stable installation ID without creating agents.

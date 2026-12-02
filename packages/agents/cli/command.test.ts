@@ -190,6 +190,19 @@ describe('toCommand', () => {
     expect(command(['cancel', agentId])).toEqual({ action: 'cancel', agentRef: agentId })
   })
 
+  it('reads the lifecycle moves and sends each to its own adapter path', () => {
+    for (const action of ['pause', 'resume', 'archive', 'restore'] as const) {
+      const parsed = command([action, 'assistant'])
+      expect(parsed).toEqual({ action, agentRef: 'assistant' })
+      if (parsed.action === 'help') throw new Error('Expected a command')
+      expect(commandRequest(parsed, 'token').url).toBe(
+        `${LOCAL_WORKER_URL}/cli/${action}/assistant`,
+      )
+    }
+    expect(() => command(['pause'])).toThrow()
+    expect(() => command(['pause', 'assistant', 'extra'])).toThrow()
+  })
+
   it('lists notifications and acknowledges exact sequences with validated bounded arguments', () => {
     const parsed = command(['notifications', 'assistant'], {
       before: '42',
