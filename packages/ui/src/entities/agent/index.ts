@@ -15,11 +15,13 @@ export { default as Birdhouse } from './ui/Birdhouse.svelte'
 export {
   POSES,
   WORKING_COLORS,
+  agentColor,
   badgeOf,
   defaultProp,
   isHome,
   scaleOf,
   type AgentColor,
+  type AgentLook,
   type AgentMark,
   type AgentPose,
   type AgentProp,

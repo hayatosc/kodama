@@ -27,7 +27,12 @@ import each other except through an `@x` file named after the slice that uses it
 the screens, and `widgets`, `features`, and `entities` the components they are made of.
 SvelteKit keeps its own `src/routes/`, `src/app.html`, and `src/app.d.ts`, and a route renders a
 page from `pages`. Imports go through the `#app/*`, `#pages/*`, `#widgets/*`, `#features/*`,
-`#entities/*`, and `#shared/*` aliases.
+`#entities/*`, and `#shared/*` aliases, and the stories' mock data through `#testing/*`.
+
+The data shapes are the ones `AgentService` returns: the UI imports them from
+`@kodama/agents/protocol` with `import type` only (docs/agents.md — Connecting a UI), never the
+agents package's code. Where the registry stores nothing the screen needs, the UI decides: which
+working agent is the main one, and each agent's color (`agentColor`, from its ID).
 
 - `src/app/styles/index.css`: the app layer's global stylesheet: kiso.css (the reset, in place of
   Tailwind Preflight), Tailwind's theme and utilities, the fonts from npm (`gen-interface-jp`,
@@ -38,15 +43,14 @@ page from `pages`. Imports go through the `#app/*`, `#pages/*`, `#widgets/*`, `#
 - `src/entities/agent/`: the agent entity. `ui/AgentAvatar.svelte` is the avatar, a bird in a
   circle tinted with the agent's color (`ui/Bird.svelte`), or its birdhouse while it sleeps or is
   paused; `ui/Birdhouse.svelte` is also the shared birdhouse of the workspace; `model/avatar.ts`
-  holds the colors, poses, and props and how each pose is drawn. Each pose's motion is CSS that
-  stops under a reduced-motion request; leaving, entering, and flying between birdhouses come with
-  the live screen in stage 7. `ui/StatusBadge.svelte` shows a run state as a dot and a word, and
+  holds the colors, poses, and props, how each pose is drawn, and the color the UI gives an agent.
+  Each pose's motion is CSS that stops under a reduced-motion request. `ui/StatusBadge.svelte` shows a run state as a dot and a word, and
   `model/status.ts` holds the states' words, their colors where a word stands beside what the
   agent is doing, and how a registry lifecycle state maps onto one.
   `@x/message.ts` lends the avatar to the message entity.
 - `src/entities/activity/`: the activity entity. `ui/ActivityFeed.svelte` is the timeline of what
-  an agent did, with a compact form for the right pane; `model/activity.ts` holds its events and
-  how it writes their times.
+  an agent did, with a compact form for the right pane; `model/activity.ts` turns a notification
+  (`AgentService.notifications`) into an event and writes the times.
 - `src/entities/message/`: the message entity, the parts a conversation is made of.
   `ui/Message.svelte` is one utterance (the user's pill, a thinking pill, the agent's bubble, or
   a peer agent's message); `ui/Prose.svelte` is the look of the Markdown inside a reply, with
@@ -55,21 +59,33 @@ page from `pages`. Imports go through the `#app/*`, `#pages/*`, `#widgets/*`, `#
   the elements it is given: turning Markdown into them comes with Streamdown after the mockups.
   `model/format.ts` formats durations and prints JSON arguments on one line as colored tokens.
 - `src/features/compose-message/`: `ui/Composer.svelte`, the input at the bottom of a
-  conversation. Enter sends; while the agent runs, Tab adds the message to a queue that this
-  screen holds and sends in order once the run ends.
-- `src/widgets/agent-sidebar/`: `ui/Sidebar.svelte`, the agent list in the left pane: the main
-  agent, the working agents, and the system agents. Its rows are buttons that choose an agent
-  until the app has a route for each agent, when they become links through `resolve()`.
-  `model/sidebar.ts` orders the agents and writes a row's time and unread count. With `mobile` it
+  conversation. Enter sends, and while the agent runs it steers the run (`whenBusy: 'steer'`);
+  Tab sends it to wait behind the run (`followUp`). The queue it shows is the agent's inbox, so
+  a message cannot be taken back alone: stop (`cancel`) withdraws them all.
+- `src/features/resolve-tool-call/`: `ui/ApprovalRequest.svelte`, a tool call the agent deferred
+  for approval (`deferredCalls`), with 承認 and 拒否 for `resolveDeferredCall`.
+- `src/widgets/agent-sidebar/`: `ui/Sidebar.svelte`, the agent list in the left pane, from the
+  registry rows (`listAgents`): the main agent the operator picked, the working agents, and the
+  dedicated ones. Its rows are buttons that choose an agent by ID until the app has a route for
+  each agent, when they become links through `resolve()`. `model/sidebar.ts` orders the agents
+  and writes a row's time and unread count. With `mobile` it
   is the phone's list screen under a 「Kodama」 heading.
 - `src/widgets/profile-panel/`: `ui/ProfilePanel.svelte`, an agent's profile in the right pane,
-  with its 詳細, 記憶, and ツール tabs; `model/profile.ts` holds its routines, memories, and tools,
-  and the memory search. With `sheet` it is the content of the phone's details sheet.
+  with its 詳細, 記憶, and ツール tabs: its reservations (`scheduledTasks`), provider and model,
+  notifications, its own memories (`memories`, read-only), and its tools with their policies.
+  `model/profile.ts` writes reservation rules in words and filters the memories. With `sheet` it
+  is the content of the phone's details sheet.
 - `src/pages/workspace/`: `ui/Workspace.svelte`, the whole screen, one layout that changes with
   the width: three panes from 1280px, the details in a drawer from 1024px, and below that one
   pane at a time (the list or the conversation) with the details in a sheet from the bottom. The
   caller passes the conversation and the Composer; `MediaQuery` switches the parts whose props
-  differ on a phone.
+  differ on a phone. It also flies letters between avatars for `contact_agent` and lets the
+  agent's bird peer over the Composer while the operator types during a run.
+  `ui/Transcript.svelte` draws one agent's conversation. `model/transcript.ts` folds an agent's
+  `subscribe` events (Pi's `AgentEvent`) into its conversation, pose, and current activity, and
+  `model/live.svelte.ts` keeps every agent's state and the letters in the air.
+- `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
+  and the tests; production code never imports it.
 - `src/shared/lib/utils.ts`: `cn` (configured through `cn/config` for custom theme tokens and
   platform utilities), `variants` / `VariantProps`, and the prop helper types the components
   import; the shared focus ring (an outline, so it survives forced colors mode) lives in
@@ -167,7 +183,10 @@ The mockups are built in small steps, each reviewed in Storybook before the next
    StatusBadge and the searchable Combobox they use.
 6. **Screens** (done): Workspace, one screen from three panes down to the phone's list,
    conversation, and details sheet, with a story for each width.
-7. **Live screen**: WorkspaceLive, which replays an event sequence.
+7. **Live screen** (done): no separate WorkspaceLive. Workspace itself follows real `subscribe`
+   events, and its Live story plays sequences of them. The mock shapes follow the agents package's
+   contracts: the registry rows, notifications, reservations and memories (two read RPCs added for
+   this), tool policies and approvals, and the agent-held queue.
 
 Streaming Markdown (Streamdown) and the connection to `AgentService` come after the mockups:
 routes, Remote Functions, authentication, and `adapter-cloudflare`.

@@ -82,6 +82,19 @@ export const NotificationQuerySchema = v.strictObject({
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)), 50),
 })
 
+/** Filter an agent's reservations by state and continue after a task ID. */
+export const ScheduledTaskQuerySchema = v.strictObject({
+  state: v.optional(v.picklist(['active', 'paused', 'completed', 'cancelled', 'failed'])),
+  cursor: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+})
+
+/** Page an agent's own memories newest first, optionally of one kind. */
+export const MemoryQuerySchema = v.strictObject({
+  kind: v.optional(v.picklist(['fact', 'instruction', 'event', 'task'])),
+  before: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)), 50),
+})
+
 /** Acknowledge one exact notification, never a model-supplied timestamp or owner. */
 export const NotificationReadSchema = v.strictObject({
   seq: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),

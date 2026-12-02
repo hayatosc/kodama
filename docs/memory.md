@@ -239,6 +239,8 @@ records that say 「使います」, 「リポジトリ」, and 「サーバー�
   3. Raise `use_count` and set `last_used_at` of the returned rows in one batch. A use counted
      twice at the same moment may be lost.
 - **`history_search`**: see [Archive index](#archive-index).
+- **`AgentService.memories`**: one page of the active records of one agent's own scope, newest
+  written first; an operator read that leaves `use_count` and `last_used_at` alone.
 
 ## Memory agent
 

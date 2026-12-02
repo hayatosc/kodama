@@ -1,0 +1,45 @@
+<script module lang="ts">
+  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { pendingApproval } from '#testing/workspace.js'
+  import ApprovalRequest from './ApprovalRequest.svelte'
+
+  const noop = () => {}
+
+  const { Story } = defineMeta({
+    title: 'Kodama/ApprovalRequest',
+    component: ApprovalRequest,
+    tags: ['autodocs'],
+    args: { call: pendingApproval, onresolve: noop },
+    parameters: {
+      docs: {
+        description: {
+          component:
+            'A tool call the agent deferred for approval (`deferredCalls`), shown in the conversation where it happened: the tool, the reason, the arguments, and 承認 or 拒否 until the deadline, which the caller sends to `resolveDeferredCall`. Calls wait when their policy is 確認, or when 自動 judges them risky. The turn has already finished, so the conversation goes on meanwhile. Once resolved or expired, the buttons give way to what happened.',
+        },
+      },
+    },
+  })
+</script>
+
+<script lang="ts">
+  let state = $state(pendingApproval.state)
+</script>
+
+<Story name="Default" />
+
+<Story
+  name="Resolved"
+  asChild
+  parameters={{
+    docs: {
+      description: {
+        story: 'Try it: 承認 or 拒否 replaces the buttons with the decision.',
+      },
+    },
+  }}
+>
+  <ApprovalRequest
+    call={{ ...pendingApproval, state }}
+    onresolve={(decision) => (state = decision === 'approve' ? 'approved' : 'denied')}
+  />
+</Story>

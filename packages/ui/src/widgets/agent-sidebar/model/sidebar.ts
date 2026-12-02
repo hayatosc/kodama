@@ -6,21 +6,24 @@
  */
 
 import { calendarDaysBetween } from '#shared/lib/dates.js'
-import type { AgentColor, AgentPose, RunState } from '#entities/agent/index.js'
+import type { AgentLook, RunState } from '#entities/agent/index.js'
+import type { AgentSummary } from '@kodama/agents/protocol'
 
-/** One agent in the sidebar (design/components/Sidebar). */
-export type SidebarAgent = {
-  agentId: string
-  slug: string
-  kind: 'working' | 'dedicated'
+/**
+ * One agent in the sidebar (design/components/Sidebar): its registry row from
+ * `AgentService.listAgents`, and what the screen shows about it now.
+ */
+export type SidebarAgent = Pick<AgentSummary, 'agentId' | 'kind' | 'displayName' | 'slug'> & {
+  /** The registry state and whether it is running, as one run state. */
   status: RunState
-  avatar: { color: AgentColor; pose: AgentPose }
+  avatar: AgentLook
   /** One line about the latest event, or what the agent is doing now. */
   latest: string
   /** When the latest event happened, as an ISO-8601 time. */
   latestAt: string
+  /** Unread notifications. */
   unread: number
-  /** Pinned by hand: listed before every other agent. */
+  /** Pinned by hand in the UI: listed before every other agent. */
   pinned?: boolean
 }
 

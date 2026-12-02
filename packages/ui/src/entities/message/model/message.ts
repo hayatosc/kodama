@@ -6,13 +6,16 @@
 
 import type { AgentColor, AgentPose } from '#entities/agent/@x/message.js'
 
-/** Another agent that wrote into this conversation (`kodama.agent-message`). */
+/**
+ * Another agent that wrote into this conversation (`kodama.agent-message`). The entry carries
+ * only `senderAgentId` and `hop`; the name and look come from the sender's registry row.
+ */
 export type PeerSender = {
-  /** The sender's slug, shown as its name. */
-  slug: string
+  /** The sender's display name. */
+  name: string
   /** The sender's agent UUID; the header shows its first 8 characters. */
   agentId: string
-  /** How many agents the message passed through before this one. */
+  /** How many agents the request passed through before this one. */
   hop: number
   color: AgentColor
   pose?: AgentPose

@@ -312,3 +312,79 @@ export type SubmissionStatus = { id: number; requestId: string } & (
   | { status: 'done'; answerEntryId?: number }
   | { status: 'unanswered'; reason: string; detail?: string }
 )
+
+/** How a reservation repeats; times are epoch milliseconds, `end` exclusive. */
+export type ScheduleRule =
+  | { kind: 'once'; start: number }
+  | { kind: 'interval'; start: number; every: number; end?: number }
+  | { kind: 'cron'; start: number; expression: string; timezone: string; end?: number }
+
+/** The lifecycle of a reservation. */
+export type ScheduledTaskState = 'active' | 'paused' | 'completed' | 'cancelled' | 'failed'
+
+/** The newest execution of a reservation; `submitted` means accepted, not successful. */
+export interface ScheduledRunView {
+  nominalAt: number
+  state: 'dispatching' | 'submitted' | 'settled' | 'failed'
+  outcome?: string
+  settledAt?: number
+}
+
+/** One reservation an agent made with `schedule_task`, as `scheduledTasks` returns it. */
+export interface ScheduledTaskView {
+  taskId: string
+  rule: ScheduleRule
+  instruction: string
+  /** `schedule` for reservations the owner asked for, `followup` for the agent's own timers. */
+  category: 'schedule' | 'followup'
+  sessionMode: SessionMode
+  state: ScheduledTaskState
+  /** The next nominal time, absent once nothing is due. */
+  nextDue?: number
+  latest?: ScheduledRunView
+}
+
+/** Filter by state; continue a listing with the previous page's `nextCursor`. */
+export interface ScheduledTaskQuery {
+  state?: ScheduledTaskState
+  cursor?: string
+}
+
+/** At most 50 reservations in ID order. */
+export interface ScheduledTaskPage {
+  tasks: ScheduledTaskView[]
+  nextCursor?: string
+}
+
+/** What a memory record holds (docs/memory.md — Kinds). */
+export type MemoryKind = 'fact' | 'instruction' | 'event' | 'task'
+
+/** One active record of an agent's own memory scope; records are replaced, never edited. */
+export interface MemoryView {
+  memoryId: string
+  kind: MemoryKind
+  content: string
+  /** How the record was written: by `remember`, extraction, consolidation, or from a shared space. */
+  origin: 'remember' | 'extraction' | 'consolidation' | 'shared'
+  /** The agent whose conversation the record came from. */
+  sourceAgentId: string
+  pinned: boolean
+  importance: number
+  /** When the conversation it came from happened, in epoch milliseconds. */
+  observedAt: number
+  /** When the record was written. */
+  createdAt: number
+}
+
+/** Newest written first; continue with the previous page's `nextBefore`. */
+export interface MemoryQuery {
+  kind?: MemoryKind
+  before?: string
+  limit?: number
+}
+
+/** A page of an agent's memories. */
+export interface MemoryPage {
+  memories: MemoryView[]
+  nextBefore?: string
+}

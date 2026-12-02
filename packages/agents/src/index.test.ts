@@ -17,7 +17,10 @@ import { consolidationDay } from './memory/consolidation.service.ts'
 import type { MemoryJob } from './memory/jobs.ts'
 import { jobId } from './memory/jobs.ts'
 import { management, newAgentId, seedOnce } from './testing/management.ts'
-import { memoryAgent, write } from './testing/memory.ts'
+import { context, db, memoryAgent, write } from './testing/memory.ts'
+import { applyOperation } from './memory/store/records.service.ts'
+import type { NewRecord } from './memory/store/records.service.ts'
+import { agentScope } from './memory/store/db.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from './testing/model.ts'
 import { updateAgentVersionsStatement } from './testing/test-db.repository.ts'
 
@@ -168,5 +171,77 @@ describe('AgentService', () => {
       day: consolidationDay(now),
     }
     expect(await memoryAgent().jobStatus(await jobId(job))).toMatchObject({ kind: 'consolidate' })
+  })
+})
+
+describe('memories', () => {
+  it("pages an agent's own active memories newest first, optionally of one kind", async () => {
+    const agentId = await newAgentId()
+    const other = await newAgentId()
+    const scope = agentScope(agentId)
+    // Record IDs hash their content, so the order comes from the time each one was written.
+    const at = (now: number, record: Omit<NewRecord, 'origin' | 'observedAt'>) =>
+      applyOperation(db, context(now), {
+        type: 'write',
+        record: { origin: 'remember', observedAt: now, ...record },
+      }).then((result) => (result.status === 'applied' ? result.recordId : ''))
+    const fact = await at(1000, {
+      scope,
+      kind: 'fact',
+      content: '発表は 11/7',
+      sourceAgentId: agentId,
+    })
+    const rule = await at(2000, {
+      scope,
+      kind: 'instruction',
+      content: '要約は 3 行以内',
+      sourceAgentId: agentId,
+    })
+    await write({
+      scope: agentScope(other),
+      kind: 'fact',
+      content: '別の記憶',
+      sourceAgentId: other,
+    })
+
+    const first = await exports.default.memories(agentId, { limit: 1 })
+    expect(first.memories).toEqual([
+      expect.objectContaining({
+        memoryId: rule,
+        kind: 'instruction',
+        content: '要約は 3 行以内',
+        origin: 'remember',
+        sourceAgentId: agentId,
+        pinned: false,
+      }),
+    ])
+    expect(first.nextBefore).toBe(rule)
+    const second = await exports.default.memories(agentId, { limit: 1, before: first.nextBefore })
+    expect(second).toEqual({ memories: [expect.objectContaining({ memoryId: fact })] })
+    expect(
+      (await exports.default.memories(agentId, { kind: 'fact' })).memories.map((m) => m.memoryId),
+    ).toEqual([fact])
+  })
+
+  it('rejects an unknown agent and an invalid page', async () => {
+    const agentId = await newAgentId()
+    await expect(Promise.resolve(exports.default.memories(uuidv7()))).rejects.toThrow(TypeError)
+    const other = await newAgentId()
+    const foreign = await write({
+      scope: agentScope(other),
+      kind: 'fact',
+      content: '別のエージェントの記憶',
+      sourceAgentId: other,
+    })
+    for (const query of [
+      { limit: 0 },
+      { limit: 101 },
+      { before: '' },
+      { before: 'missing' },
+      { before: foreign },
+    ])
+      await expect(Promise.resolve(exports.default.memories(agentId, query))).rejects.toThrow(
+        TypeError,
+      )
   })
 })

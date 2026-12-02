@@ -141,6 +141,8 @@ import type {
   ApplyResult,
   ResolveDeferredCallRequest,
   ResolveDeferredCallResponse,
+  ScheduledTaskPage,
+  ScheduledTaskQuery,
   SendMessageRequest,
   SendMessageResponse,
   SubmissionStatus,
@@ -164,6 +166,7 @@ import {
   VersionSchema,
   NotificationQuerySchema,
   NotificationReadSchema,
+  ScheduledTaskQuerySchema,
 } from '../validation.ts'
 import { latestEntryId, readEntries } from '../memory/transcript.ts'
 import type { EntryPage } from '../memory/transcript.ts'
@@ -1513,6 +1516,38 @@ export class Agent extends DurableObject<AgentEnv> {
   /** Acknowledge a D1-committed prefix and perform safe local detail retention. */
   async acknowledgeUsage(through: number): Promise<void> {
     acknowledgeUsage(await this.#local, through)
+  }
+
+  /** This agent's reservations with their next nominal times and newest execution, 50 per page. */
+  async scheduledTasks(query: ScheduledTaskQuery = {}): Promise<ScheduledTaskPage> {
+    const input = parseInput(ScheduledTaskQuerySchema, query)
+    const page = readSchedules(await this.#local, {
+      operation: 'list',
+      ...(input.state === undefined ? {} : { filter: input.state }),
+      ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+    })
+    return {
+      tasks: page.tasks.map((task) => ({
+        taskId: task.taskId,
+        rule: task.schedule,
+        instruction: task.instruction,
+        category: task.category,
+        sessionMode: task.sessionMode,
+        state: task.state,
+        ...(task.nextDue === null ? {} : { nextDue: task.nextDue }),
+        ...(task.latest === undefined
+          ? {}
+          : {
+              latest: {
+                nominalAt: task.latest.nominalAt,
+                state: task.latest.state,
+                ...(task.latest.outcome === null ? {} : { outcome: task.latest.outcome }),
+                ...(task.latest.settledAt === null ? {} : { settledAt: task.latest.settledAt }),
+              },
+            }),
+      })),
+      ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
+    }
   }
 
   /** Newest-first agent-wide inbox; reading metadata never admits model input. */

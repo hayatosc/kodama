@@ -16,7 +16,6 @@
       mobile: false,
       onsend: noop,
       onqueue: noop,
-      onremove: noop,
       oncancel: noop,
     },
     argTypes: {
@@ -28,7 +27,7 @@
       docs: {
         description: {
           component:
-            'The pill-shaped input floating at the bottom of a conversation, centered in its 720px column. Enter sends and Shift+Enter breaks the line; the input grows with its lines. While the agent runs, the right end is stop until something is typed, then send, which interrupts the run. Typing during a run opens a sheet above the input offering Tab to add the message to a queue instead; the sheet lists the queue, which this screen sends in order when the run ends. Phones have no Tab, so the sheet shows a 「キューに追加」 button. Source: `design/components/Composer`.',
+            "The pill-shaped input floating at the bottom of a conversation, centered in its 720px column. Enter sends and Shift+Enter breaks the line; the input grows with its lines. While the agent runs, the right end is stop until something is typed, then send, which steers the run (`whenBusy: 'steer'`). Typing during a run opens a sheet above the input offering Tab to send the message to wait behind the run instead (`whenBusy: 'followUp'`); the sheet lists what the agent holds there, which it runs in order when the run ends. A queued message cannot be taken back alone: stop (`cancel`) ends the run and withdraws them all. Phones have no Tab, so the sheet shows a 「キューに追加」 button. Source: `design/components/Composer`.",
         },
       },
     },
@@ -36,19 +35,22 @@
 </script>
 
 <script lang="ts">
+  import type { QueuedMessage } from '../model/queue.js'
+
   type Entry = { id: number; role: 'user' | 'assistant' | 'thinking'; text: string }
 
   let nextId = 2
+  let nextSubmission = 1
   let log: Entry[] = $state([
     { id: 0, role: 'user', text: 'Durable Objects のアラームについてまとめて' },
     { id: 1, role: 'assistant', text: '了解しました。' },
   ])
   let running = $state(false)
-  let queue: string[] = $state([])
+  let queue: QueuedMessage[] = $state([])
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  /** Sends a message and starts a short run that ends in a reply, as the design's preview does. */
-  function send(text: string): void {
+  /** Starts a short run on a message that ends in a reply, as the agent would. */
+  function run(text: string): void {
     log = log.filter((entry) => entry.role !== 'thinking')
     log.push(
       { id: nextId++, role: 'user', text },
@@ -59,32 +61,27 @@
     timer = setTimeout(finish, 2600)
   }
 
-  /** Ends the run with a reply, then sends the front of the queue. */
+  /** Enter: a new run when idle; while running, the message joins the run (steer). */
+  function send(text: string): void {
+    if (!running) return run(text)
+    log.splice(log.length - 1, 0, { id: nextId++, role: 'user', text })
+  }
+
+  /** Ends the run with a reply; the agent then starts the first queued message. */
   function finish(): void {
     log = log.filter((entry) => entry.role !== 'thinking')
     log.push({ id: nextId++, role: 'assistant', text: '了解しました。' })
     running = false
-    sendNextQueued()
+    const next = queue.shift()
+    if (next !== undefined) timer = setTimeout(() => run(next.text), 400)
   }
 
-  /** Stop: ends the run without a reply, then sends the front of the queue. */
+  /** Stop: the agent ends the run without a reply and withdraws the queue. */
   function cancel(): void {
     clearTimeout(timer)
     log = log.filter((entry) => entry.role !== 'thinking')
     running = false
-    sendNextQueued()
-  }
-
-  /**
-   * Sends the front of the queue after a moment. The message stays queued until then, so one sent
-   * by hand in the meantime keeps it waiting for the next run, and one removed is not sent.
-   */
-  function sendNextQueued(): void {
-    if (queue.length === 0) return
-    timer = setTimeout(() => {
-      const next = queue.shift()
-      if (next !== undefined) send(next)
-    }, 400)
+    queue = []
   }
 </script>
 
@@ -97,37 +94,31 @@
     docs: {
       description: {
         story:
-          'Idle with nothing typed (send is disabled); running with nothing typed (stop); typing during a run (the sheet offers Tab); and a queue of two waiting for the run to end.',
+          'Idle with nothing typed (send is disabled); running with nothing typed (stop); typing during a run (the sheet offers Tab); and two messages the agent holds until the run ends.',
       },
     },
   }}
 >
   <div class="flex flex-col gap-8 py-4">
-    <Composer agentName="assistant" onsend={noop} onqueue={noop} onremove={noop} oncancel={noop} />
-    <Composer
-      agentName="assistant"
-      running
-      onsend={noop}
-      onqueue={noop}
-      onremove={noop}
-      oncancel={noop}
-    />
+    <Composer agentName="assistant" onsend={noop} onqueue={noop} oncancel={noop} />
+    <Composer agentName="assistant" running onsend={noop} onqueue={noop} oncancel={noop} />
     <Composer
       agentName="assistant"
       running
       value="出典のURLも添えて"
       onsend={noop}
       onqueue={noop}
-      onremove={noop}
       oncancel={noop}
     />
     <Composer
       agentName="assistant"
       running
-      queue={['出典のURLも添えて', '最後に3行で要約して']}
+      queue={[
+        { submissionId: 3, text: '出典のURLも添えて' },
+        { submissionId: 4, text: '最後に3行で要約して' },
+      ]}
       onsend={noop}
       onqueue={noop}
-      onremove={noop}
       oncancel={noop}
     />
   </div>
@@ -150,10 +141,9 @@
       running
       mobile
       value="出典のURLも添えて"
-      queue={['最後に3行で要約して']}
+      queue={[{ submissionId: 3, text: '最後に3行で要約して' }]}
       onsend={noop}
       onqueue={noop}
-      onremove={noop}
       oncancel={noop}
     />
   </div>
@@ -166,7 +156,7 @@
     docs: {
       description: {
         story:
-          'Try it: send a message, then type while the agent runs. Enter interrupts the run; Tab queues the message, and the queue is sent in order once the run ends. Each run here ends on its own after a moment.',
+          'Try it: send a message, then type while the agent runs. Enter steers the run; Tab queues the message behind it, and the agent runs the queue in order once the run ends. Stop withdraws the queue with the run. Each run here ends on its own after a moment.',
       },
     },
   }}
@@ -188,8 +178,7 @@
       {running}
       {queue}
       onsend={send}
-      onqueue={(text) => queue.push(text)}
-      onremove={(index) => queue.splice(index, 1)}
+      onqueue={(text) => queue.push({ submissionId: nextSubmission++, text })}
       oncancel={cancel}
     />
   </div>

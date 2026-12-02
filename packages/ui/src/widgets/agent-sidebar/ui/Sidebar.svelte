@@ -12,28 +12,28 @@
   } from '../model/sidebar.js'
 
   let {
-    main,
     agents,
-    system,
-    currentSlug,
+    mainAgentId,
+    currentAgentId,
     account,
     onselect,
     mobile = false,
     now = new Date(),
     class: className,
   }: {
-    /** The main agent, in the slot at the top. */
-    main: SidebarAgent
-    /** The other working agents; the sidebar orders them. */
+    /** Every agent from the registry; dedicated ones go under 「システム」. */
     agents: readonly SidebarAgent[]
-    /** The dedicated agents, under 「システム」. */
-    system: readonly SidebarAgent[]
+    /**
+     * The working agent in the slot at the top. The registry has no main agent: the operator
+     * picks one in the UI. Without one, every working agent is a plain row.
+     */
+    mainAgentId?: string
     /** The agent on screen, marked as the current one. */
-    currentSlug?: string
+    currentAgentId?: string
     /** The signed-in user, at the bottom. */
     account: { name: string }
-    /** Called with the agent's slug when its row is chosen. */
-    onselect?: (slug: string) => void
+    /** Called with the agent's ID when its row is chosen. */
+    onselect?: (agentId: string) => void
     /**
      * The phone's list screen: full width on the page surface under a 「Kodama」 heading, with
      * 40px avatars and no account row.
@@ -44,8 +44,13 @@
     class?: string
   } = $props()
 
-  const workingAgents = $derived(sortAgents(agents))
-  const systemAgents = $derived(sortAgents(system))
+  const main = $derived(
+    agents.find((agent) => agent.kind === 'working' && agent.agentId === mainAgentId),
+  )
+  const workingAgents = $derived(
+    sortAgents(agents.filter((agent) => agent.kind === 'working' && agent !== main)),
+  )
+  const systemAgents = $derived(sortAgents(agents.filter((agent) => agent.kind === 'dedicated')))
 
   const rowLink = cn(
     'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start',
@@ -88,24 +93,27 @@
     </Button>
   </div>
 
-  <button
-    type="button"
-    aria-current={main.slug === currentSlug ? 'true' : undefined}
-    class={cn(rowLink, 'mb-1')}
-    onclick={() => onselect?.(main.slug)}
-  >
-    <AgentAvatar color={main.avatar.color} pose={main.avatar.pose} size={56} />
-    <span class="min-w-0 flex-1">
-      <span class="block text-xs text-muted-foreground">メイン</span>
-      <span class="type-lg block truncate">{main.slug}</span>
-      <span class="block truncate text-sm text-muted-foreground"
-        ><span class={statusTextVariants({ status: main.status }) || undefined}
-          >{STATUS_WORDS[main.status]}</span
+  {#if main}
+    <button
+      type="button"
+      aria-current={main.agentId === currentAgentId ? 'true' : undefined}
+      data-agent-id={main.agentId}
+      class={cn(rowLink, 'mb-1')}
+      onclick={() => onselect?.(main.agentId)}
+    >
+      <AgentAvatar {...main.avatar} size={56} />
+      <span class="min-w-0 flex-1">
+        <span class="block text-xs text-muted-foreground">メイン</span>
+        <span class="type-lg block truncate">{main.displayName}</span>
+        <span class="block truncate text-sm text-muted-foreground"
+          ><span class={statusTextVariants({ status: main.status }) || undefined}
+            >{STATUS_WORDS[main.status]}</span
+          >
+          · {main.latest}</span
         >
-        · {main.latest}</span
-      >
-    </span>
-  </button>
+      </span>
+    </button>
+  {/if}
 
   {#snippet section(heading: string, list: readonly SidebarAgent[], dedicated: boolean)}
     <h2 class="px-3 pt-3 pb-1 text-xs font-normal text-muted-foreground">{heading}</h2>
@@ -114,24 +122,15 @@
         <li>
           <button
             type="button"
-            aria-current={agent.slug === currentSlug ? 'true' : undefined}
+            aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
+            data-agent-id={agent.agentId}
             class={rowLink}
-            onclick={() => onselect?.(agent.slug)}
+            onclick={() => onselect?.(agent.agentId)}
           >
-            <AgentAvatar
-              color={dedicated ? 'system' : agent.avatar.color}
-              pose={agent.avatar.pose}
-              size={mobile ? 40 : 36}
-              badge={!dedicated}
-            />
+            <AgentAvatar {...agent.avatar} size={mobile ? 40 : 36} badge={!dedicated} />
             <span class="min-w-0 flex-1">
               <span class="flex items-baseline gap-2">
-                <span
-                  class={cn(
-                    'min-w-0 flex-1 truncate font-semibold',
-                    dedicated && 'font-mono text-sm',
-                  )}>{agent.slug}</span
-                >
+                <span class="min-w-0 flex-1 truncate font-semibold">{agent.displayName}</span>
                 {#if agent.unread > 0}
                   <Badge
                     class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
@@ -155,7 +154,9 @@
     </ul>
   {/snippet}
 
-  {@render section('エージェント', workingAgents, false)}
+  {#if workingAgents.length > 0}
+    {@render section('エージェント', workingAgents, false)}
+  {/if}
   {#if systemAgents.length > 0}
     {@render section('システム', systemAgents, true)}
   {/if}

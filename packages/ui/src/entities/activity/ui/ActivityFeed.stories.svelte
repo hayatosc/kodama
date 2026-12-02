@@ -9,44 +9,37 @@
     new Date(2026, 10, day, hour, minute).toISOString()
 
   const items: ActivityItem[] = [
+    { id: 'run', at: at(25, 9, 0), source: 'run', summary: '朝のまとめを作成中', active: true },
     {
-      id: '1',
-      at: at(25, 9, 0),
-      kind: 'cron',
-      subject: '朝のまとめを作成中',
-      detail: '· cron',
-      active: true,
+      id: 'n5',
+      at: at(25, 8, 12),
+      source: 'contact',
+      outcome: 'succeeded',
+      summary: 'research から返信: 論文3件の要約',
+      unread: true,
     },
-    { id: '2', at: at(25, 8, 12), kind: 'peer', subject: 'research', detail: 'から返信 · 論文3件' },
     {
-      id: '3',
+      id: 'n4',
       at: at(25, 3, 0),
-      kind: 'alarm',
-      subject: 'アラームで再開',
-      detail: '· 中断した run を復旧',
+      source: 'schedule',
+      outcome: 'succeeded',
+      summary: '朝のまとめを送りました',
     },
     {
-      id: '4',
-      at: at(25, 2, 41),
-      kind: 'memory',
-      subject: '記憶を抽出',
-      detail: '· 2件追加、1件更新',
-    },
-    {
-      id: '5',
+      id: 'n3',
       at: at(25, 2, 40),
-      kind: 'error',
-      subject: 'web_fetch 失敗',
-      detail: '· 403 Forbidden',
+      source: 'approval',
+      outcome: 'failed',
+      summary: 'execute_code の承認が期限切れ',
     },
+    { id: 'n2', at: at(24, 18, 5), source: 'outbox', outcome: 'succeeded', summary: '週報を送信' },
     {
-      id: '6',
-      at: at(24, 18, 5),
-      kind: 'config',
-      subject: '設定 v12 を適用',
-      detail: '· v11 から',
+      id: 'n1',
+      at: at(23, 22, 0),
+      source: 'mcp',
+      outcome: 'cancelled',
+      summary: 'GitHub の登録を取り消し',
     },
-    { id: '7', at: at(23, 22, 0), kind: 'run', subject: 'run を完了', detail: '· 12 分' },
   ]
 
   const { Story } = defineMeta({
@@ -59,7 +52,7 @@
       docs: {
         description: {
           component:
-            'What agents did while nobody was watching, newest first: alarms, cron, exchanges with other agents, memory extraction, configuration, failures, and runs. Each row is a right-aligned time (09:00 today, 昨日, then 10/28), a node on a thin line (a 16px icon or a dot), and the subject in bold with muted detail. An event still in progress has the running dot; a failure has the destructive dot and subject. The compact form, with a 44px time column, goes in the right pane. Source: `design/components/ActivityFeed`.',
+            'What an agent did while nobody was watching, newest first: its notifications (`AgentService.notifications`) from requests to other agents, scheduled runs, tool approvals, the outbox, and MCP, plus the run in progress. Each row is a right-aligned time (09:00 today, 昨日, then 10/28), a node on a thin line (the source’s 16px icon, or a dot), and the summary, bold until it is read, then how it ended unless it succeeded. Work in progress has the running dot; a failure has the destructive dot and summary. The compact form, with a 44px time column, goes in the right pane. Source: `design/components/ActivityFeed`.',
         },
       },
     },

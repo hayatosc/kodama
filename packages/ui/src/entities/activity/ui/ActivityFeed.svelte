@@ -1,7 +1,13 @@
 <script lang="ts">
-  import { ArrowLeftRight, BookOpen, CalendarClock, Clock } from '@lucide/svelte'
+  import { ArrowLeftRight, CalendarClock, Plug, Send, ShieldCheck } from '@lucide/svelte'
   import { cn } from '#shared/lib/utils.js'
-  import { formatActivityTime, type ActivityItem, type ActivityKind } from '../model/activity.js'
+  import {
+    ACTIVITY_SOURCE_WORDS,
+    formatActivityTime,
+    type ActivityItem,
+    type ActivitySource,
+  } from '../model/activity.js'
+  import type { CompletionOutcome } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
 
   let {
@@ -19,12 +25,20 @@
     class?: string
   } = $props()
 
-  /** Kinds drawn as a 16px icon; the rest are a dot. */
-  const icons: Partial<Record<ActivityKind, Component>> = {
-    alarm: Clock,
-    cron: CalendarClock,
-    peer: ArrowLeftRight,
-    memory: BookOpen,
+  /** Sources drawn as a 16px icon; the run in progress is the running dot. */
+  const icons: Partial<Record<ActivitySource, Component>> = {
+    schedule: CalendarClock,
+    contact: ArrowLeftRight,
+    approval: ShieldCheck,
+    outbox: Send,
+    mcp: Plug,
+  }
+
+  /** How work that did not succeed ended, written after the summary. */
+  const outcomeWords: Partial<Record<CompletionOutcome, string>> = {
+    failed: '失敗',
+    cancelled: '取り消し',
+    unanswered: '未回答',
   }
 
   /** A node's dot; the transparent border is what forced colors mode draws. */
@@ -40,16 +54,16 @@
 
 <!--
   design/components/ActivityFeed: a timeline, newest first. Each row is a right-aligned time, a
-  node on a 1px line, and the body: the subject in bold and the detail muted. An event still in
-  progress has the running dot, and says so to screen readers; a failure has the destructive dot
-  and subject.
+  node on a 1px line, and the body: the summary, bold until it is read, then how it ended unless
+  it succeeded. The node is the source's icon; work in progress has the running dot and says so
+  to screen readers, and a failure has the destructive dot and summary.
 -->
 <ol
   data-slot="activity-feed"
   class={cn('m-0 list-none p-0', compact ? 'text-sm/6' : 'text-base/6', className)}
 >
   {#each items as item (item.id)}
-    {@const Icon = icons[item.kind]}
+    {@const Icon = icons[item.source]}
     {@const pad = compact ? 'py-1' : 'py-1.5'}
     <li class="group/item flex items-start gap-3">
       <time
@@ -65,7 +79,7 @@
         <span class="relative z-1 grid h-6 w-4 place-items-center bg-background">
           {#if item.active}
             <span class={cn(dot, 'bg-running motion-safe:animate-running')}></span>
-          {:else if item.kind === 'error'}
+          {:else if item.outcome === 'failed'}
             <span class={cn(dot, 'bg-destructive')}></span>
           {:else if Icon}
             <Icon class="text-muted-foreground" strokeWidth={1.75} />
@@ -75,10 +89,16 @@
         </span>
       </span>
       <span class={cn('min-w-0 flex-1', pad)}>
-        <strong class={cn('font-semibold', item.kind === 'error' && 'text-destructive')}
-          >{item.subject}</strong
+        <span class="sr-only">{ACTIVITY_SOURCE_WORDS[item.source]}: </span>
+        <span
+          class={cn(
+            item.unread && 'font-semibold',
+            item.outcome === 'failed' && 'text-destructive',
+          )}>{item.summary}</span
         >
-        {#if item.detail}<span class="text-muted-foreground">{item.detail}</span>{/if}
+        {#if item.outcome && outcomeWords[item.outcome]}
+          <span class="text-muted-foreground"> · {outcomeWords[item.outcome]}</span>
+        {/if}
         {#if item.active}<span class="sr-only">（進行中）</span>{/if}
       </span>
     </li>

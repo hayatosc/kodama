@@ -1,154 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import { Message, ToolCall, type PeerSender } from '#entities/message/index.js'
-  import { Composer } from '#features/compose-message/index.js'
   import Workspace from './Workspace.svelte'
-  import type { ActivityItem } from '#entities/activity/index.js'
-  import type { ComboboxOption } from '#shared/ui/combobox/index.js'
-  import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
-  import type { AgentTool, MemoryItem } from '#widgets/profile-panel/index.js'
-
-  /** The mock "now" the list and the activity are written against. */
-  const now = new Date(2026, 10, 25, 9, 30)
-  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString()
-  const at = (month: number, day: number, hour: number, minute: number) =>
-    new Date(2026, month - 1, day, hour, minute).toISOString()
-
-  const main: SidebarAgent = {
-    agentId: '00000000-0000-4000-8000-000000000001',
-    slug: 'assistant',
-    kind: 'working',
-    status: 'running',
-    avatar: { color: 'ink', pose: 'work' },
-    latest: 'research と調査中',
-    latestAt: ago(1),
-    unread: 0,
-  }
-
-  const agents: SidebarAgent[] = [
-    {
-      agentId: '7f3a9c21-4d1e-4b8a-9c3f-2e6d8a1b5c07',
-      slug: 'research',
-      kind: 'working',
-      status: 'live',
-      avatar: { color: 'violet', pose: 'live' },
-      latest: '論文3件の要約を返しました',
-      latestAt: ago(8),
-      unread: 2,
-    },
-    {
-      agentId: 'a1',
-      slug: 'scheduler',
-      kind: 'working',
-      status: 'queued',
-      avatar: { color: 'teal', pose: 'sleep' },
-      latest: '次は 03:00 に起きます',
-      latestAt: ago(25),
-      unread: 0,
-    },
-    {
-      agentId: 'a2',
-      slug: 'mailer',
-      kind: 'working',
-      status: 'error',
-      avatar: { color: 'red', pose: 'worried' },
-      latest: '認証情報が見つかりません',
-      latestAt: ago(65),
-      unread: 0,
-    },
-    {
-      agentId: 'a3',
-      slug: 'clipper',
-      kind: 'working',
-      status: 'live',
-      avatar: { color: 'orange', pose: 'idle' },
-      latest: '記事を5件保存しました',
-      latestAt: new Date(2026, 10, 24, 20, 0).toISOString(),
-      unread: 0,
-    },
-    {
-      agentId: 'a4',
-      slug: 'writer',
-      kind: 'working',
-      status: 'paused',
-      avatar: { color: 'pink', pose: 'paused' },
-      latest: '一時停止中',
-      latestAt: new Date(2026, 10, 22, 12, 0).toISOString(),
-      unread: 0,
-    },
-  ]
-
-  const system: SidebarAgent[] = [
-    {
-      agentId: 's1',
-      slug: 'system:memory',
-      kind: 'dedicated',
-      status: 'running',
-      avatar: { color: 'system', pose: 'work' },
-      latest: '記憶の抽出キューを処理中',
-      latestAt: ago(3),
-      unread: 12,
-    },
-  ]
-
-  const providers: ComboboxOption[] = ['Anthropic', 'OpenAI', 'Google', 'OpenRouter'].map(
-    (value) => ({ value }),
-  )
-  const models: ComboboxOption[] = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'].map(
-    (value) => ({ value }),
-  )
-  const activity: ActivityItem[] = [
-    { id: '1', at: at(11, 25, 9, 0), kind: 'cron', subject: 'まとめを作成中', active: true },
-    { id: '2', at: at(11, 25, 8, 12), kind: 'peer', subject: 'research', detail: 'から返信' },
-    { id: '3', at: at(11, 25, 3, 0), kind: 'alarm', subject: 'アラームで再開' },
-    { id: '4', at: at(11, 25, 2, 41), kind: 'memory', subject: '記憶を抽出', detail: '· 2件' },
-    { id: '5', at: at(11, 25, 2, 40), kind: 'error', subject: 'web_fetch 失敗' },
-  ]
-  const memories: MemoryItem[] = [
-    {
-      id: 'm1',
-      kind: 'fact',
-      text: '発表は 11/7（木）、持ち時間は 20 分。',
-      source: 'research',
-      at: at(10, 30, 12, 0),
-    },
-    {
-      id: 'm2',
-      kind: 'preference',
-      text: '要約は 3 行以内、出典の URL を必ず付ける。',
-      source: 'あなた',
-      at: at(10, 28, 12, 0),
-    },
-  ]
-  const tools: AgentTool[] = [
-    { name: 'web_search', description: 'Web を検索する', enabled: true },
-    { name: 'web_fetch', description: 'ページや PDF を読む', enabled: true },
-    { name: 'contact_agent', description: '他のエージェントに依頼する', enabled: true },
-    {
-      name: 'history_search',
-      description: '過去の会話を探す（システムが管理）',
-      enabled: true,
-      locked: true,
-    },
-  ]
-
-  const research: PeerSender = {
-    slug: 'research',
-    agentId: '7f3a9c21-4d1e-4b8a-9c3f-2e6d8a1b5c07',
-    hop: 1,
-    color: 'violet',
-    pose: 'live',
-  }
-
-  /** The details' mock data; the agent itself follows the row chosen in the list. */
-  const details = {
-    routines: [{ id: 'morning', name: '毎朝のまとめ', schedule: '09:00 毎日' }],
-    nextAlarm: '03:00',
-    providers,
-    models,
-    activity,
-    memories,
-  } as const
 
   /** Storybook viewports at the three widths the screen is drawn for. */
   const viewports = {
@@ -166,7 +18,7 @@
       docs: {
         description: {
           component:
-            'The whole screen, one layout that changes with the width. From 1280px it is three panes: the agent list (280px), the conversation with the Composer at the bottom, and the agent’s details (320px). From 1024px the details fold into a drawer opened by the info button at the top end of the conversation. Below 1024px one pane shows at a time: the list under a 「Kodama」 heading, or the conversation under an app bar with a back button; the details open as a sheet from the bottom. Sources: `design/components/Workspace`, `design/components/Mobile`.',
+            'The whole screen, one layout that changes with the width, drawn from what `AgentService` returns: the registry rows (`listAgents`), each agent’s events (`subscribe`), notifications, reservations, memories, settings, and calls waiting for approval. From 1280px it is three panes: the agent list (280px), the conversation with the Composer at the bottom, and the agent’s details (320px). From 1024px the details fold into a drawer opened by the info button at the top end of the conversation. Below 1024px one pane shows at a time: the list under a 「Kodama」 heading, or the conversation under an app bar with a back button; the details open as a sheet from the bottom. The registry has no main agent; the operator picks one in the UI. Sources: `design/components/Workspace`, `design/components/Mobile`, `design/components/WorkspaceLive`.',
         },
       },
     },
@@ -174,78 +26,361 @@
 </script>
 
 <script lang="ts">
-  let currentSlug = $state('assistant')
-  let provider = $state('Anthropic')
+  import { onDestroy } from 'svelte'
+  import { Composer } from '#features/compose-message/index.js'
+  import {
+    assistantEntry,
+    block,
+    event,
+    peerEntry,
+    scheduledEntry,
+    toolResultEntry,
+    userEntry,
+  } from '#testing/events.js'
+  import {
+    account,
+    activity,
+    agents as registryRows,
+    ids,
+    mainAgentId,
+    memories,
+    models,
+    now,
+    pendingApproval,
+    profileOf,
+    providers,
+    tasks,
+    tools,
+  } from '#testing/workspace.js'
+  import { createLiveWorkspace } from '../model/live.svelte.js'
+  import Transcript from './Transcript.svelte'
+  import type { AgentEvent, DeferredCallView } from '@kodama/agents/protocol'
+
+  /** The registry; pausing an agent changes its row, as `listAgents` would report. */
+  let registry = $state(registryRows.map((row) => ({ ...row, avatar: { ...row.avatar } })))
+  const live = createLiveWorkspace(() => registry)
+  onDestroy(() => live.dispose())
+
+  let currentAgentId: string = $state(mainAgentId)
+  let draft = $state('')
+  let provider = $state('anthropic')
   let model = $state('claude-sonnet-5-5')
   let agentTools = $state(tools.map((tool) => ({ ...tool })))
-  let draft = $state('')
-  let queue = $state(['出典のURLも添えて', '最後に3行で要約して'])
-  const noop = () => {}
+  /** Deferred calls by agent: each conversation shows only its own agent's. */
+  let approvals: Record<string, DeferredCallView[]> = $state({})
 
-  const chosen = $derived(
-    [main, ...agents, ...system].find((agent) => agent.slug === currentSlug) ?? main,
-  )
+  let nextEntry = 100
+  let nextSubmission = 10
+
+  /** Dispatches one event from an agent's stream. */
+  function emit(agentId: string, item: AgentEvent): void {
+    live.dispatch(agentId, item)
+  }
+
+  const wait = (ms: number) =>
+    new Promise((resolve) =>
+      setTimeout(resolve, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : ms),
+    )
+
+  /** Streams text into a reply as `message_update` text deltas. */
+  async function write(agentId: string, text: string): Promise<void> {
+    emit(agentId, event.messageStart())
+    for (const char of Array.from(text)) {
+      emit(agentId, event.text(char))
+      await wait(30)
+    }
+    emit(agentId, event.messageEnd(assistantEntry(nextEntry++, [block.text(text)])))
+  }
+
+  /** The main agent's conversation so far, as a snapshot when the screen attaches. */
+  function seed(): void {
+    live.dispatch(
+      ids.kodama,
+      event.snapshot([
+        userEntry(1, 'Durable Objects のアラーム、来週の発表用にまとめておいて'),
+        assistantEntry(2, [
+          block.thinking('research に論文側を頼んでくる。'),
+          block.toolCall('c1', 'contact_agent', {
+            target: 'research',
+            message: '論文側の調査をお願い',
+          }),
+        ]),
+        toolResultEntry(
+          3,
+          'c1',
+          'contact_agent',
+          '関連する論文を3件見つけました。要約を添えて返します。',
+          {
+            durationMs: 38_000,
+          },
+        ),
+        assistantEntry(4, [
+          block.text(
+            'ここまでの材料でざっくり骨組みを作りました。\n\n1オブジェクト1アラーム：setAlarm() で次の時刻を上書きする。少なくとも1回：失敗すると指数バックオフで再実行される。\n\n明日の朝 9 時に、公式の変更履歴と突き合わせた版を出します。',
+          ),
+        ]),
+      ]),
+    )
+    live.dispatch(ids.kodama, event.runStart(1))
+    live.dispatch(ids.kodama, event.messageStart())
+    live.dispatch(ids.kodama, event.thinking('公式の変更履歴と突き合わせ中'))
+    live.remember(ids.kodama, 3, '出典のURLも添えて')
+    live.remember(ids.kodama, 4, '最後に3行で要約して')
+    live.dispatch(ids.kodama, event.inbox(3, 4))
+  }
+  seed()
+
+  /** Starts a run on the main agent unless one is going. */
+  function ensureRun(): number {
+    const submission = nextSubmission++
+    if (!live.live(ids.kodama).running) emit(ids.kodama, event.runStart(submission))
+    return submission
+  }
+
+  /** Each control is one real sequence of events. */
+  const actions = {
+    /** Typing while the agent runs, then Tab: a follow-up the agent holds behind the run. */
+    async typing() {
+      ensureRun()
+      currentAgentId = ids.kodama
+      for (const char of Array.from('アラームの再試行についても書いて')) {
+        draft += char
+        await wait(70)
+      }
+      await wait(600)
+      const submission = nextSubmission++
+      live.remember(ids.kodama, submission, draft)
+      draft = ''
+      emit(
+        ids.kodama,
+        event.inbox(...live.queue(ids.kodama).map((item) => item.submissionId), submission),
+      )
+    },
+    /** A tool call from start to result. */
+    async tool() {
+      ensureRun()
+      const callId = `t${nextEntry}`
+      const args = { query: 'Durable Objects alarm retry', limit: 5 }
+      emit(
+        ids.kodama,
+        event.messageEnd(assistantEntry(nextEntry++, [block.toolCall(callId, 'web_search', args)])),
+      )
+      emit(ids.kodama, event.toolStart(callId, 'web_search', args))
+      await wait(2600)
+      const result =
+        '1. Alarms · Cloudflare Durable Objects docs\n2. Durable Objects: alarm retries and backoff\n3. Alarm API reference'
+      emit(
+        ids.kodama,
+        event.toolEnd(
+          callId,
+          'web_search',
+          toolResultEntry(nextEntry++, callId, 'web_search', result, { durationMs: 2600 }),
+        ),
+      )
+    },
+    /** A reply written out, then the submission done and the run over. */
+    async reply() {
+      const submission = ensureRun()
+      await write(
+        ids.kodama,
+        'アラームは1オブジェクトに1つ。失敗すると再実行されるから、Kodama は中断した run の復旧にも使っている。',
+      )
+      emit(ids.kodama, event.done(submission, 1, nextEntry - 1))
+      emit(ids.kodama, event.runEnd(submission))
+      emit(ids.kodama, event.inbox())
+    },
+    /** The input ends without an answer. */
+    async unanswered() {
+      const submission = ensureRun()
+      await wait(600)
+      emit(ids.kodama, event.unanswered(submission, 'overflow'))
+      emit(ids.kodama, event.runEnd(submission))
+    },
+    /** Stop: `cancel` ends the agent's run and withdraws its queue. */
+    async cancel(agentId: string = ids.kodama) {
+      const submission = agentId === ids.kodama ? ensureRun() : nextSubmission++
+      await wait(800)
+      emit(agentId, event.unanswered(submission, 'aborted'))
+      emit(agentId, event.runEnd(submission))
+      emit(agentId, event.inbox())
+    },
+    /** `contact_agent`: a letter to research, its run on the request, and the answer back. */
+    async contact() {
+      ensureRun()
+      const callId = `c${nextEntry}`
+      const args = { target: 'research', message: 'アラームの再試行の論文を探して' }
+      emit(
+        ids.kodama,
+        event.messageEnd(
+          assistantEntry(nextEntry++, [block.toolCall(callId, 'contact_agent', args)]),
+        ),
+      )
+      emit(ids.kodama, event.toolStart(callId, 'contact_agent', args))
+      await wait(900)
+      const request = nextSubmission++
+      emit(ids.research, event.runStart(request))
+      emit(ids.research, event.entry(peerEntry(nextEntry++, ids.kodama, 1, args.message)))
+      await write(ids.research, '再試行と指数バックオフの論文を2件見つけました。')
+      emit(ids.research, event.done(request, 1, nextEntry - 1))
+      emit(ids.research, event.runEnd(request))
+      await wait(300)
+      emit(
+        ids.kodama,
+        event.toolEnd(
+          callId,
+          'contact_agent',
+          toolResultEntry(
+            nextEntry++,
+            callId,
+            'contact_agent',
+            '再試行と指数バックオフの論文を2件見つけました。',
+            { durationMs: 4200 },
+          ),
+        ),
+      )
+    },
+    /** A call deferred for approval: its policy is 確認. */
+    async approval() {
+      ensureRun()
+      const callId = `x${nextEntry}`
+      const args = { language: 'python', code: 'print(sum(range(10)))' }
+      emit(
+        ids.kodama,
+        event.messageEnd(
+          assistantEntry(nextEntry++, [block.toolCall(callId, 'execute_code', args)]),
+        ),
+      )
+      emit(ids.kodama, event.toolStart(callId, 'execute_code', args))
+      await wait(500)
+      const deferred = JSON.stringify({
+        status: 'deferred',
+        approvalId: 'approval-1',
+        toolName: 'execute_code',
+      })
+      emit(
+        ids.kodama,
+        event.toolEnd(
+          callId,
+          'execute_code',
+          toolResultEntry(nextEntry++, callId, 'execute_code', deferred),
+        ),
+      )
+      approvals = {
+        ...approvals,
+        [ids.kodama]: [
+          { ...pendingApproval, createdAt: Date.now(), expiresAt: Date.now() + 86_400_000 },
+        ],
+      }
+    },
+    /** A reservation wakes scheduler: it stretches, writes, and goes back to sleep. */
+    async alarm() {
+      const submission = nextSubmission++
+      emit(ids.scheduler, event.runStart(submission))
+      emit(ids.scheduler, event.entry(scheduledEntry(nextEntry++, 'task-morning', Date.now())))
+      await wait(1200)
+      await write(ids.scheduler, '朝のまとめを送りました。')
+      emit(ids.scheduler, event.done(submission, 1, nextEntry - 1))
+      emit(ids.scheduler, event.runEnd(submission))
+    },
+    /** Pausing or resuming writer changes its registry row; `listAgents` reports it. */
+    async pause() {
+      registry = registry.map((row) =>
+        row.agentId === ids.writer
+          ? row.status === 'paused'
+            ? {
+                ...row,
+                status: 'live',
+                avatar: { ...row.avatar, pose: 'idle' },
+                latest: '再開しました',
+              }
+            : {
+                ...row,
+                status: 'paused',
+                avatar: { ...row.avatar, pose: 'paused' },
+                latest: '一時停止中',
+              }
+          : row,
+      )
+    },
+  }
+
+  /**
+   * Plays the sequences in order once, as if the agents were working: no controls, since the
+   * screen has none. Stops when the story is left.
+   */
+  function play(): () => void {
+    let stopped = false
+    void (async () => {
+      await wait(800)
+      for (const name of [
+        'typing',
+        'tool',
+        'contact',
+        'reply',
+        'approval',
+        'alarm',
+        'pause',
+        'cancel',
+        'unanswered',
+        'pause',
+      ] as const) {
+        if (stopped) return
+        await actions[name]()
+        await wait(900)
+      }
+    })()
+    return () => {
+      stopped = true
+    }
+  }
+
+  const agentsNow = $derived(live.agents)
+  const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
+  const running = $derived(live.live(currentAgentId).running)
   const profile = $derived({
-    ...details,
-    agent: { slug: chosen.slug, status: chosen.status, avatar: chosen.avatar },
+    agent: current
+      ? profileOf(current)
+      : {
+          displayName: '',
+          status: 'live' as const,
+          avatar: { color: 'system' as const, pose: 'idle' as const },
+        },
+    tasks: currentAgentId === mainAgentId ? tasks : [],
+    providers,
+    models,
+    activity: currentAgentId === mainAgentId ? activity : [],
+    memories: currentAgentId === mainAgentId ? memories : [],
   })
 </script>
-
-{#snippet conversation()}
-  <div class="flex flex-col gap-3">
-    <Message role="user">Durable Objects のアラーム、来週の発表用にまとめておいて</Message>
-    <div class="flex max-w-message flex-col items-start gap-2">
-      <Message role="thinking">research に論文側を頼んでくる。</Message>
-      <ToolCall
-        class="w-full"
-        name="contact_agent"
-        summary="research · 返信あり"
-        state="done"
-        durationMs={38_000}
-        args={{ target: 'research', message: '論文側の調査をお願い' }}
-        result="関連する論文を3件見つけました。要約を添えて返します。"
-      />
-      <Message role="peer" from={research}>
-        <p>関連する論文を3件見つけました。要約を添えて返します。</p>
-      </Message>
-    </div>
-    <Message role="assistant" class="mt-4">
-      <p>ここまでの材料でざっくり骨組みを作りました。</p>
-      <p><strong>アラームの基本</strong></p>
-      <ul>
-        <li>
-          <strong>1オブジェクト1アラーム</strong>：<code>setAlarm()</code> で次の時刻を上書きする。
-        </li>
-        <li><strong>少なくとも1回</strong>：失敗すると指数バックオフで再実行される。</li>
-        <li><strong>復旧に使う</strong>：Kodama は中断した run をアラームで拾い直している。</li>
-      </ul>
-      <p>明日の朝 9 時に、公式の変更履歴と突き合わせた版を出します。</p>
-    </Message>
-    <Message role="thinking" typing class="mt-4">公式の変更履歴と突き合わせ中</Message>
-  </div>
-{/snippet}
 
 {#snippet composer(mobile: boolean)}
   <Composer
     bind:value={draft}
-    agentName="assistant"
-    running
-    {queue}
+    agentName={current?.displayName ?? ''}
+    {running}
+    queue={live.queue(currentAgentId)}
     {mobile}
-    onsend={noop}
-    onqueue={(text) => queue.push(text)}
-    onremove={(index) => queue.splice(index, 1)}
-    oncancel={noop}
+    onsend={(text) => {
+      emit(currentAgentId, event.entry(userEntry(nextEntry++, text)))
+    }}
+    onqueue={(text) => {
+      const submission = nextSubmission++
+      live.remember(currentAgentId, submission, text)
+      emit(
+        currentAgentId,
+        event.inbox(...live.queue(currentAgentId).map((item) => item.submissionId), submission),
+      )
+    }}
+    oncancel={() => actions.cancel(currentAgentId)}
   />
 {/snippet}
 
-{#snippet screen(args: { pane?: 'list' | 'conversation'; detailsOpen?: boolean })}
+{#snippet screen(args: { pane?: 'list' | 'conversation'; detailsOpen?: boolean; class?: string })}
   <Workspace
-    {main}
-    {agents}
-    {system}
-    account={{ name: 'hayatosc' }}
-    bind:currentSlug
+    agents={agentsNow}
+    {mainAgentId}
+    {account}
+    bind:currentAgentId
     {profile}
     bind:provider
     bind:model
@@ -253,9 +388,27 @@
     pane={args.pane}
     detailsOpen={args.detailsOpen}
     {composer}
+    peek={running && draft.trim() !== ''}
+    flights={live.flights}
+    onland={live.land}
     {now}
+    class={args.class}
   >
-    {@render conversation()}
+    <Transcript
+      live={live.live(currentAgentId)}
+      agents={agentsNow}
+      approvals={approvals[currentAgentId] ?? []}
+      onresolve={(approvalId, decision) => {
+        approvals = {
+          ...approvals,
+          [currentAgentId]: (approvals[currentAgentId] ?? []).map((call) =>
+            call.approvalId === approvalId
+              ? { ...call, state: decision === 'approve' ? 'approved' : 'denied' }
+              : call,
+          ),
+        }
+      }}
+    />
   </Workspace>
 {/snippet}
 
@@ -329,4 +482,22 @@
   }}
 >
   {@render screen({ pane: 'conversation', detailsOpen: true })}
+</Story>
+
+<Story
+  name="Live"
+  asChild
+  globals={{ viewport: { value: 'desktop', isRotated: false } }}
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'The same screen driven by events (design/components/WorkspaceLive). Opened, it plays real sequences of `subscribe` events once, as if the agents were working: typing during a run and Tab (`inbox_update`), a tool call (`tool_execution_start`, `_end`), a request to research (a letter out on `contact_agent`, research’s run on `kodama.agent-message`, and the letter back when the call returns), a reply (`message_update`, `submission`, `run_end`), a call deferred for approval, a reservation waking scheduler (`kodama.scheduled-message`), pausing and resuming writer (its registry row), a cancel, and an unanswered input. The birds’ poses follow from the events alone.',
+      },
+    },
+  }}
+>
+  <div class="contents" {@attach play}>
+    {@render screen({})}
+  </div>
 </Story>

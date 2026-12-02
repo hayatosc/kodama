@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { ArrowUp, Plus, Square, X } from '@lucide/svelte'
-  import { tick } from 'svelte'
+  import { ArrowUp, Plus, Square } from '@lucide/svelte'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
+  import type { QueuedMessage } from '../model/queue.js'
 
   let {
     value = $bindable(''),
@@ -12,7 +12,6 @@
     queue = [],
     onsend,
     onqueue,
-    onremove,
     oncancel,
     mobile = false,
     class: className,
@@ -24,17 +23,15 @@
     /** Whether the agent is running now. */
     running?: boolean
     /**
-     * Messages this screen holds until the run ends, oldest first. They are not sent to the agent
-     * yet: when the run ends, the caller sends them one at a time from the top and removes each.
+     * Messages the agent admitted behind the current run, oldest first. The agent runs them in
+     * order when the run ends; one cannot be taken back alone, only all of them by stopping.
      */
-    queue?: readonly string[]
-    /** Enter: send now. While running, this interrupts the run (`whenBusy: 'steer'`). */
+    queue?: readonly QueuedMessage[]
+    /** Enter: send now. While running, this steers the run (`whenBusy: 'steer'`). */
     onsend: (text: string) => void
-    /** Tab while running (a button on phones): add to the queue. */
+    /** Tab while running (a button on phones): send to wait behind the run (`whenBusy: 'followUp'`). */
     onqueue: (text: string) => void
-    /** The queue's × removes an item; it was never sent, so it just goes. */
-    onremove: (index: number) => void
-    /** Stop: cancel the run. Once it stops, send from the front of the queue. */
+    /** Stop (`AgentService.cancel`): ends the run and withdraws the queue. */
     oncancel: () => void
     /** Phones have no Tab key, so the sheet offers a 「キューに追加」 button instead. */
     mobile?: boolean
@@ -43,8 +40,6 @@
 
   const id = $props.id()
   const hintId = `${id}-hint`
-
-  let field: HTMLTextAreaElement | null = $state(null)
 
   const typed = $derived(value.trim())
   const canQueue = $derived(running && typed !== '')
@@ -62,14 +57,6 @@
     onqueue(typed)
     value = ''
     document.ariaNotify('キューに追加しました')
-  }
-
-  async function remove(index: number): Promise<void> {
-    onremove(index)
-    document.ariaNotify('キューから外しました')
-    // The button is gone with its row, so focus goes back to the input rather than the page.
-    await tick()
-    field?.focus()
   }
 
   /**
@@ -104,7 +91,8 @@
 <!--
   The input floating at the bottom of a conversation (design/components/Composer), centered in
   the 720px column. While the agent runs, typing opens a sheet above the input that offers Tab to
-  queue; the sheet also lists the queue. The input grows with its lines (field-sizing; where that
+  queue the message behind the run; the sheet also lists what the agent holds there, which stop
+  withdraws with the run. The input grows with its lines (field-sizing; where that
   is missing it keeps one line and scrolls), and its 24px corners make a pill at one line. While
   it is empty it stays one line, so a placeholder too long for a narrow screen is cut off with an
   ellipsis rather than wrapping.
@@ -129,28 +117,18 @@
           >
         {:else}
           <span class="ms-auto min-w-0 text-end break-keep"
-            >実行が終わったら<wbr />順に送ります</span
+            >実行が終わると順に処理、<wbr />止めると取り下げ</span
           >
         {/if}
       </div>
       {#if queue.length > 0}
         <ol class="flex flex-col gap-0.5">
-          <!-- A queued message is only its text and place; the place is its identity. -->
-          {#each queue as item, index (index)}
-            <li class="flex h-8 items-center gap-2 rounded-md ps-2 pe-0.5 text-sm hover:bg-accent">
+          {#each queue as item, index (item.submissionId)}
+            <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
               <span class="w-3.5 font-mono text-xs text-muted-foreground" aria-hidden="true"
                 >{index + 1}</span
               >
-              <span class="min-w-0 flex-1 truncate">{item}</span>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                class="size-7 rounded-full text-muted-foreground hover:text-foreground"
-                aria-label={`${index + 1} 件目をキューから外す`}
-                onclick={() => remove(index)}
-              >
-                <X class="size-3.5" aria-hidden="true" />
-              </Button>
+              <span class="min-w-0 flex-1 truncate">{item.text}</span>
             </li>
           {/each}
         </ol>
@@ -171,7 +149,6 @@
       <Plus aria-hidden="true" />
     </Button>
     <textarea
-      bind:this={field}
       bind:value
       rows="1"
       {placeholder}

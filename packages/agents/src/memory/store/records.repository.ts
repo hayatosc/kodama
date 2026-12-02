@@ -3,9 +3,9 @@
  *
  * @module
  */
-import { prepareQuery } from '../../lib/reylo.ts'
-import { agentScope, parseMemoryRecord, parseScope } from './db.ts'
-import type { MemoryDb, MemoryRecord, Scope } from './db.ts'
+import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
+import { RECORD_KINDS, RECORD_ORIGINS, agentScope, parseMemoryRecord, parseScope } from './db.ts'
+import type { MemoryDb, MemoryRecord, RecordKind, Scope } from './db.ts'
 import { queries } from './queries/index.ts'
 
 /** Fetch one memory record row by ID, or `undefined` when absent. */
@@ -122,4 +122,43 @@ export function invalidateMemoryRecordStatement(
   params: { id: string; revision: number; nextRevision: number; updatedAt: number },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateMemoryRecordInvalid, params)
+}
+
+/**
+ * One page of the active records stored under `scope`, newest first, optionally of one kind;
+ * reads `limit + 1` rows to tell whether another page follows.
+ *
+ * @throws {@link TypeError} When `before` names no record of `scope`, so a stale or foreign
+ * cursor fails instead of reading as an empty page.
+ */
+export async function listScopeMemories(
+  db: MemoryDb,
+  scope: Scope,
+  page: { kind?: RecordKind; before?: string; limit: number },
+) {
+  if (page.before !== undefined) {
+    const cursor = await findMemoryRecordById(db, page.before)
+    if (cursor?.scope !== scope) throw new TypeError(`Unknown memory cursor: ${page.before}`)
+  }
+  const rows = await queries.listAgentMemories.run(db, {
+    scope,
+    kind: page.kind ?? null,
+    before: page.before ?? null,
+    limit: page.limit + 1,
+  })
+  const memories = rows.slice(0, page.limit).map((row) => ({
+    memoryId: row.id,
+    kind: parseEnum(RECORD_KINDS, row.kind, 'record kind'),
+    content: row.content,
+    origin: parseEnum(RECORD_ORIGINS, row.origin, 'record origin'),
+    sourceAgentId: row.sourceAgentId,
+    pinned: Boolean(row.pinned),
+    importance: row.importance,
+    observedAt: row.observedAt,
+    createdAt: row.createdAt,
+  }))
+  return {
+    memories,
+    nextBefore: rows.length > page.limit ? memories.at(-1)?.memoryId : undefined,
+  }
 }

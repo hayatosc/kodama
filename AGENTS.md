@@ -24,6 +24,7 @@ pnpm monorepo (`packages/agents`, `packages/ui`) plus `design/` (design-system e
 ### `packages/ui/` (SvelteKit 3 + Tailwind CSS v4 + rsvelte)
 
 - Feature-Sliced Design: `app` → `pages` → `widgets` → `features` → `entities` → `shared` via `#app/*` … `#shared/*` (same-layer slices only via `@x`).
+- Data shapes come from `@kodama/agents/protocol` with `import type` only; never import agents code. Story mocks and `AgentEvent` builders live in `src/testing/` (`#testing/*`).
 - `src/app/styles/index.css`: Tailwind v4 + `kiso.css` reset, locked `@theme inline` tokens, `@custom-variant`s, small `@utility` helpers, and bare `@layer base` defaults (no `[data-slot]` rules or `@apply`).
 - `src/shared/styles/tokens.css`: copy of `design/tokens.css` without CDN font imports (`tokens.test.ts` checks parity; Oxfmt ignores it).
 - `src/shared/ui/`: native elements first (`<dialog>`, Popover API, customizable `<select>`, `switch`), `bits-ui` otherwise. Style via Tailwind classes (`cn()` / `variants()` from `#shared/lib/utils.js`, shared presets in `#shared/lib/styles.js`), lucide icons (never hand-written SVG), and no `<style>` blocks except agent illustrations (`Bird`, `Birdhouse`, `AgentAvatar`) and `Prose`.

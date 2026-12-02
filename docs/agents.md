@@ -639,24 +639,32 @@ row atomically inside a transaction so one approval authorizes exactly one execu
 at the boundary, admits them from the registry (see [Registry and admission](#registry-and-admission)),
 and forwards to the agent's Durable Object:
 
-| Method                                                          | Result                                                       |
-| --------------------------------------------------------------- | ------------------------------------------------------------ |
-| `send(agentId, { requestId, content })`                         | SSE response through terminal submission                     |
-| `subscribe(agentId)`                                            | Continuous agent-wide SSE observation                        |
-| `sendMessage(agentId, { requestId, content, whenBusy? })`       | Durable acceptance with `submissionId`                       |
-| `ingestEvent(agentId, { requestId, source, content, ... })`     | Fast-ack SQLite queue acceptance into `kodama_event_inbox`   |
-| `submission(agentId, requestId)`                                | Submission status, or `undefined`                            |
-| `snapshot(agentId)`                                             | Committed user/assistant messages and `busy`                 |
-| `attention(agentId)`                                            | Current execution, contact, and approval waits               |
-| `deferredCalls(agentId)`                                        | Recent and pending deferred tool call approvals              |
-| `resolveDeferredCall(agentId, { approvalId, decision, note? })` | Record approval/denial and queue inbox resume                |
-| `cancel(agentId)`                                               | Stop current work; resolves once idle                        |
-| `notifications(agentId, query?)`                                | Newest-first bounded agent-wide inbox                        |
-| `readNotification(agentId, { seq })`                            | Exact agent-wide read acknowledgement                        |
-| `uploadArtifact(agentId, { filename, mediaType, bytes })`       | `ArtifactMetadata`; `chat` admission (active only)           |
-| `listArtifacts(agentId, { cursor?, limit? })`                   | `ArtifactMetadata[]`; `read` admission                       |
-| `downloadArtifact(agentId, artifactId)`                         | `ArtifactMetadata & { bytes: Uint8Array }`; `read` admission |
-| `deleteArtifact(agentId, artifactId)`                           | `void`; `read` admission                                     |
+| Method                                                          | Result                                                          |
+| --------------------------------------------------------------- | --------------------------------------------------------------- |
+| `send(agentId, { requestId, content })`                         | SSE response through terminal submission                        |
+| `subscribe(agentId)`                                            | Continuous agent-wide SSE observation                           |
+| `sendMessage(agentId, { requestId, content, whenBusy? })`       | Durable acceptance with `submissionId`                          |
+| `ingestEvent(agentId, { requestId, source, content, ... })`     | Fast-ack SQLite queue acceptance into `kodama_event_inbox`      |
+| `submission(agentId, requestId)`                                | Submission status, or `undefined`                               |
+| `snapshot(agentId)`                                             | Committed user/assistant messages and `busy`                    |
+| `attention(agentId)`                                            | Current execution, contact, and approval waits                  |
+| `deferredCalls(agentId)`                                        | Recent and pending deferred tool call approvals                 |
+| `resolveDeferredCall(agentId, { approvalId, decision, note? })` | Record approval/denial and queue inbox resume                   |
+| `cancel(agentId)`                                               | Stop current work; resolves once idle                           |
+| `notifications(agentId, query?)`                                | Newest-first bounded agent-wide inbox                           |
+| `readNotification(agentId, { seq })`                            | Exact agent-wide read acknowledgement                           |
+| `scheduledTasks(agentId, { state?, cursor? })`                  | Reservations with next time and newest run; `read` admission    |
+| `memories(agentId, { kind?, before?, limit? })`                 | The agent's own active memories, newest first; `read` admission |
+| `uploadArtifact(agentId, { filename, mediaType, bytes })`       | `ArtifactMetadata`; `chat` admission (active only)              |
+| `listArtifacts(agentId, { cursor?, limit? })`                   | `ArtifactMetadata[]`; `read` admission                          |
+| `downloadArtifact(agentId, artifactId)`                         | `ArtifactMetadata & { bytes: Uint8Array }`; `read` admission    |
+| `deleteArtifact(agentId, artifactId)`                           | `void`; `read` admission                                        |
+
+`scheduledTasks` lists what the agent reserved with `schedule_task` (50 per page in task-ID order),
+with the frozen rule, the next nominal time, and the newest execution; `submitted` means accepted, not
+successful. There is no RPC to create or change reservations: they remain the agent's own tool calls.
+`memories` reads the agent's own `agent:<agentId>` scope from the memory database, newest written first
+(up to 100 per page). It leaves out shared spaces, does not count as a use, and writes nothing.
 
 Artifact `read` admission also permits paused and archived working agents. Metadata contains
 `artifactId`, `filename`, `mediaType`, `size`, `createdAt`, and `expiresAt`, never a storage key.
@@ -690,6 +698,7 @@ few more methods, for other Durable Objects and for `AgentService`:
 | `prune({ force })`              | maintenance                         | archive and delete old entries                                      |
 | `enqueue(job)`, `jobStatus(id)` | agents                              | queue a memory job and read its status (memory agent only)          |
 | `consolidate(now)`              | cron                                | the daily consolidation (memory agent only)                         |
+| `scheduledTasks(query)`         | AgentService                        | list reservations; `read` at service boundary                       |
 | `uploadArtifact(input)`         | AgentService, owner-bound execution | return `ArtifactMetadata`; active only (`chat` at service boundary) |
 | `listArtifacts(page)`           | AgentService                        | return `ArtifactMetadata[]`; `read` at service boundary             |
 | `downloadArtifact(id)`          | AgentService, owner-bound execution | return metadata and `Uint8Array` bytes; `read` at service boundary  |

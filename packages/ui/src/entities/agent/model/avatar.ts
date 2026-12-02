@@ -100,3 +100,28 @@ export function badgeOf(pose: AgentPose): 'live' | 'error' | undefined {
 export function isHome(pose: AgentPose): boolean {
   return pose === 'sleep' || pose === 'paused'
 }
+
+/** Everything the avatar draws for one agent at one moment. */
+export type AgentLook = {
+  color: AgentColor
+  pose: AgentPose
+  /** `null` holds nothing; absent takes the pose's default. */
+  prop?: AgentProp | null
+  mark?: AgentMark
+}
+
+/**
+ * The color the UI gives an agent; the registry stores none. Dedicated agents are gray, the one
+ * the operator made the main agent is ink, and every other working agent gets a working color
+ * that its ID always picks.
+ */
+export function agentColor(
+  agentId: string,
+  role: { kind: 'working' | 'dedicated'; main?: boolean },
+): AgentColor {
+  if (role.kind === 'dedicated') return 'system'
+  if (role.main === true) return 'ink'
+  let hash = 0
+  for (const char of agentId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  return WORKING_COLORS[hash % WORKING_COLORS.length] ?? 'blue'
+}
