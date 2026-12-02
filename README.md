@@ -61,7 +61,8 @@ cp packages/agents/.dev.vars.example packages/agents/.dev.vars
 pnpm dev:agents
 ```
 
-`cf dev` starts the Vite-powered Worker. There is no browser page. Production
+`vp dev` (Vite+ with the Cloudflare Vite plugin, which reads `cloudflare.config.ts`) starts the
+Worker. There is no browser page. Production
 calls use a Worker service binding or DO binding; local CLI access is described below.
 The initial model uses `DEFAULT_MODEL_PROVIDER` and `DEFAULT_MODEL_ID` in
 `cloudflare.config.ts`. Defaults apply only to new agents. Each agent's configuration is a
