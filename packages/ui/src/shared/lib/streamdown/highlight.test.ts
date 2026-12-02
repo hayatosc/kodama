@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from 'vite-plus/test'
-import { grammarOf, highlight, styleOf, type Highlighted } from './highlight.js'
+import { highlight, styleOf, type Highlighted } from './highlight.js'
 
 function highlighted(code: string, language: string, incomplete = false): Promise<Highlighted> {
   return new Promise((resolve) => {
@@ -17,12 +17,18 @@ function highlighted(code: string, language: string, incomplete = false): Promis
 const text = (result: Highlighted) =>
   result.tokens.map((line) => line.map((token) => token.content).join('')).join('\n')
 
-describe('grammarOf', () => {
-  test('resolves aliases and leaves other languages plain', () => {
-    expect(grammarOf('TS')).toBe('typescript')
-    expect(grammarOf('bash')).toBe('shellscript')
-    expect(grammarOf('cobol')).toBeUndefined()
-    expect(highlight({ code: 'x', language: 'cobol', incomplete: false }, () => {})).toBe(undefined)
+describe('languages', () => {
+  test('any bundled grammar by name or alias; other languages stay plain', async () => {
+    let unknown = false
+    highlight({ code: 'x', language: 'kodama-script', incomplete: false }, () => {
+      unknown = true
+    })
+    expect(text(await highlighted('echo hi', 'Bash'))).toBe('echo hi')
+    expect(text(await highlighted('IDENTIFICATION DIVISION.', 'cobol'))).toBe(
+      'IDENTIFICATION DIVISION.',
+    )
+    expect(unknown).toBe(false)
+    expect(highlight({ code: 'x', language: '', incomplete: false }, () => {})).toBeUndefined()
   })
 })
 
@@ -34,7 +40,7 @@ describe('highlight', () => {
     const colors = result.tokens.flat().map((token) => token.color)
     expect(colors).toContain('var(--shiki-token-keyword, var(--live))')
     expect(colors).toContain('var(--shiki-token-string-expression, var(--running))')
-    expect(highlight({ code, language: 'typescript', incomplete: false }, () => {})).toBe(result)
+    expect(highlight({ code, language: 'TS', incomplete: false }, () => {})).toBe(result)
   })
 
   test('a growing block keeps its offsets and lines as it grows', async () => {

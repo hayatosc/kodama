@@ -1,60 +1,20 @@
 /**
  * Syntax highlighting for code blocks, ported from `@streamdown/code` 2.0.1 (Apache-2.0, see
  * `LICENSE` here): Shiki with its JavaScript regex engine, results cached by cost, and a growing
- * block tokenized from where its last complete line ended. Unlike the plugin, Shiki and each
- * grammar load only when a block first needs them, and a reply's code is drawn in the design's
- * colors through Shiki's CSS variables theme rather than a GitHub theme, so it follows light and
- * dark like the rest of the screen. The grammars are the ones a reply mostly holds; any other
- * language stays plain.
+ * block tokenized from where its last complete line ended. Every bundled grammar is offered, by
+ * name or alias, as in the plugin. Unlike the plugin, nothing of Shiki loads until a block first
+ * needs it: the engine, the list of grammars, and each grammar come on first use. A reply's code is
+ * drawn in the design's colors through Shiki's CSS variables theme rather than a GitHub theme, so
+ * it follows light and dark like the rest of the screen. A language Shiki lacks stays plain.
  *
  * @module
  */
 
-import type { GrammarState, HighlighterCore, LanguageRegistration, ThemedToken } from 'shiki/core'
+import type { GrammarState, HighlighterCore, ThemedToken } from 'shiki/core'
+import type { bundledLanguages } from 'shiki/langs'
 
-type Grammar = () => Promise<{ default: LanguageRegistration[] }>
-
-/** The grammars offered, by Shiki's name; each loads as its own chunk. */
-const GRAMMARS: Record<string, Grammar> = {
-  css: () => import('shiki/langs/css.mjs'),
-  diff: () => import('shiki/langs/diff.mjs'),
-  dockerfile: () => import('shiki/langs/dockerfile.mjs'),
-  go: () => import('shiki/langs/go.mjs'),
-  html: () => import('shiki/langs/html.mjs'),
-  javascript: () => import('shiki/langs/javascript.mjs'),
-  json: () => import('shiki/langs/json.mjs'),
-  jsonc: () => import('shiki/langs/jsonc.mjs'),
-  jsx: () => import('shiki/langs/jsx.mjs'),
-  markdown: () => import('shiki/langs/markdown.mjs'),
-  python: () => import('shiki/langs/python.mjs'),
-  rust: () => import('shiki/langs/rust.mjs'),
-  shellscript: () => import('shiki/langs/shellscript.mjs'),
-  sql: () => import('shiki/langs/sql.mjs'),
-  svelte: () => import('shiki/langs/svelte.mjs'),
-  toml: () => import('shiki/langs/toml.mjs'),
-  tsx: () => import('shiki/langs/tsx.mjs'),
-  typescript: () => import('shiki/langs/typescript.mjs'),
-  yaml: () => import('shiki/langs/yaml.mjs'),
-}
-
-/** Other names a fence may give those grammars, from Shiki's language list. */
-const ALIASES: Record<string, string> = {
-  bash: 'shellscript',
-  cjs: 'javascript',
-  cts: 'typescript',
-  docker: 'dockerfile',
-  js: 'javascript',
-  md: 'markdown',
-  mjs: 'javascript',
-  mts: 'typescript',
-  py: 'python',
-  rs: 'rust',
-  sh: 'shellscript',
-  shell: 'shellscript',
-  ts: 'typescript',
-  yml: 'yaml',
-  zsh: 'shellscript',
-}
+/** Shiki's grammars by name and alias, each a function that loads it as its own chunk. */
+type Grammars = typeof bundledLanguages
 
 const THEME = 'kodama'
 
@@ -93,14 +53,8 @@ const results = new Map<string, { cost: number; result: Highlighted }>()
 let resultsCost = 0
 const prefixes = new Map<string, Prefix[]>()
 let highlighter: Promise<HighlighterCore> | undefined
+let grammars: Promise<Grammars> | undefined
 const loading = new Map<string, Promise<void>>()
-
-/** Shiki's name for the fence's language, or nothing when it is not offered. */
-export function grammarOf(language: string): string | undefined {
-  const name = language.trim().toLowerCase()
-  const resolved = ALIASES[name] ?? name
-  return resolved in GRAMMARS ? resolved : undefined
-}
 
 function costOf(code: string, result: Highlighted): number {
   let cost = result.tokens.length + Math.ceil(code.length / CHARS_PER_COST)
@@ -197,36 +151,42 @@ function load(): Promise<HighlighterCore> {
   return highlighter
 }
 
-async function withGrammar(language: string): Promise<HighlighterCore> {
-  const shiki = await load()
-  const grammar = GRAMMARS[language]
-  if (grammar && !shiki.getLoadedLanguages().includes(language)) {
-    let pending = loading.get(language)
-    if (!pending) {
-      pending = grammar().then((module) => shiki.loadLanguage(...module.default))
-      loading.set(language, pending)
-    }
-    await pending
+function isOffered(offered: Grammars, name: string): name is keyof Grammars {
+  return Object.hasOwn(offered, name)
+}
+
+/** Shiki with the named grammar loaded, or nothing when Shiki has no grammar by that name. */
+async function withGrammar(name: string): Promise<HighlighterCore | undefined> {
+  grammars ??= import('shiki/langs').then((module) => module.bundledLanguages)
+  const [shiki, offered] = await Promise.all([load(), grammars])
+  if (!isOffered(offered, name)) return undefined
+  let pending = loading.get(name)
+  if (!pending) {
+    pending = offered[name]().then((module) => shiki.loadLanguage(...module.default))
+    loading.set(name, pending)
   }
+  await pending
   return shiki
 }
 
 /**
  * Highlights a code block. A block highlighted before comes back at once; otherwise this returns
- * nothing and calls `onready` once Shiki and the grammar have loaded. A block still being written
- * is not cached, since the next call has more of it.
+ * nothing and calls `onready` once Shiki and the grammar have loaded, or never when Shiki has no
+ * grammar for the language. A block still being written is not cached, since the next call has
+ * more of it.
  */
 export function highlight(
   request: { code: string; language: string; incomplete: boolean },
   onready: (result: Highlighted) => void,
 ): Highlighted | undefined {
-  const language = grammarOf(request.language)
-  if (language === undefined) return undefined
+  const language = request.language.trim().toLowerCase()
+  if (!language) return undefined
   const key = `${language}\n${request.code}`
   const hit = cached(key)
   if (hit) return hit
   withGrammar(language)
     .then((shiki) => {
+      if (!shiki) return
       let result = cached(key)
       if (!result) {
         result = tokenize(shiki, request.code, language)
