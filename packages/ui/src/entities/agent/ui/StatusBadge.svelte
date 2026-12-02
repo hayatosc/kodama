@@ -51,7 +51,7 @@
 </script>
 
 <!--
-  design/components/StatusBadge: a dot and a word. Pane headings and the profile panel show the
+  A dot and a word. Pane headings and the profile panel show the
   badge; list rows show the dot alone, with the word kept for screen readers. The running dot
   blinks, and holds still under a reduced-motion request. Filled dots carry a transparent border,
   which forced colors mode draws, so every dot keeps its shape there.

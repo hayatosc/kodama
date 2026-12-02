@@ -1,6 +1,6 @@
 <script lang="ts">
   import { CalendarClock, Inbox } from '@lucide/svelte'
-  import { Message, ToolCall, type PeerSender } from '#entities/message/index.js'
+  import { Message, Streamdown, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import { resolveTarget } from '../model/live.svelte.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
@@ -24,14 +24,6 @@
   } = $props()
 
   const pending = $derived(approvals.filter((call) => call.state === 'pending'))
-
-  /** Markdown's paragraphs; rendering the rest comes with Streamdown. */
-  function paragraphs(text: string): string[] {
-    return text
-      .split(/\n{2,}/)
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0)
-  }
 
   /** A thinking pill holds one sentence: the latest line. */
   function lastLine(text: string): string {
@@ -85,7 +77,7 @@
   One agent's conversation, drawn from its events (Transcript in pages/workspace): the operator's
   messages, other agents' requests, the runs a reservation or an event started, the agent's
   thoughts, tool calls, and replies, then the calls waiting for approval and the reply being
-  written. Replies show their paragraphs as text until Streamdown renders their Markdown.
+  written. Replies and peer requests are Markdown, rendered by Streamdown as they stream.
 -->
 <div data-slot="transcript" class="flex flex-col gap-3">
   {#each live.items as item (item.key)}
@@ -93,7 +85,7 @@
       <Message role="user">{item.text}</Message>
     {:else if item.kind === 'peer'}
       <Message role="peer" from={senderOf(item)}>
-        {#each paragraphs(item.text) as part, index (index)}<p>{part}</p>{/each}
+        <Streamdown content={item.text} />
       </Message>
     {:else if item.kind === 'scheduled'}
       <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
@@ -109,9 +101,7 @@
     {:else if item.kind === 'thinking'}
       <Message role="thinking">{lastLine(item.text)}</Message>
     {:else if item.kind === 'assistant'}
-      <Message role="assistant">
-        {#each paragraphs(item.text) as part, index (index)}<p>{part}</p>{/each}
-      </Message>
+      <Message role="assistant"><Streamdown content={item.text} /></Message>
     {:else}
       {@const progress = live.tools[item.toolCallId]}
       {#if progress?.state === 'done'}
@@ -154,7 +144,7 @@
   {/if}
   {#if live.draft?.text}
     <Message role="assistant" streaming>
-      {#each paragraphs(live.draft.text) as part, index (index)}<p>{part}</p>{/each}
+      <Streamdown content={live.draft.text} streaming />
     </Message>
   {/if}
 </div>

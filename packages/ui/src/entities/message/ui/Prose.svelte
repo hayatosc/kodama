@@ -15,9 +15,9 @@
 </script>
 
 <!--
-  The look of Markdown rendered in an agent's reply (design/components/Prose). It only styles
-  what it is given, block elements as Markdown renders them; turning Markdown into elements
-  comes with Streamdown. Long URLs and code break where they must, so a reply never widens a
+  The look of Markdown rendered in an agent's reply. It only styles
+  what it is given, block elements as Markdown renders them; Streamdown turns a reply's Markdown
+  into them. Long URLs and code break where they must, so a reply never widens a
   phone screen. Wrap a code block in ProseCodeBlock and a table in ProseTable. The elements are
   not Prose's own, so they cannot carry classes: the scoped style below styles them directly
   without @apply.
@@ -105,7 +105,8 @@
     font-weight: 600;
   }
 
-  .prose :global(a) {
+  /* A link whose URL is still arriving (Streamdown's prose-link) looks like one already. */
+  .prose :global(:is(a, [data-slot='prose-link'])) {
     color: var(--live);
     text-decoration: underline;
     text-decoration-thickness: 1px;
@@ -119,6 +120,22 @@
     font-family: var(--font-mono);
     font-size: 14px;
     line-height: 28px;
+  }
+
+  /* A GFM task list: the checkbox stands in for the bullet. */
+  .prose :global(.contains-task-list) {
+    padding-inline-start: 0;
+    list-style: none;
+  }
+
+  .prose :global(.task-list-item input) {
+    margin-inline-end: var(--spacing-2);
+    vertical-align: -1px;
+  }
+
+  .prose :global(img) {
+    max-inline-size: 100%;
+    border-radius: var(--radius-lg);
   }
 
   .prose :global(blockquote) {

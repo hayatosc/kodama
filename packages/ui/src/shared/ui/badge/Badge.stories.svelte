@@ -19,7 +19,7 @@
       docs: {
         description: {
           component:
-            'A short, non-interactive label: a state, a category, or a count. Only **live**, **running**, and **destructive** have a color; keep the rest neutral, because most states should be quiet. Color never carries the meaning alone: the word does, and an icon or a dot can add a shape. Source: `design/components/StatusBadge`.',
+            'A short, non-interactive label: a state, a category, or a count. Only **live**, **running**, and **destructive** have a color; keep the rest neutral, because most states should be quiet. Color never carries the meaning alone: the word does, and an icon or a dot can add a shape.',
         },
       },
     },

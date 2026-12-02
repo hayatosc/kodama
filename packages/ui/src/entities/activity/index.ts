@@ -1,7 +1,6 @@
 /**
  * The activity entity: what an agent did while nobody was watching, as a timeline.
  *
- * @see design/components/ActivityFeed
  * @module
  */
 

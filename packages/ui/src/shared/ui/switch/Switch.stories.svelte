@@ -16,7 +16,7 @@
       docs: {
         description: {
           component:
-            'An on/off setting that takes effect the moment it changes; a setting saved with a button uses a checkbox instead. It is a native checkbox with the `switch` attribute and `role="switch"`, so it submits with forms, toggles with Space, and reads as a switch. Give it a `<label>`: wrapping the switch and its text in a 44px-high label makes the whole row the target. On is inverted (the primary color). Source: `design/components/Switch`.',
+            'An on/off setting that takes effect the moment it changes; a setting saved with a button uses a checkbox instead. It is a native checkbox with the `switch` attribute and `role="switch"`, so it submits with forms, toggles with Space, and reads as a switch. Give it a `<label>`: wrapping the switch and its text in a 44px-high label makes the whole row the target. On is inverted (the primary color).',
         },
       },
     },

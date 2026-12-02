@@ -20,7 +20,7 @@
       docs: {
         description: {
           component:
-            'One utterance in the conversation. The four kinds are told apart by shape: the user’s black pill on the right (at most 75% wide, 85% on a phone), a gray thinking pill with one sentence about the work, the agent’s gray bubble with the rendered Markdown (at most 560px), and a bordered message from another agent, headed by its avatar, name, the first 8 characters of its UUID, and its hop count. The conversation is with one agent, so its bubbles carry no name. Only the latest thinking pill shows the typing dots; a streaming bubble ends in a caret. A snapshot replaces the whole list. Source: `design/components/Message`.',
+            'One utterance in the conversation. The four kinds are told apart by shape: the user’s black pill on the right (at most 75% wide, 85% on a phone), a gray thinking pill with one sentence about the work, the agent’s gray bubble with the rendered Markdown (at most 560px), and a bordered message from another agent, headed by its avatar, name, the first 8 characters of its UUID, and its hop count. The conversation is with one agent, so its bubbles carry no name. Only the latest thinking pill shows the typing dots; a streaming bubble ends in a caret. A snapshot replaces the whole list.',
         },
       },
     },

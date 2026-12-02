@@ -11,7 +11,7 @@
 
   const colors: AgentColor[] = [...WORKING_COLORS, 'ink', 'system']
 
-  /** What makes each pose appear (design/components/AgentAvatar — the table of events). */
+  /** What makes each pose appear. */
   const poseEvents: Record<AgentPose, string> = {
     idle: 'Idle: breathes, blinks, sways its tail',
     listen: 'The user is typing: leans toward the input',
@@ -48,7 +48,7 @@
       docs: {
         description: {
           component:
-            'The agent’s face: a small bird in a circle tinted with its color. Color says who; pose and motion say what it is doing now, and each motion matches a real event. While it waits for an alarm or is paused, the circle shows its birdhouse instead. The avatar looks exactly the same in light and dark. Under reduced motion it holds still and the pose alone carries the state. Source: `design/components/AgentAvatar`.',
+            'The agent’s face: a small bird in a circle tinted with its color. Color says who; pose and motion say what it is doing now, and each motion matches a real event. While it waits for an alarm or is paused, the circle shows its birdhouse instead. The avatar looks exactly the same in light and dark. Under reduced motion it holds still and the pose alone carries the state.',
         },
       },
     },

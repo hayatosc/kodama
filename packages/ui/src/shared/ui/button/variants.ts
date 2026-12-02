@@ -1,5 +1,5 @@
 /**
- * Button styles and props from design/components/Button, shared by Button and the dialog buttons.
+ * Button styles and props, shared by Button and the dialog buttons.
  *
  * @module
  */
@@ -8,7 +8,7 @@ import { variants, type VariantProps, type WithElementRef } from '#shared/lib/ut
 import type { HTMLButtonAttributes } from 'svelte/elements'
 
 /**
- * Button styles from design/components/Button: four variants and four sizes. Hover changes the
+ * Button styles: four variants and four sizes. Hover changes the
  * fill, a press scales the button down (it dims instead under a reduced-motion request), and
  * keyboard focus draws the base outline ring, so each state looks different.
  */

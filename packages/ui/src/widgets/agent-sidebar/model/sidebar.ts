@@ -10,7 +10,7 @@ import type { AgentLook, RunState } from '#entities/agent/index.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
 /**
- * One agent in the sidebar (design/components/Sidebar): its registry row from
+ * One agent in the sidebar: its registry row from
  * `AgentService.listAgents`, and what the screen shows about it now.
  */
 export type SidebarAgent = Pick<AgentSummary, 'agentId' | 'kind' | 'displayName' | 'slug'> & {

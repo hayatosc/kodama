@@ -1,4 +1,4 @@
-/* Kodama UI — Tailwind CSS v4 wired to the design tokens (design/sveltekit.md — Wiring the tokens). */
+/* Kodama UI — Tailwind CSS v4 wired to the design tokens. */
 /* kiso.css replaces Tailwind Preflight as the reset. All layered imports stay below utilities. */
 @layer theme, base, components, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
@@ -95,7 +95,7 @@
   --shadow-lg: var(--shadow-lg);
   --inset-shadow-selected: inset 2px 0 0 var(--foreground);
 
-  /* Named layout widths from design/README.md (Spacing and layout). */
+  /* Named layout widths. */
   --container-message: 560px;
   --container-composer: 720px;
   --container-conversation: 960px;
@@ -103,7 +103,7 @@
   --spacing-sidebar: 280px;
   --spacing-panel: 320px;
 
-  /* Default motion for interactive state transitions (design/README.md — Motion): 120ms ease-out. */
+  /* Default motion for interactive state transitions: 120ms ease-out. */
   --default-transition-duration: 120ms;
   --default-transition-timing-function: ease-out;
 
@@ -232,7 +232,7 @@
     interest-delay-end: 0.2s;
   }
 
-  /* Lucide icons default to 16px (design/README.md — Icons); utilities override via zero specificity. */
+  /* Lucide icons default to 16px; utilities override via zero specificity. */
   :where(.lucide) {
     inline-size: 1rem;
     block-size: 1rem;

@@ -1,5 +1,5 @@
 /**
- * Badge styles from design/components/StatusBadge.
+ * Badge styles, shared with StatusBadge's look.
  *
  * @module
  */

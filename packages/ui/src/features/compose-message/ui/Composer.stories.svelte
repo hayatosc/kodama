@@ -27,7 +27,7 @@
       docs: {
         description: {
           component:
-            "The pill-shaped input floating at the bottom of a conversation, centered in its 720px column. Enter sends and Shift+Enter breaks the line; the input grows with its lines. While the agent runs, the right end is stop until something is typed, then send, which steers the run (`whenBusy: 'steer'`). Typing during a run opens a sheet above the input offering Tab to send the message to wait behind the run instead (`whenBusy: 'followUp'`); the sheet lists what the agent holds there, which it runs in order when the run ends. A queued message cannot be taken back alone: stop (`cancel`) ends the run and withdraws them all. Phones have no Tab, so the sheet shows a 「キューに追加」 button. Source: `design/components/Composer`.",
+            "The pill-shaped input floating at the bottom of a conversation, centered in its 720px column. Enter sends and Shift+Enter breaks the line; the input grows with its lines. While the agent runs, the right end is stop until something is typed, then send, which steers the run (`whenBusy: 'steer'`). Typing during a run opens a sheet above the input offering Tab to send the message to wait behind the run instead (`whenBusy: 'followUp'`); the sheet lists what the agent holds there, which it runs in order when the run ends. A queued message cannot be taken back alone: stop (`cancel`) ends the run and withdraws them all. Phones have no Tab, so the sheet shows a 「キューに追加」 button.",
         },
       },
     },

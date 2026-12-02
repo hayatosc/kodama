@@ -61,7 +61,7 @@
     tools?: AgentTool[]
     tab?: 'details' | 'memory' | 'tools'
     /**
-     * The phone's bottom sheet (design/components/Mobile): the avatar and name sit in a row with
+     * The phone's bottom sheet: the avatar and name sit in a row with
      * `close`, there is no share button, and the settings come before the reservations. The sheet
      * itself is the landmark, so the panel is no longer an `<aside>`.
      */
@@ -85,7 +85,7 @@
 </script>
 
 <!--
-  design/components/ProfilePanel: the agent's profile in the right pane, 320px wide. A 72px
+  The agent's profile in the right pane, 320px wide. A 72px
   avatar with the name and status badge, then three tabs: 詳細 (its reservations and next run,
   its provider and model, and a compact activity feed), 記憶 (a search and its own memories,
   read-only because no RPC edits them), and ツール (each tool with a switch and a policy; the

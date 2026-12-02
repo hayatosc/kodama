@@ -25,7 +25,7 @@
       docs: {
         description: {
           component:
-            'A native `<button>` that starts an action; use a link for navigation. **primary** is the one main action of a surface and inverts with the theme; **secondary** and **ghost** are for everything else; **destructive** marks actions that delete or discard, which an AlertDialog confirms first. Labels end with a verb. Hover changes the fill, a press scales the button down (it dims instead under reduced motion), and keyboard focus draws the outline ring. Source: `design/components/Button`.',
+            'A native `<button>` that starts an action; use a link for navigation. **primary** is the one main action of a surface and inverts with the theme; **secondary** and **ghost** are for everything else; **destructive** marks actions that delete or discard, which an AlertDialog confirms first. Labels end with a verb. Hover changes the fill, a press scales the button down (it dims instead under reduced motion), and keyboard focus draws the outline ring.',
         },
       },
     },

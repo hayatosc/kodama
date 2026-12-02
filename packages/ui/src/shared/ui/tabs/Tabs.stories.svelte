@@ -13,7 +13,7 @@
       docs: {
         description: {
           component:
-            'Panels of related content, one shown at a time, built on bits-ui Tabs. Arrow keys move between tabs and selection follows focus, and Tab moves into the panel. The selected tab sits on muted with a border, so it is not marked by color alone and stays visible in forced colors mode. Use links, not tabs, for page navigation. Source: `design/components/Tabs`.',
+            'Panels of related content, one shown at a time, built on bits-ui Tabs. Arrow keys move between tabs and selection follows focus, and Tab moves into the panel. The selected tab sits on muted with a border, so it is not marked by color alone and stays visible in forced colors mode. Use links, not tabs, for page navigation.',
         },
       },
     },

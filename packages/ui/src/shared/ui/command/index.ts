@@ -1,5 +1,5 @@
 /**
- * shadcn-svelte Command (bits-ui), styled as the searchable menu of design/components/Select.
+ * shadcn-svelte Command (bits-ui), styled as the searchable menu of Select.
  *
  * @module
  */

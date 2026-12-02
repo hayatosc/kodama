@@ -59,11 +59,11 @@
 </script>
 
 <!--
-  design/components/Sidebar: the agent list in the left pane, 280px wide on the sidebar surface.
+  The agent list in the left pane, 280px wide on the sidebar surface.
   The main agent sits in the slot at the top, then the working agents, then the dedicated ones
   under 「システム」. Each row is a button that chooses its agent, marked with aria-current while
   that agent is on screen; it becomes a link once the app has a route for each agent. A row's
-  state is told by its avatar and named for screen readers. design/components/Mobile: on a phone
+  state is told by its avatar and named for screen readers. On a phone
   the same list is a whole screen under a large heading.
 -->
 <nav

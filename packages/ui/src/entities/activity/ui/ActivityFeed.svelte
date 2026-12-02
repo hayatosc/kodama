@@ -53,7 +53,7 @@
 </script>
 
 <!--
-  design/components/ActivityFeed: a timeline, newest first. Each row is a right-aligned time, a
+  A timeline, newest first. Each row is a right-aligned time, a
   node on a 1px line, and the body: the summary, bold until it is read, then how it ended unless
   it succeeded. The node is the source's icon; work in progress has the running dot and says so
   to screen readers, and a failure has the destructive dot and summary.

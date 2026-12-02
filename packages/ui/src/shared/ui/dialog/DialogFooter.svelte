@@ -10,7 +10,7 @@
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props()
 </script>
 
-<!-- Buttons are right-aligned, the safe one first (design/components/Dialog). -->
+<!-- Buttons are right-aligned, the safe one first. -->
 <div
   bind:this={ref}
   data-slot="dialog-footer"

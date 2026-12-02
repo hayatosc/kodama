@@ -1,7 +1,6 @@
 /**
  * The agent sidebar: the list of agents in the left pane.
  *
- * @see design/components/Sidebar
  * @module
  */
 

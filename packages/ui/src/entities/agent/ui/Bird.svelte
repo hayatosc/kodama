@@ -241,7 +241,7 @@
   }
 
   /*
-   * Motion (design/components/bundle.css, kd-p-*). Origins are in the bird's units; feet at y 16.
+   * Motion. Origins are in the bird's units; feet at y 16.
    * The jumps, squashes, and stretch reach less far than the design's, so the head and the far
    * wing stay inside the circle at the top of the motion.
    */

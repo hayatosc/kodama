@@ -1,7 +1,6 @@
 /**
  * The profile panel: an agent's profile in the right pane.
  *
- * @see design/components/ProfilePanel
  * @module
  */
 

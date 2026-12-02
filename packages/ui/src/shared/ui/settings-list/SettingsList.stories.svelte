@@ -38,7 +38,7 @@
       docs: {
         description: {
           component:
-            'A card of settings rows, for the right pane’s 「ルーティン」 and 「設定」 and for settings pages. Each row has a label, optionally a one-sentence hint under it, and one thing at the right edge. **Value** shows a read-only value, monospaced and muted. **Row** holds a control (a Switch, or a Combobox without an outline): its label names the control and its hint describes it. **Action** is a destructive action at the end of the card, which always asks first in an alert dialog. A `heading` above the card names it as a section. Source: `design/components/SettingsList`.',
+            'A card of settings rows, for the right pane’s 「ルーティン」 and 「設定」 and for settings pages. Each row has a label, optionally a one-sentence hint under it, and one thing at the right edge. **Value** shows a read-only value, monospaced and muted. **Row** holds a control (a Switch, or a Combobox without an outline): its label names the control and its hint describes it. **Action** is a destructive action at the end of the card, which always asks first in an alert dialog. A `heading` above the card names it as a section.',
         },
       },
     },

@@ -398,7 +398,7 @@ export function toolName(live: AgentLive, toolCallId: string): string | undefine
 }
 
 /**
- * What the avatar draws now (design/components/AgentAvatar — the event table): a running tool
+ * What the avatar draws now: a running tool
  * (the letter for `contact_agent`), then writing, then a passing pose, then how the last
  * submission ended, then `rest` (`idle`, or `sleep` for an agent waiting on its schedule).
  */

@@ -17,7 +17,7 @@
       docs: {
         description: {
           component:
-            'An agent’s run state as a dot and a word: 稼働中, 実行中, 待機中, 一時停止, 失敗, 完了, アーカイブ. The dot’s shape differs too (filled, a hollow circle while queued, a hollow square while paused), so no state is told by color alone. Pane headings and the profile panel use the badge; list rows use the dot alone, which screen readers still read as its word. The running dot blinks and holds still under reduced motion. Source: `design/components/StatusBadge`.',
+            'An agent’s run state as a dot and a word: 稼働中, 実行中, 待機中, 一時停止, 失敗, 完了, アーカイブ. The dot’s shape differs too (filled, a hollow circle while queued, a hollow square while paused), so no state is told by color alone. Pane headings and the profile panel use the badge; list rows use the dot alone, which screen readers still read as its word. The running dot blinks and holds still under reduced motion.',
         },
       },
     },

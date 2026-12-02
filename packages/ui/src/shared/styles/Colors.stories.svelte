@@ -9,7 +9,7 @@
       docs: {
         description: {
           component:
-            'Every color token in the design system, grouped by job. The screen itself stays black and white; color is reserved for agents (their birds) and for status. Switch the theme in the toolbar to compare light and dark. Source: `design/README.md`, section 色.',
+            'Every color token in the design system, grouped by job. The screen itself stays black and white; color is reserved for agents (their birds) and for status. Switch the theme in the toolbar to compare light and dark.',
         },
       },
     },

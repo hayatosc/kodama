@@ -18,7 +18,7 @@
       docs: {
         description: {
           component:
-            'Picks one option from a short list, built on the native `<select>`. Where the browser supports the customizable select (`appearance: base-select`), the menu is styled like the rest of the UI: the current value has a check, a background, and a heavier weight, and the menu fades in. Elsewhere the same trigger opens the system menu. The browser handles the keyboard (type to jump, arrows, Enter, Esc) and form submission. Give it a `<label>`. **Item** is an `<option>`, **Group** an `<optgroup>`, **Separator** an `<hr>`. To search a long list, use the Combobox instead. Source: `design/components/Select`.',
+            'Picks one option from a short list, built on the native `<select>`. Where the browser supports the customizable select (`appearance: base-select`), the menu is styled like the rest of the UI: the current value has a check, a background, and a heavier weight, and the menu fades in. Elsewhere the same trigger opens the system menu. The browser handles the keyboard (type to jump, arrows, Enter, Esc) and form submission. Give it a `<label>`. **Item** is an `<option>`, **Group** an `<optgroup>`, **Separator** an `<hr>`. To search a long list, use the Combobox instead.',
         },
       },
     },

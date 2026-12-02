@@ -23,7 +23,7 @@
   }
 </script>
 
-<!-- design/components/Dialog: a destructive confirm is filled (black text in dark). -->
+<!-- A destructive confirm is filled (black text in dark). -->
 <Button
   bind:ref
   data-slot="alert-dialog-action"

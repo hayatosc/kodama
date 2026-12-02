@@ -89,7 +89,7 @@
 </script>
 
 <!--
-  The input floating at the bottom of a conversation (design/components/Composer), centered in
+  The input floating at the bottom of a conversation, centered in
   the 720px column. While the agent runs, typing opens a sheet above the input that offers Tab to
   queue the message behind the run; the sheet also lists what the agent holds there, which stop
   withdraws with the run. The input grows with its lines (field-sizing; where that
