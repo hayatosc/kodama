@@ -26,12 +26,16 @@ export async function assignCredential(
   const credential = await credentialRow(call, credentialId)
   if (!remove && credential.status !== 'active')
     throw new Error('credential_unavailable: inactive credential')
+  // Deleted agents take no new versions; their grants and references go with the purge.
+  const removed = (row: { status: string }) => row.status === 'deleting' || row.status === 'deleted'
   const targets =
     target === 'all'
-      ? await listAgentRows(call.db, {})
+      ? (await listAgentRows(call.db, {})).filter((row) => !removed(row))
       : await (async () => {
           const row = await findAgentById(call.db, parseAgentId(target))
           if (!row) throw new TypeError('Unknown agent')
+          if (removed(row))
+            throw new Error(`credential_unavailable: agent ${row.agentId} is ${row.status}`)
           return [row]
         })()
   const changes = await Promise.all(

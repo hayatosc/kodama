@@ -151,6 +151,8 @@ export async function grantCredential(call: ManagementCall, credentialId: string
   const row = await credentialRow(call, credentialId)
   const agent = await findAgentById(call.db, parseAgentId(agentId))
   if (!agent) throw new TypeError('Unknown agent')
+  if (agent.status === 'deleting' || agent.status === 'deleted')
+    throw new Error(`credential_unavailable: agent ${agentId} is ${agent.status}`)
   if (row.status !== 'active') throw new Error('credential_unavailable: inactive credential')
   const findGrant = () => findCredentialGrant(call.db, credentialId, agentId)
   if (!(await findGrant())) {

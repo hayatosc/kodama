@@ -122,6 +122,13 @@ describe('delete', () => {
     ]
     for (const attempt of refused)
       expect(await rpcRejection(attempt())).toMatch(/agent_unavailable/)
+    const [credentialId = ''] = Object.values((await testCredentialRefs()).primary)
+    expect(await rpcRejection(agentService().assignCredential(credentialId, agentId))).toMatch(
+      /credential_unavailable: agent .* is deleting/,
+    )
+    expect(await rpcRejection(agentService().grantCredential(credentialId, agentId))).toMatch(
+      /credential_unavailable: agent .* is deleting/,
+    )
     expect(await rpcRejection(agentService().resumeAgent(agentId))).toMatch(/lifecycle_conflict/)
     expect((await agentService().deleteAgent(agentId)).status).toBe('deleting')
 

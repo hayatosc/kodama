@@ -406,8 +406,9 @@ in is a harmless repeat; any other move outside the table is refused with `lifec
 - **Delete** (`deleteAgent`): `provisioning`, `active`, `paused`, or `archived` → `deleting`, with
   `purge_after` seven days later (`agent.delete`). From then on everything is refused: chat,
   reads through `AgentService`, configuration writes and renames, reservations, inbox events,
-  messages from other agents, memory jobs about the agent, and model requests with its
-  credentials. The object stops as with a pause. A repeated delete returns the row.
+  messages from other agents, memory jobs about the agent, credential grants and assignments
+  (`credential_unavailable:`; `assignCredential(…, 'all')` skips deleted agents), and model
+  requests with its credentials. The object stops as with a pause. A repeated delete returns the row.
 
 After the grace period, the daily cron's purge
 ([`src/control-plane/workflows/purge.service.ts`](../packages/agents/src/control-plane/workflows/purge.service.ts))
