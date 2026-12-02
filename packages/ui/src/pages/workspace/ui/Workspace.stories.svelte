@@ -28,7 +28,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { Composer } from '#features/compose-message/index.js'
-  import { Button } from '#shared/ui/button/index.js'
   import {
     assistantEntry,
     block,
@@ -69,20 +68,12 @@
   let agentTools = $state(tools.map((tool) => ({ ...tool })))
   let approvals: DeferredCallView[] = $state([])
 
-  /** The latest events, as the bar above the live story streams them. */
-  let log: { id: number; type: string; note: string }[] = $state([])
-  let nextLog = 0
   let nextEntry = 100
   let nextSubmission = 10
-  let busy = $state(false)
 
-  /** Dispatches an event to an agent and writes its name in the bar. */
-  function emit(agentId: string, item: AgentEvent, note = ''): void {
+  /** Dispatches one event from an agent's stream. */
+  function emit(agentId: string, item: AgentEvent): void {
     live.dispatch(agentId, item)
-    const name =
-      item.type === 'entry_appended' || item.type === 'message_end' ? item.entry.kind : item.type
-    if (item.type === 'message_update' || item.type === 'message_start') return
-    log = [...log, { id: nextLog++, type: name, note }].slice(-3)
   }
 
   const wait = (ms: number) =>
@@ -97,7 +88,7 @@
       emit(agentId, event.text(char))
       await wait(30)
     }
-    emit(agentId, event.messageEnd(assistantEntry(nextEntry++, [block.text(text)])), '返答')
+    emit(agentId, event.messageEnd(assistantEntry(nextEntry++, [block.text(text)])))
   }
 
   /** The main agent's conversation so far, as a snapshot when the screen attaches. */
@@ -141,7 +132,7 @@
   /** Starts a run on the main agent unless one is going. */
   function ensureRun(): number {
     const submission = nextSubmission++
-    if (!live.live(ids.kodama).running) emit(ids.kodama, event.runStart(submission), 'Kodama')
+    if (!live.live(ids.kodama).running) emit(ids.kodama, event.runStart(submission))
     return submission
   }
 
@@ -162,7 +153,6 @@
       emit(
         ids.kodama,
         event.inbox(...live.queue(ids.kodama).map((item) => item.submissionId), submission),
-        'followUp',
       )
     },
     /** A tool call from start to result. */
@@ -174,7 +164,7 @@
         ids.kodama,
         event.messageEnd(assistantEntry(nextEntry++, [block.toolCall(callId, 'web_search', args)])),
       )
-      emit(ids.kodama, event.toolStart(callId, 'web_search', args), 'web_search')
+      emit(ids.kodama, event.toolStart(callId, 'web_search', args))
       await wait(2600)
       const result =
         '1. Alarms · Cloudflare Durable Objects docs\n2. Durable Objects: alarm retries and backoff\n3. Alarm API reference'
@@ -185,7 +175,6 @@
           'web_search',
           toolResultEntry(nextEntry++, callId, 'web_search', result, { durationMs: 2600 }),
         ),
-        '3 件',
       )
     },
     /** A reply written out, then the submission done and the run over. */
@@ -195,7 +184,7 @@
         ids.kodama,
         'アラームは1オブジェクトに1つ。失敗すると再実行されるから、Kodama は中断した run の復旧にも使っている。',
       )
-      emit(ids.kodama, event.done(submission, 1, nextEntry - 1), 'done')
+      emit(ids.kodama, event.done(submission, 1, nextEntry - 1))
       emit(ids.kodama, event.runEnd(submission))
       emit(ids.kodama, event.inbox())
     },
@@ -203,14 +192,14 @@
     async unanswered() {
       const submission = ensureRun()
       await wait(600)
-      emit(ids.kodama, event.unanswered(submission, 'overflow'), 'overflow')
+      emit(ids.kodama, event.unanswered(submission, 'overflow'))
       emit(ids.kodama, event.runEnd(submission))
     },
     /** Stop: `cancel` ends the run and withdraws the queue. */
     async cancel() {
       const submission = ensureRun()
       await wait(800)
-      emit(ids.kodama, event.unanswered(submission, 'aborted'), 'cancel')
+      emit(ids.kodama, event.unanswered(submission, 'aborted'))
       emit(ids.kodama, event.runEnd(submission))
       emit(ids.kodama, event.inbox())
     },
@@ -225,13 +214,13 @@
           assistantEntry(nextEntry++, [block.toolCall(callId, 'contact_agent', args)]),
         ),
       )
-      emit(ids.kodama, event.toolStart(callId, 'contact_agent', args), '→ research')
+      emit(ids.kodama, event.toolStart(callId, 'contact_agent', args))
       await wait(900)
       const request = nextSubmission++
-      emit(ids.research, event.runStart(request), 'research')
-      emit(ids.research, event.entry(peerEntry(nextEntry++, ids.kodama, 1, args.message)), 'hop 1')
+      emit(ids.research, event.runStart(request))
+      emit(ids.research, event.entry(peerEntry(nextEntry++, ids.kodama, 1, args.message)))
       await write(ids.research, '再試行と指数バックオフの論文を2件見つけました。')
-      emit(ids.research, event.done(request, 1, nextEntry - 1), 'research')
+      emit(ids.research, event.done(request, 1, nextEntry - 1))
       emit(ids.research, event.runEnd(request))
       await wait(300)
       emit(
@@ -247,7 +236,6 @@
             { durationMs: 4200 },
           ),
         ),
-        'research から返信',
       )
     },
     /** A call deferred for approval: its policy is 確認. */
@@ -261,7 +249,7 @@
           assistantEntry(nextEntry++, [block.toolCall(callId, 'execute_code', args)]),
         ),
       )
-      emit(ids.kodama, event.toolStart(callId, 'execute_code', args), 'execute_code')
+      emit(ids.kodama, event.toolStart(callId, 'execute_code', args))
       await wait(500)
       const deferred = JSON.stringify({
         status: 'deferred',
@@ -275,7 +263,6 @@
           'execute_code',
           toolResultEntry(nextEntry++, callId, 'execute_code', deferred),
         ),
-        'deferred',
       )
       approvals = [
         { ...pendingApproval, createdAt: Date.now(), expiresAt: Date.now() + 86_400_000 },
@@ -284,11 +271,11 @@
     /** A reservation wakes scheduler: it stretches, writes, and goes back to sleep. */
     async alarm() {
       const submission = nextSubmission++
-      emit(ids.scheduler, event.runStart(submission), 'scheduler')
+      emit(ids.scheduler, event.runStart(submission))
       emit(ids.scheduler, event.entry(scheduledEntry(nextEntry++, 'task-morning', Date.now())))
       await wait(1200)
       await write(ids.scheduler, '朝のまとめを送りました。')
-      emit(ids.scheduler, event.done(submission, 1, nextEntry - 1), 'scheduler')
+      emit(ids.scheduler, event.done(submission, 1, nextEntry - 1))
       emit(ids.scheduler, event.runEnd(submission))
     },
     /** Pausing or resuming writer changes its registry row; `listAgents` reports it. */
@@ -310,61 +297,38 @@
               }
           : row,
       )
-      const row = registry.find((item) => item.agentId === ids.writer)
-      log = [
-        ...log,
-        {
-          id: nextLog++,
-          type: 'listAgents',
-          note: `writer → ${row?.status === 'paused' ? 'paused' : 'active'}`,
-        },
-      ].slice(-3)
-    },
-    /** The whole story in order. */
-    async story() {
-      for (const name of ['typing', 'tool', 'contact', 'reply', 'approval', 'alarm'] as const) {
-        await actions[name]()
-        await wait(600)
-      }
     },
   }
 
-  async function run(name: keyof typeof actions): Promise<void> {
-    if (busy) return
-    busy = true
-    try {
-      await actions[name]()
-    } finally {
-      busy = false
+  /**
+   * Plays the sequences in order once, as if the agents were working: no controls, since the
+   * screen has none. Stops when the story is left.
+   */
+  function play(): () => void {
+    let stopped = false
+    void (async () => {
+      await wait(800)
+      for (const name of [
+        'typing',
+        'tool',
+        'contact',
+        'reply',
+        'approval',
+        'alarm',
+        'pause',
+        'cancel',
+        'unanswered',
+        'pause',
+      ] as const) {
+        if (stopped) return
+        await actions[name]()
+        await wait(900)
+      }
+    })()
+    return () => {
+      stopped = true
     }
   }
-
-  const controls: { group: string; items: { name: keyof typeof actions; label: string }[] }[] = [
-    {
-      group: 'ユーザー',
-      items: [
-        { name: 'typing', label: '入力する' },
-        { name: 'cancel', label: '止める' },
-      ],
-    },
-    {
-      group: '実行',
-      items: [
-        { name: 'tool', label: 'ツールを使う' },
-        { name: 'reply', label: '返答を書く' },
-        { name: 'unanswered', label: '答えられない' },
-        { name: 'approval', label: '承認を求める' },
-      ],
-    },
-    {
-      group: '他',
-      items: [
-        { name: 'contact', label: '依頼を送る' },
-        { name: 'alarm', label: '予約で起動' },
-        { name: 'pause', label: '一時停止' },
-      ],
-    },
-  ]
 
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
@@ -393,7 +357,7 @@
     queue={live.queue(currentAgentId)}
     {mobile}
     onsend={(text) => {
-      emit(currentAgentId, event.entry(userEntry(nextEntry++, text)), running ? 'steer' : 'send')
+      emit(currentAgentId, event.entry(userEntry(nextEntry++, text)))
     }}
     onqueue={(text) => {
       const submission = nextSubmission++
@@ -401,10 +365,9 @@
       emit(
         currentAgentId,
         event.inbox(...live.queue(currentAgentId).map((item) => item.submissionId), submission),
-        'followUp',
       )
     }}
-    oncancel={() => run('cancel')}
+    oncancel={() => actions.cancel()}
   />
 {/snippet}
 
@@ -522,40 +485,12 @@
     docs: {
       description: {
         story:
-          'The same screen driven by events (design/components/WorkspaceLive). Each button plays one real sequence of `subscribe` events, named in the bar as they arrive: typing during a run and Tab (`inbox_update`), a tool call (`tool_execution_start`, `_end`), a reply (`message_update`, `submission`, `run_end`), an unanswered input, a cancel, a request to research (a letter out on `contact_agent`, research’s run on `kodama.agent-message`, and the letter back when the call returns), a call deferred for approval, a reservation waking scheduler (`kodama.scheduled-message`), and pausing writer (its registry row). The birds’ poses follow from the events alone.',
+          'The same screen driven by events (design/components/WorkspaceLive). Opened, it plays real sequences of `subscribe` events once, as if the agents were working: typing during a run and Tab (`inbox_update`), a tool call (`tool_execution_start`, `_end`), a request to research (a letter out on `contact_agent`, research’s run on `kodama.agent-message`, and the letter back when the call returns), a reply (`message_update`, `submission`, `run_end`), a call deferred for approval, a reservation waking scheduler (`kodama.scheduled-message`), pausing and resuming writer (its registry row), a cancel, and an unanswered input. The birds’ poses follow from the events alone.',
       },
     },
   }}
 >
-  <div class="flex h-dvh flex-col">
-    <div class="z-30 flex flex-wrap items-center gap-1.5 border-b bg-background px-4 py-3">
-      {#each controls as control, index (control.group)}
-        {#if index > 0}<span class="mx-1 h-5 w-px bg-border" aria-hidden="true"></span>{/if}
-        <span class="me-0.5 text-xs text-muted-foreground">{control.group}</span>
-        {#each control.items as item (item.name)}
-          <Button variant="secondary" size="sm" disabled={busy} onclick={() => run(item.name)}
-            >{item.label}</Button
-          >
-        {/each}
-      {/each}
-      <Button size="sm" class="ms-auto" disabled={busy} onclick={() => run('story')}
-        >▶ 通しで見る</Button
-      >
-    </div>
-    <div
-      role="log"
-      aria-label="イベント"
-      class="flex min-h-8 items-center gap-3.5 overflow-hidden border-b bg-muted px-4 font-mono text-xs whitespace-nowrap text-muted-foreground"
-    >
-      {#each log as line, index (line.id)}
-        {#if index > 0}<span aria-hidden="true">→</span>{/if}
-        <span
-          ><b class="font-semibold text-foreground">{line.type}</b>{line.note
-            ? `　${line.note}`
-            : ''}</span
-        >
-      {/each}
-    </div>
-    {@render screen({ class: 'h-auto min-h-0 flex-1' })}
+  <div class="contents" {@attach play}>
+    {@render screen({})}
   </div>
 </Story>
