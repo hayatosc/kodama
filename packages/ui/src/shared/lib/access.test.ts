@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vite-plus/test'
+import {
+  AccessError,
+  accessToken,
+  authenticate,
+  verifyAccessToken,
+  type AccessKey,
+} from './access.js'
+
+const team = 'example.cloudflareaccess.com'
+const audience = 'aud-tag'
+const now = 1_800_000_000
+
+const pair = await crypto.subtle.generateKey(
+  {
+    name: 'RSASSA-PKCS1-v1_5',
+    modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]),
+    hash: 'SHA-256',
+  },
+  true,
+  ['sign', 'verify'],
+)
+const publicKey: AccessKey = {
+  ...(await crypto.subtle.exportKey('jwk', pair.publicKey)),
+  kid: 'k1',
+}
+
+function base64Url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+}
+
+const encode = (value: unknown) => base64Url(new TextEncoder().encode(JSON.stringify(value)))
+
+async function token(claims: Record<string, unknown>, header: Record<string, unknown> = {}) {
+  const head = encode({ alg: 'RS256', kid: 'k1', ...header })
+  const body = encode({
+    iss: `https://${team}`,
+    aud: [audience],
+    email: 'operator@example.com',
+    exp: now + 60,
+    ...claims,
+  })
+  const signature = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    pair.privateKey,
+    new TextEncoder().encode(`${head}.${body}`),
+  )
+  return `${head}.${body}.${base64Url(new Uint8Array(signature))}`
+}
+
+const config = { teamDomain: team, audience, keys: async () => [publicKey], now: () => now }
+
+describe('verifyAccessToken', () => {
+  it('admits a token Access signed for this team and application', async () => {
+    expect(await verifyAccessToken(await token({}), config)).toEqual({
+      email: 'operator@example.com',
+    })
+  })
+
+  it.each([
+    ['an expired token', { exp: now - 1 }, 'Expired'],
+    ['a token for later', { nbf: now + 60 }, 'not valid yet'],
+    ['another team', { iss: 'https://other.cloudflareaccess.com' }, 'another team'],
+    ['another application', { aud: ['other'] }, 'another application'],
+    ['no identity', { email: '' }, 'without an identity'],
+  ])('refuses %s', async (_, claims, message) => {
+    await expect(verifyAccessToken(await token(claims), config)).rejects.toThrow(message)
+  })
+
+  it('refuses unknown keys, other algorithms, tampering, and garbage', async () => {
+    await expect(verifyAccessToken(await token({}, { kid: 'k2' }), config)).rejects.toThrow(
+      'unknown key',
+    )
+    await expect(verifyAccessToken(await token({}, { alg: 'HS256' }), config)).rejects.toThrow(
+      'algorithm',
+    )
+    const [head, , signature] = (await token({})).split('.')
+    const forged = `${head}.${encode({ iss: `https://${team}`, aud: audience, email: 'x@y', exp: now + 60 })}.${signature}`
+    await expect(verifyAccessToken(forged, config)).rejects.toThrow('signature')
+    await expect(verifyAccessToken('not.a-token', config)).rejects.toBeInstanceOf(AccessError)
+  })
+})
+
+describe('authenticate', () => {
+  const request = (headers: Record<string, string>) => new Request('https://ui.test/', { headers })
+
+  it('reads the header or the CF_Authorization cookie', async () => {
+    const jwt = await token({})
+    expect(accessToken(request({ 'cf-access-jwt-assertion': jwt }))).toBe(jwt)
+    expect(accessToken(request({ cookie: `a=b; CF_Authorization=${jwt}` }))).toBe(jwt)
+    expect(
+      await authenticate(
+        request({ cookie: `CF_Authorization=${jwt}` }),
+        { teamDomain: team, audience },
+        { dev: false, keys: config.keys, now: config.now },
+      ),
+    ).toEqual({ email: 'operator@example.com' })
+  })
+
+  it('is open only in development without Access settings, and fails closed otherwise', async () => {
+    const empty = { teamDomain: '', audience: '' }
+    expect(await authenticate(request({}), empty, { dev: true })).toEqual({ email: 'dev' })
+    await expect(authenticate(request({}), empty, { dev: false })).rejects.toThrow('not configured')
+    await expect(
+      authenticate(request({}), { teamDomain: team, audience }, { dev: true, keys: config.keys }),
+    ).rejects.toThrow('Missing Access token')
+  })
+})

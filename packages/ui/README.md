@@ -3,13 +3,20 @@
 The Kodama web UI: SvelteKit 3 (Svelte 5 runes), Tailwind CSS v4, and shadcn-svelte, whose Storybook
 is also its design system: the tokens, every part, and the screens they make.
 
-For now the UI exists only as Storybook mockups with fixed mock data. It makes no network requests
-and has no routes beyond a placeholder page.
+It runs as the `kodama-ui` Cloudflare Worker (`@sveltejs/adapter-cloudflare`, `wrangler.jsonc`)
+behind Cloudflare Access, and reaches the agents only through `AgentService` over its service
+binding `AGENT_SERVICE`. The Storybook mockups keep their fixed mock data.
 
 ## Commands
 
 Run these from `packages/ui`:
 
+- `pnpm dev`: the app in `vite dev`. Start the agents Worker first (`pnpm dev:agents` at the root);
+  the `AGENT_SERVICE` binding finds it through the local dev registry. Without Access settings the
+  operator is `dev`; without the agents Worker the page says it cannot connect.
+- `pnpm build` / `pnpm deploy`: build the Worker into `.svelte-kit/cloudflare`, and deploy it with
+  Wrangler. Set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc` (or as Worker variables)
+  to the Access application first: with either empty, the deployed Worker refuses every request.
 - `pnpm storybook`: start Storybook on port 6006.
 - `pnpm build-storybook`: build the static Storybook into `storybook-static/`.
 - `pnpm typecheck`: run `svelte-kit sync` and `rsvelte-check --tsgo`.
@@ -84,6 +91,20 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   `ui/Transcript.svelte` draws one agent's conversation. `model/transcript.ts` folds an agent's
   `subscribe` events (Pi's `AgentEvent`) into its conversation, pose, and current activity, and
   `model/live.svelte.ts` keeps every agent's state and the letters in the air.
+- `src/hooks.server.ts` and `src/shared/lib/access.ts`: Cloudflare Access authentication. Every
+  request needs an Access JWT (`Cf-Access-Jwt-Assertion` or the `CF_Authorization` cookie) whose
+  RS256 signature, issuer, audience, and lifetime check out against the team's certs; the
+  operator it names is `locals.operator`.
+- `src/shared/api/agent-service.ts`: `AgentServiceRpc`, the methods the UI calls, typed with the
+  protocol (`import type` only), and `UiEnv`, the Worker's bindings (`src/cloudflare-workers.d.ts`
+  types them for `cloudflare:workers`). `src/shared/server/`: server-only modules
+  (`*.server.ts`): the binding, and `events.server.ts`, which merges every agent's `subscribe`
+  stream into one SSE stream of `agent` events for `src/routes/api/events/+server.ts`.
+- `src/pages/workspace/api/workspace.remote.ts`: the workspace's remote functions (queries for the
+  registry, an agent's details, and the catalog; commands to send, cancel, resolve an approval, and
+  save the model and tools). `model/connect.ts` maps registry rows, the catalog, and settings
+  onto what the parts take, and `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and
+  the Composer into Workspace; `src/routes/+page.svelte` renders it.
 - `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
   and the tests; production code never imports it.
 - `src/shared/lib/streamdown/`: a port of Streamdown 2.8.1 and `@streamdown/code` 2.0.1
@@ -195,5 +216,7 @@ The mockups are built in small steps, each reviewed in Storybook before the next
 8. **Streaming Markdown** (done): Streamdown ported to Svelte. Replies and peer requests in the
    Transcript render as Markdown while they stream, with Shiki highlighting.
 
-The connection to `AgentService` comes after the mockups:
-routes, Remote Functions, authentication, and `adapter-cloudflare`.
+9. **Connection** (done): `adapter-cloudflare` and the `kodama-ui` Worker with its service binding,
+   Cloudflare Access authentication, remote functions, one merged event stream, and the workspace
+   at `/` driven by real registry rows, events, and commands, with an error state when the agents
+   Worker cannot be reached and an empty state before the seed.

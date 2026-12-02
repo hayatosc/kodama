@@ -33,7 +33,7 @@ packages/
       extraction/         Entry reads, record evidence, and permission-checked writes
     src/protocol.ts       Transport data types (safe to import as types in a UI)
     src/testing/          Shared test helpers; tests sit next to their modules as *.test.ts
-  ui/                     Web UI (SvelteKit); for now Storybook mockups only
+  ui/                     Web UI (SvelteKit on Workers): the workspace, behind Cloudflare Access
 ```
 
 ## Documentation
@@ -214,38 +214,26 @@ reconstructs pending tasks, and resumes the scheduler. Once tasks settle, the
 alarm is removed. Model calls can be repeated after interruption; request ID
 deduplication prevents duplicate durable inputs, not exactly-once provider billing.
 
-## Connecting the future UI
+## Web UI
 
-Add `@kodama/agents: workspace:*` to `packages/ui`. Its server Worker can bind to
-the exported config, which retains the RPC types:
+`packages/ui` is a SvelteKit app built by `@sveltejs/adapter-cloudflare` into the `kodama-ui`
+Worker (`packages/ui/wrangler.jsonc`). It binds `AGENT_SERVICE` to the `kodama-agents` Worker and
+holds no D1 database and no secret. Cloudflare Access protects it: `hooks.server.ts` verifies the
+Access JWT (signature, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, lifetime) on every request before a page,
+remote function, or stream reaches `AgentService`, and refuses every request while those settings
+are empty, except in `vite dev`.
 
-```ts
-// Inside packages/ui/cloudflare.config.ts:
-import agents from '@kodama/agents/config'
-import { bindings } from 'cf/config'
-
-// Add to the UI Worker's env configuration:
-const agentBinding = bindings.worker({ worker: agents.worker })
-// env: { AGENT_SERVICE: agentBinding } — conversation and management; the UI Worker binds no D1
+```sh
+pnpm dev:agents                        # the agents Worker, in one terminal
+pnpm --filter @kodama/ui dev           # the UI; its binding finds the agents Worker locally
+pnpm --filter @kodama/ui deploy        # build and deploy kodama-ui (set the Access vars first)
 ```
 
-```ts
-import { v7 as uuidv7 } from 'uuid'
-
-// Inside the UI's server-side handler:
-const stream = await env.AGENT_SERVICE.send(agentId, {
-  requestId: uuidv7(),
-  content: 'Hello',
-})
-return new Response(stream, {
-  headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
-})
-```
-
-Browser code can import data contracts with `import type` from
-`@kodama/agents/protocol`. Only server Workers call service-binding RPC. The UI
-server owns user authentication and authorization for agent IDs. The agent
-Worker has no public HTTP interface, and `workersDev` is disabled.
+The workspace (`/`) lists the registry, follows every working agent's `subscribe` events over one
+`EventSource` (`GET /api/events` merges them), sends with `sendMessage` (`steer` on Enter during a
+run, `followUp` on Tab), cancels, resolves deferred calls, and saves the model and tools as a new
+configuration version. Browser code imports data contracts with `import type` from
+`@kodama/agents/protocol` only. See [packages/ui/README.md](packages/ui/README.md).
 
 ## Deployment
 
@@ -348,8 +336,8 @@ events include `message_update`, `message_end`, `tool_execution_start`,
 Their JSON payload type is exported as `AgentEvent` from `@kodama/agents/protocol`.
 This is Pi's experimental event contract, pinned by the package version.
 
-A future UI Worker can expose the stream after authenticating the user and
-checking access to the agent:
+A UI Worker exposes the stream after authenticating the operator (the workspace merges every
+agent's stream into one, see [Web UI](#web-ui)):
 
 ```ts
 const stream = await env.AGENT_SERVICE.subscribe(agentId)

@@ -1,0 +1,259 @@
+<script lang="ts">
+  import { Bird, Unplug } from '@lucide/svelte'
+  import { onDestroy } from 'svelte'
+  import { activityOf } from '#entities/activity/index.js'
+  import { Composer } from '#features/compose-message/index.js'
+  import { Button } from '#shared/ui/button/index.js'
+  import * as Empty from '#shared/ui/empty/index.js'
+  import { toast, Toaster } from '#shared/ui/toast/index.js'
+  import {
+    agentDetails,
+    cancelRun,
+    catalog,
+    resolveApproval,
+    saveSettings,
+    sendInput,
+    workspace,
+  } from '../api/workspace.remote.js'
+  import {
+    editOf,
+    isListed,
+    mainAgentOf,
+    modelOptions,
+    parseAgentFrame,
+    providerOptions,
+    sameEdit,
+    sidebarRows,
+    toolRows,
+    type SettingsEdit,
+  } from '../model/connect.js'
+  import { createLiveWorkspace } from '../model/live.svelte.js'
+  import Transcript from './Transcript.svelte'
+  import Workspace from './Workspace.svelte'
+  import type { AgentTool } from '#widgets/profile-panel/index.js'
+
+  /** How often the registry rows and unread counts are read again. */
+  const REGISTRY_REFRESH_MS = 30_000
+  /** How long the details wait after the last edit before saving it as a version. */
+  const SAVE_DELAY_MS = 600
+
+  const registry = workspace()
+  const tools = catalog()
+
+  const summaries = $derived(registry.current?.agents ?? [])
+  const mainAgentId = $derived(mainAgentOf(summaries))
+  const rows = $derived(sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId))
+  const live = createLiveWorkspace(() => rows)
+  onDestroy(() => live.dispose())
+
+  let chosenAgentId: string | undefined = $state()
+  const currentAgentId = $derived(chosenAgentId ?? mainAgentId)
+  const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)
+  const agentsNow = $derived(live.agents)
+  const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
+  const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
+
+  let draft = $state('')
+  let provider = $state('')
+  let model = $state('')
+  let agentTools: AgentTool[] = $state([])
+  /** The settings as last loaded or saved; an edit that differs from it is saved. */
+  let saved: { agentId: string; version: number; edit: SettingsEdit } | undefined = $state()
+
+  // Every working agent's events arrive on one stream; a new set of agents opens a new one.
+  const streamKey = $derived(
+    summaries
+      .filter((agent) => agent.kind === 'working' && isListed(agent))
+      .map((agent) => agent.agentId)
+      .toSorted()
+      .join(','),
+  )
+  $effect(() => {
+    if (!streamKey) return
+    const source = new EventSource('/api/events')
+    source.addEventListener('agent', (message) => {
+      const frame = parseAgentFrame(message.data)
+      if (frame) live.dispatch(frame.agentId, frame.event)
+    })
+    return () => source.close()
+  })
+
+  $effect(() => {
+    const timer = setInterval(() => void registry.refresh(), REGISTRY_REFRESH_MS)
+    return () => clearInterval(timer)
+  })
+
+  // Load the editable settings when another agent or a newer version arrives.
+  $effect(() => {
+    const loaded = details?.current
+    const catalogNow = tools.current
+    if (!loaded || !catalogNow || !currentAgentId) return
+    const version = loaded.config.version
+    if (saved?.agentId === currentAgentId && saved.version >= version) return
+    const rowsNow = toolRows(catalogNow, loaded.config.settings)
+    provider = loaded.config.settings.model.provider
+    model = loaded.config.settings.model.modelId
+    agentTools = rowsNow
+    saved = {
+      agentId: currentAgentId,
+      version,
+      edit: structuredClone(editOf(loaded.config.settings, rowsNow)),
+    }
+  })
+
+  // Save an edit of the model or the tools as a new version, once the operator pauses.
+  $effect(() => {
+    const base = saved
+    const edit: SettingsEdit = { provider, modelId: model, tools: agentTools }
+    if (!base || base.agentId !== currentAgentId || sameEdit(edit, base.edit)) return
+    const snapshot = structuredClone($state.snapshot(edit))
+    const timer = setTimeout(() => {
+      saveSettings({
+        agentId: base.agentId,
+        expectedVersion: base.version,
+        provider: snapshot.provider,
+        modelId: snapshot.modelId,
+        tools: snapshot.tools.map((tool) => ({ ...tool })),
+      })
+        .then((result) => {
+          saved = { agentId: base.agentId, version: result.version, edit: snapshot }
+        })
+        .catch((error: unknown) => {
+          toast('設定を保存できませんでした', {
+            description: error instanceof Error ? error.message : String(error),
+            variant: 'destructive',
+          })
+          saved = undefined
+          void agentDetails(base.agentId).refresh()
+        })
+    }, SAVE_DELAY_MS)
+    return () => clearTimeout(timer)
+  })
+
+  /** Sends the operator's message and remembers its text for the queue. */
+  async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
+    const agentId = currentAgentId
+    if (!agentId) return
+    try {
+      const accepted = await sendInput({ agentId, content: text, whenBusy })
+      live.remember(agentId, accepted.submissionId, text)
+    } catch (error) {
+      draft = text
+      toast('送信できませんでした', {
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+      })
+    }
+  }
+
+  async function cancel(): Promise<void> {
+    if (!currentAgentId) return
+    try {
+      await cancelRun(currentAgentId)
+    } catch (error) {
+      toast('止められませんでした', {
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+      })
+    }
+  }
+
+  async function resolve(approvalId: string, decision: 'approve' | 'deny'): Promise<void> {
+    if (!currentAgentId) return
+    try {
+      await resolveApproval({ agentId: currentAgentId, approvalId, decision })
+    } catch (error) {
+      toast('承認を記録できませんでした', {
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+      })
+    }
+  }
+
+  const profile = $derived({
+    agent: current
+      ? {
+          displayName: current.displayName,
+          ...(current.slug === undefined ? {} : { slug: current.slug }),
+          status: current.status,
+          avatar: current.avatar,
+        }
+      : {
+          displayName: '',
+          status: 'live' as const,
+          avatar: { color: 'system' as const, pose: 'idle' as const },
+        },
+    tasks: details?.current?.tasks ?? [],
+    providers: tools.current ? providerOptions(tools.current) : [],
+    models: tools.current ? modelOptions(tools.current, provider, model) : [],
+    activity: (details?.current?.notifications ?? []).map(activityOf),
+    memories: details?.current?.memories ?? [],
+  })
+</script>
+
+{#snippet composer(mobile: boolean)}
+  <Composer
+    bind:value={draft}
+    agentName={current?.displayName ?? ''}
+    {running}
+    queue={currentAgentId ? live.queue(currentAgentId) : []}
+    {mobile}
+    onsend={(text) => void send(text, 'steer')}
+    onqueue={(text) => void send(text, 'followUp')}
+    oncancel={() => void cancel()}
+  />
+{/snippet}
+
+{#if registry.error}
+  <main class="grid min-h-dvh place-items-center p-6">
+    <Empty.Root class="max-w-md">
+      <Empty.Media><Unplug strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
+      <Empty.Title>エージェントに接続できません</Empty.Title>
+      <Empty.Description>
+        UI の Worker から agents Worker の AgentService に届きませんでした。サービスバインディング
+        AGENT_SERVICE と agents Worker が動いているかを確かめてください。
+      </Empty.Description>
+      <Empty.Content>
+        <Button size="sm" variant="secondary" onclick={() => void registry.refresh()}>
+          もう一度試す
+        </Button>
+      </Empty.Content>
+    </Empty.Root>
+  </main>
+{:else if registry.current && !mainAgentId}
+  <main class="grid min-h-dvh place-items-center p-6">
+    <Empty.Root class="max-w-md">
+      <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
+      <Empty.Title>エージェントはまだいません</Empty.Title>
+      <Empty.Description>
+        最初のエージェントは seed が作ります。認証情報を登録してから
+        <code class="mono-sm">pnpm agent seed --credential &lt;id&gt;</code> を実行してください。
+      </Empty.Description>
+    </Empty.Root>
+  </main>
+{:else}
+  <Workspace
+    agents={agentsNow}
+    {mainAgentId}
+    account={{ name: registry.current?.operator.email ?? '' }}
+    bind:currentAgentId={chosenAgentId}
+    {profile}
+    bind:provider
+    bind:model
+    bind:tools={agentTools}
+    {composer}
+    peek={running && draft.trim() !== ''}
+    flights={live.flights}
+    onland={live.land}
+  >
+    {#if currentAgentId}
+      <Transcript
+        live={live.live(currentAgentId)}
+        agents={agentsNow}
+        approvals={details?.current?.approvals ?? []}
+        onresolve={(approvalId, decision) => void resolve(approvalId, decision)}
+      />
+    {/if}
+  </Workspace>
+{/if}
+<Toaster />

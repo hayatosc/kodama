@@ -47,6 +47,7 @@ import type {
   SeedResult,
   UpdateConfigRequest,
   ConsistencyReport,
+  AgentCatalog,
 } from './protocol.ts'
 import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
 import { aggregateUsage } from './control-plane/workflows/usage.service.ts'
@@ -61,6 +62,7 @@ import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { agentScope, memoryDb } from './memory/store/db.ts'
 import { listScopeMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
+import { agentTools } from './tools/index.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed } from './control-plane/workflows/seed.service.ts'
@@ -264,6 +266,16 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   async usage(request: UsageQuery) {
     const call = this.#call()
     return readUsage(call.db, parseInput(UsageQuerySchema, request), call.now)
+  }
+
+  /** The registered optional tools and the installed model catalog, for settings editors. */
+  async catalog(): Promise<AgentCatalog> {
+    return {
+      tools: agentTools.map((tool) => ({ name: tool.name, description: tool.description })),
+      models: createAgentModels()
+        .getModels()
+        .map((model) => ({ provider: model.provider, modelId: model.id, name: model.name })),
+    }
   }
 
   /** The latest daily consistency run: counts, findings, and whether it was complete. */
