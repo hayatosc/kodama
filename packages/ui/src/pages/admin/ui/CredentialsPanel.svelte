@@ -192,7 +192,7 @@
                         {coverage.current.references.length > 0
                           ? `選んでいるエージェントは止まります：${coverage.current.references
                               .map((ref) => names.get(ref.agentId) ?? ref.agentId)
-                              .join('、')}`
+                              .join('、')}。`
                           : 'これを選んでいるエージェントはありません。'}
                       {:else}
                         影響するエージェントを確かめています…

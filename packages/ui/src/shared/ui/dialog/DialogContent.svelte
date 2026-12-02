@@ -46,7 +46,7 @@
 
   const dialogVariants = variants({
     base: [
-      'group/dialog overflow-y-auto bg-popover p-6 shadow-lg',
+      'group/dialog overflow-y-auto bg-popover p-6 text-start shadow-lg',
       'open:flex open:flex-col open:gap-6',
       scrim,
     ],
