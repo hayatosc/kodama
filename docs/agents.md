@@ -1223,8 +1223,10 @@ pnpm dev:agents
 ```
 
 `pnpm dev:agents` first prepares Reylo SQL types and applies both D1 databases' SQL migrations
-locally, then runs `cf dev`, which starts the Vite-powered Worker with local D1, R2, and Durable
-Objects. It exposes RPC, not a browser page. `cli/migrate.ts` uses Vite's `.wrangler/state/v3`
+locally, then runs `vp dev`, which starts the Worker through the Cloudflare Vite plugin (it reads
+`cloudflare.config.ts` in the `development` mode) with local D1, R2, and Durable Objects. It does
+not use `cf dev`: the workspace provides Vite only as Vite+ (`vp`), so `cf dev`, which delegates to
+a `vite` binary, would fetch an unrelated Vite with npx and fail. It exposes RPC, not a browser page. `cli/migrate.ts` uses Vite's `.wrangler/state/v3`
 persistence root and the binding names as local D1 IDs. It requires no Cloudflare account or remote
 database ID; `cf d1 list --local` uses a different local resource catalog and is not needed.
 Repeated starts preserve existing data, and migration failure prevents the Worker from starting.
