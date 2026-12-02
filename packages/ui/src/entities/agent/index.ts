@@ -2,8 +2,6 @@
  * The agent entity: its avatar, a bird in a circle tinted with its color, the shared birdhouse
  * it lives in, and its run state as a status badge.
  *
- * @see design/components/AgentAvatar
- * @see design/components/StatusBadge
  * @module
  */
 

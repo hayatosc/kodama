@@ -12,7 +12,7 @@
       docs: {
         description: {
           component:
-            'The look of Markdown inside an agent’s reply: 16/28 text with 8px between blocks, h3 and h4 headings (h1 and h2 look like h3), lists, links in the live color, inline code, code blocks with their language and a copy button, quotes, and tables that scroll sideways when too wide. It styles the elements it is given; turning Markdown into elements, safely and while it streams, comes with Streamdown after the mockups. Source: `design/components/Prose`.',
+            'The look of Markdown inside an agent’s reply: 16/28 text with 8px between blocks, h3 and h4 headings (h1 and h2 look like h3), lists, links in the live color, inline code, code blocks with their language and a copy button, quotes, and tables that scroll sideways when too wide. It styles the elements it is given; Streamdown turns a reply’s Markdown into them, safely and while it streams (see Kodama/Streamdown).',
         },
       },
     },
@@ -74,8 +74,7 @@
   parameters={{
     docs: {
       description: {
-        story:
-          'While the reply streams, a caret follows the last block. A code block stays plain until its fence closes.',
+        story: 'While the reply streams, a caret follows the last block.',
       },
     },
   }}

@@ -46,8 +46,6 @@ packages/
   runtime, and CI sharding.
 - [docs/mcp.md](docs/mcp.md): the agents-side MCP client.
 - [docs/single-operator.md](docs/single-operator.md): the single-operator trust boundary.
-- [design/README.md](design/README.md): the UI design system for `packages/ui`:
-  tokens, components with live previews, the agent avatar, and the SvelteKit implementation guide.
 
 ## Development
 

@@ -32,7 +32,7 @@
 </script>
 
 <!--
-  One utterance (design/components/Message). The four kinds differ by shape: the user's pill on
+  One utterance. The four kinds differ by shape: the user's pill on
   the right, a thinking pill, the agent's bubble, and a bordered message from another agent with
   its sender above. The conversation is with one agent, so its bubbles carry no name; only peer
   messages do. Screen readers hear the user's pill introduced as theirs, since its shape alone

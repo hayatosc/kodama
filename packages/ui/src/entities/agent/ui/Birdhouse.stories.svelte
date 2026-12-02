@@ -15,7 +15,7 @@
       docs: {
         description: {
           component:
-            'The shared birdhouse, drawn large in the workspace, where agents come and go. It is gray in the theme’s house-* colors; only the flag on its roof has the agent’s color. It draws into an SVG in the units of `viewBox="10 10 100 112"`: the hole is centered at 58,62 and the perch top is at y 77.5. Source: `design/components/AgentAvatar`.',
+            'The shared birdhouse, drawn large in the workspace, where agents come and go. It is gray in the theme’s house-* colors; only the flag on its roof has the agent’s color. It draws into an SVG in the units of `viewBox="10 10 100 112"`: the hole is centered at 58,62 and the perch top is at y 77.5.',
         },
       },
     },

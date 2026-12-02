@@ -1,6 +1,5 @@
 /**
- * Dialog in the shape of shadcn-svelte's, built on the native modal <dialog>, styled as
- * design/components/Dialog.
+ * Dialog in the shape of shadcn-svelte's, built on the native modal <dialog>.
  *
  * @module
  */

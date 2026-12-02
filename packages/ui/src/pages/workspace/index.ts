@@ -1,8 +1,6 @@
 /**
  * The workspace page: the whole screen, from three panes on a wide screen to one pane on a phone.
  *
- * @see design/components/Workspace
- * @see design/components/Mobile
  * @module
  */
 

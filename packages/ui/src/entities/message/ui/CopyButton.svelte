@@ -22,7 +22,7 @@
     class?: string
   } = $props()
 
-  /** How long the label says it copied (design/components/ToolCall). */
+  /** How long the label says it copied. */
   const feedbackMs = 1400
 
   let status = $state<'idle' | 'copied' | 'failed'>('idle')

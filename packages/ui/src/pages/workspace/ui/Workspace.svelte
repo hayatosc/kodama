@@ -62,8 +62,7 @@
     /** The conversation, which scrolls above the Composer. */
     children: Snippet
     /**
-     * The operator is typing while the agent runs: its bird listens, peering over the Composer
-     * (design/components/AgentAvatar — User is typing).
+     * The operator is typing while the agent runs: its bird listens, peering over the Composer.
      */
     peek?: boolean
     /** Letters in the air between agents' avatars, for `contact_agent`. */
@@ -134,7 +133,7 @@
 </script>
 
 <!--
-  The whole screen (design/components/Workspace, design/components/Mobile), one layout that
+  The whole screen, one layout that
   changes with the width. From 1280px it is three panes: the agent list (280px), the
   conversation, and the agent's details (320px). From 1024px the details fold into a drawer that
   the info button at the top end of the conversation opens. Below 1024px one pane shows at a

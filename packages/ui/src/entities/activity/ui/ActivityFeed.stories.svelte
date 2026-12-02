@@ -52,7 +52,7 @@
       docs: {
         description: {
           component:
-            'What an agent did while nobody was watching, newest first: its notifications (`AgentService.notifications`) from requests to other agents, scheduled runs, tool approvals, the outbox, and MCP, plus the run in progress. Each row is a right-aligned time (09:00 today, 昨日, then 10/28), a node on a thin line (the source’s 16px icon, or a dot), and the summary, bold until it is read, then how it ended unless it succeeded. Work in progress has the running dot; a failure has the destructive dot and summary. The compact form, with a 44px time column, goes in the right pane. Source: `design/components/ActivityFeed`.',
+            'What an agent did while nobody was watching, newest first: its notifications (`AgentService.notifications`) from requests to other agents, scheduled runs, tool approvals, the outbox, and MCP, plus the run in progress. Each row is a right-aligned time (09:00 today, 昨日, then 10/28), a node on a thin line (the source’s 16px icon, or a dot), and the summary, bold until it is read, then how it ended unless it succeeded. Work in progress has the running dot; a failure has the destructive dot and summary. The compact form, with a 44px time column, goes in the right pane.',
         },
       },
     },

@@ -11,7 +11,7 @@
       docs: {
         description: {
           component:
-            'A list the user filters by typing (bits-ui Command): **Input** filters by label, arrow keys move, Enter picks, and **Empty** shows when nothing matches. **Group** adds a muted heading and **Separator** a line between groups. The current value has a check and a heavier weight. Inside a Popover it makes the Combobox; for a short list, use Select. Source: `design/components/Select`.',
+            'A list the user filters by typing (bits-ui Command): **Input** filters by label, arrow keys move, Enter picks, and **Empty** shows when nothing matches. **Group** adds a muted heading and **Separator** a line between groups. The current value has a check and a heavier weight. Inside a Popover it makes the Combobox; for a short list, use Select.',
         },
       },
     },

@@ -18,7 +18,7 @@
       docs: {
         description: {
           component:
-            'The whole screen, one layout that changes with the width, drawn from what `AgentService` returns: the registry rows (`listAgents`), each agent’s events (`subscribe`), notifications, reservations, memories, settings, and calls waiting for approval. From 1280px it is three panes: the agent list (280px), the conversation with the Composer at the bottom, and the agent’s details (320px). From 1024px the details fold into a drawer opened by the info button at the top end of the conversation. Below 1024px one pane shows at a time: the list under a 「Kodama」 heading, or the conversation under an app bar with a back button; the details open as a sheet from the bottom. The registry has no main agent; the operator picks one in the UI. Sources: `design/components/Workspace`, `design/components/Mobile`, `design/components/WorkspaceLive`.',
+            'The whole screen, one layout that changes with the width, drawn from what `AgentService` returns: the registry rows (`listAgents`), each agent’s events (`subscribe`), notifications, reservations, memories, settings, and calls waiting for approval. From 1280px it is three panes: the agent list (280px), the conversation with the Composer at the bottom, and the agent’s details (320px). From 1024px the details fold into a drawer opened by the info button at the top end of the conversation. Below 1024px one pane shows at a time: the list under a 「Kodama」 heading, or the conversation under an app bar with a back button; the details open as a sheet from the bottom. The registry has no main agent; the operator picks one in the UI.',
         },
       },
     },
@@ -87,7 +87,7 @@
     emit(agentId, event.messageStart())
     for (const char of Array.from(text)) {
       emit(agentId, event.text(char))
-      await wait(30)
+      await wait(20)
     }
     emit(agentId, event.messageEnd(assistantEntry(nextEntry++, [block.text(text)])))
   }
@@ -116,7 +116,7 @@
         ),
         assistantEntry(4, [
           block.text(
-            'ここまでの材料でざっくり骨組みを作りました。\n\n1オブジェクト1アラーム：setAlarm() で次の時刻を上書きする。少なくとも1回：失敗すると指数バックオフで再実行される。\n\n明日の朝 9 時に、公式の変更履歴と突き合わせた版を出します。',
+            'ここまでの材料でざっくり**骨組み**を作りました。\n\n- **1オブジェクト1アラーム**：`setAlarm()` で次の時刻を上書きする\n- **少なくとも1回**：失敗すると指数バックオフで再実行される\n\n明日の朝 9 時に、[公式の変更履歴](https://developers.cloudflare.com/durable-objects/api/alarms/)と突き合わせた版を出します。',
           ),
         ]),
       ]),
@@ -183,7 +183,24 @@
       const submission = ensureRun()
       await write(
         ids.kodama,
-        'アラームは1オブジェクトに1つ。失敗すると再実行されるから、Kodama は中断した run の復旧にも使っている。',
+        [
+          '### 再試行の扱い',
+          '',
+          'アラームは**1オブジェクトに1つ**。失敗すると再実行されるから、Kodama は中断した run の復旧にも使っている。',
+          '',
+          '```ts',
+          'async alarm() {',
+          '  // Resume the run the last alarm left off.',
+          "  await this.resume('interrupted')",
+          '  await this.ctx.storage.setAlarm(Date.now() + 60_000)',
+          '}',
+          '```',
+          '',
+          '| 項目 | 値 |',
+          '| --- | --- |',
+          '| 再試行 | 最大 6 回 |',
+          '| 初回の待ち | 2 秒 |',
+        ].join('\n'),
       )
       emit(ids.kodama, event.done(submission, 1, nextEntry - 1))
       emit(ids.kodama, event.runEnd(submission))
@@ -492,7 +509,7 @@
     docs: {
       description: {
         story:
-          'The same screen driven by events (design/components/WorkspaceLive). Opened, it plays real sequences of `subscribe` events once, as if the agents were working: typing during a run and Tab (`inbox_update`), a tool call (`tool_execution_start`, `_end`), a request to research (a letter out on `contact_agent`, research’s run on `kodama.agent-message`, and the letter back when the call returns), a reply (`message_update`, `submission`, `run_end`), a call deferred for approval, a reservation waking scheduler (`kodama.scheduled-message`), pausing and resuming writer (its registry row), a cancel, and an unanswered input. The birds’ poses follow from the events alone.',
+          'The same screen driven by events. Opened, it plays real sequences of `subscribe` events once, as if the agents were working: typing during a run and Tab (`inbox_update`), a tool call (`tool_execution_start`, `_end`), a request to research (a letter out on `contact_agent`, research’s run on `kodama.agent-message`, and the letter back when the call returns), a reply streamed as Markdown through Streamdown, its code highlighted as it arrives (`message_update`, `submission`, `run_end`), a call deferred for approval, a reservation waking scheduler (`kodama.scheduled-message`), pausing and resuming writer (its registry row), a cancel, and an unanswered input. The birds’ poses follow from the events alone.',
       },
     },
   }}

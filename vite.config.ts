@@ -58,7 +58,6 @@ export default defineConfig({
     ],
     ignorePatterns: [
       'pnpm-lock.yaml',
-      'design/**',
       'packages/ui/src/shared/styles/tokens.css',
       '.agents/**',
       '.codex/**',
@@ -181,7 +180,7 @@ export default defineConfig({
                 },
                 {
                   pattern: '^backdrop-blur',
-                  message: 'Avoid unrequested glassmorphism outside `design/`.',
+                  message: 'Avoid unrequested glassmorphism.',
                 },
                 {
                   pattern: '^(?:.*:)?-?(?:ml|mr|pl|pr)-',

@@ -1,7 +1,7 @@
 /**
  * The agent avatar's vocabulary: colors, poses, props, and how each pose is drawn.
  *
- * Poses come from the event stream (design/components/AgentAvatar — the table of events); the
+ * Poses come from the event stream; the
  * avatar itself keeps no state.
  *
  * @module

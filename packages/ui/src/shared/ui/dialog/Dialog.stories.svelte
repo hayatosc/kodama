@@ -14,7 +14,7 @@
       docs: {
         description: {
           component:
-            'A window over the page that the user deals with before going back to it, built on the native modal `<dialog>`. The browser makes the page behind it inert, keeps focus inside, and returns focus to the trigger on close. **Trigger** and **Close** use invoker commands (`command="show-modal"`, `command="close"`), and `bind:open` opens and closes it from code. It closes on Esc and on a click on the backdrop; set `closedby="closerequest"` for Esc only, or `"none"` for its buttons only. **Title** names it and **Description** describes it. To confirm an action, use AlertDialog. Source: `design/components/Dialog`.',
+            'A window over the page that the user deals with before going back to it, built on the native modal `<dialog>`. The browser makes the page behind it inert, keeps focus inside, and returns focus to the trigger on close. **Trigger** and **Close** use invoker commands (`command="show-modal"`, `command="close"`), and `bind:open` opens and closes it from code. It closes on Esc and on a click on the backdrop; set `closedby="closerequest"` for Esc only, or `"none"` for its buttons only. **Title** names it and **Description** describes it. To confirm an action, use AlertDialog.',
         },
       },
     },

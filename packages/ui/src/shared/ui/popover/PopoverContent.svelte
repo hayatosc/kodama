@@ -79,7 +79,7 @@
   it on Esc and on a click outside. It sits just below the trigger, tethered with anchor
   positioning, and flips when it would overflow the viewport (viewport-aware-dropdowns,
   natural-interactions). It fades in and out like a dialog. The menu surface of
-  design/components/Select: popover, 1px border, rounded-xl, shadow-lg.
+  Popover, 1px border, rounded-xl, shadow-lg.
 -->
 <div
   bind:this={ref}

@@ -1,8 +1,7 @@
 # @kodama/ui
 
-The Kodama web UI: SvelteKit 3 (Svelte 5 runes), Tailwind CSS v4, and shadcn-svelte, built from the
-design system in [`design/`](../../design/README.md) and its
-[SvelteKit guide](../../design/sveltekit.md).
+The Kodama web UI: SvelteKit 3 (Svelte 5 runes), Tailwind CSS v4, and shadcn-svelte, whose Storybook
+is also its design system: the tokens, every part, and the screens they make.
 
 For now the UI exists only as Storybook mockups with fixed mock data. It makes no network requests
 and has no routes beyond a placeholder page.
@@ -15,7 +14,7 @@ Run these from `packages/ui`:
 - `pnpm build-storybook`: build the static Storybook into `storybook-static/`.
 - `pnpm typecheck`: run `svelte-kit sync` and `rsvelte-check --tsgo`.
 - `pnpm typecheck:compat`: run the same UI check when CI checks agents with `tsc`.
-- `pnpm test`: run the unit tests, such as the check that the token copy matches `design/`.
+- `pnpm test`: run the unit tests.
 
 Format from the repository root with `pnpm format` (Vite+ formats all files including `.svelte`).
 
@@ -38,8 +37,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   Tailwind Preflight), Tailwind's theme and utilities, the fonts from npm (`gen-interface-jp`,
   `@fontsource/geist-mono`), the shared token and native-element styles, and the
   token-to-utility mapping (`@theme inline`).
-- `src/shared/styles/tokens.css`: a copy of `design/tokens.css` without its CDN font imports.
-  `tokens.test.ts` fails when the two differ; copy the file again after exporting the design.
+- `src/shared/styles/tokens.css`: the design tokens (colors, type, radius, shadow, and motion,
+  in light and dark), the source of truth the theme maps to utilities.
 - `src/entities/agent/`: the agent entity. `ui/AgentAvatar.svelte` is the avatar, a bird in a
   circle tinted with the agent's color (`ui/Bird.svelte`), or its birdhouse while it sleeps or is
   paused; `ui/Birdhouse.svelte` is also the shared birdhouse of the workspace; `model/avatar.ts`
@@ -56,7 +55,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   a peer agent's message); `ui/Prose.svelte` is the look of the Markdown inside a reply, with
   `ui/ProseCodeBlock.svelte` and `ui/ProseTable.svelte` for code blocks and tables; and
   `ui/ToolCall.svelte` folds one tool execution into a native `<details>` row. Prose only styles
-  the elements it is given: turning Markdown into them comes with Streamdown after the mockups.
+  the elements it is given; `ui/Streamdown.svelte` turns a reply's Markdown into them as it
+  streams, with `ui/StreamdownCode.svelte` for highlighted code blocks.
   `model/format.ts` formats durations and prints JSON arguments on one line as colored tokens.
 - `src/features/compose-message/`: `ui/Composer.svelte`, the input at the bottom of a
   conversation. Enter sends, and while the agent runs it steers the run (`whenBusy: 'steer'`);
@@ -86,13 +86,19 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   `model/live.svelte.ts` keeps every agent's state and the letters in the air.
 - `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
   and the tests; production code never imports it.
+- `src/shared/lib/streamdown/`: a port of Streamdown 2.8.1 and `@streamdown/code` 2.0.1
+  (Apache-2.0, `LICENSE` there) without React: `repair.ts` completes Markdown cut off mid-stream
+  (remend), `blocks.ts` splits it into blocks with marked's lexer so a growing reply redraws only
+  its last block, `processor.ts` parses a block with remark-gfm and sanitizes its HTML
+  (rehype-raw, rehype-sanitize, rehype-harden), `hast.ts` gives the component an element's DOM
+  attributes, and `highlight.ts` highlights code with Shiki, loaded with each grammar on first use
+  and colored with the design tokens through Shiki's CSS variables theme.
 - `src/shared/lib/utils.ts`: `cn` (configured through `cn/config` for custom theme tokens and
   platform utilities), `variants` / `VariantProps`, and the prop helper types the components
   import; the shared focus ring (an outline, so it survives forced colors mode) lives in
   `@layer base` of `src/app/styles/index.css`.
 - `src/shared/ui/`: the UI kit, general-purpose parts in the shape of shadcn-svelte's
-  (`Dialog.Root`, `Dialog.Trigger`, `Dialog.Content`, …), restyled from
-  `design/components/bundle.css`. Where the platform has the element, they are built on it, as
+  (`Dialog.Root`, `Dialog.Trigger`, `Dialog.Content`, …). Where the platform has the element, they are built on it, as
   modern-web-guidance asks: Dialog and AlertDialog on the modal `<dialog>` opened with invoker
   commands, Popover on the Popover API with anchor positioning, Select on the customizable
   `<select>`, Switch on a checkbox with the `switch` attribute, KeyboardKey on `<kbd>`, and Input,
@@ -175,8 +181,7 @@ The mockups are built in small steps, each reviewed in Storybook before the next
    Empty) under **Patterns**; each Default story shows the part on its own. Native elements come first (see Layout);
    Baseline features are used without polyfills, and features short of Baseline get the fallback
    the guide gives.
-3. **AgentAvatar** (done): the bird and birdhouse SVG, its poses, sizes, badge, and motion, ported from
-   `design/components/bundle.js` and `bundle.css`.
+3. **AgentAvatar** (done): the bird and birdhouse SVG, its poses, sizes, badge, and motion.
 4. **Conversation parts** (done): Message (user, assistant, thinking, peer), Prose (the look of rendered Markdown),
    ToolCall, and Composer with its queue.
 5. **Panel parts** (done): Sidebar, ActivityFeed, SettingsList, and ProfilePanel, with
@@ -187,6 +192,8 @@ The mockups are built in small steps, each reviewed in Storybook before the next
    events, and its Live story plays sequences of them. The mock shapes follow the agents package's
    contracts: the registry rows, notifications, reservations and memories (two read RPCs added for
    this), tool policies and approvals, and the agent-held queue.
+8. **Streaming Markdown** (done): Streamdown ported to Svelte. Replies and peer requests in the
+   Transcript render as Markdown while they stream, with Shiki highlighting.
 
-Streaming Markdown (Streamdown) and the connection to `AgentService` come after the mockups:
+The connection to `AgentService` comes after the mockups:
 routes, Remote Functions, authentication, and `adapter-cloudflare`.

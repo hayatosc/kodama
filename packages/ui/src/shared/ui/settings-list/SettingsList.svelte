@@ -18,7 +18,7 @@
 </script>
 
 <!--
-  design/components/SettingsList: a card of rows (rounded-xl, 1px border, 4px padding above and
+  A card of rows (rounded-xl, 1px border, 4px padding above and
   below), each row a label at the left and one thing at the right: a value, a control, or a
   destructive action at the end. With a heading, the card is a section named by it.
 -->

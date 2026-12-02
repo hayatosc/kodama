@@ -121,7 +121,7 @@
 <!--
   A native modal <dialog> (dialog guide): the browser makes the page inert, traps and returns
   focus, puts the dialog in the top layer, and closes it on Esc. It is named by Title and
-  described by Description. design/components/Dialog: 400px wide, 24px padding, rounded-xl,
+  described by Description. It is 400px wide, with 24px padding, rounded-xl,
   the large shadow, and a 32% black scrim.
 -->
 <dialog

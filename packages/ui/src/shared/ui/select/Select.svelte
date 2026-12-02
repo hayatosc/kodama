@@ -77,7 +77,7 @@
   A native <select>, opted into the customizable select where the browser has it
   (branded-select-styling): the browser handles the keyboard, the top layer, and form
   submission. Elsewhere it opens the system menu with the same trigger. Give it a <label>.
-  design/components/Select: the trigger is 36px with a 1px input border. Below 768px the text is
+  The trigger is 36px with a 1px input border. Below 768px the text is
   16px, so iOS does not zoom on focus, and touch screens get a 48px trigger (forms guide).
   Where the select is customizable, lucide's chevron-down sits over its end in place of the
   browser's arrow, turned up while the menu is open (animated-select-picker); a select cannot

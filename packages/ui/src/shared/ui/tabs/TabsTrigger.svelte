@@ -19,7 +19,7 @@
 </script>
 
 <!--
-  design/components/Tabs: the selected tab sits on muted; the others are muted text.
+  The selected tab sits on muted; the others are muted text.
   Color alone may not mark the selected tab (tabs guide, WCAG 1.4.1), and forced colors mode
   removes backgrounds, so the selected tab also gets a border, drawn on a pseudo-element so the
   tab keeps its size.

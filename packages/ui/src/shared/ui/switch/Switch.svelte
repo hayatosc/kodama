@@ -43,7 +43,7 @@
 </script>
 
 <!--
-  design/components/Switch: 34×20, inverted when on, the 16px knob moves in 150ms.
+  34×20, inverted when on, the 16px knob moves in 150ms.
   A native checkbox (switch guide): it submits with forms and toggles with Space. The input is the
   track, and the knob is a sibling span, since inputs cannot hold pseudo-elements everywhere.
   In forced colors mode, the transparent borders turn into outlines, so the track and the knob's

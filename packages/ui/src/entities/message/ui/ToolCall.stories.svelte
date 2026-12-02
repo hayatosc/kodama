@@ -45,7 +45,7 @@ Each Durable Object can have one alarm set at a time.`
       docs: {
         description: {
           component:
-            'One tool execution folded into a row: a chevron, the tool’s name, a one-line summary, and the time on the right. The whole row is the toggle (a native <details>), and opening it shows the arguments as colored JSON and the result, each with a copy button. A result over five lines is clipped until 「すべて表示」. While the call runs, a dot replaces the chevron, the time counts up, and a thin bar moves along the bottom; a failed call turns its name and time red and shows the tool’s error as it came. Closed by default; a failed call may start open. Source: `design/components/ToolCall`.',
+            'One tool execution folded into a row: a chevron, the tool’s name, a one-line summary, and the time on the right. The whole row is the toggle (a native <details>), and opening it shows the arguments as colored JSON and the result, each with a copy button. A result over five lines is clipped until 「すべて表示」. While the call runs, a dot replaces the chevron, the time counts up, and a thin bar moves along the bottom; a failed call turns its name and time red and shows the tool’s error as it came. Closed by default; a failed call may start open.',
         },
       },
     },

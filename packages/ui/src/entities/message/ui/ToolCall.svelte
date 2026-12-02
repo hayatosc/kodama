@@ -37,7 +37,7 @@
 
   /**
    * A result taller than five 20px lines and its 16px padding, wrapped lines included, is clipped
-   * to 104px until 「すべて表示」 (design/components/ToolCall).
+   * to 104px until 「すべて表示」.
    */
   const longAfterPx = 5 * 20 + 16
 
@@ -104,7 +104,7 @@
 </script>
 
 <!--
-  One tool execution folded into a row (design/components/ToolCall), on a native <details>: the
+  One tool execution folded into a row, on a native <details>: the
   summary is the toggle, which screen readers announce as an expanded or collapsed button, and
   Enter or Space opens it. Open, it shows the arguments and the result. A running call shows a
   dot instead of the chevron and counts its time up; a failed one turns its name and time red and

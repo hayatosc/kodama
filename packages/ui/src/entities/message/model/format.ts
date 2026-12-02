@@ -23,7 +23,7 @@ export function formatElapsed(elapsedMs: number): string {
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
 }
 
-/** One piece of printed JSON, colored by kind (design/components/ToolCall). */
+/** One piece of printed JSON, colored by kind. */
 export type JsonToken = {
   kind: 'key' | 'string' | 'literal' | 'punctuation'
   text: string

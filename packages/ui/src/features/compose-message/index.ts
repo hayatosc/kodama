@@ -2,7 +2,6 @@
  * Composing a message: the input at the bottom of a conversation, and the messages the agent
  * holds until its current run ends.
  *
- * @see design/components/Composer
  * @module
  */
 

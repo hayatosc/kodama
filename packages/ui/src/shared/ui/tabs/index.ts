@@ -1,5 +1,5 @@
 /**
- * shadcn-svelte Tabs (bits-ui), styled as design/components/Tabs.
+ * shadcn-svelte Tabs (bits-ui).
  *
  * @module
  */

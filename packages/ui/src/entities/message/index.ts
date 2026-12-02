@@ -2,7 +2,6 @@
  * The message entity: the parts a conversation is made of, from the user's pill to a folded tool
  * call, and the look of the Markdown inside a reply.
  *
- * @see design/components/Message
  * @module
  */
 
@@ -12,6 +11,8 @@ export { default as Message } from './ui/Message.svelte'
 export { default as Prose } from './ui/Prose.svelte'
 /** A fenced code block inside Prose, with its language and a copy button. */
 export { default as ProseCodeBlock } from './ui/ProseCodeBlock.svelte'
+/** Markdown rendered as it streams (a port of Streamdown), into the elements Prose styles. */
+export { default as Streamdown } from './ui/Streamdown.svelte'
 /** A table inside Prose, scrolling sideways when it is wider than the bubble. */
 export { default as ProseTable } from './ui/ProseTable.svelte'
 /** One tool execution folded into a row that opens to its arguments and result. */

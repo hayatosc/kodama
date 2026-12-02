@@ -41,7 +41,7 @@
       docs: {
         description: {
           component:
-            'An agent’s profile in the right pane, 320px wide: a 72px avatar with its name and status badge, then three tabs. **詳細** holds its reservations (`scheduledTasks`: the active and paused ones, with their rule in words) and next run, its provider and model (`AgentConfig.model`, searchable selects without an outline), and a compact activity feed of its notifications. **記憶** holds a search and its own memories (`memories`), each with its kind (事実, 指示, 出来事, タスク), how it was written, and its date; they are read-only, since no RPC edits them. **ツール** lists each tool with its policy (許可, 自動, 確認, 拒否 from `toolPolicy`) and a switch for whether it is in `tools`; the memory extension’s tools are always on, so only their policy changes. Source: `design/components/ProfilePanel`.',
+            'An agent’s profile in the right pane, 320px wide: a 72px avatar with its name and status badge, then three tabs. **詳細** holds its reservations (`scheduledTasks`: the active and paused ones, with their rule in words) and next run, its provider and model (`AgentConfig.model`, searchable selects without an outline), and a compact activity feed of its notifications. **記憶** holds a search and its own memories (`memories`), each with its kind (事実, 指示, 出来事, タスク), how it was written, and its date; they are read-only, since no RPC edits them. **ツール** lists each tool with its policy (許可, 自動, 確認, 拒否 from `toolPolicy`) and a switch for whether it is in `tools`; the memory extension’s tools are always on, so only their policy changes.',
         },
       },
     },

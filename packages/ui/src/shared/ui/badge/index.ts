@@ -1,5 +1,5 @@
 /**
- * shadcn-svelte Badge, styled from design/components/StatusBadge.
+ * shadcn-svelte Badge, styled like StatusBadge.
  *
  * @module
  */

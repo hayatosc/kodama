@@ -19,9 +19,9 @@
 
 <!--
   A fenced code block in a reply: a bar with the language and a copy button above the code. The
-  code is the children, plain or with highlighted spans (text-live keywords, text-running strings,
-  text-destructive numbers, text-muted-foreground comments, the same colors as ToolCall); Shiki
-  highlighting comes with Streamdown, applied once the fence closes. Long lines wrap.
+  code is the children, plain or with highlighted spans (live keywords, running strings,
+  destructive numbers, muted-foreground comments, the same colors as ToolCall); Streamdown fills
+  it with Shiki's tokens. Long lines wrap.
 -->
 <figure
   bind:this={ref}

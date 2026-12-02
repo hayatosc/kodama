@@ -1,6 +1,6 @@
 /**
  * An agent's run state as the UI shows it: the word for each state and how a registry lifecycle
- * state maps onto one (design/components/StatusBadge).
+ * state maps onto one.
  *
  * @module
  */
@@ -63,7 +63,7 @@ export type AgentLifecycle =
   | 'deleting'
   | 'deleted'
 
-/** The run state a lifecycle state shows as (design/components/StatusBadge — the mapping). */
+/** The run state a lifecycle state shows as. */
 export function runStateOf(lifecycle: AgentLifecycle): RunState {
   switch (lifecycle) {
     case 'active':

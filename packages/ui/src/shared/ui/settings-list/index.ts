@@ -1,5 +1,5 @@
 /**
- * SettingsList: a card of label and value rows, styled as design/components/SettingsList.
+ * SettingsList: a card of label and value rows.
  *
  * @module
  */

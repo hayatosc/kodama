@@ -35,7 +35,7 @@
       docs: {
         description: {
           component:
-            'A searchable select for a long list, built from Popover and Command. The trigger opens it with the search field focused; typing filters, arrow keys move, Enter chooses and closes, and Esc or a click outside closes it and returns focus to the trigger. Options can sit under group headings. The trigger is named by the label and the current value together. `field` is outlined, for forms; `inline` has no outline and lines up to the right, for a settings row. For a short list, use Select. Source: `design/components/Select`.',
+            'A searchable select for a long list, built from Popover and Command. The trigger opens it with the search field focused; typing filters, arrow keys move, Enter chooses and closes, and Esc or a click outside closes it and returns focus to the trigger. Options can sit under group headings. The trigger is named by the label and the current value together. `field` is outlined, for forms; `inline` has no outline and lines up to the right, for a settings row. For a short list, use Select.',
         },
       },
     },

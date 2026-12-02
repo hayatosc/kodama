@@ -1,6 +1,5 @@
 /**
- * KeyboardKey (shadcn-svelte's Kbd): a key, and a group of keys pressed together, styled as
- * design/components/Kbd.
+ * KeyboardKey (shadcn-svelte's Kbd): a key, and a group of keys pressed together.
  *
  * @module
  */

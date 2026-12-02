@@ -1,5 +1,5 @@
 /**
- * shadcn-svelte Button, styled as design/components/Button.
+ * shadcn-svelte Button, styled with the Kodama tokens.
  *
  * @module
  */

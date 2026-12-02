@@ -12,7 +12,7 @@
       docs: {
         description: {
           component:
-            'A Dialog that asks before an action that is hard to undo, exposed as `role="alertdialog"`. The title asks a question, the description says what is lost, what remains, and whether it can be undone, and **Action** is a verb. **Cancel** comes first, so the browser focuses it on open and Enter right after opening never confirms. **Action** runs its `onclick` and then closes the dialog, unless the handler calls `preventDefault()`. Esc and a click on the backdrop cancel. Source: `design/components/Dialog`.',
+            'A Dialog that asks before an action that is hard to undo, exposed as `role="alertdialog"`. The title asks a question, the description says what is lost, what remains, and whether it can be undone, and **Action** is a verb. **Cancel** comes first, so the browser focuses it on open and Enter right after opening never confirms. **Action** runs its `onclick` and then closes the dialog, unless the handler calls `preventDefault()`. Esc and a click on the backdrop cancel.',
         },
       },
     },

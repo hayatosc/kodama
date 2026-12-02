@@ -82,7 +82,7 @@
 </script>
 
 <!--
-  A searchable select: a Popover holding a Command (design/components/Select, with search). The
+  A searchable select: a Popover holding a Command. The
   trigger is named by the label and the current value together, so a screen reader says what is
   being chosen and what is chosen now. Opening it focuses the search field; arrow keys move,
   Enter chooses and closes, and Esc or a click outside closes it and returns focus to the

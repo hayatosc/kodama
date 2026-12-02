@@ -12,7 +12,7 @@
       docs: {
         description: {
           component:
-            'A key in a native `<kbd>`. **KeyboardKey.Group** wraps the keys of one combination in an outer `<kbd>`, as the HTML spec nests them. Show ⌘ on the Mac and Ctrl elsewhere. Source: `design/components/Kbd`.',
+            'A key in a native `<kbd>`. **KeyboardKey.Group** wraps the keys of one combination in an outer `<kbd>`, as the HTML spec nests them. Show ⌘ on the Mac and Ctrl elsewhere.',
         },
       },
     },
