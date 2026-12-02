@@ -104,6 +104,38 @@ describe('applyEvent', () => {
   })
 })
 
+describe('applyEvent on a snapshot mid-tool', () => {
+  test('keeps the calls still running, so the agent is not shown thinking', () => {
+    const call = assistantEntry(2, [
+      block.toolCall('t1', 'web_fetch', { url: 'https://example.org' }),
+    ])
+    const live = applyEvent(
+      emptyLive(),
+      event.snapshot([userEntry(1, '読んで'), call], {
+        running: true,
+        tools: [['t1', 'web_fetch']],
+      }),
+      1000,
+    )
+    expect(live.tools['t1']).toMatchObject({ state: 'running' })
+    expect(lookOf(live, 1000)).toEqual({ pose: 'work' })
+    expect(activityOf(live)).toBe('web_fetch を実行中')
+  })
+})
+
+describe('tool_execution_end without a result', () => {
+  test('marks the call failed and does not cheer', () => {
+    const live = play([
+      event.runStart(1),
+      event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'web_search', {})])),
+      event.toolStart('t1', 'web_search', {}),
+      event.toolEnd('t1', 'web_search'),
+    ])
+    expect(live.tools['t1']?.state).toBe('error')
+    expect(live.flash).toBeUndefined()
+  })
+})
+
 describe('lookOf', () => {
   test('works through a tool, holds a letter for contact_agent, and writes while replying', () => {
     const search = play([
@@ -170,6 +202,7 @@ describe('activityOf', () => {
       event.toolStart('t2', 'contact_agent', { target: 'research' }),
     ])
     expect(activityOf(contact)).toBe('research の返事待ち')
+    expect(activityOf(contact, () => 'Research')).toBe('Research の返事待ち')
     expect(activityOf(play([event.runStart(1), event.messageStart(), event.text('骨')]))).toBe(
       '返答を書いています',
     )

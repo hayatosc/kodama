@@ -2,6 +2,7 @@
   import { CalendarClock, Inbox } from '@lucide/svelte'
   import { Message, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
+  import { resolveTarget } from '../model/live.svelte.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { AgentLive, TurnItem } from '../model/transcript.js'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
@@ -59,7 +60,7 @@
   function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
-      const row = agents.find((agent) => agent.agentId === target || agent.slug === target)
+      const row = resolveTarget(agents, target)
       return `${row?.displayName ?? target}${result ? ' · 返信あり' : ''}`
     }
     const line = result.trim().split('\n')[0] ?? ''

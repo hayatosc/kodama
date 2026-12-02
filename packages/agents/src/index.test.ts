@@ -226,7 +226,20 @@ describe('memories', () => {
   it('rejects an unknown agent and an invalid page', async () => {
     const agentId = await newAgentId()
     await expect(Promise.resolve(exports.default.memories(uuidv7()))).rejects.toThrow(TypeError)
-    for (const query of [{ limit: 0 }, { limit: 101 }, { before: '' }])
+    const other = await newAgentId()
+    const foreign = await write({
+      scope: agentScope(other),
+      kind: 'fact',
+      content: '別のエージェントの記憶',
+      sourceAgentId: other,
+    })
+    for (const query of [
+      { limit: 0 },
+      { limit: 101 },
+      { before: '' },
+      { before: 'missing' },
+      { before: foreign },
+    ])
       await expect(Promise.resolve(exports.default.memories(agentId, query))).rejects.toThrow(
         TypeError,
       )

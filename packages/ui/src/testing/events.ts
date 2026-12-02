@@ -142,12 +142,17 @@ export const block = {
 export const event = {
   snapshot: (
     entries: Entry[],
-    options: { running?: boolean; inbox?: number[] } = {},
+    options: {
+      running?: boolean
+      inbox?: number[]
+      /** Calls of the current round, by call ID and tool name, still running. */
+      tools?: [callId: string, name: string][]
+    } = {},
   ): AgentEvent => ({
     type: 'snapshot',
     entries,
     ...(options.running ? { run: { inputs: [] } } : {}),
-    tools: [],
+    tools: (options.tools ?? []).map(([callId, name]) => ({ callId, name, status: 'running' })),
     nestedTools: [],
     compactions: [],
     inbox: (options.inbox ?? []).map((value) => ({

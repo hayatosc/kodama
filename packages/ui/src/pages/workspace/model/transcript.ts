@@ -230,13 +230,24 @@ function append(live: AgentLive, entry: EntryRecord, at: number): AgentLive {
 }
 
 /** The state a snapshot describes, replacing everything before it. */
-function fromSnapshot(event: SnapshotEvent): AgentLive {
+function fromSnapshot(event: SnapshotEvent, at: number): AgentLive {
   let live: AgentLive = {
     ...emptyLive(),
     running: event.run !== undefined,
     inbox: event.inbox.map((item) => item.id),
   }
-  for (const entry of event.entries) live = append(live, entry, 0)
+  for (const entry of event.entries) live = append(live, entry, at)
+  // The calls of the current round still running; finished ones have their result entry above.
+  for (const slot of event.tools) {
+    if (slot.status === 'done' || live.tools[slot.callId]) continue
+    live = {
+      ...live,
+      tools: {
+        ...live.tools,
+        [slot.callId]: { state: 'running', result: '', startedAt: at, durationMs: 0 },
+      },
+    }
+  }
   const partial = event.generation?.message
   if (partial) {
     live = {
@@ -282,7 +293,7 @@ export const FLASH_MS = 1200
 export function applyEvent(live: AgentLive, event: AgentEvent, at: number): AgentLive {
   switch (event.type) {
     case 'snapshot':
-      return fromSnapshot(event)
+      return fromSnapshot(event, at)
     case 'run_start':
       return { ...live, running: true, outcome: undefined, flash: undefined }
     case 'run_end':
@@ -312,22 +323,25 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
           [event.toolCallId]: { state: 'running', result: '', startedAt: at, durationMs: 0 },
         },
       }
-    case 'tool_execution_end': {
-      const next = event.entry
-        ? append(live, event.entry, at)
-        : {
-            ...live,
-            tools: {
-              ...live.tools,
-              [event.toolCallId]: {
-                state: 'error' as const,
-                result: '',
-                durationMs: at - (live.tools[event.toolCallId]?.startedAt ?? at),
-              },
-            },
-          }
-      return { ...next, flash: { look: { pose: 'happy' }, until: at + FLASH_MS } }
-    }
+    case 'tool_execution_end':
+      if (event.entry) {
+        return {
+          ...append(live, event.entry, at),
+          flash: { look: { pose: 'happy' }, until: at + FLASH_MS },
+        }
+      }
+      // No result entry: the tool task faulted or was orphaned, which is nothing to be happy about.
+      return {
+        ...live,
+        tools: {
+          ...live.tools,
+          [event.toolCallId]: {
+            state: 'error',
+            result: '',
+            durationMs: at - (live.tools[event.toolCallId]?.startedAt ?? at),
+          },
+        },
+      }
     case 'inbox_update':
       return { ...live, inbox: event.items.map((item) => item.id) }
     case 'submission': {
@@ -407,15 +421,23 @@ export function lookOf(
   return { pose: rest }
 }
 
-/** One line on what the agent is doing now, for its row and app bar; undefined when idle. */
-export function activityOf(live: AgentLive): string | undefined {
+/**
+ * One line on what the agent is doing now, for its row and app bar; undefined when idle.
+ *
+ * @param nameOf - The name to write for a `contact_agent` target (a UUID, slug, or prefix).
+ */
+export function activityOf(
+  live: AgentLive,
+  nameOf: (target: string) => string = (target) => target,
+): string | undefined {
   if (!live.running) return failed(live) ? '答えられませんでした' : undefined
   const [tool] = runningTools(live)
   if (tool !== undefined) {
     const call = live.items.find((item) => item.kind === 'tool' && item.toolCallId === tool)
     if (call?.kind !== 'tool') return 'ツールを実行中'
     const target = call.args['target']
-    if (call.name === 'contact_agent' && typeof target === 'string') return `${target} の返事待ち`
+    if (call.name === 'contact_agent' && typeof target === 'string')
+      return `${nameOf(target)} の返事待ち`
     return `${call.name} を実行中`
   }
   if (live.draft?.text) return '返答を書いています'

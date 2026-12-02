@@ -122,7 +122,10 @@ export function createLiveWorkspace(
       ...row,
       status,
       avatar: { color: row.avatar.color, ...lookOf(live, now, rest) },
-      latest: activityOf(live) ?? lastReply(live.items) ?? row.latest,
+      latest:
+        activityOf(live, (target) => resolveTarget(registry(), target)?.displayName ?? target) ??
+        lastReply(live.items) ??
+        row.latest,
       latestAt: at === undefined ? row.latestAt : new Date(at).toISOString(),
     }
   }
@@ -140,11 +143,14 @@ export function createLiveWorkspace(
     live(agentId: string): AgentLive {
       return lives[agentId] ?? emptyLive()
     },
-    /** The follow-ups waiting behind an agent's run, with the text this screen sent. */
+    /**
+     * The follow-ups waiting behind an agent's run, with the text this screen sent. The inbox
+     * lists only submission IDs, so one sent from elsewhere is named as such.
+     */
     queue(agentId: string): QueuedMessage[] {
       return (lives[agentId]?.inbox ?? []).map((submissionId) => ({
         submissionId,
-        text: sent[submissionId] ?? '',
+        text: sent[submissionId] ?? 'ほかの画面から送ったメッセージ',
       }))
     },
     /** One event from an agent's stream. */

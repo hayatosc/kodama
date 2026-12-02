@@ -63,6 +63,7 @@ describe('createLiveWorkspace', () => {
     live.dispatch(ids.kodama, event.toolStart('t1', 'contact_agent', { target: 'research' }))
     expect(live.flights).toEqual([{ id: 0, from: ids.kodama, to: ids.research }])
     expect(live.agents[0]?.avatar).toMatchObject({ pose: 'idle', prop: 'letter' })
+    expect(live.agents[0]?.latest).toBe('research の返事待ち')
     live.land(0)
     live.dispatch(
       ids.kodama,
@@ -76,6 +77,22 @@ describe('createLiveWorkspace', () => {
     live.dispose()
   })
 
+  test('names a contact target given by UUID with its display name', () => {
+    const live = createLiveWorkspace(
+      () => agents,
+      () => 1000,
+    )
+    const args = { target: ids.research }
+    live.dispatch(ids.kodama, event.runStart(1))
+    live.dispatch(
+      ids.kodama,
+      event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'contact_agent', args)])),
+    )
+    live.dispatch(ids.kodama, event.toolStart('t1', 'contact_agent', args))
+    expect(live.agents[0]?.latest).toBe('research の返事待ち')
+    live.dispose()
+  })
+
   test('lists the queue with the text this screen sent', () => {
     const live = createLiveWorkspace(
       () => agents,
@@ -85,7 +102,7 @@ describe('createLiveWorkspace', () => {
     live.dispatch(ids.kodama, event.inbox(3, 4))
     expect(live.queue(ids.kodama)).toEqual([
       { submissionId: 3, text: '出典のURLも添えて' },
-      { submissionId: 4, text: '' },
+      { submissionId: 4, text: 'ほかの画面から送ったメッセージ' },
     ])
     expect(live.agents[0]?.status).toBe('queued')
     live.dispose()

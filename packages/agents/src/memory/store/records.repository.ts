@@ -127,12 +127,19 @@ export function invalidateMemoryRecordStatement(
 /**
  * One page of the active records stored under `scope`, newest first, optionally of one kind;
  * reads `limit + 1` rows to tell whether another page follows.
+ *
+ * @throws {@link TypeError} When `before` names no record of `scope`, so a stale or foreign
+ * cursor fails instead of reading as an empty page.
  */
 export async function listScopeMemories(
   db: MemoryDb,
   scope: Scope,
   page: { kind?: RecordKind; before?: string; limit: number },
 ) {
+  if (page.before !== undefined) {
+    const cursor = await findMemoryRecordById(db, page.before)
+    if (cursor?.scope !== scope) throw new TypeError(`Unknown memory cursor: ${page.before}`)
+  }
   const rows = await queries.listAgentMemories.run(db, {
     scope,
     kind: page.kind ?? null,
