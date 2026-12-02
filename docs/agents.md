@@ -334,7 +334,7 @@ truth for agents:
 | `agent_config_versions` | immutable configuration versions, numbered per agent                            |
 | `principals`            | who may call management RPC: people, service tokens, and agents                 |
 | `agent_members`         | roles on one agent                                                              |
-| `system_settings`       | `install_id`, lazily initialized on first use, and the reconciliation cursor    |
+| `system_settings`       | `install_id` (lazy), the sweep cursors, and the latest consistency report       |
 | `audit_log`             | append-only changes, written in the batch of the change, keyed by `op_id`       |
 
 Only the agents Worker binds either database. The UI Worker binds no D1 and reaches both through
@@ -478,6 +478,7 @@ rows; a disabled principal is refused with `forbidden:`. Roles and permissions a
 | `pauseAgent(agentId)`, `resumeAgent(agentId)`                                    | the row after the move (see [Lifecycle](#lifecycle))                         |
 | `archiveAgent(agentId)`, `restoreAgent(agentId)`                                 | the row after the move                                                       |
 | `deleteAgent(agentId)`                                                           | the `deleting` row, with `purgeAfter`                                        |
+| `consistencyReport()`, `checkConsistency()`                                      | the latest (or a new) [consistency](#consistency-check) report               |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
 and the audit row in one batch, then initializes the object and sets it `active`. Reusing
@@ -1429,6 +1430,39 @@ safe refresh failure health, without decrypting secrets during reads. See [usage
 attribution, aggregation and completeness, and [credentials.md](credentials.md#usage-audit-and-credential-health)
 for audit pagination, event semantics and health fields. Management audit and daily totals remain
 in D1 indefinitely; acknowledged local usage detail expires after 30 days. No audit R2 export runs.
+
+## Consistency check
+
+The daily cron runs a bounded, resumable consistency check after the purge
+([`src/control-plane/workflows/consistency.service.ts`](../packages/agents/src/control-plane/workflows/consistency.service.ts)).
+It finds what slipped past the immediate paths (credential revocation, unassignment, pause, and
+delete take effect at once and are not replaced by it), fixes only what narrows access or repeats a
+commitment, and reports the rest:
+
+| Check               | Anomaly                                                               | Action  |
+| ------------------- | --------------------------------------------------------------------- | ------- |
+| `credential_status` | a current version references a `revoked` or `needs_reauth` credential | report  |
+| `coverage`          | an agent, the memory agent included, has no credential for its model  | report  |
+| `unused_grant`      | a grant no current version or MCP assignment used for 30 days         | remove  |
+| `stuck_purge`       | a purge not finished 24 hours after its grace period ended            | resume  |
+| `orphan_memory`     | memory D1 data of an agent the registry lacks or has `deleted`        | report  |
+| `version_drift`     | a desired version written over an hour ago and not applied            | re-push |
+
+- **Bounded and resumable**: each check reads at most 500 rows per run after its own cursor in
+  `system_settings.consistency_cursor`, and commits the cursor before the next check starts. A run
+  over more rows continues in the next run; a check that fails is recorded and resumes from its
+  last committed cursor, and the other checks still run.
+- **Grants**: a grant first seen unused gets `unreferenced_since`; a later reference clears it.
+  Removal is audited as `credential.grant.expire`. Removing a grant only narrows access.
+- **No false orphans**: agents in `provisioning`, `pausing`, or `deleting` are mid-change and are
+  never reported; the purge removes a deleting agent's data. Archive segments are read from their
+  D1 rows, which belong to a registered agent while pruning writes them. Nothing in memory D1 or R2
+  is deleted by this check.
+- **Report**: every run is audited as `consistency.check` (target `system:consistency`) with its
+  counts, whether it was complete, and the checks that failed, and is stored as the latest report,
+  read with `AgentService.consistencyReport()` (counts, failures, and the first 100 findings). The
+  admin UI shows it. `checkConsistency()` runs a check at once; the CLI has
+  `pnpm agent consistency [check]`.
 
 ## Connecting a UI
 

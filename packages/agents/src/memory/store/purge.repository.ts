@@ -37,3 +37,11 @@ export async function purgeAgentMemoryBatch(
   ])
   return results.reduce((sum, result) => sum + (result.meta.changes ?? 0), 0)
 }
+
+/** Agent IDs that own memory D1 data (records of `agent:` scopes, skills, tasks, checkpoints, archive segments) after `cursor`. */
+export async function listMemoryAgentIds(
+  db: MemoryDb,
+  page: { cursor: string; limit: number },
+): Promise<string[]> {
+  return (await queries.listMemoryAgentIds.run(db, page)).map((row) => row.agentId)
+}

@@ -3,6 +3,7 @@
  *
  * @module
  */
+import deleteExpiredGrant from './delete_expired_grant.sql'
 import deletePurgeConfigVersions from './delete_purge_config_versions.sql'
 import deletePurgeCredentialGrants from './delete_purge_credential_grants.sql'
 import deletePurgeCredentialRefs from './delete_purge_credential_refs.sql'
@@ -29,6 +30,7 @@ import insertSettingIgnore from './insert_setting_ignore.sql'
 import insertSettingUpsert from './insert_setting_upsert.sql'
 import insertUsageDailyUpsert from './insert_usage_daily_upsert.sql'
 import insertUsageIngestionIgnore from './insert_usage_ingestion_ignore.sql'
+import listAgentStatuses from './list_agent_statuses.sql'
 import listAgents from './list_agents.sql'
 import listAgentsAfterCursor from './list_agents_after_cursor.sql'
 import listAgentsByPrefix from './list_agents_by_prefix.sql'
@@ -38,6 +40,11 @@ import listAgentsForReconcileWrap from './list_agents_for_reconcile_wrap.sql'
 import listAgentsWrap from './list_agents_wrap.sql'
 import listAudit from './list_audit.sql'
 import listConfigVersions from './list_config_versions.sql'
+import listConsistencyCoverage from './list_consistency_coverage.sql'
+import listConsistencyCredentialStatus from './list_consistency_credential_status.sql'
+import listConsistencyDrift from './list_consistency_drift.sql'
+import listConsistencyGrants from './list_consistency_grants.sql'
+import listConsistencyStuckPurges from './list_consistency_stuck_purges.sql'
 import listDiscoverAgents from './list_discover_agents.sql'
 import listUsageByAgent from './list_usage_by_agent.sql'
 import listUsageByCredential from './list_usage_by_credential.sql'
@@ -48,6 +55,8 @@ import updateAdvanceDesiredVersion from './update_advance_desired_version.sql'
 import updateAgentDelete from './update_agent_delete.sql'
 import updateAgentPurged from './update_agent_purged.sql'
 import updateAgentStatus from './update_agent_status.sql'
+import updateGrantReferenced from './update_grant_referenced.sql'
+import updateGrantUnreferenced from './update_grant_unreferenced.sql'
 import updatePurgeStep from './update_purge_step.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
@@ -55,6 +64,7 @@ import updateUsageIngestion from './update_usage_ingestion.sql'
 
 /** Typed SQL queries owned by `control-plane`. */
 export const queries = {
+  deleteExpiredGrant,
   deletePurgeConfigVersions,
   deletePurgeCredentialGrants,
   deletePurgeCredentialRefs,
@@ -81,6 +91,7 @@ export const queries = {
   insertSettingUpsert,
   insertUsageDailyUpsert,
   insertUsageIngestionIgnore,
+  listAgentStatuses,
   listAgents,
   listAgentsAfterCursor,
   listAgentsByPrefix,
@@ -90,6 +101,11 @@ export const queries = {
   listAgentsWrap,
   listAudit,
   listConfigVersions,
+  listConsistencyCoverage,
+  listConsistencyCredentialStatus,
+  listConsistencyDrift,
+  listConsistencyGrants,
+  listConsistencyStuckPurges,
   listDiscoverAgents,
   listUsageByAgent,
   listUsageByCredential,
@@ -100,6 +116,8 @@ export const queries = {
   updateAgentDelete,
   updateAgentPurged,
   updateAgentStatus,
+  updateGrantReferenced,
+  updateGrantUnreferenced,
   updatePurgeStep,
   updateRenameAgent,
   updateReportAppliedVersion,

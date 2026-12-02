@@ -1,0 +1,316 @@
+/**
+ * The daily consistency check: a bounded, resumable sweep that finds drift the immediate paths
+ * let slip, fixes what only narrows access or repeats a commitment, and reports the rest.
+ *
+ * | Check               | Anomaly                                                        | Action   |
+ * | ------------------- | -------------------------------------------------------------- | -------- |
+ * | `credential_status` | a current version references a revoked or needs_reauth credential | report |
+ * | `coverage`          | an agent has no credential for its model provider              | report   |
+ * | `unused_grant`      | a grant no current version or MCP assignment used for 30 days  | remove   |
+ * | `stuck_purge`       | a purge not finished 24 hours after it became due              | resume   |
+ * | `orphan_memory`     | memory D1 data of an agent the registry lacks or has deleted   | report   |
+ * | `version_drift`     | a desired version not applied for more than an hour            | re-push  |
+ *
+ * Each check reads at most {@link CHECK_LIMIT} rows per run after its own cursor, kept in
+ * `system_settings`, and commits its cursor before the next check starts, so a run that fails
+ * part-way resumes from the last committed cursor. Nothing in memory D1 or R2 is deleted here.
+ *
+ * @see docs/agents.md — Consistency check
+ *
+ * @module
+ */
+import * as v from 'valibot'
+import { safeFailure } from '../../lib/errors.ts'
+import { runBatch } from '../../lib/reylo.ts'
+import { memoryDb } from '../../memory/store/db.ts'
+import { listMemoryAgentIds } from '../../memory/store/purge.repository.ts'
+import type { ConsistencyCheck, ConsistencyFinding, ConsistencyReport } from '../../protocol.ts'
+import { auditStatement } from '../audit.service.ts'
+import {
+  deleteExpiredGrantStatement,
+  listAgentStatuses,
+  listBadCredentialRefs,
+  listGrantUse,
+  listStuckPurges,
+  listUncoveredAgents,
+  listVersionDrift,
+  markGrantReferencedStatement,
+  markGrantUnreferencedStatement,
+} from '../consistency.repository.ts'
+import { findSettingJson, upsertSetting } from '../settings.repository.ts'
+import { pushDesired } from './agents.service.ts'
+import { purgeAgent } from './purge.service.ts'
+import type { PurgeCall } from './purge.service.ts'
+
+/** Rows each check reads per run. */
+export const CHECK_LIMIT = 500
+/** How long a desired version may stay unapplied before it counts as drift. */
+export const DRIFT_AFTER_MS = 60 * 60_000
+/** How long a due purge may stay unfinished before it counts as stuck. */
+export const STUCK_PURGE_AFTER_MS = 24 * 60 * 60_000
+/** How long a grant may go unused before it is removed. */
+export const UNUSED_GRANT_AFTER_MS = 30 * 24 * 60 * 60_000
+/** Findings kept in the stored report. */
+const MAX_FINDINGS = 100
+
+/** The checks in the order a run makes them. */
+export const CONSISTENCY_CHECKS = [
+  'credential_status',
+  'coverage',
+  'unused_grant',
+  'stuck_purge',
+  'orphan_memory',
+  'version_drift',
+] as const satisfies readonly ConsistencyCheck[]
+
+/** What one check found in its page, and the cursor to continue from; none once it reached the end. */
+interface CheckResult {
+  findings: ConsistencyFinding[]
+  next?: string
+}
+
+/** The cursor after a page: its last key when the page was full, none when the check reached the end. */
+function nextCursor(keys: readonly string[]): string | undefined {
+  return keys.length >= CHECK_LIMIT ? keys.at(-1) : undefined
+}
+
+async function credentialStatus(call: PurgeCall, cursor: string): Promise<CheckResult> {
+  const rows = await listBadCredentialRefs(call.db, { cursor, limit: CHECK_LIMIT })
+  return {
+    findings: rows.map((row) => ({
+      check: 'credential_status',
+      agentId: row.agentId,
+      detail: `credential ${row.credentialId} for ${row.provider} is ${row.credentialStatus}`,
+      action: 'reported',
+    })),
+    next: nextCursor(rows.map((row) => row.cursorKey)),
+  }
+}
+
+async function coverage(call: PurgeCall, cursor: string): Promise<CheckResult> {
+  const rows = await listUncoveredAgents(call.db, { cursor, limit: CHECK_LIMIT })
+  return {
+    findings: rows.map((row) => ({
+      check: 'coverage',
+      agentId: row.agentId,
+      detail: `no credential for ${row.provider ?? 'its model provider'}`,
+      action: 'reported',
+    })),
+    next: nextCursor(rows.map((row) => row.agentId)),
+  }
+}
+
+async function unusedGrants(call: PurgeCall, cursor: string): Promise<CheckResult> {
+  const rows = await listGrantUse(call.db, { cursor, limit: CHECK_LIMIT })
+  const before = call.now - UNUSED_GRANT_AFTER_MS
+  const statements: D1PreparedStatement[] = []
+  const findings: ConsistencyFinding[] = []
+  for (const row of rows) {
+    const grant = { credentialId: row.credentialId, agentId: row.agentId }
+    if (row.referenced) {
+      if (row.unreferencedSince !== null)
+        statements.push(markGrantReferencedStatement(call.db, grant))
+    } else if (row.unreferencedSince === null) {
+      statements.push(markGrantUnreferencedStatement(call.db, { ...grant, since: call.now }))
+    } else if (row.unreferencedSince <= before) {
+      statements.push(
+        deleteExpiredGrantStatement(call.db, { ...grant, before }),
+        auditStatement(call.db, {
+          opId: `credential.grant.expire:${row.credentialId}:${row.agentId}:${row.unreferencedSince}`,
+          at: call.now,
+          source: 'system',
+          action: 'credential.grant.expire',
+          targetKind: 'agent',
+          targetId: row.agentId,
+          detail: { credentialId: row.credentialId, unreferencedSince: row.unreferencedSince },
+        }),
+      )
+      findings.push({
+        check: 'unused_grant',
+        agentId: row.agentId,
+        detail: `grant of credential ${row.credentialId} unused since ${new Date(row.unreferencedSince).toISOString()}`,
+        action: 'removed',
+      })
+    }
+  }
+  await runBatch(call.db, statements)
+  return { findings, next: nextCursor(rows.map((row) => row.cursorKey)) }
+}
+
+async function stuckPurges(call: PurgeCall, cursor: string): Promise<CheckResult> {
+  const rows = await listStuckPurges(call.db, {
+    cursor,
+    limit: CHECK_LIMIT,
+    before: call.now - STUCK_PURGE_AFTER_MS,
+  })
+  const findings: ConsistencyFinding[] = []
+  for (const row of rows) {
+    const after = await purgeAgent(call, row.agentId)
+    findings.push({
+      check: 'stuck_purge',
+      agentId: row.agentId,
+      detail: `purge stuck at ${row.purgeState ?? 'management'}; now ${after.status === 'deleted' ? 'deleted' : (after.purgeState ?? 'management')}`,
+      action: 'resumed',
+    })
+  }
+  return { findings, next: nextCursor(rows.map((row) => row.agentId)) }
+}
+
+async function orphanMemory(call: PurgeCall, cursor: string): Promise<CheckResult> {
+  const agentIds = await listMemoryAgentIds(memoryDb(call.env.MEMORY_DB), {
+    cursor,
+    limit: CHECK_LIMIT,
+  })
+  const statuses = new Map(
+    (await listAgentStatuses(call.db, agentIds)).map((row) => [row.agentId, row.status]),
+  )
+  const findings: ConsistencyFinding[] = []
+  for (const agentId of agentIds) {
+    const status = statuses.get(agentId)
+    // Provisioning, pausing, and deleting agents are mid-change; the purge removes a deleting one's data.
+    if (status !== undefined && status !== 'deleted') continue
+    findings.push({
+      check: 'orphan_memory',
+      agentId,
+      detail:
+        status === undefined ? 'memory of an unregistered agent' : 'memory of a deleted agent',
+      action: 'reported',
+    })
+  }
+  return { findings, next: nextCursor(agentIds) }
+}
+
+async function versionDrift(call: PurgeCall, cursor: string): Promise<CheckResult> {
+  const rows = await listVersionDrift(call.db, {
+    cursor,
+    limit: CHECK_LIMIT,
+    before: call.now - DRIFT_AFTER_MS,
+  })
+  const findings: ConsistencyFinding[] = []
+  for (const row of rows) {
+    const apply = await pushDesired(call, row.agentId)
+    findings.push({
+      check: 'version_drift',
+      agentId: row.agentId,
+      detail: `applied ${row.appliedVersion} of ${row.currentVersion}; after re-push ${apply.appliedVersion}`,
+      action: 'repushed',
+    })
+  }
+  return { findings, next: nextCursor(rows.map((row) => row.agentId)) }
+}
+
+const RUNNERS: Record<ConsistencyCheck, (call: PurgeCall, cursor: string) => Promise<CheckResult>> =
+  {
+    credential_status: credentialStatus,
+    coverage,
+    unused_grant: unusedGrants,
+    stuck_purge: stuckPurges,
+    orphan_memory: orphanMemory,
+    version_drift: versionDrift,
+  }
+
+const CheckSchema = v.picklist(CONSISTENCY_CHECKS)
+const CursorsSchema = v.record(v.string(), v.string())
+const ReportSchema = v.object({
+  startedAt: v.number(),
+  finishedAt: v.number(),
+  complete: v.boolean(),
+  failed: v.array(CheckSchema),
+  counts: v.object({
+    credential_status: v.number(),
+    coverage: v.number(),
+    unused_grant: v.number(),
+    stuck_purge: v.number(),
+    orphan_memory: v.number(),
+    version_drift: v.number(),
+  }),
+  findings: v.array(
+    v.object({
+      check: CheckSchema,
+      agentId: v.string(),
+      detail: v.string(),
+      action: v.picklist(['reported', 'removed', 'resumed', 'repushed']),
+    }),
+  ),
+})
+
+async function readCursors(call: PurgeCall): Promise<Map<ConsistencyCheck, string>> {
+  const raw = await findSettingJson(call.db, 'consistency_cursor')
+  const stored = raw === undefined ? {} : v.parse(CursorsSchema, JSON.parse(raw))
+  const cursors = new Map<ConsistencyCheck, string>()
+  for (const check of CONSISTENCY_CHECKS) {
+    const cursor = stored[check]
+    if (cursor !== undefined) cursors.set(check, cursor)
+  }
+  return cursors
+}
+
+async function writeCursors(call: PurgeCall, cursors: Map<ConsistencyCheck, string>) {
+  await upsertSetting(call.db, 'consistency_cursor', JSON.stringify(Object.fromEntries(cursors)))
+}
+
+/**
+ * Run every check once, within its bound. A failing check is recorded and skipped; the others
+ * still run. The report is stored for {@link consistencyReport}, and the run is audited as
+ * `consistency.check` with its counts and whether it was complete.
+ */
+export async function checkConsistency(call: PurgeCall): Promise<ConsistencyReport> {
+  const cursors = await readCursors(call)
+  const counts: Record<ConsistencyCheck, number> = {
+    credential_status: 0,
+    coverage: 0,
+    unused_grant: 0,
+    stuck_purge: 0,
+    orphan_memory: 0,
+    version_drift: 0,
+  }
+  const findings: ConsistencyFinding[] = []
+  const failed: ConsistencyCheck[] = []
+  let complete = true
+  for (const check of CONSISTENCY_CHECKS) {
+    try {
+      const result = await RUNNERS[check](call, cursors.get(check) ?? '')
+      counts[check] = result.findings.length
+      findings.push(...result.findings)
+      if (result.next === undefined) cursors.delete(check)
+      else {
+        cursors.set(check, result.next)
+        complete = false
+      }
+      await writeCursors(call, cursors)
+    } catch (error) {
+      console.error(`Consistency check ${check} failed`, safeFailure(error))
+      failed.push(check)
+      complete = false
+    }
+  }
+  const report: ConsistencyReport = {
+    startedAt: call.now,
+    finishedAt: Math.max(call.now, Date.now()),
+    complete,
+    failed,
+    counts,
+    findings: findings.slice(0, MAX_FINDINGS),
+  }
+  await upsertSetting(call.db, 'consistency_report', JSON.stringify(report))
+  await runBatch(call.db, [
+    auditStatement(call.db, {
+      opId: `consistency.check:${call.now}:${crypto.randomUUID()}`,
+      at: call.now,
+      source: 'system',
+      action: 'consistency.check',
+      targetKind: 'system',
+      targetId: 'consistency',
+      detail: { ...counts, complete, failed: [...failed] },
+    }),
+  ])
+  return report
+}
+
+/** The latest stored run, or `undefined` before the first. */
+export async function consistencyReport(
+  call: Pick<PurgeCall, 'db'>,
+): Promise<ConsistencyReport | undefined> {
+  const raw = await findSettingJson(call.db, 'consistency_report')
+  return raw === undefined ? undefined : v.parse(ReportSchema, JSON.parse(raw))
+}

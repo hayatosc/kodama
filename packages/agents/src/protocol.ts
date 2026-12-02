@@ -390,3 +390,37 @@ export interface MemoryPage {
   memories: MemoryView[]
   nextBefore?: string
 }
+
+/** A check of the daily consistency run. */
+export type ConsistencyCheck =
+  | 'credential_status'
+  | 'coverage'
+  | 'unused_grant'
+  | 'stuck_purge'
+  | 'orphan_memory'
+  | 'version_drift'
+
+/** One anomaly a consistency run found, and what it did about it. */
+export interface ConsistencyFinding {
+  check: ConsistencyCheck
+  /** The agent (or the agent ID of an orphaned memory scope) the finding is about. */
+  agentId: string
+  /** IDs and states only, never secrets: the credential, provider, versions, or purge step. */
+  detail: string
+  /** `reported` needs the operator; the others were done by the run. */
+  action: 'reported' | 'removed' | 'resumed' | 'repushed'
+}
+
+/** The latest daily consistency run, for the admin UI. */
+export interface ConsistencyReport {
+  startedAt: number
+  finishedAt: number
+  /** Whether every check reached the end of its rows; an incomplete run continues next time. */
+  complete: boolean
+  /** Checks that failed in this run; they resume from their last committed cursor. */
+  failed: ConsistencyCheck[]
+  /** Findings per check in this run. */
+  counts: Record<ConsistencyCheck, number>
+  /** The first findings of this run, at most 100. */
+  findings: ConsistencyFinding[]
+}

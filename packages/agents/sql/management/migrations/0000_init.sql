@@ -225,6 +225,7 @@ CREATE TABLE usage_ingestion (
 CREATE TABLE credential_grants (
   credential_id TEXT NOT NULL REFERENCES credentials (credential_id),
   agent_id TEXT NOT NULL REFERENCES agents (agent_id),
+  unreferenced_since INTEGER,
   PRIMARY KEY (credential_id, agent_id)
 );
 
@@ -239,7 +240,7 @@ CREATE TABLE agent_credential_refs (
 CREATE INDEX agent_credential_refs_by_credential ON agent_credential_refs (credential_id);
 
 CREATE TABLE system_settings (
-  key TEXT PRIMARY KEY NOT NULL CHECK (key IN ('install_id', 'reconcile_cursor', 'usage_sweep_cursor')),
+  key TEXT PRIMARY KEY NOT NULL CHECK (key IN ('install_id', 'reconcile_cursor', 'usage_sweep_cursor', 'consistency_cursor', 'consistency_report')),
   value_json TEXT NOT NULL
 );
 
