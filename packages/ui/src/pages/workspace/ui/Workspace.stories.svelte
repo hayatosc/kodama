@@ -66,7 +66,8 @@
   let provider = $state('anthropic')
   let model = $state('claude-sonnet-5-5')
   let agentTools = $state(tools.map((tool) => ({ ...tool })))
-  let approvals: DeferredCallView[] = $state([])
+  /** Deferred calls by agent: each conversation shows only its own agent's. */
+  let approvals: Record<string, DeferredCallView[]> = $state({})
 
   let nextEntry = 100
   let nextSubmission = 10
@@ -123,8 +124,8 @@
     live.dispatch(ids.kodama, event.runStart(1))
     live.dispatch(ids.kodama, event.messageStart())
     live.dispatch(ids.kodama, event.thinking('公式の変更履歴と突き合わせ中'))
-    live.remember(3, '出典のURLも添えて')
-    live.remember(4, '最後に3行で要約して')
+    live.remember(ids.kodama, 3, '出典のURLも添えて')
+    live.remember(ids.kodama, 4, '最後に3行で要約して')
     live.dispatch(ids.kodama, event.inbox(3, 4))
   }
   seed()
@@ -148,7 +149,7 @@
       }
       await wait(600)
       const submission = nextSubmission++
-      live.remember(submission, draft)
+      live.remember(ids.kodama, submission, draft)
       draft = ''
       emit(
         ids.kodama,
@@ -195,13 +196,13 @@
       emit(ids.kodama, event.unanswered(submission, 'overflow'))
       emit(ids.kodama, event.runEnd(submission))
     },
-    /** Stop: `cancel` ends the run and withdraws the queue. */
-    async cancel() {
-      const submission = ensureRun()
+    /** Stop: `cancel` ends the agent's run and withdraws its queue. */
+    async cancel(agentId: string = ids.kodama) {
+      const submission = agentId === ids.kodama ? ensureRun() : nextSubmission++
       await wait(800)
-      emit(ids.kodama, event.unanswered(submission, 'aborted'))
-      emit(ids.kodama, event.runEnd(submission))
-      emit(ids.kodama, event.inbox())
+      emit(agentId, event.unanswered(submission, 'aborted'))
+      emit(agentId, event.runEnd(submission))
+      emit(agentId, event.inbox())
     },
     /** `contact_agent`: a letter to research, its run on the request, and the answer back. */
     async contact() {
@@ -264,9 +265,12 @@
           toolResultEntry(nextEntry++, callId, 'execute_code', deferred),
         ),
       )
-      approvals = [
-        { ...pendingApproval, createdAt: Date.now(), expiresAt: Date.now() + 86_400_000 },
-      ]
+      approvals = {
+        ...approvals,
+        [ids.kodama]: [
+          { ...pendingApproval, createdAt: Date.now(), expiresAt: Date.now() + 86_400_000 },
+        ],
+      }
     },
     /** A reservation wakes scheduler: it stretches, writes, and goes back to sleep. */
     async alarm() {
@@ -361,13 +365,13 @@
     }}
     onqueue={(text) => {
       const submission = nextSubmission++
-      live.remember(submission, text)
+      live.remember(currentAgentId, submission, text)
       emit(
         currentAgentId,
         event.inbox(...live.queue(currentAgentId).map((item) => item.submissionId), submission),
       )
     }}
-    oncancel={() => actions.cancel()}
+    oncancel={() => actions.cancel(currentAgentId)}
   />
 {/snippet}
 
@@ -393,13 +397,16 @@
     <Transcript
       live={live.live(currentAgentId)}
       agents={agentsNow}
-      {approvals}
+      approvals={approvals[currentAgentId] ?? []}
       onresolve={(approvalId, decision) => {
-        approvals = approvals.map((call) =>
-          call.approvalId === approvalId
-            ? { ...call, state: decision === 'approve' ? 'approved' : 'denied' }
-            : call,
-        )
+        approvals = {
+          ...approvals,
+          [currentAgentId]: (approvals[currentAgentId] ?? []).map((call) =>
+            call.approvalId === approvalId
+              ? { ...call, state: decision === 'approve' ? 'approved' : 'denied' }
+              : call,
+          ),
+        }
       }}
     />
   </Workspace>

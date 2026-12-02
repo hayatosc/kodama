@@ -174,7 +174,10 @@ type JsonValue = ToolArgs[string]
 function jsonOf(value: unknown): JsonValue | undefined {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
-  if (Array.isArray(value)) return value.flatMap((item) => jsonOf(item) ?? [])
+  if (Array.isArray(value)) {
+    // Keep nulls and nested arrays; drop only what JSON cannot hold.
+    return value.map(jsonOf).filter((item) => item !== undefined)
+  }
   if (isRecord(value)) return argsOf(value)
   return undefined
 }
@@ -218,8 +221,10 @@ function append(live: AgentLive, entry: EntryRecord, at: number): AgentLive {
         [result.toolCallId]: {
           state: result.error ? 'error' : 'done',
           result: result.result,
+          // A repeated delivery without a duration keeps the one already recorded.
           durationMs:
-            result.durationMs ?? (before?.startedAt === undefined ? 0 : at - before.startedAt),
+            result.durationMs ??
+            (before?.startedAt === undefined ? (before?.durationMs ?? 0) : at - before.startedAt),
         },
       },
     }

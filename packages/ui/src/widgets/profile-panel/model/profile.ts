@@ -69,28 +69,42 @@ const pad = (value: number) => String(value).padStart(2, '0')
 
 /**
  * How a reservation repeats, in a few words: 「毎日 09:00」, 「平日 08:30」, 「毎週日曜 09:00」,
- * 「30分ごと」, or 「11/7 09:00 に1回」. Cron rules outside these shapes keep their expression.
+ * 「30分ごと」, 「90秒ごと」, or 「11/7 09:00 に1回」. A cron rule keeps its own wall-clock time and
+ * names its time zone when it differs from the device's; rules outside these shapes keep their
+ * expression.
+ *
+ * @param deviceZone - The device's IANA time zone, which the panel's other times are in.
  */
-export function formatRule(rule: ScheduleRule): string {
+export function formatRule(
+  rule: ScheduleRule,
+  deviceZone: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
   if (rule.kind === 'once') {
     const at = new Date(rule.start)
     return `${at.getMonth() + 1}/${at.getDate()} ${pad(at.getHours())}:${pad(at.getMinutes())} に1回`
   }
   if (rule.kind === 'interval') {
-    const minutes = Math.round(rule.every / 60_000)
+    if (rule.every % 60_000 !== 0) return `${Math.round(rule.every / 1000)}秒ごと`
+    const minutes = rule.every / 60_000
     if (minutes % 1440 === 0) return `${minutes / 1440}日ごと`
     if (minutes % 60 === 0) return `${minutes / 60}時間ごと`
     return `${minutes}分ごと`
   }
-  const [minute, hour, dayOfMonth, month, dayOfWeek] = rule.expression.split(' ')
-  if (!/^\d+$/.test(minute ?? '') || !/^\d+$/.test(hour ?? '')) return rule.expression
-  if (dayOfMonth !== '*' || month !== '*') return rule.expression
+  const words = cronWords(rule.expression)
+  return rule.timezone === deviceZone ? words : `${words}（${rule.timezone}）`
+}
+
+/** A five-field cron expression in words, or the expression itself outside the usual shapes. */
+function cronWords(expression: string): string {
+  const [minute, hour, dayOfMonth, month, dayOfWeek] = expression.split(' ')
+  if (!/^\d+$/.test(minute ?? '') || !/^\d+$/.test(hour ?? '')) return expression
+  if (dayOfMonth !== '*' || month !== '*') return expression
   const time = `${pad(Number(hour))}:${pad(Number(minute))}`
   if (dayOfWeek === '*') return `毎日 ${time}`
   if (dayOfWeek === '1-5') return `平日 ${time}`
   const day = WEEKDAYS[Number(dayOfWeek)]
   if (/^[0-6]$/.test(dayOfWeek ?? '') && day) return `毎週${day}曜 ${time}`
-  return rule.expression
+  return expression
 }
 
 /** The reservations the panel lists: the ones that still run or wait to resume. */

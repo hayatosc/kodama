@@ -93,12 +93,31 @@ describe('createLiveWorkspace', () => {
     live.dispose()
   })
 
+  test('settles a queued or failed registry row once a run succeeds', () => {
+    const live = createLiveWorkspace(
+      () => agents,
+      () => 1000,
+    )
+    expect(live.agents.find((row) => row.agentId === ids.scheduler)?.status).toBe('queued')
+    live.dispatch(ids.scheduler, event.runStart(1))
+    live.dispatch(ids.scheduler, event.done(1, 1, 2))
+    live.dispatch(ids.scheduler, event.inbox())
+    live.dispatch(ids.scheduler, event.runEnd(1))
+    expect(live.agents.find((row) => row.agentId === ids.scheduler)?.status).toBe('live')
+    live.dispatch(ids.mailer, event.runStart(1))
+    live.dispatch(ids.mailer, event.done(1, 1, 2))
+    live.dispatch(ids.mailer, event.runEnd(1))
+    expect(live.agents.find((row) => row.agentId === ids.mailer)?.status).toBe('live')
+    live.dispose()
+  })
+
   test('lists the queue with the text this screen sent', () => {
     const live = createLiveWorkspace(
       () => agents,
       () => 1000,
     )
-    live.remember(3, '出典のURLも添えて')
+    live.remember(ids.kodama, 3, '出典のURLも添えて')
+    live.remember(ids.research, 3, 'research への別の依頼')
     live.dispatch(ids.kodama, event.inbox(3, 4))
     expect(live.queue(ids.kodama)).toEqual([
       { submissionId: 3, text: '出典のURLも添えて' },

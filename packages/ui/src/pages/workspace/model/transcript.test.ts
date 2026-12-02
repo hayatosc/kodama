@@ -123,6 +123,27 @@ describe('applyEvent on a snapshot mid-tool', () => {
   })
 })
 
+describe('tool calls', () => {
+  test('keep nulls and nested arrays in their arguments', () => {
+    const args = { values: [null, [1, 2]], flag: null }
+    const live = play([event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'x', args)]))])
+    expect(live.items).toEqual([{ kind: 'tool', key: 'e2.0', toolCallId: 't1', name: 'x', args }])
+  })
+
+  test('keep their duration when the result arrives again without one', () => {
+    const result = toolResultEntry(3, 't1', 'web_search', '5 件')
+    const live = play(
+      [
+        event.toolStart('t1', 'web_search', {}),
+        event.toolEnd('t1', 'web_search', result),
+        event.entry(result),
+      ],
+      1000,
+    )
+    expect(live.tools['t1']?.durationMs).toBe(1)
+  })
+})
+
 describe('tool_execution_end without a result', () => {
   test('marks the call failed and does not cheer', () => {
     const live = play([

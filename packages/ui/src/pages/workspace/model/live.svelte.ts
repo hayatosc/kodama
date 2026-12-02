@@ -15,13 +15,16 @@ import {
   type AgentLive,
   type TurnItem,
 } from './transcript.js'
-import type { AgentPose } from '#entities/agent/index.js'
+import type { AgentPose, RunState } from '#entities/agent/index.js'
 import type { QueuedMessage } from '#features/compose-message/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
 /** A letter flying from one agent's avatar to another's, for `contact_agent`. */
 export type Flight = { id: number; from: string; to: string }
+
+/** States the events decide once an agent has any; the rest come from the registry. */
+const TRANSIENT: ReadonlySet<RunState> = new Set(['running', 'queued', 'error'])
 
 /** Poses an agent rests in between runs; any other registry pose rests as `idle`. */
 const RESTING: ReadonlySet<AgentPose> = new Set(['idle', 'live', 'sleep', 'worried', 'paused'])
@@ -64,8 +67,9 @@ export function createLiveWorkspace(
 ) {
   const lives: Record<string, AgentLive> = $state({})
   const lastAt: Record<string, number> = $state({})
-  /** Follow-ups this screen sent, by submission ID, so the queue can show their text. */
-  const sent: Record<number, string> = $state({})
+  /** Follow-ups this screen sent, by agent and submission ID, so the queue can show their text. */
+  const sent: Record<string, string> = $state({})
+  const sentKey = (agentId: string, submissionId: number) => `${agentId}/${submissionId}`
   let flights: Flight[] = $state([])
   let now = $state(clock())
   let nextFlight = 0
@@ -108,13 +112,15 @@ export function createLiveWorkspace(
     const live = lives[row.agentId]
     if (!live || row.status === 'paused' || row.status === 'archived') return row
     const rest = RESTING.has(row.avatar.pose) ? row.avatar.pose : 'idle'
+    // Running, failed, and queued are what the events say now; the registry's word for them is
+    // older, so once an agent has events it settles on `live` unless one of them still holds.
     const status = live.running
       ? 'running'
       : failed(live)
         ? 'error'
         : live.inbox.length > 0
           ? 'queued'
-          : row.status === 'running'
+          : TRANSIENT.has(row.status)
             ? 'live'
             : row.status
     const at = lastAt[row.agentId]
@@ -150,7 +156,7 @@ export function createLiveWorkspace(
     queue(agentId: string): QueuedMessage[] {
       return (lives[agentId]?.inbox ?? []).map((submissionId) => ({
         submissionId,
-        text: sent[submissionId] ?? 'ほかの画面から送ったメッセージ',
+        text: sent[sentKey(agentId, submissionId)] ?? 'ほかの画面から送ったメッセージ',
       }))
     },
     /** One event from an agent's stream. */
@@ -161,9 +167,9 @@ export function createLiveWorkspace(
       lastAt[agentId] = now
       wake()
     },
-    /** Remembers the text of a follow-up this screen sent, by its submission ID. */
-    remember(submissionId: number, text: string): void {
-      sent[submissionId] = text
+    /** Remembers the text of a follow-up this screen sent; submission IDs are per agent. */
+    remember(agentId: string, submissionId: number, text: string): void {
+      sent[sentKey(agentId, submissionId)] = text
     },
     /** A letter arrived. */
     land(id: number): void {
