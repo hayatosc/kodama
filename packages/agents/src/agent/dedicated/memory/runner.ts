@@ -8,6 +8,8 @@
  *
  * @module
  */
+import { managementDb } from '../../../control-plane/db.ts'
+import { isRemovedAgent } from '../../../control-plane/registry.service.ts'
 import { safeFailure } from '../../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -148,11 +150,26 @@ async function pruneIfNeeded(ctx: MemoryAgentContext): Promise<void> {
   if (await needsPrune(ctx.storage, await ctx.local())) await ctx.prune()
 }
 
+/** The working agent a job is about, if any: its source, or the owner of the scope it consolidates. */
+function jobAgentId(job: MemoryJob): string | undefined {
+  if ('sourceAgentId' in job) return job.sourceAgentId
+  return job.scope.startsWith('agent:') ? job.scope.slice('agent:'.length) : undefined
+}
+
 async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   const local = await ctx.local()
   const started = startJob(local, queued)
   if (started === undefined) return
   const { row, job } = started
+  // A deleted agent's object must not be reached again, and its memory is being purged.
+  const agentId = jobAgentId(job)
+  if (
+    agentId !== undefined &&
+    (await isRemovedAgent(managementDb(ctx.env.MANAGEMENT_DB), agentId))
+  ) {
+    settleJob(local, row.jobId, 'declined')
+    return
+  }
   // This survives eviction before Pi resumes. Every stream freezes its own copy.
   ctx.storage.kv.put(USAGE_CONTEXT_KEY, {
     jobId: row.jobId,

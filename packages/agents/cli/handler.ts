@@ -69,6 +69,7 @@ type Management = Pick<
   | 'resumeAgent'
   | 'archiveAgent'
   | 'restoreAgent'
+  | 'deleteAgent'
 >
 
 /** Resolve an existing agent without provisioning unrelated initial agents. */
@@ -207,6 +208,7 @@ export async function handleCli(
     if (action === 'resume') return Response.json(await management.resumeAgent(agentId))
     if (action === 'archive') return Response.json(await management.archiveAgent(agentId))
     if (action === 'restore') return Response.json(await management.restoreAgent(agentId))
+    if (action === 'delete') return Response.json(await management.deleteAgent(agentId))
     if (action === 'snapshot') return Response.json(await service.snapshot(agentId))
     if (action === 'cancel') {
       await service.cancel(agentId)

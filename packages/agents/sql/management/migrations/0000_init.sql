@@ -9,6 +9,7 @@ CREATE TABLE agents (
   slug TEXT,
   status TEXT NOT NULL CHECK (status IN ('provisioning', 'active', 'pausing', 'paused', 'archived', 'deleting', 'deleted')),
   purge_state TEXT CHECK (purge_state IN ('management', 'memory', 'archive', 'object', 'done')),
+  purge_after INTEGER,
   current_version INTEGER NOT NULL,
   applied_version INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,

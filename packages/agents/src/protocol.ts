@@ -187,6 +187,8 @@ export interface AgentSummary {
   appliedVersion: number
   /** Whether the desired version is not applied yet. */
   pending: boolean
+  /** When a `deleting` agent's data is purged; set only while it is deleting. */
+  purgeAfter?: number
   createdAt: number
   updatedAt: number
 }

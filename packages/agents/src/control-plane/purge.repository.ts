@@ -1,0 +1,84 @@
+/**
+ * Data-access repository for deleting agents from management D1: the move to `deleting`, the purge
+ * steps, and the tombstone.
+ *
+ * @see docs/agents.md — Lifecycle
+ *
+ * @module
+ */
+import { prepareQuery } from '../lib/reylo.ts'
+import type { AgentStatus } from '../protocol.ts'
+import { parseAgentRow } from './db.ts'
+import type { AgentRow, ManagementDb, PURGE_STATES } from './db.ts'
+import { queries } from './queries/index.ts'
+
+/** A step of the purge, in order; `done` follows the last. */
+export type PurgeState = (typeof PURGE_STATES)[number]
+
+/**
+ * Prepare the move of a working agent from `expected` to `deleting`, starting its purge at the
+ * management step once `purgeAfter` has passed.
+ */
+export function deleteAgentStatement(
+  db: ManagementDb,
+  params: { agentId: string; expected: AgentStatus; purgeAfter: number; updatedAt: number },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateAgentDelete, params)
+}
+
+/** Deleting agents whose grace period has passed, the longest waiting first. */
+export async function listDuePurges(
+  db: ManagementDb,
+  now: number,
+  limit: number,
+): Promise<AgentRow[]> {
+  const rows = await queries.listAgentsDuePurge.run(db, { now, limit })
+  return rows.map(parseAgentRow)
+}
+
+/**
+ * Prepare the removal of everything management D1 holds for one agent except its registry row and
+ * its usage and audit history: grants, credential references, MCP assignments and requests, and
+ * configuration versions.
+ */
+export function purgeManagementStatements(
+  db: ManagementDb,
+  agentId: string,
+): D1PreparedStatement[] {
+  return [
+    prepareQuery(db, queries.deletePurgeCredentialGrants, { agentId }),
+    prepareQuery(db, queries.deletePurgeCredentialRefs, { agentId }),
+    prepareQuery(db, queries.deletePurgeMcpAssignments, { agentId }),
+    prepareQuery(db, queries.deletePurgeMcpIntents, { agentId }),
+    prepareQuery(db, queries.deletePurgeMcpProposals, { agentId }),
+    prepareQuery(db, queries.deletePurgeMcpRequests, { agentId }),
+    prepareQuery(db, queries.deletePurgeConfigVersions, { agentId }),
+  ]
+}
+
+/**
+ * Prepare the advance of a deleting agent's purge from `expected` to `next`; it changes nothing
+ * when another run advanced it first. `releaseSlug` frees the slug for reuse.
+ */
+export function purgeStepStatement(
+  db: ManagementDb,
+  params: { agentId: string; expected: PurgeState; next: PurgeState; releaseSlug: boolean },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updatePurgeStep, {
+    agentId: params.agentId,
+    expected: params.expected,
+    next: params.next,
+    releaseSlug: params.releaseSlug ? 1 : 0,
+  })
+}
+
+/** Prepare the final move of a purged agent to `deleted`, leaving its row as a tombstone. */
+export function purgedStatements(
+  db: ManagementDb,
+  params: { agentId: string; updatedAt: number },
+): D1PreparedStatement[] {
+  return [
+    prepareQuery(db, queries.updateAgentPurged, params),
+    prepareQuery(db, queries.deletePurgeUsageIngestion, { agentId: params.agentId }),
+  ]
+}

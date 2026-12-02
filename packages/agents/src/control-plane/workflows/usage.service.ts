@@ -5,6 +5,32 @@ import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { ingestUsage, usageCheckpoint } from '../usage.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 
+/**
+ * Ingest up to `pages` pages of one object's finished invocations into the daily totals.
+ *
+ * @returns Whether the object has no more usage to ingest; `false` while more remains or an
+ * unfinished invocation holds it back.
+ */
+export async function drainUsage(
+  call: ManagementCall,
+  source: { agentId: string; objectName: string },
+  pages: number,
+): Promise<boolean> {
+  const object = call.env.AGENTS.getByName(source.objectName)
+  for (let pageNumber = 0; pageNumber < pages; pageNumber++) {
+    const before = (await usageCheckpoint(call.db, source.agentId))?.lastSeq ?? 0
+    await object.acknowledgeUsage(before)
+    using page = await object.usageSince(before, 20)
+    await ingestUsage(call.db, source.agentId, before, page, call.now)
+    const committed = await usageCheckpoint(call.db, source.agentId)
+    await object.acknowledgeUsage(committed?.lastSeq ?? before)
+    if (!page.more) return true
+    // An unfinished invocation holds the prefix back; try again on a later sweep.
+    if (page.through === before) return false
+  }
+  return false
+}
+
 /** Drain a small prefix per source, persisting sweep continuation even when a source fails. */
 export async function aggregateUsage(call: ManagementCall): Promise<void> {
   const rawCursor = await findSettingJson(call.db, 'usage_sweep_cursor')
@@ -17,17 +43,10 @@ export async function aggregateUsage(call: ManagementCall): Promise<void> {
       : []
   const rows = [...after, ...wrapped]
   for (const source of rows) {
+    // A purged agent's object is gone; reaching it would recreate its storage.
+    if (source.status === 'deleted') continue
     try {
-      const object = call.env.AGENTS.getByName(source.objectName)
-      for (let pageNumber = 0; pageNumber < 5; pageNumber++) {
-        const before = (await usageCheckpoint(call.db, source.agentId))?.lastSeq ?? 0
-        await object.acknowledgeUsage(before)
-        using page = await object.usageSince(before, 20)
-        await ingestUsage(call.db, source.agentId, before, page, call.now)
-        const committed = await usageCheckpoint(call.db, source.agentId)
-        await object.acknowledgeUsage(committed?.lastSeq ?? before)
-        if (!page.more || page.through === before) break
-      }
+      await drainUsage(call, source, 5)
     } catch (error) {
       console.error('Usage aggregation failed', source.agentId, safeFailure(error))
     }

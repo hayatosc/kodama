@@ -111,7 +111,7 @@ export async function pushVersion(
  */
 export async function pushDesired(call: ManagementCall, agentId: string): Promise<ApplyResult> {
   const row = await agentRow(call.db, agentId)
-  if (row.appliedVersion >= row.currentVersion) {
+  if (row.appliedVersion >= row.currentVersion || isRemoved(row)) {
     return { state: 'stale', appliedVersion: row.appliedVersion }
   }
   const settings = await storedSettings(call, agentId, row.currentVersion)
@@ -266,7 +266,7 @@ export async function renameAgent(
   agentId: string,
   change: RenameAgentRequest,
 ): Promise<AgentSummary> {
-  await agentRow(call.db, agentId)
+  assertNotRemoved(await agentRow(call.db, agentId))
   try {
     await runBatch(call.db, [
       renameAgentStatement(call.db, {
@@ -295,6 +295,18 @@ export async function renameAgent(
   return getAgent(call, agentId)
 }
 
+/** Whether a deleted agent's row; it takes no more versions, names, or pushes. */
+function isRemoved(row: Pick<AgentRow, 'status'>): boolean {
+  return row.status === 'deleting' || row.status === 'deleted'
+}
+
+/**
+ * @throws {@link Error} Starting `agent_unavailable:`, when the agent is deleting or deleted.
+ */
+function assertNotRemoved(row: Pick<AgentRow, 'agentId' | 'status'>): void {
+  if (isRemoved(row)) throw new Error(`agent_unavailable: ${row.agentId} is ${row.status}`)
+}
+
 function versionConflict(agentId: string, expected: number): Error {
   return new Error(`version_conflict: agent ${agentId} is no longer at version ${expected}`)
 }
@@ -319,6 +331,7 @@ async function writeVersion(
     const settings = await storedSettings(call, agentId, version)
     return { version, apply: await pushVersion(call.env, call.db, row, version, settings) }
   }
+  assertNotRemoved(await agentRow(call.db, agentId))
   const earlier = await replayed()
   if (earlier !== undefined) return earlier
   const row = await agentRow(call.db, agentId)

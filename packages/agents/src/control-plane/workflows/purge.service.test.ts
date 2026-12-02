@@ -1,0 +1,232 @@
+/**
+ * Deleting refuses all execution at once; after the grace period the purge removes the agent's
+ * data step by step, resumes after a failure, keeps shared data, and never recreates the object.
+ *
+ * @module
+ */
+import { runInDurableObject } from 'cloudflare:test'
+import { env } from 'cloudflare:workers'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { STATUS_KEY } from '../../agent/runtime/restrictions.ts'
+import { uuidv7 } from '../../lib/uuid.ts'
+import { agentScope } from '../../memory/store/db.ts'
+import { listActiveRecordContents } from '../../memory/store/records.repository.ts'
+import { testCredentialRefs } from '../../testing/credentials.ts'
+import { agentService, management, newAgentId, seedOnce } from '../../testing/management.ts'
+import { db, memoryAgent, write } from '../../testing/memory.ts'
+import { modelResponse, rpcRejection, waitForAnswer } from '../../testing/rpc.ts'
+import {
+  listAllAgentCredentialRefs,
+  listAllConfigVersions,
+  listAllCredentialGrants,
+  listAuditByTarget,
+} from '../../testing/test-db.repository.ts'
+import { defaultAgentSettings } from '../config.ts'
+import { managementDb } from '../db.ts'
+import { createAgentModels } from '../models.ts'
+import { findAgentById } from '../registry.repository.ts'
+import { PURGE_GRACE_MS } from './lifecycle.service.ts'
+import { agentR2Prefixes, purgeAgent, purgeAgents } from './purge.service.ts'
+import { aggregateUsage } from './usage.service.ts'
+// Load the provider outside short-lived DO requests.
+import '@earendil-works/pi-ai/api/openai-responses'
+
+beforeAll(seedOnce)
+afterEach(() => vi.restoreAllMocks())
+
+const DAY = 24 * 60 * 60_000
+
+function call(now: number) {
+  return {
+    env,
+    db: managementDb(env.MANAGEMENT_DB),
+    models: createAgentModels(),
+    source: 'system' as const,
+    now,
+  }
+}
+
+/** A time after the grace period of an agent deleted now. */
+const later = () => Date.now() + PURGE_GRACE_MS + DAY
+
+/** Purge one agent as the cron would, once its grace period has passed. */
+function purgeLater(agentId: string) {
+  return purgeAgent(call(later()), agentId)
+}
+
+/**
+ * The tables and keys left in the object's storage, read in its running instance. A new instance
+ * would open its tables again, so the purged instance itself is where storage is seen empty.
+ */
+async function storedNames(agentId: string): Promise<string[]> {
+  return runInDurableObject(env.AGENTS.getByName(agentId), (_, state) => [
+    ...state.storage.sql
+      .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .toArray()
+      .map((row) => row.name)
+      .filter((name) => !name.startsWith('_cf_') && !name.startsWith('sqlite_')),
+    ...[...state.storage.kv.list()].map(([key]) => key),
+  ])
+}
+
+/** A working agent with a slug, version, grants, a conversation, memory, and R2 data. */
+async function populatedAgent() {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+  const slug = `doomed-${uuidv7().slice(-12)}`
+  const created = await agentService().createAgent({
+    requestId: uuidv7(),
+    displayName: 'Doomed',
+    slug,
+    settings: { ...defaultAgentSettings(env), credentials: await testCredentialRefs() },
+  })
+  const { agentId } = created
+  await agentService().sendMessage(agentId, { requestId: 'hello', content: 'Hello' })
+  await waitForAnswer(agentId, 'hello')
+  await write({ scope: agentScope(agentId), kind: 'fact', content: 'Own', sourceAgentId: agentId })
+  await write({
+    scope: 'shared:team',
+    kind: 'fact',
+    content: `Shared from ${agentId}`,
+    sourceAgentId: agentId,
+  })
+  for (const prefix of agentR2Prefixes(agentId)) await env.ARCHIVE.put(`${prefix}object`, 'x')
+  return { agentId, slug }
+}
+
+async function r2Keys(agentId: string): Promise<string[]> {
+  const keys: string[] = []
+  for (const prefix of agentR2Prefixes(agentId))
+    keys.push(...(await env.ARCHIVE.list({ prefix })).objects.map((object) => object.key))
+  return keys
+}
+
+describe('delete', () => {
+  it('refuses execution and management at once, and is idempotent', async () => {
+    const agentId = await newAgentId()
+    const deleted = await agentService().deleteAgent(agentId)
+    expect(deleted.status).toBe('deleting')
+    expect(deleted.purgeAfter).toBeGreaterThan(Date.now() + PURGE_GRACE_MS - DAY)
+    expect(
+      await runInDurableObject(env.AGENTS.getByName(agentId), (_, state) =>
+        state.storage.kv.get(STATUS_KEY),
+      ),
+    ).toBe('deleting')
+
+    const { settings } = await agentService().getConfig(agentId)
+    const refused = [
+      () => agentService().sendMessage(agentId, { requestId: 'x', content: 'Hi' }),
+      () => agentService().snapshot(agentId),
+      () => agentService().renameAgent(agentId, { displayName: 'Renamed' }),
+      () =>
+        agentService().updateConfig(agentId, { requestId: uuidv7(), expectedVersion: 1, settings }),
+    ]
+    for (const attempt of refused)
+      expect(await rpcRejection(attempt())).toMatch(/agent_unavailable/)
+    expect(await rpcRejection(agentService().resumeAgent(agentId))).toMatch(/lifecycle_conflict/)
+    expect((await agentService().deleteAgent(agentId)).status).toBe('deleting')
+
+    // Nothing is purged before the grace period has passed.
+    await purgeAgent(call(Date.now()), agentId)
+    expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
+  })
+})
+
+describe('purge', () => {
+  it('removes the agent data, keeps shared data and the tombstone, and frees the slug', async () => {
+    const { agentId, slug } = await populatedAgent()
+    expect(await storedNames(agentId)).not.toEqual([])
+    await agentService().deleteAgent(agentId)
+    // The cron purges every due agent.
+    const result = await purgeAgents(call(later()))
+    expect(result.purged).toBeGreaterThanOrEqual(1)
+
+    const row = await findAgentById(management, agentId)
+    expect(row).toMatchObject({ status: 'deleted', purgeState: 'done', slug: null })
+    expect(
+      (await listAllConfigVersions(management)).filter((version) => version.agentId === agentId),
+    ).toEqual([])
+    expect(
+      (await listAllCredentialGrants(management)).filter((grant) => grant.agentId === agentId),
+    ).toEqual([])
+    expect(
+      (await listAllAgentCredentialRefs(management)).filter((ref) => ref.agentId === agentId),
+    ).toEqual([])
+    expect(await listActiveRecordContents(db, agentScope(agentId))).toEqual([])
+    expect(await listActiveRecordContents(db, 'shared:team')).toContain(`Shared from ${agentId}`)
+    expect(await r2Keys(agentId)).toEqual([])
+    expect(await storedNames(agentId)).toEqual([])
+    expect(
+      (await listAuditByTarget(management, { targetId: agentId })).map((a) => a.action),
+    ).toEqual(
+      expect.arrayContaining([
+        'agent.delete',
+        'agent.purge.management',
+        'agent.purge.memory',
+        'agent.purge.archive',
+        'agent.purge',
+      ]),
+    )
+    // The UUID stays taken by the tombstone, and the slug can name a new agent.
+    const again = await agentService().createAgent({
+      requestId: uuidv7(),
+      displayName: 'Reuses the slug',
+      slug,
+      settings: { ...defaultAgentSettings(env), credentials: await testCredentialRefs() },
+    })
+    expect(again.agentId).not.toBe(agentId)
+    // Running it again changes nothing.
+    expect(await purgeLater(agentId)).toMatchObject({ status: 'deleted', purgeState: 'done' })
+    expect(await storedNames(agentId)).toEqual([])
+  })
+
+  it('resumes from the step that failed', async () => {
+    const { agentId } = await populatedAgent()
+    await agentService().deleteAgent(agentId)
+    const list = vi.spyOn(env.ARCHIVE, 'list').mockRejectedValueOnce(new Error('R2 is down'))
+    expect(await rpcRejection(purgeLater(agentId))).toMatch(/R2 is down/)
+    expect((await findAgentById(management, agentId))?.purgeState).toBe('archive')
+    list.mockRestore()
+    expect(await purgeLater(agentId)).toMatchObject({ status: 'deleted', purgeState: 'done' })
+    expect(await r2Keys(agentId)).toEqual([])
+  })
+
+  it('never recreates a purged object from late jobs, sweeps, or messages', async () => {
+    const { agentId } = await populatedAgent()
+    await agentService().deleteAgent(agentId)
+    await purgeLater(agentId)
+    expect(await storedNames(agentId)).toEqual([])
+
+    const status = await memoryAgent().enqueue({
+      kind: 'extract',
+      sourceAgentId: agentId,
+      afterEntry: 0,
+    })
+    await expect
+      .poll(async () => (await memoryAgent().jobStatus(status.jobId))?.outcome, {
+        timeout: 10_000,
+      })
+      .toBe('declined')
+    await aggregateUsage(call(Date.now()))
+    expect(
+      await rpcRejection(agentService().sendMessage(agentId, { requestId: 'y', content: 'Hi' })),
+    ).toMatch(/agent_unavailable/)
+    expect(await rpcRejection(agentService().deleteAgent(agentId))).toBe('accepted')
+    expect(await storedNames(agentId)).toEqual([])
+  })
+
+  it('declines queued memory jobs about a deleted agent', async () => {
+    const agentId = await newAgentId()
+    await agentService().deleteAgent(agentId)
+    const status = await memoryAgent().enqueue({
+      kind: 'remember',
+      sourceAgentId: agentId,
+      content: 'Too late',
+      sourceEntries: { from: 1, to: 1 },
+    })
+    await expect
+      .poll(async () => (await memoryAgent().jobStatus(status.jobId))?.outcome, {
+        timeout: 10_000,
+      })
+      .toBe('declined')
+  })
+})

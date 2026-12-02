@@ -1729,4 +1729,28 @@ export class Agent extends DurableObject<AgentEnv> {
   protected onConsolidate(_now: number): Promise<{ scopes: number }> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
   }
+
+  /**
+   * Decline the queued memory jobs about a purged agent. Only the memory agent has jobs.
+   *
+   * @returns How many jobs were declined.
+   * @throws Always, unless overridden by `MemoryAgent`.
+   */
+  declineMemoryJobsOf(agentId: string): Promise<number> {
+    return this.onDeclineMemoryJobsOf(parseAgentId(agentId))
+  }
+
+  /** Dedicated job cleanup; working agents have no job queue. */
+  protected onDeclineMemoryJobsOf(_agentId: string): Promise<number> {
+    return Promise.reject(new Error('Only the memory agent takes jobs'))
+  }
+
+  /**
+   * Remove all of this object's storage and its alarm: the last step of purging a deleted agent.
+   * The registry guards every path to the object first, so nothing recreates its storage after.
+   */
+  async purgeStorage(): Promise<void> {
+    await this.ctx.storage.deleteAlarm()
+    await this.ctx.storage.deleteAll()
+  }
 }

@@ -403,7 +403,33 @@ in is a harmless repeat; any other move outside the table is refused with `lifec
   History, memory, configuration, notifications, and usage stay readable; nothing can be sent.
 - **Restore** (`restoreAgent`): `archived` → `active`.
 
-Delete is defined here and carried out by later work.
+- **Delete** (`deleteAgent`): `provisioning`, `active`, `paused`, or `archived` → `deleting`, with
+  `purge_after` seven days later (`agent.delete`). From then on everything is refused: chat,
+  reads through `AgentService`, configuration writes and renames, reservations, inbox events,
+  messages from other agents, memory jobs about the agent, and model requests with its
+  credentials. The object stops as with a pause. A repeated delete returns the row.
+
+After the grace period, the daily cron's purge
+([`src/control-plane/workflows/purge.service.ts`](../packages/agents/src/control-plane/workflows/purge.service.ts))
+removes the agent's data, a few agents per run. It resumes from the step in `purge_state`, and each
+step is idempotent and writes its own audit row:
+
+1. `management` (one batch): credential grants and references, MCP assignments, intents, requests,
+   and proposals, and configuration versions; the slug is released for reuse.
+2. `memory`: the memory agent declines queued jobs about the agent; then its own scope's records
+   with their search terms and ledger rows, its skills, task progress, extraction checkpoint, scope
+   revision, and archive segment rows are deleted in bounded batches.
+3. `archive`: its R2 transcript archive (`archive/<uuid>/`) and artifacts (`artifacts/<uuid>/`), a
+   bounded number of list pages per run.
+4. `object`: its remaining usage is ingested into the daily totals, then the object's storage and
+   alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge`).
+
+Shared-space records (including ones the agent wrote), shared credentials, daily usage totals, and
+the audit log stay. The UUID is never reused. Because an object's constructor opens its tables,
+any call would recreate a purged object's storage, so every path that reaches an object without
+admission checks the registry first: the memory agent declines jobs whose agent is `deleting` or
+`deleted` before reading its entries or notifying it, the usage sweep skips `deleted` rows,
+reconciliation skips both states, and MCP registration notices check the registry.
 
 ### Seed
 
@@ -450,6 +476,7 @@ rows; a disabled principal is refused with `forbidden:`. Roles and permissions a
 | `configHistory(actor, agentId, page)`                                            | versions, newest first                                                       |
 | `pauseAgent(agentId)`, `resumeAgent(agentId)`                                    | the row after the move (see [Lifecycle](#lifecycle))                         |
 | `archiveAgent(agentId)`, `restoreAgent(agentId)`                                 | the row after the move                                                       |
+| `deleteAgent(agentId)`                                                           | the `deleting` row, with `purgeAfter`                                        |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
 and the audit row in one batch, then initializes the object and sets it `active`. Reusing
@@ -1251,6 +1278,7 @@ pnpm agent pause second
 pnpm agent resume second
 pnpm agent archive second
 pnpm agent restore second
+pnpm agent delete second
 pnpm agent send assistant "Hello!" --request-id my-test-1
 pnpm agent send assistant "Change direction." --steer
 pnpm agent send assistant "Hello!" --events
@@ -1295,8 +1323,8 @@ The CLI works like this:
   `notification-read <agent> <seq>` acknowledges exactly one sequence, idempotently, without
   deleting the result. It returns `{ found: false }` for missing or expired metadata.
 - Ctrl+C disconnects the CLI without stopping the agent; `cancel` stops it.
-- `pause`, `resume`, `archive`, and `restore` move an agent through its [lifecycle](#lifecycle)
-  and print its registry row.
+- `pause`, `resume`, `archive`, `restore`, and `delete` move an agent through its
+  [lifecycle](#lifecycle) and print its registry row.
 - `artifacts upload/list/download/delete` operates on an admitted working agent's arbitrary binary
   files. Downloads require a new local path, use private file permissions, and never print file bytes
   to the terminal or overwrite an existing file. See [Artifact operations](extensions.md#artifact-operations)

@@ -55,7 +55,7 @@ import type { UsageQuery, AuditQuery } from './protocol.ts'
 import { readAudit } from './control-plane/audit.service.ts'
 import { managementDb } from './control-plane/db.ts'
 import type { AgentUse } from './control-plane/lifecycle.ts'
-import { admitAgent } from './control-plane/registry.service.ts'
+import { admitAgent, isRemovedAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { agentScope, memoryDb } from './memory/store/db.ts'
 import { listScopeMemories } from './memory/store/records.repository.ts'
@@ -64,6 +64,7 @@ import * as flows from './control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed } from './control-plane/workflows/seed.service.ts'
 import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
+import { purgeAgents } from './control-plane/workflows/purge.service.ts'
 import { installationId } from './control-plane/installation.service.ts'
 import {
   CreateAgentSchema,
@@ -107,8 +108,9 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   /**
-   * The daily cron trigger: push configuration versions the objects have not applied, then the
-   * memory agent consolidates what changed in the last day.
+   * The daily cron trigger: push configuration versions the objects have not applied, ingest usage,
+   * purge deleted agents whose grace period has passed, then the memory agent consolidates what
+   * changed in the last day.
    */
   override async scheduled(controller: ScheduledController): Promise<void> {
     try {
@@ -127,6 +129,12 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       await aggregateUsage({ ...this.#systemCall(), now: controller.scheduledTime })
     } catch (error) {
       console.error('Usage sweep failed', safeFailure(error))
+    }
+    try {
+      const purge = await purgeAgents({ ...this.#systemCall(), env: this.env })
+      if (purge.pending > 0) console.warn('Deleted agents still being purged', purge)
+    } catch (error) {
+      console.error('Agent purge failed', safeFailure(error))
     }
     try {
       await recoverMcpOAuth(managementDb(this.env.MANAGEMENT_DB))
@@ -182,9 +190,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
         result.requestId,
         result.credentialId,
       )
-      await this.env.AGENTS.getByName(request.sourceAgentId).mcpRegistrationNotice(
-        request.requestId,
-      )
+      if (!(await isRemovedAgent(call.db, request.sourceAgentId)))
+        await this.env.AGENTS.getByName(request.sourceAgentId).mcpRegistrationNotice(
+          request.requestId,
+        )
     }
     return result
   }
@@ -352,6 +361,18 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
    */
   async restoreAgent(agentId: string): Promise<AgentSummary> {
     return lifecycle.restoreAgent(this.#call(), parseAgentId(agentId))
+  }
+
+  /**
+   * Delete a working agent. It refuses all execution at once; after a seven-day grace period the
+   * daily purge removes its configuration, grants, memory, archive, artifacts, and object, and
+   * keeps its row as a `deleted` tombstone so its UUID is never reused. Its slug is freed.
+   *
+   * @throws {@link TypeError} When the agent is unknown or dedicated.
+   * @throws {@link Error} Starting `lifecycle_conflict:`, while the agent is pausing.
+   */
+  async deleteAgent(agentId: string): Promise<AgentSummary> {
+    return lifecycle.deleteAgent(this.#call(), parseAgentId(agentId))
   }
 
   /**

@@ -191,7 +191,7 @@ describe('toCommand', () => {
   })
 
   it('reads the lifecycle moves and sends each to its own adapter path', () => {
-    for (const action of ['pause', 'resume', 'archive', 'restore'] as const) {
+    for (const action of ['pause', 'resume', 'archive', 'restore', 'delete'] as const) {
       const parsed = command([action, 'assistant'])
       expect(parsed).toEqual({ action, agentRef: 'assistant' })
       if (parsed.action === 'help') throw new Error('Expected a command')
