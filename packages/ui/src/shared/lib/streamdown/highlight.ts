@@ -140,14 +140,19 @@ function tokenize(shiki: HighlighterCore, code: string, language: string): Highl
 }
 
 function load(): Promise<HighlighterCore> {
-  highlighter ??= Promise.all([import('shiki/core'), import('shiki/engine/javascript')]).then(
-    ([{ createCssVariablesTheme, createHighlighterCore }, { createJavaScriptRegexEngine }]) =>
+  highlighter ??= Promise.all([import('shiki/core'), import('shiki/engine/javascript')])
+    .then(([{ createCssVariablesTheme, createHighlighterCore }, { createJavaScriptRegexEngine }]) =>
       createHighlighterCore({
         themes: [createCssVariablesTheme({ name: THEME, variableDefaults: COLORS })],
         langs: [],
         engine: createJavaScriptRegexEngine({ forgiving: true }),
       }),
-  )
+    )
+    .catch((error: unknown) => {
+      // A chunk that failed to load is tried again by the next block.
+      highlighter = undefined
+      throw error
+    })
   return highlighter
 }
 
@@ -157,12 +162,22 @@ function isOffered(offered: Grammars, name: string): name is keyof Grammars {
 
 /** Shiki with the named grammar loaded, or nothing when Shiki has no grammar by that name. */
 async function withGrammar(name: string): Promise<HighlighterCore | undefined> {
-  grammars ??= import('shiki/langs').then((module) => module.bundledLanguages)
+  grammars ??= import('shiki/langs')
+    .then((module) => module.bundledLanguages)
+    .catch((error: unknown) => {
+      grammars = undefined
+      throw error
+    })
   const [shiki, offered] = await Promise.all([load(), grammars])
   if (!isOffered(offered, name)) return undefined
   let pending = loading.get(name)
   if (!pending) {
-    pending = offered[name]().then((module) => shiki.loadLanguage(...module.default))
+    pending = offered[name]()
+      .then((module) => shiki.loadLanguage(...module.default))
+      .catch((error: unknown) => {
+        loading.delete(name)
+        throw error
+      })
     loading.set(name, pending)
   }
   await pending
