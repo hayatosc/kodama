@@ -17,6 +17,8 @@
     currentAgentId,
     account,
     onselect,
+    onsettings,
+    onnewagent,
     mobile = false,
     now = new Date(),
     class: className,
@@ -34,6 +36,10 @@
     account: { name: string }
     /** Called with the agent's ID when its row is chosen. */
     onselect?: (agentId: string) => void
+    /** The settings button was pressed, as to open the admin page. */
+    onsettings?: () => void
+    /** The new-agent button was pressed. */
+    onnewagent?: () => void
     /**
      * The phone's list screen: full width on the page surface under a 「Kodama」 heading, with
      * 40px avatars and no account row.
@@ -88,6 +94,7 @@
       size="icon-sm"
       class="rounded-full bg-background"
       aria-label="新しいエージェント"
+      onclick={onnewagent}
     >
       <Plus aria-hidden="true" strokeWidth={1.75} />
     </Button>
@@ -171,7 +178,7 @@
         aria-hidden="true">{account.name.slice(0, 1).toUpperCase()}</span
       >
       <span class="min-w-0 flex-1 truncate font-semibold">{account.name}</span>
-      <Button variant="ghost" size="icon" aria-label="設定">
+      <Button variant="ghost" size="icon" aria-label="設定" onclick={onsettings}>
         <Settings aria-hidden="true" strokeWidth={1.75} />
       </Button>
     </div>

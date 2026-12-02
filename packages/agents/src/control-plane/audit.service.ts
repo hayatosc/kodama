@@ -7,7 +7,7 @@
  */
 import * as v from 'valibot'
 import { parseEnum } from '../lib/reylo.ts'
-import type { AuditQuery } from '../protocol.ts'
+import type { AuditPage, AuditQuery } from '../protocol.ts'
 import {
   auditIgnoreStatement,
   auditStatement,
@@ -27,7 +27,10 @@ const DetailSchema = v.record(
 )
 
 /** Retained audit metadata, newest first; reads neither decrypt nor append events. */
-export async function readAudit(db: ManagementDb, query: AuditQuery & { limit: number }) {
+export async function readAudit(
+  db: ManagementDb,
+  query: AuditQuery & { limit: number },
+): Promise<AuditPage> {
   const rows = await listAuditRows(db, query)
   const entries = rows.slice(0, query.limit).map(({ detailJson, ...row }) => {
     const detail = v.parse(DetailSchema, JSON.parse(detailJson))

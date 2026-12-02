@@ -1,0 +1,168 @@
+/**
+ * What the admin pages say about registry rows, credentials, usage, audit, and consistency
+ * findings: the words, which lifecycle moves a state allows, and how times, amounts, and usage
+ * group keys are written.
+ *
+ * @module
+ */
+
+import type {
+  AgentStatus,
+  AgentSummary,
+  ConsistencyCheck,
+  CredentialMetadata,
+  UsageGroup,
+  UsageQuery,
+} from '@kodama/agents/protocol'
+
+/** Each lifecycle state's word (docs/agents.md — Lifecycle). */
+export const LIFECYCLE_WORDS: Record<AgentStatus, string> = {
+  provisioning: '準備中',
+  active: '稼働中',
+  pausing: '停止中',
+  paused: '一時停止',
+  archived: 'アーカイブ',
+  deleting: '削除待ち',
+  deleted: '削除済み',
+}
+
+/** A lifecycle move the admin page offers. */
+export type LifecycleMove = 'pause' | 'resume' | 'archive' | 'restore' | 'delete'
+
+/** Each move's button word. */
+export const MOVE_WORDS: Record<LifecycleMove, string> = {
+  pause: '一時停止',
+  resume: '再開',
+  archive: 'アーカイブ',
+  restore: '復元',
+  delete: '削除',
+}
+
+/**
+ * The moves a working agent's state allows, in the order the page lists them. Mirrors
+ * `LIFECYCLE_MOVES` in packages/agents/src/control-plane/lifecycle.ts; the server refuses any other.
+ */
+export function movesOf(agent: Pick<AgentSummary, 'kind' | 'status'>): LifecycleMove[] {
+  if (agent.kind !== 'working') return []
+  switch (agent.status) {
+    case 'active':
+      return ['pause', 'archive', 'delete']
+    case 'pausing':
+      return ['resume']
+    case 'paused':
+      return ['resume', 'archive', 'delete']
+    case 'archived':
+      return ['restore', 'delete']
+    case 'provisioning':
+      return ['delete']
+    case 'deleting':
+    case 'deleted':
+      return []
+  }
+}
+
+/** Whether a move needs the operator to confirm it first. */
+export function confirms(move: LifecycleMove): boolean {
+  return move === 'delete' || move === 'archive'
+}
+
+const pad = (value: number) => String(value).padStart(2, '0')
+
+/** A time as `2026-12-02 09:30`, in the device's time zone; `—` when there is none. */
+export function formatTime(at: number | null | undefined): string {
+  if (at === null || at === undefined) return '—'
+  const time = new Date(at)
+  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())} ${pad(time.getHours())}:${pad(time.getMinutes())}`
+}
+
+/** A catalog amount in US dollars, to the cent below one dollar's hundredth. */
+export function formatUsd(amount: number): string {
+  return `$${amount < 0.01 && amount > 0 ? amount.toFixed(4) : amount.toFixed(2)}`
+}
+
+/** Each credential state's word. */
+export const CREDENTIAL_STATUS_WORDS: Record<CredentialMetadata['status'], string> = {
+  active: '有効',
+  revoked: '失効',
+  needs_reauth: '再ログインが必要',
+}
+
+/**
+ * The command that replaces a credential which needs re-authentication: log in again, then assign
+ * the new credential to the agents that used the old one (docs/agents.md — Local agent CLI).
+ */
+export function reauthCommand(credential: Pick<CredentialMetadata, 'provider'>): string {
+  return `pnpm agent credentials login --provider ${credential.provider}`
+}
+
+/** The newest active credential of each provider, for a new agent's default selection. */
+export function defaultCredentials(
+  credentials: readonly CredentialMetadata[],
+): Record<string, string> {
+  const chosen: Record<string, CredentialMetadata> = {}
+  for (const credential of credentials) {
+    if (credential.status !== 'active') continue
+    const current = chosen[credential.provider]
+    if (!current || credential.createdAt > current.createdAt)
+      chosen[credential.provider] = credential
+  }
+  return Object.fromEntries(
+    Object.entries(chosen).map(([provider, credential]) => [provider, credential.credentialId]),
+  )
+}
+
+/** The UTC date `days` days before `now`, as `YYYY-MM-DD`. */
+function utcDate(now: Date, days: number): string {
+  return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** The last 30 UTC days, ending (exclusively) tomorrow, so today is included. */
+export function defaultUsageRange(now: Date): Pick<UsageQuery, 'from' | 'to'> {
+  return { from: utcDate(now, 29), to: utcDate(now, -1) }
+}
+
+/** What a usage group key names, with agent IDs written as their names. */
+export function usageLabel(
+  group: Pick<UsageGroup, 'key'>,
+  names: ReadonlyMap<string, string>,
+): string {
+  let parts: unknown
+  try {
+    parts = JSON.parse(group.key)
+  } catch {
+    return group.key
+  }
+  if (!Array.isArray(parts)) return group.key
+  return parts
+    .map((part) =>
+      part === null
+        ? '（なし）'
+        : typeof part === 'string'
+          ? (names.get(part) ?? part)
+          : String(part),
+    )
+    .join(' / ')
+}
+
+/** Each consistency check's name on the page (docs/agents.md — Consistency check). */
+export const CHECK_WORDS: Record<ConsistencyCheck, string> = {
+  credential_status: '失効した認証情報',
+  coverage: '認証情報のないモデル',
+  unused_grant: '使われない許可',
+  stuck_purge: '止まった削除',
+  orphan_memory: '持ち主のいない記憶',
+  version_drift: '未適用の設定',
+}
+
+/** The checks in the order the page lists them. */
+export const CHECKS: readonly ConsistencyCheck[] = [
+  'credential_status',
+  'coverage',
+  'unused_grant',
+  'stuck_purge',
+  'orphan_memory',
+  'version_drift',
+]
+
+/** The HTML `pattern` of a slug: a lowercase letter, then up to 63 letters, digits, or hyphens. */
+export const SLUG_PATTERN = '[a-z][a-z0-9-]{0,63}'

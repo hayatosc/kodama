@@ -10,8 +10,18 @@ import type {
   AgentCatalog,
   AgentStatus,
   AgentSummary,
+  AuditPage,
+  AuditQuery,
   ConfigVersion,
   ConfigWriteResult,
+  ConsistencyReport,
+  CreateAgentRequest,
+  CredentialCoverage,
+  CredentialMetadata,
+  RenameAgentRequest,
+  RollbackConfigRequest,
+  UsageQuery,
+  UsageReport,
   DeferredCallView,
   MemoryPage,
   MemoryQuery,
@@ -47,6 +57,42 @@ export interface AgentServiceRpc {
     agentId: string,
     request: ResolveDeferredCallRequest,
   ): Promise<ResolveDeferredCallResponse>
+
+  // Management (docs/agents.md — Management RPC, Lifecycle; docs/credentials.md)
+  createAgent(request: CreateAgentRequest): Promise<AgentSummary>
+  renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary>
+  configHistory(
+    agentId: string,
+    page?: { before?: number; limit?: number },
+  ): Promise<ConfigVersion[]>
+  rollbackConfig(agentId: string, request: RollbackConfigRequest): Promise<ConfigWriteResult>
+  pauseAgent(agentId: string): Promise<AgentSummary>
+  resumeAgent(agentId: string): Promise<AgentSummary>
+  archiveAgent(agentId: string): Promise<AgentSummary>
+  restoreAgent(agentId: string): Promise<AgentSummary>
+  deleteAgent(agentId: string): Promise<AgentSummary>
+  listCredentials(): Promise<CredentialMetadata[]>
+  putCredential(request: {
+    requestId: string
+    provider: string
+    secret: string
+  }): Promise<CredentialMetadata>
+  credentialCoverage(credentialId: string): Promise<CredentialCoverage>
+  assignCredential(
+    credentialId: string,
+    target: string,
+  ): Promise<{ credentialId: string; agents: { agentId: string; version: number }[] }>
+  unassignCredential(
+    credentialId: string,
+    agentId: string,
+  ): Promise<{ credentialId: string; agents: { agentId: string; version: number }[] }>
+  revokeCredential(
+    credentialId: string,
+  ): Promise<{ credentialId: string; status: 'revoked'; affectedAgents: string[] }>
+  usage(query: UsageQuery): Promise<UsageReport>
+  audit(query: AuditQuery): Promise<AuditPage>
+  consistencyReport(): Promise<ConsistencyReport | undefined>
+  checkConsistency(): Promise<ConsistencyReport>
 }
 
 /** The UI Worker's bindings and variables (wrangler.jsonc). It holds no D1 and no secret. */

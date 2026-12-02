@@ -105,6 +105,14 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   save the model and tools). `model/connect.ts` maps registry rows, the catalog, and settings
   onto what the parts take, and `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and
   the Composer into Workspace; `src/routes/+page.svelte` renders it.
+- `src/pages/admin/`: the admin pages at `/admin` and `/admin/agents/<uuid>`. `api/admin.remote.ts`
+  holds their remote functions: the registry and lifecycle moves (pause, resume, archive, restore,
+  delete), creating and renaming agents, configuration versions (a JSON editor written on top of
+  the version it was loaded from, and rollback), credentials (register an API key once, assign,
+  unassign, and revoke after reading who it reaches), usage with its freshness, the audit log, and
+  the consistency report. `model/admin.ts` holds their words, the moves each state allows (mirroring
+  the agents' lifecycle table), and formatting. The workspace's settings and new-agent buttons open
+  them.
 - `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
   and the tests; production code never imports it.
 - `src/shared/lib/streamdown/`: a port of Streamdown 2.8.1 and `@streamdown/code` 2.0.1
@@ -220,3 +228,8 @@ The mockups are built in small steps, each reviewed in Storybook before the next
    Cloudflare Access authentication, remote functions, one merged event stream, and the workspace
    at `/` driven by real registry rows, events, and commands, with an error state when the agents
    Worker cannot be reached and an empty state before the seed.
+10. **Admin** (done): `/admin` with agents (create, lifecycle moves with confirmation), credentials
+    (registration, assignment, coverage-aware revocation, the re-login command for `needs_reauth`),
+    usage, audit, and consistency, and `/admin/agents/<uuid>` with renaming, the configuration
+    editor, and version history with rollback. The UI only offers what the server would allow;
+    `AgentService` enforces every rule.

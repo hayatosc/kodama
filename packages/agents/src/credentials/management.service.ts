@@ -14,6 +14,7 @@ import { installationId } from '../control-plane/installation.service.ts'
 import { findAgentById } from '../control-plane/registry.repository.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
+import type { CredentialCoverage } from '../protocol.ts'
 import { isConstraintError } from '../lib/errors.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { UUID_PATTERN, uuidv7 } from '../lib/uuid.ts'
@@ -135,7 +136,10 @@ export async function credentialRow(call: ManagementCall, id: string) {
 }
 
 /** Show the affected agents before a caller chooses to revoke a credential. */
-export async function credentialCoverage(call: ManagementCall, credentialId: string) {
+export async function credentialCoverage(
+  call: ManagementCall,
+  credentialId: string,
+): Promise<CredentialCoverage> {
   const row = await credentialRow(call, credentialId)
   const references = await listCredentialReferences(call.db, credentialId)
   const grants = await listCredentialGrantsByCredential(call.db, credentialId)

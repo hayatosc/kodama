@@ -1482,6 +1482,11 @@ contract with `import type` from `@kodama/agents/protocol` only.
   the registry with unread counts, an agent's configuration, reservations, notifications,
   memories, and deferred calls, `catalog()`, `sendMessage`, `cancel`, `resolveDeferredCall`, and a
   model-and-tools edit written with `updateConfig` on top of the version it was made from.
+- **Admin**: `/admin` and `/admin/agents/<uuid>` call the management methods above, the
+  credential methods, `usage`, `audit`, and the consistency report through their own remote
+  functions (`pages/admin/api/admin.remote.ts`). Their results are typed in the protocol
+  (`CredentialMetadata`, `CredentialCoverage`, `UsageReport`, `AuditPage`), so the UI reads them
+  without importing agents code.
 - **Events**: `GET /api/events` opens `subscribe()` for every readable working agent and merges them
   into one SSE stream of `agent` events, `{"agentId": …, "event": <AgentEvent>}`. When any upstream
   ends the merged stream closes, `EventSource` reconnects, and every agent starts again from a fresh

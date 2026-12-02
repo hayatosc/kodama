@@ -1,0 +1,261 @@
+/**
+ * The admin pages' reads and commands against `AgentService`, as SvelteKit remote functions:
+ * agents and their lifecycle, configuration versions, credentials, usage, audit, and the
+ * consistency report. `hooks.server.ts` has authenticated the operator; `AgentService` validates
+ * every argument again.
+ *
+ * @module
+ */
+
+import { command, query } from '$app/server'
+import { error } from '@sveltejs/kit'
+import * as v from 'valibot'
+import { agentService } from '#shared/server/agent-service.server.js'
+import type { AgentSettings } from '@kodama/agents/protocol'
+
+const AgentId = v.pipe(v.string(), v.uuid())
+const CredentialId = v.pipe(v.string(), v.uuid())
+const Version = v.pipe(v.number(), v.integer(), v.minValue(1))
+const Slug = v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/))
+
+/** The message of an RPC failure, for the operator; `AgentService` errors never carry secrets. */
+function messageOf(failure: unknown): string {
+  return failure instanceof Error ? failure.message : String(failure)
+}
+
+/** Run an `AgentService` call, turning its refusal into a 400 with its message. */
+async function attempt<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call()
+  } catch (failure) {
+    error(400, messageOf(failure))
+  }
+}
+
+/** Every registry row, newest first, with dedicated and deleted agents. */
+export const adminAgents = query(async () => agentService().listAgents())
+
+/** One agent's row, its desired configuration, and its versions, newest first. */
+export const agentConfig = query(AgentId, async (agentId) => {
+  const rpc = agentService()
+  const agent = await rpc.getAgent(agentId)
+  const removed = agent.status === 'deleting' || agent.status === 'deleted'
+  const [config, history] = removed
+    ? [undefined, []]
+    : await Promise.all([rpc.getConfig(agentId), rpc.configHistory(agentId, { limit: 50 })])
+  return { agent, config, history }
+})
+
+/** Create a working agent with one credential per provider; the server issues its UUID. */
+export const createAgent = command(
+  v.object({
+    displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)),
+    slug: v.optional(Slug),
+    credentials: v.record(v.string(), CredentialId),
+  }),
+  async ({ displayName, slug, credentials }) => {
+    const created = await attempt(() =>
+      agentService().createAgent({
+        requestId: crypto.randomUUID(),
+        displayName,
+        ...(slug ? { slug } : {}),
+        credentials: { primary: credentials },
+      }),
+    )
+    void adminAgents().refresh()
+    return created
+  },
+)
+
+/** Rename an agent; an empty slug removes it. */
+export const renameAgent = command(
+  v.object({
+    agentId: AgentId,
+    displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)),
+    slug: v.union([Slug, v.literal('')]),
+  }),
+  async ({ agentId, displayName, slug }) => {
+    const renamed = await attempt(() =>
+      agentService().renameAgent(agentId, { displayName, slug: slug === '' ? null : slug }),
+    )
+    void adminAgents().refresh()
+    void agentConfig(agentId).refresh()
+    return renamed
+  },
+)
+
+/** The lifecycle moves the admin page offers. */
+const LifecycleAction = v.picklist(['pause', 'resume', 'archive', 'restore', 'delete'])
+
+/** Move an agent through its lifecycle (docs/agents.md — Lifecycle). */
+export const moveAgent = command(
+  v.object({ agentId: AgentId, action: LifecycleAction }),
+  async ({ agentId, action }) => {
+    const rpc = agentService()
+    const moved = await attempt(() => {
+      switch (action) {
+        case 'pause':
+          return rpc.pauseAgent(agentId)
+        case 'resume':
+          return rpc.resumeAgent(agentId)
+        case 'archive':
+          return rpc.archiveAgent(agentId)
+        case 'restore':
+          return rpc.restoreAgent(agentId)
+        case 'delete':
+          return rpc.deleteAgent(agentId)
+      }
+    })
+    void adminAgents().refresh()
+    void agentConfig(agentId).refresh()
+    return moved
+  },
+)
+
+/** A JSON object; `AgentService` validates it as settings. */
+const SettingsObject = v.custom<AgentSettings>(
+  (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
+  'Settings must be a JSON object',
+)
+
+/** Write edited settings as a new version on top of `expectedVersion`. */
+export const writeConfig = command(
+  v.object({
+    agentId: AgentId,
+    expectedVersion: Version,
+    settingsJson: v.pipe(v.string(), v.maxLength(200_000)),
+    comment: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
+  }),
+  async ({ agentId, expectedVersion, settingsJson, comment }) => {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(settingsJson)
+    } catch (failure) {
+      error(400, `Invalid JSON: ${messageOf(failure)}`)
+    }
+    const settings = v.safeParse(SettingsObject, parsed)
+    if (!settings.success) error(400, 'Settings must be a JSON object')
+    const result = await attempt(() =>
+      agentService().updateConfig(agentId, {
+        requestId: crypto.randomUUID(),
+        expectedVersion,
+        settings: settings.output,
+        ...(comment ? { comment } : {}),
+      }),
+    )
+    void agentConfig(agentId).refresh()
+    void adminAgents().refresh()
+    return result
+  },
+)
+
+/** Write an earlier version's settings as a new version. */
+export const rollbackConfig = command(
+  v.object({ agentId: AgentId, toVersion: Version, expectedVersion: Version }),
+  async ({ agentId, toVersion, expectedVersion }) => {
+    const result = await attempt(() =>
+      agentService().rollbackConfig(agentId, {
+        requestId: crypto.randomUUID(),
+        toVersion,
+        expectedVersion,
+      }),
+    )
+    void agentConfig(agentId).refresh()
+    void adminAgents().refresh()
+    return result
+  },
+)
+
+/** Credential metadata; never secrets. */
+export const credentials = query(async () => agentService().listCredentials())
+
+/** The agents that select or are granted a credential, before revoking it. */
+export const credentialCoverage = query(CredentialId, async (credentialId) =>
+  agentService().credentialCoverage(credentialId),
+)
+
+/** Register an API key. The key is written once and never shown again. */
+export const registerCredential = command(
+  v.object({
+    provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
+    secret: v.pipe(v.string(), v.trim(), v.minLength(8), v.maxLength(16_384)),
+  }),
+  async ({ provider, secret }) => {
+    const registered = await attempt(() =>
+      agentService().putCredential({ requestId: crypto.randomUUID(), provider, secret }),
+    )
+    void credentials().refresh()
+    return registered
+  },
+)
+
+/** Select a credential in an agent's configuration, or remove it. */
+export const assignCredential = command(
+  v.object({ credentialId: CredentialId, agentId: AgentId, unassign: v.boolean() }),
+  async ({ credentialId, agentId, unassign }) => {
+    const rpc = agentService()
+    const result = await attempt(() =>
+      unassign
+        ? rpc.unassignCredential(credentialId, agentId)
+        : rpc.assignCredential(credentialId, agentId),
+    )
+    void credentials().refresh()
+    void credentialCoverage(credentialId).refresh()
+    void adminAgents().refresh()
+    return result
+  },
+)
+
+/** Revoke a credential; agents that select it stop until they select another. */
+export const revokeCredential = command(CredentialId, async (credentialId) => {
+  const result = await attempt(() => agentService().revokeCredential(credentialId))
+  void credentials().refresh()
+  void credentialCoverage(credentialId).refresh()
+  return result
+})
+
+/** Daily usage for a UTC day range, grouped one way. */
+export const usage = query(
+  v.object({
+    from: v.pipe(v.string(), v.isoDate()),
+    to: v.pipe(v.string(), v.isoDate()),
+    groupBy: v.picklist(['day', 'agent', 'credential', 'model']),
+    agentId: v.optional(AgentId),
+    cursor: v.optional(v.string()),
+  }),
+  async (request) =>
+    attempt(() =>
+      agentService().usage({
+        from: request.from,
+        to: request.to,
+        groupBy: request.groupBy,
+        limit: 100,
+        ...(request.agentId ? { agentId: request.agentId } : {}),
+        ...(request.cursor ? { cursor: request.cursor } : {}),
+      }),
+    ),
+)
+
+/** Management audit, newest first. */
+export const audit = query(
+  v.object({
+    targetId: v.optional(v.pipe(v.string(), v.maxLength(128))),
+    before: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+  }),
+  async (request) =>
+    agentService().audit({
+      limit: 50,
+      ...(request.targetId ? { targetId: request.targetId } : {}),
+      ...(request.before ? { before: request.before } : {}),
+    }),
+)
+
+/** The latest daily consistency report. */
+export const consistency = query(async () => (await agentService().consistencyReport()) ?? null)
+
+/** Run the consistency check now. */
+export const runConsistency = command(async () => {
+  const report = await attempt(() => agentService().checkConsistency())
+  void consistency().refresh()
+  return report
+})

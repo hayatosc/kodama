@@ -10,6 +10,7 @@ import { credentialFingerprint, encryptCredential } from './encryption.ts'
 import type { CredentialIdentity } from './encryption.ts'
 import { insertCredentialStatement } from './vault.repository.ts'
 import type { CredentialRow } from './vault.repository.ts'
+import type { CredentialMetadata } from '../protocol.ts'
 
 export {
   CREDENTIAL_KINDS,
@@ -49,7 +50,7 @@ export function parseCredential(kind: CredentialIdentity['kind'], secret: string
 }
 
 /** Safe outward metadata, intentionally constructed without spreading a stored row. */
-export function credentialMetadata(row: CredentialRow) {
+export function credentialMetadata(row: CredentialRow): CredentialMetadata {
   return {
     credentialId: row.credentialId,
     kind: row.kind,

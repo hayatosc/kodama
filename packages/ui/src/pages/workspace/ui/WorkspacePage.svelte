@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { Bird, Unplug } from '@lucide/svelte'
   import { onDestroy } from 'svelte'
   import { activityOf } from '#entities/activity/index.js'
@@ -158,7 +160,7 @@
     }
   }
 
-  async function resolve(approvalId: string, decision: 'approve' | 'deny'): Promise<void> {
+  async function decide(approvalId: string, decision: 'approve' | 'deny'): Promise<void> {
     if (!currentAgentId) return
     try {
       await resolveApproval({ agentId: currentAgentId, approvalId, decision })
@@ -245,13 +247,15 @@
     peek={running && draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
+    onsettings={() => void goto(resolve('/admin'))}
+    onnewagent={() => void goto(resolve('/admin#new-agent'))}
   >
     {#if currentAgentId}
       <Transcript
         live={live.live(currentAgentId)}
         agents={agentsNow}
         approvals={details?.current?.approvals ?? []}
-        onresolve={(approvalId, decision) => void resolve(approvalId, decision)}
+        onresolve={(approvalId, decision) => void decide(approvalId, decision)}
       />
     {/if}
   </Workspace>

@@ -432,3 +432,95 @@ export interface AgentCatalog {
   /** Every model the installed Pi catalog knows, by provider. */
   models: { provider: string; modelId: string; name: string }[]
 }
+
+/** A registered provider credential, without any secret material (docs/credentials.md). */
+export interface CredentialMetadata {
+  credentialId: string
+  kind:
+    | 'api_key'
+    | 'oauth_subscription'
+    | 'mcp_bearer'
+    | 'mcp_oauth'
+    | 'mcp_client'
+    | 'mcp_transaction'
+  provider: string
+  status: 'active' | 'revoked' | 'needs_reauth'
+  revision: number
+  fingerprint: string
+  last4: string
+  createdAt: number
+  /** Latest observed selection start from daily ingestion, not proof of a billed call. */
+  lastUsedAt: number | null
+  expiresAt: number | null
+  lastRefreshedAt: number | null
+  refreshFailures: number
+  lastRefreshFailureAt: number | null
+  lastRefreshFailureCategory: 'rejected' | 'transient' | 'malformed' | 'failed' | null
+}
+
+/** Who a credential reaches: current versions that select it, and agents granted it. */
+export interface CredentialCoverage {
+  credential: CredentialMetadata
+  references: { agentId: string; credentialId: string; provider: string; version: number }[]
+  agents: string[]
+}
+
+/** Token counters and catalog amounts of one usage bucket. */
+export interface UsageTotals {
+  attempts: number
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  totalTokens: number
+  reasoning: number
+  cacheWrite1h: number
+  reasoningReported: number
+  cacheWrite1hReported: number
+  payAsYouGoCatalogCostUsd: number
+  subscriptionApiEquivalentUsd: number
+  unattributedCatalogCostUsd: number
+}
+
+/** One group of `AgentService.usage`, keyed by its JSON array group key. */
+export interface UsageGroup {
+  key: string
+  attempts: number
+  failed: number
+  rateLimited: number
+  unknown: number
+  notApplicable: number
+  reported: UsageTotals
+  partial: UsageTotals
+}
+
+/** A page of `AgentService.usage` with its freshness (docs/usage.md — Daily usage reads). */
+export interface UsageReport {
+  groups: UsageGroup[]
+  nextCursor: string | null
+  freshness: {
+    sources: number
+    pendingSources: number
+    oldestCheckedAt: number | null
+    checkedAt: number
+    incomplete: boolean
+  }
+}
+
+/** One retained management audit row; `detail` holds IDs, versions, and names, never secrets. */
+export interface AuditView {
+  seq: number
+  opId: string
+  at: number
+  source: 'operator' | 'system'
+  action: string
+  targetKind: 'agent' | 'system'
+  targetId: string
+  detail: Record<string, string | number | boolean | null | string[]>
+}
+
+/** A page of `AgentService.audit`, newest first. */
+export interface AuditPage {
+  entries: AuditView[]
+  nextCursor: number | null
+}
