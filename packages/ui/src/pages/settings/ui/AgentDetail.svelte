@@ -253,15 +253,22 @@
               class="mono-sm min-h-96"
               bind:value={settingsJson}
               spellcheck={false}
-              readonly={saving}
+              readonly={saving || reloading}
             />
           </Field.Root>
           <Field.Root>
             <Field.Label>メモ</Field.Label>
-            <Input name="comment" bind:value={comment} maxlength={200} readonly={saving} />
+            <Input
+              name="comment"
+              bind:value={comment}
+              maxlength={200}
+              readonly={saving || reloading}
+            />
           </Field.Root>
           <div class="flex gap-2">
-            <Button disabled={!dirty || saving} onclick={() => void save()}>新しい版を書く</Button>
+            <Button disabled={!dirty || saving || reloading} onclick={() => void save()}
+              >新しい版を書く</Button
+            >
             <Button
               variant="ghost"
               disabled={saving || reloading || (!dirty && !stale)}

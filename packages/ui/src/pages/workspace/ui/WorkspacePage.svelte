@@ -180,20 +180,23 @@
   /** The agent whose settings stay locked until they are read again, so no edit starts stale. */
   let settling: string | undefined = $state()
   let settleRetry: ReturnType<typeof setTimeout> | undefined
+  /** Numbers the reads, so only the latest one unlocks or retries. */
+  let settleRun = 0
   onDestroy(() => clearTimeout(settleRetry))
 
   /** Reads `agentId`'s details again, retrying with backoff, and unlocks its settings after. */
   function settle(agentId: string, wait = 0): void {
     clearTimeout(settleRetry)
+    const run = ++settleRun
     settling = agentId
     agentDetails(agentId)
       .refresh()
       .then(
         () => {
-          if (settling === agentId) settling = undefined
+          if (run === settleRun) settling = undefined
         },
         (error: unknown) => {
-          if (settling !== agentId) return
+          if (run !== settleRun) return
           if (wait === 0)
             toast('最新の設定を読めませんでした', {
               description: error instanceof Error ? error.message : String(error),
