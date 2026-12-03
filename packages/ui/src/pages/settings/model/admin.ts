@@ -223,16 +223,56 @@ export function requestIds(newId: () => string = () => crypto.randomUUID()) {
 /** Audit detail keys that hold a time in milliseconds since the epoch. */
 const TIME_KEY = /(At|After|Since)$/
 
-/** An audit row's detail as one line, with times written as times; it never holds secrets. */
-export function auditDetail(detail: Record<string, unknown>): string {
+/** The name of an ID the settings pages know, such as an agent or a credential. */
+export type NameOf = (id: string) => string | undefined
+
+/** Names agents by display name and credentials by provider and the last characters of the key. */
+export function namesOf(
+  agents: readonly Pick<AgentSummary, 'agentId' | 'displayName'>[],
+  credentials: readonly Pick<CredentialMetadata, 'credentialId' | 'provider' | 'last4'>[],
+): NameOf {
+  const names = new Map<string, string>([
+    ...agents.map((agent) => [agent.agentId, agent.displayName] as const),
+    ...credentials.map((row) => [row.credentialId, credentialName(row)] as const),
+  ])
+  return (id) => names.get(id)
+}
+
+/** A credential as the settings pages name it: `openai（…a1b2）`, or the provider alone. */
+export function credentialName(row: Pick<CredentialMetadata, 'provider' | 'last4'>): string {
+  return row.last4 === '' ? row.provider : `${row.provider}（…${row.last4}）`
+}
+
+/** What an audit target is called when it has no name: its kind, read from the action. */
+const TARGET_WORDS: Record<string, string> = {
+  agent: 'エージェント',
+  credential: '認証情報',
+  mcp: 'MCP サーバー',
+}
+
+/** An audit row's target by name; an ID with no name is called by its kind, never shown. */
+export function auditTarget(entry: { action: string; targetId: string }, name: NameOf): string {
+  const known = name(entry.targetId)
+  if (known !== undefined) return known
+  if (!validate(entry.targetId)) return entry.targetId
+  return TARGET_WORDS[entry.action.split('.')[0] ?? ''] ?? 'システム'
+}
+
+/**
+ * An audit row's detail as one line, with times written as times and IDs written as names; an ID
+ * with no name is left out. It never holds secrets.
+ */
+export function auditDetail(detail: Record<string, unknown>, name: NameOf): string {
+  const named = (value: unknown): string | undefined =>
+    typeof value === 'string' && validate(value) ? name(value) : String(value)
   return Object.entries(detail)
-    .map(([key, value]) => {
+    .flatMap(([key, value]) => {
       const text = Array.isArray(value)
-        ? value.join(', ')
+        ? value.flatMap((item) => named(item) ?? []).join(', ')
         : typeof value === 'number' && TIME_KEY.test(key)
           ? formatTime(value)
-          : String(value)
-      return `${key}: ${text}`
+          : named(value)
+      return text === undefined || text === '' ? [] : [`${key}: ${text}`]
     })
     .join('  ')
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   auditDetail,
+  auditTarget,
   confirms,
   currentChoice,
   defaultUsageRange,
@@ -10,6 +11,7 @@ import {
   isSlug,
   latestOnly,
   movesOf,
+  namesOf,
   PROVIDER_PATTERN,
   reauthCommand,
   requestIds,
@@ -108,12 +110,31 @@ describe('requestIds', () => {
 })
 
 describe('auditDetail', () => {
+  const agentId = '019abf00-0000-7000-8000-000000000001'
+  const credentialId = '019abf00-0000-7000-8000-0000000000c1'
+  const unknownId = '019abf00-0000-7000-8000-0000000000ff'
+  const name = namesOf(
+    [{ agentId, displayName: 'Kodama' }],
+    [{ credentialId, provider: 'openai', last4: 'a1b2' }],
+  )
+
   it('writes times as times and lists as lists', () => {
     const at = new Date(2026, 11, 6, 23, 17).getTime()
-    expect(auditDetail({ from: 'active', to: 'deleting', purgeAfter: at })).toBe(
+    expect(auditDetail({ from: 'active', to: 'deleting', purgeAfter: at }, name)).toBe(
       'from: active  to: deleting  purgeAfter: 2026-12-06 23:17',
     )
-    expect(auditDetail({ agents: ['a', 'b'], version: 3 })).toBe('agents: a, b  version: 3')
+    expect(auditDetail({ agents: ['a', 'b'], version: 3 }, name)).toBe('agents: a, b  version: 3')
+  })
+
+  it('names known IDs and leaves out the others', () => {
+    expect(
+      auditDetail({ credentialId, agents: [agentId, unknownId], serverId: unknownId }, name),
+    ).toBe('credentialId: openai（…a1b2）  agents: Kodama')
+    expect(auditTarget({ action: 'agent.pause', targetId: agentId }, name)).toBe('Kodama')
+    expect(auditTarget({ action: 'mcp.discover', targetId: unknownId }, name)).toBe('MCP サーバー')
+    expect(auditTarget({ action: 'consistency.check', targetId: 'consistency' }, name)).toBe(
+      'consistency',
+    )
   })
 })
 
