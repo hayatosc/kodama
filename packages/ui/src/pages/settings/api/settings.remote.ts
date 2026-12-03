@@ -216,13 +216,19 @@ export const assignCredential = command(
 /**
  * Revoke a credential; agents that select it stop until they select another. The server refuses
  * when an agent outside `reviewed.references`, those the operator was shown selecting it, selects
- * it, or one outside `reviewed.grants` holds a grant. The list is read again even when the call
+ * it, one outside `reviewed.grants` holds a grant, or a granted one outside `reviewed.references`
+ * and `reviewed.pending`, those shown as possibly running an older version, has a version it has
+ * not applied yet. The list is read again even when the call
  * fails, because the key may already be erased when a later step fails.
  */
 export const revokeCredential = command(
   v.object({
     credentialId: CredentialId,
-    reviewed: v.object({ references: v.array(AgentId), grants: v.array(AgentId) }),
+    reviewed: v.object({
+      references: v.array(AgentId),
+      grants: v.array(AgentId),
+      pending: v.array(AgentId),
+    }),
   }),
   async ({ credentialId, reviewed }) => {
     try {

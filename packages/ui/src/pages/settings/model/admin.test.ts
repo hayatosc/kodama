@@ -7,6 +7,7 @@ import {
   defaultUsageRange,
   formatTime,
   formatUsd,
+  usageFreshness,
   isSlug,
   latestOnly,
   movesOf,
@@ -60,8 +61,9 @@ describe('credentials', () => {
         credential({ credentialId: 'new', createdAt: 2 }),
         credential({ credentialId: 'revoked', createdAt: 3, status: 'revoked' }),
         credential({ credentialId: 'x', provider: 'xai' }),
+        credential({ credentialId: 'c', provider: 'constructor' }),
       ]),
-    ).toEqual({ openai: 'new', xai: 'x' })
+    ).toEqual({ openai: 'new', xai: 'x', constructor: 'c' })
     expect(reauthCommand({ provider: 'openai' })).toBe(
       'pnpm agent credentials login --provider openai',
     )
@@ -162,7 +164,7 @@ describe('revokeImpact', () => {
       selecting: ['a'],
       maybe: ['b'],
       pendingUnknown: false,
-      reviewed: { references: ['a'], grants: ['a', 'b', 'c', 'd'] },
+      reviewed: { references: ['a'], grants: ['a', 'b', 'c', 'd'], pending: ['b'] },
     })
   })
 
@@ -191,5 +193,30 @@ describe('latestOnly', () => {
     // The first read finishing after the second opening must not apply.
     expect(reads.isLatest(first)).toBe(false)
     expect(reads.isLatest(second)).toBe(true)
+  })
+})
+
+describe('usageFreshness', () => {
+  const page = (pendingSources: number, oldestCheckedAt: number | null) => ({
+    groups: [],
+    nextCursor: null,
+    freshness: {
+      sources: 3,
+      pendingSources,
+      oldestCheckedAt,
+      checkedAt: 100,
+      incomplete: pendingSources > 0,
+    },
+  })
+
+  it('warns when any loaded page is incomplete, not only the first', () => {
+    expect(usageFreshness([page(0, 50), undefined, page(2, 40), page(1, 10)])).toEqual({
+      sources: 3,
+      pendingSources: 2,
+      oldestCheckedAt: 10,
+      checkedAt: 100,
+      incomplete: true,
+    })
+    expect(usageFreshness([page(0, 50), page(0, 60)])).toBeUndefined()
   })
 })

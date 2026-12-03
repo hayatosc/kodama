@@ -1,11 +1,15 @@
 <script lang="ts">
-  import { beforeNavigate, goto } from '$app/navigation'
+  import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { Bird, Unplug } from '@lucide/svelte'
   import { onDestroy } from 'svelte'
   import { activityOf } from '#entities/activity/index.js'
   import { Composer } from '#features/compose-message/index.js'
-  import { settingsHash, type SettingsRoute } from '#shared/lib/settings-route.js'
+  import {
+    parseSettingsHash,
+    settingsHash,
+    type SettingsRoute,
+  } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
@@ -163,6 +167,15 @@
 
   // Leaving the workspace saves an edit still waiting for its delay instead of dropping it.
   beforeNavigate(() => flushSave?.())
+
+  // The settings dialog writes versions, names, and credentials this page does not watch, so
+  // closing it reads them again; otherwise the next edit here starts from a stale version.
+  afterNavigate(({ from, to }) => {
+    if (!from || parseSettingsHash(from.url.hash) === undefined) return
+    if (!to || parseSettingsHash(to.url.hash) !== undefined) return
+    void registry.refresh()
+    if (currentAgentId) void agentDetails(currentAgentId).refresh()
+  })
 
   /** Opens the settings dialog over the workspace; closing it goes back to this entry. */
   function openSettings(route: SettingsRoute = {}): void {

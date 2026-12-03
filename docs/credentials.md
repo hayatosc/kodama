@@ -128,10 +128,12 @@ Do not change the KEK as a routine application operation.
 
 Revoke a leaked credential at the provider first, then revoke it in Kodama. Every credential
 resolution checks live D1 state, so revoked rows cannot be selected even with a warm cache.
-Inspect audit and coverage results. `revokeCredential(credentialId, { reviewed: { references, grants } })` revokes only if, when
-the revocation commits, no agent outside `references` selects the credential and none outside
-`grants` holds a grant of it; otherwise it is refused with `credential_conflict:`. The admin UI
-passes the agents its confirmation read. Audit detail excludes resolved credential values, but operation
+Inspect audit and coverage results. `revokeCredential(credentialId, { reviewed: { references, grants, pending } })` revokes only if, when
+the revocation commits, no agent outside `references` selects the credential, none outside
+`grants` holds a grant of it, and no granted agent outside `references` and `pending` has a
+version it has not applied yet (it may still run an older one that selects the credential);
+otherwise it is refused with `credential_conflict:`. The settings dialog passes the agents its
+confirmation read and warned about. Audit detail excludes resolved credential values, but operation
 IDs retain caller-supplied request IDs unchanged; never use a secret as a request ID.
 Revoke exposed credentials; output filtering is not
 part of the credential boundary. A combined leak of the KEK and D1 database is an accepted residual risk; no additional

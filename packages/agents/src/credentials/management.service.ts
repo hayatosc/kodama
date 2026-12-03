@@ -198,13 +198,15 @@ const ReviewedAgentsSchema = v.pipe(v.array(AgentIdSchema), v.maxLength(10_000))
 const ReviewedCoverageSchema = v.strictObject({
   references: ReviewedAgentsSchema,
   grants: ReviewedAgentsSchema,
+  pending: ReviewedAgentsSchema,
 })
 
 /**
  * Revoke and clear the envelope atomically with audit; repeated calls preserve the first
- * revocation. With `reviewed`, the agents the caller saw selecting the credential and holding a
- * grant of it, the revocation is refused (`credential_conflict:`) when, at commit, another agent
- * references it or holds a grant, each compared with its own set.
+ * revocation. With `reviewed`, the agents the caller saw selecting the credential, holding a grant
+ * of it, and possibly still running an older version, the revocation is refused
+ * (`credential_conflict:`) when, at commit, another agent references it or holds a grant, or a
+ * granted agent the caller did not warn about has a version it has not applied yet.
  */
 export async function revokeCredential(
   call: ManagementCall,
@@ -236,7 +238,9 @@ export async function revokeCredential(
       ])
     } catch (error) {
       if (reviewed !== undefined && isConstraintError(error))
-        throw new Error('credential_conflict: its grants or references changed since the review')
+        throw new Error(
+          'credential_conflict: its grants, references, or pending versions changed since the review',
+        )
       throw error
     }
   }

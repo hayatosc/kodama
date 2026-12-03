@@ -11,6 +11,7 @@ import {
   listAllCredentials,
   listAuditByAction,
   listAuditByTarget,
+  updateAgentVersions,
   updateCredentialHealthFields,
   updateCredentialLease,
 } from '../testing/test-db.repository.ts'
@@ -292,7 +293,7 @@ it('refuses a reviewed revocation when another agent gained a grant', async () =
   await grantCredential(call, credential.credentialId, reviewed)
   // The operator reviewed only the first grant; a second lands before the revocation commits.
   await grantCredential(call, credential.credentialId, late)
-  const seen = { references: [], grants: [reviewed] }
+  const seen = { references: [], grants: [reviewed], pending: [] }
   await expect(revokeCredential(call, credential.credentialId, seen)).rejects.toThrow(
     /^credential_conflict:/,
   )
@@ -302,6 +303,8 @@ it('refuses a reviewed revocation when another agent gained a grant', async () =
     await revokeCredential(call, credential.credentialId, {
       references: [],
       grants: [reviewed, late],
+      // Both test agents have a version they have not applied yet.
+      pending: [reviewed, late],
     }),
   ).toMatchObject({ status: 'revoked' })
 })
@@ -316,10 +319,32 @@ it('refuses a reviewed revocation when a granted agent started selecting the cre
   const agentId = await newAgentId()
   await grantCredential(call, credential.credentialId, agentId)
   // Reviewed while only granted; the agent selects the key before the revocation commits.
-  const seen = { references: [], grants: [agentId] }
+  const seen = { references: [], grants: [agentId], pending: [] }
   await assignCredential(call, credential.credentialId, agentId)
   await expect(revokeCredential(call, credential.credentialId, seen)).rejects.toThrow(
     /^credential_conflict:/,
   )
   expect((await findCredentialById(db, credential.credentialId))?.status).toBe('active')
+})
+
+it('refuses a reviewed revocation when a granted agent it did not warn about holds a new version', async () => {
+  const { call } = caller()
+  const credential = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider: 'openai',
+    secret: 'sk-reviewed-pending-1234',
+  })
+  const agentId = await newAgentId()
+  await grantCredential(call, credential.credentialId, agentId)
+  await updateAgentVersions(db, { agentId, currentVersion: 1, appliedVersion: 1 })
+  // Reviewed while settled; a newer version is written but held, so the older one still runs.
+  const seen = { references: [], grants: [agentId], pending: [] }
+  await updateAgentVersions(db, { agentId, currentVersion: 2, appliedVersion: 1 })
+  await expect(revokeCredential(call, credential.credentialId, seen)).rejects.toThrow(
+    /^credential_conflict:/,
+  )
+  expect((await findCredentialById(db, credential.credentialId))?.status).toBe('active')
+  expect(
+    await revokeCredential(call, credential.credentialId, { ...seen, pending: [agentId] }),
+  ).toMatchObject({ status: 'revoked' })
 })

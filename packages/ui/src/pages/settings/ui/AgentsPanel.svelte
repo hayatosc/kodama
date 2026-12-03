@@ -76,6 +76,7 @@
       ...(slug.trim() ? { slug: slug.trim() } : {}),
       credentials,
     }
+    // The form is locked until the create ends, so clearing it on success drops nothing newer.
     creating = true
     try {
       const created = await report(
@@ -128,11 +129,18 @@
             required
             maxlength={100}
             autofocus={newAgent}
+            readonly={creating}
           />
         </Field.Root>
         <Field.Root>
           <Field.Label>スラッグ</Field.Label>
-          <Input name="slug" bind:value={slug} pattern={SLUG_PATTERN} maxlength={48} />
+          <Input
+            name="slug"
+            bind:value={slug}
+            pattern={SLUG_PATTERN}
+            maxlength={48}
+            readonly={creating}
+          />
           <Field.Description
             >英小文字・数字・ハイフンで 48 文字までの別名。UUID の形は使えません。省略できます</Field.Description
           >
@@ -144,6 +152,7 @@
               name={`credential-${provider}`}
               value={selection[provider] ?? ''}
               required
+              disabled={creating}
               onchange={(event) => (chosen[provider] = event.currentTarget.value)}
             >
               {#if selection[provider] === undefined}
