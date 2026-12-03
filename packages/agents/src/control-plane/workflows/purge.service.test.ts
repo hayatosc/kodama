@@ -13,15 +13,26 @@ import { isConstraintError } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { agentScope } from '../../memory/store/db.ts'
+import { purgeAgentMemoryBatch } from '../../memory/store/purge.repository.ts'
 import { listActiveRecordContents } from '../../memory/store/records.repository.ts'
+import { claimRevision } from '../../memory/store/statements.repository.ts'
 import { testCredentialRefs } from '../../testing/credentials.ts'
-import { agentService, management, newAgentId, seedOnce } from '../../testing/management.ts'
-import { db, memoryAgent, write } from '../../testing/memory.ts'
+import {
+  agentService,
+  holdStatus,
+  management,
+  newAgentId,
+  seedOnce,
+} from '../../testing/management.ts'
+import { context, db, memoryAgent, write } from '../../testing/memory.ts'
 import { modelResponse, rpcRejection, waitForAnswer } from '../../testing/rpc.ts'
 import {
+  countAgentSkills,
+  insertTestSkills,
   listAllAgentCredentialRefs,
   listAllConfigVersions,
   listAllCredentialGrants,
+  listAllRevisionClaims,
   listAuditByTarget,
   updateAgentVersions,
 } from '../../testing/test-db.repository.ts'
@@ -32,7 +43,7 @@ import { auditByOpId, auditStatement } from '../audit.service.ts'
 import { listDuePurges, listUnstoppedDeletes, markPurgeAttempted } from '../purge.repository.ts'
 import { agentWriteFence, findAgentById } from '../registry.repository.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
-import { pushDesired } from './agents.service.ts'
+import { finishProvisioning, pushDesired } from './agents.service.ts'
 import { agentR2Prefixes, purgeAgent, purgeAgents } from './purge.service.ts'
 import { aggregateUsage } from './usage.service.ts'
 // Load the provider outside short-lived DO requests.
@@ -110,6 +121,7 @@ async function r2Keys(agentId: string): Promise<string[]> {
 describe('delete', () => {
   it('refuses execution and management at once, and is idempotent', async () => {
     const agentId = await newAgentId()
+    const { settings } = await agentService().getConfig(agentId)
     const deleted = await agentService().deleteAgent(agentId)
     expect(deleted.status).toBe('deleting')
     expect(deleted.purgeAfter).toBeGreaterThan(Date.now() + PURGE_GRACE_MS - DAY)
@@ -119,10 +131,11 @@ describe('delete', () => {
       ),
     ).toBe('deleting')
 
-    const { settings } = await agentService().getConfig(agentId)
     const refused = [
       () => agentService().sendMessage(agentId, { requestId: 'x', content: 'Hi' }),
       () => agentService().snapshot(agentId),
+      () => agentService().getConfig(agentId),
+      () => agentService().configHistory(agentId),
       () => agentService().renameAgent(agentId, { displayName: 'Renamed' }),
       () =>
         agentService().updateConfig(agentId, { requestId: uuidv7(), expectedVersion: 1, settings }),
@@ -191,6 +204,64 @@ describe('delete', () => {
     expect(await unstopped()).toContain(agentId)
     await purgeAgents(call(Date.now()))
     expect(await unstopped()).not.toContain(agentId)
+  })
+
+  it('purges nothing while the object never confirms its stop', async () => {
+    const { agentId } = await populatedAgent()
+    const cancel = vi.spyOn(Agent.prototype, 'cancel').mockRejectedValue(new Error('busy'))
+    expect(await rpcRejection(agentService().deleteAgent(agentId))).toMatch(/busy/)
+    await purgeAgents(call(later()))
+    const due = await listDuePurges(management, later(), 1_000)
+    expect(due.map((row) => row.agentId)).not.toContain(agentId)
+    expect(await rpcRejection(purgeLater(agentId))).toMatch(/busy/)
+
+    expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
+    expect(
+      (await listAllConfigVersions(management)).filter((version) => version.agentId === agentId),
+    ).not.toEqual([])
+    expect(await listActiveRecordContents(db, agentScope(agentId))).toEqual(['Own'])
+    expect(await r2Keys(agentId)).not.toEqual([])
+    cancel.mockRestore()
+    expect((await purgeLater(agentId)).status).toBe('deleted')
+  })
+
+  it('audits no activation when a delete landed first', async () => {
+    const agentId = await newAgentId()
+    await holdStatus(agentId, 'provisioning')
+    const gate = Promise.withResolvers<void>()
+    const reached = Promise.withResolvers<void>()
+    let activating = false
+    const real = managementDb(env.MANAGEMENT_DB)
+    const held = new Proxy(real, {
+      get(target, key) {
+        if (key === 'prepare')
+          return (sql: string) => {
+            if (sql.includes("status = 'provisioning'")) activating = true
+            return target.prepare(sql)
+          }
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            if (activating) {
+              activating = false
+              reached.resolve()
+              await gate.promise
+            }
+            return target.batch(statements)
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const finishing = finishProvisioning({ ...call(Date.now()), db: held }, agentId)
+    await reached.promise
+    await agentService().deleteAgent(agentId)
+    gate.resolve()
+    expect((await finishing).status).toBe('deleting')
+    const actions = (await listAuditByTarget(management, { targetId: agentId })).map(
+      (row) => row.action,
+    )
+    expect(actions).toContain('agent.delete')
+    expect(actions).not.toContain('agent.activate')
   })
 
   it('lets the failing stops take turns with the others', async () => {
@@ -271,6 +342,31 @@ describe('purge', () => {
     // Running it again changes nothing.
     expect(await purgeLater(agentId)).toMatchObject({ status: 'deleted', purgeState: 'done' })
     expect(await storedNames(agentId)).toEqual([])
+  })
+
+  it('removes at most a batch of each memory table at a time, revision claims included', async () => {
+    const agentId = uuidv7()
+    await insertTestSkills(db, { agentId, count: 1_200 })
+    const own = await write({
+      scope: agentScope(agentId),
+      kind: 'fact',
+      content: 'Own',
+      sourceAgentId: agentId,
+    })
+    await runBatch(db, [
+      claimRevision(db, context(), 'checkpoint', agentId, 1),
+      claimRevision(db, context(), 'skill', `${agentId}/skill-1`, 1),
+      claimRevision(db, context(), 'record', own, 1),
+    ])
+    await purgeAgentMemoryBatch(db, agentId, 500)
+    expect(await countAgentSkills(db, agentId)).toBe(700)
+    while ((await purgeAgentMemoryBatch(db, agentId, 500)) > 0);
+    expect(await countAgentSkills(db, agentId)).toBe(0)
+    const claims = (await listAllRevisionClaims(db)).filter(
+      (claim) => claim.targetId === own || claim.targetId.startsWith(agentId),
+    )
+    expect(claims).toEqual([])
+    expect(await listActiveRecordContents(db, agentScope(agentId))).toEqual([])
   })
 
   it('resumes from the step that failed', async () => {

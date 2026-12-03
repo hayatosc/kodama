@@ -1,4 +1,8 @@
 DELETE FROM memory_terms
-WHERE record_id IN (
-  SELECT id FROM memory_records WHERE scope = :scope ORDER BY id LIMIT :limit
+WHERE (term, record_id) IN (
+  SELECT t.term, t.record_id
+  FROM memory_records AS r
+  JOIN memory_terms AS t ON t.record_id = r.id
+  WHERE r.scope = :scope
+  LIMIT :limit
 );

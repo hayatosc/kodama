@@ -12,6 +12,7 @@ import { uuidv7 } from '../lib/uuid.ts'
 import { parseAgentId } from '../validation.ts'
 import {
   deleteCredentialGrantStatement,
+  findCredentialGrant,
   insertCredentialGrantIgnoreStatement,
   referenceStatements,
 } from './grants.repository.ts'
@@ -82,13 +83,16 @@ export async function assignCredential(
     }),
     ...changes.flatMap(({ agent, updated, statements }) => {
       const [fence, release] = agentWriteFence(call.db, agent.agentId)
+      const references = referenceStatements(call.db, agent.agentId, updated)
       return [
         fence,
         ...statements,
-        ...referenceStatements(call.db, agent.agentId, updated),
-        remove
-          ? deleteCredentialGrantStatement(call.db, credentialId, agent.agentId)
-          : insertCredentialGrantIgnoreStatement(call.db, credentialId, agent.agentId),
+        ...(remove
+          ? [...references, deleteCredentialGrantStatement(call.db, credentialId, agent.agentId)]
+          : [
+              insertCredentialGrantIgnoreStatement(call.db, credentialId, agent.agentId),
+              ...references,
+            ]),
         release,
       ]
     }),
@@ -103,6 +107,13 @@ export async function assignCredential(
       if (now && removed(now))
         throw new Error(`credential_unavailable: agent ${agent.agentId} is ${now.status}`)
     }
+    // So did a grant of another credential an agent keeps that was removed after it was read.
+    for (const { agent, updated } of changes)
+      for (const kept of Object.values(updated.credentials?.primary ?? {}))
+        if (kept !== credentialId && !(await findCredentialGrant(call.db, kept, agent.agentId)))
+          throw new Error(
+            `credential_unavailable: credential ${kept} is no longer granted to agent ${agent.agentId}`,
+          )
     throw error
   }
   await Promise.all(

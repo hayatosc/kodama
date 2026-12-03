@@ -12,8 +12,9 @@
  * | `version_drift`     | a desired version not applied for more than an hour            | re-push  |
  *
  * Each check reads at most {@link CHECK_LIMIT} rows per run after its own cursor, kept in
- * `system_settings`, and commits its cursor before the next check starts, so a run that fails
- * part-way resumes from the last committed cursor. Nothing in memory D1 or R2 is deleted here.
+ * `consistency_cursors`, and commits its cursor before the next check starts, so a run that fails
+ * part-way resumes from the last committed cursor. A run moves a cursor only from the one it read,
+ * so overlapping runs never move another's progress back. Nothing in memory D1 or R2 is deleted here.
  *
  * @see docs/agents.md — Consistency check
  *
@@ -36,6 +37,8 @@ import {
   listVersionDrift,
   markGrantReferencedStatement,
   markGrantUnreferencedStatement,
+  moveConsistencyCursor,
+  readConsistencyCursors,
 } from '../consistency.repository.ts'
 import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { pushDesired } from './agents.service.ts'
@@ -247,7 +250,6 @@ const RUNNERS: Record<ConsistencyCheck, (call: PurgeCall, cursor: string) => Pro
   }
 
 const CheckSchema = v.picklist(CONSISTENCY_CHECKS)
-const CursorsSchema = v.record(v.string(), v.string())
 const ReportSchema = v.object({
   startedAt: v.number(),
   finishedAt: v.number(),
@@ -273,12 +275,12 @@ const ReportSchema = v.object({
 })
 
 /**
- * A stored setting parsed with `schema`, or `undefined` when it is missing or unreadable. Both
- * settings are rebuilt by the next run, so a hand-edited or older row must not stop the checks.
+ * A stored setting parsed with `schema`, or `undefined` when it is missing or unreadable. The
+ * report is rebuilt by the next run, so a hand-edited or older row must not stop the checks.
  */
 async function storedSetting<T extends v.GenericSchema>(
   call: Pick<PurgeCall, 'db'>,
-  key: 'consistency_cursor' | 'consistency_report',
+  key: 'consistency_report',
   schema: T,
 ): Promise<v.InferOutput<T> | undefined> {
   const raw = await findSettingJson(call.db, key)
@@ -296,27 +298,13 @@ async function storedSetting<T extends v.GenericSchema>(
   return undefined
 }
 
-async function readCursors(call: PurgeCall): Promise<Map<ConsistencyCheck, string>> {
-  const stored = (await storedSetting(call, 'consistency_cursor', CursorsSchema)) ?? {}
-  const cursors = new Map<ConsistencyCheck, string>()
-  for (const check of CONSISTENCY_CHECKS) {
-    const cursor = stored[check]
-    if (cursor !== undefined) cursors.set(check, cursor)
-  }
-  return cursors
-}
-
-async function writeCursors(call: PurgeCall, cursors: Map<ConsistencyCheck, string>) {
-  await upsertSetting(call.db, 'consistency_cursor', JSON.stringify(Object.fromEntries(cursors)))
-}
-
 /**
  * Run every check once, within its bound. A failing check is recorded and skipped; the others
  * still run. The report is stored for {@link consistencyReport}, and the run is audited as
  * `consistency.check` with its counts and whether it was complete.
  */
 export async function checkConsistency(call: PurgeCall): Promise<ConsistencyReport> {
-  const cursors = await readCursors(call)
+  const cursors = await readConsistencyCursors(call.db)
   const counts: Record<ConsistencyCheck, number> = {
     credential_status: 0,
     coverage: 0,
@@ -330,15 +318,12 @@ export async function checkConsistency(call: PurgeCall): Promise<ConsistencyRepo
   let complete = true
   for (const check of CONSISTENCY_CHECKS) {
     try {
-      const result = await RUNNERS[check](call, cursors.get(check) ?? '')
+      const read = cursors.get(check)
+      const result = await RUNNERS[check](call, read ?? '')
       counts[check] = result.findings.length
       findings.push(...result.findings)
-      if (result.next === undefined) cursors.delete(check)
-      else {
-        cursors.set(check, result.next)
-        complete = false
-      }
-      await writeCursors(call, cursors)
+      if (result.next !== undefined) complete = false
+      await moveConsistencyCursor(call.db, check, read, result.next)
     } catch (error) {
       console.error(`Consistency check ${check} failed`, safeFailure(error))
       failed.push(check)
@@ -358,7 +343,7 @@ export async function checkConsistency(call: PurgeCall): Promise<ConsistencyRepo
     auditStatement(call.db, {
       opId: `consistency.check:${call.now}:${crypto.randomUUID()}`,
       at: call.now,
-      source: 'system',
+      source: call.source,
       action: 'consistency.check',
       targetKind: 'system',
       targetId: 'consistency',

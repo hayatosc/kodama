@@ -3,6 +3,7 @@
  *
  * @module
  */
+import countAgentSkills from './count_agent_skills.sql'
 import deleteAllContactRequests from './delete_all_contact_requests.sql'
 import deleteAllNotifications from './delete_all_notifications.sql'
 import deleteAllUsage from './delete_all_usage.sql'
@@ -19,6 +20,7 @@ import insertFullUsage from './insert_full_usage.sql'
 import insertLeasedCredential from './insert_leased_credential.sql'
 import insertMcpOauthTransactionWithStatus from './insert_mcp_oauth_transaction_with_status.sql'
 import insertMcpRequestWithStatus from './insert_mcp_request_with_status.sql'
+import insertTestSkills from './insert_test_skills.sql'
 import listActiveRecordsByScope from './list_active_records_by_scope.sql'
 import listAllAgentCredentialRefs from './list_all_agent_credential_refs.sql'
 import listAllAgents from './list_all_agents.sql'
@@ -102,6 +104,7 @@ import updateSkillLastUsedAt from './update_skill_last_used_at.sql'
 
 /** Typed SQL queries owned by `testing`. */
 export const queries = {
+  countAgentSkills,
   deleteAllContactRequests,
   deleteAllNotifications,
   deleteAllUsage,
@@ -118,6 +121,7 @@ export const queries = {
   insertLeasedCredential,
   insertMcpOauthTransactionWithStatus,
   insertMcpRequestWithStatus,
+  insertTestSkills,
   listActiveRecordsByScope,
   listAllAgentCredentialRefs,
   listAllAgents,
@@ -148,8 +152,8 @@ export const queries = {
   listMcpRequestsBySourceAgent,
   listMemoryLedgerByAction,
   listMemoryLedgerByOp,
-  listMemoryLedgerOrphanRecords,
   listMemoryLedgerByRun,
+  listMemoryLedgerOrphanRecords,
   listMemoryOpsByIds,
   listMemoryRecordsByContent,
   listMemoryRecordsByScopeUseCount,
