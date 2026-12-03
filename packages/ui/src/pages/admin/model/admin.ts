@@ -6,6 +6,7 @@
  * @module
  */
 
+import { validate } from 'uuid'
 import type {
   AgentStatus,
   AgentSummary,
@@ -171,11 +172,9 @@ export const CHECKS: readonly ConsistencyCheck[] = [
  */
 export const SLUG_PATTERN = '[a-z0-9\\-]{1,48}'
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-
-/** Whether `AgentService` accepts `value` as a slug. */
+/** Whether `AgentService` accepts `value` as a slug; it refuses what `uuid.validate` accepts. */
 export function isSlug(value: string): boolean {
-  return /^[a-z0-9-]{1,48}$/.test(value) && !UUID.test(value)
+  return /^[a-z0-9-]{1,48}$/.test(value) && !validate(value)
 }
 
 /** The HTML `pattern` of a model provider name, as credential registration accepts it. */
@@ -232,17 +231,51 @@ export function auditDetail(detail: Record<string, unknown>): string {
     .join('  ')
 }
 
+/** What the revocation dialog shows and the revocation is checked against. */
+export interface RevokeImpact {
+  /** Agents whose newest version selects the credential. */
+  selecting: string[]
+  /** Granted agents that may still run an older version that selects it. */
+  maybe: string[]
+  /** Whether `maybe` is every other granted agent because the agent list could not be read. */
+  pendingUnknown: boolean
+  /** Every agent the operator saw holding a grant or reference, for the server to compare. */
+  reviewed: string[]
+}
+
 /**
  * Who revoking a credential stops: the agents whose newest version selects it, and the granted
  * agents that have not applied their newest version yet and so may still run an older one that
- * selects it.
+ * selects it. Without a fresh agent list, every other granted agent is counted as possibly
+ * affected, as is a granted agent the list does not have.
  */
 export function revokeImpact(
   coverage: Pick<CredentialCoverage, 'references' | 'agents'>,
-  agents: readonly Pick<AgentSummary, 'agentId' | 'pending'>[],
-): { selecting: string[]; maybe: string[] } {
+  agents: readonly Pick<AgentSummary, 'agentId' | 'pending'>[] | undefined,
+): RevokeImpact {
   const selecting = [...new Set(coverage.references.map((ref) => ref.agentId))]
-  const pending = new Set(agents.filter((agent) => agent.pending).map((agent) => agent.agentId))
-  const maybe = coverage.agents.filter((id) => !selecting.includes(id) && pending.has(id))
-  return { selecting, maybe }
+  const settled = new Set(
+    (agents ?? []).filter((agent) => !agent.pending).map((agent) => agent.agentId),
+  )
+  const maybe = coverage.agents.filter((id) => !selecting.includes(id) && !settled.has(id))
+  return {
+    selecting,
+    maybe,
+    pendingUnknown: agents === undefined,
+    reviewed: [...new Set([...selecting, ...coverage.agents])],
+  }
+}
+
+/**
+ * Numbers successive starts of the same asynchronous read, so only the latest may apply its
+ * result, whatever order the reads finish in.
+ */
+export function latestOnly() {
+  let last = 0
+  return {
+    /** Start a read and get its number. */
+    start: (): number => ++last,
+    /** Whether `run` is still the latest read started. */
+    isLatest: (run: number): boolean => run === last,
+  }
 }

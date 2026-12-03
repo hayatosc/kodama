@@ -8,6 +8,7 @@ import {
   formatTime,
   formatUsd,
   isSlug,
+  latestOnly,
   movesOf,
   PROVIDER_PATTERN,
   reauthCommand,
@@ -86,7 +87,14 @@ describe('formatting', () => {
 
 describe('slugs', () => {
   it('accepts what AgentService accepts', () => {
-    for (const slug of ['research', '123-bot', '9lives', 'a'.repeat(48)])
+    // UUID-shaped but not a valid UUID (version 0), so AgentService accepts it.
+    for (const slug of [
+      'research',
+      '123-bot',
+      '9lives',
+      'a'.repeat(48),
+      '00000000-0000-0000-0000-000000000001',
+    ])
       expect(isSlug(slug)).toBe(true)
     for (const slug of [
       '',
@@ -94,6 +102,7 @@ describe('slugs', () => {
       'a'.repeat(49),
       'under_score',
       '019abf00-0000-7000-8000-000000000001',
+      '00000000-0000-0000-0000-000000000000',
     ])
       expect(isSlug(slug)).toBe(false)
   })
@@ -138,19 +147,49 @@ describe('auditDetail', () => {
 })
 
 describe('revokeImpact', () => {
+  const ref = (agentId: string) => ({ agentId, credentialId: 'k', provider: 'openai', version: 2 })
+  const coverage = { references: [ref('a'), ref('a')], agents: ['a', 'b', 'c', 'd'] }
+
   it('names the selecting agents and the granted ones that may still run an older version', () => {
-    const ref = (agentId: string) => ({
-      agentId,
-      credentialId: 'k',
-      provider: 'openai',
-      version: 2,
-    })
     expect(
-      revokeImpact({ references: [ref('a'), ref('a')], agents: ['a', 'b', 'c'] }, [
+      revokeImpact(coverage, [
         { agentId: 'a', pending: false },
         { agentId: 'b', pending: true },
         { agentId: 'c', pending: false },
+        { agentId: 'd', pending: false },
       ]),
-    ).toEqual({ selecting: ['a'], maybe: ['b'] })
+    ).toEqual({
+      selecting: ['a'],
+      maybe: ['b'],
+      pendingUnknown: false,
+      reviewed: ['a', 'b', 'c', 'd'],
+    })
+  })
+
+  it('counts a granted agent missing from a stale list as possibly affected', () => {
+    expect(
+      revokeImpact(coverage, [
+        { agentId: 'a', pending: false },
+        { agentId: 'c', pending: false },
+      ]).maybe,
+    ).toEqual(['b', 'd'])
+  })
+
+  it('counts every other granted agent when the agent list could not be read', () => {
+    expect(revokeImpact(coverage, undefined)).toMatchObject({
+      maybe: ['b', 'c', 'd'],
+      pendingUnknown: true,
+    })
+  })
+})
+
+describe('latestOnly', () => {
+  it('lets only the latest of overlapping reads apply, in any finishing order', () => {
+    const reads = latestOnly()
+    const first = reads.start()
+    const second = reads.start()
+    // The first read finishing after the second opening must not apply.
+    expect(reads.isLatest(first)).toBe(false)
+    expect(reads.isLatest(second)).toBe(true)
   })
 })

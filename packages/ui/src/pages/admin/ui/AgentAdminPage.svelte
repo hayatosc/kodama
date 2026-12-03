@@ -29,6 +29,7 @@
     SLUG_PATTERN,
   } from '../model/admin.js'
   import { report } from '../model/feedback.js'
+  import ReadFailed from './ReadFailed.svelte'
 
   let { agentId }: { agentId: string } = $props()
 
@@ -137,10 +138,11 @@
   </header>
 
   {#if loaded.error}
-    <Callout.Root variant="destructive">
-      <Callout.Title>このエージェントを読めませんでした</Callout.Title>
-      <Callout.Description>UUID を確かめてください。</Callout.Description>
-    </Callout.Root>
+    <ReadFailed
+      title="このエージェントを読めませんでした"
+      error={loaded.error}
+      onretry={() => void loaded.refresh()}
+    />
   {/if}
 
   {#if agent}

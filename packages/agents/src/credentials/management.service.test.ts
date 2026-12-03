@@ -278,3 +278,25 @@ it.each(['api_key', 'oauth_subscription'] as const)(
     expect(await listAuditByTarget(db, { targetId: credential.credentialId })).toHaveLength(2)
   },
 )
+
+it('refuses a reviewed revocation when another agent gained the credential', async () => {
+  const { call } = caller()
+  const credential = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider: 'openai',
+    secret: 'sk-reviewed-test-1234',
+  })
+  const reviewed = await newAgentId()
+  const late = await newAgentId()
+  await grantCredential(call, credential.credentialId, reviewed)
+  // The operator reviewed only the first grant; a second lands before the revocation commits.
+  await grantCredential(call, credential.credentialId, late)
+  await expect(revokeCredential(call, credential.credentialId, [reviewed])).rejects.toThrow(
+    /^credential_conflict:/,
+  )
+  expect((await findCredentialById(db, credential.credentialId))?.status).toBe('active')
+  expect(await findAuditByOpId(db, `credential.revoke:${credential.credentialId}`)).toBeUndefined()
+  expect(await revokeCredential(call, credential.credentialId, [reviewed, late])).toMatchObject({
+    status: 'revoked',
+  })
+})

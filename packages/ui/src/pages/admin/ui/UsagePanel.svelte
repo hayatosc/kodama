@@ -13,15 +13,12 @@
   let from = $state(initial.from)
   let to = $state(initial.to)
   let groupBy: 'day' | 'agent' | 'credential' | 'model' = $state('day')
-  /** The cursors of the further pages read for the current range and grouping. */
-  let more: { query: string; cursors: string[] } = $state({ query: '', cursors: [] })
+  /** The cursors of the further pages read; another range or grouping starts from its first page. */
+  let cursors: string[] = $state([])
 
   const agents = adminAgents()
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const query = $derived({ from, to, groupBy })
-  const queryKey = $derived(JSON.stringify(query))
-  // Further pages belong to one range and grouping; another one starts again from its first page.
-  const cursors = $derived(more.query === queryKey ? more.cursors : [])
   const pages = $derived([usage(query), ...cursors.map((cursor) => usage({ ...query, cursor }))])
   const first = $derived(pages[0])
   const last = $derived(pages.at(-1))
@@ -33,7 +30,17 @@
   const count = new Intl.NumberFormat('ja-JP')
 
   function readMore(cursor: string): void {
-    more = { query: queryKey, cursors: [...cursors, cursor] }
+    cursors = [...cursors, cursor]
+  }
+
+  // Each change drops the further pages, so returning to earlier values reads them afresh.
+  function setFrom(value: string): void {
+    from = value
+    cursors = []
+  }
+  function setTo(value: string): void {
+    to = value
+    cursors = []
   }
 </script>
 
@@ -41,11 +48,11 @@
   <div class="grid gap-4 sm:grid-cols-3">
     <Field.Root>
       <Field.Label>開始日（UTC）</Field.Label>
-      <Input type="date" bind:value={from} />
+      <Input type="date" bind:value={() => from, setFrom} />
     </Field.Root>
     <Field.Root>
       <Field.Label>終了日（UTC、この日を含まない）</Field.Label>
-      <Input type="date" bind:value={to} />
+      <Input type="date" bind:value={() => to, setTo} />
     </Field.Root>
     <Field.Root>
       <Field.Label>まとめ方</Field.Label>
@@ -54,8 +61,10 @@
         value={groupBy}
         onchange={(event) => {
           const value = event.currentTarget.value
-          if (value === 'day' || value === 'agent' || value === 'credential' || value === 'model')
+          if (value === 'day' || value === 'agent' || value === 'credential' || value === 'model') {
             groupBy = value
+            cursors = []
+          }
         }}
       >
         <Select.Item value="day">日ごと</Select.Item>

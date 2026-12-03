@@ -99,3 +99,24 @@ export function referenceStatements(
     ...rows.map((row) => prepareQuery(db, queries.insertAgentCredentialRef, row)),
   ]
 }
+
+/**
+ * Statements to put first and last in a revocation batch: the first fails the whole batch with a
+ * constraint error when an agent outside `reviewedAgents` holds a grant of or a reference to
+ * `credentialId` at commit time.
+ */
+export function revokeCoverageFence(
+  db: ManagementDb,
+  credentialId: string,
+  reviewedAgents: readonly string[],
+): readonly [open: D1PreparedStatement, close: D1PreparedStatement] {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertRevokeCoverageFence, {
+      operationId,
+      credentialId,
+      reviewedJson: JSON.stringify(reviewedAgents),
+    }),
+    prepareQuery(db, queries.deleteRevokeCoverageFence, { operationId }),
+  ] as const
+}

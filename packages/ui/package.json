@@ -46,6 +46,7 @@
     "space-separated-tokens": "2.0.2",
     "unified": "11.0.5",
     "unist-util-visit": "5.2.0",
+    "uuid": "14.0.3",
     "valibot": "1.5.0"
   },
   "devDependencies": {

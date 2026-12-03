@@ -18,13 +18,14 @@ import type { CredentialCoverage } from '../protocol.ts'
 import { isConstraintError } from '../lib/errors.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { UUID_PATTERN, uuidv7 } from '../lib/uuid.ts'
-import { parseAgentId, RequestIdSchema } from '../validation.ts'
+import { AgentIdSchema, parseAgentId, parseInput, RequestIdSchema } from '../validation.ts'
 import { credentialFingerprint } from './encryption.ts'
 import {
   findCredentialGrant,
   insertCredentialGrantStatement,
   listCredentialGrantsByCredential,
   listCredentialReferences,
+  revokeCoverageFence,
 } from './grants.repository.ts'
 import { invalidateCredential } from './invalidation.service.ts'
 import {
@@ -192,23 +193,45 @@ export async function grantCredential(call: ManagementCall, credentialId: string
   return { credentialId, agentId }
 }
 
-/** Revoke and clear the envelope atomically with audit; repeated calls preserve the first revocation. */
-export async function revokeCredential(call: ManagementCall, credentialId: string) {
+const ReviewedAgentsSchema = v.pipe(v.array(AgentIdSchema), v.maxLength(10_000))
+
+/**
+ * Revoke and clear the envelope atomically with audit; repeated calls preserve the first
+ * revocation. With `reviewedAgents`, the agents whose grants and references the caller reviewed,
+ * the revocation is refused (`credential_conflict:`) when another agent holds either at commit.
+ */
+export async function revokeCredential(
+  call: ManagementCall,
+  credentialId: string,
+  reviewedAgents?: readonly string[],
+) {
+  const reviewed =
+    reviewedAgents === undefined ? undefined : parseInput(ReviewedAgentsSchema, reviewedAgents)
   const row = await credentialRow(call, credentialId)
   const coverage = await credentialCoverage(call, credentialId)
-  if (row.status !== 'revoked')
-    await runBatch(call.db, [
-      revokeCredentialStatement(call.db, credentialId, call.now),
-      auditIgnoreStatement(call.db, {
-        opId: `credential.revoke:${credentialId}`,
-        at: call.now,
-        source: call.source,
-        action: 'credential.revoke',
-        targetKind: 'system',
-        targetId: credentialId,
-        detail: { kind: row.kind, provider: row.provider, fingerprint: row.fingerprint },
-      }),
-    ])
+  if (row.status !== 'revoked') {
+    const fence = reviewed === undefined ? [] : revokeCoverageFence(call.db, credentialId, reviewed)
+    try {
+      await runBatch(call.db, [
+        ...fence.slice(0, 1),
+        revokeCredentialStatement(call.db, credentialId, call.now),
+        auditIgnoreStatement(call.db, {
+          opId: `credential.revoke:${credentialId}`,
+          at: call.now,
+          source: call.source,
+          action: 'credential.revoke',
+          targetKind: 'system',
+          targetId: credentialId,
+          detail: { kind: row.kind, provider: row.provider, fingerprint: row.fingerprint },
+        }),
+        ...fence.slice(1),
+      ])
+    } catch (error) {
+      if (reviewed !== undefined && isConstraintError(error))
+        throw new Error('credential_conflict: its grants or references changed since the review')
+      throw error
+    }
+  }
   await invalidateCredential(call, credentialId)
   return { credentialId, status: 'revoked' as const, affectedAgents: coverage.agents }
 }

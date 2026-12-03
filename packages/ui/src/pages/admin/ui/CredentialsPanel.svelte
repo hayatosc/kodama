@@ -21,10 +21,12 @@
     CREDENTIAL_STATUS_WORDS,
     currentChoice,
     formatTime,
+    latestOnly,
     PROVIDER_PATTERN,
     reauthCommand,
     requestIds,
     revokeImpact,
+    type RevokeImpact,
   } from '../model/admin.js'
   import { reasonOf, report } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
@@ -33,6 +35,7 @@
   const list = credentials()
   const agents = adminAgents()
   const registrations = requestIds()
+  const reviews = latestOnly()
 
   let provider = $state('openai')
   let secret = $state('')
@@ -41,8 +44,8 @@
   let target: Record<string, string> = $state({})
   /** The credential whose revocation is being confirmed, to read its coverage. */
   let revoking: string | undefined = $state()
-  /** Whether the coverage shown in the open dialog was read after it opened. */
-  let coverageFresh = $state(false)
+  /** What the open dialog shows, read after it opened; the revocation is checked against it. */
+  let review: { credentialId: string; impact: RevokeImpact } | undefined = $state()
   let revokingNow = $state(false)
 
   const assignable = $derived(
@@ -54,11 +57,7 @@
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const needsReauth = $derived((list.current ?? []).filter((c) => c.status === 'needs_reauth'))
   const coverage = $derived(revoking ? credentialCoverage(revoking) : undefined)
-  const impact = $derived(
-    coverage?.current && coverageFresh
-      ? revokeImpact(coverage.current, agents.current ?? [])
-      : undefined,
-  )
+  const impact = $derived(review?.credentialId === revoking ? review?.impact : undefined)
 
   function nameList(ids: readonly string[]): string {
     return ids.map((id) => names.get(id) ?? id).join('、')
@@ -96,29 +95,57 @@
     )
   }
 
-  /** Reads the coverage again so the dialog never confirms against a cached answer. */
+  /**
+   * Reads the coverage and then the agent list again, so the dialog never confirms against a
+   * cached answer. Only the latest opening applies what it read.
+   */
   async function openRevoke(credentialId: string): Promise<void> {
+    const run = reviews.start()
     revoking = credentialId
-    coverageFresh = false
+    review = undefined
+    const read = credentialCoverage(credentialId)
     try {
-      await credentialCoverage(credentialId).refresh()
+      await read.refresh()
     } catch {
       // The dialog shows the query's error and offers to read it again.
       return
     }
-    if (revoking === credentialId) coverageFresh = true
+    // Without the agent list, which agents run an older version is unknown, not "none".
+    const listed = await agents.refresh().then(
+      () => agents.current,
+      () => undefined,
+    )
+    if (!reviews.isLatest(run) || !read.current) return
+    review = { credentialId, impact: revokeImpact(read.current, listed) }
   }
 
-  async function revoke(credential: CredentialMetadata): Promise<void> {
+  async function revoke(credential: CredentialMetadata, impact: RevokeImpact): Promise<void> {
     revokingNow = true
     try {
-      await revokeCredential(credential.credentialId)
+      await revokeCredential({
+        credentialId: credential.credentialId,
+        reviewedAgents: impact.reviewed,
+      })
       toast('失効させました', { variant: 'success', duration: 4000 })
     } catch (error) {
+      if (reasonOf(error).startsWith('credential_conflict:')) {
+        toast('割り当てが変わったため、失効させませんでした', {
+          description: 'もう一度「失効」を開いて、影響するエージェントを確かめてください。',
+          variant: 'destructive',
+        })
+        return
+      }
       // A later step can fail after the key is erased; the list tells which happened.
-      await list.refresh()
-      const now = list.current?.find((c) => c.credentialId === credential.credentialId)
-      if (now?.status === 'revoked')
+      const now = await list.refresh().then(
+        () => list.current?.find((c) => c.credentialId === credential.credentialId),
+        () => undefined,
+      )
+      if (now === undefined)
+        toast('失効したかどうか確かめられませんでした', {
+          description: `${reasonOf(error)}。一覧を読み直して状態を確かめてください。`,
+          variant: 'destructive',
+        })
+      else if (now.status === 'revoked')
         toast('失効させましたが、後片付けの一部が失敗しました', {
           description: reasonOf(error),
           variant: 'destructive',
@@ -293,7 +320,9 @@
                           ? `選んでいるエージェントは止まります：${nameList(impact.selecting)}。`
                           : 'これを選んでいるエージェントはありません。'}
                         {#if impact.maybe.length > 0}
-                          新しい版をまだ適用していないため、古い版でこのキーを使っているかもしれないエージェント：{nameList(
+                          {impact.pendingUnknown
+                            ? 'エージェント一覧を読めなかったため、古い版でこのキーを使っているかもしれないエージェント'
+                            : '新しい版をまだ適用していないため、古い版でこのキーを使っているかもしれないエージェント'}：{nameList(
                             impact.maybe,
                           )}。
                         {/if}
@@ -315,7 +344,7 @@
                     <AlertDialog.Action
                       variant="destructive"
                       disabled={revokingNow || !impact || revoking !== credential.credentialId}
-                      onclick={() => void revoke(credential)}
+                      onclick={() => impact && void revoke(credential, impact)}
                     >
                       失効
                     </AlertDialog.Action>

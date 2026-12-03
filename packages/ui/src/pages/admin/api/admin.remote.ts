@@ -39,15 +39,17 @@ async function attempt<T>(call: () => Promise<T>): Promise<T> {
 export const adminAgents = query(() => attempt(() => agentService().listAgents()))
 
 /** One agent's row, its desired configuration, and its versions, newest first. */
-export const agentConfig = query(AgentId, async (agentId) => {
-  const rpc = agentService()
-  const agent = await rpc.getAgent(agentId)
-  const removed = agent.status === 'deleting' || agent.status === 'deleted'
-  const [config, history] = removed
-    ? [undefined, []]
-    : await Promise.all([rpc.getConfig(agentId), rpc.configHistory(agentId, { limit: 50 })])
-  return { agent, config, history }
-})
+export const agentConfig = query(AgentId, (agentId) =>
+  attempt(async () => {
+    const rpc = agentService()
+    const agent = await rpc.getAgent(agentId)
+    const removed = agent.status === 'deleting' || agent.status === 'deleted'
+    const [config, history] = removed
+      ? [undefined, []]
+      : await Promise.all([rpc.getConfig(agentId), rpc.configHistory(agentId, { limit: 50 })])
+    return { agent, config, history }
+  }),
+)
 
 /** Create a working agent with one credential per provider; the server issues its UUID. */
 export const createAgent = command(
@@ -212,17 +214,22 @@ export const assignCredential = command(
 )
 
 /**
- * Revoke a credential; agents that select it stop until they select another. The list is read
- * again even when the call fails, because the key may already be erased when a later step fails.
+ * Revoke a credential; agents that select it stop until they select another. The server refuses
+ * when an agent outside `reviewedAgents`, those the operator was shown, gained a grant or
+ * reference. The list is read again even when the call fails, because the key may already be
+ * erased when a later step fails.
  */
-export const revokeCredential = command(CredentialId, async (credentialId) => {
-  try {
-    return await attempt(() => agentService().revokeCredential(credentialId))
-  } finally {
-    void credentials().refresh()
-    void credentialCoverage(credentialId).refresh()
-  }
-})
+export const revokeCredential = command(
+  v.object({ credentialId: CredentialId, reviewedAgents: v.array(AgentId) }),
+  async ({ credentialId, reviewedAgents }) => {
+    try {
+      return await attempt(() => agentService().revokeCredential(credentialId, { reviewedAgents }))
+    } finally {
+      void credentials().refresh()
+      void credentialCoverage(credentialId).refresh()
+    }
+  },
+)
 
 /** Daily usage for a UTC day range, grouped one way, one page of groups after `cursor`. */
 export const usage = query(
