@@ -115,9 +115,6 @@
   <Card.Root>
     <Card.Header>
       <Card.Title>新しいエージェント</Card.Title>
-      <Card.Description>
-        UUID はサーバーが割り当てます。モデルの提供元ごとに使う認証情報を選んでください。
-      </Card.Description>
     </Card.Header>
     <Card.Content>
       <form class="grid gap-4 sm:grid-cols-2" onsubmit={create}>
@@ -141,9 +138,7 @@
             maxlength={48}
             readonly={creating}
           />
-          <Field.Description
-            >英小文字・数字・ハイフンで 48 文字までの別名。UUID の形は使えません。省略できます</Field.Description
-          >
+          <Field.Description>英小文字・数字・ハイフン。省略できます</Field.Description>
         </Field.Root>
         {#each providers as provider (provider)}
           <Field.Root>
@@ -252,7 +247,7 @@
                         >
                         <AlertDialog.Description>
                           {action === 'delete'
-                            ? 'すぐにすべての実行を止め、7日後に設定・記憶・履歴・ファイルを消去します。UUID は二度と使われません。'
+                            ? 'すぐにすべての実行を止め、7日後に設定・記憶・履歴・ファイルを消去します。'
                             : '実行を止めます。履歴と記憶と設定は残り、復元できます。'}
                         </AlertDialog.Description>
                       </AlertDialog.Header>

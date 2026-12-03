@@ -160,7 +160,7 @@
     <Card.Header>
       <Card.Title>API キーを登録</Card.Title>
       <Card.Description>
-        キーは暗号化して保存され、二度と表示されません。ChatGPT のサブスクリプションは CLI の
+        ChatGPT のサブスクリプションは
         <code class="mono-sm">pnpm agent credentials login --provider openai</code> で登録します。
       </Card.Description>
     </Card.Header>

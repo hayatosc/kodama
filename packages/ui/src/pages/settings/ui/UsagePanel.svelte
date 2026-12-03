@@ -94,7 +94,6 @@
       <Callout.Description>
         {stale.pendingSources} / {stale.sources}
         のエージェントが未集計か古いままです（最も古い確認 {formatTime(stale.oldestCheckedAt)}）。
-        表の値は下限で、0 は「使っていない」という意味ではありません。
       </Callout.Description>
     </Callout.Root>
   {/if}

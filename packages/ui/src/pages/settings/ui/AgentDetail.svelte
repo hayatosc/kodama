@@ -235,7 +235,7 @@
         <Card.Header>
           <Card.Title>設定（版 {editing?.version ?? config.version}）</Card.Title>
           <Card.Description>
-            書くたびに新しい版になり、次のターンから効きます。適用済み {agent.appliedVersion} / 要求 {agent.desiredVersion}。
+            適用済み {agent.appliedVersion} / 要求 {agent.desiredVersion}
           </Card.Description>
         </Card.Header>
         <Card.Content class="flex flex-col gap-4">

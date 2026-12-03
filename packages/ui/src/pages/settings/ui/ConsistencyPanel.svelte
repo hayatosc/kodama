@@ -32,11 +32,7 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <div class="flex items-center gap-3">
-    <p class="flex-1 text-sm text-muted-foreground">
-      毎日の確認が、すぐに効く操作のあとに残ったずれを見つけます。直すのはアクセスを狭める変更と
-      やり直しだけで、ほかは報告します。
-    </p>
+  <div class="flex justify-end">
     <Button variant="secondary" disabled={running} onclick={() => void run()}>今すぐ確認</Button>
   </div>
 
@@ -55,11 +51,11 @@
         <Callout.Title>
           {current.failed.length > 0 ? '失敗した確認があります' : '次の実行に続きがあります'}
         </Callout.Title>
-        <Callout.Description>
-          {current.failed.length > 0
-            ? `${current.failed.map((check) => CHECK_WORDS[check]).join('、')} は次の実行で再開します。`
-            : '確認する行が多いので、数回に分けて最後まで見ます。'}
-        </Callout.Description>
+        {#if current.failed.length > 0}
+          <Callout.Description>
+            {current.failed.map((check) => CHECK_WORDS[check]).join('、')} は次の実行で再開します。
+          </Callout.Description>
+        {/if}
       </Callout.Root>
     {/if}
     <p class="text-sm text-muted-foreground">
@@ -98,9 +94,6 @@
   {:else}
     <Empty.Root>
       <Empty.Title>まだ確認していません</Empty.Title>
-      <Empty.Description
-        >毎日のcronが最初に確認するか、「今すぐ確認」で始められます。</Empty.Description
-      >
     </Empty.Root>
   {/if}
 </div>
