@@ -1464,8 +1464,12 @@ commitment, and reports the rest:
   over more rows continues in the next run; a check that fails is recorded and resumes from its
   last committed cursor, and the other checks still run. Within a fixing check, an agent whose fix
   throws is reported (`action: 'reported'`) and the rest of the page still runs.
-- **Honest actions**: a finding says `resumed` or `repushed` only when the purge moved on or the
-  object applied a newer version; otherwise it is `reported` with what happened.
+- **Honest actions**: a finding says `resumed` or `repushed` only when the purge made progress
+  or the object applied a newer version; otherwise it is `reported` with what happened. A purge
+  step that used up its run's bounds made progress and is `resumed`; one held back by an
+  unfinished invocation is `reported`.
+- **Unreadable stored state**: a stored cursor or report that does not parse is ignored, so the
+  run starts its checks over and stores a fresh report.
 - **Grants**: a grant first seen unused gets `unreferenced_since`; a later reference clears it.
   Removal is audited as `credential.grant.expire`. The removal and its audit row check again that
   nothing references the grant, so an assignment made after the read keeps it. Removing a grant
