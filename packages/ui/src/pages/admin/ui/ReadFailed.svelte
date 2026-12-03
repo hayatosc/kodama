@@ -19,7 +19,7 @@
 <Callout.Root variant="destructive">
   <Callout.Title>{title}</Callout.Title>
   <Callout.Description>{reasonOf(error)}</Callout.Description>
-  <div class="mt-2">
+  <div class="col-start-2 mt-2">
     <Button size="sm" variant="secondary" onclick={onretry}>もう一度読む</Button>
   </div>
 </Callout.Root>

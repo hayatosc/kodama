@@ -26,7 +26,7 @@ function messageOf(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure)
 }
 
-/** Run an `AgentService` call, turning its refusal into a 400 with its message. */
+/** Run an `AgentService` call, turning its refusal or failure into a 400 with its message. */
 async function attempt<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call()
@@ -36,7 +36,7 @@ async function attempt<T>(call: () => Promise<T>): Promise<T> {
 }
 
 /** Every registry row, newest first, with dedicated and deleted agents. */
-export const adminAgents = query(async () => agentService().listAgents())
+export const adminAgents = query(() => attempt(() => agentService().listAgents()))
 
 /** One agent's row, its desired configuration, and its versions, newest first. */
 export const agentConfig = query(AgentId, async (agentId) => {
@@ -171,11 +171,11 @@ export const rollbackConfig = command(
 )
 
 /** Credential metadata; never secrets. */
-export const credentials = query(async () => agentService().listCredentials())
+export const credentials = query(() => attempt(() => agentService().listCredentials()))
 
 /** The agents that select or are granted a credential, before revoking it. */
-export const credentialCoverage = query(CredentialId, async (credentialId) =>
-  agentService().credentialCoverage(credentialId),
+export const credentialCoverage = query(CredentialId, (credentialId) =>
+  attempt(() => agentService().credentialCoverage(credentialId)),
 )
 
 /** Register an API key. The key is written once and never shown again. */
@@ -263,7 +263,9 @@ export const audit = query(
 )
 
 /** The latest daily consistency report. */
-export const consistency = query(async () => (await agentService().consistencyReport()) ?? null)
+export const consistency = query(() =>
+  attempt(async () => (await agentService().consistencyReport()) ?? null),
+)
 
 /** Run the consistency check now. */
 export const runConsistency = command(async () => {

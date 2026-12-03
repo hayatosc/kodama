@@ -7,13 +7,15 @@
 
 import { toast } from '#shared/ui/toast/index.js'
 
-/** The reason of a failed command, as the server gave it. */
+/**
+ * The reason of a failure, as the server gave it: a command throws an error with a `body`, while
+ * a query's `error` is that body itself.
+ */
 export function reasonOf(failure: unknown): string {
-  if (typeof failure === 'object' && failure !== null && 'body' in failure) {
-    const body = failure.body
-    if (typeof body === 'object' && body !== null && 'message' in body) return String(body.message)
-  }
-  return failure instanceof Error ? failure.message : String(failure)
+  const body =
+    typeof failure === 'object' && failure !== null && 'body' in failure ? failure.body : failure
+  if (typeof body === 'object' && body !== null && 'message' in body) return String(body.message)
+  return String(failure)
 }
 
 /**
