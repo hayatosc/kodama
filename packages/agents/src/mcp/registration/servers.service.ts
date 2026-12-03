@@ -6,6 +6,7 @@
  */
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import { parseSettings } from '../../control-plane/config.ts'
+import { markGrantReferencedStatement } from '../../control-plane/consistency.repository.ts'
 import { versionRow, writeVersionStatements } from '../../control-plane/versions.service.ts'
 import { pushDesired } from '../../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
@@ -306,6 +307,10 @@ export async function assignMcp(
       insertMcpAssignmentStatement(call.db, { agentId: agent.agentId, ...selection }),
     ),
     insertCredentialGrantIgnoreStatement(call.db, input.credentialId, agent.agentId),
+    markGrantReferencedStatement(call.db, {
+      credentialId: input.credentialId,
+      agentId: agent.agentId,
+    }),
     auditStatement(call.db, {
       opId: uuidv7(),
       at: call.now,
