@@ -3,6 +3,7 @@
  *
  * @module
  */
+import { markGrantReferencedStatement } from '../control-plane/consistency.repository.ts'
 import type { ManagementDb } from '../control-plane/db.ts'
 import { prepareQuery } from '../lib/reylo.ts'
 import type { AgentSettings } from '../protocol.ts'
@@ -85,7 +86,11 @@ export function insertAgentCredentialRefStatement(
   return prepareQuery(db, queries.insertAgentCredentialRef, params)
 }
 
-/** Prepare statements replacing an agent's credential reference reverse index. */
+/**
+ * Prepare statements replacing an agent's credential reference reverse index. Each reference
+ * clears its grant's unused marker in the same batch, so a reference made and dropped between two
+ * consistency runs still counts as use.
+ */
 export function referenceStatements(
   db: ManagementDb,
   agentId: string,
@@ -97,5 +102,6 @@ export function referenceStatements(
   return [
     prepareQuery(db, queries.deleteAgentCredentialRefs, { agentId }),
     ...rows.map((row) => prepareQuery(db, queries.insertAgentCredentialRef, row)),
+    ...rows.map((row) => markGrantReferencedStatement(db, row)),
   ]
 }

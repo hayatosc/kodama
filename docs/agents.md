@@ -1486,12 +1486,15 @@ commitment, and reports the rest:
   unfinished invocation is `reported`.
 - **Unreadable stored state**: a stored cursor or report that does not parse is ignored, so the
   run starts its checks over and stores a fresh report.
-- **Grants**: a grant first seen unused gets `unreferenced_since`; a later reference clears it.
+- **Grants**: a grant first seen unused gets `unreferenced_since`. Writing a reference to it, in a
+  version or an MCP assignment, clears the marker in the same batch, so a reference made and dropped
+  between two runs still counts as use.
   Removal is audited as `credential.grant.expire`. The removal and its audit row check again that
   nothing references the grant, so an assignment made after the read keeps it. Removing a grant
   only narrows access.
-- **No false orphans**: agents in `provisioning`, `pausing`, or `deleting` are mid-change and are
-  never reported; the purge removes a deleting agent's data. Archive segments are read from their
+- **Mid-change agents**: agents in `provisioning`, `pausing`, or `deleting` are never reported or
+  re-pushed by `credential_status`, `coverage`, `version_drift`, or `orphan_memory`; the purge
+  removes a deleting agent's data. Archive segments are read from their
   D1 rows, which belong to a registered agent while pruning writes them. Nothing in memory D1 or R2
   is deleted by this check.
 - **Report**: every run is audited as `consistency.check` (target `system:consistency`) with its
