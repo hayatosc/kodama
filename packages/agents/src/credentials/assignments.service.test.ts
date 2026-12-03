@@ -152,3 +152,20 @@ it('moves an agent off a replaced credential only while it still selects it at c
   })
   expect(await findCredentialGrant(call.db, renewed.credentialId, racing)).toBeUndefined()
 })
+
+it('writes no version when unassigning a credential the agent does not select', async () => {
+  const db = managementDb(env.MANAGEMENT_DB)
+  const agentId = await newAgentId()
+  const credential = await exports.default.putCredential({
+    requestId: uuidv7(),
+    provider: 'openai',
+    secret: 'sk-unselected-unassign-1234',
+  })
+  await exports.default.grantCredential(credential.credentialId, agentId)
+  const before = (await findAgentById(db, agentId))?.currentVersion
+
+  const result = await exports.default.unassignCredential(credential.credentialId, agentId)
+  expect(result.agents).toEqual([{ agentId, version: before }])
+  expect((await findAgentById(db, agentId))?.currentVersion).toBe(before)
+  expect(await findCredentialGrant(db, credential.credentialId, agentId)).toBeUndefined()
+})

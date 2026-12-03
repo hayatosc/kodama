@@ -9,6 +9,7 @@ import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { managementDb } from '../control-plane/db.ts'
 import { deleteCredentialGrantStatement } from '../credentials/grants.repository.ts'
+import { revokeCredentialStatement } from '../credentials/vault.repository.ts'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
@@ -248,6 +249,71 @@ describe('create_agent', () => {
     expect(
       (await exports.default.listAgents()).some((agent) => agent.displayName === 'Ungranted'),
     ).toBe(false)
+  })
+  it('creates nothing when the creator’s credential was revoked before the creation committed', async () => {
+    const id = await newAgentId()
+    // The creator's own key, so revoking it leaves the key other tests share alone.
+    const { credentialId } = await exports.default.putCredential({
+      requestId: `revoked-${id}`,
+      provider: 'openai',
+      secret: `sk-revoked-creator-${id}`,
+    })
+    await exports.default.grantCredential(credentialId, id)
+    await exports.default.assignCredential(credentialId, id)
+    const { settings } = await exports.default.getConfig(id)
+    const real = env.MANAGEMENT_DB
+    let first = true
+    const racing = new Proxy(real, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            if (first) {
+              first = false
+              await revokeCredentialStatement(managementDb(real), credentialId, Date.now()).run()
+            }
+            return target.batch(statements)
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    await expect(
+      createAgentFromChat(
+        { ...env, CLI_TOKEN: '', MANAGEMENT_DB: racing },
+        id,
+        settings,
+        { displayName: 'Revoked' },
+        'task-revoked',
+      ),
+    ).rejects.toThrow('credential_unavailable')
+    expect(
+      (await exports.default.listAgents()).some((agent) => agent.displayName === 'Revoked'),
+    ).toBe(false)
+  })
+  it('returns the agent a task already created even after the creator lost the credential it passed on', async () => {
+    const id = await newAgentId()
+    const { settings } = await exports.default.getConfig(id)
+    const credentialId = settings.credentials?.primary[settings.model.provider]
+    if (credentialId === undefined) throw new Error('Missing creator credential')
+    const chatEnv = { ...env, CLI_TOKEN: '' as const }
+    const input = { displayName: 'Orphaned replay' }
+    const created: unknown = JSON.parse(
+      await createAgentFromChat(chatEnv, id, settings, input, 'task-unassigned'),
+    )
+    await exports.default.unassignCredential(credentialId, id)
+    const { settings: after } = await exports.default.getConfig(id)
+    expect(after.credentials?.primary[after.model.provider]).toBeUndefined()
+
+    expect(await checkAgentFromChat(chatEnv, id, after, input, 'task-unassigned')).toMatchObject({
+      committed: true,
+    })
+    const replayed: unknown = JSON.parse(
+      await createAgentFromChat(chatEnv, id, after, input, 'task-unassigned'),
+    )
+    expect(replayed).toEqual(created)
+    await expect(
+      checkAgentFromChat(chatEnv, id, after, input, 'task-unassigned-other'),
+    ).rejects.toThrow('credential_required')
   })
   it('returns the agent a task already created when that task runs again, and only to it', async () => {
     const id = await newAgentId()

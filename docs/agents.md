@@ -394,7 +394,9 @@ so racing moves from one state are audited once. Asking for the state an agent i
 harmless repeat; any other move outside the table is refused with `lifecycle_conflict:`.
 
 Each move is also guarded by the row version it read (`updated_at`), so a move that read a state the
-agent has since left and come back to changes nothing and decides again from the latest row.
+agent has since left and come back to changes nothing and decides again from the latest row. Every
+write of an agent row, a rename or a new desired version included, moves `updated_at` past its
+previous value even when the writer's clock is behind, so no row version is used twice.
 
 The registry records the state each object last confirmed taking (`agents.object_status`). Every
 status write clears it, and a confirmation counts only for the row version it came from, so a
@@ -402,7 +404,9 @@ confirmation that arrives after a later move is dropped and leaves the record cl
 object sync or stop failed therefore leaves the record behind, and the daily reconciliation catches
 up every working agent in `active`, `paused`, or `archived` whose object has not confirmed its
 state: the object takes the registry's state and, when that state stops external calls, stops its
-current run and withdraws queued input as the lost stop would have.
+current run and withdraws queued input as the lost stop would have. Every sync does the same, so
+whichever move's sync reaches the object, a state that stops calls is confirmed only after the
+object has stopped.
 
 - **Pause** (`pauseAgent`): `active` → `pausing` refuses new input at once, because admission
   reads the registry. The object then takes `pausing`, which stops its next model request, tool
@@ -449,19 +453,27 @@ from the step in `purge_state`, and each step is idempotent and writes its own a
 
 1. `management` (one batch): credential grants and references, MCP assignments, intents, requests,
    and proposals, and configuration versions; the slug is released for reuse.
-2. `memory`: the memory agent declines queued jobs about the agent; then batches of at most 500
-   rows per table remove the search terms, ledger rows, and revision claims of its own scope's
-   records, the records left with none of them, the ledger rows and revision claims of its skills,
-   tasks, and extraction checkpoint, its skills, task progress, archive segment rows, extraction
-   checkpoint, and scope revision, until a batch removes nothing.
+2. `memory`: the memory agent declines queued jobs about the agent and stops the one running about
+   it; while such a job was running, the step removes nothing and the next run tries again, since
+   its writes could otherwise land after the rows are gone. Then batches of at most 500 rows per
+   table remove the revision claims and ledger rows of its own scope's records, skills, tasks, and
+   extraction checkpoint (one limit per table, shared by all of them), the search terms of its
+   records, the records left with none of these, its skills, task progress, archive segment rows,
+   extraction checkpoint, and scope revision, until a batch removes nothing.
 3. `archive`: its R2 transcript archive (`archive/<uuid>/`) and artifacts (`artifacts/<uuid>/`), a
-   bounded number of list pages per prefix per run, so both drain together.
-4. `object`: its remaining usage is ingested into the daily totals, then the object's storage and
-   alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge.object` and
-   `agent.purge`). Tombstones keep their usage history but leave the freshness of usage, which
+   bounded number of list pages per prefix per run, so both drain together. A deleted agent's
+   object archives nothing more, and its stop is confirmed only after an archive pass already
+   running has ended, so no segment lands after the drain.
+4. `object`: its remaining usage is ingested into the daily totals (`agent.purge.object`).
+5. `done`: the object's storage and alarm are removed, and the row becomes a `deleted` tombstone
+   (`agent.purge`). Once the purge reaches this step, an object woken by any call erases its
+   storage and refuses the call, so nothing that reaches it between the removal and the tombstone
+   recreates it. Tombstones keep their usage history but leave the freshness of usage, which
    counts only agents that still have an object to ingest. The object starts no new contact call once its purge starts and waits a few
    seconds for those in flight, whose results would otherwise rearm its alarm; while one is still
-   pending, nothing is removed and the next run retries.
+   pending, nothing is removed and the next run retries. The removal waits for a stop already
+   reading the registry, and a stop that arrives once the purge has reached the object is refused
+   without writing, so a late stop cannot recreate the storage.
 
 Shared-space records (including ones the agent wrote), shared credentials, daily usage totals, and
 the audit log stay. The UUID is never reused. Because an object's constructor opens its tables,
@@ -472,7 +484,10 @@ rows whose purge reached the object, reconciliation skips both states, MCP regis
 check the registry, and a pending contact to a removed agent settles as `unanswered`
 (`target_removed`) without reaching it. A contact already settled but still waiting to
 acknowledge its result to a removed agent stops retrying: the receipt went with the receiver's
-storage.
+storage. A call that reaches a purged object anyway, such as a stop delayed past the purge, finds
+the `deleted` row (or a purge at `done`) when the object wakes, erases what waking it created, and
+is refused (`agent_unavailable:`); an object still running after its removal refuses usage reads
+and acknowledgements.
 
 ### Seed
 
@@ -636,7 +651,7 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
 
 Configuration waits for idle; restrictions do not
 ([`src/agent/runtime/restrictions.ts`](../packages/agents/src/agent/runtime/restrictions.ts)). The object holds a
-copy of its registry state under `kodama:status`, taken with `Agent.syncStatus()` or `Agent.stop()`, and checks it
+copy of its registry state under `kodama:status`, taken with `Agent.stop()`, and checks it
 before every external call:
 
 - every model request, through the `Models` the harness uses: a refused request fails without
@@ -753,13 +768,15 @@ stored as the deferred call's `tool_digest` (which the MCP invalidation sweep le
 retry consumes it only while the creator's model, credential, and tools still produce the same
 settings, and otherwise asks for a new approval; the creation checks the digest once more and
 refuses with `create_agent_changed:` if the settings moved in between. The creation batch opens
-with a fence per passed-on credential that fails the whole batch when the creator's grant of it is
-gone at commit time, so an unassignment that lands after the checks leaves no new agent and no
-grant (`credential_unavailable:`). The `requestId` is derived from the creator and the tool task,
-so a replayed task returns the agent it created. When the creation committed but the approved call
-was interrupted before its result was saved, the approval is already consumed; the precheck sees
-the creation's audit row for that task and lets the replayed call run without one, returning the
-same agent. Another task never matches that audit row, so it still needs its own approval. The
+with a fence per passed-on credential that fails the whole batch when, at commit time, the
+creator's grant of it is gone or the credential is no longer active, so an unassignment or a
+revocation that lands after the checks leaves no new agent and no grant (`credential_unavailable:`).
+The `requestId` is derived from the creator and the tool task, so a replayed task returns the agent
+it created. When the creation committed but the approved call was interrupted before its result was
+saved, the approval is already consumed; the precheck sees the creation's audit row for that task
+and lets the replayed call run without one, returning the same agent. The audit row is looked up
+before any other check, so the replay succeeds even after the creator's model or credentials
+changed. Another task never matches that audit row, so it still needs its own approval. The
 version and audit row record `system` as their source, and the audit row's `detail.createdBy`
 names the creator.
 
@@ -826,7 +843,6 @@ few more methods, for other Durable Objects and for `AgentService`:
 | ------------------------------- | ----------------------------------- | ------------------------------------------------------------------- |
 | `sendTo(agentId, message)`      | an agent                            | deliver to another agent; returns once the target admits input      |
 | `applyConfig(pushed)`           | AgentService                        | apply a configuration version now, or hold it until idle            |
-| `syncStatus()`                  | AgentService                        | take the registry's state as the object's copy                      |
 | `stop()`                        | AgentService                        | take the registry's state; cancel the run when it stops calls       |
 | `getConfig()`                   | tests, tools                        | the applied configuration as Pi holds it                            |
 | `readEntries({ after, limit })` | memory agent                        | conversation text after an entry, from Pi or from the archive       |
@@ -1385,7 +1401,8 @@ The CLI works like this:
   display name, status, and desired/applied configuration versions. Results are JSON.
 - Credential registration is write-only. Listing returns only metadata (ID, kind, provider, status,
   fingerprint, last4 and timestamps), never key or token values. Assign/unassign update configuration
-  through the existing management RPCs; revoke immediately prevents further resolution. Configure
+  through the existing management RPCs (unassigning from an agent that does not select the
+  credential removes only its grant, without a version); revoke immediately prevents further resolution. Configure
   `CREDENTIAL_KEK_V1` in the local Worker before registration; the CLI never manages Worker Secrets.
   `.dev.vars` must contain only the KEK and non-secret local settings, never provider API keys.
   The CLI does not load credentials from `.dev.vars`: supply a temporary key variable in your
@@ -1543,18 +1560,23 @@ commitment, and reports the rest:
   walks the memory tables' indexes one agent ID at a time, so a page costs at most a few index
   seeks per ID however much memory one agent has.
 - **One purge at a time**: every purge run, the cron's or a stuck-purge resume, holds the agent's
-  purge lease (`purge_lease_id`, `purge_lease_until`, 15 minutes) while it runs; a second run
-  finds it held and reports it. Usage ingestion creates no checkpoint for a `deleted` agent, so a
+  purge lease (`purge_lease_id`, `purge_lease_until`, 15 minutes) while it runs and renews it
+  before each step; a second run finds it held and reports it. A run that stalled past its lease
+  finds it taken over at its next step and stops, and every step and the tombstone commit only
+  under the lease, so a stale run commits nothing. Usage ingestion creates no checkpoint for a `deleted` agent, so a
   page read before the purge finished and committed after it adds nothing. Within a fixing check, an agent whose fix
   throws is reported (`action: 'reported'`) and the rest of the page still runs.
 - **Honest actions**: a finding says `resumed` or `repushed` only when the purge made progress
   or the object applied a newer version; otherwise it is `reported` with what happened. A purge
-  step that used up its run's bounds made progress and is `resumed`; one held back by an
-  unfinished invocation is `reported`.
+  step that used up its run's bounds made progress and is `resumed`; one held back is `reported`
+  with why: another purge run in progress, an object that has not confirmed its stop, an
+  unfinished invocation, or a memory job still running about the agent.
 - **Unreadable stored state**: a stored report that does not parse is ignored, and the run stores a
   fresh one.
 - **Grants**: a grant first seen unused gets `unreferenced_since`, written only while nothing
-  references it, so a reference made after the read leaves no marker. Writing a reference to it, in
+  references it and no reference was written since the read (`reference_generation`, moved by
+  every reference write), so a reference made after the read leaves no marker even when it was
+  dropped again before the marker. Writing a reference to it, in
   a version or an MCP assignment, clears the marker in the same batch, so a reference made and
   dropped between two runs still counts as use. Every batch that writes references opens a fence
   per referenced grant that fails the batch when the grant is gone at commit time, so a removal
@@ -1567,8 +1589,8 @@ commitment, and reports the rest:
   re-pushed by `credential_status`, `coverage`, `version_drift`, or `orphan_memory`; the purge
   removes a deleting agent's data. `orphan_memory` finds an agent by any row that belongs to it
   alone: its scope's records and scope revision, skills, task progress, extraction checkpoint,
-  archive segments, and the revision claims of its checkpoint, skills, and tasks; shared records it
-  wrote belong to their space. Archive segments are read from their
+  archive segments, the revision claims of its checkpoint, skills, and tasks, and the history of its
+  skills and tasks; shared records it wrote, and their history, belong to their space. Archive segments are read from their
   D1 rows, which belong to a registered agent while pruning writes them. Nothing in memory D1 or R2
   is deleted by this check.
 - **Report**: every run is audited as `consistency.check` (target `system:consistency`, source
@@ -1594,9 +1616,13 @@ contract with `import type` from `@kodama/agents/protocol` only.
 - **Reads and commands** are SvelteKit remote functions (`pages/workspace/api/workspace.remote.ts`):
   the registry with unread counts, an agent's configuration, reservations, notifications,
   memories, and deferred calls, `catalog()`, `sendMessage`, `cancel`, `resolveDeferredCall`, and a
-  model-and-tools edit written with `updateConfig` on top of the version it was made from. The
-  browser issues each message's `requestId` and reuses it when it sends the same message again
-  after an unknown outcome; a message also waits for the settings edits made before it.
+  model-and-tools edit written with `updateConfig` on top of the version it was made from. Edits
+  save one at a time, each on the version the one before it stored. The browser issues a new
+  `requestId` for every message it sends. A send that fails is listed above the input, where
+  再送 sends it again under its own ID and 破棄 drops it; typing the text again sends a new message.
+  A message waits for the settings edits made before it, and is not sent while a save failed or
+  the agent has not applied a saved version (`apply.state: 'failed'`); the registry is read again
+  to see when it has. The input's sheet shows why an agent takes no messages, also over a draft.
 - **Settings**: a modal over the workspace, opened by the sidebar's settings button and kept in
   the URL fragment (`#settings/<section>`, `#settings/agents/<uuid>`), so Back closes it and a
   link opens it in place. Its sections call the management methods above, the credential methods,
@@ -1604,7 +1630,13 @@ contract with `import type` from `@kodama/agents/protocol` only.
   (`pages/settings/api/settings.remote.ts`). It has no form to create agents; see
   [Creating agents from chat](#creating-agents-from-chat). Their results are typed in the protocol
   (`CredentialMetadata`, `CredentialCoverage`, `UsageReport`, `AuditPage`), so the UI reads them
-  without importing agents code.
+  without importing agents code. An agent's configuration history reads older pages of 50, each
+  from the oldest version of the page above it as it reads now, so a version saved meanwhile
+  leaves no gap, and none past version 1. A credential that can no longer be assigned is offered
+  only to the agents that select it or hold its grant. The workspace's settings pane shows an
+  agent's model and tools only once they were read for that agent, so after the selected agent is
+  deleted its successor never shows the deleted one's, and a failed read is retried only while
+  its agent is shown.
 - **Events**: `GET /api/events` opens `subscribe()` for every readable working agent and merges them
   into one SSE stream of `agent` events, `{"agentId": …, "event": <AgentEvent>}`. When any upstream
   ends the merged stream closes, `EventSource` reconnects, and every agent starts again from a fresh

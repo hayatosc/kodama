@@ -32,21 +32,29 @@ const InputSchema = v.strictObject({
 })
 
 /** A checked `create_agent` request: what to create and what the operator should see. */
-interface ChatAgentPlan {
-  requestId: string
-  displayName: string
-  slug?: string
-  settings: AgentSettings
-  /** The model, credential, and tools the new agent gets, for the approval card. */
-  summary: string
-  /** A digest of `settings`, which an approval of this request is bound to. */
-  binding: string
-  /** Whether this tool task already created its agent. */
-  committed: boolean
-}
+type ChatAgentPlan =
+  | {
+      requestId: string
+      displayName: string
+      slug?: string
+      settings: AgentSettings
+      /** The model, credential, and tools the new agent gets, for the approval card. */
+      summary: string
+      /** A digest of `settings`, which an approval of this request is bound to. */
+      binding: string
+      committed: false
+    }
+  | {
+      /** This tool task already created its agent; creating again returns that agent. */
+      committed: true
+      requestId: string
+      displayName: string
+    }
 
 /**
- * Check `input` the way creation will, without creating anything.
+ * Check `input` the way creation will, without creating anything. A task that already created its
+ * agent is checked for nothing else: the creator's model and credentials may have changed since,
+ * and the replay only returns that agent.
  *
  * @throws {@link Error} `credential_required:` when the creator has no credential for the model's
  *   provider; {@link TypeError} when the name, slug, model, tools, or credential is invalid, the
@@ -60,6 +68,10 @@ async function planAgentFromChat(
   taskId: string,
 ): Promise<ChatAgentPlan> {
   const input = parseInput(InputSchema, value)
+  const db = managementDb(env.MANAGEMENT_DB)
+  const requestId = `chat-${(await sha256Hex(`${creatorId}:${taskId}`)).slice(0, 48)}`
+  if ((await auditByOpId(db, `agent.create:${requestId}`)) !== undefined)
+    return { committed: true, requestId, displayName: input.displayName }
   const model = input.model ?? creator.model
   const credentialId = creator.credentials?.primary[model.provider]
   if (credentialId === undefined)
@@ -74,17 +86,10 @@ async function planAgentFromChat(
     tools: [...new Set([...defaults.tools, ...(input.extraTools ?? [])])],
     credentials: { primary: { [model.provider]: credentialId } },
   })
-  const db = managementDb(env.MANAGEMENT_DB)
-  // A replayed task returns the agent it created instead of creating another, so the checks of
-  // what may have changed since then apply only to a first creation.
-  const requestId = `chat-${(await sha256Hex(`${creatorId}:${taskId}`)).slice(0, 48)}`
-  const committed = (await auditByOpId(db, `agent.create:${requestId}`)) !== undefined
-  if (!committed) {
-    // Only a credential the creator still holds may be passed on.
-    await validateCredentialRefs(db, settings, creatorId)
-    if (input.slug !== undefined && (await findAgentBySlug(db, input.slug)))
-      throw new TypeError(`slug ${input.slug} is taken`)
-  }
+  // Only a credential the creator still holds may be passed on.
+  await validateCredentialRefs(db, settings, creatorId)
+  if (input.slug !== undefined && (await findAgentBySlug(db, input.slug)))
+    throw new TypeError(`slug ${input.slug} is taken`)
   const last4 = (await findCredentialById(db, credentialId))?.last4
   return {
     requestId,
@@ -92,7 +97,7 @@ async function planAgentFromChat(
     ...(input.slug === undefined ? {} : { slug: input.slug }),
     settings,
     binding: await sha256Hex(stableArgsJson(settings)),
-    committed,
+    committed: false,
     summary: `New agent: model ${model.provider}/${model.modelId}, this agent's ${model.provider} credential${last4 ? ` …${last4}` : ''}, tools ${settings.tools.join(', ')}.`,
   }
 }
@@ -113,7 +118,9 @@ export async function checkAgentFromChat(
   taskId: string,
 ): Promise<{ detail: string; binding: string; committed: boolean }> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
-  return { detail: plan.summary, binding: plan.binding, committed: plan.committed }
+  if (plan.committed)
+    return { detail: 'This task already created its agent.', binding: '', committed: true }
+  return { detail: plan.summary, binding: plan.binding, committed: false }
 }
 
 /**
@@ -135,7 +142,7 @@ export async function createAgentFromChat(
   approved?: string,
 ): Promise<string> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
-  if (approved !== undefined && approved !== plan.binding)
+  if (!plan.committed && approved !== undefined && approved !== plan.binding)
     throw new TypeError(
       "create_agent_changed: this agent's model, credential, or tools changed after the operator approved; call create_agent again to ask for a new approval",
     )
@@ -150,8 +157,9 @@ export async function createAgentFromChat(
     {
       requestId: plan.requestId,
       displayName: plan.displayName,
-      ...(plan.slug === undefined ? {} : { slug: plan.slug }),
-      settings: plan.settings,
+      ...(plan.committed
+        ? {}
+        : { ...(plan.slug === undefined ? {} : { slug: plan.slug }), settings: plan.settings }),
     },
     false,
     creatorId,

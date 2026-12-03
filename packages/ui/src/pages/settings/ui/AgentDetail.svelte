@@ -25,6 +25,7 @@
     formatTime,
     movesOf,
     olderHistoryBefore,
+    olderHistoryCursors,
     type LifecycleMove,
     SLUG_PATTERN,
   } from '../model/admin.js'
@@ -37,10 +38,14 @@
   const agents = adminAgents()
   const agent = $derived(loaded.current?.agent)
   const config = $derived(loaded.current?.config)
-  /** The older pages of versions read, by agent, so another agent starts from its first page. */
-  let older: { agentId: string; before: number }[] = $state([])
+  /** How many older pages of versions were opened, by agent, so another agent starts from one. */
+  let opened: Record<string, number> = $state({})
   const olderPages = $derived(
-    older.filter((page) => page.agentId === agentId).map((page) => configHistoryPage(page)),
+    olderHistoryCursors(
+      loaded.current?.history ?? [],
+      (before) => configHistoryPage({ agentId, before }).current,
+      opened[agentId] ?? 0,
+    ).map((before) => configHistoryPage({ agentId, before })),
   )
   const versions = $derived([
     ...(loaded.current?.history ?? []),
@@ -334,10 +339,12 @@
           onretry={() => void olderFailed.refresh()}
         />
       {:else if nextBefore !== undefined}
-        {@const before = nextBefore}
         <div class="flex items-center gap-3">
           <p class="text-sm text-muted-foreground">これより古い版があります。</p>
-          <Button variant="secondary" onclick={() => (older = [...older, { agentId, before }])}>
+          <Button
+            variant="secondary"
+            onclick={() => (opened = { ...opened, [agentId]: olderPages.length + 1 })}
+          >
             さらに読む
           </Button>
         </div>

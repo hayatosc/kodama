@@ -70,9 +70,8 @@ export async function readUsage(
     freshness: {
       ...freshness,
       checkedAt: now,
-      incomplete:
-        freshness.pendingSources > 0 ||
-        groups.some((row) => row.unknown > 0 || row.partial.attempts > 0),
+      // Rows carry their own unknown and partial counts; this tells only of ingestion still owed.
+      incomplete: freshness.pendingSources > 0,
     },
   }
 }

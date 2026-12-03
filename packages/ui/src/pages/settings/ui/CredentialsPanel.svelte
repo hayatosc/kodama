@@ -20,6 +20,7 @@
   import {
     CREDENTIAL_STATUS_WORDS,
     credentialActions,
+    credentialTargets,
     currentChoice,
     formatTime,
     PROVIDER_PATTERN,
@@ -63,7 +64,6 @@
       (agent) => agent.status !== 'deleting' && agent.status !== 'deleted',
     ),
   )
-  const options = $derived(assignable.map((agent) => agent.agentId))
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const needsReauth = $derived((list.current ?? []).filter((c) => c.status === 'needs_reauth'))
   const coverage = $derived(
@@ -93,8 +93,11 @@
     }
   }
 
-  function assign(credential: CredentialMetadata, unassign: boolean): Promise<unknown> {
-    const agentId = currentChoice(options, target[credential.credentialId])
+  function assign(
+    credential: CredentialMetadata,
+    agentId: string | undefined,
+    unassign: boolean,
+  ): Promise<unknown> {
     if (!agentId) return Promise.resolve()
     const name = names.get(agentId) ?? agentId
     return report(
@@ -225,7 +228,15 @@
     <Table.Body>
       {#each list.current ?? [] as credential (credential.credentialId)}
         {@const actions = credentialActions(credential.status)}
-        {@const chosen = currentChoice(options, target[credential.credentialId])}
+        {@const targets = credentialTargets(
+          assignable,
+          actions.assign,
+          actions.assign ? undefined : credentialCoverage(credential.credentialId).current,
+        )}
+        {@const chosen = currentChoice(
+          targets.map((agent) => agent.agentId),
+          target[credential.credentialId],
+        )}
         <Table.Row>
           <Table.Cell>
             <div class="font-semibold">{credential.provider}</div>
@@ -247,7 +258,7 @@
           <Table.Cell class="tabular-nums">{formatTime(credential.lastUsedAt)}</Table.Cell>
           <Table.Cell class="tabular-nums">{formatTime(credential.expiresAt)}</Table.Cell>
           <Table.Cell>
-            {#if actions.unassign && assignable.length > 0}
+            {#if actions.unassign && targets.length > 0}
               <div class="flex items-center justify-end gap-2">
                 <Select.Root
                   size="sm"
@@ -260,7 +271,7 @@
                   {#if chosen === undefined}
                     <Select.Item value="" disabled>選んでください</Select.Item>
                   {/if}
-                  {#each assignable as agent (agent.agentId)}
+                  {#each targets as agent (agent.agentId)}
                     <Select.Item value={agent.agentId}>{agent.displayName}</Select.Item>
                   {/each}
                 </Select.Root>
@@ -269,7 +280,7 @@
                     size="sm"
                     variant="secondary"
                     disabled={chosen === undefined}
-                    onclick={() => void assign(credential, false)}
+                    onclick={() => void assign(credential, chosen, false)}
                   >
                     割り当て
                   </Button>
@@ -278,7 +289,7 @@
                   size="sm"
                   variant="ghost"
                   disabled={chosen === undefined}
-                  onclick={() => void assign(credential, true)}
+                  onclick={() => void assign(credential, chosen, true)}
                 >
                   外す
                 </Button>

@@ -1,6 +1,6 @@
 /**
  * Agent lifecycle states: what each state lets an agent do. The registry's
- * `agents.status` is the source; each object holds a copy, taken through `Agent.syncStatus`.
+ * `agents.status` is the source; each object holds a copy, taken through `Agent.stop`.
  *
  * @see docs/agents.md — Lifecycle
  *
