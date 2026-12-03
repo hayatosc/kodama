@@ -126,6 +126,36 @@
 
 <Story
   asChild
+  name="Unavailable"
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'An agent that takes no messages now, such as a paused, archived, or dedicated one: the input says why instead of taking text, and the conversation above stays readable.',
+      },
+    },
+  }}
+>
+  <div class="flex flex-col gap-8 py-4">
+    <Composer
+      agentName="research"
+      unavailable="一時停止中のため送れません"
+      onsend={noop}
+      onqueue={noop}
+      oncancel={noop}
+    />
+    <Composer
+      agentName="memory"
+      unavailable="専用エージェントにはメッセージを送れません"
+      onsend={noop}
+      onqueue={noop}
+      oncancel={noop}
+    />
+  </div>
+</Story>
+
+<Story
+  asChild
   name="Phone"
   parameters={{
     docs: {

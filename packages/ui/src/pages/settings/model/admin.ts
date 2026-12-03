@@ -16,6 +16,7 @@ import type {
   UsageGroup,
   UsageQuery,
   UsageReport,
+  UsageTotals,
 } from '@kodama/agents/protocol'
 
 /** Each lifecycle state's word (docs/agents.md — Lifecycle). */
@@ -100,6 +101,46 @@ export function formatTime(at: number | null | undefined): string {
 /** A catalog amount in US dollars, to the cent below one dollar's hundredth. */
 export function formatUsd(amount: number): string {
   return `$${amount < 0.01 && amount > 0 ? amount.toFixed(4) : amount.toFixed(2)}`
+}
+
+/**
+ * One usage amount of a group, worded so it never reads as a measurement it is not: 「不明」
+ * when no attempt reported anything, and 「少なくとも」 before a lower bound, which partial
+ * reports and attempts of unknown usage make it (docs/usage.md).
+ */
+export function usageAmount(
+  group: Pick<UsageGroup, 'unknown' | 'reported' | 'partial'>,
+  pick: (totals: UsageTotals) => number,
+  format: (value: number) => string,
+): string {
+  const measured = group.reported.attempts + group.partial.attempts
+  if (measured === 0 && group.unknown > 0) return '不明'
+  const value = format(pick(group.reported) + pick(group.partial))
+  return group.partial.attempts > 0 || group.unknown > 0 ? `少なくとも ${value}` : value
+}
+
+/**
+ * What a credential's row offers: assigning only while the key works, revoking until it is
+ * revoked, and unassigning always, so the agents of a revoked key can be moved off it.
+ */
+export function credentialActions(status: CredentialMetadata['status']): {
+  assign: boolean
+  unassign: boolean
+  revoke: boolean
+} {
+  return { assign: status === 'active', unassign: true, revoke: status !== 'revoked' }
+}
+
+/** Configuration versions read per page of the history. */
+export const HISTORY_PAGE = 50
+
+/**
+ * The `before` that reads the versions older than `page`, or `undefined` when `page` was the last:
+ * a page shorter than {@link HISTORY_PAGE} has nothing older.
+ */
+export function olderHistoryBefore(page: readonly { version: number }[]): number | undefined {
+  if (page.length < HISTORY_PAGE) return undefined
+  return Math.min(...page.map((version) => version.version))
 }
 
 /** Each credential state's word. */

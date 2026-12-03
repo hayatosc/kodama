@@ -10,6 +10,7 @@
     defaultUsageRange,
     formatTime,
     formatUsd,
+    usageAmount,
     usageFreshness,
     usageLabel,
   } from '../model/admin.js'
@@ -123,18 +124,17 @@
                 >{count.format(group.failed)}</Table.Cell
               >
               <Table.Cell class="text-end whitespace-nowrap tabular-nums">
-                {count.format(group.reported.totalTokens + group.partial.totalTokens)}
-              </Table.Cell>
-              <Table.Cell class="text-end whitespace-nowrap tabular-nums">
-                {formatUsd(
-                  group.reported.payAsYouGoCatalogCostUsd + group.partial.payAsYouGoCatalogCostUsd,
+                {usageAmount(
+                  group,
+                  (totals) => totals.totalTokens,
+                  (value) => count.format(value),
                 )}
               </Table.Cell>
               <Table.Cell class="text-end whitespace-nowrap tabular-nums">
-                {formatUsd(
-                  group.reported.subscriptionApiEquivalentUsd +
-                    group.partial.subscriptionApiEquivalentUsd,
-                )}
+                {usageAmount(group, (totals) => totals.payAsYouGoCatalogCostUsd, formatUsd)}
+              </Table.Cell>
+              <Table.Cell class="text-end whitespace-nowrap tabular-nums">
+                {usageAmount(group, (totals) => totals.subscriptionApiEquivalentUsd, formatUsd)}
               </Table.Cell>
               <Table.Cell class="text-end whitespace-nowrap tabular-nums"
                 >{count.format(group.unknown)}</Table.Cell

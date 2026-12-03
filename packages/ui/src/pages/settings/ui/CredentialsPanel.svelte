@@ -19,6 +19,7 @@
   } from '../api/settings.remote.js'
   import {
     CREDENTIAL_STATUS_WORDS,
+    credentialActions,
     currentChoice,
     formatTime,
     PROVIDER_PATTERN,
@@ -221,7 +222,7 @@
     </Table.Header>
     <Table.Body>
       {#each list.current ?? [] as credential (credential.credentialId)}
-        {@const active = credential.status === 'active'}
+        {@const actions = credentialActions(credential.status)}
         {@const chosen = currentChoice(options, target[credential.credentialId])}
         <Table.Row>
           <Table.Cell>
@@ -232,7 +233,7 @@
             </div>
           </Table.Cell>
           <Table.Cell>
-            <Badge variant={active ? 'live' : 'destructive'}>
+            <Badge variant={actions.assign ? 'live' : 'destructive'}>
               {CREDENTIAL_STATUS_WORDS[credential.status]}
             </Badge>
             {#if credential.refreshFailures > 0}
@@ -244,8 +245,7 @@
           <Table.Cell class="tabular-nums">{formatTime(credential.lastUsedAt)}</Table.Cell>
           <Table.Cell class="tabular-nums">{formatTime(credential.expiresAt)}</Table.Cell>
           <Table.Cell>
-            <!-- A key that cannot be used any more can still be taken away from its agents. -->
-            {#if credential.status !== 'revoked' && assignable.length > 0}
+            {#if actions.unassign && assignable.length > 0}
               <div class="flex items-center justify-end gap-2">
                 <Select.Root
                   size="sm"
@@ -262,7 +262,7 @@
                     <Select.Item value={agent.agentId}>{agent.displayName}</Select.Item>
                   {/each}
                 </Select.Root>
-                {#if active}
+                {#if actions.assign}
                   <Button
                     size="sm"
                     variant="secondary"
@@ -284,7 +284,7 @@
             {/if}
           </Table.Cell>
           <Table.Cell class="text-end">
-            {#if credential.status !== 'revoked'}
+            {#if actions.revoke}
               <AlertDialog.Root
                 bind:open={
                   () => review.credentialId === credential.credentialId,

@@ -3,15 +3,19 @@ import {
   auditDetail,
   auditTarget,
   confirms,
+  credentialActions,
   currentChoice,
   defaultUsageRange,
   formatTime,
   formatUsd,
+  usageAmount,
   usageFreshness,
   isSlug,
   latestOnly,
   movesOf,
   namesOf,
+  olderHistoryBefore,
+  HISTORY_PAGE,
   PROVIDER_PATTERN,
   reauthCommand,
   requestIds,
@@ -19,7 +23,7 @@ import {
   SLUG_PATTERN,
   usageLabel,
 } from './admin.js'
-import type { AgentSummary } from '@kodama/agents/protocol'
+import type { AgentSummary, UsageTotals } from '@kodama/agents/protocol'
 
 describe('movesOf', () => {
   const other = { agentId: 'other', kind: 'working', status: 'active' } as const
@@ -59,6 +63,27 @@ describe('credentials', () => {
   })
 })
 
+describe('credentialActions', () => {
+  it('still unassigns a revoked credential, after which it can only be unassigned', () => {
+    expect(credentialActions('active')).toEqual({ assign: true, unassign: true, revoke: true })
+    expect(credentialActions('needs_reauth')).toEqual({
+      assign: false,
+      unassign: true,
+      revoke: true,
+    })
+    expect(credentialActions('revoked')).toEqual({ assign: false, unassign: true, revoke: false })
+  })
+})
+
+describe('olderHistoryBefore', () => {
+  it('reads past a full page from its oldest version and stops after a short one', () => {
+    const full = Array.from({ length: HISTORY_PAGE }, (_, index) => ({ version: 120 - index }))
+    expect(olderHistoryBefore(full)).toBe(71)
+    expect(olderHistoryBefore(full.slice(1))).toBeUndefined()
+    expect(olderHistoryBefore([])).toBeUndefined()
+  })
+})
+
 describe('formatting', () => {
   it('writes times, amounts, ranges, and usage keys', () => {
     expect(formatTime(null)).toBe('—')
@@ -73,6 +98,47 @@ describe('formatting', () => {
     expect(usageLabel({ key: '["agent-1"]' }, names)).toBe('Kodama')
     expect(usageLabel({ key: '["2026-12-01",null]' }, names)).toBe('2026-12-01 / （なし）')
     expect(usageLabel({ key: 'raw' }, names)).toBe('raw')
+  })
+})
+
+describe('usageAmount', () => {
+  const totals = (attempts: number, totalTokens: number): UsageTotals => ({
+    attempts,
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens,
+    reasoning: 0,
+    cacheWrite1h: 0,
+    reasoningReported: 0,
+    cacheWrite1hReported: 0,
+    payAsYouGoCatalogCostUsd: 0,
+    subscriptionApiEquivalentUsd: 0,
+    unattributedCatalogCostUsd: 0,
+  })
+  const tokens = (group: { unknown: number; reported: UsageTotals; partial: UsageTotals }) =>
+    usageAmount(group, (value) => value.totalTokens, String)
+
+  it('never shows usage nothing reported as a measured zero', () => {
+    expect(tokens({ unknown: 2, reported: totals(0, 0), partial: totals(0, 0) })).toBe('不明')
+    expect(
+      usageAmount(
+        { unknown: 2, reported: totals(0, 0), partial: totals(0, 0) },
+        (value) => value.payAsYouGoCatalogCostUsd,
+        formatUsd,
+      ),
+    ).toBe('不明')
+  })
+
+  it('marks a total with partial or unknown attempts as a lower bound', () => {
+    expect(tokens({ unknown: 0, reported: totals(3, 900), partial: totals(0, 0) })).toBe('900')
+    expect(tokens({ unknown: 0, reported: totals(3, 900), partial: totals(1, 40) })).toBe(
+      '少なくとも 940',
+    )
+    expect(tokens({ unknown: 1, reported: totals(3, 900), partial: totals(0, 0) })).toBe(
+      '少なくとも 900',
+    )
   })
 })
 

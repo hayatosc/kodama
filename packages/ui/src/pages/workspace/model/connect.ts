@@ -35,6 +35,18 @@ export function mainAgentOf(agents: readonly AgentSummary[]): string | undefined
   return (working.find((agent) => agent.slug === 'assistant') ?? working[0])?.agentId
 }
 
+/**
+ * The agent the screen shows and every command goes to: the one the operator chose while the
+ * registry still lists it, else the main agent. A chosen agent deleted meanwhile is not kept.
+ */
+export function selectedAgentOf(
+  rows: readonly Pick<SidebarAgent, 'agentId'>[],
+  chosen: string | undefined,
+  main: string | undefined,
+): string | undefined {
+  return chosen !== undefined && rows.some((row) => row.agentId === chosen) ? chosen : main
+}
+
 /** The line a row shows before any event arrives. */
 const RESTING_LINE: Partial<Record<AgentSummary['status'], string>> = {
   provisioning: '準備中',
@@ -106,11 +118,14 @@ export function providerOptions(catalog: AgentCatalog): ComboboxOption[] {
   return [...new Set(catalog.models.map((model) => model.provider))].map((value) => ({ value }))
 }
 
-/** The models of one provider; the current model stays listed even if the catalog dropped it. */
+/** A model the agent's saved settings name, which stays selectable even if the catalog dropped it. */
+export type SavedModel = { provider: string; modelId: string }
+
+/** The models of one provider, with the saved model first when it is that provider's. */
 export function modelOptions(
   catalog: AgentCatalog,
   provider: string,
-  current?: string,
+  saved?: SavedModel,
 ): ComboboxOption[] {
   const options: ComboboxOption[] = catalog.models
     .filter((model) => model.provider === provider)
@@ -118,9 +133,29 @@ export function modelOptions(
       value: model.modelId,
       ...(model.name && model.name !== model.modelId ? { label: model.name } : {}),
     }))
-  if (current && !options.some((option) => option.value === current))
-    options.unshift({ value: current })
+  if (saved?.provider === provider && !options.some((option) => option.value === saved.modelId))
+    options.unshift({ value: saved.modelId })
   return options
+}
+
+/**
+ * The model to select once `provider` is chosen: `modelId` while that provider offers it, else the
+ * provider's first model, so a provider and a model of another one are never selected together.
+ */
+export function modelFor(
+  catalog: AgentCatalog,
+  provider: string,
+  modelId: string,
+  saved?: SavedModel,
+): string {
+  const options = modelOptions(catalog, provider, saved)
+  if (options.some((option) => option.value === modelId)) return modelId
+  return options[0]?.value ?? modelId
+}
+
+/** Whether the edit's provider offers its model, so the edit can be saved. */
+export function isSavable(catalog: AgentCatalog, edit: SettingsEdit, saved?: SavedModel): boolean {
+  return modelOptions(catalog, edit.provider, saved).some((option) => option.value === edit.modelId)
 }
 
 /** What the details pane edits: the model and the tools. */
@@ -147,19 +182,45 @@ export function sameEdit(a: SettingsEdit, b: SettingsEdit): boolean {
 }
 
 /**
- * The settings with an edit applied: the model, the enabled registered tools, and every listed
- * tool's policy. Everything else in the version stays as it was.
+ * The settings with an edit applied: the model, which of the listed registered tools are enabled,
+ * and every listed tool's policy. Selected tools the pane does not list, such as MCP tools, and
+ * everything else in the version stay as they were.
  */
 export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSettings {
   const registered = edit.tools.filter((tool) => tool.locked !== true)
+  const listed = new Set(registered.map((tool) => tool.name))
   return {
     ...settings,
     model: { ...settings.model, provider: edit.provider, modelId: edit.modelId },
-    tools: registered.filter((tool) => tool.enabled).map((tool) => tool.name),
+    tools: [
+      ...settings.tools.filter((name) => !listed.has(name)),
+      ...registered.filter((tool) => tool.enabled).map((tool) => tool.name),
+    ],
     toolPolicy: {
       ...settings.toolPolicy,
       ...Object.fromEntries(edit.tools.map((tool) => [tool.name, tool.policy])),
     },
+  }
+}
+
+/** Why the operator cannot write to `agent` now, or `undefined` when they can. */
+export function sendRefusal(
+  agent: Pick<AgentSummary, 'kind' | 'status'> | undefined,
+): string | undefined {
+  if (!agent) return undefined
+  if (agent.kind === 'dedicated') return '専用エージェントにはメッセージを送れません'
+  switch (agent.status) {
+    case 'active':
+      return undefined
+    case 'provisioning':
+      return '準備中のため、まだ送れません'
+    case 'pausing':
+    case 'paused':
+      return '一時停止中のため送れません'
+    case 'archived':
+      return 'アーカイブ済みのため送れません'
+    default:
+      return '削除済みのため送れません'
   }
 }
 

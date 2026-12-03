@@ -59,6 +59,9 @@ export const agentConfig = (agentId: string) =>
     return { agent, config: removed ? undefined : config, history: removed ? [] : history }
   })
 
+export const configHistoryPage = (request: { agentId: string; before: number }) =>
+  read('configHistoryPage', () => history.filter((version) => version.version < request.before))
+
 export const renameAgent = (request: { agentId: string; displayName: string; slug: string }) =>
   answer({ ...agentOf(request.agentId), displayName: request.displayName, slug: request.slug })
 
