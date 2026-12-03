@@ -90,6 +90,7 @@ import { serialQueue } from '../lib/serial.ts'
 import { sendEvents, subscribeEvents } from './runtime/events.ts'
 import { exclusiveSection, isIdle, openHarness } from './runtime/harness.ts'
 import { createMcpRegistrationCall } from '../mcp/registration/chat-input.ts'
+import { createAgentFromChat } from './create-agent.service.ts'
 import { createAgentOptions } from './config.ts'
 import {
   contactOrigin,
@@ -674,6 +675,17 @@ export class Agent extends DurableObject<AgentEnv> {
           )
         }),
       permissions,
+      // Not serialized: creation waits on the new agent's object, which must not hold up this one.
+      async (input, api) => {
+        assertAllowed(this.#refusal)
+        const settings = await appliedSettings(this.ctx.storage)
+        if (
+          !settings?.tools.includes('create_agent') ||
+          settings.toolPolicy?.create_agent === 'deny'
+        )
+          throw new Error('create_agent_disabled')
+        return createAgentFromChat(this.env, this.#agentId(), settings, input, String(api.taskId))
+      },
     )
   }
 

@@ -3,7 +3,6 @@ import {
   auditDetail,
   confirms,
   currentChoice,
-  defaultCredentials,
   defaultUsageRange,
   formatTime,
   formatUsd,
@@ -17,7 +16,6 @@ import {
   SLUG_PATTERN,
   usageLabel,
 } from './admin.js'
-import type { CredentialMetadata } from '@kodama/agents/protocol'
 
 describe('movesOf', () => {
   it('offers the moves each state allows, and none for dedicated or deleted agents', () => {
@@ -32,36 +30,8 @@ describe('movesOf', () => {
   })
 })
 
-function credential(change: Partial<CredentialMetadata>): CredentialMetadata {
-  return {
-    credentialId: 'c',
-    kind: 'api_key',
-    provider: 'openai',
-    status: 'active',
-    revision: 1,
-    fingerprint: 'f',
-    last4: '1234',
-    createdAt: 0,
-    lastUsedAt: null,
-    expiresAt: null,
-    lastRefreshedAt: null,
-    refreshFailures: 0,
-    lastRefreshFailureAt: null,
-    lastRefreshFailureCategory: null,
-    ...change,
-  }
-}
-
 describe('credentials', () => {
-  it('picks the newest active credential per provider', () => {
-    expect(
-      defaultCredentials([
-        credential({ credentialId: 'old', createdAt: 1 }),
-        credential({ credentialId: 'new', createdAt: 2 }),
-        credential({ credentialId: 'revoked', createdAt: 3, status: 'revoked' }),
-        credential({ credentialId: 'x', provider: 'xai' }),
-      ]),
-    ).toEqual({ openai: 'new', xai: 'x' })
+  it('names the command that logs in again', () => {
     expect(reauthCommand({ provider: 'openai' })).toBe(
       'pnpm agent credentials login --provider openai',
     )

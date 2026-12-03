@@ -164,10 +164,7 @@
               <AgentDetail {agentId} />
             {/key}
           {:else if section === 'agents'}
-            <AgentsPanel
-              newAgent={place.section === 'agents' && place.newAgent === true}
-              onopen={(id) => show({ section: 'agents', agentId: id })}
-            />
+            <AgentsPanel onopen={(id) => show({ section: 'agents', agentId: id })} />
           {:else if section === 'credentials'}
             <CredentialsPanel />
           {:else if section === 'usage'}

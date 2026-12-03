@@ -97,22 +97,6 @@ export function reauthCommand(credential: Pick<CredentialMetadata, 'provider'>):
   return `pnpm agent credentials login --provider ${credential.provider}`
 }
 
-/** The newest active credential of each provider, for a new agent's default selection. */
-export function defaultCredentials(
-  credentials: readonly CredentialMetadata[],
-): Record<string, string> {
-  const chosen: Record<string, CredentialMetadata> = {}
-  for (const credential of credentials) {
-    if (credential.status !== 'active') continue
-    const current = chosen[credential.provider]
-    if (!current || credential.createdAt > current.createdAt)
-      chosen[credential.provider] = credential
-  }
-  return Object.fromEntries(
-    Object.entries(chosen).map(([provider, credential]) => [provider, credential.credentialId]),
-  )
-}
-
 /** The UTC date `days` days before `now`, as `YYYY-MM-DD`. */
 function utcDate(now: Date, days: number): string {
   return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10)

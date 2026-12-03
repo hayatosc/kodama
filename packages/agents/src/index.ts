@@ -63,6 +63,7 @@ import { agentScope, memoryDb } from './memory/store/db.ts'
 import { listScopeMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
+import { defaultToolPolicy } from './agent/permissions.service.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed } from './control-plane/workflows/seed.service.ts'
@@ -271,7 +272,11 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   /** The registered optional tools and the installed model catalog, for settings editors. */
   async catalog(): Promise<AgentCatalog> {
     return {
-      tools: agentTools.map((tool) => ({ name: tool.name, description: tool.description })),
+      tools: agentTools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        policy: defaultToolPolicy(tool.name),
+      })),
       models: createAgentModels()
         .getModels()
         .map((model) => ({ provider: model.provider, modelId: model.id, name: model.name })),

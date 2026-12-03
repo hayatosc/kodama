@@ -1,0 +1,123 @@
+/**
+ * `create_agent` through a real agent: approval by default, the creator's model and credential,
+ * and the audit row naming the creator.
+ *
+ * @module
+ */
+import { runInDurableObject } from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { newAgentId, updateSettings } from '../testing/management.ts'
+import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
+import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
+import { classifyToolRisk, defaultToolPolicy } from './permissions.service.ts'
+import { setAlarm } from './runtime/alarms.ts'
+import '@earendil-works/pi-ai/api/openai-responses'
+
+useMockModel()
+
+async function wakeInbox(id: string) {
+  await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
+    await setAlarm(state.storage, 'inbox', Date.now() - 1)
+    await instance.alarm()
+  })
+}
+
+describe('create_agent', () => {
+  it('asks for approval unless the policy says otherwise', () => {
+    expect(defaultToolPolicy('create_agent')).toBe('ask')
+    expect(defaultToolPolicy('web_search')).toBe('allow')
+    expect(classifyToolRisk('create_agent', {})).toBe('high')
+  })
+
+  it('creates the approved agent with the creator’s model and credential', async () => {
+    const id = await newAgentId()
+    const creator = await exports.default.getConfig(id)
+    const slug = `made-${id.slice(-12)}`
+    const args = { displayName: 'Researcher', slug, systemPrompt: 'You research papers.' }
+
+    let deferredOutput = ''
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'create_agent', arguments: args }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        deferredOutput = requestBody(init)
+        return textResponse('Waiting for your approval.')
+      })
+    await exports.default.sendMessage(id, {
+      requestId: 'req-create-agent',
+      content: 'Make a research agent.',
+    })
+    await waitForAnswer(id, 'req-create-agent')
+
+    expect(deferredOutput).toContain('\\"status\\":\\"deferred\\"')
+    expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
+    const [pending] = await exports.default.deferredCalls(id)
+    if (!pending) throw new Error('Expected a pending approval')
+    expect(pending.toolName).toBe('create_agent')
+
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    let created = ''
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'create_agent', arguments: args }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        created = requestBody(init)
+        return textResponse('Created Researcher.')
+      })
+    await wakeInbox(id)
+    await waitForAnswer(id, `approval-${pending.approvalId}-approve`)
+
+    const agent = (await exports.default.listAgents()).find((row) => row.slug === slug)
+    if (!agent) throw new Error('Expected the new agent')
+    expect(created).toContain(agent.agentId)
+    expect(agent).toMatchObject({ displayName: 'Researcher', status: 'active' })
+    const { settings } = await exports.default.getConfig(agent.agentId)
+    expect(settings.systemPrompt).toBe('You research papers.')
+    expect(settings.model).toEqual(creator.settings.model)
+    const provider = creator.settings.model.provider
+    expect(settings.credentials).toEqual({
+      primary: { [provider]: creator.settings.credentials?.primary[provider] },
+    })
+    using audit = await exports.default.audit({ targetId: agent.agentId })
+    expect(audit.entries).toContainEqual(
+      expect.objectContaining({
+        action: 'agent.create',
+        source: 'system',
+        detail: { displayName: 'Researcher', slug, createdBy: id },
+      }),
+    )
+  })
+
+  it('refuses a model whose provider the creator has no credential for', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, { toolPolicy: { create_agent: 'allow' } })
+    let result = ''
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'create_agent',
+          arguments: {
+            displayName: 'Elsewhere',
+            model: { provider: 'anthropic', modelId: 'claude-opus-4-5' },
+          },
+        }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        result = requestBody(init)
+        return textResponse('No credential.')
+      })
+    await exports.default.sendMessage(id, { requestId: 'req-no-credential', content: 'Make one.' })
+    await waitForAnswer(id, 'req-no-credential')
+
+    expect(result).toContain('credential_required')
+    expect(
+      (await exports.default.listAgents()).some((agent) => agent.displayName === 'Elsewhere'),
+    ).toBe(false)
+  })
+})

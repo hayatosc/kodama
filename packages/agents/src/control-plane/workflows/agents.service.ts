@@ -166,6 +166,8 @@ export async function createAgent(
     credentials?: unknown
   },
   seed = false,
+  /** The agent whose `create_agent` call this is, recorded in the audit row. */
+  createdBy?: string,
 ): Promise<AgentSummary> {
   const opId = seed ? 'agent.create:installation:seed' : `agent.create:${request.requestId}`
   const earlier = await auditByOpId(call.db, opId)
@@ -215,7 +217,11 @@ export async function createAgent(
         action: 'agent.create',
         targetKind: 'agent',
         targetId: agentId,
-        detail: { displayName: request.displayName, slug: request.slug },
+        detail: {
+          displayName: request.displayName,
+          slug: request.slug,
+          ...(createdBy === undefined ? {} : { createdBy }),
+        },
       }),
     ])
   } catch (error) {

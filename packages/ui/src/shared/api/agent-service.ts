@@ -15,7 +15,6 @@ import type {
   ConfigVersion,
   ConfigWriteResult,
   ConsistencyReport,
-  CreateAgentRequest,
   CredentialCoverage,
   CredentialMetadata,
   RenameAgentRequest,
@@ -59,7 +58,6 @@ export interface AgentServiceRpc {
   ): Promise<ResolveDeferredCallResponse>
 
   // Management (docs/agents.md — Management RPC, Lifecycle; docs/credentials.md)
-  createAgent(request: CreateAgentRequest): Promise<AgentSummary>
   renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary>
   configHistory(
     agentId: string,

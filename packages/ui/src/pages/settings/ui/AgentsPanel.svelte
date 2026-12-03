@@ -4,93 +4,28 @@
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
-  import * as Card from '#shared/ui/card/index.js'
-  import * as Field from '#shared/ui/field/index.js'
-  import { Input } from '#shared/ui/input/index.js'
-  import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, createAgent, credentials, moveAgent } from '../api/settings.remote.js'
+  import { adminAgents, moveAgent } from '../api/settings.remote.js'
   import {
     LIFECYCLE_WORDS,
     MOVE_WORDS,
     confirms,
-    currentChoice,
-    defaultCredentials,
     formatTime,
     movesOf,
-    requestIds,
     type LifecycleMove,
-    SLUG_PATTERN,
   } from '../model/admin.js'
   import { report } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
-    newAgent = false,
     onopen,
   }: {
-    /** Opened to create an agent: the name field takes focus. */
-    newAgent?: boolean
     /** An agent's name was chosen, to show its details. */
     onopen: (agentId: string) => void
   } = $props()
 
   const agents = adminAgents()
-  const registered = credentials()
-
-  let displayName = $state('')
-  let slug = $state('')
-  /** The credential chosen for each provider; the newest active one unless the operator picks. */
-  let chosen: Record<string, string> = $state({})
-  let creating = $state(false)
-
-  const creations = requestIds()
-
-  const active = $derived((registered.current ?? []).filter((c) => c.status === 'active'))
-  const providers = $derived([...new Set(active.map((c) => c.provider))])
-  const defaults = $derived(defaultCredentials(registered.current ?? []))
-  /** The credential each provider would use now; missing when the chosen one is gone. */
-  const selection = $derived(
-    Object.fromEntries(
-      providers.map((provider) => {
-        const offered = active.filter((c) => c.provider === provider).map((c) => c.credentialId)
-        const fallback = defaults[provider]
-        const chosenNow = chosen[provider]
-        const pick =
-          chosenNow === undefined && fallback !== undefined
-            ? fallback
-            : currentChoice(offered, chosenNow)
-        return [provider, pick]
-      }),
-    ),
-  )
-  const complete = $derived(Object.values(selection).every((id) => id !== undefined))
-
-  async function create(event: SubmitEvent): Promise<void> {
-    event.preventDefault()
-    const credentials: Record<string, string> = {}
-    for (const [provider, id] of Object.entries(selection)) if (id) credentials[provider] = id
-    const inputs = {
-      displayName: displayName.trim(),
-      ...(slug.trim() ? { slug: slug.trim() } : {}),
-      credentials,
-    }
-    creating = true
-    try {
-      const created = await report(
-        { done: 'エージェントを作りました', failed: 'エージェントを作れませんでした' },
-        () => createAgent({ requestId: creations.for(inputs), ...inputs }),
-      )
-      if (created) {
-        creations.done()
-        displayName = ''
-        slug = ''
-      }
-    } finally {
-      creating = false
-    }
-  }
 
   function move(agent: AgentSummary, action: LifecycleMove): Promise<unknown> {
     return report(
@@ -111,72 +46,9 @@
 </script>
 
 <div class="flex flex-col gap-6">
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>新しいエージェント</Card.Title>
-      <Card.Description>
-        UUID はサーバーが割り当てます。モデルの提供元ごとに使う認証情報を選んでください。
-      </Card.Description>
-    </Card.Header>
-    <Card.Content>
-      <form class="grid gap-4 sm:grid-cols-2" onsubmit={create}>
-        <Field.Root>
-          <Field.Label>名前</Field.Label>
-          <Input
-            name="displayName"
-            bind:value={displayName}
-            required
-            maxlength={100}
-            autofocus={newAgent}
-          />
-        </Field.Root>
-        <Field.Root>
-          <Field.Label>スラッグ</Field.Label>
-          <Input name="slug" bind:value={slug} pattern={SLUG_PATTERN} maxlength={48} />
-          <Field.Description
-            >英小文字・数字・ハイフンで 48 文字までの別名。UUID の形は使えません。省略できます</Field.Description
-          >
-        </Field.Root>
-        {#each providers as provider (provider)}
-          <Field.Root>
-            <Field.Label>{provider} の認証情報</Field.Label>
-            <Select.Root
-              name={`credential-${provider}`}
-              value={selection[provider] ?? ''}
-              required
-              onchange={(event) => (chosen[provider] = event.currentTarget.value)}
-            >
-              {#if selection[provider] === undefined}
-                <Select.Item value="" disabled>選び直してください</Select.Item>
-              {/if}
-              {#each active.filter((c) => c.provider === provider) as credential (credential.credentialId)}
-                <Select.Item value={credential.credentialId}>
-                  …{credential.last4}（{formatTime(credential.createdAt)}）
-                </Select.Item>
-              {/each}
-            </Select.Root>
-          </Field.Root>
-        {/each}
-        {#if registered.error}
-          <div class="sm:col-span-2">
-            <ReadFailed
-              title="認証情報を読めませんでした"
-              error={registered.error}
-              onretry={() => void registered.refresh()}
-            />
-          </div>
-        {/if}
-        <div class="sm:col-span-2">
-          <Button
-            type="submit"
-            disabled={creating || displayName.trim() === '' || !complete || !registered.current}
-          >
-            作成
-          </Button>
-        </div>
-      </form>
-    </Card.Content>
-  </Card.Root>
+  <p class="text-sm text-muted-foreground">
+    新しいエージェントは、会話でエージェントに頼むと作れます。作る前に、名前と指示を承認カードで確かめます。
+  </p>
 
   {#if agents.error}
     <ReadFailed

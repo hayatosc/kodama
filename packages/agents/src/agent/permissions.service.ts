@@ -57,7 +57,19 @@ const HIGH_RISK_TOOLS = new Set([
   'update_scheduled_task',
   'cancel_scheduled_task',
   'mcp_registration',
+  'create_agent',
 ])
+
+/**
+ * Tools that ask for approval when `toolPolicy` leaves them out. A new agent holds credentials and
+ * runs on its own, so the operator sees each request before it is created.
+ */
+const ASK_BY_DEFAULT = new Set(['create_agent'])
+
+/** The policy of `toolName` when `toolPolicy` leaves it out. */
+export function defaultToolPolicy(toolName: string): 'allow' | 'ask' {
+  return ASK_BY_DEFAULT.has(toolName) ? 'ask' : 'allow'
+}
 
 function normalizeForJson(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalizeForJson)
@@ -105,7 +117,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
     ...tool,
     execute: async (args, api, context) => {
       const applied = await deps.settings()
-      const policy = applied?.toolPolicy?.[tool.name] ?? 'allow'
+      const policy = applied?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)
       if (policy === 'allow' || policy === 'deny') {
         return tool.execute(args, api, context)
       }
