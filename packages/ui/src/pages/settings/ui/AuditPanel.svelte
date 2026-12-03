@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, audit } from '../api/admin.remote.js'
+  import { adminAgents, audit } from '../api/settings.remote.js'
   import { auditDetail, formatTime } from '../model/admin.js'
   import ReadFailed from './ReadFailed.svelte'
 

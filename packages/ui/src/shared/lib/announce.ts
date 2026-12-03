@@ -5,17 +5,20 @@
  * @module
  */
 
-const REGION_ID = 'kodama-announcer'
-
-/** The live region of the fallback, created on first use. */
+/**
+ * The live region of the fallback, created on first use, in the topmost modal dialog when one is
+ * open: a modal makes everything outside it inert, which silences a region there.
+ */
 function liveRegion(): HTMLElement {
-  const existing = document.getElementById(REGION_ID)
+  const modals = document.querySelectorAll('dialog:modal')
+  const container = modals.item(modals.length - 1) ?? document.body
+  const existing = container.querySelector<HTMLElement>(':scope > [data-slot="announcer"]')
   if (existing) return existing
   const region = document.createElement('div')
-  region.id = REGION_ID
+  region.dataset.slot = 'announcer'
   region.className = 'sr-only'
   region.setAttribute('aria-live', 'polite')
-  document.body.append(region)
+  container.append(region)
   return region
 }
 

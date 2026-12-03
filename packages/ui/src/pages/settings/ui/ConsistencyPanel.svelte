@@ -4,7 +4,7 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, consistency, runConsistency } from '../api/admin.remote.js'
+  import { adminAgents, consistency, runConsistency } from '../api/settings.remote.js'
   import { CHECKS, CHECK_WORDS, formatTime } from '../model/admin.js'
   import { report } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'

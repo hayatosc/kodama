@@ -1,5 +1,5 @@
 /**
- * The admin pages' reads and commands against `AgentService`, as SvelteKit remote functions:
+ * The settings dialog's reads and commands against `AgentService`, as SvelteKit remote functions:
  * agents and their lifecycle, configuration versions, credentials, usage, audit, and the
  * consistency report. `hooks.server.ts` has authenticated the operator; `AgentService` validates
  * every argument again.

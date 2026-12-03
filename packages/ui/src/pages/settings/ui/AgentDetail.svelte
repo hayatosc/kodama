@@ -1,24 +1,21 @@
 <script lang="ts">
-  import { resolve } from '$app/paths'
-  import { ArrowLeft } from '@lucide/svelte'
   import { untrack } from 'svelte'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
-  import { Button, buttonVariants } from '#shared/ui/button/index.js'
+  import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
-  import { Toaster } from '#shared/ui/toast/index.js'
   import {
     agentConfig,
     moveAgent,
     renameAgent,
     rollbackConfig,
     writeConfig,
-  } from '../api/admin.remote.js'
+  } from '../api/settings.remote.js'
   import {
     LIFECYCLE_WORDS,
     MOVE_WORDS,
@@ -120,22 +117,15 @@
   }
 </script>
 
-<main class="mx-auto flex min-h-dvh max-w-5xl flex-col gap-6 px-4 py-6 sm:px-6">
-  <header class="flex items-center gap-3">
-    <a
-      href={resolve('/admin')}
-      class={buttonVariants({ variant: 'ghost', size: 'icon' })}
-      aria-label="管理へ戻る"
-    >
-      <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
-    </a>
-    <h1 class="type-2xl flex-1 truncate font-semibold">{agent?.displayName ?? 'エージェント'}</h1>
+<div class="flex flex-col gap-6">
+  <div class="flex items-center gap-3">
+    <h4 class="type-2xl flex-1 truncate font-semibold">{agent?.displayName ?? 'エージェント'}</h4>
     {#if agent}
       <Badge variant={agent.status === 'active' ? 'live' : 'neutral'}>
         {LIFECYCLE_WORDS[agent.status]}
       </Badge>
     {/if}
-  </header>
+  </div>
 
   {#if loaded.error}
     <ReadFailed
@@ -194,7 +184,7 @@
           <Card.Title>名前とスラッグ</Card.Title>
         </Card.Header>
         <Card.Content>
-          <form class="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onsubmit={rename}>
+          <form class="grid gap-4 sm:grid-cols-2" onsubmit={rename}>
             <Field.Root>
               <Field.Label>名前</Field.Label>
               <Input name="displayName" bind:value={displayName} required maxlength={100} />
@@ -204,7 +194,9 @@
               <Input name="slug" bind:value={slug} pattern={SLUG_PATTERN} maxlength={48} />
               <Field.Description>空にすると外します</Field.Description>
             </Field.Root>
-            <Button type="submit" variant="secondary">変更</Button>
+            <div class="sm:col-span-2">
+              <Button type="submit" variant="secondary">変更</Button>
+            </div>
           </form>
         </Card.Content>
       </Card.Root>
@@ -267,7 +259,9 @@
           {#each loaded.current?.history ?? [] as version (version.version)}
             <Table.Row>
               <Table.Cell class="text-end tabular-nums">{version.version}</Table.Cell>
-              <Table.Cell class="tabular-nums">{formatTime(version.createdAt)}</Table.Cell>
+              <Table.Cell class="whitespace-nowrap tabular-nums"
+                >{formatTime(version.createdAt)}</Table.Cell
+              >
               <Table.Cell>{version.source === 'operator' ? '操作' : 'システム'}</Table.Cell>
               <Table.Cell>{version.comment ?? ''}</Table.Cell>
               <Table.Cell class="text-end">
@@ -283,5 +277,4 @@
       </Table.Root>
     {/if}
   {/if}
-</main>
-<Toaster />
+</div>

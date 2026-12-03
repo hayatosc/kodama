@@ -71,7 +71,7 @@
     flights?: readonly Flight[]
     /** A letter arrived, or had nowhere on screen to fly. */
     onland?: (id: number) => void
-    /** The list's settings and new-agent buttons, as to open the admin page. */
+    /** The list's settings and new-agent buttons, as to open the settings dialog. */
     onsettings?: () => void
     onnewagent?: () => void
     /** The time the list and the activity are written against; mock data passes a fixed one. */

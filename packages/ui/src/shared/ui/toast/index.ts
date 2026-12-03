@@ -1,11 +1,14 @@
 /**
- * Toast in the shape of shadcn-svelte's Sonner: `toast()` adds a notification, and the one
- * Toaster on the page shows it.
+ * Toast in the shape of shadcn-svelte's Sonner: `toast()` adds a notification, and the page's
+ * Toaster shows it, or the Toaster inside the open modal dialog when it has one.
  *
  * @module
  */
 
-/** The region that shows toasts; render it once, near the end of the layout. */
+/**
+ * The region that shows toasts; render it once near the end of the layout, and inside a modal
+ * dialog that stays open while the operator works in it.
+ */
 export { default as Toaster } from './Toaster.svelte'
 /** Adds, dismisses, and lists toasts. */
 export {

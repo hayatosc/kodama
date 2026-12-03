@@ -36,7 +36,7 @@
     account: { name: string }
     /** Called with the agent's ID when its row is chosen. */
     onselect?: (agentId: string) => void
-    /** The settings button was pressed, as to open the admin page. */
+    /** The settings button was pressed, as to open the settings dialog. */
     onsettings?: () => void
     /** The new-agent button was pressed. */
     onnewagent?: () => void

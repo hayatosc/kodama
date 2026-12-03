@@ -1,0 +1,185 @@
+<script lang="ts">
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
+  import { page } from '$app/state'
+  import {
+    ArrowLeft,
+    Bot,
+    ChartColumn,
+    ChevronRight,
+    KeyRound,
+    ScrollText,
+    ShieldCheck,
+  } from '@lucide/svelte'
+  import { MediaQuery } from 'svelte/reactivity'
+  import {
+    parseSettingsHash,
+    SECTIONS,
+    settingsHash,
+    type Section,
+    type SettingsRoute,
+  } from '#shared/lib/settings-route.js'
+  import { cn } from '#shared/lib/utils.js'
+  import { Button } from '#shared/ui/button/index.js'
+  import * as Dialog from '#shared/ui/dialog/index.js'
+  import { Toaster } from '#shared/ui/toast/index.js'
+  import { SECTION_WORDS } from '../model/sections.js'
+  import AgentDetail from './AgentDetail.svelte'
+  import AgentsPanel from './AgentsPanel.svelte'
+  import AuditPanel from './AuditPanel.svelte'
+  import ConsistencyPanel from './ConsistencyPanel.svelte'
+  import CredentialsPanel from './CredentialsPanel.svelte'
+  import UsagePanel from './UsagePanel.svelte'
+  import type { Component } from 'svelte'
+
+  const ICONS: Record<Section, Component> = {
+    agents: Bot,
+    credentials: KeyRound,
+    usage: ChartColumn,
+    audit: ScrollText,
+    consistency: ShieldCheck,
+  }
+
+  /** The `md` breakpoint, from which the navigation and a section sit side by side. */
+  const wide = new MediaQuery('min-width: 48rem')
+
+  const route = $derived(parseSettingsHash(page.url.hash))
+  /** The place last open, kept while the dialog plays its closing transition. */
+  let last: SettingsRoute | undefined = $state.raw()
+  $effect(() => {
+    if (route) last = route
+  })
+  /** Where the dialog is; nothing is read before it first opens. */
+  const place = $derived(route ?? last)
+  /** The section on screen; side by side, the first one stands in for none. */
+  const section = $derived(place?.section ?? (wide.current ? SECTIONS[0] : undefined))
+  const agentId = $derived(place?.section === 'agents' ? place.agentId : undefined)
+  const titleId = $props.id()
+
+  /** Move within the dialog; the history entry is replaced, so Back leaves the dialog. */
+  function show(next: SettingsRoute): void {
+    void goto(resolve(`/${settingsHash(next)}`), {
+      reset: false,
+      replace: true,
+      state: page.state,
+    })
+  }
+
+  /** Close: back to the entry that opened the dialog, or drop the fragment of a direct link. */
+  function close(): void {
+    if (page.state.settingsOpened) {
+      history.back()
+      return
+    }
+    void goto(resolve('/'), { replace: true, reset: false, state: {} })
+  }
+
+  const navItem = cn(
+    'h-10 w-full justify-start gap-3 rounded-lg px-3 font-normal',
+    'aria-current:bg-muted aria-current:font-semibold',
+  )
+</script>
+
+<!--
+  The operator's settings in one modal over the workspace: navigation on the start side and the
+  chosen section beside it, which scrolls by itself. On a phone the dialog fills the screen and
+  shows one of the two at a time: the navigation, or a section under a back button. The URL
+  fragment holds the place, so Back closes the dialog and a link opens it there. Toasts about
+  work done here appear in the dialog's own Toaster.
+-->
+<Dialog.Root
+  bind:open={
+    () => route !== undefined,
+    (next) => {
+      if (!next) close()
+    }
+  }
+>
+  <Dialog.Content presentation="large" class="open:flex-row" closeLabel="設定を閉じる">
+    <nav
+      aria-label="設定の項目"
+      class={cn(
+        'flex w-full shrink-0 flex-col gap-1 overflow-y-auto bg-sidebar p-3 md:w-56 md:border-e',
+        section !== undefined && 'max-md:hidden',
+      )}
+    >
+      <Dialog.Title class="px-3 pt-1 pb-3 font-semibold">設定</Dialog.Title>
+      <ul class="flex flex-col gap-0.5">
+        {#each SECTIONS as item (item)}
+          {@const Icon = ICONS[item]}
+          <li>
+            <Button
+              variant="ghost"
+              class={navItem}
+              aria-current={item === section ? 'true' : undefined}
+              onclick={() => show({ section: item })}
+            >
+              <Icon class="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+              <span class="flex-1 text-start">{SECTION_WORDS[item]}</span>
+              <ChevronRight
+                class="size-4 text-muted-foreground md:hidden"
+                aria-hidden="true"
+                strokeWidth={1.75}
+              />
+            </Button>
+          </li>
+        {/each}
+      </ul>
+    </nav>
+
+    <section
+      aria-labelledby={titleId}
+      class={cn('flex min-w-0 flex-1 flex-col', section === undefined && 'max-md:hidden')}
+    >
+      <header class="flex h-14 shrink-0 items-center gap-2 border-b ps-3 pe-14 md:ps-6">
+        {#if agentId}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="エージェントの一覧へ戻る"
+            onclick={() => show({ section: 'agents' })}
+          >
+            <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+        {:else}
+          <Button
+            variant="ghost"
+            size="icon"
+            class="md:hidden"
+            aria-label="設定の項目へ戻る"
+            onclick={() => show({})}
+          >
+            <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+        {/if}
+        <h3 id={titleId} class="type-lg truncate font-semibold">
+          {section ? SECTION_WORDS[section] : ''}
+        </h3>
+      </header>
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
+        {#if place}
+          {#if agentId}
+            <!-- A view per agent, so no draft of one agent's settings or name reaches another. -->
+            {#key agentId}
+              <AgentDetail {agentId} />
+            {/key}
+          {:else if section === 'agents'}
+            <AgentsPanel
+              newAgent={place.section === 'agents' && place.newAgent === true}
+              onopen={(id) => show({ section: 'agents', agentId: id })}
+            />
+          {:else if section === 'credentials'}
+            <CredentialsPanel />
+          {:else if section === 'usage'}
+            <UsagePanel />
+          {:else if section === 'audit'}
+            <AuditPanel />
+          {:else if section === 'consistency'}
+            <ConsistencyPanel />
+          {/if}
+        {/if}
+      </div>
+    </section>
+    <Toaster />
+  </Dialog.Content>
+</Dialog.Root>

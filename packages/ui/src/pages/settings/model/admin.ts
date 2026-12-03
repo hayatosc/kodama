@@ -1,5 +1,5 @@
 /**
- * What the admin pages say about registry rows, credentials, usage, audit, and consistency
+ * What the settings dialog says about registry rows, credentials, usage, audit, and consistency
  * findings: the words, which lifecycle moves a state allows, and how times, amounts, and usage
  * group keys are written.
  *
@@ -28,7 +28,7 @@ export const LIFECYCLE_WORDS: Record<AgentStatus, string> = {
   deleted: '削除済み',
 }
 
-/** A lifecycle move the admin page offers. */
+/** A lifecycle move the settings dialog offers. */
 export type LifecycleMove = 'pause' | 'resume' | 'archive' | 'restore' | 'delete'
 
 /** Each move's button word. */

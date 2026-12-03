@@ -5,7 +5,7 @@
   import { tick } from 'svelte'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
-  import { dismissToast, listToasts, releaseHeldToasts, type Toast } from './state.svelte.js'
+  import { dismissToast, listToasts, rehostToasts, type Toast } from './state.svelte.js'
   import type { Attachment } from 'svelte/attachments'
   import type { HTMLAttributes } from 'svelte/elements'
 
@@ -22,9 +22,9 @@
     closeLabel?: string
   } = $props()
 
-  const shown = $derived(listToasts().filter((item) => !item.held))
+  const shown = $derived(listToasts().filter((item) => item.host !== null && item.host === ref))
 
-  /** Shows the region while it holds a toast, and releases held toasts when a modal closes. */
+  /** Shows the region while it holds a toast, and moves toasts on when a dialog closes. */
   const followToasts: Attachment<HTMLElement> = (element) => {
     const open = element.matches(':popover-open')
     if (shown.length > 0 && !open) element.showPopover()
@@ -34,7 +34,7 @@
   const releaseOnDialogClose: Attachment<HTMLElement> = () => {
     // `close` does not bubble, so listen in the capture phase.
     const onClose = (event: Event): void => {
-      if (event.target instanceof HTMLDialogElement) releaseHeldToasts()
+      if (event.target instanceof HTMLDialogElement) rehostToasts()
     }
     document.addEventListener('close', onClose, true)
     return () => document.removeEventListener('close', onClose, true)

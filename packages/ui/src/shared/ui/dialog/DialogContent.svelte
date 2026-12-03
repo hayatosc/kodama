@@ -24,8 +24,12 @@
      * backdrop (the default), `closerequest` on Esc only, `none` only from code or a button.
      */
     closedby?: 'any' | 'closerequest' | 'none'
-    /** `modal` centers and scales the dialog; `drawer` lets DrawerContent own placement and slide motion. */
-    presentation?: 'modal' | 'drawer'
+    /**
+     * `modal` centers and scales the dialog; `large` fills a phone's screen and is a centered
+     * 1152 × 720px window from `md`, without padding, for a dialog with its own panes and
+     * scrolling; `drawer` lets DrawerContent own placement and slide motion.
+     */
+    presentation?: 'modal' | 'large' | 'drawer'
     /** The × button at the top right. */
     showCloseButton?: boolean
     /** The × button's accessible name. */
@@ -54,6 +58,11 @@
       presentation: {
         modal: [
           'm-auto max-h-[calc(100%-2rem)] w-dialog max-w-[calc(100%-2rem)] rounded-xl border',
+          topLayerFadeScale,
+        ],
+        large: [
+          'm-0 size-full max-h-full max-w-full overflow-hidden p-0 open:gap-0',
+          'md:m-auto md:h-180 md:max-h-[calc(100%-4rem)] md:w-6xl md:max-w-[calc(100%-4rem)] md:rounded-xl md:border',
           topLayerFadeScale,
         ],
         drawer: '',

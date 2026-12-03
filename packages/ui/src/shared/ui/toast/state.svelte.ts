@@ -32,8 +32,11 @@ export type Toast = ToastOptions & {
   readonly variant: ToastVariant
   /** Where focus was when the toast appeared, to return to when the last toast closes. */
   readonly origin: Element | null
-  /** Held back while a modal dialog is open, where it would be missed. */
-  held: boolean
+  /**
+   * The Toaster showing it: the one in the topmost modal dialog, or the page's when no modal is
+   * open. `null` holds it back while a modal without a Toaster is open, where it would be missed.
+   */
+  host: Element | null
   closing: boolean
 }
 
@@ -42,6 +45,20 @@ const EXIT_MS = 200
 
 const toasts = $state<Toast[]>([])
 let count = 0
+
+/** The Toaster that toasts appear in now, or `null` while the topmost modal has none. */
+function currentHost(): Element | null {
+  const modals = document.querySelectorAll('dialog:modal')
+  const top = modals.item(modals.length - 1)
+  if (top) return top.querySelector('[data-slot="toaster"]')
+  return document.querySelector('[data-slot="toaster"]:not(dialog [data-slot="toaster"])')
+}
+
+/** Whether `host` can still be seen: on the page, and in no dialog or in an open modal one. */
+function isLive(host: Element): boolean {
+  const dialog = host.closest('dialog')
+  return host.isConnected && (dialog === null || dialog.matches(':modal'))
+}
 
 /**
  * Reads a toast to screen readers: only its visible text, and a note when it holds an action,
@@ -58,7 +75,7 @@ export function listToasts(): readonly Toast[] {
 }
 
 /**
- * Shows a toast, or holds it until the open modal dialog closes.
+ * Shows a toast in the current Toaster, or holds it until the open modal dialog closes.
  *
  * @returns The toast's id, for {@link dismissToast}.
  */
@@ -70,21 +87,25 @@ export function toast(title: string, options: ToastOptions = {}): string {
     title,
     variant: options.variant ?? 'neutral',
     origin: document.activeElement,
-    held: document.querySelector('dialog:modal') !== null,
+    host: currentHost(),
     closing: false,
   }
   toasts.push(item)
-  if (!item.held) announceToast(item)
+  if (item.host) announceToast(item)
   return item.id
 }
 
-/** Shows and announces the held toasts, once no modal dialog is open. */
-export function releaseHeldToasts(): void {
-  if (document.querySelector('dialog:modal')) return
+/**
+ * After a dialog closed, moves the toasts whose Toaster closed with it, and the held ones, to the
+ * current Toaster, announcing those that were held.
+ */
+export function rehostToasts(): void {
+  const host = currentHost()
   for (const item of toasts) {
-    if (!item.held) continue
-    item.held = false
-    announceToast(item)
+    if (item.host && isLive(item.host)) continue
+    const held = item.host === null
+    item.host = host
+    if (held && host) announceToast(item)
   }
 }
 

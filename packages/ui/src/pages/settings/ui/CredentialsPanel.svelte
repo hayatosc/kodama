@@ -16,7 +16,7 @@
     credentials,
     registerCredential,
     revokeCredential,
-  } from '../api/admin.remote.js'
+  } from '../api/settings.remote.js'
   import {
     CREDENTIAL_STATUS_WORDS,
     currentChoice,
@@ -212,7 +212,6 @@
     <Table.Header>
       <Table.Row>
         <Table.Head>提供元</Table.Head>
-        <Table.Head>種類</Table.Head>
         <Table.Head>状態</Table.Head>
         <Table.Head>最後の利用</Table.Head>
         <Table.Head>有効期限</Table.Head>
@@ -227,13 +226,11 @@
         <Table.Row>
           <Table.Cell>
             <div class="font-semibold">{credential.provider}</div>
-            <div class="mono-xs text-muted-foreground">…{credential.last4}</div>
+            <div class="text-xs whitespace-nowrap text-muted-foreground">
+              {credential.kind === 'oauth_subscription' ? 'サブスクリプション' : 'API キー'}
+              <span class="mono-xs">…{credential.last4}</span>
+            </div>
           </Table.Cell>
-          <Table.Cell
-            >{credential.kind === 'oauth_subscription'
-              ? 'サブスクリプション'
-              : 'API キー'}</Table.Cell
-          >
           <Table.Cell>
             <Badge variant={active ? 'live' : 'destructive'}>
               {CREDENTIAL_STATUS_WORDS[credential.status]}
@@ -244,13 +241,19 @@
               </div>
             {/if}
           </Table.Cell>
-          <Table.Cell class="tabular-nums">{formatTime(credential.lastUsedAt)}</Table.Cell>
-          <Table.Cell class="tabular-nums">{formatTime(credential.expiresAt)}</Table.Cell>
+          <Table.Cell class="whitespace-nowrap tabular-nums"
+            >{formatTime(credential.lastUsedAt)}</Table.Cell
+          >
+          <Table.Cell class="whitespace-nowrap tabular-nums"
+            >{formatTime(credential.expiresAt)}</Table.Cell
+          >
           <Table.Cell>
             <!-- A key that cannot be used any more can still be taken away from its agents. -->
             {#if credential.status !== 'revoked' && assignable.length > 0}
               <div class="flex items-center justify-end gap-2">
                 <Select.Root
+                  size="sm"
+                  class="shrink-0"
                   aria-label="エージェント"
                   value={chosen ?? ''}
                   onchange={(event) =>

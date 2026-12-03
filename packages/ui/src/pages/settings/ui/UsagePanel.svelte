@@ -5,7 +5,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, usage } from '../api/admin.remote.js'
+  import { adminAgents, usage } from '../api/settings.remote.js'
   import { defaultUsageRange, formatTime, formatUsd, usageLabel } from '../model/admin.js'
   import ReadFailed from './ReadFailed.svelte'
 
@@ -111,24 +111,30 @@
         {#each pages as page, index (index)}
           {#each page.current?.groups ?? [] as group (group.key)}
             <Table.Row>
-              <Table.Cell>{usageLabel(group, names)}</Table.Cell>
-              <Table.Cell class="text-end tabular-nums">{count.format(group.attempts)}</Table.Cell>
-              <Table.Cell class="text-end tabular-nums">{count.format(group.failed)}</Table.Cell>
-              <Table.Cell class="text-end tabular-nums">
+              <Table.Cell class="whitespace-nowrap">{usageLabel(group, names)}</Table.Cell>
+              <Table.Cell class="text-end whitespace-nowrap tabular-nums"
+                >{count.format(group.attempts)}</Table.Cell
+              >
+              <Table.Cell class="text-end whitespace-nowrap tabular-nums"
+                >{count.format(group.failed)}</Table.Cell
+              >
+              <Table.Cell class="text-end whitespace-nowrap tabular-nums">
                 {count.format(group.reported.totalTokens + group.partial.totalTokens)}
               </Table.Cell>
-              <Table.Cell class="text-end tabular-nums">
+              <Table.Cell class="text-end whitespace-nowrap tabular-nums">
                 {formatUsd(
                   group.reported.payAsYouGoCatalogCostUsd + group.partial.payAsYouGoCatalogCostUsd,
                 )}
               </Table.Cell>
-              <Table.Cell class="text-end tabular-nums">
+              <Table.Cell class="text-end whitespace-nowrap tabular-nums">
                 {formatUsd(
                   group.reported.subscriptionApiEquivalentUsd +
                     group.partial.subscriptionApiEquivalentUsd,
                 )}
               </Table.Cell>
-              <Table.Cell class="text-end tabular-nums">{count.format(group.unknown)}</Table.Cell>
+              <Table.Cell class="text-end whitespace-nowrap tabular-nums"
+                >{count.format(group.unknown)}</Table.Cell
+              >
             </Table.Row>
           {/each}
         {/each}

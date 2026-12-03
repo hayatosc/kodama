@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SettingsDialog } from '#pages/settings/index.js'
   import { WorkspacePage } from '#pages/workspace/index.js'
 </script>
 
@@ -7,3 +8,4 @@
 </svelte:head>
 
 <WorkspacePage />
+<SettingsDialog />

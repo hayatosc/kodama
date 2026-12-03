@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { settingsHash } from '#shared/lib/settings-route.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -8,7 +9,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, createAgent, credentials, moveAgent } from '../api/admin.remote.js'
+  import { adminAgents, createAgent, credentials, moveAgent } from '../api/settings.remote.js'
   import {
     LIFECYCLE_WORDS,
     MOVE_WORDS,
@@ -24,6 +25,16 @@
   import { report } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
+
+  let {
+    newAgent = false,
+    onopen,
+  }: {
+    /** Opened to create an agent: the name field takes focus. */
+    newAgent?: boolean
+    /** An agent's name was chosen, to show its details. */
+    onopen: (agentId: string) => void
+  } = $props()
 
   const agents = adminAgents()
   const registered = credentials()
@@ -100,7 +111,7 @@
 </script>
 
 <div class="flex flex-col gap-6">
-  <Card.Root id="new-agent">
+  <Card.Root>
     <Card.Header>
       <Card.Title>新しいエージェント</Card.Title>
       <Card.Description>
@@ -111,7 +122,13 @@
       <form class="grid gap-4 sm:grid-cols-2" onsubmit={create}>
         <Field.Root>
           <Field.Label>名前</Field.Label>
-          <Input name="displayName" bind:value={displayName} required maxlength={100} />
+          <Input
+            name="displayName"
+            bind:value={displayName}
+            required
+            maxlength={100}
+            autofocus={newAgent}
+          />
         </Field.Root>
         <Field.Root>
           <Field.Label>スラッグ</Field.Label>
@@ -183,9 +200,15 @@
       {#each agents.current ?? [] as agent (agent.agentId)}
         <Table.Row>
           <Table.Cell>
+            <!-- A link, so it also opens in a new tab; a plain click stays in this dialog. -->
             <a
               class="font-semibold underline-offset-4 hover:underline"
-              href={resolve('/admin/agents/[agentId]', { agentId: agent.agentId })}
+              href={resolve(`/${settingsHash({ section: 'agents', agentId: agent.agentId })}`)}
+              onclick={(event) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
+                event.preventDefault()
+                onopen(agent.agentId)
+              }}
             >
               {agent.displayName}
             </a>
@@ -201,10 +224,10 @@
               <div class="text-xs text-muted-foreground">{formatTime(agent.purgeAfter)} に消去</div>
             {/if}
           </Table.Cell>
-          <Table.Cell class="text-end tabular-nums">
+          <Table.Cell class="text-end whitespace-nowrap tabular-nums">
             {agent.appliedVersion} / {agent.desiredVersion}{agent.pending ? '（適用待ち）' : ''}
           </Table.Cell>
-          <Table.Cell class="text-muted-foreground tabular-nums"
+          <Table.Cell class="whitespace-nowrap text-muted-foreground tabular-nums"
             >{formatTime(agent.updatedAt)}</Table.Cell
           >
           <Table.Cell>

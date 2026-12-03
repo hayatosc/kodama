@@ -5,6 +5,7 @@
   import { onDestroy } from 'svelte'
   import { activityOf } from '#entities/activity/index.js'
   import { Composer } from '#features/compose-message/index.js'
+  import { settingsHash, type SettingsRoute } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
@@ -163,6 +164,14 @@
   // Leaving the workspace saves an edit still waiting for its delay instead of dropping it.
   beforeNavigate(() => flushSave?.())
 
+  /** Opens the settings dialog over the workspace; closing it goes back to this entry. */
+  function openSettings(route: SettingsRoute = {}): void {
+    void goto(resolve(`/${settingsHash(route)}`), {
+      reset: false,
+      state: { settingsOpened: true },
+    })
+  }
+
   /** Sends the operator's message and remembers its text for the queue. */
   async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
     const agentId = currentAgentId
@@ -263,8 +272,12 @@
         <code class="mono-sm">pnpm agent seed --credential &lt;id&gt;</code> を実行してください。
       </Empty.Description>
       <Empty.Content>
-        <Button size="sm" variant="secondary" onclick={() => void goto(resolve('/admin'))}>
-          管理画面を開く
+        <Button
+          size="sm"
+          variant="secondary"
+          onclick={() => openSettings({ section: 'credentials' })}
+        >
+          設定を開く
         </Button>
       </Empty.Content>
     </Empty.Root>
@@ -283,8 +296,8 @@
     peek={running && draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
-    onsettings={() => void goto(resolve('/admin'))}
-    onnewagent={() => void goto(resolve('/admin#new-agent'))}
+    onsettings={() => openSettings()}
+    onnewagent={() => openSettings({ section: 'agents', newAgent: true })}
   >
     {#if currentAgentId}
       <Transcript

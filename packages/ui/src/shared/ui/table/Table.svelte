@@ -35,7 +35,8 @@
 
 <!--
   A native table in a scroll area (responsive-table guide): the area scrolls sideways when the
-  table is wider than its column, the header row stays on top while it scrolls, and the area is
+  table is wider than its column, which words never break to avoid (the reset's
+  `overflow-wrap: anywhere` would let every column shrink to one character), the header row stays on top while it scrolls, and the area is
   a named region that takes keyboard focus while it scrolls, so it can be scrolled without a mouse.
 -->
 <div
@@ -48,7 +49,7 @@
   <table
     bind:this={ref}
     data-slot="table"
-    class={cn('w-full border-separate border-spacing-0 text-sm', className)}
+    class={cn('w-full border-separate border-spacing-0 text-sm wrap-break-word', className)}
     {...restProps}
   >
     {@render children?.()}
