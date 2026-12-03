@@ -46,6 +46,14 @@ function base64UrlBytes(part: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
+function tokenBytes(part: string): Uint8Array<ArrayBuffer> {
+  try {
+    return base64UrlBytes(part)
+  } catch {
+    throw new AccessError('Malformed Access token')
+  }
+}
+
 function jsonPart(part: string): Record<string, unknown> {
   let value: unknown
   try {
@@ -93,13 +101,9 @@ export async function verifyAccessToken(token: string, config: AccessConfig): Pr
     false,
     ['verify'],
   )
+  const signature = tokenBytes(signaturePart)
   const signed = new TextEncoder().encode(`${headerPart}.${payloadPart}`)
-  const valid = await crypto.subtle.verify(
-    'RSASSA-PKCS1-v1_5',
-    key,
-    base64UrlBytes(signaturePart),
-    signed,
-  )
+  const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, signed)
   if (!valid) throw new AccessError('Invalid Access token signature')
 
   const payload = jsonPart(payloadPart)
@@ -123,6 +127,7 @@ const KEY_CACHE_MS = 10 * 60_000
  * every request fetch the keys. */
 const KEY_REFRESH_MS = 30_000
 const keyCache = new Map<string, { keys: readonly AccessKey[]; at: number }>()
+const keyReads = new Map<string, Promise<readonly AccessKey[]>>()
 
 function isKey(value: unknown): value is AccessKey {
   return typeof value === 'object' && value !== null && 'kty' in value && 'kid' in value
@@ -139,6 +144,14 @@ export async function fetchAccessKeys(
   const cached = keyCache.get(teamDomain)
   const age = cached ? Date.now() - cached.at : Infinity
   if (cached && age < (options.refresh ? KEY_REFRESH_MS : KEY_CACHE_MS)) return cached.keys
+  const reading = keyReads.get(teamDomain)
+  if (reading) return reading
+  const read = readAccessKeys(teamDomain).finally(() => keyReads.delete(teamDomain))
+  keyReads.set(teamDomain, read)
+  return read
+}
+
+async function readAccessKeys(teamDomain: string): Promise<readonly AccessKey[]> {
   const response = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`)
   if (!response.ok) throw new AccessError('Access keys are unavailable')
   const body: unknown = await response.json()
