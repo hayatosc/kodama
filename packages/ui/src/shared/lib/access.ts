@@ -24,8 +24,8 @@ export type AccessConfig = {
   teamDomain: string
   /** The application's audience (AUD) tag. */
   audience: string
-  /** The team's current public keys. */
-  keys: (teamDomain: string) => Promise<readonly AccessKey[]>
+  /** The team's current public keys; `refresh` asks for keys newer than a cached set. */
+  keys: (teamDomain: string, options?: { refresh?: boolean }) => Promise<readonly AccessKey[]>
   /** Seconds since the epoch. */
   now?: () => number
 }
@@ -78,8 +78,11 @@ export async function verifyAccessToken(token: string, config: AccessConfig): Pr
     throw new AccessError('Malformed Access token')
   const header = jsonPart(headerPart)
   if (header.alg !== 'RS256') throw new AccessError('Unsupported Access token algorithm')
-  const keys = await config.keys(config.teamDomain)
-  const jwk = keys.find((key) => key.kid === header.kid)
+  const signedBy = (keys: readonly AccessKey[]) => keys.find((key) => key.kid === header.kid)
+  // A key Access rotated in after the keys were cached is found by reading them again.
+  const jwk =
+    signedBy(await config.keys(config.teamDomain)) ??
+    signedBy(await config.keys(config.teamDomain, { refresh: true }))
   if (!jwk) throw new AccessError('Access token signed by an unknown key')
   const key = await crypto.subtle.importKey(
     'jwk',
@@ -114,16 +117,26 @@ export async function verifyAccessToken(token: string, config: AccessConfig): Pr
 
 /** How long fetched keys are reused; Access rotates them every six weeks with overlap. */
 const KEY_CACHE_MS = 10 * 60_000
+/** The least age of cached keys a refresh replaces, so tokens with made-up key IDs cannot make
+ * every request fetch the keys. */
+const KEY_REFRESH_MS = 30_000
 const keyCache = new Map<string, { keys: readonly AccessKey[]; at: number }>()
 
 function isKey(value: unknown): value is AccessKey {
   return typeof value === 'object' && value !== null && 'kty' in value && 'kid' in value
 }
 
-/** The team's public keys from its certs endpoint, cached for {@link KEY_CACHE_MS}. */
-export async function fetchAccessKeys(teamDomain: string): Promise<readonly AccessKey[]> {
+/**
+ * The team's public keys from its certs endpoint, cached for {@link KEY_CACHE_MS}. A `refresh`
+ * reads them again once the cached set is {@link KEY_REFRESH_MS} old.
+ */
+export async function fetchAccessKeys(
+  teamDomain: string,
+  options: { refresh?: boolean } = {},
+): Promise<readonly AccessKey[]> {
   const cached = keyCache.get(teamDomain)
-  if (cached && Date.now() - cached.at < KEY_CACHE_MS) return cached.keys
+  const age = cached ? Date.now() - cached.at : Infinity
+  if (cached && age < (options.refresh ? KEY_REFRESH_MS : KEY_CACHE_MS)) return cached.keys
   const response = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`)
   if (!response.ok) throw new AccessError('Access keys are unavailable')
   const body: unknown = await response.json()

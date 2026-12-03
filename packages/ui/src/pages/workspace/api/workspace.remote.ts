@@ -15,6 +15,9 @@ import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
 const service = (): AgentServiceRpc => agentService()
 
+/** Unread notifications counted per agent; the sidebar shows anything above 99 as 「99+」. */
+const UNREAD_COUNTED = 100
+
 /** An agent UUID, as `AgentService` takes it. */
 const AgentId = v.pipe(v.string(), v.uuid())
 
@@ -40,9 +43,15 @@ export const workspace = query(async () => {
             [
               agent.agentId,
               (
-                await orElse(rpc.notifications(agent.agentId, { unreadOnly: true, limit: 100 }), {
-                  notifications: [],
-                })
+                await orElse(
+                  rpc.notifications(agent.agentId, {
+                    unreadOnly: true,
+                    limit: UNREAD_COUNTED,
+                  }),
+                  {
+                    notifications: [],
+                  },
+                )
               ).notifications.length,
             ] as const,
         ),

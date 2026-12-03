@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   AccessError,
   accessToken,
   authenticate,
+  fetchAccessKeys,
   verifyAccessToken,
   type AccessKey,
 } from './access.js'
@@ -82,6 +83,38 @@ describe('verifyAccessToken', () => {
     const forged = `${head}.${encode({ iss: `https://${team}`, aud: audience, email: 'x@y', exp: now + 60 })}.${signature}`
     await expect(verifyAccessToken(forged, config)).rejects.toThrow('signature')
     await expect(verifyAccessToken('not.a-token', config)).rejects.toBeInstanceOf(AccessError)
+  })
+})
+
+describe('key rotation', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('reads the keys again when a token names a key the cached set lacks', async () => {
+    const rotated = { ...publicKey, kid: 'k2' }
+    const keys = vi.fn(async (_team: string, options?: { refresh?: boolean }) =>
+      options?.refresh ? [publicKey, rotated] : [publicKey],
+    )
+    const signedByRotated = await token({}, { kid: 'k2' })
+    await expect(verifyAccessToken(signedByRotated, { ...config, keys })).resolves.toEqual({
+      email: 'operator@example.com',
+    })
+    expect(keys).toHaveBeenLastCalledWith(team, { refresh: true })
+  })
+
+  it('refreshes cached keys at most once per 30 seconds', async () => {
+    const domain = `rotation-${crypto.randomUUID()}.cloudflareaccess.com`
+    const fetchKeys = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json({ keys: [publicKey] }))
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    await fetchAccessKeys(domain)
+    await fetchAccessKeys(domain, { refresh: true })
+    expect(fetchKeys).toHaveBeenCalledTimes(1)
+    clock.mockReturnValue(1_000_000 + 30_000)
+    await fetchAccessKeys(domain, { refresh: true })
+    expect(fetchKeys).toHaveBeenCalledTimes(2)
+    await fetchAccessKeys(domain)
+    expect(fetchKeys).toHaveBeenCalledTimes(2)
   })
 })
 

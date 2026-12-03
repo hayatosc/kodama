@@ -421,9 +421,10 @@ step is idempotent and writes its own audit row:
    with their search terms and ledger rows, its skills, task progress, extraction checkpoint, scope
    revision, and archive segment rows are deleted in bounded batches.
 3. `archive`: its R2 transcript archive (`archive/<uuid>/`) and artifacts (`artifacts/<uuid>/`), a
-   bounded number of list pages per run.
+   bounded number of list pages per prefix per run, so both drain together.
 4. `object`: its remaining usage is ingested into the daily totals, then the object's storage and
-   alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge`).
+   alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge.object` and
+   `agent.purge`).
 
 Shared-space records (including ones the agent wrote), shared credentials, daily usage totals, and
 the audit log stay. The UUID is never reused. Because an object's constructor opens its tables,
@@ -1454,9 +1455,14 @@ commitment, and reports the rest:
 - **Bounded and resumable**: each check reads at most 500 rows per run after its own cursor in
   `system_settings.consistency_cursor`, and commits the cursor before the next check starts. A run
   over more rows continues in the next run; a check that fails is recorded and resumes from its
-  last committed cursor, and the other checks still run.
+  last committed cursor, and the other checks still run. Within a fixing check, an agent whose fix
+  throws is reported (`action: 'reported'`) and the rest of the page still runs.
+- **Honest actions**: a finding says `resumed` or `repushed` only when the purge moved on or the
+  object applied a newer version; otherwise it is `reported` with what happened.
 - **Grants**: a grant first seen unused gets `unreferenced_since`; a later reference clears it.
-  Removal is audited as `credential.grant.expire`. Removing a grant only narrows access.
+  Removal is audited as `credential.grant.expire`. The removal and its audit row check again that
+  nothing references the grant, so an assignment made after the read keeps it. Removing a grant
+  only narrows access.
 - **No false orphans**: agents in `provisioning`, `pausing`, or `deleting` are mid-change and are
   never reported; the purge removes a deleting agent's data. Archive segments are read from their
   D1 rows, which belong to a registered agent while pruning writes them. Nothing in memory D1 or R2

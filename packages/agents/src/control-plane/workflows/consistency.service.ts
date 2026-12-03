@@ -27,7 +27,7 @@ import { listMemoryAgentIds } from '../../memory/store/purge.repository.ts'
 import type { ConsistencyCheck, ConsistencyFinding, ConsistencyReport } from '../../protocol.ts'
 import { auditStatement } from '../audit.service.ts'
 import {
-  deleteExpiredGrantStatement,
+  expireGrantStatements,
   listAgentStatuses,
   listBadCredentialRefs,
   listGrantUse,
@@ -104,7 +104,7 @@ async function unusedGrants(call: PurgeCall, cursor: string): Promise<CheckResul
   const rows = await listGrantUse(call.db, { cursor, limit: CHECK_LIMIT })
   const before = call.now - UNUSED_GRANT_AFTER_MS
   const statements: D1PreparedStatement[] = []
-  const findings: ConsistencyFinding[] = []
+  const expiring: { at: number; finding: ConsistencyFinding }[] = []
   for (const row of rows) {
     const grant = { credentialId: row.credentialId, agentId: row.agentId }
     if (row.referenced) {
@@ -114,26 +114,33 @@ async function unusedGrants(call: PurgeCall, cursor: string): Promise<CheckResul
       statements.push(markGrantUnreferencedStatement(call.db, { ...grant, since: call.now }))
     } else if (row.unreferencedSince <= before) {
       statements.push(
-        deleteExpiredGrantStatement(call.db, { ...grant, before }),
-        auditStatement(call.db, {
+        ...expireGrantStatements(call.db, {
+          ...grant,
+          before,
           opId: `credential.grant.expire:${row.credentialId}:${row.agentId}:${row.unreferencedSince}`,
           at: call.now,
-          source: 'system',
-          action: 'credential.grant.expire',
-          targetKind: 'agent',
-          targetId: row.agentId,
-          detail: { credentialId: row.credentialId, unreferencedSince: row.unreferencedSince },
+          detailJson: JSON.stringify({
+            credentialId: row.credentialId,
+            unreferencedSince: row.unreferencedSince,
+          }),
         }),
       )
-      findings.push({
-        check: 'unused_grant',
-        agentId: row.agentId,
-        detail: `grant of credential ${row.credentialId} unused since ${new Date(row.unreferencedSince).toISOString()}`,
-        action: 'removed',
+      expiring.push({
+        at: statements.length - 1,
+        finding: {
+          check: 'unused_grant',
+          agentId: row.agentId,
+          detail: `grant of credential ${row.credentialId} unused since ${new Date(row.unreferencedSince).toISOString()}`,
+          action: 'removed',
+        },
       })
     }
   }
-  await runBatch(call.db, statements)
+  const results = await runBatch(call.db, statements)
+  // A grant referenced again after the read is kept, and is not a finding.
+  const findings = expiring
+    .filter(({ at }) => (results[at]?.meta.changes ?? 0) > 0)
+    .map(({ finding }) => finding)
   return { findings, next: nextCursor(rows.map((row) => row.cursorKey)) }
 }
 
@@ -145,13 +152,25 @@ async function stuckPurges(call: PurgeCall, cursor: string): Promise<CheckResult
   })
   const findings: ConsistencyFinding[] = []
   for (const row of rows) {
-    const after = await purgeAgent(call, row.agentId)
-    findings.push({
-      check: 'stuck_purge',
-      agentId: row.agentId,
-      detail: `purge stuck at ${row.purgeState ?? 'management'}; now ${after.status === 'deleted' ? 'deleted' : (after.purgeState ?? 'management')}`,
-      action: 'resumed',
-    })
+    const from = row.purgeState ?? 'management'
+    try {
+      const after = await purgeAgent(call, row.agentId)
+      const to = after.status === 'deleted' ? 'deleted' : (after.purgeState ?? 'management')
+      findings.push({
+        check: 'stuck_purge',
+        agentId: row.agentId,
+        detail: `purge stuck at ${from}; now ${to}`,
+        action: to === from ? 'reported' : 'resumed',
+      })
+    } catch (error) {
+      // One agent's failure is reported and does not hold back the rest of the page.
+      findings.push({
+        check: 'stuck_purge',
+        agentId: row.agentId,
+        detail: `purge stuck at ${from}; resuming failed (${safeFailure(error)})`,
+        action: 'reported',
+      })
+    }
   }
   return { findings, next: nextCursor(rows.map((row) => row.agentId)) }
 }
@@ -188,13 +207,26 @@ async function versionDrift(call: PurgeCall, cursor: string): Promise<CheckResul
   })
   const findings: ConsistencyFinding[] = []
   for (const row of rows) {
-    const apply = await pushDesired(call, row.agentId)
-    findings.push({
-      check: 'version_drift',
-      agentId: row.agentId,
-      detail: `applied ${row.appliedVersion} of ${row.currentVersion}; after re-push ${apply.appliedVersion}`,
-      action: 'repushed',
-    })
+    const drift = `applied ${row.appliedVersion} of ${row.currentVersion}`
+    try {
+      const apply = await pushDesired(call, row.agentId)
+      const advanced = apply.appliedVersion > row.appliedVersion
+      findings.push({
+        check: 'version_drift',
+        agentId: row.agentId,
+        detail: advanced
+          ? `${drift}; after re-push ${apply.appliedVersion}`
+          : `${drift}; re-push did not apply (${apply.state})`,
+        action: advanced ? 'repushed' : 'reported',
+      })
+    } catch (error) {
+      findings.push({
+        check: 'version_drift',
+        agentId: row.agentId,
+        detail: `${drift}; re-push failed (${safeFailure(error)})`,
+        action: 'reported',
+      })
+    }
   }
   return { findings, next: nextCursor(rows.map((row) => row.agentId)) }
 }
