@@ -237,14 +237,6 @@ CREATE TABLE agent_credential_refs (
 
 CREATE INDEX agent_credential_refs_by_credential ON agent_credential_refs (credential_id);
 
--- A revocation the operator reviewed opens a fence first and closes it last in the same batch, so
--- the batch rolls back when an agent outside the reviewed set gained a grant or reference.
-CREATE TABLE credential_revoke_fences (
-  operation_id TEXT PRIMARY KEY NOT NULL,
-  admitted BOOL NOT NULL CHECK (admitted IN (0, 1)),
-  CONSTRAINT credential_revoke_admitted CHECK (admitted = 1)
-);
-
 CREATE TABLE system_settings (
   key TEXT PRIMARY KEY NOT NULL CHECK (key IN ('install_id', 'reconcile_cursor', 'usage_sweep_cursor')),
   value_json TEXT NOT NULL
