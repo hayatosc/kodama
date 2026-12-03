@@ -15,6 +15,7 @@ import type {
   CredentialMetadata,
   UsageGroup,
   UsageQuery,
+  UsageReport,
 } from '@kodama/agents/protocol'
 
 /** Each lifecycle state's word (docs/agents.md — Lifecycle). */
@@ -95,6 +96,27 @@ export const CREDENTIAL_STATUS_WORDS: Record<CredentialMetadata['status'], strin
  */
 export function reauthCommand(credential: Pick<CredentialMetadata, 'provider'>): string {
   return `pnpm agent credentials login --provider ${credential.provider}`
+}
+
+/**
+ * The freshness to warn about across the usage pages read so far: each page reports its own as of
+ * its read, so an incomplete later page makes the whole table a lower bound. The page with the
+ * most pending sources is shown, its oldest check being the earliest of all; none when every page
+ * is complete.
+ */
+export function usageFreshness(
+  reports: readonly (UsageReport | undefined)[],
+): UsageReport['freshness'] | undefined {
+  let worst: UsageReport['freshness'] | undefined
+  let oldest: number | null = null
+  for (const report of reports) {
+    const freshness = report?.freshness
+    if (!freshness?.incomplete) continue
+    if (!worst || freshness.pendingSources > worst.pendingSources) worst = freshness
+    const at = freshness.oldestCheckedAt
+    if (at !== null && (oldest === null || at < oldest)) oldest = at
+  }
+  return worst && { ...worst, oldestCheckedAt: oldest }
 }
 
 /** The UTC date `days` days before `now`, as `YYYY-MM-DD`. */
@@ -223,8 +245,12 @@ export interface RevokeImpact {
   maybe: string[]
   /** Whether `maybe` is every other granted agent because the agent list could not be read. */
   pendingUnknown: boolean
-  /** What the server compares at revocation: the agents selecting it and those granted it. */
-  reviewed: { references: string[]; grants: string[] }
+  /**
+   * What the server compares at revocation: the agents selecting it, those granted it, and those
+   * warned about as possibly running an older version; a granted agent left out of the warning
+   * that has an unapplied version by then refuses the revocation.
+   */
+  reviewed: { references: string[]; grants: string[]; pending: string[] }
 }
 
 /**
@@ -246,7 +272,7 @@ export function revokeImpact(
     selecting,
     maybe,
     pendingUnknown: agents === undefined,
-    reviewed: { references: selecting, grants: [...coverage.agents] },
+    reviewed: { references: selecting, grants: [...coverage.agents], pending: maybe },
   }
 }
 

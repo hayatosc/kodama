@@ -43,6 +43,8 @@
   /** The name and slug as last loaded, so a refresh replaces only a field left unedited. */
   let named: { displayName: string; slug: string } | undefined
   let saving = $state(false)
+  let renaming = $state(false)
+  let reloading = $state(false)
 
   function loadName(next: { displayName: string; slug: string }, force: boolean): void {
     if (force || !named || displayName === named.displayName) displayName = next.displayName
@@ -73,11 +75,27 @@
 
   async function rename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    const renamed = await report(
-      { done: '名前を変えました', failed: '名前を変えられませんでした' },
-      () => renameAgent({ agentId, displayName, slug: slug.trim() }),
-    )
-    if (renamed) loadName({ displayName: renamed.displayName, slug: renamed.slug ?? '' }, true)
+    // The fields are locked until the rename ends, so its reply replaces nothing typed meanwhile.
+    renaming = true
+    try {
+      const renamed = await report(
+        { done: '名前を変えました', failed: '名前を変えられませんでした' },
+        () => renameAgent({ agentId, displayName, slug: slug.trim() }),
+      )
+      if (renamed) loadName({ displayName: renamed.displayName, slug: renamed.slug ?? '' }, true)
+    } finally {
+      renaming = false
+    }
+  }
+
+  async function reload(): Promise<void> {
+    reloading = true
+    try {
+      await loaded.refresh()
+      editing = undefined
+    } finally {
+      reloading = false
+    }
   }
 
   async function save(): Promise<void> {
@@ -187,15 +205,27 @@
           <form class="grid gap-4 sm:grid-cols-2" onsubmit={rename}>
             <Field.Root>
               <Field.Label>名前</Field.Label>
-              <Input name="displayName" bind:value={displayName} required maxlength={100} />
+              <Input
+                name="displayName"
+                bind:value={displayName}
+                required
+                maxlength={100}
+                readonly={renaming}
+              />
             </Field.Root>
             <Field.Root>
               <Field.Label>スラッグ</Field.Label>
-              <Input name="slug" bind:value={slug} pattern={SLUG_PATTERN} maxlength={48} />
+              <Input
+                name="slug"
+                bind:value={slug}
+                pattern={SLUG_PATTERN}
+                maxlength={48}
+                readonly={renaming}
+              />
               <Field.Description>空にすると外します</Field.Description>
             </Field.Root>
             <div class="sm:col-span-2">
-              <Button type="submit" variant="secondary">変更</Button>
+              <Button type="submit" variant="secondary" disabled={renaming}>変更</Button>
             </div>
           </form>
         </Card.Content>
@@ -234,10 +264,8 @@
             <Button disabled={!dirty || saving} onclick={() => void save()}>新しい版を書く</Button>
             <Button
               variant="ghost"
-              disabled={saving || (!dirty && !stale)}
-              onclick={() => {
-                editing = undefined
-              }}
+              disabled={saving || reloading || (!dirty && !stale)}
+              onclick={() => void reload()}
             >
               読み直す
             </Button>

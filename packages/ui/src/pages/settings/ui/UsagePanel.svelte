@@ -6,7 +6,13 @@
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { adminAgents, usage } from '../api/settings.remote.js'
-  import { defaultUsageRange, formatTime, formatUsd, usageLabel } from '../model/admin.js'
+  import {
+    defaultUsageRange,
+    formatTime,
+    formatUsd,
+    usageFreshness,
+    usageLabel,
+  } from '../model/admin.js'
   import ReadFailed from './ReadFailed.svelte'
 
   const initial = defaultUsageRange(new Date())
@@ -20,9 +26,9 @@
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const query = $derived({ from, to, groupBy })
   const pages = $derived([usage(query), ...cursors.map((cursor) => usage({ ...query, cursor }))])
-  const first = $derived(pages[0])
   const last = $derived(pages.at(-1))
   const failed = $derived(pages.find((page) => page.error !== undefined))
+  const stale = $derived(usageFreshness(pages.map((page) => page.current)))
   const validRange = $derived.by(() => {
     const days = (Date.parse(to) - Date.parse(from)) / 86_400_000
     return days >= 1 && days <= 366
@@ -82,14 +88,13 @@
         >期間は 1〜366 日で、終了日は開始日より後にしてください。</Callout.Description
       >
     </Callout.Root>
-  {:else if first?.current?.freshness.incomplete}
+  {:else if stale}
     <Callout.Root>
       <Callout.Title>まだ集計しきれていません</Callout.Title>
       <Callout.Description>
-        {first.current.freshness.pendingSources} / {first.current.freshness.sources}
-        のエージェントが未集計か古いままです（最も古い確認 {formatTime(
-          first.current.freshness.oldestCheckedAt,
-        )}）。 表の値は下限で、0 は「使っていない」という意味ではありません。
+        {stale.pendingSources} / {stale.sources}
+        のエージェントが未集計か古いままです（最も古い確認 {formatTime(stale.oldestCheckedAt)}）。
+        表の値は下限で、0 は「使っていない」という意味ではありません。
       </Callout.Description>
     </Callout.Root>
   {/if}

@@ -100,16 +100,21 @@ export function referenceStatements(
   ]
 }
 
-/** The agents an operator reviewed before revoking: those selecting the credential, and those granted it. */
+/**
+ * The agents an operator reviewed before revoking: those selecting the credential, those granted
+ * it, and the granted agents warned about because they may still run an unapplied older version.
+ */
 export interface ReviewedCoverage {
   references: readonly string[]
   grants: readonly string[]
+  pending: readonly string[]
 }
 
 /**
  * Statements to put first and last in a revocation batch: the first fails the whole batch with a
  * constraint error when, at commit time, an agent outside `reviewed.references` references
- * `credentialId` or one outside `reviewed.grants` holds a grant of it.
+ * `credentialId`, one outside `reviewed.grants` holds a grant of it, or a granted one outside
+ * `reviewed.references` and `reviewed.pending` has not applied its newest version.
  */
 export function revokeCoverageFence(
   db: ManagementDb,
@@ -123,6 +128,7 @@ export function revokeCoverageFence(
       credentialId,
       referencesJson: JSON.stringify(reviewed.references),
       grantsJson: JSON.stringify(reviewed.grants),
+      pendingJson: JSON.stringify(reviewed.pending),
     }),
     prepareQuery(db, queries.deleteRevokeCoverageFence, { operationId }),
   ] as const

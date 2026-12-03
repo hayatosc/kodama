@@ -114,7 +114,7 @@
       toast('失効させました', { variant: 'success', duration: 4000 })
     } catch (error) {
       if (reasonOf(error).startsWith('credential_conflict:')) {
-        toast('割り当てが変わったため、失効させませんでした', {
+        toast('割り当てか設定の版が変わったため、失効させませんでした', {
           description: 'もう一度「失効」を開いて、影響するエージェントを確かめてください。',
           variant: 'destructive',
         })
