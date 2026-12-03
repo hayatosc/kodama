@@ -51,6 +51,7 @@ import updateAdvanceDesiredVersion from './update_advance_desired_version.sql'
 import updateAgentDelete from './update_agent_delete.sql'
 import updateAgentPurged from './update_agent_purged.sql'
 import updateAgentStatus from './update_agent_status.sql'
+import updateConfirmObjectStatus from './update_confirm_object_status.sql'
 import updateObjectStopped from './update_object_stopped.sql'
 import updatePurgeAttempted from './update_purge_attempted.sql'
 import updatePurgeStep from './update_purge_step.sql'
@@ -109,6 +110,7 @@ export const queries = {
   updateAgentDelete,
   updateAgentPurged,
   updateAgentStatus,
+  updateConfirmObjectStatus,
   updateObjectStopped,
   updatePurgeAttempted,
   updatePurgeStep,

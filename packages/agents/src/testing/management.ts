@@ -11,8 +11,9 @@ import { insertConfigVersionStatement } from '../control-plane/versions.reposito
 import { referenceStatements } from '../credentials/grants.repository.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
-import type { AgentSettings, ConfigWriteResult, SeedResult } from '../protocol.ts'
+import type { AgentSettings, AgentStatus, ConfigWriteResult, SeedResult } from '../protocol.ts'
 import { grantTestCredentials, testCredentialRefs } from './credentials.ts'
+import { updateAgentStatus } from './test-db.repository.ts'
 
 /** The management database of the tests. */
 export const management = managementDb(env.MANAGEMENT_DB)
@@ -98,4 +99,10 @@ export async function updateSettings(
     settings: { ...(await desiredSettings(agentId)), ...change },
     expectedVersion: row?.currentVersion ?? 0,
   })
+}
+
+/** Put an agent in `status` in the registry and have its object take it. */
+export async function holdStatus(agentId: string, status: AgentStatus): Promise<void> {
+  await updateAgentStatus(management, { agentId, status })
+  await env.AGENTS.getByName(agentId).syncStatus()
 }

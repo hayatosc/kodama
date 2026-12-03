@@ -1,17 +1,19 @@
 /**
  * Daily reconciliation service of the registry with the objects: push every desired version an
- * object has not applied, finish agents stuck in `provisioning`, and finish interrupted pauses.
+ * object has not applied, finish agents stuck in `provisioning`, finish interrupted pauses, and
+ * sync objects whose copy of their state fell behind the registry.
  *
  * @see docs/agents.md — Applying versions
  *
  * @module
  */
 import { safeFailure } from '../../lib/errors.ts'
+import type { AgentStatus } from '../../protocol.ts'
 import { listAgentsForReconcile, listAgentsForReconcileWrap } from '../registry.repository.ts'
 import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { finishProvisioning, pushDesired } from './agents.service.ts'
 import type { ManagementCall } from './agents.service.ts'
-import { completePause } from './lifecycle.service.ts'
+import { completePause, syncObject } from './lifecycle.service.ts'
 
 const RECONCILE_BATCH = 100
 
@@ -37,9 +39,13 @@ async function nextBatch(call: ManagementCall, cursor: string) {
   return [...after, ...wrapped]
 }
 
+/** The states whose objects reconciliation syncs when they have not confirmed holding them. */
+const SYNCED_STATUSES: readonly AgentStatus[] = ['active', 'paused', 'archived']
+
 /**
- * Push desired versions that are not applied, finish provisioning, and finish pauses left in
- * `pausing`. One agent's failure is logged and does not stop the others.
+ * Push desired versions that are not applied, finish provisioning, finish pauses left in
+ * `pausing`, and sync objects that have not confirmed their state. One agent's failure is logged
+ * and does not stop the others.
  */
 export async function reconcileAgents(call: ManagementCall): Promise<ReconcileResult> {
   const rows = await nextBatch(call, await readCursor(call))
@@ -47,6 +53,8 @@ export async function reconcileAgents(call: ManagementCall): Promise<ReconcileRe
   for (const row of rows) {
     try {
       if (row.status === 'pausing') await completePause(call, row.agentId)
+      if (row.kind === 'working' && SYNCED_STATUSES.includes(row.status))
+        await syncObject(call, row.agentId)
       const after =
         row.status === 'provisioning'
           ? (await finishProvisioning(call, row.agentId)).appliedVersion
