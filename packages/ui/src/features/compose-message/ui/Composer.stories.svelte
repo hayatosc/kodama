@@ -131,7 +131,7 @@
     docs: {
       description: {
         story:
-          'An agent that takes no messages now, such as a paused, archived, or dedicated one: the input says why instead of taking text, and the conversation above stays readable.',
+          'An agent that takes no messages now, such as a paused, archived, or dedicated one: the sheet says why, also over a draft typed before the agent stopped taking messages, and the conversation above stays readable.',
       },
     },
   }}
@@ -147,6 +147,42 @@
     <Composer
       agentName="memory"
       unavailable="専用エージェントにはメッセージを送れません"
+      onsend={noop}
+      onqueue={noop}
+      oncancel={noop}
+    />
+    <Composer
+      agentName="research"
+      value="続きをお願いします"
+      unavailable="アーカイブ済みのため送れません"
+      onsend={noop}
+      onqueue={noop}
+      oncancel={noop}
+    />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Failed sends"
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'Sends that failed, so whether the agent took them is unknown. 再送 sends each again as the same message, which the agent takes at most once; 破棄 drops it. Text typed again in the input is a new message.',
+      },
+    },
+  }}
+>
+  <div class="py-4">
+    <Composer
+      agentName="assistant"
+      failed={[
+        { requestId: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false },
+        { requestId: 'b', text: '出典のURLも添えて', sending: true },
+      ]}
+      onretry={noop}
+      ondiscard={noop}
       onsend={noop}
       onqueue={noop}
       oncancel={noop}

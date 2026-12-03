@@ -33,7 +33,13 @@
     type SettingsEdit,
   } from '../model/connect.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
-  import { createOutbox, createSaveQueue } from '../model/outbox.js'
+  import {
+    createApplyWatch,
+    createOutbox,
+    createSaveQueue,
+    type Outgoing,
+    type SaveResult,
+  } from '../model/outbox.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
@@ -131,36 +137,53 @@
   })
 
   const saves = createSaveQueue()
+  const applies = createApplyWatch(async (agentId) => {
+    await registry.refresh()
+    return registry.current?.agents.find((agent) => agent.agentId === agentId)?.appliedVersion
+  })
 
   // Save an edit of the model or the tools as a new version, once the operator pauses.
   $effect(() => {
-    const base = saved
+    const scheduled = saved
     const catalogNow = tools.current
     const edit: SettingsEdit = { provider, modelId: model, tools: agentTools }
-    if (!base || !catalogNow || base.agentId !== currentAgentId || sameEdit(edit, base.edit)) return
-    if (!isSavable(catalogNow, edit, base.edit)) return
+    if (!scheduled || !catalogNow || scheduled.agentId !== currentAgentId) return
+    if (sameEdit(edit, scheduled.edit) || !isSavable(catalogNow, edit, scheduled.edit)) return
+    const agentId = scheduled.agentId
     const snapshot = structuredClone($state.snapshot(edit))
-    return saves.schedule(async () => {
+    return saves.schedule(async (): Promise<SaveResult> => {
+      // Read when the save starts: a save before it may have stored a newer version, or failed.
+      const base = saved
+      if (base?.agentId !== agentId) return 'unsaved'
+      if (sameEdit(snapshot, base.edit)) return 'saved'
       try {
         const result = await saveSettings({
-          agentId: base.agentId,
+          agentId,
           expectedVersion: base.version,
           provider: snapshot.provider,
           modelId: snapshot.modelId,
           tools: snapshot.tools.map((tool) => ({ ...tool })),
         })
         // A save that finishes after another agent's settings were loaded leaves them alone.
-        if (saved === base)
-          saved = { agentId: base.agentId, version: result.version, edit: snapshot }
-        return true
+        if (saved === base) saved = { agentId, version: result.version, edit: snapshot }
+        const applied =
+          result.apply.state !== 'failed' || result.apply.appliedVersion >= result.version
+        applies.saved(agentId, result.version, applied)
+        if (applied) return 'saved'
+        toast('設定を反映できませんでした', {
+          description:
+            '保存した設定をエージェントが読み込めませんでした。反映されるまで送信を止めます',
+          variant: 'destructive',
+        })
+        return 'unapplied'
       } catch (error) {
         toast('設定を保存できませんでした', {
           description: error instanceof Error ? error.message : String(error),
           variant: 'destructive',
         })
         if (saved === base) saved = undefined
-        void agentDetails(base.agentId).refresh()
-        return false
+        void agentDetails(agentId).refresh()
+        return 'unsaved'
       }
     }, SAVE_DELAY_MS)
   })
@@ -180,10 +203,30 @@
     if (tools.current) model = modelFor(tools.current, next, model, saved?.edit)
   }
 
-  // A message runs under the settings the pane shows, so it waits for their saves.
+  // A message runs under the settings the pane shows, so it waits for their saves to be applied.
   const outbox = createOutbox(
-    () => saves.settle(),
+    async (agentId) => {
+      const settled = await saves.settle()
+      if (settled !== 'saved') return settled
+      return (await applies.applied(agentId)) ? 'saved' : 'unapplied'
+    },
     (message) => sendInput(message),
+  )
+
+  /**
+   * Sends whose acceptance is unknown, kept to be retried as the same message or dropped; typing
+   * the text again would send a second message.
+   */
+  let failed: Outgoing[] = $state([])
+  let retrying: string[] = $state([])
+  const failedNow = $derived(
+    failed
+      .filter((message) => message.agentId === currentAgentId)
+      .map((message) => ({
+        requestId: message.requestId,
+        text: message.content,
+        sending: retrying.includes(message.requestId),
+      })),
   )
 
   /** Sends the operator's message and remembers its text for the queue. */
@@ -195,19 +238,54 @@
       live.remember(agentId, outcome.submissionId, text)
       return
     }
-    if (currentAgentId === agentId && draft === '') draft = text
-    if (outcome.status === 'unsaved') {
-      toast('メッセージは送っていません', {
-        description:
-          '設定を保存できなかったため、送る前に止めました。設定を確かめてから送り直してください',
+    if (outcome.status === 'failed') {
+      failed = [...failed, outcome.message]
+      toast('送信できませんでした', {
+        description: `${errorText(outcome.error)}。届いたか分からないため、入力欄の上から再送できます`,
         variant: 'destructive',
       })
       return
     }
-    toast('送信できませんでした', {
-      description: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
+    if (outcome.status === 'sending') return
+    // Nothing was sent, so the text goes back to the input to be sent as a new message.
+    if (currentAgentId === agentId && draft === '') draft = text
+    stopped(outcome.status)
+  }
+
+  /** Sends a failed message again under its request ID, so the agent takes it at most once. */
+  async function retry(requestId: string): Promise<void> {
+    const message = failed.find((each) => each.requestId === requestId)
+    if (!message) return
+    retrying = [...retrying, requestId]
+    const outcome = await outbox.retry(message)
+    retrying = retrying.filter((each) => each !== requestId)
+    if (outcome.status === 'accepted') {
+      failed = failed.filter((each) => each.requestId !== requestId)
+      live.remember(message.agentId, outcome.submissionId, message.content)
+    } else if (outcome.status === 'failed') {
+      toast('再送できませんでした', {
+        description: errorText(outcome.error),
+        variant: 'destructive',
+      })
+    } else if (outcome.status !== 'sending') stopped(outcome.status)
+  }
+
+  function discard(requestId: string): void {
+    failed = failed.filter((each) => each.requestId !== requestId)
+  }
+
+  function stopped(status: 'unsaved' | 'unapplied'): void {
+    toast('メッセージは送っていません', {
+      description:
+        status === 'unsaved'
+          ? '設定を保存できなかったため、送る前に止めました。設定を確かめてから送り直してください'
+          : '保存した設定がまだエージェントに反映されていないため、送る前に止めました',
       variant: 'destructive',
     })
+  }
+
+  function errorText(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
   }
 
   async function cancel(): Promise<void> {
@@ -263,6 +341,9 @@
     queue={currentAgentId ? live.queue(currentAgentId) : []}
     {mobile}
     unavailable={refusal}
+    failed={failedNow}
+    onretry={(requestId) => void retry(requestId)}
+    ondiscard={discard}
     onsend={(text) => void send(text, 'steer')}
     onqueue={(text) => void send(text, 'followUp')}
     oncancel={() => void cancel()}
