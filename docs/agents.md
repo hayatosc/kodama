@@ -1490,28 +1490,43 @@ commitment, and reports the rest:
 | `version_drift`     | a desired version written over an hour ago and not applied            | re-push |
 
 - **Bounded and resumable**: each check reads at most 500 rows per run after its own cursor in
-  `system_settings.consistency_cursor`, and commits the cursor before the next check starts. A run
-  over more rows continues in the next run; a check that fails is recorded and resumes from its
-  last committed cursor, and the other checks still run. Within a fixing check, an agent whose fix
+  `consistency_cursors`, and commits the cursor before the next check starts. A run moves a cursor
+  only from the one it read, so a manual run overlapping the cron never moves another check's
+  progress back. A run over more rows continues in the next run; a check that fails is recorded
+  and resumes from its last committed cursor, and the other checks still run. `orphan_memory`
+  walks the memory tables' indexes one agent ID at a time, so a page costs at most a few index
+  seeks per ID however much memory one agent has.
+- **One purge at a time**: every purge run, the cron's or a stuck-purge resume, holds the agent's
+  purge lease (`purge_lease_id`, `purge_lease_until`, 15 minutes) while it runs; a second run
+  finds it held and reports it. Usage ingestion creates no checkpoint for a `deleted` agent, so a
+  page read before the purge finished and committed after it adds nothing. Within a fixing check, an agent whose fix
   throws is reported (`action: 'reported'`) and the rest of the page still runs.
 - **Honest actions**: a finding says `resumed` or `repushed` only when the purge made progress
   or the object applied a newer version; otherwise it is `reported` with what happened. A purge
   step that used up its run's bounds made progress and is `resumed`; one held back by an
   unfinished invocation is `reported`.
-- **Unreadable stored state**: a stored cursor or report that does not parse is ignored, so the
-  run starts its checks over and stores a fresh report.
-- **Grants**: a grant first seen unused gets `unreferenced_since`. Writing a reference to it, in a
-  version or an MCP assignment, clears the marker in the same batch, so a reference made and dropped
-  between two runs still counts as use.
+- **Unreadable stored state**: a stored report that does not parse is ignored, and the run stores a
+  fresh one.
+- **Grants**: a grant first seen unused gets `unreferenced_since`, written only while nothing
+  references it, so a reference made after the read leaves no marker. Writing a reference to it, in
+  a version or an MCP assignment, clears the marker in the same batch, so a reference made and
+  dropped between two runs still counts as use. Every batch that writes references opens a fence
+  per referenced grant that fails the batch when the grant is gone at commit time, so a removal
+  between validation and commit refuses the version (`credential_unavailable:`) instead of storing
+  one the agent cannot use.
   Removal is audited as `credential.grant.expire`. The removal and its audit row check again that
   nothing references the grant, so an assignment made after the read keeps it. Removing a grant
   only narrows access.
 - **Mid-change agents**: agents in `provisioning`, `pausing`, or `deleting` are never reported or
   re-pushed by `credential_status`, `coverage`, `version_drift`, or `orphan_memory`; the purge
-  removes a deleting agent's data. Archive segments are read from their
+  removes a deleting agent's data. `orphan_memory` finds an agent by any row that belongs to it
+  alone: its scope's records and scope revision, skills, task progress, extraction checkpoint,
+  archive segments, and the revision claims of its checkpoint, skills, and tasks; shared records it
+  wrote belong to their space. Archive segments are read from their
   D1 rows, which belong to a registered agent while pruning writes them. Nothing in memory D1 or R2
   is deleted by this check.
-- **Report**: every run is audited as `consistency.check` (target `system:consistency`) with its
+- **Report**: every run is audited as `consistency.check` (target `system:consistency`, source
+  `operator` for a manual run and `system` for the cron) with its
   counts, whether it was complete, and the checks that failed, and is stored as the latest report,
   read with `AgentService.consistencyReport()` (counts, failures, and the first 100 findings). The
   admin UI shows it. `checkConsistency()` runs a check at once; the CLI has

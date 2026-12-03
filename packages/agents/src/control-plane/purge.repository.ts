@@ -35,6 +35,23 @@ export async function listUnstoppedDeletes(db: ManagementDb, limit: number): Pro
   return rows.map(parseAgentRow)
 }
 
+/**
+ * Take the purge of a deleting agent for one run until `until`, unless another run holds it.
+ *
+ * @returns Whether this run holds it.
+ */
+export async function claimPurgeLease(
+  db: ManagementDb,
+  params: { agentId: string; leaseId: string; now: number; until: number },
+): Promise<boolean> {
+  return (await queries.updatePurgeLeaseClaim.run(db, params)) !== null
+}
+
+/** Give up a purge lease this run holds. */
+export async function releasePurgeLease(db: ManagementDb, agentId: string, leaseId: string) {
+  await queries.updatePurgeLeaseRelease.run(db, { agentId, leaseId })
+}
+
 /** Whether a deleting agent's object confirmed it holds `deleting` and its run was stopped. */
 export async function isObjectStopped(db: ManagementDb, agentId: string): Promise<boolean> {
   return (

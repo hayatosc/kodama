@@ -26,6 +26,7 @@ import type { AgentEnv } from '../../env.ts'
 import { auditIgnoreStatement } from '../audit.service.ts'
 import type { AgentRow } from '../db.ts'
 import {
+  claimPurgeLease,
   isObjectStopped,
   listDuePurges,
   listUnstoppedDeletes,
@@ -34,6 +35,7 @@ import {
   purgedStatements,
   purgeManagementStatements,
   purgeStepStatement,
+  releasePurgeLease,
 } from '../purge.repository.ts'
 import type { PurgeState } from '../purge.repository.ts'
 import { agentRow } from '../registry.service.ts'
@@ -55,6 +57,8 @@ const MEMORY_BATCH = 500
 const MEMORY_ROUNDS = 20
 /** R2 list pages (of up to 1000 keys) deleted per prefix per run. */
 const R2_PAGES_PER_PREFIX = 5
+/** How long one run may hold a purge; longer than any run's bounds take. */
+const PURGE_LEASE_MS = 15 * 60_000
 /** Usage pages ingested before the object is removed. */
 const USAGE_PAGES = 20
 
@@ -192,10 +196,30 @@ export async function purgeAgent(call: PurgeCall, agentId: string): Promise<Agen
 }
 
 /**
- * {@link purgeAgent}, also telling whether the run stopped because its step could not proceed
- * (`held`), rather than because it finished or used up this run's bounds.
+ * {@link purgeAgent}, also telling whether the run stopped because its step could not proceed or
+ * another run holds the purge (`held`), rather than because it finished or used up this run's
+ * bounds. Every entry holds the agent's purge lease while it runs, so the cron and a manual check
+ * never ingest the same usage page or remove the same data at once.
  */
 export async function continuePurge(
+  call: PurgeCall,
+  agentId: string,
+): Promise<{ row: AgentRow; held: boolean }> {
+  const leaseId = crypto.randomUUID()
+  // Leases follow the wall clock: a run's `now` may be set ahead to pass the grace period.
+  const now = Date.now()
+  if (!(await claimPurgeLease(call.db, { agentId, leaseId, now, until: now + PURGE_LEASE_MS }))) {
+    const row = await agentRow(call.db, agentId)
+    return { row, held: row.status === 'deleting' }
+  }
+  try {
+    return await purgeSteps(call, agentId)
+  } finally {
+    await releasePurgeLease(call.db, agentId, leaseId)
+  }
+}
+
+async function purgeSteps(
   call: PurgeCall,
   agentId: string,
 ): Promise<{ row: AgentRow; held: boolean }> {
