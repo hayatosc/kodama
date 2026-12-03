@@ -68,7 +68,9 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
 - `src/features/compose-message/`: `ui/Composer.svelte`, the input at the bottom of a
   conversation. Enter sends, and while the agent runs it steers the run (`whenBusy: 'steer'`);
   Tab sends it to wait behind the run (`followUp`). The queue it shows is the agent's inbox, so
-  a message cannot be taken back alone: stop (`cancel`) withdraws them all.
+  a message cannot be taken back alone: stop (`cancel`) withdraws them all. With `unavailable` it
+  says why the agent takes no messages now (paused, archived, provisioning, or dedicated) instead
+  of taking text.
 - `src/features/resolve-tool-call/`: `ui/ApprovalRequest.svelte`, a tool call the agent deferred
   for approval (`deferredCalls`), with 承認 and 拒否 for `resolveDeferredCall`.
 - `src/widgets/agent-sidebar/`: `ui/Sidebar.svelte`, the agent list in the left pane, from the
@@ -103,8 +105,13 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
 - `src/pages/workspace/api/workspace.remote.ts`: the workspace's remote functions (queries for the
   registry, an agent's details, and the catalog; commands to send, cancel, resolve an approval, and
   save the model and tools). `model/connect.ts` maps registry rows, the catalog, and settings
-  onto what the parts take, and `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and
-  the Composer into Workspace; `src/routes/+page.svelte` renders it.
+  onto what the parts take; an edit changes only the tools the pane lists, so MCP tools selected
+  elsewhere stay, and choosing a provider selects one of its models with it. `model/outbox.ts`
+  holds a message until the settings edits before it are saved (and drops it when one fails), and
+  gives each message a `requestId` that a retry after a lost answer reuses, so it is admitted
+  once. `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and the Composer into
+  Workspace, reading the open agent's approvals again when its stream defers a call or resumes an
+  approval; `src/routes/+page.svelte` renders it.
 - `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
   and the tests; production code never imports it.
 - `src/shared/lib/streamdown/`: a port of Streamdown 2.8.1 and `@streamdown/code` 2.0.1

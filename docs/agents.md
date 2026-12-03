@@ -1551,7 +1551,9 @@ contract with `import type` from `@kodama/agents/protocol` only.
 - **Reads and commands** are SvelteKit remote functions (`pages/workspace/api/workspace.remote.ts`):
   the registry with unread counts, an agent's configuration, reservations, notifications,
   memories, and deferred calls, `catalog()`, `sendMessage`, `cancel`, `resolveDeferredCall`, and a
-  model-and-tools edit written with `updateConfig` on top of the version it was made from.
+  model-and-tools edit written with `updateConfig` on top of the version it was made from. The
+  browser issues each message's `requestId` and reuses it when it sends the same message again
+  after an unknown outcome; a message also waits for the settings edits made before it.
 - **Events**: `GET /api/events` opens `subscribe()` for every readable working agent and merges them
   into one SSE stream of `agent` events, `{"agentId": …, "event": <AgentEvent>}`. When any upstream
   ends the merged stream closes, `EventSource` reconnects, and every agent starts again from a fresh

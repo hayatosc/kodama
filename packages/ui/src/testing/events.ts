@@ -90,6 +90,17 @@ export function scheduledEntry(entryId: number, taskId: string, nominalAt: numbe
   }
 }
 
+/** Events the agent admitted together (`ingestEvent`, a resumed approval), by their source. */
+export function eventEntry(entryId: number, source: string, count = 1): Entry {
+  return {
+    id: id<EntryId>(entryId),
+    conversationId,
+    kind: 'kodama.event-message',
+    model: [{ role: 'user', content: `[${source}]`, timestamp: 0 }],
+    data: { source, count },
+  }
+}
+
 /** A committed assistant message. */
 export function assistantEntry(entryId: number, content: Block[]): Entry {
   return {

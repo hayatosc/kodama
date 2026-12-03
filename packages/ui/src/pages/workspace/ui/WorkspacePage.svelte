@@ -18,18 +18,22 @@
   } from '../api/workspace.remote.js'
   import {
     editOf,
+    isSavable,
     mainAgentOf,
+    modelFor,
     modelOptions,
     parseAgentFrame,
     providerOptions,
     reconnectDelay,
     sameEdit,
+    sendRefusal,
     sidebarRows,
     streamKeyOf,
     toolRows,
     type SettingsEdit,
   } from '../model/connect.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
+  import { createOutbox, createSaveQueue } from '../model/outbox.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
@@ -45,15 +49,23 @@
   const summaries = $derived(registry.current?.agents ?? [])
   const mainAgentId = $derived(mainAgentOf(summaries))
   const rows = $derived(sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId))
-  const live = createLiveWorkspace(() => rows)
-  onDestroy(() => live.dispose())
-
   let chosenAgentId: string | undefined = $state()
   const currentAgentId = $derived(chosenAgentId ?? mainAgentId)
+  // Approvals are read with the details, not streamed, so a deferred call shows up only when the
+  // open agent's details are read again.
+  const live = createLiveWorkspace(
+    () => rows,
+    Date.now,
+    (agentId) => {
+      if (agentId === currentAgentId) void agentDetails(agentId).refresh()
+    },
+  )
+  onDestroy(() => live.dispose())
   const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
   const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
+  const refusal = $derived(sendRefusal(summaries.find((agent) => agent.agentId === currentAgentId)))
 
   let draft = $state('')
   let provider = $state('')
@@ -118,72 +130,84 @@
     }
   })
 
-  /** Saves the pending edit at once; set while an edit waits for the operator to pause. */
-  let flushSave: (() => void) | undefined
+  const saves = createSaveQueue()
 
   // Save an edit of the model or the tools as a new version, once the operator pauses.
   $effect(() => {
     const base = saved
+    const catalogNow = tools.current
     const edit: SettingsEdit = { provider, modelId: model, tools: agentTools }
-    if (!base || base.agentId !== currentAgentId || sameEdit(edit, base.edit)) return
+    if (!base || !catalogNow || base.agentId !== currentAgentId || sameEdit(edit, base.edit)) return
+    if (!isSavable(catalogNow, edit, base.edit)) return
     const snapshot = structuredClone($state.snapshot(edit))
-    const save = () => {
-      flushSave = undefined
-      saveSettings({
-        agentId: base.agentId,
-        expectedVersion: base.version,
-        provider: snapshot.provider,
-        modelId: snapshot.modelId,
-        tools: snapshot.tools.map((tool) => ({ ...tool })),
-      })
+    return saves.schedule(async () => {
+      try {
+        const result = await saveSettings({
+          agentId: base.agentId,
+          expectedVersion: base.version,
+          provider: snapshot.provider,
+          modelId: snapshot.modelId,
+          tools: snapshot.tools.map((tool) => ({ ...tool })),
+        })
         // A save that finishes after another agent's settings were loaded leaves them alone.
-        .then((result) => {
-          if (saved === base)
-            saved = { agentId: base.agentId, version: result.version, edit: snapshot }
+        if (saved === base)
+          saved = { agentId: base.agentId, version: result.version, edit: snapshot }
+        return true
+      } catch (error) {
+        toast('設定を保存できませんでした', {
+          description: error instanceof Error ? error.message : String(error),
+          variant: 'destructive',
         })
-        .catch((error: unknown) => {
-          toast('設定を保存できませんでした', {
-            description: error instanceof Error ? error.message : String(error),
-            variant: 'destructive',
-          })
-          if (saved === base) saved = undefined
-          void agentDetails(base.agentId).refresh()
-        })
-    }
-    const timer = setTimeout(save, SAVE_DELAY_MS)
-    flushSave = () => {
-      clearTimeout(timer)
-      save()
-    }
-    return () => {
-      clearTimeout(timer)
-      flushSave = undefined
-    }
+        if (saved === base) saved = undefined
+        void agentDetails(base.agentId).refresh()
+        return false
+      }
+    }, SAVE_DELAY_MS)
   })
 
   // Leaving the workspace or the agent saves an edit still waiting for its delay instead of
   // dropping it.
-  beforeNavigate(() => flushSave?.())
+  beforeNavigate(() => saves.flush())
 
   function choose(agentId: string | undefined): void {
-    flushSave?.()
+    saves.flush()
     chosenAgentId = agentId
   }
+
+  /** A provider is chosen together with one of its models, never with another provider's. */
+  function chooseProvider(next: string): void {
+    provider = next
+    if (tools.current) model = modelFor(tools.current, next, model, saved?.edit)
+  }
+
+  // A message runs under the settings the pane shows, so it waits for their saves.
+  const outbox = createOutbox(
+    () => saves.settle(),
+    (message) => sendInput(message),
+  )
 
   /** Sends the operator's message and remembers its text for the queue. */
   async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
     const agentId = currentAgentId
     if (!agentId) return
-    try {
-      const accepted = await sendInput({ agentId, content: text, whenBusy })
-      live.remember(agentId, accepted.submissionId, text)
-    } catch (error) {
-      if (currentAgentId === agentId && draft === '') draft = text
-      toast('送信できませんでした', {
-        description: error instanceof Error ? error.message : String(error),
+    const outcome = await outbox.send(agentId, text, whenBusy)
+    if (outcome.status === 'accepted') {
+      live.remember(agentId, outcome.submissionId, text)
+      return
+    }
+    if (currentAgentId === agentId && draft === '') draft = text
+    if (outcome.status === 'unsaved') {
+      toast('メッセージは送っていません', {
+        description:
+          '設定を保存できなかったため、送る前に止めました。設定を確かめてから送り直してください',
         variant: 'destructive',
       })
+      return
     }
+    toast('送信できませんでした', {
+      description: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
+      variant: 'destructive',
+    })
   }
 
   async function cancel(): Promise<void> {
@@ -225,7 +249,7 @@
         },
     tasks: details?.current?.tasks ?? [],
     providers: tools.current ? providerOptions(tools.current) : [],
-    models: tools.current ? modelOptions(tools.current, provider, model) : [],
+    models: tools.current ? modelOptions(tools.current, provider, saved?.edit) : [],
     activity: (details?.current?.notifications ?? []).map(activityOf),
     memories: details?.current?.memories ?? [],
   })
@@ -238,6 +262,7 @@
     {running}
     queue={currentAgentId ? live.queue(currentAgentId) : []}
     {mobile}
+    unavailable={refusal}
     onsend={(text) => void send(text, 'steer')}
     onqueue={(text) => void send(text, 'followUp')}
     oncancel={() => void cancel()}
@@ -277,7 +302,7 @@
     account={{ name: registry.current?.operator.email ?? '' }}
     bind:currentAgentId={() => chosenAgentId, choose}
     {profile}
-    bind:provider
+    bind:provider={() => provider, chooseProvider}
     bind:model
     bind:tools={agentTools}
     {composer}

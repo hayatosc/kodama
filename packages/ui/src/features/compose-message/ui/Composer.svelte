@@ -14,6 +14,7 @@
     onqueue,
     oncancel,
     mobile = false,
+    unavailable,
     class: className,
   }: {
     /** The text being typed; bind it to keep a draft. */
@@ -35,6 +36,11 @@
     oncancel: () => void
     /** Phones have no Tab key, so the sheet offers a 「キューに追加」 button instead. */
     mobile?: boolean
+    /**
+     * Why the agent takes no messages now, such as 「一時停止中のため送れません」. The input then
+     * shows it instead of taking text; the conversation above stays readable.
+     */
+    unavailable?: string | undefined
     class?: string
   } = $props()
 
@@ -42,12 +48,12 @@
   const hintId = `${id}-hint`
 
   const typed = $derived(value.trim())
-  const canQueue = $derived(running && typed !== '')
+  const canQueue = $derived(running && typed !== '' && unavailable === undefined)
   const sheetOpen = $derived(queue.length > 0 || canQueue)
-  const placeholder = $derived(`${agentName}にメッセージ`)
+  const placeholder = $derived(unavailable ?? `${agentName}にメッセージ`)
 
   function send(): void {
-    if (!typed) return
+    if (!typed || unavailable !== undefined) return
     onsend(typed)
     value = ''
   }
@@ -145,7 +151,13 @@
       send()
     }}
   >
-    <Button variant="ghost" size="icon-sm" class="rounded-full" aria-label="添付">
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="rounded-full"
+      aria-label="添付"
+      disabled={unavailable !== undefined}
+    >
       <Plus aria-hidden="true" />
     </Button>
     <textarea
@@ -154,6 +166,7 @@
       {placeholder}
       aria-label={placeholder}
       aria-describedby={canQueue && !mobile ? hintId : undefined}
+      disabled={unavailable !== undefined}
       class={promptInput}
       {onkeydown}></textarea>
     {#if running && !typed}
@@ -161,7 +174,13 @@
         <Square class="fill-current" aria-hidden="true" />
       </Button>
     {:else}
-      <Button type="submit" size="icon-sm" class="rounded-full" aria-label="送信" disabled={!typed}>
+      <Button
+        type="submit"
+        size="icon-sm"
+        class="rounded-full"
+        aria-label="送信"
+        disabled={!typed || unavailable !== undefined}
+      >
         <ArrowUp aria-hidden="true" />
       </Button>
     {/if}

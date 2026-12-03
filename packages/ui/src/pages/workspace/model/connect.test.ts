@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   applyEdit,
   editOf,
+  isSavable,
   mainAgentOf,
+  modelFor,
   modelOptions,
   parseAgentFrame,
   reconnectDelay,
@@ -10,6 +12,7 @@ import {
   HEALTHY_STREAM_MS,
   providerOptions,
   sameEdit,
+  sendRefusal,
   sidebarRows,
   streamKeyOf,
   toolRows,
@@ -113,13 +116,44 @@ describe('settings', () => {
     ])
   })
 
-  it('offers each provider once and keeps a model the catalog no longer lists', () => {
+  it('offers each provider once and keeps a saved model the catalog no longer lists', () => {
     expect(providerOptions(catalog)).toEqual([{ value: 'openai' }, { value: 'xai' }])
     expect(modelOptions(catalog, 'openai')).toEqual([
       { value: 'gpt-6-luna', label: 'GPT-6 Luna' },
       { value: 'gpt-6-sol' },
     ])
-    expect(modelOptions(catalog, 'xai', 'grok-retired')[0]).toEqual({ value: 'grok-retired' })
+    const saved = { provider: 'xai', modelId: 'grok-retired' }
+    expect(modelOptions(catalog, 'xai', saved)[0]).toEqual({ value: 'grok-retired' })
+    expect(modelOptions(catalog, 'openai', saved).map((option) => option.value)).toEqual([
+      'gpt-6-luna',
+      'gpt-6-sol',
+    ])
+  })
+
+  it('selects a model of the new provider when the provider changes', () => {
+    const saved = { provider: 'openai', modelId: 'gpt-6-sol' }
+    expect(modelFor(catalog, 'xai', 'gpt-6-sol', saved)).toBe('grok-4.3')
+    expect(modelFor(catalog, 'openai', 'grok-4.3', saved)).toBe('gpt-6-luna')
+    expect(modelFor(catalog, 'openai', 'gpt-6-sol', saved)).toBe('gpt-6-sol')
+    const retired = { provider: 'xai', modelId: 'grok-retired' }
+    expect(modelFor(catalog, 'xai', 'gpt-6-luna', retired)).toBe('grok-retired')
+
+    const tools = toolRows(catalog, settings)
+    expect(isSavable(catalog, { provider: 'xai', modelId: 'gpt-6-luna', tools })).toBe(false)
+    expect(isSavable(catalog, { provider: 'xai', modelId: 'grok-4.3', tools })).toBe(true)
+    expect(isSavable(catalog, { provider: 'xai', modelId: 'grok-retired', tools }, retired)).toBe(
+      true,
+    )
+  })
+
+  it('keeps selected tools the pane does not list when only the model changes', () => {
+    const withMcp = { ...settings, tools: ['web_search', 'mcp_linear_search'] }
+    const edit = { provider: 'xai', modelId: 'grok-4.3', tools: toolRows(catalog, withMcp) }
+    expect(applyEdit(withMcp, edit).tools).toEqual(['mcp_linear_search', 'web_search'])
+    const off = edit.tools.map((tool) =>
+      tool.name === 'web_search' ? { ...tool, enabled: false } : tool,
+    )
+    expect(applyEdit(withMcp, { ...edit, tools: off }).tools).toEqual(['mcp_linear_search'])
   })
 
   it('applies an edit to the model, enabled tools, and policies, and keeps the rest', () => {
@@ -141,6 +175,21 @@ describe('settings', () => {
     })
     expect(next.toolPolicy).toMatchObject({ web_search: 'ask', remember: 'deny' })
     expect(sameEdit(edit, editOf(next, toolRows(catalog, next)))).toBe(true)
+  })
+})
+
+describe('sendRefusal', () => {
+  it('tells why only active working agents take messages', () => {
+    expect(sendRefusal(summary('a'))).toBeUndefined()
+    expect(sendRefusal(undefined)).toBeUndefined()
+    for (const change of [
+      { status: 'paused' },
+      { status: 'pausing' },
+      { status: 'archived' },
+      { status: 'provisioning' },
+      { kind: 'dedicated' },
+    ] as const)
+      expect(sendRefusal(summary('a', change))).toEqual(expect.any(String))
   })
 })
 

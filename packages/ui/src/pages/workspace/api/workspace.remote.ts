@@ -84,16 +84,18 @@ export const agentDetails = query(AgentId, async (agentId) => {
 
 /**
  * Send the operator's message. `steer` joins the running turn after its current tool round;
- * `followUp` waits behind it. Either starts a run at once when the agent is idle.
+ * `followUp` waits behind it. Either starts a run at once when the agent is idle. The browser
+ * names each message with `requestId`, so sending it again after a lost answer admits it once.
  */
 export const sendInput = command(
   v.object({
     agentId: AgentId,
+    requestId: v.pipe(v.string(), v.uuid()),
     content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(16_000)),
     whenBusy: v.picklist(['steer', 'followUp']),
   }),
-  async ({ agentId, content, whenBusy }) =>
-    service().sendMessage(agentId, { requestId: crypto.randomUUID(), content, whenBusy }),
+  async ({ agentId, requestId, content, whenBusy }) =>
+    service().sendMessage(agentId, { requestId, content, whenBusy }),
 )
 
 /** Stop the agent's run and withdraw its queued input. */
