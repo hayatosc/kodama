@@ -37,6 +37,7 @@ import listUsageByModel from './list_usage_by_model.sql'
 import updateActivateAgent from './update_activate_agent.sql'
 import updateAdvanceDesiredVersion from './update_advance_desired_version.sql'
 import updateAgentStatus from './update_agent_status.sql'
+import updateConfirmObjectStatus from './update_confirm_object_status.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
 import updateUsageIngestion from './update_usage_ingestion.sql'
@@ -77,6 +78,7 @@ export const queries = {
   updateActivateAgent,
   updateAdvanceDesiredVersion,
   updateAgentStatus,
+  updateConfirmObjectStatus,
   updateRenameAgent,
   updateReportAppliedVersion,
   updateUsageIngestion,

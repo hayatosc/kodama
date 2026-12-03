@@ -1,12 +1,18 @@
 /**
  * Agent lifecycle states: what each state lets an agent do. The registry's
- * `agents.status` is the source; each object holds a copy, set through `Agent.setStatus`.
+ * `agents.status` is the source; each object holds a copy, taken through `Agent.syncStatus`.
  *
  * @see docs/agents.md — Lifecycle
  *
  * @module
  */
 import type { AgentStatus } from '../protocol.ts'
+
+/** The state an object took from the registry, and the version of the row it came from. */
+export interface HeldStatus {
+  status: AgentStatus
+  updatedAt: number
+}
 
 /** What a public call wants to do with an agent. */
 export type AgentUse = 'chat' | 'read'

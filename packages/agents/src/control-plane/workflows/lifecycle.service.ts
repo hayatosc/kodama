@@ -1,18 +1,22 @@
 /**
  * Lifecycle moves of working agents: pause, resume, archive, and restore. The registry's `status` is
- * the source; each move writes it with its audit row in one batch, then brings the object's copy
- * in line, which takes effect at the object's next external call.
+ * the source; each move writes it with its audit row in one batch, then has the object take it
+ * from the registry, which takes effect at the object's next external call.
  *
  * @see docs/agents.md — Lifecycle
  *
  * @module
  */
 import { runBatch } from '../../lib/reylo.ts'
-import { uuidv7 } from '../../lib/uuid.ts'
 import type { AgentStatus, AgentSummary } from '../../protocol.ts'
 import type { AgentRow } from '../db.ts'
 import { canMove } from '../lifecycle.ts'
-import { lifecycleAuditStatement, updateStatusStatement } from '../registry.repository.ts'
+import type { HeldStatus } from '../lifecycle.ts'
+import {
+  confirmObjectStatus,
+  lifecycleAuditStatement,
+  updateStatusStatement,
+} from '../registry.repository.ts'
 import { agentRow, summaryOf } from '../registry.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 
@@ -54,7 +58,8 @@ async function move(
   const [update] = await runBatch(call.db, [
     updateStatusStatement(call.db, { agentId, expected: row.status, status: to, updatedAt: at }),
     lifecycleAuditStatement(call.db, {
-      opId: `agent.${action}:${agentId}:${uuidv7(at)}`,
+      // Named by the row version it moves from, so racing moves from one version audit it once.
+      opId: `agent.${action}:${agentId}:${row.updatedAt}`,
       at,
       source: call.source,
       action: `agent.${action}`,
@@ -70,25 +75,30 @@ async function move(
   return move(call, agentId, from, to, action)
 }
 
-/**
- * Give the object the registry's current state, read again so a move that raced this one wins.
- *
- * @returns The row whose state the object now holds.
- */
-async function syncObject(call: ManagementCall, agentId: string): Promise<AgentRow> {
-  const row = await workingRow(call, agentId)
-  await call.env.AGENTS.getByName(row.objectName).setStatus(row.status)
-  return row
+/** Record the state the object took, so reconciliation syncs it again only when it fell behind. */
+async function confirm(call: ManagementCall, agentId: string, held: HeldStatus): Promise<AgentRow> {
+  await confirmObjectStatus(call.db, agentId, held)
+  return workingRow(call, agentId)
 }
 
 /**
- * Stop the object's work for a pause or an archive: hold its state so the next external call is
- * refused, then stop the current run and withdraw queued input.
+ * Have the object take the registry's current state. The object reads it itself, one sync at a
+ * time, so a sync that arrives after a later move still leaves the later state.
+ *
+ * @returns The registry row after the sync.
  */
-async function stopObject(call: ManagementCall, row: AgentRow): Promise<void> {
-  const stub = call.env.AGENTS.getByName(row.objectName)
-  await stub.setStatus(row.status)
-  await stub.cancel()
+export async function syncObject(call: ManagementCall, agentId: string): Promise<AgentRow> {
+  const row = await workingRow(call, agentId)
+  return confirm(call, agentId, await call.env.AGENTS.getByName(row.objectName).syncStatus())
+}
+
+/**
+ * Stop the object's work for a pause or an archive: it takes the registry's state, so its next
+ * external call is refused, then stops the current run and withdraws queued input. A stop that
+ * arrives after a resume or a restore leaves the work admitted since running.
+ */
+async function stopObject(call: ManagementCall, row: AgentRow): Promise<AgentRow> {
+  return confirm(call, row.agentId, await call.env.AGENTS.getByName(row.objectName).stop())
 }
 
 /** Finish a pause the registry already holds as `pausing`: stop the object, then mark it paused. */
@@ -137,8 +147,7 @@ export async function resumeAgent(call: ManagementCall, agentId: string): Promis
  */
 export async function archiveAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
   const row = await move(call, agentId, ['active', 'paused'], 'archived', 'archive')
-  await stopObject(call, row)
-  return summaryOf(await syncObject(call, agentId))
+  return summaryOf(await stopObject(call, row))
 }
 
 /**
