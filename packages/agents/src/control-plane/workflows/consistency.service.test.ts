@@ -94,7 +94,8 @@ describe('reported anomalies', () => {
     expect(found).toEqual([
       expect.objectContaining({
         action: 'reported',
-        detail: `credential ${own.credentialId} for openai is revoked`,
+        credentialId: own.credentialId,
+        detail: 'openai credential is revoked',
       }),
     ])
   })
@@ -165,7 +166,7 @@ describe('fixed anomalies', () => {
     expect(findingsOf(await checkAll(now + 29 * DAY), 'unused_grant', agentId)).toEqual([])
     expect(await granted()).toBe(true)
     expect(findingsOf(await checkAll(now + 31 * DAY), 'unused_grant', agentId)).toEqual([
-      expect.objectContaining({ action: 'removed' }),
+      expect.objectContaining({ action: 'removed', credentialId: own.credentialId }),
     ])
     expect(await granted()).toBe(false)
     expect(
