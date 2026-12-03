@@ -450,19 +450,25 @@ from the step in `purge_state`, and each step is idempotent and writes its own a
 
 1. `management` (one batch): credential grants and references, MCP assignments, intents, requests,
    and proposals, and configuration versions; the slug is released for reuse.
-2. `memory`: the memory agent declines queued jobs about the agent; then batches of at most 500
-   rows per table remove the search terms, ledger rows, and revision claims of its own scope's
-   records, the records left with none of them, the ledger rows and revision claims of its skills,
-   tasks, and extraction checkpoint, its skills, task progress, archive segment rows, extraction
-   checkpoint, and scope revision, until a batch removes nothing.
+2. `memory`: the memory agent declines queued jobs about the agent and stops the one running about
+   it; while such a job was running, the step removes nothing and the next run tries again, since
+   its writes could otherwise land after the rows are gone. Then batches of at most 500 rows per
+   table remove the revision claims and ledger rows of its own scope's records, skills, tasks, and
+   extraction checkpoint (one limit per table, shared by all of them), the search terms of its
+   records, the records left with none of these, its skills, task progress, archive segment rows,
+   extraction checkpoint, and scope revision, until a batch removes nothing.
 3. `archive`: its R2 transcript archive (`archive/<uuid>/`) and artifacts (`artifacts/<uuid>/`), a
-   bounded number of list pages per prefix per run, so both drain together.
+   bounded number of list pages per prefix per run, so both drain together. A deleted agent's
+   object archives nothing more, and its stop is confirmed only after an archive pass already
+   running has ended, so no segment lands after the drain.
 4. `object`: its remaining usage is ingested into the daily totals, then the object's storage and
    alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge.object` and
    `agent.purge`). Tombstones keep their usage history but leave the freshness of usage, which
    counts only agents that still have an object to ingest. The object starts no new contact call once its purge starts and waits a few
    seconds for those in flight, whose results would otherwise rearm its alarm; while one is still
-   pending, nothing is removed and the next run retries.
+   pending, nothing is removed and the next run retries. The removal waits for a stop already
+   reading the registry, and a stop that arrives once the purge has reached the object is refused
+   without writing, so a late stop cannot recreate the storage.
 
 Shared-space records (including ones the agent wrote), shared credentials, daily usage totals, and
 the audit log stay. The UUID is never reused. Because an object's constructor opens its tables,
@@ -473,7 +479,9 @@ rows whose purge reached the object, reconciliation skips both states, MCP regis
 check the registry, and a pending contact to a removed agent settles as `unanswered`
 (`target_removed`) without reaching it. A contact already settled but still waiting to
 acknowledge its result to a removed agent stops retrying: the receipt went with the receiver's
-storage.
+storage. A call that reaches a purged object anyway, such as a stop delayed past the purge, finds
+the `deleted` row when the object wakes, erases what waking it created, and is refused
+(`agent_unavailable:`).
 
 ### Seed
 

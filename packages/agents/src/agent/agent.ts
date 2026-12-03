@@ -125,7 +125,7 @@ import type { AgentOrigin } from '../protocol.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import type { PruneDeps, PruneOutcome } from '../memory/prune/prune.ts'
 import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
-import type { JobStatus } from '../memory/jobs.ts'
+import type { DeclinedJobs, JobStatus } from '../memory/jobs.ts'
 import { createWorkingMemoryExtension } from './memory-extension.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import { createAgentModels } from '../control-plane/models.ts'
@@ -293,10 +293,24 @@ export class Agent extends DurableObject<AgentEnv> {
     // subclass has initialized its fields before `#open` calls its hooks.
     this.#harness = ctx.blockConcurrencyWhile(async () => {
       await this.#local
+      await this.#refuseIfPurged()
       const harness = await this.#open()
       await this.#refreshRecovery(harness)
       return harness
     })
+  }
+
+  /**
+   * A call that reaches the object of a purged agent, however late, erases the storage that waking
+   * it created and is refused, so no path can leave storage behind after the purge.
+   */
+  async #refuseIfPurged(): Promise<void> {
+    const row = await findAgentByObjectName(managementDb(this.env.MANAGEMENT_DB), this.#agentId())
+    if (row?.status !== 'deleted') return
+    this.#purging = true
+    await this.ctx.storage.deleteAlarm()
+    await this.ctx.storage.deleteAll()
+    throw new Error(`agent_unavailable: ${row.agentId} is purged`)
   }
 
   /**
@@ -1283,11 +1297,15 @@ export class Agent extends DurableObject<AgentEnv> {
    *
    * @returns The state the object now holds and the version of the registry row it came from.
    * @throws {@link TypeError} When the registry has no agent for this object.
+   * @throws {@link Error} `agent_unavailable:` once the purge has reached the object, writing
+   *   nothing.
    */
   stop(): Promise<HeldStatus> {
     return this.#statusSerial(async () => {
       const held = await this.#holdRegistryStatus()
       if (!CALLING_STATUSES.includes(held.status)) await this.cancel()
+      // The purge drains the archive once the stop is confirmed; a pass still writing must end first.
+      if (isRemovedStatus(held.status)) await this.#pruning?.catch(() => 'nothing')
       return held
     })
   }
@@ -1296,6 +1314,14 @@ export class Agent extends DurableObject<AgentEnv> {
     const db = managementDb(this.env.MANAGEMENT_DB)
     const row = await findAgentByObjectName(db, this.#agentId())
     if (row === undefined) throw new TypeError(`Unknown agent object: ${this.#agentId()}`)
+    // Once the purge reaches the object, its storage is removed; writing it would recreate it.
+    if (
+      this.#purging ||
+      row.status === 'deleted' ||
+      row.purgeState === 'object' ||
+      row.purgeState === 'done'
+    )
+      throw new Error(`agent_unavailable: ${row.agentId} is purged`)
     const previous = this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)
     this.ctx.storage.kv.put(STATUS_KEY, row.status)
     // Extraction held back while the agent could not call resumes from the idle delay.
@@ -1708,9 +1734,12 @@ export class Agent extends DurableObject<AgentEnv> {
 
   /**
    * Archive and delete one bounded slice, scheduling another wake if still over the threshold.
-   * With `force`, run once. Concurrent calls share the running pass.
+   * With `force`, run once. Concurrent calls share the running pass. A deleted agent archives
+   * nothing more: its archive is being drained.
    */
   prune(request: { force?: boolean } = {}): Promise<PruneOutcome> {
+    if (isRemovedStatus(this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)))
+      return Promise.resolve('nothing')
     this.#pruning ??= pruneSlice(this.#pruneDeps(), request.force === true).finally(() => {
       this.#pruning = undefined
     })
@@ -1760,17 +1789,19 @@ export class Agent extends DurableObject<AgentEnv> {
   }
 
   /**
-   * Decline the queued memory jobs about a purged agent. Only the memory agent has jobs.
+   * Decline the queued memory jobs about a purged agent, and stop the one running about it. Only
+   * the memory agent has jobs.
    *
-   * @returns How many jobs were declined.
+   * @returns How many jobs were declined, and whether one about the agent was running; until none
+   *   is, the purge leaves the agent's memory for a later run.
    * @throws Always, unless overridden by `MemoryAgent`.
    */
-  declineMemoryJobsOf(agentId: string): Promise<number> {
+  declineMemoryJobsOf(agentId: string): Promise<DeclinedJobs> {
     return this.onDeclineMemoryJobsOf(parseAgentId(agentId))
   }
 
   /** Dedicated job cleanup; working agents have no job queue. */
-  protected onDeclineMemoryJobsOf(_agentId: string): Promise<number> {
+  protected onDeclineMemoryJobsOf(_agentId: string): Promise<DeclinedJobs> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
   }
 
@@ -1782,12 +1813,17 @@ export class Agent extends DurableObject<AgentEnv> {
    * @throws {@link Error} `contact_in_flight` when a contact call is still pending after a short
    *   wait; nothing is removed, and the next purge run tries again.
    */
-  async purgeStorage(): Promise<void> {
-    this.#purging = true
-    // A flight settling after the purge would rearm the contact alarm and recreate storage.
-    if (!(await settledWithin(this.#contactOperations, PURGE_CONTACT_WAIT_MS)))
-      throw new Error('contact_in_flight: a contact call is still pending; the purge retries later')
-    await this.ctx.storage.deleteAlarm()
-    await this.ctx.storage.deleteAll()
+  purgeStorage(): Promise<void> {
+    // After any status write already reading the registry, which refuses every later one.
+    return this.#statusSerial(async () => {
+      this.#purging = true
+      // A flight settling after the purge would rearm the contact alarm and recreate storage.
+      if (!(await settledWithin(this.#contactOperations, PURGE_CONTACT_WAIT_MS)))
+        throw new Error(
+          'contact_in_flight: a contact call is still pending; the purge retries later',
+        )
+      await this.ctx.storage.deleteAlarm()
+      await this.ctx.storage.deleteAll()
+    })
   }
 }

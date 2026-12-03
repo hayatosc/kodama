@@ -790,3 +790,29 @@ export function updateSkillLastUsedAt(
 ) {
   return queries.updateSkillLastUsedAt.run(db, params)
 }
+
+/** Insert `count` ledger rows about one target. */
+export function insertTestLedgerRows(
+  db: MemoryDb,
+  params: { target: 'record' | 'skill' | 'task'; targetId: string; count: number },
+) {
+  return queries.insertTestLedgerRows.run(db, params)
+}
+
+/** Insert revision claims 1 to `count` of one target. */
+export function insertTestRevisionClaims(
+  db: MemoryDb,
+  params: { target: 'record' | 'checkpoint' | 'skill' | 'task'; targetId: string; count: number },
+) {
+  return queries.insertTestRevisionClaims.run(db, params)
+}
+
+/** Count the ledger rows about `targetId`. */
+export async function countLedgerRows(db: MemoryDb, targetId: string): Promise<number> {
+  return (await queries.countLedgerRows.run(db, { targetId }))?.count ?? 0
+}
+
+/** Count the revision claims of `targetId`. */
+export async function countRevisionClaims(db: MemoryDb, targetId: string): Promise<number> {
+  return (await queries.countRevisionClaims.run(db, { targetId }))?.count ?? 0
+}

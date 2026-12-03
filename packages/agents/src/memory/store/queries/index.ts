@@ -6,14 +6,12 @@
 import deleteMemoryTermsByRecord from './delete_memory_terms_by_record.sql'
 import deleteOldMemoryLedger from './delete_old_memory_ledger.sql'
 import deleteOldRevisionClaims from './delete_old_revision_claims.sql'
-import deletePurgeAgentClaims from './delete_purge_agent_claims.sql'
 import deletePurgeArchiveSegments from './delete_purge_archive_segments.sql'
 import deletePurgeExtractionCheckpoint from './delete_purge_extraction_checkpoint.sql'
-import deletePurgeMemoryLedgerKeys from './delete_purge_memory_ledger_keys.sql'
-import deletePurgeMemoryLedgerRecords from './delete_purge_memory_ledger_records.sql'
+import deletePurgeMemoryLedger from './delete_purge_memory_ledger.sql'
 import deletePurgeMemoryRecords from './delete_purge_memory_records.sql'
 import deletePurgeMemoryTerms from './delete_purge_memory_terms.sql'
-import deletePurgeRecordClaims from './delete_purge_record_claims.sql'
+import deletePurgeRevisionClaims from './delete_purge_revision_claims.sql'
 import deletePurgeScopeRevision from './delete_purge_scope_revision.sql'
 import deletePurgeSkills from './delete_purge_skills.sql'
 import deletePurgeTaskProgress from './delete_purge_task_progress.sql'
@@ -77,14 +75,12 @@ export const queries = {
   deleteMemoryTermsByRecord,
   deleteOldMemoryLedger,
   deleteOldRevisionClaims,
-  deletePurgeAgentClaims,
   deletePurgeArchiveSegments,
   deletePurgeExtractionCheckpoint,
-  deletePurgeMemoryLedgerKeys,
-  deletePurgeMemoryLedgerRecords,
+  deletePurgeMemoryLedger,
   deletePurgeMemoryRecords,
   deletePurgeMemoryTerms,
-  deletePurgeRecordClaims,
+  deletePurgeRevisionClaims,
   deletePurgeScopeRevision,
   deletePurgeSkills,
   deletePurgeTaskProgress,

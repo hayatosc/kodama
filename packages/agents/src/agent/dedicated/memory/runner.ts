@@ -35,6 +35,7 @@ import {
   nextDueAt,
   nextJob,
   retryJob,
+  runningJob,
   settleJob,
   startJob,
   storeJob,
@@ -141,6 +142,20 @@ export async function stopOverdueJob(ctx: MemoryAgentContext, now: number): Prom
   const row = nextJob(await ctx.local(), now)
   if (row?.status !== 'running' || row.startedAt === null) return false
   if (row.startedAt + JOB_TIME_LIMIT_MS > now) return false
+  const harness = await ctx.harness()
+  await (await harness.root(context)).abort(context)
+  return true
+}
+
+/**
+ * Stop the running job when it is about `agentId`. A stopped job retries later, and is declined
+ * when it starts again, since its agent is removed by then.
+ *
+ * @returns Whether a job about the agent was running.
+ */
+export async function stopJobAbout(ctx: MemoryAgentContext, agentId: string): Promise<boolean> {
+  const running = runningJob(await ctx.local())
+  if (running === undefined || jobAgentId(running.job) !== agentId) return false
   const harness = await ctx.harness()
   await (await harness.root(context)).abort(context)
   return true
