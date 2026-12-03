@@ -34,7 +34,12 @@ describe('create_agent', () => {
     const id = await newAgentId()
     const creator = await exports.default.getConfig(id)
     const slug = `made-${id.slice(-12)}`
-    const args = { displayName: 'Researcher', slug, systemPrompt: 'You research papers.' }
+    const args = {
+      displayName: 'Researcher',
+      slug,
+      systemPrompt: 'You research papers.',
+      extraTools: ['current_time'],
+    }
 
     let deferredOutput = ''
     vi.mocked(fetch)
@@ -56,6 +61,9 @@ describe('create_agent', () => {
     const [pending] = await exports.default.deferredCalls(id)
     if (!pending) throw new Error('Expected a pending approval')
     expect(pending.toolName).toBe('create_agent')
+    const { provider, modelId } = creator.settings.model
+    expect(pending.reason).toContain(`model ${provider}/${modelId}`)
+    expect(pending.reason).toContain(`this agent's ${provider} credential`)
 
     await exports.default.resolveDeferredCall(id, {
       approvalId: pending.approvalId,
@@ -80,7 +88,14 @@ describe('create_agent', () => {
     const { settings } = await exports.default.getConfig(agent.agentId)
     expect(settings.systemPrompt).toBe('You research papers.')
     expect(settings.model).toEqual(creator.settings.model)
-    const provider = creator.settings.model.provider
+    expect(settings.tools).toEqual([
+      'web_search',
+      'web_fetch',
+      'mcp_registration',
+      'send_outbox',
+      'create_agent',
+      'current_time',
+    ])
     expect(settings.credentials).toEqual({
       primary: { [provider]: creator.settings.credentials?.primary[provider] },
     })
@@ -119,5 +134,27 @@ describe('create_agent', () => {
     expect(
       (await exports.default.listAgents()).some((agent) => agent.displayName === 'Elsewhere'),
     ).toBe(false)
+  })
+
+  it('refuses a request that cannot succeed before asking for approval', async () => {
+    const id = await newAgentId()
+    let result = ''
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'create_agent',
+          arguments: { displayName: 'Bad slug', slug: 'Not A Slug' },
+        }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        result = requestBody(init)
+        return textResponse('That slug is invalid.')
+      })
+    await exports.default.sendMessage(id, { requestId: 'req-bad-slug', content: 'Make one.' })
+    await waitForAnswer(id, 'req-bad-slug')
+
+    expect(result).not.toContain('\\"status\\":\\"deferred\\"')
+    expect(result).toContain('slug')
+    expect(await exports.default.deferredCalls(id)).toEqual([])
   })
 })

@@ -16,7 +16,8 @@ export interface CreateAgentInput {
   slug?: string
   systemPrompt?: string
   model?: { provider: string; modelId: string }
-  tools?: string[]
+  /** Tools added to the default ones; the defaults stay. */
+  extraTools?: string[]
 }
 
 /** Agent-bound creation supplied at harness construction; returns the new registry row as JSON. */
@@ -31,12 +32,12 @@ export function createCreateAgentTool(call?: CreateAgentCall) {
   return defineTool({
     name: 'create_agent',
     description:
-      "Create a new working agent when the operator asks for one. Fill in what the operator asked for: a display name, an optional slug, and the new agent's instructions as systemPrompt. Leave model and tools out unless the operator named them; the new agent then uses your model with your credential and the default tools. The operator approves each request before it runs; after a deferred result, tell the operator and wait.",
+      "Create a new working agent when the operator asks for one. Fill in what the operator asked for: a display name, an optional slug, and the new agent's instructions as systemPrompt. Leave model out unless the operator named one; the new agent then uses your model with your credential. It always gets the default tools; put only tools the operator asked for beyond those in extraTools. The operator approves each request before it runs; after a deferred result, tell the operator and wait.",
     replay: 'safe',
     parameters: Type.Object(
       {
-        displayName: Type.String({ minLength: 1, maxLength: 100 }),
-        slug: Type.Optional(Type.String({ minLength: 1, maxLength: 48 })),
+        displayName: Type.String({ minLength: 1, maxLength: 100, pattern: '\\S' }),
+        slug: Type.Optional(Type.String({ pattern: '^[a-z0-9-]{1,48}$' })),
         systemPrompt: Type.Optional(Type.String({ minLength: 1, maxLength: 32768 })),
         model: Type.Optional(
           Type.Object(
@@ -47,7 +48,7 @@ export function createCreateAgentTool(call?: CreateAgentCall) {
             { additionalProperties: false },
           ),
         ),
-        tools: Type.Optional(
+        extraTools: Type.Optional(
           Type.Array(Type.String({ minLength: 1, maxLength: 64 }), { maxItems: 32 }),
         ),
       },

@@ -8,7 +8,7 @@
  */
 import type { JsonValue } from '@earendil-works/chord'
 import type { TSchema } from '@earendil-works/pi-ai'
-import type { ToolRegistration } from '@earendil-works/pi-durable'
+import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import { sha256Hex } from '../lib/hash.ts'
 import { consumeApprovedCall, createDeferredCall } from './local-db/deferred.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
@@ -26,6 +26,11 @@ export interface PermissionDeps {
   onDeferred?: () => Promise<void>
   isReadOnlyMcp?: (toolName: string) => Promise<boolean> | boolean
   toolDigest?: (toolName: string) => Promise<string | undefined> | string | undefined
+  /**
+   * Checks a call before it is deferred, so one that cannot succeed fails without asking the
+   * operator; returns words added to the approval reason.
+   */
+  precheck?: (toolName: string, args: unknown, api: ToolExecutionApi) => Promise<string | undefined>
 }
 
 const LOW_RISK_TOOLS = new Set([
@@ -125,10 +130,12 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       if (policy === 'auto' && classifyToolRisk(tool.name, args, readOnlyMcp) === 'low') {
         return tool.execute(args, api, context)
       }
-      const reason =
+      const detail = await deps.precheck?.(tool.name, args, api)
+      const base =
         policy === 'ask'
           ? `Tool ${tool.name} requires operator approval before execution`
           : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
+      const reason = detail ? `${base}. ${detail}` : base
       const argumentsJson = stableArgsJson(args)
       const digest = (deps.toolDigest ? await deps.toolDigest(tool.name) : undefined) ?? null
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`

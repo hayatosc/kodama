@@ -708,18 +708,23 @@ row atomically inside a transaction so one approval authorizes exactly one execu
 
 There is no form for new agents: the operator asks an agent in chat, and the agent calls
 `create_agent` ([`src/tools/create-agent.ts`](../packages/agents/src/tools/create-agent.ts)) with a
-display name, an optional slug, and the new agent's instructions (`systemPrompt`), plus a model and
-tools only when the operator named them. The tool asks for approval unless `toolPolicy` says
-otherwise, so the approval card shows the exact request before anything is created; the agent
-retries the approved call from its resume event.
+display name, an optional slug, and the new agent's instructions (`systemPrompt`), plus a model only
+when the operator named one. The new agent always gets the default tools; `extraTools` adds tools
+the operator asked for beyond them. The tool asks for approval unless `toolPolicy` says otherwise,
+so the approval card shows the exact request before anything is created; the agent retries the
+approved call from its resume event.
 
-[`src/agent/create-agent.service.ts`](../packages/agents/src/agent/create-agent.service.ts) then
-calls `createAgent` with the current defaults, the requested fields, and the creator's model unless
-another was named. The new agent gets the creator's credential for that model's provider, granted
-in the creation batch; when the creator has none, the call fails with `credential_required:` and
-nothing is created. The `requestId` is derived from the creator and the tool task, so a replayed
-task returns the agent it created. The version and audit row record `system` as their source, and
-the audit row's `detail.createdBy` names the creator.
+[`src/agent/create-agent.service.ts`](../packages/agents/src/agent/create-agent.service.ts) builds
+the new agent's settings from the current defaults, the requested fields, and the creator's model
+unless another was named. The new agent gets the creator's credential for that model's provider,
+granted in the creation batch; when the creator has none, the call fails with
+`credential_required:` and nothing is created. Before the call is deferred, the permission wrapper
+runs the same checks (name, slug, model, tools, that the creator still holds an active grant of the
+credential, and that the slug is free), so a request that cannot succeed fails at once instead of
+consuming an approval. The approval reason then names the model, the credential's last four
+characters, and the full tool list. The `requestId` is derived from the creator and the tool task,
+so a replayed task returns the agent it created. The version and audit row record `system` as their
+source, and the audit row's `detail.createdBy` names the creator.
 
 ## RPC contract
 
