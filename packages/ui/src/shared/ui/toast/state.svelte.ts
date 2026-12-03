@@ -5,6 +5,8 @@
  * @module
  */
 
+import { announce } from '#shared/lib/announce.js'
+
 /** A toast's look: `success` and `destructive` add an icon in that color. */
 export type ToastVariant = 'neutral' | 'success' | 'destructive'
 
@@ -45,9 +47,9 @@ let count = 0
  * Reads a toast to screen readers: only its visible text, and a note when it holds an action,
  * never the names of its buttons.
  */
-function announce(item: Toast): void {
+function announceToast(item: Toast): void {
   const parts = [item.title, item.description, item.action ? '操作があります' : undefined]
-  document.ariaNotify(parts.filter(Boolean).join('。'))
+  announce(parts.filter(Boolean).join('。'))
 }
 
 /** The toasts, oldest first; held toasts are included and marked. */
@@ -72,7 +74,7 @@ export function toast(title: string, options: ToastOptions = {}): string {
     closing: false,
   }
   toasts.push(item)
-  if (!item.held) announce(item)
+  if (!item.held) announceToast(item)
   return item.id
 }
 
@@ -82,7 +84,7 @@ export function releaseHeldToasts(): void {
   for (const item of toasts) {
     if (!item.held) continue
     item.held = false
-    announce(item)
+    announceToast(item)
   }
 }
 

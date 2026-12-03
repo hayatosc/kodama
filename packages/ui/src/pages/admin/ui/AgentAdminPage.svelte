@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
   import { ArrowLeft } from '@lucide/svelte'
+  import { untrack } from 'svelte'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
@@ -41,12 +42,21 @@
   let comment = $state('')
   /** The version the editor holds, so a newer one replaces it only when nothing was edited. */
   let editing: { version: number; json: string } | undefined = $state()
+  /** The name and slug as last loaded, so a refresh replaces only a field left unedited. */
+  let named: { displayName: string; slug: string } | undefined
+  let saving = $state(false)
+
+  function loadName(next: { displayName: string; slug: string }, force: boolean): void {
+    if (force || !named || displayName === named.displayName) displayName = next.displayName
+    if (force || !named || slug === named.slug) slug = next.slug
+    named = next
+  }
 
   $effect(() => {
     const current = loaded.current
     if (!current) return
-    displayName = current.agent.displayName
-    slug = current.agent.slug ?? ''
+    const next = { displayName: current.agent.displayName, slug: current.agent.slug ?? '' }
+    untrack(() => loadName(next, false))
   })
 
   $effect(() => {
@@ -65,24 +75,32 @@
 
   async function rename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    await report({ done: '名前を変えました', failed: '名前を変えられませんでした' }, () =>
-      renameAgent({ agentId, displayName, slug: slug.trim() }),
+    const renamed = await report(
+      { done: '名前を変えました', failed: '名前を変えられませんでした' },
+      () => renameAgent({ agentId, displayName, slug: slug.trim() }),
     )
+    if (renamed) loadName({ displayName: renamed.displayName, slug: renamed.slug ?? '' }, true)
   }
 
   async function save(): Promise<void> {
     if (!editing) return
-    const saved = await report({ done: '新しい版を書きました', failed: '書けませんでした' }, () =>
-      writeConfig({
-        agentId,
-        expectedVersion: editing?.version ?? 0,
-        settingsJson,
-        ...(comment.trim() ? { comment: comment.trim() } : {}),
-      }),
-    )
-    if (saved) {
-      editing = undefined
-      comment = ''
+    // The editor is locked until the write ends, so nothing typed meanwhile is lost.
+    saving = true
+    try {
+      const saved = await report({ done: '新しい版を書きました', failed: '書けませんでした' }, () =>
+        writeConfig({
+          agentId,
+          expectedVersion: editing?.version ?? 0,
+          settingsJson,
+          ...(comment.trim() ? { comment: comment.trim() } : {}),
+        }),
+      )
+      if (saved) {
+        editing = undefined
+        comment = ''
+      }
+    } finally {
+      saving = false
     }
   }
 
@@ -181,7 +199,7 @@
             </Field.Root>
             <Field.Root>
               <Field.Label>スラッグ</Field.Label>
-              <Input name="slug" bind:value={slug} pattern={SLUG_PATTERN} />
+              <Input name="slug" bind:value={slug} pattern={SLUG_PATTERN} maxlength={48} />
               <Field.Description>空にすると外します</Field.Description>
             </Field.Root>
             <Button type="submit" variant="secondary">変更</Button>
@@ -207,17 +225,22 @@
           {/if}
           <Field.Root>
             <Field.Label>設定（JSON）</Field.Label>
-            <Textarea class="mono-sm min-h-96" bind:value={settingsJson} spellcheck={false} />
+            <Textarea
+              class="mono-sm min-h-96"
+              bind:value={settingsJson}
+              spellcheck={false}
+              readonly={saving}
+            />
           </Field.Root>
           <Field.Root>
             <Field.Label>メモ</Field.Label>
-            <Input name="comment" bind:value={comment} maxlength={200} />
+            <Input name="comment" bind:value={comment} maxlength={200} readonly={saving} />
           </Field.Root>
           <div class="flex gap-2">
-            <Button disabled={!dirty} onclick={() => void save()}>新しい版を書く</Button>
+            <Button disabled={!dirty || saving} onclick={() => void save()}>新しい版を書く</Button>
             <Button
               variant="ghost"
-              disabled={!dirty && !stale}
+              disabled={saving || (!dirty && !stale)}
               onclick={() => {
                 editing = undefined
               }}

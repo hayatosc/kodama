@@ -9,4 +9,7 @@
   <title>エージェントの管理 · Kodama</title>
 </svelte:head>
 
-<AgentAdminPage agentId={params.agentId} />
+<!-- A page per agent, so no draft of one agent's settings or name can reach another. -->
+{#key params.agentId}
+  <AgentAdminPage agentId={params.agentId} />
+{/key}

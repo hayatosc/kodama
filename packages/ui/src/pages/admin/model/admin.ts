@@ -10,6 +10,7 @@ import type {
   AgentStatus,
   AgentSummary,
   ConsistencyCheck,
+  CredentialCoverage,
   CredentialMetadata,
   UsageGroup,
   UsageQuery,
@@ -164,5 +165,84 @@ export const CHECKS: readonly ConsistencyCheck[] = [
   'version_drift',
 ]
 
-/** The HTML `pattern` of a slug: a lowercase letter, then up to 63 letters, digits, or hyphens. */
-export const SLUG_PATTERN = '[a-z][a-z0-9-]{0,63}'
+/**
+ * The HTML `pattern` of a slug: 1–48 lowercase letters, digits, or hyphens. Mirrors `SlugSchema`
+ * in packages/agents/src/validation.ts, which also refuses UUID-shaped slugs ({@link isSlug}).
+ */
+export const SLUG_PATTERN = '[a-z0-9\\-]{1,48}'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** Whether `AgentService` accepts `value` as a slug. */
+export function isSlug(value: string): boolean {
+  return /^[a-z0-9-]{1,48}$/.test(value) && !UUID.test(value)
+}
+
+/** The HTML `pattern` of a model provider name, as credential registration accepts it. */
+export const PROVIDER_PATTERN = '[a-z][a-z0-9\\-]{0,63}'
+
+/**
+ * What a select shows and submits: the operator's choice while it is still offered, the first
+ * option while nothing was chosen, and nothing once the choice is gone, so the operator chooses
+ * again instead of acting on another option unawares.
+ */
+export function currentChoice(
+  options: readonly string[],
+  chosen: string | undefined,
+): string | undefined {
+  if (chosen === undefined) return options[0]
+  return options.includes(chosen) ? chosen : undefined
+}
+
+/**
+ * Request IDs per submission: retrying the same inputs reuses the ID, so `AgentService` replays a
+ * write that committed before its answer was lost; other inputs, or the next submission after a
+ * success, get a new one.
+ */
+export function requestIds(newId: () => string = () => crypto.randomUUID()) {
+  let last: { key: string; id: string } | undefined
+  return {
+    /** The request ID for a submission of `inputs`. */
+    for(inputs: unknown): string {
+      const key = JSON.stringify(inputs)
+      if (last?.key !== key) last = { key, id: newId() }
+      return last.id
+    },
+    /** Forget the last inputs after they succeeded. */
+    done(): void {
+      last = undefined
+    },
+  }
+}
+
+/** Audit detail keys that hold a time in milliseconds since the epoch. */
+const TIME_KEY = /(At|After|Since)$/
+
+/** An audit row's detail as one line, with times written as times; it never holds secrets. */
+export function auditDetail(detail: Record<string, unknown>): string {
+  return Object.entries(detail)
+    .map(([key, value]) => {
+      const text = Array.isArray(value)
+        ? value.join(', ')
+        : typeof value === 'number' && TIME_KEY.test(key)
+          ? formatTime(value)
+          : String(value)
+      return `${key}: ${text}`
+    })
+    .join('  ')
+}
+
+/**
+ * Who revoking a credential stops: the agents whose newest version selects it, and the granted
+ * agents that have not applied their newest version yet and so may still run an older one that
+ * selects it.
+ */
+export function revokeImpact(
+  coverage: Pick<CredentialCoverage, 'references' | 'agents'>,
+  agents: readonly Pick<AgentSummary, 'agentId' | 'pending'>[],
+): { selecting: string[]; maybe: string[] } {
+  const selecting = [...new Set(coverage.references.map((ref) => ref.agentId))]
+  const pending = new Set(agents.filter((agent) => agent.pending).map((agent) => agent.agentId))
+  const maybe = coverage.agents.filter((id) => !selecting.includes(id) && pending.has(id))
+  return { selecting, maybe }
+}

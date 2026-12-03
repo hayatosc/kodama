@@ -42,7 +42,7 @@
     onnewagent?: () => void
     /**
      * The phone's list screen: full width on the page surface under a 「Kodama」 heading, with
-     * 40px avatars and no account row.
+     * 40px avatars and no account row; settings move into the header.
      */
     mobile?: boolean
     /** The time rows write their times against; mock data passes a fixed one. */
@@ -98,6 +98,18 @@
     >
       <Plus aria-hidden="true" strokeWidth={1.75} />
     </Button>
+    {#if mobile}
+      <!-- The phone has no account row, so settings sit with the other header actions. -->
+      <Button
+        variant="secondary"
+        size="icon-sm"
+        class="rounded-full bg-background"
+        aria-label="設定"
+        onclick={onsettings}
+      >
+        <Settings aria-hidden="true" strokeWidth={1.75} />
+      </Button>
+    {/if}
   </div>
 
   {#if main}

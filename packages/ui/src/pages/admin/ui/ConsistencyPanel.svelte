@@ -7,6 +7,7 @@
   import { adminAgents, consistency, runConsistency } from '../api/admin.remote.js'
   import { CHECKS, CHECK_WORDS, formatTime } from '../model/admin.js'
   import { report } from '../model/feedback.js'
+  import ReadFailed from './ReadFailed.svelte'
 
   const latest = consistency()
   const agents = adminAgents()
@@ -22,8 +23,11 @@
 
   async function run(): Promise<void> {
     running = true
-    await report({ done: '確認しました', failed: '確認できませんでした' }, () => runConsistency())
-    running = false
+    try {
+      await report({ done: '確認しました', failed: '確認できませんでした' }, () => runConsistency())
+    } finally {
+      running = false
+    }
   }
 </script>
 
@@ -36,7 +40,15 @@
     <Button variant="secondary" disabled={running} onclick={() => void run()}>今すぐ確認</Button>
   </div>
 
-  {#if latest.current}
+  {#if latest.error}
+    <ReadFailed
+      title="確認の結果を読めませんでした"
+      error={latest.error}
+      onretry={() => void latest.refresh()}
+    />
+  {:else if latest.current === undefined}
+    <p class="text-sm text-muted-foreground">読み込んでいます…</p>
+  {:else if latest.current}
     {@const current = latest.current}
     {#if !current.complete}
       <Callout.Root variant={current.failed.length > 0 ? 'destructive' : 'neutral'}>

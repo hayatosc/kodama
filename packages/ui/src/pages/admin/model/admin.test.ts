@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  auditDetail,
   confirms,
+  currentChoice,
   defaultCredentials,
   defaultUsageRange,
   formatTime,
   formatUsd,
+  isSlug,
   movesOf,
+  PROVIDER_PATTERN,
   reauthCommand,
+  requestIds,
+  revokeImpact,
+  SLUG_PATTERN,
   usageLabel,
 } from './admin.js'
 import type { CredentialMetadata } from '@kodama/agents/protocol'
@@ -74,5 +81,76 @@ describe('formatting', () => {
     expect(usageLabel({ key: '["agent-1"]' }, names)).toBe('Kodama')
     expect(usageLabel({ key: '["2026-12-01",null]' }, names)).toBe('2026-12-01 / （なし）')
     expect(usageLabel({ key: 'raw' }, names)).toBe('raw')
+  })
+})
+
+describe('slugs', () => {
+  it('accepts what AgentService accepts', () => {
+    for (const slug of ['research', '123-bot', '9lives', 'a'.repeat(48)])
+      expect(isSlug(slug)).toBe(true)
+    for (const slug of [
+      '',
+      'Upper',
+      'a'.repeat(49),
+      'under_score',
+      '019abf00-0000-7000-8000-000000000001',
+    ])
+      expect(isSlug(slug)).toBe(false)
+  })
+
+  it('writes patterns browsers can compile, as they do with the v flag', () => {
+    const html = (pattern: string) => new RegExp(`^(?:${pattern})$`, 'v')
+    expect(html(SLUG_PATTERN).test('123-bot')).toBe(true)
+    expect(html(SLUG_PATTERN).test('a'.repeat(49))).toBe(false)
+    expect(html(PROVIDER_PATTERN).test('openai')).toBe(true)
+  })
+})
+
+describe('currentChoice', () => {
+  it('keeps a choice still offered, defaults when none was made, and drops a vanished one', () => {
+    expect(currentChoice(['a', 'b'], 'b')).toBe('b')
+    expect(currentChoice(['a', 'b'], undefined)).toBe('a')
+    expect(currentChoice(['b'], 'a')).toBeUndefined()
+    expect(currentChoice([], undefined)).toBeUndefined()
+  })
+})
+
+describe('requestIds', () => {
+  it('reuses the ID while the same inputs are retried, and not after a success', () => {
+    let next = 0
+    const ids = requestIds(() => `id-${++next}`)
+    expect(ids.for({ name: 'a' })).toBe('id-1')
+    expect(ids.for({ name: 'a' })).toBe('id-1')
+    expect(ids.for({ name: 'b' })).toBe('id-2')
+    ids.done()
+    expect(ids.for({ name: 'b' })).toBe('id-3')
+  })
+})
+
+describe('auditDetail', () => {
+  it('writes times as times and lists as lists', () => {
+    const at = new Date(2026, 11, 6, 23, 17).getTime()
+    expect(auditDetail({ from: 'active', to: 'deleting', purgeAfter: at })).toBe(
+      'from: active  to: deleting  purgeAfter: 2026-12-06 23:17',
+    )
+    expect(auditDetail({ agents: ['a', 'b'], version: 3 })).toBe('agents: a, b  version: 3')
+  })
+})
+
+describe('revokeImpact', () => {
+  it('names the selecting agents and the granted ones that may still run an older version', () => {
+    const ref = (agentId: string) => ({
+      agentId,
+      credentialId: 'k',
+      provider: 'openai',
+      version: 2,
+    })
+    expect(
+      revokeImpact({ references: [ref('a'), ref('a')], agents: ['a', 'b', 'c'] }, [
+        { agentId: 'a', pending: false },
+        { agentId: 'b', pending: true },
+        { agentId: 'c', pending: false },
+      ]),
+    ).toEqual({ selecting: ['a'], maybe: ['b'] })
   })
 })

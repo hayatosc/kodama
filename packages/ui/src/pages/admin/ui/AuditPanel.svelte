@@ -2,7 +2,8 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { adminAgents, audit } from '../api/admin.remote.js'
-  import { formatTime } from '../model/admin.js'
+  import { auditDetail, formatTime } from '../model/admin.js'
+  import ReadFailed from './ReadFailed.svelte'
 
   /** The cursors of the pages shown so far; each page starts before the previous one's last row. */
   let cursors: (number | undefined)[] = $state([undefined])
@@ -10,14 +11,9 @@
   const agents = adminAgents()
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const pages = $derived(cursors.map((before) => audit(before === undefined ? {} : { before })))
-  const last = $derived(pages.at(-1)?.current)
-
-  /** The detail as a short line; it holds IDs, versions, and names, never secrets. */
-  function detailOf(detail: Record<string, unknown>): string {
-    return Object.entries(detail)
-      .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`)
-      .join('  ')
-  }
+  const last = $derived(pages.at(-1))
+  /** The first page that could not be read; later pages wait until it is read again. */
+  const failed = $derived(pages.find((page) => page.error !== undefined))
 </script>
 
 <div class="flex flex-col gap-4">
@@ -40,21 +36,25 @@
             <Table.Cell>{names.get(entry.targetId) ?? entry.targetId}</Table.Cell>
             <Table.Cell>{entry.source === 'operator' ? '操作' : 'システム'}</Table.Cell>
             <Table.Cell class="mono-xs break-all text-muted-foreground"
-              >{detailOf(entry.detail)}</Table.Cell
+              >{auditDetail(entry.detail)}</Table.Cell
             >
           </Table.Row>
         {/each}
       {/each}
     </Table.Body>
   </Table.Root>
-  {#if last?.nextCursor}
+  {#if failed}
+    <ReadFailed
+      title="監査ログを読めませんでした"
+      error={failed.error}
+      onretry={() => void failed.refresh()}
+    />
+  {:else if last?.current?.nextCursor}
+    {@const next = last.current.nextCursor}
     <div>
-      <Button
-        variant="secondary"
-        onclick={() => (cursors = [...cursors, last.nextCursor ?? undefined])}
-      >
-        さらに読む
-      </Button>
+      <Button variant="secondary" onclick={() => (cursors = [...cursors, next])}>さらに読む</Button>
     </div>
+  {:else if last?.current && pages.every((page) => (page.current?.entries.length ?? 0) === 0)}
+    <p class="text-sm text-muted-foreground">まだ記録はありません。</p>
   {/if}
 </div>

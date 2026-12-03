@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowUp, Plus, Square } from '@lucide/svelte'
+  import { announce } from '#shared/lib/announce.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
@@ -56,7 +57,7 @@
     if (!canQueue) return
     onqueue(typed)
     value = ''
-    document.ariaNotify('キューに追加しました')
+    announce('キューに追加しました')
   }
 
   /**

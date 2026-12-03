@@ -11,12 +11,15 @@ import { command, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { agentService } from '#shared/server/agent-service.server.js'
+import { isSlug } from '../model/admin.js'
 import type { AgentSettings } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
 const CredentialId = v.pipe(v.string(), v.uuid())
 const Version = v.pipe(v.number(), v.integer(), v.minValue(1))
-const Slug = v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/))
+const Slug = v.pipe(v.string(), v.trim(), v.check(isSlug, 'Invalid slug'))
+/** One submission's ID, kept by the page across retries so `AgentService` can replay it. */
+const RequestId = v.pipe(v.string(), v.uuid())
 
 /** The message of an RPC failure, for the operator; `AgentService` errors never carry secrets. */
 function messageOf(failure: unknown): string {
@@ -49,14 +52,15 @@ export const agentConfig = query(AgentId, async (agentId) => {
 /** Create a working agent with one credential per provider; the server issues its UUID. */
 export const createAgent = command(
   v.object({
+    requestId: RequestId,
     displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)),
     slug: v.optional(Slug),
     credentials: v.record(v.string(), CredentialId),
   }),
-  async ({ displayName, slug, credentials }) => {
+  async ({ requestId, displayName, slug, credentials }) => {
     const created = await attempt(() =>
       agentService().createAgent({
-        requestId: crypto.randomUUID(),
+        requestId,
         displayName,
         ...(slug ? { slug } : {}),
         credentials: { primary: credentials },
@@ -177,12 +181,13 @@ export const credentialCoverage = query(CredentialId, async (credentialId) =>
 /** Register an API key. The key is written once and never shown again. */
 export const registerCredential = command(
   v.object({
+    requestId: RequestId,
     provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
     secret: v.pipe(v.string(), v.trim(), v.minLength(8), v.maxLength(16_384)),
   }),
-  async ({ provider, secret }) => {
+  async ({ requestId, provider, secret }) => {
     const registered = await attempt(() =>
-      agentService().putCredential({ requestId: crypto.randomUUID(), provider, secret }),
+      agentService().putCredential({ requestId, provider, secret }),
     )
     void credentials().refresh()
     return registered
@@ -206,15 +211,20 @@ export const assignCredential = command(
   },
 )
 
-/** Revoke a credential; agents that select it stop until they select another. */
+/**
+ * Revoke a credential; agents that select it stop until they select another. The list is read
+ * again even when the call fails, because the key may already be erased when a later step fails.
+ */
 export const revokeCredential = command(CredentialId, async (credentialId) => {
-  const result = await attempt(() => agentService().revokeCredential(credentialId))
-  void credentials().refresh()
-  void credentialCoverage(credentialId).refresh()
-  return result
+  try {
+    return await attempt(() => agentService().revokeCredential(credentialId))
+  } finally {
+    void credentials().refresh()
+    void credentialCoverage(credentialId).refresh()
+  }
 })
 
-/** Daily usage for a UTC day range, grouped one way. */
+/** Daily usage for a UTC day range, grouped one way, one page of groups after `cursor`. */
 export const usage = query(
   v.object({
     from: v.pipe(v.string(), v.isoDate()),
@@ -229,7 +239,7 @@ export const usage = query(
         from: request.from,
         to: request.to,
         groupBy: request.groupBy,
-        limit: 100,
+        limit: 200,
         ...(request.agentId ? { agentId: request.agentId } : {}),
         ...(request.cursor ? { cursor: request.cursor } : {}),
       }),
@@ -243,11 +253,13 @@ export const audit = query(
     before: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
   }),
   async (request) =>
-    agentService().audit({
-      limit: 50,
-      ...(request.targetId ? { targetId: request.targetId } : {}),
-      ...(request.before ? { before: request.before } : {}),
-    }),
+    attempt(() =>
+      agentService().audit({
+        limit: 50,
+        ...(request.targetId ? { targetId: request.targetId } : {}),
+        ...(request.before ? { before: request.before } : {}),
+      }),
+    ),
 )
 
 /** The latest daily consistency report. */

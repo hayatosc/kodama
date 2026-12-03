@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
@@ -6,16 +7,34 @@
   import * as Table from '#shared/ui/table/index.js'
   import { adminAgents, usage } from '../api/admin.remote.js'
   import { defaultUsageRange, formatTime, formatUsd, usageLabel } from '../model/admin.js'
+  import ReadFailed from './ReadFailed.svelte'
 
   const initial = defaultUsageRange(new Date())
   let from = $state(initial.from)
   let to = $state(initial.to)
   let groupBy: 'day' | 'agent' | 'credential' | 'model' = $state('day')
+  /** The cursors of the further pages read for the current range and grouping. */
+  let more: { query: string; cursors: string[] } = $state({ query: '', cursors: [] })
 
   const agents = adminAgents()
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
-  const report = $derived(usage({ from, to, groupBy }))
+  const query = $derived({ from, to, groupBy })
+  const queryKey = $derived(JSON.stringify(query))
+  // Further pages belong to one range and grouping; another one starts again from its first page.
+  const cursors = $derived(more.query === queryKey ? more.cursors : [])
+  const pages = $derived([usage(query), ...cursors.map((cursor) => usage({ ...query, cursor }))])
+  const first = $derived(pages[0])
+  const last = $derived(pages.at(-1))
+  const failed = $derived(pages.find((page) => page.error !== undefined))
+  const validRange = $derived.by(() => {
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000
+    return days >= 1 && days <= 366
+  })
   const count = new Intl.NumberFormat('ja-JP')
+
+  function readMore(cursor: string): void {
+    more = { query: queryKey, cursors: [...cursors, cursor] }
+  }
 </script>
 
 <div class="flex flex-col gap-4">
@@ -47,60 +66,78 @@
     </Field.Root>
   </div>
 
-  {#if report.error}
+  {#if !validRange}
     <Callout.Root variant="destructive">
-      <Callout.Title>使用量を読めませんでした</Callout.Title>
+      <Callout.Title>期間を直してください</Callout.Title>
       <Callout.Description
         >期間は 1〜366 日で、終了日は開始日より後にしてください。</Callout.Description
       >
     </Callout.Root>
-  {:else if report.current?.freshness.incomplete}
+  {:else if first?.current?.freshness.incomplete}
     <Callout.Root>
       <Callout.Title>まだ集計しきれていません</Callout.Title>
       <Callout.Description>
-        {report.current.freshness.pendingSources} / {report.current.freshness.sources}
+        {first.current.freshness.pendingSources} / {first.current.freshness.sources}
         のエージェントが未集計か古いままです（最も古い確認 {formatTime(
-          report.current.freshness.oldestCheckedAt,
+          first.current.freshness.oldestCheckedAt,
         )}）。 表の値は下限で、0 は「使っていない」という意味ではありません。
       </Callout.Description>
     </Callout.Root>
   {/if}
 
-  <Table.Root label="使用量">
-    <Table.Header>
-      <Table.Row>
-        <Table.Head>区分</Table.Head>
-        <Table.Head class="text-end">呼び出し</Table.Head>
-        <Table.Head class="text-end">失敗</Table.Head>
-        <Table.Head class="text-end">トークン</Table.Head>
-        <Table.Head class="text-end">従量課金（カタログ価格）</Table.Head>
-        <Table.Head class="text-end">サブスクリプション（API 換算の参考）</Table.Head>
-        <Table.Head class="text-end">不明</Table.Head>
-      </Table.Row>
-    </Table.Header>
-    <Table.Body>
-      {#each report.current?.groups ?? [] as group (group.key)}
+  {#if validRange}
+    <Table.Root label="使用量">
+      <Table.Header>
         <Table.Row>
-          <Table.Cell>{usageLabel(group, names)}</Table.Cell>
-          <Table.Cell class="text-end tabular-nums">{count.format(group.attempts)}</Table.Cell>
-          <Table.Cell class="text-end tabular-nums">{count.format(group.failed)}</Table.Cell>
-          <Table.Cell class="text-end tabular-nums">
-            {count.format(group.reported.totalTokens + group.partial.totalTokens)}
-          </Table.Cell>
-          <Table.Cell class="text-end tabular-nums">
-            {formatUsd(
-              group.reported.payAsYouGoCatalogCostUsd + group.partial.payAsYouGoCatalogCostUsd,
-            )}
-          </Table.Cell>
-          <Table.Cell class="text-end tabular-nums">
-            {formatUsd(
-              group.reported.subscriptionApiEquivalentUsd +
-                group.partial.subscriptionApiEquivalentUsd,
-            )}
-          </Table.Cell>
-          <Table.Cell class="text-end tabular-nums">{count.format(group.unknown)}</Table.Cell>
+          <Table.Head>区分</Table.Head>
+          <Table.Head class="text-end">呼び出し</Table.Head>
+          <Table.Head class="text-end">失敗</Table.Head>
+          <Table.Head class="text-end">トークン</Table.Head>
+          <Table.Head class="text-end">従量課金（カタログ価格）</Table.Head>
+          <Table.Head class="text-end">サブスクリプション（API 換算の参考）</Table.Head>
+          <Table.Head class="text-end">不明</Table.Head>
         </Table.Row>
-      {/each}
-    </Table.Body>
-  </Table.Root>
+      </Table.Header>
+      <Table.Body>
+        {#each pages as page, index (index)}
+          {#each page.current?.groups ?? [] as group (group.key)}
+            <Table.Row>
+              <Table.Cell>{usageLabel(group, names)}</Table.Cell>
+              <Table.Cell class="text-end tabular-nums">{count.format(group.attempts)}</Table.Cell>
+              <Table.Cell class="text-end tabular-nums">{count.format(group.failed)}</Table.Cell>
+              <Table.Cell class="text-end tabular-nums">
+                {count.format(group.reported.totalTokens + group.partial.totalTokens)}
+              </Table.Cell>
+              <Table.Cell class="text-end tabular-nums">
+                {formatUsd(
+                  group.reported.payAsYouGoCatalogCostUsd + group.partial.payAsYouGoCatalogCostUsd,
+                )}
+              </Table.Cell>
+              <Table.Cell class="text-end tabular-nums">
+                {formatUsd(
+                  group.reported.subscriptionApiEquivalentUsd +
+                    group.partial.subscriptionApiEquivalentUsd,
+                )}
+              </Table.Cell>
+              <Table.Cell class="text-end tabular-nums">{count.format(group.unknown)}</Table.Cell>
+            </Table.Row>
+          {/each}
+        {/each}
+      </Table.Body>
+    </Table.Root>
+
+    {#if failed}
+      <ReadFailed
+        title="使用量を読めませんでした"
+        error={failed.error}
+        onretry={() => void failed.refresh()}
+      />
+    {:else if last?.current?.nextCursor}
+      {@const next = last.current.nextCursor}
+      <div class="flex items-center gap-3">
+        <p class="text-sm text-muted-foreground">この期間にはまだ続きがあります。</p>
+        <Button variant="secondary" onclick={() => readMore(next)}>さらに読む</Button>
+      </div>
+    {/if}
+  {/if}
 </div>

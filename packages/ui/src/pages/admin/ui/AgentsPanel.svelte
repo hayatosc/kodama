@@ -13,13 +13,16 @@
     LIFECYCLE_WORDS,
     MOVE_WORDS,
     confirms,
+    currentChoice,
     defaultCredentials,
     formatTime,
     movesOf,
+    requestIds,
     type LifecycleMove,
     SLUG_PATTERN,
   } from '../model/admin.js'
   import { report } from '../model/feedback.js'
+  import ReadFailed from './ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
   const agents = adminAgents()
@@ -31,30 +34,50 @@
   let chosen: Record<string, string> = $state({})
   let creating = $state(false)
 
-  const providers = $derived([
-    ...new Set(
-      (registered.current ?? []).filter((c) => c.status === 'active').map((c) => c.provider),
-    ),
-  ])
+  const creations = requestIds()
+
+  const active = $derived((registered.current ?? []).filter((c) => c.status === 'active'))
+  const providers = $derived([...new Set(active.map((c) => c.provider))])
   const defaults = $derived(defaultCredentials(registered.current ?? []))
+  /** The credential each provider would use now; missing when the chosen one is gone. */
+  const selection = $derived(
+    Object.fromEntries(
+      providers.map((provider) => {
+        const offered = active.filter((c) => c.provider === provider).map((c) => c.credentialId)
+        const fallback = defaults[provider]
+        const chosenNow = chosen[provider]
+        const pick =
+          chosenNow === undefined && fallback !== undefined
+            ? fallback
+            : currentChoice(offered, chosenNow)
+        return [provider, pick]
+      }),
+    ),
+  )
+  const complete = $derived(Object.values(selection).every((id) => id !== undefined))
 
   async function create(event: SubmitEvent): Promise<void> {
     event.preventDefault()
+    const credentials: Record<string, string> = {}
+    for (const [provider, id] of Object.entries(selection)) if (id) credentials[provider] = id
+    const inputs = {
+      displayName: displayName.trim(),
+      ...(slug.trim() ? { slug: slug.trim() } : {}),
+      credentials,
+    }
     creating = true
-    const selection = { ...defaults, ...chosen }
-    const created = await report(
-      { done: 'エージェントを作りました', failed: 'エージェントを作れませんでした' },
-      () =>
-        createAgent({
-          displayName,
-          ...(slug.trim() ? { slug: slug.trim() } : {}),
-          credentials: selection,
-        }),
-    )
-    creating = false
-    if (created) {
-      displayName = ''
-      slug = ''
+    try {
+      const created = await report(
+        { done: 'エージェントを作りました', failed: 'エージェントを作れませんでした' },
+        () => createAgent({ requestId: creations.for(inputs), ...inputs }),
+      )
+      if (created) {
+        creations.done()
+        displayName = ''
+        slug = ''
+      }
+    } finally {
+      creating = false
     }
   }
 
@@ -92,18 +115,24 @@
         </Field.Root>
         <Field.Root>
           <Field.Label>スラッグ</Field.Label>
-          <Input name="slug" bind:value={slug} pattern={SLUG_PATTERN} />
-          <Field.Description>英小文字で始まる短い別名。省略できます</Field.Description>
+          <Input name="slug" bind:value={slug} pattern={SLUG_PATTERN} maxlength={48} />
+          <Field.Description
+            >英小文字・数字・ハイフンで 48 文字までの別名。UUID の形は使えません。省略できます</Field.Description
+          >
         </Field.Root>
         {#each providers as provider (provider)}
           <Field.Root>
             <Field.Label>{provider} の認証情報</Field.Label>
             <Select.Root
               name={`credential-${provider}`}
-              value={chosen[provider] ?? defaults[provider] ?? ''}
+              value={selection[provider] ?? ''}
+              required
               onchange={(event) => (chosen[provider] = event.currentTarget.value)}
             >
-              {#each (registered.current ?? []).filter((c) => c.provider === provider && c.status === 'active') as credential (credential.credentialId)}
+              {#if selection[provider] === undefined}
+                <Select.Item value="" disabled>選び直してください</Select.Item>
+              {/if}
+              {#each active.filter((c) => c.provider === provider) as credential (credential.credentialId)}
                 <Select.Item value={credential.credentialId}>
                   …{credential.last4}（{formatTime(credential.createdAt)}）
                 </Select.Item>
@@ -111,12 +140,34 @@
             </Select.Root>
           </Field.Root>
         {/each}
+        {#if registered.error}
+          <div class="sm:col-span-2">
+            <ReadFailed
+              title="認証情報を読めませんでした"
+              error={registered.error}
+              onretry={() => void registered.refresh()}
+            />
+          </div>
+        {/if}
         <div class="sm:col-span-2">
-          <Button type="submit" disabled={creating || displayName.trim() === ''}>作成</Button>
+          <Button
+            type="submit"
+            disabled={creating || displayName.trim() === '' || !complete || !registered.current}
+          >
+            作成
+          </Button>
         </div>
       </form>
     </Card.Content>
   </Card.Root>
+
+  {#if agents.error}
+    <ReadFailed
+      title="エージェントを読めませんでした"
+      error={agents.error}
+      onretry={() => void agents.refresh()}
+    />
+  {/if}
 
   <Table.Root label="エージェント">
     <Table.Header>

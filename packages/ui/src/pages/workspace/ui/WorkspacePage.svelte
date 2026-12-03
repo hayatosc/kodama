@@ -268,6 +268,11 @@
         最初のエージェントは seed が作ります。認証情報を登録してから
         <code class="mono-sm">pnpm agent seed --credential &lt;id&gt;</code> を実行してください。
       </Empty.Description>
+      <Empty.Content>
+        <Button size="sm" variant="secondary" onclick={() => void goto(resolve('/admin'))}>
+          管理画面を開く
+        </Button>
+      </Empty.Content>
     </Empty.Root>
   </main>
 {:else}

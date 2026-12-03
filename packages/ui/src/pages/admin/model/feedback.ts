@@ -25,12 +25,13 @@ export async function report<T>(
   titles: { done: string; failed: string },
   action: () => Promise<T>,
 ): Promise<T | undefined> {
+  let result: T
   try {
-    const result = await action()
-    toast(titles.done, { variant: 'success', duration: 4000 })
-    return result
+    result = await action()
   } catch (failure) {
     toast(titles.failed, { description: reasonOf(failure), variant: 'destructive' })
     return undefined
   }
+  toast(titles.done, { variant: 'success', duration: 4000 })
+  return result
 }

@@ -8,6 +8,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
+  import { toast } from '#shared/ui/toast/index.js'
   import {
     adminAgents,
     assignCredential,
@@ -18,47 +19,72 @@
   } from '../api/admin.remote.js'
   import {
     CREDENTIAL_STATUS_WORDS,
+    currentChoice,
     formatTime,
+    PROVIDER_PATTERN,
     reauthCommand,
-    SLUG_PATTERN,
+    requestIds,
+    revokeImpact,
   } from '../model/admin.js'
-  import { report } from '../model/feedback.js'
+  import { reasonOf, report } from '../model/feedback.js'
+  import ReadFailed from './ReadFailed.svelte'
   import type { CredentialMetadata } from '@kodama/agents/protocol'
 
   const list = credentials()
   const agents = adminAgents()
+  const registrations = requestIds()
 
   let provider = $state('openai')
   let secret = $state('')
   let registering = $state(false)
-  /** The agent chosen in each credential's row for assigning. */
+  /** The agent chosen in each credential's row for assigning or unassigning. */
   let target: Record<string, string> = $state({})
   /** The credential whose revocation is being confirmed, to read its coverage. */
   let revoking: string | undefined = $state()
+  /** Whether the coverage shown in the open dialog was read after it opened. */
+  let coverageFresh = $state(false)
+  let revokingNow = $state(false)
 
   const assignable = $derived(
     (agents.current ?? []).filter(
       (agent) => agent.status !== 'deleting' && agent.status !== 'deleted',
     ),
   )
+  const options = $derived(assignable.map((agent) => agent.agentId))
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const needsReauth = $derived((list.current ?? []).filter((c) => c.status === 'needs_reauth'))
   const coverage = $derived(revoking ? credentialCoverage(revoking) : undefined)
+  const impact = $derived(
+    coverage?.current && coverageFresh
+      ? revokeImpact(coverage.current, agents.current ?? [])
+      : undefined,
+  )
+
+  function nameList(ids: readonly string[]): string {
+    return ids.map((id) => names.get(id) ?? id).join('、')
+  }
 
   async function register(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     registering = true
-    const done = await report(
-      { done: '認証情報を登録しました', failed: '認証情報を登録できませんでした' },
-      () => registerCredential({ provider, secret }),
-    )
-    registering = false
-    // The key leaves the page once it is stored; it is never shown again.
-    if (done) secret = ''
+    try {
+      const inputs = { provider, secret }
+      const done = await report(
+        { done: '認証情報を登録しました', failed: '認証情報を登録できませんでした' },
+        () => registerCredential({ requestId: registrations.for(inputs), ...inputs }),
+      )
+      if (done) {
+        registrations.done()
+        // The key leaves the page once it is stored; it is never shown again.
+        secret = ''
+      }
+    } finally {
+      registering = false
+    }
   }
 
   function assign(credential: CredentialMetadata, unassign: boolean): Promise<unknown> {
-    const agentId = target[credential.credentialId] ?? assignable[0]?.agentId
+    const agentId = currentChoice(options, target[credential.credentialId])
     if (!agentId) return Promise.resolve()
     const name = names.get(agentId) ?? agentId
     return report(
@@ -68,6 +94,40 @@
       },
       () => assignCredential({ credentialId: credential.credentialId, agentId, unassign }),
     )
+  }
+
+  /** Reads the coverage again so the dialog never confirms against a cached answer. */
+  async function openRevoke(credentialId: string): Promise<void> {
+    revoking = credentialId
+    coverageFresh = false
+    try {
+      await credentialCoverage(credentialId).refresh()
+    } catch {
+      // The dialog shows the query's error and offers to read it again.
+      return
+    }
+    if (revoking === credentialId) coverageFresh = true
+  }
+
+  async function revoke(credential: CredentialMetadata): Promise<void> {
+    revokingNow = true
+    try {
+      await revokeCredential(credential.credentialId)
+      toast('失効させました', { variant: 'success', duration: 4000 })
+    } catch (error) {
+      // A later step can fail after the key is erased; the list tells which happened.
+      await list.refresh()
+      const now = list.current?.find((c) => c.credentialId === credential.credentialId)
+      if (now?.status === 'revoked')
+        toast('失効させましたが、後片付けの一部が失敗しました', {
+          description: reasonOf(error),
+          variant: 'destructive',
+        })
+      else
+        toast('失効させられませんでした', { description: reasonOf(error), variant: 'destructive' })
+    } finally {
+      revokingNow = false
+    }
   }
 </script>
 
@@ -96,7 +156,13 @@
       <form class="grid gap-4 sm:grid-cols-[12rem_1fr_auto] sm:items-end" onsubmit={register}>
         <Field.Root>
           <Field.Label>提供元</Field.Label>
-          <Input name="provider" bind:value={provider} required pattern={SLUG_PATTERN} />
+          <Input
+            name="provider"
+            bind:value={provider}
+            required
+            pattern={PROVIDER_PATTERN}
+            readonly={registering}
+          />
         </Field.Root>
         <Field.Root>
           <Field.Label>キー</Field.Label>
@@ -107,12 +173,28 @@
             bind:value={secret}
             required
             minlength={8}
+            readonly={registering}
           />
         </Field.Root>
         <Button type="submit" disabled={registering || secret.trim().length < 8}>登録</Button>
       </form>
     </Card.Content>
   </Card.Root>
+
+  {#if list.error}
+    <ReadFailed
+      title="認証情報を読めませんでした"
+      error={list.error}
+      onretry={() => void list.refresh()}
+    />
+  {/if}
+  {#if agents.error}
+    <ReadFailed
+      title="エージェントを読めませんでした"
+      error={agents.error}
+      onretry={() => void agents.refresh()}
+    />
+  {/if}
 
   <Table.Root label="認証情報">
     <Table.Header>
@@ -128,6 +210,8 @@
     </Table.Header>
     <Table.Body>
       {#each list.current ?? [] as credential (credential.credentialId)}
+        {@const active = credential.status === 'active'}
+        {@const chosen = currentChoice(options, target[credential.credentialId])}
         <Table.Row>
           <Table.Cell>
             <div class="font-semibold">{credential.provider}</div>
@@ -139,7 +223,7 @@
               : 'API キー'}</Table.Cell
           >
           <Table.Cell>
-            <Badge variant={credential.status === 'active' ? 'live' : 'destructive'}>
+            <Badge variant={active ? 'live' : 'destructive'}>
               {CREDENTIAL_STATUS_WORDS[credential.status]}
             </Badge>
             {#if credential.refreshFailures > 0}
@@ -151,26 +235,38 @@
           <Table.Cell class="tabular-nums">{formatTime(credential.lastUsedAt)}</Table.Cell>
           <Table.Cell class="tabular-nums">{formatTime(credential.expiresAt)}</Table.Cell>
           <Table.Cell>
-            {#if credential.status === 'active' && assignable.length > 0}
+            <!-- A key that cannot be used any more can still be taken away from its agents. -->
+            {#if credential.status !== 'revoked' && assignable.length > 0}
               <div class="flex items-center justify-end gap-2">
                 <Select.Root
                   aria-label="エージェント"
-                  value={target[credential.credentialId] ?? assignable[0]?.agentId ?? ''}
+                  value={chosen ?? ''}
                   onchange={(event) =>
                     (target[credential.credentialId] = event.currentTarget.value)}
                 >
+                  {#if chosen === undefined}
+                    <Select.Item value="" disabled>選んでください</Select.Item>
+                  {/if}
                   {#each assignable as agent (agent.agentId)}
                     <Select.Item value={agent.agentId}>{agent.displayName}</Select.Item>
                   {/each}
                 </Select.Root>
+                {#if active}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={chosen === undefined}
+                    onclick={() => void assign(credential, false)}
+                  >
+                    割り当て
+                  </Button>
+                {/if}
                 <Button
                   size="sm"
-                  variant="secondary"
-                  onclick={() => void assign(credential, false)}
+                  variant="ghost"
+                  disabled={chosen === undefined}
+                  onclick={() => void assign(credential, true)}
                 >
-                  割り当て
-                </Button>
-                <Button size="sm" variant="ghost" onclick={() => void assign(credential, true)}>
                   外す
                 </Button>
               </div>
@@ -179,7 +275,7 @@
           <Table.Cell class="text-end">
             {#if credential.status !== 'revoked'}
               <AlertDialog.Root>
-                <AlertDialog.Trigger onclick={() => (revoking = credential.credentialId)}>
+                <AlertDialog.Trigger onclick={() => void openRevoke(credential.credentialId)}>
                   失効
                 </AlertDialog.Trigger>
                 <AlertDialog.Content>
@@ -188,26 +284,38 @@
                       {credential.provider}（…{credential.last4}）を失効させますか？
                     </AlertDialog.Title>
                     <AlertDialog.Description>
-                      {#if coverage?.current && coverage.current.credential.credentialId === credential.credentialId}
-                        {coverage.current.references.length > 0
-                          ? `選んでいるエージェントは止まります：${coverage.current.references
-                              .map((ref) => names.get(ref.agentId) ?? ref.agentId)
-                              .join('、')}。`
+                      {#if revoking !== credential.credentialId}
+                        影響するエージェントを確かめています…
+                      {:else if coverage?.error}
+                        影響するエージェントを確かめられませんでした。
+                      {:else if impact}
+                        {impact.selecting.length > 0
+                          ? `選んでいるエージェントは止まります：${nameList(impact.selecting)}。`
                           : 'これを選んでいるエージェントはありません。'}
+                        {#if impact.maybe.length > 0}
+                          新しい版をまだ適用していないため、古い版でこのキーを使っているかもしれないエージェント：{nameList(
+                            impact.maybe,
+                          )}。
+                        {/if}
                       {:else}
                         影響するエージェントを確かめています…
                       {/if}
                       暗号化したキーは消え、元に戻せません。
                     </AlertDialog.Description>
                   </AlertDialog.Header>
+                  {#if revoking === credential.credentialId && coverage?.error}
+                    <ReadFailed
+                      title="影響を確かめられませんでした"
+                      error={coverage.error}
+                      onretry={() => void openRevoke(credential.credentialId)}
+                    />
+                  {/if}
                   <AlertDialog.Footer>
                     <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
                     <AlertDialog.Action
-                      onclick={() =>
-                        void report(
-                          { done: '失効させました', failed: '失効させられませんでした' },
-                          () => revokeCredential(credential.credentialId),
-                        )}
+                      variant="destructive"
+                      disabled={revokingNow || !impact || revoking !== credential.credentialId}
+                      onclick={() => void revoke(credential)}
                     >
                       失効
                     </AlertDialog.Action>
