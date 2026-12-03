@@ -265,8 +265,7 @@
       <Empty.Media><Unplug strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントに接続できません</Empty.Title>
       <Empty.Description>
-        UI の Worker から agents Worker の AgentService に届きませんでした。サービスバインディング
-        AGENT_SERVICE と agents Worker が動いているかを確かめてください。
+        サービスバインディング AGENT_SERVICE と agents Worker が動いているかを確かめてください。
       </Empty.Description>
       <Empty.Content>
         <Button size="sm" variant="secondary" onclick={() => void registry.refresh()}>
@@ -281,7 +280,7 @@
       <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントはまだいません</Empty.Title>
       <Empty.Description>
-        最初のエージェントは seed が作ります。認証情報を登録してから
+        認証情報を登録してから
         <code class="mono-sm">pnpm agent seed --credential &lt;id&gt;</code> を実行してください。
       </Empty.Description>
       <Empty.Content>
