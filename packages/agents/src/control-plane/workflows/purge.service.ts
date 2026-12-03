@@ -27,6 +27,8 @@ import { auditIgnoreStatement } from '../audit.service.ts'
 import type { AgentRow } from '../db.ts'
 import {
   listDuePurges,
+  listUnstoppedDeletes,
+  markPurgeAttempted,
   purgedStatements,
   purgeManagementStatements,
   purgeStepStatement,
@@ -34,6 +36,7 @@ import {
 import type { PurgeState } from '../purge.repository.ts'
 import { agentRow } from '../registry.service.ts'
 import type { ManagementCall } from './agents.service.ts'
+import { stopDeleting } from './lifecycle.service.ts'
 import { drainUsage } from './usage.service.ts'
 
 /** What the purge reaches beyond the management flows: memory D1 and the R2 bucket. */
@@ -43,6 +46,8 @@ export type PurgeCall = ManagementCall & {
 
 /** Agents purged per cron run; the rest wait for the next run. */
 const AGENTS_PER_RUN = 5
+/** Deleting agents whose failed object stop is retried per cron run. */
+const STOPS_PER_RUN = 20
 /** Rows per memory table per batch, and batches per run. */
 const MEMORY_BATCH = 500
 const MEMORY_ROUNDS = 20
@@ -187,13 +192,22 @@ export async function purgeAgent(call: PurgeCall, agentId: string): Promise<Agen
 }
 
 /**
- * Purge the deleting agents whose grace period has passed, a few per run. One agent's failure is
- * logged and leaves its step for the next run.
+ * Retry the stops of deleting agents whose object did not confirm one, then purge the deleting
+ * agents whose grace period has passed, a few per run. One agent's failure is logged and leaves
+ * its step for the next run, behind the due agents not tried as recently.
  */
 export async function purgeAgents(call: PurgeCall): Promise<PurgeResult> {
+  for (const row of await listUnstoppedDeletes(call.db, STOPS_PER_RUN)) {
+    try {
+      await stopDeleting(call, row)
+    } catch (error) {
+      console.error(`Stopping deleting agent ${row.agentId} failed`, safeFailure(error))
+    }
+  }
   const rows = await listDuePurges(call.db, call.now, AGENTS_PER_RUN)
   let purged = 0
   for (const row of rows) {
+    await markPurgeAttempted(call.db, row.agentId, call.now)
     try {
       if ((await purgeAgent(call, row.agentId)).status === 'deleted') purged++
     } catch (error) {

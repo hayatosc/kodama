@@ -3,6 +3,7 @@
  *
  * @module
  */
+import deleteAgentWriteFence from './delete_agent_write_fence.sql'
 import deleteExpiredGrant from './delete_expired_grant.sql'
 import deletePurgeConfigVersions from './delete_purge_config_versions.sql'
 import deletePurgeCredentialGrants from './delete_purge_credential_grants.sql'
@@ -21,6 +22,7 @@ import getSetting from './get_setting.sql'
 import getUsageFreshness from './get_usage_freshness.sql'
 import getUsageIngestion from './get_usage_ingestion.sql'
 import insertAgent from './insert_agent.sql'
+import insertAgentWriteFence from './insert_agent_write_fence.sql'
 import insertAudit from './insert_audit.sql'
 import insertAuditIgnore from './insert_audit_ignore.sql'
 import insertCommitMcpFenceAgentAssignment from './insert_commit_mcp_fence_agent_assignment.sql'
@@ -38,6 +40,7 @@ import listAgentsByPrefix from './list_agents_by_prefix.sql'
 import listAgentsDuePurge from './list_agents_due_purge.sql'
 import listAgentsForReconcile from './list_agents_for_reconcile.sql'
 import listAgentsForReconcileWrap from './list_agents_for_reconcile_wrap.sql'
+import listAgentsUnstopped from './list_agents_unstopped.sql'
 import listAgentsWrap from './list_agents_wrap.sql'
 import listAudit from './list_audit.sql'
 import listConfigVersions from './list_config_versions.sql'
@@ -58,6 +61,8 @@ import updateAgentPurged from './update_agent_purged.sql'
 import updateAgentStatus from './update_agent_status.sql'
 import updateGrantReferenced from './update_grant_referenced.sql'
 import updateGrantUnreferenced from './update_grant_unreferenced.sql'
+import updateObjectStopped from './update_object_stopped.sql'
+import updatePurgeAttempted from './update_purge_attempted.sql'
 import updatePurgeStep from './update_purge_step.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
@@ -65,6 +70,7 @@ import updateUsageIngestion from './update_usage_ingestion.sql'
 
 /** Typed SQL queries owned by `control-plane`. */
 export const queries = {
+  deleteAgentWriteFence,
   deleteExpiredGrant,
   deletePurgeConfigVersions,
   deletePurgeCredentialGrants,
@@ -83,6 +89,7 @@ export const queries = {
   getUsageFreshness,
   getUsageIngestion,
   insertAgent,
+  insertAgentWriteFence,
   insertAudit,
   insertAuditIgnore,
   insertCommitMcpFenceAgentAssignment,
@@ -100,6 +107,7 @@ export const queries = {
   listAgentsDuePurge,
   listAgentsForReconcile,
   listAgentsForReconcileWrap,
+  listAgentsUnstopped,
   listAgentsWrap,
   listAudit,
   listConfigVersions,
@@ -120,6 +128,8 @@ export const queries = {
   updateAgentStatus,
   updateGrantReferenced,
   updateGrantUnreferenced,
+  updateObjectStopped,
+  updatePurgeAttempted,
   updatePurgeStep,
   updateRenameAgent,
   updateReportAppliedVersion,

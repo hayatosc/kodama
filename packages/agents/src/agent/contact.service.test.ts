@@ -667,6 +667,26 @@ describe('durable contact recovery', () => {
     },
   )
 
+  it('settles a contact to a removed agent without reaching its object', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    const row = await outbox(sender, receiver)
+    await updateAgentStatus(management, { agentId: receiver, status: 'deleting' })
+    const reached = vi.spyOn(Agent.prototype, 'acceptTrackedContact')
+    await wake(sender)
+    expect(reached).not.toHaveBeenCalled()
+    expect(await outbound(sender, row.id)).toMatchObject({
+      result: { outcome: 'unanswered', text: 'target_removed' },
+      retryAt: 0,
+    })
+    expect(
+      await rejectionInObject(env.AGENTS.getByName(receiver), async (instance) => {
+        await instance.setStatus('deleting')
+        await instance.trackedContactResult(sender, row.id)
+      }),
+    ).toMatch(/contact_receiver_removed/)
+  })
+
   it('retains receiver cancellation as a terminal outcome without attempting a peer cancellation itself', async () => {
     const sender = await enabled()
     const receiver = await newAgentId()
