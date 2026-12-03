@@ -144,11 +144,12 @@ describe('delete', () => {
     expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
   })
 
-  it('keeps the object deleting when a late writer holds an older state', async () => {
+  it('keeps the object deleting when a sync or a stop arrives late', async () => {
     const agentId = await newAgentId()
     await agentService().deleteAgent(agentId)
     const stub = env.AGENTS.getByName(agentId)
-    await stub.setStatus('active')
+    expect(await stub.syncStatus()).toMatchObject({ status: 'deleting' })
+    expect(await stub.stop()).toMatchObject({ status: 'deleting' })
     expect(await runInDurableObject(stub, (_, state) => state.storage.kv.get(STATUS_KEY))).toBe(
       'deleting',
     )

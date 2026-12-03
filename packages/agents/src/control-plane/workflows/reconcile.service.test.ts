@@ -9,11 +9,10 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { STATUS_KEY } from '../../agent/runtime/restrictions.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import { management, newAgentId } from '../../testing/management.ts'
+import { holdStatus, management, newAgentId } from '../../testing/management.ts'
 import { modelResponse } from '../../testing/rpc.ts'
 import {
   listAuditByTarget,
-  updateAgentStatus,
   updateAgentVersionsStatement,
 } from '../../testing/test-db.repository.ts'
 import { defaultAgentSettings } from '../config.ts'
@@ -110,8 +109,7 @@ describe('reconcileAgents', () => {
   it('finishes an agent stuck in provisioning: its object and registry become active', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const agentId = await newAgentId()
-    await env.AGENTS.getByName(agentId).setStatus('provisioning')
-    await updateAgentStatus(management, { agentId, status: 'provisioning' })
+    await holdStatus(agentId, 'provisioning')
     const status = async () => (await findAgentById(management, agentId))?.status
 
     // Earlier tests may leave failing agents ahead of the cursor; a few runs reach every agent.
