@@ -25,6 +25,7 @@ import insertAudit from './insert_audit.sql'
 import insertAuditIgnore from './insert_audit_ignore.sql'
 import insertCommitMcpFenceAgentAssignment from './insert_commit_mcp_fence_agent_assignment.sql'
 import insertConfigVersion from './insert_config_version.sql'
+import insertGrantExpireAudit from './insert_grant_expire_audit.sql'
 import insertLifecycleAudit from './insert_lifecycle_audit.sql'
 import insertSettingIgnore from './insert_setting_ignore.sql'
 import insertSettingUpsert from './insert_setting_upsert.sql'
@@ -86,6 +87,7 @@ export const queries = {
   insertAuditIgnore,
   insertCommitMcpFenceAgentAssignment,
   insertConfigVersion,
+  insertGrantExpireAudit,
   insertLifecycleAudit,
   insertSettingIgnore,
   insertSettingUpsert,
