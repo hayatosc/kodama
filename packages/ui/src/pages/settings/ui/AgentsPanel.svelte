@@ -46,10 +46,6 @@
 </script>
 
 <div class="flex flex-col gap-6">
-  <p class="text-sm text-muted-foreground">
-    新しいエージェントは、会話でエージェントに頼むと作れます。作る前に、名前と指示を承認カードで確かめます。
-  </p>
-
   {#if agents.error}
     <ReadFailed
       title="エージェントを読めませんでした"
@@ -115,7 +111,7 @@
                         >
                         <AlertDialog.Description>
                           {action === 'delete'
-                            ? 'すぐにすべての実行を止め、7日後に設定・記憶・履歴・ファイルを消去します。UUID は二度と使われません。'
+                            ? 'すぐにすべての実行を止め、7日後に設定・記憶・履歴・ファイルを消去します。'
                             : '実行を止めます。履歴と記憶と設定は残り、復元できます。'}
                         </AlertDialog.Description>
                       </AlertDialog.Header>
