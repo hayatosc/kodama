@@ -9,12 +9,19 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { agentScope } from '../../memory/store/db.ts'
-import { agentService, management, newAgentId, seedOnce } from '../../testing/management.ts'
+import {
+  agentService,
+  desiredSettings,
+  management,
+  newAgentId,
+  seedOnce,
+} from '../../testing/management.ts'
 import { write } from '../../testing/memory.ts'
 import { modelResponse } from '../../testing/rpc.ts'
 import {
   listAllCredentialGrants,
   listAuditByTarget,
+  updateAgentStatus,
   updateAgentVersionsStatement,
 } from '../../testing/test-db.repository.ts'
 import { defaultAgentSettings } from '../config.ts'
@@ -75,6 +82,12 @@ async function failObject(agentId: string) {
   })
 }
 
+async function granted(credentialId: string, agentId: string) {
+  return (await listAllCredentialGrants(management)).some(
+    (grant) => grant.agentId === agentId && grant.credentialId === credentialId,
+  )
+}
+
 async function credential(provider = 'openai') {
   return agentService().putCredential({
     requestId: uuidv7(),
@@ -130,6 +143,46 @@ describe('reported anomalies', () => {
     ])
   })
 
+  it.each(['provisioning', 'pausing'] as const)(
+    'skips an agent in %s for credentials, coverage, and version drift',
+    async (status) => {
+      const own = await credential()
+      const referencing = await newAgentId()
+      await agentService().grantCredential(own.credentialId, referencing)
+      await agentService().assignCredential(own.credentialId, referencing)
+      await agentService().revokeCredential(own.credentialId)
+      await updateAgentStatus(management, { agentId: referencing, status })
+      const uncovered = uuidv7()
+      const now = Date.now()
+      await runBatch(management, [
+        insertAgentStatement(management, {
+          agentId: uncovered,
+          objectName: uncovered,
+          kind: 'working',
+          displayName: 'mid-change',
+          slug: null,
+          status,
+          currentVersion: 1,
+          createdAt: now,
+          updatedAt: now,
+        }),
+        insertConfigVersionStatement(management, {
+          agentId: uncovered,
+          version: 1,
+          settingsJson: JSON.stringify(defaultAgentSettings(env)),
+          schemaVersion: 1,
+          source: 'system',
+          comment: null,
+          createdAt: now,
+        }),
+      ])
+      const findings = await checkAll(now + 2 * HOUR)
+      expect(findingsOf(findings, 'credential_status', referencing)).toEqual([])
+      expect(findingsOf(findings, 'coverage', uncovered)).toEqual([])
+      expect(findingsOf(findings, 'version_drift', uncovered)).toEqual([])
+    },
+  )
+
   it('reports memory of unregistered and deleted agents, but not of a deleting one', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
     const unregistered = uuidv7()
@@ -157,18 +210,14 @@ describe('fixed anomalies', () => {
     const own = await credential()
     const agentId = await newAgentId()
     await agentService().grantCredential(own.credentialId, agentId)
-    const granted = async () =>
-      (await listAllCredentialGrants(management)).some(
-        (grant) => grant.agentId === agentId && grant.credentialId === own.credentialId,
-      )
     const now = Date.now()
     expect(findingsOf(await checkAll(now), 'unused_grant', agentId)).toEqual([])
     expect(findingsOf(await checkAll(now + 29 * DAY), 'unused_grant', agentId)).toEqual([])
-    expect(await granted()).toBe(true)
+    expect(await granted(own.credentialId, agentId)).toBe(true)
     expect(findingsOf(await checkAll(now + 31 * DAY), 'unused_grant', agentId)).toEqual([
       expect.objectContaining({ action: 'removed', credentialId: own.credentialId }),
     ])
-    expect(await granted()).toBe(false)
+    expect(await granted(own.credentialId, agentId)).toBe(false)
     expect(
       (await listAuditByTarget(management, { targetId: agentId })).map((a) => a.action),
     ).toContain('credential.grant.expire')
@@ -190,7 +239,24 @@ describe('fixed anomalies', () => {
     await agentService().grantCredential(own.credentialId, agentId)
     // The assignment replaced its previous credential, whose grant does go after 30 days.
     const removed = findingsOf(await checkAll(now + 31 * DAY), 'unused_grant', agentId)
-    expect(removed.filter((finding) => finding.detail.includes(own.credentialId))).toEqual([])
+    expect(removed.filter((finding) => finding.credentialId === own.credentialId)).toEqual([])
+    expect(await granted(own.credentialId, agentId)).toBe(true)
+  })
+
+  it('keeps a grant referenced and dropped again between two runs', async () => {
+    const own = await credential()
+    const agentId = await newAgentId()
+    const previous = (await desiredSettings(agentId)).credentials?.primary.openai
+    if (previous === undefined) throw new Error('The test agent has no openai credential')
+    await agentService().grantCredential(own.credentialId, agentId)
+    const now = Date.now()
+    await checkAll(now)
+    // Used and replaced again before the next run, which therefore never sees the reference.
+    await agentService().assignCredential(own.credentialId, agentId)
+    await agentService().assignCredential(previous, agentId)
+    const removed = findingsOf(await checkAll(now + 31 * DAY), 'unused_grant', agentId)
+    expect(removed.filter((finding) => finding.credentialId === own.credentialId)).toEqual([])
+    expect(await granted(own.credentialId, agentId)).toBe(true)
   })
 
   it('keeps a grant that is referenced again between the read and the removal', async () => {
