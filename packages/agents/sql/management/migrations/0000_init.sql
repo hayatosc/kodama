@@ -9,11 +9,6 @@ CREATE TABLE agents (
   slug TEXT,
   status TEXT NOT NULL CHECK (status IN ('provisioning', 'active', 'pausing', 'paused', 'archived', 'deleting', 'deleted')),
   purge_state TEXT CHECK (purge_state IN ('management', 'memory', 'archive', 'object', 'done')),
-  purge_after INTEGER,
-  -- When a deleting agent's object last confirmed it stopped; NULL means the stop is retried.
-  object_stopped_at INTEGER,
-  -- When the purge last tried this agent, so failing agents take turns with the others.
-  purge_attempted_at INTEGER,
   current_version INTEGER NOT NULL,
   applied_version INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
@@ -155,14 +150,6 @@ CREATE TABLE mcp_proposals (
   expires_at INTEGER NOT NULL
 );
 
--- A write to a working agent opens a fence first and closes it last in the same batch, so the
--- batch rolls back when the agent started deleting after it was read.
-CREATE TABLE agent_write_fences (
-  operation_id TEXT PRIMARY KEY NOT NULL,
-  admitted BOOL NOT NULL CHECK (admitted IN (0, 1)),
-  CONSTRAINT agent_write_admitted CHECK (admitted = 1)
-);
-
 CREATE TABLE mcp_commits (
   operation_id TEXT PRIMARY KEY NOT NULL,
   authorized BOOL NOT NULL CHECK (authorized IN (0, 1)),
@@ -237,7 +224,6 @@ CREATE TABLE usage_ingestion (
 CREATE TABLE credential_grants (
   credential_id TEXT NOT NULL REFERENCES credentials (credential_id),
   agent_id TEXT NOT NULL REFERENCES agents (agent_id),
-  unreferenced_since INTEGER,
   PRIMARY KEY (credential_id, agent_id)
 );
 
@@ -252,7 +238,7 @@ CREATE TABLE agent_credential_refs (
 CREATE INDEX agent_credential_refs_by_credential ON agent_credential_refs (credential_id);
 
 CREATE TABLE system_settings (
-  key TEXT PRIMARY KEY NOT NULL CHECK (key IN ('install_id', 'reconcile_cursor', 'usage_sweep_cursor', 'consistency_cursor', 'consistency_report')),
+  key TEXT PRIMARY KEY NOT NULL CHECK (key IN ('install_id', 'reconcile_cursor', 'usage_sweep_cursor')),
   value_json TEXT NOT NULL
 );
 

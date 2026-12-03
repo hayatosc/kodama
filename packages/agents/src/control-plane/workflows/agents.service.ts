@@ -112,9 +112,11 @@ export async function pushVersion(
  */
 export async function pushDesired(call: ManagementCall, agentId: string): Promise<ApplyResult> {
   const row = await agentRow(call.db, agentId)
-  if (row.appliedVersion >= row.currentVersion || isRemoved(row)) {
+  if (row.appliedVersion >= row.currentVersion) {
     return { state: 'stale', appliedVersion: row.appliedVersion }
   }
+  // A removed agent never applies its desired version.
+  if (isRemoved(row)) return { state: 'failed', appliedVersion: row.appliedVersion }
   const settings = await storedSettings(call, agentId, row.currentVersion)
   return pushVersion(call.env, call.db, row, row.currentVersion, settings)
 }
@@ -386,7 +388,7 @@ async function writeVersion(
   // Read again: a deletion committed after the batch must not be overwritten by the push.
   const written = await agentRow(call.db, agentId)
   if (isRemoved(written))
-    return { version, apply: { state: 'stale', appliedVersion: written.appliedVersion } }
+    return { version, apply: { state: 'failed', appliedVersion: written.appliedVersion } }
   return { version, apply: await pushVersion(call.env, call.db, written, version, write.settings) }
 }
 
