@@ -291,6 +291,9 @@ it('refuses a reviewed revocation when another agent gained a grant', async () =
   const reviewed = await newAgentId()
   const late = await newAgentId()
   await grantCredential(call, credential.credentialId, reviewed)
+  // Both settled, so the refusal comes from the late grant alone.
+  for (const agentId of [reviewed, late])
+    await updateAgentVersions(db, { agentId, currentVersion: 1, appliedVersion: 1 })
   // The operator reviewed only the first grant; a second lands before the revocation commits.
   await grantCredential(call, credential.credentialId, late)
   const seen = { references: [], grants: [reviewed], pending: [] }
@@ -303,8 +306,7 @@ it('refuses a reviewed revocation when another agent gained a grant', async () =
     await revokeCredential(call, credential.credentialId, {
       references: [],
       grants: [reviewed, late],
-      // Both test agents have a version they have not applied yet.
-      pending: [reviewed, late],
+      pending: [],
     }),
   ).toMatchObject({ status: 'revoked' })
 })
@@ -318,8 +320,9 @@ it('refuses a reviewed revocation when a granted agent started selecting the cre
   })
   const agentId = await newAgentId()
   await grantCredential(call, credential.credentialId, agentId)
-  // Reviewed while only granted; the agent selects the key before the revocation commits.
-  const seen = { references: [], grants: [agentId], pending: [] }
+  // Reviewed while only granted; the agent selects the key before the revocation commits. It is
+  // in `pending`, so only the references can refuse the revocation.
+  const seen = { references: [], grants: [agentId], pending: [agentId] }
   await assignCredential(call, credential.credentialId, agentId)
   await expect(revokeCredential(call, credential.credentialId, seen)).rejects.toThrow(
     /^credential_conflict:/,
