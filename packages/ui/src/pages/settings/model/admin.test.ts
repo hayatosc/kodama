@@ -4,6 +4,7 @@ import {
   auditTarget,
   confirms,
   credentialActions,
+  credentialTargets,
   currentChoice,
   defaultCredentials,
   defaultUsageRange,
@@ -16,6 +17,7 @@ import {
   movesOf,
   namesOf,
   olderHistoryBefore,
+  olderHistoryCursors,
   HISTORY_PAGE,
   PROVIDER_PATTERN,
   reauthCommand,
@@ -94,6 +96,31 @@ describe('olderHistoryBefore', () => {
     expect(olderHistoryBefore(full)).toBe(71)
     expect(olderHistoryBefore(full.slice(1))).toBeUndefined()
     expect(olderHistoryBefore([])).toBeUndefined()
+  })
+
+  it('stops at a full page that ends at version 1', () => {
+    const last = Array.from({ length: HISTORY_PAGE }, (_, index) => ({ version: 50 - index }))
+    expect(olderHistoryBefore(last)).toBeUndefined()
+  })
+})
+
+describe('olderHistoryCursors', () => {
+  const versions = (from: number, to: number) =>
+    Array.from({ length: from - to + 1 }, (_, index) => ({ version: from - index }))
+  // The server's pages: up to HISTORY_PAGE versions below `before`.
+  const read = (before: number) => versions(before - 1, Math.max(1, before - HISTORY_PAGE))
+
+  it('keeps every version once a new one moves the first page on', () => {
+    expect(olderHistoryCursors(versions(100, 51), read, 2)).toEqual([51])
+    const moved = versions(101, 52)
+    const cursors = olderHistoryCursors(moved, read, 2)
+    expect(cursors).toEqual([52, 2])
+    const shown = [...moved, ...cursors.flatMap(read)].map((each) => each.version)
+    expect(shown).toEqual(versions(101, 1).map((each) => each.version))
+  })
+
+  it('opens no page that has not been read yet', () => {
+    expect(olderHistoryCursors(versions(100, 51), () => undefined, 3)).toEqual([51])
   })
 })
 
@@ -305,5 +332,19 @@ describe('usageFreshness', () => {
       incomplete: true,
     })
     expect(usageFreshness([page(0, 50), page(0, 60)])).toBeUndefined()
+  })
+})
+
+describe('credentialTargets', () => {
+  const agents = [{ agentId: 'a' }, { agentId: 'b' }, { agentId: 'c' }]
+
+  it('offers a revoked credential only to the agents that select it or hold its grant', () => {
+    const coverage = {
+      references: [{ agentId: 'a', credentialId: 'k', provider: 'openai', version: 3 }],
+      agents: ['b'],
+    }
+    expect(credentialTargets(agents, false, coverage)).toEqual([{ agentId: 'a' }, { agentId: 'b' }])
+    expect(credentialTargets(agents, false, undefined)).toEqual([])
+    expect(credentialTargets(agents, true, undefined)).toEqual(agents)
   })
 })

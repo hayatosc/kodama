@@ -1356,7 +1356,8 @@ The CLI works like this:
   display name, status, and desired/applied configuration versions. Results are JSON.
 - Credential registration is write-only. Listing returns only metadata (ID, kind, provider, status,
   fingerprint, last4 and timestamps), never key or token values. Assign/unassign update configuration
-  through the existing management RPCs; revoke immediately prevents further resolution. Configure
+  through the existing management RPCs (unassigning from an agent that does not select the
+  credential removes only its grant, without a version); revoke immediately prevents further resolution. Configure
   `CREDENTIAL_KEK_V1` in the local Worker before registration; the CLI never manages Worker Secrets.
   `.dev.vars` must contain only the KEK and non-secret local settings, never provider API keys.
   The CLI does not load credentials from `.dev.vars`: supply a temporary key variable in your
@@ -1583,7 +1584,13 @@ contract with `import type` from `@kodama/agents/protocol` only.
   `usage`, `audit`, and the consistency report through their own remote functions
   (`pages/settings/api/settings.remote.ts`). Their results are typed in the protocol
   (`CredentialMetadata`, `CredentialCoverage`, `UsageReport`, `AuditPage`), so the UI reads them
-  without importing agents code.
+  without importing agents code. An agent's configuration history reads older pages of 50, each
+  from the oldest version of the page above it as it reads now, so a version saved meanwhile
+  leaves no gap, and none past version 1. A credential that can no longer be assigned is offered
+  only to the agents that select it or hold its grant. The workspace's settings pane shows an
+  agent's model and tools only once they were read for that agent, so after the selected agent is
+  deleted its successor never shows the deleted one's, and a failed read is retried only while
+  its agent is shown.
 - **Events**: `GET /api/events` opens `subscribe()` for every readable working agent and merges them
   into one SSE stream of `agent` events, `{"agentId": …, "event": <AgentEvent>}`. When any upstream
   ends the merged stream closes, `EventSource` reconnects, and every agent starts again from a fresh

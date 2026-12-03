@@ -260,3 +260,14 @@ export function reconnectDelay(previousMs: number, openMs: number): number {
   if (openMs >= HEALTHY_STREAM_MS) return RECONNECT_MIN_MS
   return Math.min(Math.max(previousMs * 2, RECONNECT_MIN_MS), RECONNECT_MAX_MS)
 }
+
+/**
+ * The settings loaded for `agentId`, or none while another agent's are still held, such as those
+ * of an agent deleted just before `agentId` was selected in its place.
+ */
+export function shownSettings<T extends { agentId: string }>(
+  saved: T | undefined,
+  agentId: string | undefined,
+): T | undefined {
+  return saved !== undefined && saved.agentId === agentId ? saved : undefined
+}

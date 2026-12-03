@@ -34,6 +34,7 @@
     sameEdit,
     selectedAgentOf,
     sendRefusal,
+    shownSettings,
     sidebarRows,
     streamKeyOf,
     toolRows,
@@ -47,6 +48,7 @@
     type Outgoing,
     type SaveResult,
   } from '../model/outbox.js'
+  import { createSettingsReload } from '../model/reload.svelte.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
@@ -205,39 +207,21 @@
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
     void registry.refresh()
-    if (currentAgentId) settle(currentAgentId)
+    if (currentAgentId) reloads.reload(currentAgentId)
   })
 
-  /** The agent whose settings stay locked until they are read again, so no edit starts stale. */
-  let settling: string | undefined = $state()
-  let settleRetry: ReturnType<typeof setTimeout> | undefined
-  /** Numbers the reads, so only the latest one unlocks or retries. */
-  let settleRun = 0
-  onDestroy(() => clearTimeout(settleRetry))
-
-  /** Reads `agentId`'s details again, retrying with backoff, and unlocks its settings after. */
-  function settle(agentId: string, wait = 0): void {
-    clearTimeout(settleRetry)
-    const run = ++settleRun
-    settling = agentId
-    agentDetails(agentId)
-      .refresh()
-      .then(
-        () => {
-          if (run === settleRun) settling = undefined
-        },
-        (error: unknown) => {
-          if (run !== settleRun) return
-          if (wait === 0)
-            toast('最新の設定を読めませんでした', {
-              description: error instanceof Error ? error.message : String(error),
-              variant: 'destructive',
-            })
-          const next = reconnectDelay(wait, 0)
-          settleRetry = setTimeout(() => settle(agentId, next), next)
-        },
-      )
-  }
+  const reloads = createSettingsReload(
+    (agentId) => agentDetails(agentId).refresh(),
+    () => currentAgentId,
+    (error) =>
+      toast('最新の設定を読めませんでした', {
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+      }),
+  )
+  onDestroy(() => reloads.dispose())
+  /** The settings loaded for the agent shown; another agent's, such as one just deleted, never. */
+  const editing = $derived(shownSettings(saved, currentAgentId))
 
   /** Opens the settings dialog over the workspace; closing it goes back to this entry. */
   function openSettings(route: SettingsRoute = {}): void {
@@ -381,11 +365,11 @@
           avatar: { color: 'system' as const, pose: 'idle' as const },
         },
     tasks: details?.current?.tasks ?? [],
-    providers: tools.current ? providerOptions(tools.current) : [],
-    models: tools.current ? modelOptions(tools.current, provider, saved?.edit) : [],
+    providers: tools.current && editing ? providerOptions(tools.current) : [],
+    models: tools.current && editing ? modelOptions(tools.current, provider, editing.edit) : [],
     activity: (details?.current?.notifications ?? []).map(activityOf),
     memories: details?.current?.memories ?? [],
-    disabled: settling !== undefined && settling === currentAgentId,
+    disabled: !editing || reloads.locked(currentAgentId),
   })
 </script>
 
@@ -448,9 +432,9 @@
     account={{ name: registry.current?.operator.email ?? '' }}
     bind:currentAgentId={() => currentAgentId, choose}
     {profile}
-    bind:provider={() => provider, chooseProvider}
-    bind:model
-    bind:tools={agentTools}
+    bind:provider={() => (editing ? provider : ''), chooseProvider}
+    bind:model={() => (editing ? model : ''), (next) => (model = next)}
+    bind:tools={() => (editing ? agentTools : []), (next) => (agentTools = next)}
     {composer}
     peek={running && draft.trim() !== ''}
     flights={live.flights}

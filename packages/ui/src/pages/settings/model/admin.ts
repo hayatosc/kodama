@@ -117,11 +117,35 @@ export const HISTORY_PAGE = 50
 
 /**
  * The `before` that reads the versions older than `page`, or `undefined` when `page` was the last:
- * a page shorter than {@link HISTORY_PAGE} has nothing older.
+ * a page shorter than {@link HISTORY_PAGE}, or one ending at version 1, has nothing older.
  */
 export function olderHistoryBefore(page: readonly { version: number }[]): number | undefined {
   if (page.length < HISTORY_PAGE) return undefined
-  return Math.min(...page.map((version) => version.version))
+  const oldest = Math.min(...page.map((version) => version.version))
+  return oldest > 1 ? oldest : undefined
+}
+
+/**
+ * The `before` of each of the first `count` older pages, each taken from the page above it as it
+ * reads now, so a first page that moved on to newer versions leaves no version between the pages.
+ * It stops at a page not read yet or at the last one.
+ *
+ * @param read - The versions of the older page read with `before`, if read.
+ */
+export function olderHistoryCursors(
+  first: readonly { version: number }[],
+  read: (before: number) => readonly { version: number }[] | undefined,
+  count: number,
+): number[] {
+  const cursors: number[] = []
+  let page: readonly { version: number }[] | undefined = first
+  while (cursors.length < count && page !== undefined) {
+    const before = olderHistoryBefore(page)
+    if (before === undefined) break
+    cursors.push(before)
+    page = read(before)
+  }
+  return cursors
 }
 
 /** Each credential state's word. */
@@ -386,4 +410,19 @@ export function latestOnly() {
     /** Whether `run` is still the latest read started. */
     isLatest: (run: number): boolean => run === last,
   }
+}
+
+/**
+ * The agents a credential is offered to: every listed one while it can be assigned, and once it
+ * cannot, only those that select it or hold its grant, the ones unassigning still changes.
+ */
+export function credentialTargets<T extends { agentId: string }>(
+  agents: readonly T[],
+  assignable: boolean,
+  coverage: Pick<CredentialCoverage, 'references' | 'agents'> | undefined,
+): T[] {
+  if (assignable) return [...agents]
+  if (coverage === undefined) return []
+  const holders = new Set([...coverage.agents, ...coverage.references.map((ref) => ref.agentId)])
+  return agents.filter((agent) => holders.has(agent.agentId))
 }
