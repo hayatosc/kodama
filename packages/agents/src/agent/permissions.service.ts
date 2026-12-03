@@ -30,13 +30,15 @@ export interface PermissionDeps {
    * Checks a call before it is deferred, so one that cannot succeed fails without asking the
    * operator. Returns words added to the approval reason and a binding: what the call would do
    * beyond its arguments. An approval is consumed only while the binding is unchanged, and the
-   * call reads the approved one back with {@link approvedBinding}.
+   * call reads the approved one back with {@link approvedBinding}. `committed` says this same
+   * task's call already took effect under an approval that was consumed before its result was
+   * saved; the replayed call then runs without one and returns what it did.
    */
   precheck?: (
     toolName: string,
     args: unknown,
     api: ToolExecutionApi,
-  ) => Promise<{ detail: string; binding: string } | undefined>
+  ) => Promise<{ detail: string; binding: string; committed?: boolean } | undefined>
 }
 
 const approvedBindings = new WeakMap<ToolExecutionApi, string>()
@@ -144,6 +146,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
         return tool.execute(args, api, context)
       }
       const check = await deps.precheck?.(tool.name, args, api)
+      if (check?.committed === true) return tool.execute(args, api, context)
       const base =
         policy === 'ask'
           ? `Tool ${tool.name} requires operator approval before execution`

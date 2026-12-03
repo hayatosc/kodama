@@ -41,6 +41,8 @@ interface ChatAgentPlan {
   summary: string
   /** A digest of `settings`, which an approval of this request is bound to. */
   binding: string
+  /** Whether this tool task already created its agent. */
+  committed: boolean
 }
 
 /**
@@ -76,7 +78,8 @@ async function planAgentFromChat(
   // A replayed task returns the agent it created instead of creating another, so the checks of
   // what may have changed since then apply only to a first creation.
   const requestId = `chat-${(await sha256Hex(`${creatorId}:${taskId}`)).slice(0, 48)}`
-  if ((await auditByOpId(db, `agent.create:${requestId}`)) === undefined) {
+  const committed = (await auditByOpId(db, `agent.create:${requestId}`)) !== undefined
+  if (!committed) {
     // Only a credential the creator still holds may be passed on.
     await validateCredentialRefs(db, settings, creatorId)
     if (input.slug !== undefined && (await findAgentBySlug(db, input.slug)))
@@ -89,6 +92,7 @@ async function planAgentFromChat(
     ...(input.slug === undefined ? {} : { slug: input.slug }),
     settings,
     binding: await sha256Hex(stableArgsJson(settings)),
+    committed,
     summary: `New agent: model ${model.provider}/${model.modelId}, this agent's ${model.provider} credential${last4 ? ` …${last4}` : ''}, tools ${settings.tools.join(', ')}.`,
   }
 }
@@ -96,8 +100,9 @@ async function planAgentFromChat(
 /**
  * Check a `create_agent` request before it is deferred for approval.
  *
- * @returns What the new agent gets, to show on the approval card, and the digest of its settings
- *   that the approval is bound to.
+ * @returns What the new agent gets, to show on the approval card, the digest of its settings that
+ *   the approval is bound to, and whether this tool task already created it: a task replayed after
+ *   its creation committed returns that agent instead of asking again, and no other task can.
  * @throws As {@link createAgentFromChat} would.
  */
 export async function checkAgentFromChat(
@@ -106,9 +111,9 @@ export async function checkAgentFromChat(
   creator: AgentSettings,
   input: unknown,
   taskId: string,
-): Promise<{ detail: string; binding: string }> {
+): Promise<{ detail: string; binding: string; committed: boolean }> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
-  return { detail: plan.summary, binding: plan.binding }
+  return { detail: plan.summary, binding: plan.binding, committed: plan.committed }
 }
 
 /**

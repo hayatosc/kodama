@@ -9,7 +9,11 @@
 import type { Models } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
-import { initialGrantStatements, referenceStatements } from '../../credentials/grants.repository.ts'
+import {
+  heldGrantFences,
+  initialGrantStatements,
+  referenceStatements,
+} from '../../credentials/grants.repository.ts'
 import { validateCredentialRefs } from '../../credentials/validation.ts'
 import type { AgentEnv } from '../../env.ts'
 import { errorText, isConstraintError, safeFailure } from '../../lib/errors.ts'
@@ -187,8 +191,14 @@ export async function createAgent(
     throw new TypeError('MCP tools require explicit assignment after agent creation')
   await validateCredentialRefs(call.db, settings)
   const agentId = uuidv7(call.now)
+  // A creator passes on only credentials it still holds when the creation commits.
+  const held =
+    createdBy === undefined
+      ? { open: [], close: [] }
+      : heldGrantFences(call.db, createdBy, settings)
   try {
     await runBatch(call.db, [
+      ...held.open,
       insertAgentStatement(call.db, {
         agentId,
         objectName: agentId,
@@ -224,6 +234,7 @@ export async function createAgent(
           ...(createdBy === undefined ? {} : { createdBy }),
         },
       }),
+      ...held.close,
     ])
   } catch (error) {
     if (!isConstraintError(error)) throw error
@@ -231,6 +242,7 @@ export async function createAgent(
     if (replay !== undefined) {
       return summaryOf(await finishProvisioning(call, replay.targetId))
     }
+    if (createdBy !== undefined) await validateCredentialRefs(call.db, settings, createdBy)
     if (/agents\.slug/.test(errorText(error))) {
       throw new TypeError(`slug is taken: ${request.slug}`)
     }

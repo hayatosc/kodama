@@ -752,10 +752,21 @@ characters, and the full tool list. The approval is bound to a digest of the new
 stored as the deferred call's `tool_digest` (which the MCP invalidation sweep leaves alone): a
 retry consumes it only while the creator's model, credential, and tools still produce the same
 settings, and otherwise asks for a new approval; the creation checks the digest once more and
-refuses with `create_agent_changed:` if the settings moved in between. The `requestId` is derived
-from the creator and the tool task, so a replayed task returns the agent it created. The version
-and audit row record `system` as their source, and the audit row's `detail.createdBy` names the
-creator.
+refuses with `create_agent_changed:` if the settings moved in between. The creation batch opens
+with a fence per passed-on credential that fails the whole batch when the creator's grant of it is
+gone at commit time, so an unassignment that lands after the checks leaves no new agent and no
+grant (`credential_unavailable:`). The `requestId` is derived from the creator and the tool task,
+so a replayed task returns the agent it created. When the creation committed but the approved call
+was interrupted before its result was saved, the approval is already consumed; the precheck sees
+the creation's audit row for that task and lets the replayed call run without one, returning the
+same agent. Another task never matches that audit row, so it still needs its own approval. The
+version and audit row record `system` as their source, and the audit row's `detail.createdBy`
+names the creator.
+
+`create_agent` is one of the default tools, so agents created since have it. An agent created
+before it was (such as an `assistant` seeded earlier) does not, and seeding again leaves existing
+settings as they are. To create agents from chat on such an installation, open Settings, choose the
+agent, add `"create_agent"` to `tools` in its configuration, and save the new version.
 
 ## RPC contract
 

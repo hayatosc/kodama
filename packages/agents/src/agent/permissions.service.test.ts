@@ -27,7 +27,12 @@ import { defaultAgentSettings } from '../control-plane/config.ts'
 import { testCredentialStore } from '../testing/credentials.ts'
 import { invalidateMcpDeferredCalls } from './local-db/deferred.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
-import { classifyToolRisk, stableArgsJson, wrapToolWithPermissions } from './permissions.service.ts'
+import {
+  classifyToolRisk,
+  stableArgsJson,
+  wrapToolWithPermissions,
+  type PermissionDeps,
+} from './permissions.service.ts'
 import { setAlarm } from './runtime/alarms.ts'
 import '@earendil-works/pi-ai/api/openai-responses'
 
@@ -553,6 +558,89 @@ describe('tool permissions and deferred approvals', () => {
         allRows.find((row) => row.approvalId === '01950000-0000-7000-8000-000000000123')?.state,
       ).toBe('approved')
       expect(executed).toBe(0)
+    })
+  })
+
+  it('runs a call whose task already took effect without asking again, and defers any other', async () => {
+    const agentId = await newAgentId()
+    const testSettings = {
+      ...defaultAgentSettings(env),
+      tools: ['create_agent'],
+      toolPolicy: { create_agent: 'ask' as const },
+      memoryPolicy: { remember: true, extract: false },
+    }
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => toolCallResponse({ name: 'perm_probe', arguments: {} }))
+      .mockImplementationOnce(async () => textResponse('Probe complete.'))
+
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) => {
+      const local = await openLocalDb(state.storage)
+      let executed = 0
+      const tool = {
+        name: 'create_agent',
+        description: 'Create an agent',
+        parameters: Type.Object({ displayName: Type.String() }),
+        execute: async () => {
+          executed++
+          return { output: [{ type: 'text' as const, text: '{"agentId":"created"}' }] }
+        },
+      }
+      const base: PermissionDeps = {
+        local: async () => local,
+        serialize: async (operation) => operation(),
+        settings: async () => testSettings,
+      }
+      const replayed = wrapToolWithPermissions(tool, {
+        ...base,
+        precheck: async () => ({ detail: 'New agent', binding: 'b', committed: true }),
+      })
+      const fresh = wrapToolWithPermissions(tool, {
+        ...base,
+        precheck: async () => ({ detail: 'New agent', binding: 'b', committed: false }),
+      })
+
+      let replayedText = ''
+      let freshText = ''
+      const probeExtension = defineExtension({
+        name: 'perm-probe',
+        tools: [
+          defineTool({
+            name: 'perm_probe',
+            description: 'Invoke permission wrapper with a real ToolExecutionApi',
+            parameters: Type.Object({}),
+            execute: async (_args, api, context) => {
+              const again = await replayed.execute({ displayName: 'Helper' }, api, context)
+              const other = await fresh.execute({ displayName: 'Helper' }, api, context)
+              replayedText = again.output?.[0]?.type === 'text' ? again.output[0].text : ''
+              freshText = other.output?.[0]?.type === 'text' ? other.output[0].text : ''
+              return { output: [{ type: 'text', text: 'probed' }] }
+            },
+          }),
+        ],
+      })
+      const options = createAgentOptions(
+        env,
+        [probeExtension],
+        undefined,
+        await testCredentialStore(agentId),
+      )
+      const storage = await openDurableObjectSqliteStorage(state.storage)
+      const harness = await Harness.open(storage, options, BACKGROUND_CONTEXT)
+      try {
+        const root = await harness.root(BACKGROUND_CONTEXT)
+        const submission = await root.submit(
+          { type: 'input', requestId: 'probe-committed', content: 'Run permission probe' },
+          BACKGROUND_CONTEXT,
+        )
+        await submission.wait(BACKGROUND_CONTEXT)
+      } finally {
+        await harness.close(BACKGROUND_CONTEXT)
+      }
+
+      expect(replayedText).toBe('{"agentId":"created"}')
+      expect(JSON.parse(freshText)).toMatchObject({ status: 'deferred' })
+      expect(executed).toBe(1)
+      expect(listAllDeferredCalls(local.sql)).toHaveLength(1)
     })
   })
 

@@ -7,10 +7,12 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { managementDb } from '../control-plane/db.ts'
+import { deleteCredentialGrantStatement } from '../credentials/grants.repository.ts'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
-import { createAgentFromChat } from './create-agent.service.ts'
+import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
 import { classifyToolRisk, defaultToolPolicy } from './permissions.service.ts'
 import { setAlarm } from './runtime/alarms.ts'
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -212,5 +214,64 @@ describe('create_agent', () => {
     expect(result).not.toContain('\\"status\\":\\"deferred\\"')
     expect(result).toContain('slug')
     expect(await exports.default.deferredCalls(id)).toEqual([])
+  })
+  it('creates nothing when the creator lost its credential before the creation committed', async () => {
+    const id = await newAgentId()
+    const { settings } = await exports.default.getConfig(id)
+    const credentialId = settings.credentials?.primary[settings.model.provider]
+    if (credentialId === undefined) throw new Error('Missing creator credential')
+    const real = env.MANAGEMENT_DB
+    let first = true
+    const racing = new Proxy(real, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            if (first) {
+              first = false
+              await deleteCredentialGrantStatement(managementDb(real), credentialId, id).run()
+            }
+            return target.batch(statements)
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    await expect(
+      createAgentFromChat(
+        { ...env, CLI_TOKEN: '', MANAGEMENT_DB: racing },
+        id,
+        settings,
+        { displayName: 'Ungranted' },
+        'task-ungranted',
+      ),
+    ).rejects.toThrow('credential_unavailable')
+    expect(
+      (await exports.default.listAgents()).some((agent) => agent.displayName === 'Ungranted'),
+    ).toBe(false)
+  })
+  it('returns the agent a task already created when that task runs again, and only to it', async () => {
+    const id = await newAgentId()
+    const { settings } = await exports.default.getConfig(id)
+    const chatEnv = { ...env, CLI_TOKEN: '' as const }
+    const input = { displayName: 'Replayed' }
+    const first = await checkAgentFromChat(chatEnv, id, settings, input, 'task-replay')
+    expect(first.committed).toBe(false)
+    const created: unknown = JSON.parse(
+      await createAgentFromChat(chatEnv, id, settings, input, 'task-replay', first.binding),
+    )
+
+    expect(await checkAgentFromChat(chatEnv, id, settings, input, 'task-replay')).toMatchObject({
+      committed: true,
+    })
+    expect(await checkAgentFromChat(chatEnv, id, settings, input, 'task-other')).toMatchObject({
+      committed: false,
+    })
+    const replayed: unknown = JSON.parse(
+      await createAgentFromChat(chatEnv, id, settings, input, 'task-replay'),
+    )
+    expect(replayed).toEqual(created)
+    expect(
+      (await exports.default.listAgents()).filter((agent) => agent.displayName === 'Replayed'),
+    ).toHaveLength(1)
   })
 })
