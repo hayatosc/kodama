@@ -15,6 +15,7 @@ import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
 import getAgentById from './get_agent_by_id.sql'
 import getAgentByObjectName from './get_agent_by_object_name.sql'
 import getAgentBySlug from './get_agent_by_slug.sql'
+import getAgentObjectStopped from './get_agent_object_stopped.sql'
 import getAuditByOpId from './get_audit_by_op_id.sql'
 import getConfigVersion from './get_config_version.sql'
 import getSetting from './get_setting.sql'
@@ -74,6 +75,7 @@ export const queries = {
   getAgentById,
   getAgentByObjectName,
   getAgentBySlug,
+  getAgentObjectStopped,
   getAuditByOpId,
   getConfigVersion,
   getSetting,

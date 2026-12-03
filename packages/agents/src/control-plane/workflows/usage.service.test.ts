@@ -6,14 +6,16 @@ import { openLocalDb } from '../../agent/local-db/local.ts'
 import { usageSince } from '../../agent/local-db/usage.repository.ts'
 import { MEMORY_AGENT_NAME } from '../../memory/jobs.ts'
 import { credentialCall } from '../../testing/credentials.ts'
-import { newAgentId, seedOnce } from '../../testing/management.ts'
+import { agentService, newAgentId, seedOnce } from '../../testing/management.ts'
 import {
   insertFullUsage,
   listUsageDailyByAgent,
   updateAgentStatus,
 } from '../../testing/test-db.repository.ts'
 import { usageRecord } from '../../testing/usage.ts'
-import { ingestUsage, usageCheckpoint } from '../usage.service.ts'
+import { ingestUsage, readUsage, usageCheckpoint } from '../usage.service.ts'
+import { PURGE_GRACE_MS } from './lifecycle.service.ts'
+import { purgeAgent } from './purge.service.ts'
 import { aggregateUsage } from './usage.service.ts'
 
 function toInsertParams(row: ReturnType<typeof usageRecord>) {
@@ -52,4 +54,24 @@ it('repairs a committed but unacknowledged page and includes archived and dedica
     return usageSince(local, 0, 1).rows[0]
   })
   expect(localRow?.aggregatedAt).not.toBeNull()
+})
+
+it('leaves purged agents out of the freshness of usage', async () => {
+  const call = credentialCall()
+  const purged = await newAgentId()
+  await agentService().deleteAgent(purged)
+  const later = Date.now() + PURGE_GRACE_MS + 60_000
+  expect((await purgeAgent({ ...call, now: later }, purged)).status).toBe('deleted')
+
+  const freshness = async () =>
+    (
+      await readUsage(
+        call.db,
+        { from: '2000-01-01', to: '2100-01-01', groupBy: 'day', limit: 1 },
+        Date.now(),
+      )
+    ).freshness.pendingSources
+  for (let run = 0; run < 10 && (await freshness()) > 0; run++)
+    await aggregateUsage({ ...call, now: Date.now() })
+  expect(await freshness()).toBe(0)
 })
