@@ -78,6 +78,7 @@ import {
   anyRefusal,
   assertAllowed,
   guardedModels,
+  isRemovedStatus,
   STATUS_KEY,
   statusRefusal,
   toolGuardExtension,
@@ -1267,13 +1268,15 @@ export class Agent extends DurableObject<AgentEnv> {
 
   /**
    * Set this object's copy of its registry state. It takes effect at the next external call, even
-   * in the middle of a turn.
+   * in the middle of a turn. Once the copy is `deleting` or `deleted`, other states are ignored.
    *
    * @throws {@link TypeError} When `status` is not a lifecycle state.
    */
   async setStatus(status: AgentStatus): Promise<void> {
     const next = parseInput(v.picklist(AGENT_STATUSES), status)
     const previous = this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)
+    // Deletion is never undone, so a late writer holding an older state cannot reopen the object.
+    if (isRemovedStatus(previous) && !isRemovedStatus(next)) return
     this.ctx.storage.kv.put(STATUS_KEY, next)
     // Extraction held back while the agent could not call resumes from the idle delay.
     if (previous !== undefined && previous !== next && this.#refusal() === undefined)
@@ -1397,6 +1400,8 @@ export class Agent extends DurableObject<AgentEnv> {
   /** Resolve the registered sender; a caller-supplied sender ID alone never authenticates a peer. */
   async #contactSender(senderAgentId: string) {
     parseAgentId(senderAgentId)
+    if (isRemovedStatus(this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)))
+      throw new Error('contact_receiver_removed')
     const row = await agentRow(managementDb(this.env.MANAGEMENT_DB), senderAgentId)
     if (row.kind !== 'working' || senderAgentId === this.#agentId())
       throw new Error('contact_sender_invalid')

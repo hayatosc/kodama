@@ -210,3 +210,18 @@ export function commitMcpFenceAgentAssignmentStatement(
 ): D1PreparedStatement {
   return prepareQuery(db, queries.insertCommitMcpFenceAgentAssignment, params)
 }
+
+/**
+ * Statements to put first and last in a batch that writes for a working agent: the first fails
+ * the whole batch with a constraint error when the agent is deleting or deleted at commit time.
+ */
+export function agentWriteFence(
+  db: ManagementDb,
+  agentId: string,
+): readonly [open: D1PreparedStatement, close: D1PreparedStatement] {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertAgentWriteFence, { operationId, agentId }),
+    prepareQuery(db, queries.deleteAgentWriteFence, { operationId }),
+  ] as const
+}

@@ -1,6 +1,7 @@
 /** Bounded, fair daily usage ingestion service across all registry objects. @module */
 import { safeFailure } from '../../lib/errors.ts'
 import { listAgentsAfterCursor, listAgentsWrap } from '../registry.repository.ts'
+import { agentRow } from '../registry.service.ts'
 import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { ingestUsage, usageCheckpoint } from '../usage.service.ts'
 import type { ManagementCall } from './agents.service.ts'
@@ -42,13 +43,20 @@ export async function aggregateUsage(call: ManagementCall): Promise<void> {
       ? await listAgentsWrap(call.db, cursor, 20 - after.length)
       : []
   const rows = [...after, ...wrapped]
-  for (const source of rows) {
-    // A purged agent's object is gone; reaching it would recreate its storage.
-    if (source.status === 'deleted') continue
+  for (const listed of rows) {
     try {
+      // Read again: the purge may have reached the object since the page was listed, and
+      // reaching an object it removed would recreate its storage. The purge drains it itself.
+      const source = await agentRow(call.db, listed.agentId)
+      if (
+        source.status === 'deleted' ||
+        source.purgeState === 'object' ||
+        source.purgeState === 'done'
+      )
+        continue
       await drainUsage(call, source, 5)
     } catch (error) {
-      console.error('Usage aggregation failed', source.agentId, safeFailure(error))
+      console.error('Usage aggregation failed', listed.agentId, safeFailure(error))
     }
   }
   const last = rows.at(-1)

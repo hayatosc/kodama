@@ -13,7 +13,7 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import type { AgentStatus, AgentSummary } from '../../protocol.ts'
 import type { AgentRow } from '../db.ts'
 import { canMove } from '../lifecycle.ts'
-import { deleteAgentStatement } from '../purge.repository.ts'
+import { deleteAgentStatement, markObjectStopped } from '../purge.repository.ts'
 import { lifecycleAuditStatement, updateStatusStatement } from '../registry.repository.ts'
 import { agentRow, summaryOf } from '../registry.service.ts'
 import type { ManagementCall } from './agents.service.ts'
@@ -192,9 +192,13 @@ export async function deleteAgent(call: ManagementCall, agentId: string): Promis
   return summaryOf(await stopDeleting(call, row))
 }
 
-/** Stop a deleting agent's object, unless the purge has reached the object already. */
-async function stopDeleting(call: ManagementCall, row: AgentRow): Promise<AgentRow> {
+/**
+ * Stop a deleting agent's object, unless the purge has reached the object already. A stop that
+ * fails is retried by the daily purge until the object confirms it.
+ */
+export async function stopDeleting(call: ManagementCall, row: AgentRow): Promise<AgentRow> {
   if (row.purgeState === 'object' || row.purgeState === 'done') return row
   await stopObject(call, row)
+  await markObjectStopped(call.db, row.agentId, call.now)
   return row
 }

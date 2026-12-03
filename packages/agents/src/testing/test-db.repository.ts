@@ -399,6 +399,11 @@ export function listMemoryLedgerByOp(db: MemoryDb, params: { opId: string }) {
   return queries.listMemoryLedgerByOp.run(db, params)
 }
 
+/** Execute test helper query `listMemoryLedgerOrphanRecords`. */
+export function listMemoryLedgerOrphanRecords(db: MemoryDb) {
+  return queries.listMemoryLedgerOrphanRecords.run(db)
+}
+
 /** Execute test helper query `listMemoryLedgerByRun`. */
 export function listMemoryLedgerByRun(db: MemoryDb, params: { runId: string }) {
   return queries.listMemoryLedgerByRun.run(db, params)

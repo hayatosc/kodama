@@ -409,16 +409,24 @@ in is a harmless repeat; any other move outside the table is refused with `lifec
   messages from other agents, memory jobs about the agent, credential grants and assignments
   (`credential_unavailable:`; `assignCredential(…, 'all')` skips deleted agents), and model
   requests with its credentials. The object stops as with a pause. A repeated delete returns the row.
+  Writes that check the registry before their batch (renames, configuration versions, credential
+  grants and assignments) also open the batch with a fence row that fails the whole batch when the
+  agent is `deleting` or `deleted` at commit time, so a delete that lands in between wins. The
+  object's copy of its state never leaves `deleting` or `deleted`, so a late writer holding an
+  older state cannot reopen it. When stopping the object fails at delete time, the daily cron
+  retries the stop until it succeeds (`object_stopped_at`).
 
 After the grace period, the daily cron's purge
 ([`src/control-plane/workflows/purge.service.ts`](../packages/agents/src/control-plane/workflows/purge.service.ts))
-removes the agent's data, a few agents per run. It resumes from the step in `purge_state`, and each
-step is idempotent and writes its own audit row:
+removes the agent's data, a few agents per run, the agents tried least recently first
+(`purge_attempted_at`), so one agent that keeps failing does not hold back the others. It resumes
+from the step in `purge_state`, and each step is idempotent and writes its own audit row:
 
 1. `management` (one batch): credential grants and references, MCP assignments, intents, requests,
    and proposals, and configuration versions; the slug is released for reuse.
 2. `memory`: the memory agent declines queued jobs about the agent; then its own scope's records
-   with their search terms and ledger rows, its skills, task progress, extraction checkpoint, scope
+   with their search terms and ledger rows (each batch's ledger rows belong to exactly the
+   records it deletes), its skills, task progress, extraction checkpoint, scope
    revision, and archive segment rows are deleted in bounded batches.
 3. `archive`: its R2 transcript archive (`archive/<uuid>/`) and artifacts (`artifacts/<uuid>/`), a
    bounded number of list pages per prefix per run, so both drain together.
@@ -430,8 +438,10 @@ Shared-space records (including ones the agent wrote), shared credentials, daily
 the audit log stay. The UUID is never reused. Because an object's constructor opens its tables,
 any call would recreate a purged object's storage, so every path that reaches an object without
 admission checks the registry first: the memory agent declines jobs whose agent is `deleting` or
-`deleted` before reading its entries or notifying it, the usage sweep skips `deleted` rows,
-reconciliation skips both states, and MCP registration notices check the registry.
+`deleted` before reading its entries or notifying it, the usage sweep skips `deleted` rows and
+rows whose purge reached the object, reconciliation skips both states, MCP registration notices
+check the registry, and a pending contact to a removed agent settles as `unanswered`
+(`target_removed`) without reaching it.
 
 ### Seed
 

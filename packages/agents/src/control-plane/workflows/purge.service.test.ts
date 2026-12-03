@@ -7,7 +7,10 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { Agent } from '../../agent/agent.ts'
 import { STATUS_KEY } from '../../agent/runtime/restrictions.ts'
+import { isConstraintError } from '../../lib/errors.ts'
+import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { agentScope } from '../../memory/store/db.ts'
 import { listActiveRecordContents } from '../../memory/store/records.repository.ts'
@@ -24,7 +27,9 @@ import {
 import { defaultAgentSettings } from '../config.ts'
 import { managementDb } from '../db.ts'
 import { createAgentModels } from '../models.ts'
-import { findAgentById } from '../registry.repository.ts'
+import { auditByOpId, auditStatement } from '../audit.service.ts'
+import { listDuePurges, listUnstoppedDeletes, markPurgeAttempted } from '../purge.repository.ts'
+import { agentWriteFence, findAgentById } from '../registry.repository.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
 import { agentR2Prefixes, purgeAgent, purgeAgents } from './purge.service.ts'
 import { aggregateUsage } from './usage.service.ts'
@@ -136,6 +141,54 @@ describe('delete', () => {
     await purgeAgent(call(Date.now()), agentId)
     expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
   })
+
+  it('keeps the object deleting when a late writer holds an older state', async () => {
+    const agentId = await newAgentId()
+    await agentService().deleteAgent(agentId)
+    const stub = env.AGENTS.getByName(agentId)
+    await stub.setStatus('active')
+    expect(await runInDurableObject(stub, (_, state) => state.storage.kv.get(STATUS_KEY))).toBe(
+      'deleting',
+    )
+  })
+
+  it('rolls back a write for an agent that was deleted before it committed', async () => {
+    const agentId = await newAgentId()
+    await agentService().deleteAgent(agentId)
+    const opId = uuidv7()
+    const [fence, release] = agentWriteFence(management, agentId)
+    const failure = await runBatch(management, [
+      fence,
+      auditStatement(management, {
+        opId,
+        at: Date.now(),
+        source: 'system',
+        action: 'agent.rename',
+        targetKind: 'agent',
+        targetId: agentId,
+        detail: {},
+      }),
+      release,
+    ]).then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    expect(isConstraintError(failure)).toBe(true)
+    expect(await auditByOpId(management, opId)).toBeUndefined()
+  })
+
+  it('retries a stop that failed at delete time on the next cron run', async () => {
+    const agentId = await newAgentId()
+    const cancel = vi.spyOn(Agent.prototype, 'cancel').mockRejectedValueOnce(new Error('busy'))
+    expect(await rpcRejection(agentService().deleteAgent(agentId))).toMatch(/busy/)
+    cancel.mockRestore()
+    expect((await findAgentById(management, agentId))?.status).toBe('deleting')
+    const unstopped = async () =>
+      (await listUnstoppedDeletes(management, 100)).map((row) => row.agentId)
+    expect(await unstopped()).toContain(agentId)
+    await purgeAgents(call(Date.now()))
+    expect(await unstopped()).not.toContain(agentId)
+  })
 })
 
 describe('purge', () => {
@@ -196,6 +249,19 @@ describe('purge', () => {
     list.mockRestore()
     expect(await purgeLater(agentId)).toMatchObject({ status: 'deleted', purgeState: 'done' })
     expect(await r2Keys(agentId)).toEqual([])
+  })
+
+  it('tries the due agents not tried recently first', async () => {
+    const [first, second] = [await newAgentId(), await newAgentId()]
+    await agentService().deleteAgent(first)
+    await agentService().deleteAgent(second)
+    const order = async () =>
+      (await listDuePurges(management, later(), 1_000))
+        .map((row) => row.agentId)
+        .filter((id) => id === first || id === second)
+    expect(await order()).toEqual([first, second])
+    await markPurgeAttempted(management, first, Date.now())
+    expect(await order()).toEqual([second, first])
   })
 
   it('drains the artifacts while a long transcript archive takes several runs', async () => {
