@@ -83,6 +83,10 @@ describe('verifyAccessToken', () => {
     const forged = `${head}.${encode({ iss: `https://${team}`, aud: audience, email: 'x@y', exp: now + 60 })}.${signature}`
     await expect(verifyAccessToken(forged, config)).rejects.toThrow('signature')
     await expect(verifyAccessToken('not.a-token', config)).rejects.toBeInstanceOf(AccessError)
+    const [, body] = (await token({})).split('.')
+    await expect(verifyAccessToken(`${head}.${body}.%%%`, config)).rejects.toThrow(
+      new AccessError('Malformed Access token'),
+    )
   })
 })
 
@@ -122,6 +126,25 @@ describe('key rotation', () => {
     expect(fetchKeys).toHaveBeenCalledTimes(2)
     await fetchAccessKeys(domain)
     expect(fetchKeys).toHaveBeenCalledTimes(2)
+  })
+
+  it('shares one read of the keys between concurrent refreshes', async () => {
+    const domain = `rotation-${crypto.randomUUID()}.cloudflareaccess.com`
+    let answer: (response: Response) => void = () => {}
+    const fetchKeys = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const reads = [fetchAccessKeys(domain), fetchAccessKeys(domain, { refresh: true })]
+    answer(Response.json({ keys: [publicKey] }))
+    expect(await Promise.all(reads)).toEqual([[publicKey], [publicKey]])
+    expect(fetchKeys).toHaveBeenCalledTimes(1)
+
+    fetchKeys.mockRejectedValueOnce(new TypeError('network down'))
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000)
+    await expect(fetchAccessKeys(domain)).rejects.toThrow('network down')
+    fetchKeys.mockImplementation(async () => Response.json({ keys: [publicKey] }))
+    await expect(fetchAccessKeys(domain)).resolves.toEqual([publicKey])
+    expect(fetchKeys).toHaveBeenCalledTimes(3)
   })
 })
 
