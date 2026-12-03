@@ -4,7 +4,7 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { newAgentId, management, updateSettings } from '../testing/management.ts'
+import { holdStatus, newAgentId, management, updateSettings } from '../testing/management.ts'
 import { rejectionInObject, useMockModel, waitForAnswer as wait } from '../testing/rpc.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { withHarness } from '../testing/harness.ts'
@@ -679,11 +679,11 @@ describe('durable contact recovery', () => {
       result: { outcome: 'unanswered', text: 'target_removed' },
       retryAt: 0,
     })
+    await holdStatus(receiver, 'deleting')
     expect(
-      await rejectionInObject(env.AGENTS.getByName(receiver), async (instance) => {
-        await instance.setStatus('deleting')
-        await instance.trackedContactResult(sender, row.id)
-      }),
+      await rejectionInObject(env.AGENTS.getByName(receiver), (instance) =>
+        instance.trackedContactResult(sender, row.id),
+      ),
     ).toMatch(/contact_receiver_removed/)
   })
 
