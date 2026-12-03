@@ -80,7 +80,8 @@ async function credentialStatus(call: PurgeCall, cursor: string): Promise<CheckR
     findings: rows.map((row) => ({
       check: 'credential_status',
       agentId: row.agentId,
-      detail: `credential ${row.credentialId} for ${row.provider} is ${row.credentialStatus}`,
+      credentialId: row.credentialId,
+      detail: `${row.provider} credential is ${row.credentialStatus}`,
       action: 'reported',
     })),
     next: nextCursor(rows.map((row) => row.cursorKey)),
@@ -130,7 +131,8 @@ async function unusedGrants(call: PurgeCall, cursor: string): Promise<CheckResul
         finding: {
           check: 'unused_grant',
           agentId: row.agentId,
-          detail: `grant of credential ${row.credentialId} unused since ${new Date(row.unreferencedSince).toISOString()}`,
+          credentialId: row.credentialId,
+          detail: `grant unused since ${new Date(row.unreferencedSince).toISOString()}`,
           action: 'removed',
         },
       })
@@ -263,6 +265,7 @@ const ReportSchema = v.object({
     v.object({
       check: CheckSchema,
       agentId: v.string(),
+      credentialId: v.optional(v.string()),
       detail: v.string(),
       action: v.picklist(['reported', 'removed', 'resumed', 'repushed']),
     }),
