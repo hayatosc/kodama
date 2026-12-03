@@ -40,8 +40,7 @@
   function senderOf(item: Extract<TurnItem, { kind: 'peer' }>): PeerSender {
     const row = agents.find((agent) => agent.agentId === item.senderAgentId)
     return {
-      name: row?.displayName ?? item.senderAgentId.slice(0, 8),
-      agentId: item.senderAgentId,
+      name: row?.displayName ?? '不明なエージェント',
       hop: item.hop,
       color: row?.avatar.color ?? 'system',
       pose: 'idle',
