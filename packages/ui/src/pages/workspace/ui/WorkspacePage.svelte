@@ -19,7 +19,6 @@
   } from '../api/workspace.remote.js'
   import {
     editOf,
-    isListed,
     mainAgentOf,
     modelOptions,
     parseAgentFrame,
@@ -27,6 +26,7 @@
     reconnectDelay,
     sameEdit,
     sidebarRows,
+    streamKeyOf,
     toolRows,
     type SettingsEdit,
   } from '../model/connect.js'
@@ -64,13 +64,7 @@
   let saved: { agentId: string; version: number; edit: SettingsEdit } | undefined = $state()
 
   // Every working agent's events arrive on one stream; a new set of agents opens a new one.
-  const streamKey = $derived(
-    summaries
-      .filter((agent) => agent.kind === 'working' && isListed(agent))
-      .map((agent) => agent.agentId)
-      .toSorted()
-      .join(','),
-  )
+  const streamKey = $derived(streamKeyOf(summaries))
   $effect(() => {
     if (!streamKey) return
     let source: EventSource | undefined

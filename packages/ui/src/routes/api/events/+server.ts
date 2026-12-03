@@ -5,17 +5,15 @@
  * @module
  */
 
+import { isReadable } from '#entities/agent/index.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { mergeAgentEvents } from '#shared/server/events.server.js'
 import type { RequestHandler } from './$types'
 
-/** The registry states `subscribe` admits (docs/agents.md — Lifecycle). */
-const READABLE = new Set(['active', 'pausing', 'paused', 'archived'])
-
 export const GET: RequestHandler = async () => {
   const service = agentService()
   const agents = (await service.listAgents({ kind: 'working' })).filter((agent) =>
-    READABLE.has(agent.status),
+    isReadable(agent.status),
   )
   const stream = mergeAgentEvents(
     agents.map((agent) => ({

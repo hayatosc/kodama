@@ -101,6 +101,13 @@ describe('key rotation', () => {
     expect(keys).toHaveBeenLastCalledWith(team, { refresh: true })
   })
 
+  it('refuses a token whose kid names a key of another type', async () => {
+    const keys = async (): Promise<AccessKey[]> => [{ kty: 'EC', crv: 'P-256', kid: 'k1' }]
+    await expect(verifyAccessToken(await token({}), { ...config, keys })).rejects.toThrow(
+      new AccessError('Access token signed by an unknown key'),
+    )
+  })
+
   it('refreshes cached keys at most once per 30 seconds', async () => {
     const domain = `rotation-${crypto.randomUUID()}.cloudflareaccess.com`
     const fetchKeys = vi

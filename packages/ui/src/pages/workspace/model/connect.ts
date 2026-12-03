@@ -6,7 +6,7 @@
  * @module
  */
 
-import { agentColor, runStateOf, type AgentPose } from '#entities/agent/index.js'
+import { agentColor, isReadable, runStateOf, type AgentPose } from '#entities/agent/index.js'
 import type { ComboboxOption } from '#shared/ui/combobox/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
 import type { AgentTool, ToolPolicy } from '#widgets/profile-panel/index.js'
@@ -15,6 +15,18 @@ import type { AgentCatalog, AgentEvent, AgentSettings, AgentSummary } from '@kod
 /** Registry states the workspace lists; a deleted agent is gone from it. */
 export function isListed(agent: Pick<AgentSummary, 'status'>): boolean {
   return agent.status !== 'deleting' && agent.status !== 'deleted'
+}
+
+/**
+ * What decides the merged event stream's membership: the working agents it subscribes, which are
+ * the readable ones. A listed agent that becomes readable, as a provisioning one does, changes it.
+ */
+export function streamKeyOf(agents: readonly AgentSummary[]): string {
+  return agents
+    .filter((agent) => agent.kind === 'working' && isReadable(agent.status))
+    .map((agent) => agent.agentId)
+    .toSorted()
+    .join(',')
 }
 
 /** The working agent the screen opens on: the seed's `assistant`, or the first working agent. */

@@ -207,6 +207,8 @@ async function settle(ctx: MemoryAgentContext, row: JobRow, outcome: JobOutcome)
 async function notifySource(ctx: MemoryAgentContext, job: MemoryJob): Promise<void> {
   if (!('sourceAgentId' in job)) return
   try {
+    // A job can outlast its agent's purge; reaching the object would recreate its storage.
+    if (await isRemovedAgent(managementDb(ctx.env.MANAGEMENT_DB), job.sourceAgentId)) return
     await ctx.env.AGENTS.getByName(job.sourceAgentId).memoryChanged()
   } catch (error) {
     console.error('Memory change notice failed', job.sourceAgentId, safeFailure(error))

@@ -49,6 +49,7 @@ import listMcpProposalsByRequest from './list_mcp_proposals_by_request.sql'
 import listMcpRequestsBySourceAgent from './list_mcp_requests_by_source_agent.sql'
 import listMemoryLedgerByAction from './list_memory_ledger_by_action.sql'
 import listMemoryLedgerByOp from './list_memory_ledger_by_op.sql'
+import listMemoryLedgerOrphanRecords from './list_memory_ledger_orphan_records.sql'
 import listMemoryLedgerByRun from './list_memory_ledger_by_run.sql'
 import listMemoryOpsByIds from './list_memory_ops_by_ids.sql'
 import listMemoryRecordsByContent from './list_memory_records_by_content.sql'
@@ -147,6 +148,7 @@ export const queries = {
   listMcpRequestsBySourceAgent,
   listMemoryLedgerByAction,
   listMemoryLedgerByOp,
+  listMemoryLedgerOrphanRecords,
   listMemoryLedgerByRun,
   listMemoryOpsByIds,
   listMemoryRecordsByContent,
