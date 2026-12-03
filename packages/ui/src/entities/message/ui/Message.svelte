@@ -92,9 +92,7 @@
     <p class="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
       <AgentAvatar color={props.from.color} pose={props.from.pose} size={20} badge={false} /><span
         class="font-semibold text-foreground">{props.from.name}</span
-      ><span class="font-mono">{props.from.agentId.slice(0, 8)}</span><span
-        >· hop {props.from.hop}</span
-      >
+      ><span>· hop {props.from.hop}</span>
     </p>
     <Prose streaming={props.streaming}>{@render props.children()}</Prose>
   </div>
