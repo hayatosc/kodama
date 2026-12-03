@@ -11,7 +11,7 @@ import { command, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { agentService } from '#shared/server/agent-service.server.js'
-import { isSlug } from '../model/admin.js'
+import { HISTORY_PAGE, isSlug } from '../model/admin.js'
 import type { AgentSettings } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
@@ -46,9 +46,19 @@ export const agentConfig = query(AgentId, (agentId) =>
     const removed = agent.status === 'deleting' || agent.status === 'deleted'
     const [config, history] = removed
       ? [undefined, []]
-      : await Promise.all([rpc.getConfig(agentId), rpc.configHistory(agentId, { limit: 50 })])
+      : await Promise.all([
+          rpc.getConfig(agentId),
+          rpc.configHistory(agentId, { limit: HISTORY_PAGE }),
+        ])
     return { agent, config, history }
   }),
+)
+
+/** The versions of one agent older than `before`, newest first, a page at a time. */
+export const configHistoryPage = query(
+  v.object({ agentId: AgentId, before: v.pipe(v.number(), v.integer(), v.minValue(2)) }),
+  ({ agentId, before }) =>
+    attempt(() => agentService().configHistory(agentId, { before, limit: HISTORY_PAGE })),
 )
 
 /** Rename an agent; an empty slug removes it. */

@@ -286,6 +286,35 @@ function changeDraft(
   return draft
 }
 
+/** Whether a tool result is the permission wrapper's `{ status: 'deferred' }` payload. */
+function isDeferredResult(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text)
+    return isRecord(value) && value['status'] === 'deferred'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether an event may change the agent's pending approvals: a tool call deferred for approval,
+ * a resumed approval's message, or a snapshot that may stand for events this screen missed.
+ */
+export function changesApprovals(event: AgentEvent): boolean {
+  if (event.type === 'snapshot') return true
+  if (
+    event.type !== 'message_end' &&
+    event.type !== 'entry_appended' &&
+    event.type !== 'tool_execution_end'
+  )
+    return false
+  const entry = event.entry
+  if (!entry) return false
+  if (entry.kind === 'kodama.event-message') return dataString(entry, 'source') === 'approval'
+  const result = toolResultOf(entry)
+  return result !== undefined && isDeferredResult(result.result)
+}
+
 /** How long a passing pose such as `happy` stays, in milliseconds. */
 export const FLASH_MS = 1200
 

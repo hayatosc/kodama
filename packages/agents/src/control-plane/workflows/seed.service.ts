@@ -102,8 +102,8 @@ export async function seed(
           comment: 'seed',
           createdAt: now,
         }),
-        ...referenceStatements(db, MEMORY_AGENT_ID, initialSettings),
         ...initialGrantStatements(db, MEMORY_AGENT_ID, initialSettings),
+        ...referenceStatements(db, MEMORY_AGENT_ID, initialSettings),
         auditStatement(db, {
           opId: `system.seed:${installId}`,
           at: now,

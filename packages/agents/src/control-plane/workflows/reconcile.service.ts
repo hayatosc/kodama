@@ -1,7 +1,8 @@
 /**
  * Daily reconciliation service of the registry with the objects: push every desired version an
  * object has not applied, finish agents stuck in `provisioning`, finish interrupted pauses, and
- * sync objects whose copy of their state fell behind the registry.
+ * catch up objects whose copy of their state fell behind the registry, stopping their work when
+ * that state stops external calls.
  *
  * @see docs/agents.md — Applying versions
  *
@@ -13,7 +14,7 @@ import { listAgentsForReconcile, listAgentsForReconcileWrap } from '../registry.
 import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { finishProvisioning, pushDesired } from './agents.service.ts'
 import type { ManagementCall } from './agents.service.ts'
-import { completePause, syncObject } from './lifecycle.service.ts'
+import { catchUpObject, completePause } from './lifecycle.service.ts'
 
 const RECONCILE_BATCH = 100
 
@@ -39,7 +40,7 @@ async function nextBatch(call: ManagementCall, cursor: string) {
   return [...after, ...wrapped]
 }
 
-/** The states whose objects reconciliation syncs when they have not confirmed holding them. */
+/** The states whose objects reconciliation catches up when they have not confirmed holding them. */
 const SYNCED_STATUSES: readonly AgentStatus[] = ['active', 'paused', 'archived']
 
 /**
@@ -54,7 +55,7 @@ export async function reconcileAgents(call: ManagementCall): Promise<ReconcileRe
     try {
       if (row.status === 'pausing') await completePause(call, row.agentId)
       if (row.kind === 'working' && SYNCED_STATUSES.includes(row.status))
-        await syncObject(call, row.agentId)
+        await catchUpObject(call, row.agentId)
       const after =
         row.status === 'provisioning'
           ? (await finishProvisioning(call, row.agentId)).appliedVersion

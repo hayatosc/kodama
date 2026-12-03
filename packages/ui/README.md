@@ -68,7 +68,9 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
 - `src/features/compose-message/`: `ui/Composer.svelte`, the input at the bottom of a
   conversation. Enter sends, and while the agent runs it steers the run (`whenBusy: 'steer'`);
   Tab sends it to wait behind the run (`followUp`). The queue it shows is the agent's inbox, so
-  a message cannot be taken back alone: stop (`cancel`) withdraws them all.
+  a message cannot be taken back alone: stop (`cancel`) withdraws them all. With `unavailable` it
+  says why the agent takes no messages now (paused, archived, provisioning, or dedicated) instead
+  of taking text.
 - `src/features/resolve-tool-call/`: `ui/ApprovalRequest.svelte`, a tool call the agent deferred
   for approval (`deferredCalls`), with 承認 and 拒否 for `resolveDeferredCall`.
 - `src/widgets/agent-sidebar/`: `ui/Sidebar.svelte`, the agent list in the left pane, from the
@@ -103,17 +105,25 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
 - `src/pages/workspace/api/workspace.remote.ts`: the workspace's remote functions (queries for the
   registry, an agent's details, and the catalog; commands to send, cancel, resolve an approval, and
   save the model and tools). `model/connect.ts` maps registry rows, the catalog, and settings
-  onto what the parts take, and `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and
-  the Composer into Workspace; `src/routes/+page.svelte` renders it.
+  onto what the parts take; an edit changes only the tools the pane lists, so MCP tools selected
+  elsewhere stay, and choosing a provider selects one of its models with it. `model/outbox.ts`
+  holds a message until the settings edits before it are saved (and drops it when one fails), and
+  gives each message a `requestId` that a retry after a lost answer reuses, so it is admitted
+  once. `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and the Composer into
+  Workspace, reading the open agent's approvals again when its stream defers a call or resumes an
+  approval; `src/routes/+page.svelte` renders it.
 - `src/pages/settings/`: the settings modal over the workspace, kept in the URL fragment
   (`#settings/<section>`, `#settings/agents/<uuid>`; `src/shared/lib/settings-route.ts` reads and
   writes it, and `src/routes/+page.svelte` renders the modal beside the workspace). It has a
   navigation pane and the chosen section beside it, or one of the two at a time on a phone, and
   its own Toaster. `api/settings.remote.ts` holds its remote functions: the registry and lifecycle moves (pause, resume, archive, restore,
   delete), renaming agents, configuration versions (a JSON editor written on top of
-  the version it was loaded from, and rollback), credentials (register an API key once, sign in
-  with ChatGPT by pasting the callback address, log in again for a `needs_reauth` credential and
-  move its agents to the new one, assign, unassign, and revoke after reading who it reaches), usage with its freshness, the audit log, and
+  the version it was loaded from, and rollback, with older versions read a page at a time),
+  credentials (register an API key once, sign in with ChatGPT by pasting the callback address,
+  log in again for a `needs_reauth` credential and move its agents to the new one, assign, revoke
+  after reading who it reaches, and unassign, a revoked one too), usage with its freshness (an
+  amount nothing reported reads 「不明」, and one with partial or unknown attempts 「少なくとも」),
+  the audit log, and
   the consistency report. `model/admin.ts` holds their words, the moves each state allows (mirroring
   the agents' lifecycle table), and formatting. The workspace's settings button opens it. There is
   no form to create an agent: the operator asks an agent in chat, and its `create_agent` call waits

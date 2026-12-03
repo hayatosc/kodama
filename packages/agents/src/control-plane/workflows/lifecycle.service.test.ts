@@ -23,7 +23,12 @@ import { listAuditByTarget, updateAgentStatus } from '../../testing/test-db.repo
 import { currentTimeTool } from '../../tools/current-time.ts'
 import { managementDb } from '../db.ts'
 import { createAgentModels } from '../models.ts'
-import { findAgentById, listAgentsForReconcile } from '../registry.repository.ts'
+import {
+  findAgentById,
+  listAgentsForReconcile,
+  updateStatusStatement,
+} from '../registry.repository.ts'
+import { archiveAgent, pauseAgent } from './lifecycle.service.ts'
 import { reconcileAgents } from './reconcile.service.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -44,14 +49,53 @@ async function actions(agentId: string) {
   return (await listAuditByTarget(management, { targetId: agentId })).map((row) => row.action)
 }
 
+function call(db: D1Database = managementDb(env.MANAGEMENT_DB)) {
+  return { env, db, models: createAgentModels(), source: 'operator' as const, now: Date.now() }
+}
+
 function reconcile() {
-  return reconcileAgents({
-    env,
-    db: managementDb(env.MANAGEMENT_DB),
-    models: createAgentModels(),
-    source: 'system',
-    now: Date.now(),
+  return reconcileAgents({ ...call(), source: 'system' })
+}
+
+/** `db`, with its first write matching `held` waiting for `gate`; `reached` settles when it does. */
+function holding(held: (sql: string) => boolean, gate: Promise<unknown>) {
+  const reached = Promise.withResolvers<void>()
+  let waiting = true
+  const wait = async () => {
+    if (!waiting) return
+    waiting = false
+    reached.resolve()
+    await gate
+  }
+  const db = managementDb(env.MANAGEMENT_DB)
+  const statement = (prepared: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(prepared, {
+      get(target, key) {
+        if (key === 'bind') return (...values: unknown[]) => statement(target.bind(...values))
+        const value: unknown = Reflect.get(target, key)
+        if (typeof value !== 'function') return value
+        if (key === 'run' || key === 'first' || key === 'all')
+          return async (...args: unknown[]) => {
+            await wait()
+            return Reflect.apply(value, target, args)
+          }
+        return value.bind(target)
+      },
+    })
+  const proxy = new Proxy(db, {
+    get(target, key) {
+      if (key === 'prepare')
+        return (sql: string) => (held(sql) ? statement(target.prepare(sql)) : target.prepare(sql))
+      if (key === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          if (statements.length > 0 && held('batch')) await wait()
+          return target.batch(statements)
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
   })
+  return { db: proxy, reached: reached.promise }
 }
 
 async function settled(agentId: string, requestId: string) {
@@ -201,6 +245,79 @@ describe('late and lost object syncs', () => {
     await waitForAnswer(agentId, 'synced')
     const pending = await listAgentsForReconcile(management, '', 1000)
     expect(pending.map((row) => row.agentId)).not.toContain(agentId)
+  })
+
+  it('decides a move again when the agent left the state it read and came back', async () => {
+    const agentId = await newAgentId()
+    const gate = Promise.withResolvers<void>()
+    const late = holding((sql) => sql === 'batch', gate.promise)
+    const pause = pauseAgent(call(late.db), agentId)
+    await late.reached
+    await agentService().pauseAgent(agentId)
+    await agentService().resumeAgent(agentId)
+    const resumedAt = (await findAgentById(management, agentId))?.updatedAt ?? 0
+    gate.resolve()
+
+    expect((await pause).status).toBe('paused')
+    expect((await findAgentById(management, agentId))?.updatedAt).toBeGreaterThan(resumedAt)
+    expect(await objectStatus(agentId)).toBe('paused')
+    const moves = (await actions(agentId)).filter((action) => action !== 'agent.create')
+    expect(moves.filter((action) => action === 'agent.pause')).toHaveLength(2)
+    expect(moves.filter((action) => action === 'agent.pause.complete')).toHaveLength(2)
+  })
+
+  it('finds an object behind when its confirmation arrived after a later move', async () => {
+    const agentId = await newAgentId()
+    // Asking for the current state syncs the object, so it starts out confirmed.
+    await agentService().resumeAgent(agentId)
+    const confirmed = await listAgentsForReconcile(management, '', 1000)
+    expect(confirmed.map((behind) => behind.agentId)).not.toContain(agentId)
+    const gate = Promise.withResolvers<void>()
+    const slow = holding((sql) => sql.includes('SET object_status'), gate.promise)
+    const archive = archiveAgent(call(slow.db), agentId)
+    await slow.reached
+    expect(await objectStatus(agentId)).toBe('archived')
+    // A restore's registry write lands before the archive's confirmation; its own sync is lost.
+    const row = await findAgentById(management, agentId)
+    if (!row) throw new Error('Missing agent')
+    await updateStatusStatement(management, {
+      agentId,
+      expected: 'archived',
+      expectedAt: row.updatedAt,
+      status: 'active',
+      updatedAt: row.updatedAt + 1,
+    }).run()
+    gate.resolve()
+    await archive
+
+    const pending = await listAgentsForReconcile(management, '', 1000)
+    expect(pending.map((behind) => behind.agentId)).toContain(agentId)
+    for (let run = 0; run < 3 && (await objectStatus(agentId)) !== 'active'; run++)
+      await reconcile()
+    expect(await objectStatus(agentId)).toBe('active')
+  })
+
+  it('stops running work at reconciliation when the stop of an archive was lost', async () => {
+    const agentId = await newAgentId()
+    const started = Promise.withResolvers<void>()
+    const response = Promise.withResolvers<Response>()
+    let requests = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      requests++
+      started.resolve()
+      init?.signal?.addEventListener('abort', () => response.resolve(textResponse('Too late')))
+      return response.promise
+    })
+    await agentService().sendMessage(agentId, { requestId: 'running', content: 'Hello' })
+    await started.promise
+    // The archive's registry write landed and its stop never reached the object.
+    await updateAgentStatus(management, { status: 'archived', agentId })
+
+    for (let run = 0; run < 3 && (await objectStatus(agentId)) !== 'archived'; run++)
+      await reconcile()
+    expect((await settled(agentId, 'running'))?.status).toBe('unanswered')
+    expect(await objectStatus(agentId)).toBe('archived')
+    expect(requests).toBe(1)
   })
 
   it('audits racing moves from one state once', async () => {

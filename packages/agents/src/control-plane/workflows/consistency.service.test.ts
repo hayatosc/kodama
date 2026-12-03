@@ -4,11 +4,15 @@
  *
  * @module
  */
+import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { openLocalDb } from '../../agent/local-db/local.ts'
+import { deleteCredentialGrantStatement } from '../../credentials/grants.repository.ts'
 import { agentScope } from '../../memory/store/db.ts'
+import { bumpScope, claimRevision } from '../../memory/store/statements.repository.ts'
 import {
   agentService,
   desiredSettings,
@@ -16,24 +20,35 @@ import {
   newAgentId,
   seedOnce,
 } from '../../testing/management.ts'
-import { write } from '../../testing/memory.ts'
+import { context, db as memory, write } from '../../testing/memory.ts'
 import { modelResponse } from '../../testing/rpc.ts'
 import {
+  insertFullUsage,
   listAllCredentialGrants,
   listAuditByTarget,
+  listUsageDailyByAgent,
   updateAgentStatus,
   updateAgentVersionsStatement,
 } from '../../testing/test-db.repository.ts'
+import { usageRecord } from '../../testing/usage.ts'
 import { defaultAgentSettings } from '../config.ts'
 import { managementDb } from '../db.ts'
 import { createAgentModels } from '../models.ts'
 import { findAgentById, insertAgentStatement } from '../registry.repository.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
-import { expireGrantStatements } from '../consistency.repository.ts'
+import {
+  expireGrantStatements,
+  markGrantUnreferencedStatement,
+  moveConsistencyCursor,
+  readConsistencyCursors,
+} from '../consistency.repository.ts'
+import { claimPurgeLease, releasePurgeLease } from '../purge.repository.ts'
+import { ingestUsage } from '../usage.service.ts'
+import { updateConfig } from './agents.service.ts'
 import { CHECK_LIMIT, checkConsistency, consistencyReport } from './consistency.service.ts'
 import { upsertSetting } from '../settings.repository.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
-import { agentR2Prefixes, purgeAgent } from './purge.service.ts'
+import { agentR2Prefixes, continuePurge, purgeAgent } from './purge.service.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
 
@@ -205,6 +220,22 @@ describe('reported anomalies', () => {
   })
 })
 
+describe('memory owned by an agent outside its records', () => {
+  it('reports an unregistered agent known only by its scope revision or checkpoint claim', async () => {
+    const [revised, claimed, skilled] = [uuidv7(), uuidv7(), uuidv7()]
+    await runBatch(memory, [
+      bumpScope(memory, context(), agentScope(revised)),
+      claimRevision(memory, context(), 'checkpoint', claimed, 1),
+      claimRevision(memory, context(), 'skill', `${skilled}/deploy`, 1),
+    ])
+    const findings = await checkAll()
+    for (const agentId of [revised, claimed, skilled])
+      expect(findingsOf(findings, 'orphan_memory', agentId)).toEqual([
+        expect.objectContaining({ detail: 'memory of an unregistered agent' }),
+      ])
+  })
+})
+
 describe('fixed anomalies', () => {
   it('removes a grant only after no version has used it for 30 days', async () => {
     const own = await credential()
@@ -287,6 +318,62 @@ describe('fixed anomalies', () => {
     expect(
       (await listAuditByTarget(management, { targetId: agentId })).map((a) => a.action),
     ).not.toContain('credential.grant.expire')
+  })
+
+  it('does not mark a grant unused that was referenced after the check read it', async () => {
+    const own = await credential()
+    const agentId = await newAgentId()
+    await agentService().grantCredential(own.credentialId, agentId)
+    // Read as unreferenced, then assigned before the marker is written.
+    await agentService().assignCredential(own.credentialId, agentId)
+    const marked = await markGrantUnreferencedStatement(management, {
+      credentialId: own.credentialId,
+      agentId,
+      since: Date.now(),
+    }).run()
+    expect(marked.meta.changes).toBe(0)
+    const findings = await checkAll(Date.now() + 31 * DAY)
+    expect(findingsOf(findings, 'unused_grant', agentId)).toEqual([])
+  })
+
+  it('refuses a version whose grant was removed after the version was validated', async () => {
+    const own = await credential()
+    const agentId = await newAgentId()
+    await agentService().grantCredential(own.credentialId, agentId)
+    const settings = await desiredSettings(agentId)
+    const version = (await findAgentById(management, agentId))?.currentVersion ?? 0
+    const gate = Promise.withResolvers<void>()
+    const reached = Promise.withResolvers<void>()
+    let waiting = true
+    const real = managementDb(env.MANAGEMENT_DB)
+    const held = new Proxy(real, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            if (waiting) {
+              waiting = false
+              reached.resolve()
+              await gate.promise
+            }
+            return target.batch(statements)
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const writing = updateConfig({ ...call(), db: held }, agentId, {
+      requestId: uuidv7(),
+      expectedVersion: version,
+      settings: {
+        ...settings,
+        credentials: { primary: { ...settings.credentials?.primary, openai: own.credentialId } },
+      },
+    })
+    await reached.promise
+    await deleteCredentialGrantStatement(management, own.credentialId, agentId).run()
+    gate.resolve()
+    await expect(writing).rejects.toThrow('credential_unavailable: credential is not granted')
+    expect((await findAgentById(management, agentId))?.currentVersion).toBe(version)
   })
 
   it('resumes a purge stuck for a day', async () => {
@@ -379,12 +466,31 @@ describe('bounded and resumable runs', () => {
     ])
   })
 
-  it('starts over from unreadable stored cursors and reports', async () => {
-    await upsertSetting(management, 'consistency_cursor', '{not json')
+  it('starts over from an unreadable stored report', async () => {
     await upsertSetting(management, 'consistency_report', JSON.stringify({ findings: 'old' }))
     expect(await consistencyReport(call())).toBeUndefined()
     const report = await checkConsistency(call())
     expect(await consistencyReport(call())).toEqual(report)
+  })
+
+  it('moves a cursor only from the one a run read, so a late run never moves it back', async () => {
+    const check = `test-${uuidv7()}`
+    const cursor = async () => (await readConsistencyCursors(management)).get(check)
+    await moveConsistencyCursor(management, check, undefined, 'b')
+    // A run that read no cursor finishes its first page after another run moved past it.
+    await moveConsistencyCursor(management, check, undefined, 'a')
+    expect(await cursor()).toBe('b')
+    await moveConsistencyCursor(management, check, 'b', 'c')
+    await moveConsistencyCursor(management, check, 'b', undefined)
+    expect(await cursor()).toBe('c')
+    await moveConsistencyCursor(management, check, 'c', undefined)
+    expect(await cursor()).toBeUndefined()
+  })
+
+  it('audits a run as whoever started it', async () => {
+    await checkConsistency({ ...call(), source: 'operator' })
+    const audits = await listAuditByTarget(management, { targetId: 'consistency' })
+    expect(audits.at(-1)).toMatchObject({ action: 'consistency.check', source: 'operator' })
   })
 
   it('spreads more rows than a run reads over several runs', async () => {
@@ -432,5 +538,38 @@ describe('bounded and resumable runs', () => {
     })
     prepare.mockRestore()
     expect(findingsOf(await checkAll(), 'orphan_memory', unregistered)).toHaveLength(1)
+  })
+})
+
+describe('overlapping purge runs', () => {
+  it('lets one run hold a purge, and ingests a late page of a purged agent nothing', async () => {
+    const agentId = await newAgentId()
+    const row = usageRecord({ chargedAgentId: agentId })
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      insertFullUsage(local.sql, { ...row, rateLimited: row.rateLimited ? 1 : 0 })
+    })
+    await agentService().deleteAgent(agentId)
+    const later = Date.now() + PURGE_GRACE_MS + DAY
+
+    const leaseId = uuidv7()
+    const now = Date.now()
+    expect(await claimPurgeLease(management, { agentId, leaseId, now, until: now + HOUR })).toBe(
+      true,
+    )
+    expect(await continuePurge(call(later), agentId)).toMatchObject({ held: true })
+    expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
+    await releasePurgeLease(management, agentId, leaseId)
+
+    expect((await purgeAgent(call(later), agentId)).status).toBe('deleted')
+    const totals = async () =>
+      (await listUsageDailyByAgent(management, { chargedAgentId: agentId })).reduce(
+        (sum, bucket) => sum + bucket.attempts,
+        0,
+      )
+    expect(await totals()).toBe(1)
+    // A run that read the same last page before the purge finished commits it afterwards.
+    await ingestUsage(management, agentId, 0, { rows: [row], through: 1, more: false }, later)
+    expect(await totals()).toBe(1)
   })
 })

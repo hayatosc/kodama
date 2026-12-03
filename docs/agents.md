@@ -393,10 +393,16 @@ admitted after a resume or a restore. The audit row's `op_id` names the row vers
 so racing moves from one state are audited once. Asking for the state an agent is already in is a
 harmless repeat; any other move outside the table is refused with `lifecycle_conflict:`.
 
-The registry records the state each object last confirmed taking (`agents.object_status`), together
-with the row version it came from. A move whose object sync failed leaves that record behind, and
-the daily reconciliation syncs every working agent in `active`, `paused`, or `archived` whose object
-has not confirmed its state.
+Each move is also guarded by the row version it read (`updated_at`), so a move that read a state the
+agent has since left and come back to changes nothing and decides again from the latest row.
+
+The registry records the state each object last confirmed taking (`agents.object_status`). Every
+status write clears it, and a confirmation counts only for the row version it came from, so a
+confirmation that arrives after a later move is dropped and leaves the record cleared. A move whose
+object sync or stop failed therefore leaves the record behind, and the daily reconciliation catches
+up every working agent in `active`, `paused`, or `archived` whose object has not confirmed its
+state: the object takes the registry's state and, when that state stops external calls, stops its
+current run and withdraws queued input as the lost stop would have.
 
 - **Pause** (`pauseAgent`): `active` → `pausing` refuses new input at once, because admission
   reads the registry. The object then takes `pausing`, which stops its next model request, tool
@@ -416,7 +422,11 @@ has not confirmed its state.
   reads through `AgentService`, configuration writes and renames, reservations, inbox events,
   messages from other agents, memory jobs about the agent, credential grants and assignments
   (`credential_unavailable:`; `assignCredential(…, 'all')` skips deleted agents), and model
-  requests with its credentials. The object stops as with a pause. A repeated delete returns the row.
+  requests with its credentials: the object's credential store reads the registry on every
+  resolution and refuses any agent whose state stops external calls, so a running turn is refused
+  its next model request even when the stop has not reached the object. Configuration reads
+  (`getConfig`, `configHistory`) are refused too; the registry row itself stays listed. The object
+  stops as with a pause. A repeated delete returns the row.
   The last working agent that is not `deleting` or `deleted` cannot be deleted
   (`lifecycle_conflict:`); the update itself checks that another remains, so two deletes cannot
   both pass. Agents are created only from chat, so one must always be left to create others.
@@ -426,7 +436,9 @@ has not confirmed its state.
   object's copy of its state never leaves `deleting` or `deleted`, so a late writer holding an
   older state cannot reopen it. When stopping the object fails at delete time, the daily cron
   retries the stop until it succeeds (`object_stopped_at`), the stops tried least recently first
-  (`stop_attempted_at`). A configuration version the deleting agent never applied reports
+  (`stop_attempted_at`). No purge step runs before the object confirmed its stop: the due list
+  leaves unstopped agents out, and a purge started any other way tries the stop first and stops
+  when it fails, however long the grace period has passed. A configuration version the deleting agent never applied reports
   `failed`, not `stale`.
 
 After the grace period, the daily cron's purge
@@ -437,15 +449,17 @@ from the step in `purge_state`, and each step is idempotent and writes its own a
 
 1. `management` (one batch): credential grants and references, MCP assignments, intents, requests,
    and proposals, and configuration versions; the slug is released for reuse.
-2. `memory`: the memory agent declines queued jobs about the agent; then its own scope's records
-   with their search terms and ledger rows (each batch's ledger rows belong to exactly the
-   records it deletes), its skills, task progress, extraction checkpoint, scope
-   revision, and archive segment rows are deleted in bounded batches.
+2. `memory`: the memory agent declines queued jobs about the agent; then batches of at most 500
+   rows per table remove the search terms, ledger rows, and revision claims of its own scope's
+   records, the records left with none of them, the ledger rows and revision claims of its skills,
+   tasks, and extraction checkpoint, its skills, task progress, archive segment rows, extraction
+   checkpoint, and scope revision, until a batch removes nothing.
 3. `archive`: its R2 transcript archive (`archive/<uuid>/`) and artifacts (`artifacts/<uuid>/`), a
    bounded number of list pages per prefix per run, so both drain together.
 4. `object`: its remaining usage is ingested into the daily totals, then the object's storage and
    alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge.object` and
-   `agent.purge`). The object starts no new contact call once its purge starts and waits a few
+   `agent.purge`). Tombstones keep their usage history but leave the freshness of usage, which
+   counts only agents that still have an object to ingest. The object starts no new contact call once its purge starts and waits a few
    seconds for those in flight, whose results would otherwise rearm its alarm; while one is still
    pending, nothing is removed and the next run retries.
 
@@ -510,7 +524,7 @@ rows; a disabled principal is refused with `forbidden:`. Roles and permissions a
 | `catalog()`                                                                      | the registered optional tools and the installed model catalog                |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
-and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. Reusing
+and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. The activation and its `agent.activate` audit row are written only while the row is still `provisioning`, so a delete that lands first leaves no activation. Reusing
 `requestId` returns the first agent. Registry rows carry `desiredVersion`, `appliedVersion`, and
 `pending`.
 
@@ -609,7 +623,7 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
    stays applied and reported, and the held version is retried.
 4. Missed versions converge: the object compares the registry's desired version with its own when
    the harness opens, and the daily cron pushes every row where `current_version ≠ applied_version`
-   again, finishes agents stuck in `provisioning`, and syncs objects whose state fell behind
+   again, finishes agents stuck in `provisioning`, and catches up objects whose state fell behind
    ([Lifecycle](#lifecycle))
    ([`src/control-plane/workflows/reconcile.service.ts`](../packages/agents/src/control-plane/workflows/reconcile.service.ts)). Each run takes up to 100
    agents in ID order, starting after the agent the previous run stopped at
@@ -738,10 +752,21 @@ characters, and the full tool list. The approval is bound to a digest of the new
 stored as the deferred call's `tool_digest` (which the MCP invalidation sweep leaves alone): a
 retry consumes it only while the creator's model, credential, and tools still produce the same
 settings, and otherwise asks for a new approval; the creation checks the digest once more and
-refuses with `create_agent_changed:` if the settings moved in between. The `requestId` is derived
-from the creator and the tool task, so a replayed task returns the agent it created. The version
-and audit row record `system` as their source, and the audit row's `detail.createdBy` names the
-creator.
+refuses with `create_agent_changed:` if the settings moved in between. The creation batch opens
+with a fence per passed-on credential that fails the whole batch when the creator's grant of it is
+gone at commit time, so an unassignment that lands after the checks leaves no new agent and no
+grant (`credential_unavailable:`). The `requestId` is derived from the creator and the tool task,
+so a replayed task returns the agent it created. When the creation committed but the approved call
+was interrupted before its result was saved, the approval is already consumed; the precheck sees
+the creation's audit row for that task and lets the replayed call run without one, returning the
+same agent. Another task never matches that audit row, so it still needs its own approval. The
+version and audit row record `system` as their source, and the audit row's `detail.createdBy`
+names the creator.
+
+`create_agent` is one of the default tools, so agents created since have it. An agent created
+before it was (such as an `assistant` seeded earlier) does not, and seeding again leaves existing
+settings as they are. To create agents from chat on such an installation, open Settings, choose the
+agent, add `"create_agent"` to `tools` in its configuration, and save the new version.
 
 ## RPC contract
 
@@ -1511,28 +1536,43 @@ commitment, and reports the rest:
 | `version_drift`     | a desired version written over an hour ago and not applied            | re-push |
 
 - **Bounded and resumable**: each check reads at most 500 rows per run after its own cursor in
-  `system_settings.consistency_cursor`, and commits the cursor before the next check starts. A run
-  over more rows continues in the next run; a check that fails is recorded and resumes from its
-  last committed cursor, and the other checks still run. Within a fixing check, an agent whose fix
+  `consistency_cursors`, and commits the cursor before the next check starts. A run moves a cursor
+  only from the one it read, so a manual run overlapping the cron never moves another check's
+  progress back. A run over more rows continues in the next run; a check that fails is recorded
+  and resumes from its last committed cursor, and the other checks still run. `orphan_memory`
+  walks the memory tables' indexes one agent ID at a time, so a page costs at most a few index
+  seeks per ID however much memory one agent has.
+- **One purge at a time**: every purge run, the cron's or a stuck-purge resume, holds the agent's
+  purge lease (`purge_lease_id`, `purge_lease_until`, 15 minutes) while it runs; a second run
+  finds it held and reports it. Usage ingestion creates no checkpoint for a `deleted` agent, so a
+  page read before the purge finished and committed after it adds nothing. Within a fixing check, an agent whose fix
   throws is reported (`action: 'reported'`) and the rest of the page still runs.
 - **Honest actions**: a finding says `resumed` or `repushed` only when the purge made progress
   or the object applied a newer version; otherwise it is `reported` with what happened. A purge
   step that used up its run's bounds made progress and is `resumed`; one held back by an
   unfinished invocation is `reported`.
-- **Unreadable stored state**: a stored cursor or report that does not parse is ignored, so the
-  run starts its checks over and stores a fresh report.
-- **Grants**: a grant first seen unused gets `unreferenced_since`. Writing a reference to it, in a
-  version or an MCP assignment, clears the marker in the same batch, so a reference made and dropped
-  between two runs still counts as use.
+- **Unreadable stored state**: a stored report that does not parse is ignored, and the run stores a
+  fresh one.
+- **Grants**: a grant first seen unused gets `unreferenced_since`, written only while nothing
+  references it, so a reference made after the read leaves no marker. Writing a reference to it, in
+  a version or an MCP assignment, clears the marker in the same batch, so a reference made and
+  dropped between two runs still counts as use. Every batch that writes references opens a fence
+  per referenced grant that fails the batch when the grant is gone at commit time, so a removal
+  between validation and commit refuses the version (`credential_unavailable:`) instead of storing
+  one the agent cannot use.
   Removal is audited as `credential.grant.expire`. The removal and its audit row check again that
   nothing references the grant, so an assignment made after the read keeps it. Removing a grant
   only narrows access.
 - **Mid-change agents**: agents in `provisioning`, `pausing`, or `deleting` are never reported or
   re-pushed by `credential_status`, `coverage`, `version_drift`, or `orphan_memory`; the purge
-  removes a deleting agent's data. Archive segments are read from their
+  removes a deleting agent's data. `orphan_memory` finds an agent by any row that belongs to it
+  alone: its scope's records and scope revision, skills, task progress, extraction checkpoint,
+  archive segments, and the revision claims of its checkpoint, skills, and tasks; shared records it
+  wrote belong to their space. Archive segments are read from their
   D1 rows, which belong to a registered agent while pruning writes them. Nothing in memory D1 or R2
   is deleted by this check.
-- **Report**: every run is audited as `consistency.check` (target `system:consistency`) with its
+- **Report**: every run is audited as `consistency.check` (target `system:consistency`, source
+  `operator` for a manual run and `system` for the cron) with its
   counts, whether it was complete, and the checks that failed, and is stored as the latest report,
   read with `AgentService.consistencyReport()` (counts, failures, and the first 100 findings). The
   admin UI shows it. `checkConsistency()` runs a check at once; the CLI has
@@ -1554,7 +1594,9 @@ contract with `import type` from `@kodama/agents/protocol` only.
 - **Reads and commands** are SvelteKit remote functions (`pages/workspace/api/workspace.remote.ts`):
   the registry with unread counts, an agent's configuration, reservations, notifications,
   memories, and deferred calls, `catalog()`, `sendMessage`, `cancel`, `resolveDeferredCall`, and a
-  model-and-tools edit written with `updateConfig` on top of the version it was made from.
+  model-and-tools edit written with `updateConfig` on top of the version it was made from. The
+  browser issues each message's `requestId` and reuses it when it sends the same message again
+  after an unknown outcome; a message also waits for the settings edits made before it.
 - **Settings**: a modal over the workspace, opened by the sidebar's settings button and kept in
   the URL fragment (`#settings/<section>`, `#settings/agents/<uuid>`), so Back closes it and a
   link opens it in place. Its sections call the management methods above, the credential methods,

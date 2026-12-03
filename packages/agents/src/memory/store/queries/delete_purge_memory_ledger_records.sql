@@ -1,4 +1,8 @@
 DELETE FROM memory_ledger
-WHERE target = 'record' AND target_id IN (
-  SELECT id FROM memory_records WHERE scope = :scope ORDER BY id LIMIT :limit
+WHERE seq IN (
+  SELECT l.seq
+  FROM memory_records AS r
+  JOIN memory_ledger AS l ON l.target = 'record' AND l.target_id = r.id
+  WHERE r.scope = :scope
+  LIMIT :limit
 );

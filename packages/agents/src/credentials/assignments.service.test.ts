@@ -80,3 +80,25 @@ it('assigns all agents and unassigns one without revoking the shared key', async
   expect(coverage.agents).toHaveLength(all.agents.length - 1)
   expect(coverage.references.some((ref) => ref.agentId === first.agentId)).toBe(false)
 })
+
+it('unassigns a revoked credential from the agents that still select it', async () => {
+  const db = managementDb(env.MANAGEMENT_DB)
+  await exports.default.seed()
+  const registered = (await listAllAgents(db)).find((row) => row.kind === 'working')
+  if (!registered) throw new Error('Missing working agent')
+  const credential = await exports.default.putCredential({
+    requestId: uuidv7(),
+    provider: 'openai',
+    secret: 'sk-revoked-unassign-1234',
+  })
+  await exports.default.assignCredential(credential.credentialId, registered.agentId)
+  await exports.default.revokeCredential(credential.credentialId)
+  const revoked = await exports.default.credentialCoverage(credential.credentialId)
+  expect(revoked.credential.status).toBe('revoked')
+  expect(revoked.references.some((ref) => ref.agentId === registered.agentId)).toBe(true)
+
+  await exports.default.unassignCredential(credential.credentialId, registered.agentId)
+  const after = await exports.default.credentialCoverage(credential.credentialId)
+  expect(after.references.some((ref) => ref.agentId === registered.agentId)).toBe(false)
+  expect(await findCredentialGrant(db, credential.credentialId, registered.agentId)).toBeUndefined()
+})

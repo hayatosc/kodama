@@ -87,9 +87,35 @@ export function insertAgentCredentialRefStatement(
 }
 
 /**
+ * Statements to put first and last in a batch that relies on `holderId` holding a grant of every
+ * credential `settings` selects: the first fail the whole batch with a constraint error when, at
+ * commit time, one of those grants is gone.
+ */
+export function heldGrantFences(
+  db: ManagementDb,
+  holderId: string,
+  settings: AgentSettings,
+): { open: D1PreparedStatement[]; close: D1PreparedStatement[] } {
+  const fences = Object.values(settings.credentials?.primary ?? {}).map((credentialId) => ({
+    operationId: crypto.randomUUID(),
+    credentialId,
+    agentId: holderId,
+  }))
+  return {
+    open: fences.map((fence) => prepareQuery(db, queries.insertGrantWriteFence, fence)),
+    close: fences.map(({ operationId }) =>
+      prepareQuery(db, queries.deleteGrantWriteFence, { operationId }),
+    ),
+  }
+}
+
+/**
  * Prepare statements replacing an agent's credential reference reverse index. Each reference
  * clears its grant's unused marker in the same batch, so a reference made and dropped between two
- * consistency runs still counts as use.
+ * consistency runs still counts as use. The batch also fails as a whole when a referenced grant
+ * is gone at commit time ({@link heldGrantFences}), so a grant removed after the references were
+ * validated cannot leave a version that selects a credential the agent may not use. Grants the
+ * same batch inserts must come before these statements.
  */
 export function referenceStatements(
   db: ManagementDb,
@@ -99,10 +125,13 @@ export function referenceStatements(
   const rows = Object.entries(settings.credentials?.primary ?? {}).map(
     ([provider, credentialId]) => ({ agentId, provider, credentialId }),
   )
+  const fences = heldGrantFences(db, agentId, settings)
   return [
+    ...fences.open,
     prepareQuery(db, queries.deleteAgentCredentialRefs, { agentId }),
     ...rows.map((row) => prepareQuery(db, queries.insertAgentCredentialRef, row)),
     ...rows.map((row) => markGrantReferencedStatement(db, row)),
+    ...fences.close,
   ]
 }
 
