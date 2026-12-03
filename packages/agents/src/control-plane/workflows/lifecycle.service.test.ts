@@ -231,4 +231,27 @@ describe('refused moves', () => {
     expect(await rpcRejection(agentService().pauseAgent(MEMORY_AGENT_ID))).toMatch(/Unknown agent/)
     expect(await registryStatus(MEMORY_AGENT_ID)).toBe('active')
   })
+
+  it('keeps the last working agent, so one remains to create others', async () => {
+    const agentId = await newAgentId()
+    const others = (await agentService().listAgents()).filter(
+      (agent) =>
+        agent.kind === 'working' &&
+        agent.agentId !== agentId &&
+        agent.status !== 'deleting' &&
+        agent.status !== 'deleted',
+    )
+    for (const other of others)
+      await updateAgentStatus(management, { agentId: other.agentId, status: 'deleted' })
+    try {
+      expect(await rpcRejection(agentService().deleteAgent(agentId))).toMatch(
+        /lifecycle_conflict: cannot delete .*: it is the last working agent/,
+      )
+      expect(await registryStatus(agentId)).toBe('active')
+    } finally {
+      for (const other of others)
+        await updateAgentStatus(management, { agentId: other.agentId, status: other.status })
+    }
+    expect((await agentService().deleteAgent(agentId)).status).toBe('deleting')
+  })
 })

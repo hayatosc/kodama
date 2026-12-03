@@ -407,7 +407,8 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
    * keeps its row as a `deleted` tombstone so its UUID is never reused. Its slug is freed.
    *
    * @throws {@link TypeError} When the agent is unknown or dedicated.
-   * @throws {@link Error} Starting `lifecycle_conflict:`, while the agent is pausing.
+   * @throws {@link Error} Starting `lifecycle_conflict:`, while the agent is pausing, or when it is
+   *   the last working agent that is not being deleted.
    */
   async deleteAgent(agentId: string): Promise<AgentSummary> {
     return lifecycle.deleteAgent(this.#call(), parseAgentId(agentId))

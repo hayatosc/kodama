@@ -417,6 +417,9 @@ has not confirmed its state.
   messages from other agents, memory jobs about the agent, credential grants and assignments
   (`credential_unavailable:`; `assignCredential(…, 'all')` skips deleted agents), and model
   requests with its credentials. The object stops as with a pause. A repeated delete returns the row.
+  The last working agent that is not `deleting` or `deleted` cannot be deleted
+  (`lifecycle_conflict:`); the update itself checks that another remains, so two deletes cannot
+  both pass. Agents are created only from chat, so one must always be left to create others.
   Writes that check the registry before their batch (renames, configuration versions, credential
   grants and assignments) also open the batch with a fence row that fails the whole batch when the
   agent is `deleting` or `deleted` at commit time, so a delete that lands in between wins. The
@@ -731,9 +734,14 @@ granted in the creation batch; when the creator has none, the call fails with
 runs the same checks (name, slug, model, tools, that the creator still holds an active grant of the
 credential, and that the slug is free), so a request that cannot succeed fails at once instead of
 consuming an approval. The approval reason then names the model, the credential's last four
-characters, and the full tool list. The `requestId` is derived from the creator and the tool task,
-so a replayed task returns the agent it created. The version and audit row record `system` as their
-source, and the audit row's `detail.createdBy` names the creator.
+characters, and the full tool list. The approval is bound to a digest of the new agent's settings,
+stored as the deferred call's `tool_digest` (which the MCP invalidation sweep leaves alone): a
+retry consumes it only while the creator's model, credential, and tools still produce the same
+settings, and otherwise asks for a new approval; the creation checks the digest once more and
+refuses with `create_agent_changed:` if the settings moved in between. The `requestId` is derived
+from the creator and the tool task, so a replayed task returns the agent it created. The version
+and audit row record `system` as their source, and the audit row's `detail.createdBy` names the
+creator.
 
 ## RPC contract
 

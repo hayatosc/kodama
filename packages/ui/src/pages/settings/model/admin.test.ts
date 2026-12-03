@@ -19,17 +19,35 @@ import {
   SLUG_PATTERN,
   usageLabel,
 } from './admin.js'
+import type { AgentSummary } from '@kodama/agents/protocol'
 
 describe('movesOf', () => {
+  const other = { agentId: 'other', kind: 'working', status: 'active' } as const
+  const row = (status: AgentSummary['status'], kind: AgentSummary['kind'] = 'working') => ({
+    agentId: 'agent',
+    kind,
+    status,
+  })
+
   it('offers the moves each state allows, and none for dedicated or deleted agents', () => {
-    expect(movesOf({ kind: 'working', status: 'active' })).toEqual(['pause', 'archive', 'delete'])
-    expect(movesOf({ kind: 'working', status: 'paused' })).toEqual(['resume', 'archive', 'delete'])
-    expect(movesOf({ kind: 'working', status: 'pausing' })).toEqual(['resume'])
-    expect(movesOf({ kind: 'working', status: 'archived' })).toEqual(['restore', 'delete'])
-    expect(movesOf({ kind: 'working', status: 'deleting' })).toEqual([])
-    expect(movesOf({ kind: 'dedicated', status: 'active' })).toEqual([])
+    const moves = (agent: ReturnType<typeof row>) => movesOf(agent, [agent, other])
+    expect(moves(row('active'))).toEqual(['pause', 'archive', 'delete'])
+    expect(moves(row('paused'))).toEqual(['resume', 'archive', 'delete'])
+    expect(moves(row('pausing'))).toEqual(['resume'])
+    expect(moves(row('archived'))).toEqual(['restore', 'delete'])
+    expect(moves(row('deleting'))).toEqual([])
+    expect(moves(row('active', 'dedicated'))).toEqual([])
     expect(confirms('delete')).toBe(true)
     expect(confirms('pause')).toBe(false)
+  })
+
+  it('does not offer to delete the last working agent', () => {
+    const agent = row('active')
+    expect(movesOf(agent, [agent])).toEqual(['pause', 'archive'])
+    expect(movesOf(agent, [agent, { ...other, status: 'deleting' }])).toEqual(['pause', 'archive'])
+    expect(movesOf(agent, [agent, { ...other, kind: 'dedicated' }])).toEqual(['pause', 'archive'])
+    expect(movesOf(agent, [agent, { ...other, status: 'archived' }])).toContain('delete')
+    expect(movesOf(agent, undefined)).toEqual(['pause', 'archive'])
   })
 })
 
