@@ -46,8 +46,8 @@ const AGENTS_PER_RUN = 5
 /** Rows per memory table per batch, and batches per run. */
 const MEMORY_BATCH = 500
 const MEMORY_ROUNDS = 20
-/** R2 list pages (of up to 1000 keys) deleted per run. */
-const R2_PAGES = 10
+/** R2 list pages (of up to 1000 keys) deleted per prefix per run. */
+const R2_PAGES_PER_PREFIX = 5
 /** Usage pages ingested before the object is removed. */
 const USAGE_PAGES = 20
 
@@ -58,8 +58,20 @@ export interface PurgeResult {
 }
 
 /** The R2 key prefixes of an agent's data: its transcript archive and its artifacts. */
-export function agentR2Prefixes(agentId: string): string[] {
+export function agentR2Prefixes(agentId: string): [archive: string, artifacts: string] {
   return [`archive/${agentId}/`, `artifacts/${encodeURIComponent(agentId)}/`]
+}
+
+/** The audit row of one finished purge step. */
+function stepAudit(call: PurgeCall, row: AgentRow, step: PurgeState): D1PreparedStatement {
+  return auditIgnoreStatement(call.db, {
+    opId: `agent.purge.${step}:${row.agentId}`,
+    at: call.now,
+    source: 'system',
+    action: `agent.purge.${step}`,
+    targetKind: 'agent',
+    targetId: row.agentId,
+  })
 }
 
 /**
@@ -81,14 +93,7 @@ async function advance(
       next,
       releaseSlug: expected === 'management',
     }),
-    auditIgnoreStatement(call.db, {
-      opId: `agent.purge.${expected}:${row.agentId}`,
-      at: call.now,
-      source: 'system',
-      action: `agent.purge.${expected}`,
-      targetKind: 'agent',
-      targetId: row.agentId,
-    }),
+    stepAudit(call, row, expected),
   ])
 }
 
@@ -108,17 +113,27 @@ async function purgeMemory(call: PurgeCall, row: AgentRow): Promise<boolean> {
   return false
 }
 
-async function purgeArchive(call: PurgeCall, row: AgentRow): Promise<boolean> {
-  let pages = 0
-  for (const prefix of agentR2Prefixes(row.agentId)) {
-    while (true) {
-      if (pages >= R2_PAGES) return false
-      const listed = await call.env.ARCHIVE.list({ prefix, limit: 1000 })
-      if (listed.objects.length === 0) break
-      await call.env.ARCHIVE.delete(listed.objects.map((object) => object.key))
-      pages++
-    }
+/**
+ * Delete up to `R2_PAGES_PER_PREFIX` pages of keys under `prefix`.
+ *
+ * @returns Whether the prefix is empty.
+ */
+async function drainPrefix(call: PurgeCall, prefix: string): Promise<boolean> {
+  for (let page = 0; page < R2_PAGES_PER_PREFIX; page++) {
+    const listed = await call.env.ARCHIVE.list({ prefix, limit: 1000 })
+    if (listed.objects.length === 0) return true
+    await call.env.ARCHIVE.delete(listed.objects.map((object) => object.key))
   }
+  return (await call.env.ARCHIVE.list({ prefix, limit: 1 })).objects.length === 0
+}
+
+// Each prefix has its own budget, so a long transcript archive does not hold back the artifacts.
+async function purgeArchive(call: PurgeCall, row: AgentRow): Promise<boolean> {
+  let drained = true
+  for (const prefix of agentR2Prefixes(row.agentId)) {
+    if (!(await drainPrefix(call, prefix))) drained = false
+  }
+  if (!drained) return false
   await advance(call, row, 'archive', 'object')
   return true
 }
@@ -129,6 +144,7 @@ async function purgeObject(call: PurgeCall, row: AgentRow): Promise<boolean> {
   await call.env.AGENTS.getByName(row.objectName).purgeStorage()
   await runBatch(call.db, [
     ...purgedStatements(call.db, { agentId: row.agentId, updatedAt: call.now }),
+    stepAudit(call, row, 'object'),
     auditIgnoreStatement(call.db, {
       opId: `agent.purge:${row.agentId}`,
       at: call.now,
