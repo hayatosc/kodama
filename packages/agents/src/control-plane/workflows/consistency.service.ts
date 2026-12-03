@@ -39,7 +39,7 @@ import {
 } from '../consistency.repository.ts'
 import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { pushDesired } from './agents.service.ts'
-import { purgeAgent } from './purge.service.ts'
+import { continuePurge } from './purge.service.ts'
 import type { PurgeCall } from './purge.service.ts'
 
 /** Rows each check reads per run. */
@@ -154,13 +154,16 @@ async function stuckPurges(call: PurgeCall, cursor: string): Promise<CheckResult
   for (const row of rows) {
     const from = row.purgeState ?? 'management'
     try {
-      const after = await purgeAgent(call, row.agentId)
+      const { row: after, held } = await continuePurge(call, row.agentId)
       const to = after.status === 'deleted' ? 'deleted' : (after.purgeState ?? 'management')
+      // A step that used up this run's bounds made progress, and the next purge run continues it.
       findings.push({
         check: 'stuck_purge',
         agentId: row.agentId,
-        detail: `purge stuck at ${from}; now ${to}`,
-        action: to === from ? 'reported' : 'resumed',
+        detail: held
+          ? `purge stuck at ${from}; now ${to}, held back by an unfinished invocation`
+          : `purge stuck at ${from}; now ${to}${to === from ? ', continuing within run bounds' : ''}`,
+        action: held && to === from ? 'reported' : 'resumed',
       })
     } catch (error) {
       // One agent's failure is reported and does not hold back the rest of the page.
@@ -266,9 +269,32 @@ const ReportSchema = v.object({
   ),
 })
 
+/**
+ * A stored setting parsed with `schema`, or `undefined` when it is missing or unreadable. Both
+ * settings are rebuilt by the next run, so a hand-edited or older row must not stop the checks.
+ */
+async function storedSetting<T extends v.GenericSchema>(
+  call: Pick<PurgeCall, 'db'>,
+  key: 'consistency_cursor' | 'consistency_report',
+  schema: T,
+): Promise<v.InferOutput<T> | undefined> {
+  const raw = await findSettingJson(call.db, key)
+  if (raw === undefined) return undefined
+  let json: unknown
+  try {
+    json = JSON.parse(raw)
+  } catch {
+    console.warn(`Ignoring unreadable ${key}`)
+    return undefined
+  }
+  const parsed = v.safeParse(schema, json)
+  if (parsed.success) return parsed.output
+  console.warn(`Ignoring unreadable ${key}`)
+  return undefined
+}
+
 async function readCursors(call: PurgeCall): Promise<Map<ConsistencyCheck, string>> {
-  const raw = await findSettingJson(call.db, 'consistency_cursor')
-  const stored = raw === undefined ? {} : v.parse(CursorsSchema, JSON.parse(raw))
+  const stored = (await storedSetting(call, 'consistency_cursor', CursorsSchema)) ?? {}
   const cursors = new Map<ConsistencyCheck, string>()
   for (const check of CONSISTENCY_CHECKS) {
     const cursor = stored[check]
@@ -339,10 +365,9 @@ export async function checkConsistency(call: PurgeCall): Promise<ConsistencyRepo
   return report
 }
 
-/** The latest stored run, or `undefined` before the first. */
+/** The latest stored run, or `undefined` before the first or when the stored one is unreadable. */
 export async function consistencyReport(
   call: Pick<PurgeCall, 'db'>,
 ): Promise<ConsistencyReport | undefined> {
-  const raw = await findSettingJson(call.db, 'consistency_report')
-  return raw === undefined ? undefined : v.parse(ReportSchema, JSON.parse(raw))
+  return storedSetting(call, 'consistency_report', ReportSchema)
 }

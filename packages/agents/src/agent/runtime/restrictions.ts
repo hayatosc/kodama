@@ -17,6 +17,11 @@ import type { AgentSettings, AgentStatus } from '../../protocol.ts'
 /** The storage key of the object's copy of its registry state. */
 export const STATUS_KEY = 'kodama:status'
 
+/** Whether `status` is a deleted agent's, which never changes back. */
+export function isRemovedStatus(status: AgentStatus | undefined): boolean {
+  return status === 'deleting' || status === 'deleted'
+}
+
 /** Why the object may not make an external call now, or `undefined` when it may. */
 export type Refusal = () => string | undefined
 

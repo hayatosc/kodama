@@ -33,6 +33,7 @@ import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '..
 import type { AgentRow, ManagementDb, VersionRow } from '../db.ts'
 import {
   activateAgentStatement,
+  agentWriteFence,
   commitMcpFenceAgentAssignmentStatement,
   insertAgentStatement,
   renameAgentStatement,
@@ -267,8 +268,10 @@ export async function renameAgent(
   change: RenameAgentRequest,
 ): Promise<AgentSummary> {
   assertNotRemoved(await agentRow(call.db, agentId))
+  const [fence, release] = agentWriteFence(call.db, agentId)
   try {
     await runBatch(call.db, [
+      fence,
       renameAgentStatement(call.db, {
         displayName: change.displayName ?? null,
         updateSlug: change.slug === undefined ? 0 : 1,
@@ -285,11 +288,13 @@ export async function renameAgent(
         targetId: agentId,
         detail: { ...change },
       }),
+      release,
     ])
   } catch (error) {
     if (isConstraintError(error) && /agents\.slug/.test(errorText(error))) {
       throw new TypeError(`slug is taken: ${change.slug}`)
     }
+    if (isConstraintError(error)) assertNotRemoved(await agentRow(call.db, agentId))
     throw error
   }
   return getAgent(call, agentId)
@@ -354,8 +359,10 @@ async function writeVersion(
     ...(write.comment === undefined ? {} : { comment: write.comment }),
     ...(write.rollbackOf === undefined ? {} : { rollbackOf: write.rollbackOf }),
   }
+  const [fence, release] = agentWriteFence(call.db, agentId)
   try {
     await runBatch(call.db, [
+      fence,
       ...writeVersionStatements(
         call.db,
         { source: call.source, now: call.now, opId: write.opId },
@@ -366,15 +373,21 @@ async function writeVersion(
       ),
       ...mcpFences,
       ...referenceStatements(call.db, agentId, write.settings),
+      release,
     ])
   } catch (error) {
     if (!isConstraintError(error)) throw error
+    assertNotRemoved(await agentRow(call.db, agentId))
     const replay = await replayed()
     if (replay !== undefined) return replay
     throw versionConflict(agentId, write.expected)
   }
   const version = write.expected + 1
-  return { version, apply: await pushVersion(call.env, call.db, row, version, write.settings) }
+  // Read again: a deletion committed after the batch must not be overwritten by the push.
+  const written = await agentRow(call.db, agentId)
+  if (isRemoved(written))
+    return { version, apply: { state: 'stale', appliedVersion: written.appliedVersion } }
+  return { version, apply: await pushVersion(call.env, call.db, written, version, write.settings) }
 }
 
 /**

@@ -26,7 +26,23 @@ export function deleteAgentStatement(
   return prepareQuery(db, queries.updateAgentDelete, params)
 }
 
-/** Deleting agents whose grace period has passed, the longest waiting first. */
+/** Deleting agents whose object has not confirmed it stopped, before the purge reaches it. */
+export async function listUnstoppedDeletes(db: ManagementDb, limit: number): Promise<AgentRow[]> {
+  const rows = await queries.listAgentsUnstopped.run(db, { limit })
+  return rows.map(parseAgentRow)
+}
+
+/** Record that a deleting agent's object holds `deleting` and its run was stopped. */
+export async function markObjectStopped(db: ManagementDb, agentId: string, at: number) {
+  await queries.updateObjectStopped.run(db, { agentId, at })
+}
+
+/** Record a purge attempt, which moves the agent behind the other due agents. */
+export async function markPurgeAttempted(db: ManagementDb, agentId: string, at: number) {
+  await queries.updatePurgeAttempted.run(db, { agentId, at })
+}
+
+/** Deleting agents whose grace period has passed, the least recently tried first. */
 export async function listDuePurges(
   db: ManagementDb,
   now: number,

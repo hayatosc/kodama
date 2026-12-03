@@ -13,5 +13,5 @@ SELECT
   updated_at AS updatedAt
 FROM agents
 WHERE status = 'deleting' AND purge_after <= :now
-ORDER BY purge_after ASC, agent_id ASC
+ORDER BY COALESCE(purge_attempted_at, 0) ASC, purge_after ASC, agent_id ASC
 LIMIT :limit;

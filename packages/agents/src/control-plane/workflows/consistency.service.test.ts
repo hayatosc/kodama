@@ -24,7 +24,9 @@ import { findAgentById, insertAgentStatement } from '../registry.repository.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
 import { expireGrantStatements } from '../consistency.repository.ts'
 import { CHECK_LIMIT, checkConsistency, consistencyReport } from './consistency.service.ts'
+import { upsertSetting } from '../settings.repository.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
+import { agentR2Prefixes, purgeAgent } from './purge.service.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
 
@@ -234,6 +236,24 @@ describe('fixed anomalies', () => {
     expect((await findAgentById(management, agentId))?.status).toBe('deleted')
   })
 
+  it('counts a purge that used up its run bounds as resumed, not as needing the operator', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const agentId = await newAgentId()
+    await agentService().deleteAgent(agentId)
+    const [archive] = agentR2Prefixes(agentId)
+    await env.ARCHIVE.put(`${archive}object`, 'x')
+    // The archive never drains within a run, as with a very long transcript archive.
+    vi.spyOn(env.ARCHIVE, 'delete').mockResolvedValue()
+    const due = Date.now() + PURGE_GRACE_MS + DAY
+    expect(await purgeAgent(call(due), agentId)).toMatchObject({ purgeState: 'archive' })
+    expect(findingsOf(await checkAll(due + 2 * DAY), 'stuck_purge', agentId)).toEqual([
+      expect.objectContaining({
+        action: 'resumed',
+        detail: 'purge stuck at archive; now archive, continuing within run bounds',
+      }),
+    ])
+  })
+
   it('re-pushes a version left unapplied for more than an hour', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
     const agentId = await newAgentId()
@@ -290,6 +310,14 @@ describe('bounded and resumable runs', () => {
         detail: 'purge stuck at management; now deleted',
       }),
     ])
+  })
+
+  it('starts over from unreadable stored cursors and reports', async () => {
+    await upsertSetting(management, 'consistency_cursor', '{not json')
+    await upsertSetting(management, 'consistency_report', JSON.stringify({ findings: 'old' }))
+    expect(await consistencyReport(call())).toBeUndefined()
+    const report = await checkConsistency(call())
+    expect(await consistencyReport(call())).toEqual(report)
   })
 
   it('spreads more rows than a run reads over several runs', async () => {
