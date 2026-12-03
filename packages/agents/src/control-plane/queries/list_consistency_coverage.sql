@@ -4,7 +4,7 @@ SELECT
 FROM agents AS agent
 JOIN agent_config_versions AS version
   ON version.agent_id = agent.agent_id AND version.version = agent.current_version
-WHERE agent.status NOT IN ('provisioning', 'deleting', 'deleted')
+WHERE agent.status NOT IN ('provisioning', 'pausing', 'deleting', 'deleted')
   AND agent.agent_id > :cursor
   AND NOT EXISTS (
     SELECT 1
