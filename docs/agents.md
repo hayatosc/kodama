@@ -421,9 +421,10 @@ step is idempotent and writes its own audit row:
    with their search terms and ledger rows, its skills, task progress, extraction checkpoint, scope
    revision, and archive segment rows are deleted in bounded batches.
 3. `archive`: its R2 transcript archive (`archive/<uuid>/`) and artifacts (`artifacts/<uuid>/`), a
-   bounded number of list pages per run.
+   bounded number of list pages per prefix per run, so both drain together.
 4. `object`: its remaining usage is ingested into the daily totals, then the object's storage and
-   alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge`).
+   alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge.object` and
+   `agent.purge`).
 
 Shared-space records (including ones the agent wrote), shared credentials, daily usage totals, and
 the audit log stay. The UUID is never reused. Because an object's constructor opens its tables,

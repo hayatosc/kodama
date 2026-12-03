@@ -170,6 +170,7 @@ describe('purge', () => {
         'agent.purge.management',
         'agent.purge.memory',
         'agent.purge.archive',
+        'agent.purge.object',
         'agent.purge',
       ]),
     )
@@ -195,6 +196,23 @@ describe('purge', () => {
     list.mockRestore()
     expect(await purgeLater(agentId)).toMatchObject({ status: 'deleted', purgeState: 'done' })
     expect(await r2Keys(agentId)).toEqual([])
+  })
+
+  it('drains the artifacts while a long transcript archive takes several runs', async () => {
+    const { agentId } = await populatedAgent()
+    await agentService().deleteAgent(agentId)
+    const [archive, artifacts] = agentR2Prefixes(agentId)
+    const remove = env.ARCHIVE.delete.bind(env.ARCHIVE)
+    // The transcript archive never runs out within one run's budget.
+    const spy = vi
+      .spyOn(env.ARCHIVE, 'delete')
+      .mockImplementation(async (keys) =>
+        [keys].flat().every((key) => key.startsWith(archive)) ? undefined : remove(keys),
+      )
+    expect(await purgeLater(agentId)).toMatchObject({ status: 'deleting', purgeState: 'archive' })
+    spy.mockRestore()
+    expect((await env.ARCHIVE.list({ prefix: artifacts })).objects).toEqual([])
+    expect(await purgeLater(agentId)).toMatchObject({ status: 'deleted', purgeState: 'done' })
   })
 
   it('never recreates a purged object from late jobs, sweeps, or messages', async () => {
