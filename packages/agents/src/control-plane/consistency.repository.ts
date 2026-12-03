@@ -47,12 +47,37 @@ export function markGrantReferencedStatement(
   return prepareQuery(db, queries.updateGrantReferenced, params)
 }
 
-/** Prepare removing a grant unreferenced since `before` or earlier. */
-export function deleteExpiredGrantStatement(
+/**
+ * Prepare removing a grant unreferenced since `before` or earlier, with its audit row first.
+ * Both check again that nothing references the grant, so an assignment made after the read keeps
+ * it. Run them in this order in one batch; the second statement's changes tell whether it was
+ * removed.
+ */
+export function expireGrantStatements(
   db: ManagementDb,
-  params: { credentialId: string; agentId: string; before: number },
-): D1PreparedStatement {
-  return prepareQuery(db, queries.deleteExpiredGrant, params)
+  params: {
+    credentialId: string
+    agentId: string
+    before: number
+    opId: string
+    at: number
+    detailJson: string
+  },
+): [audit: D1PreparedStatement, remove: D1PreparedStatement] {
+  const grant = {
+    credentialId: params.credentialId,
+    agentId: params.agentId,
+    before: params.before,
+  }
+  return [
+    prepareQuery(db, queries.insertGrantExpireAudit, {
+      ...grant,
+      opId: params.opId,
+      at: params.at,
+      detailJson: params.detailJson,
+    }),
+    prepareQuery(db, queries.deleteExpiredGrant, grant),
+  ]
 }
 
 /** Deleting agents whose grace period ended before `before`. */

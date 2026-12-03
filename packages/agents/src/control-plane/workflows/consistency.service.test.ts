@@ -22,6 +22,7 @@ import { managementDb } from '../db.ts'
 import { createAgentModels } from '../models.ts'
 import { findAgentById, insertAgentStatement } from '../registry.repository.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
+import { expireGrantStatements } from '../consistency.repository.ts'
 import { CHECK_LIMIT, checkConsistency, consistencyReport } from './consistency.service.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
 // Load the provider outside short-lived DO requests.
@@ -60,6 +61,16 @@ function findingsOf<F extends { check: string; agentId: string }>(
   agentId: string,
 ): F[] {
   return findings.filter((finding) => finding.check === check && finding.agentId === agentId)
+}
+
+/** Make every call to the object of `agentId` throw. */
+async function failObject(agentId: string) {
+  const objectName = (await findAgentById(management, agentId))?.objectName
+  const getByName = env.AGENTS.getByName.bind(env.AGENTS)
+  vi.spyOn(env.AGENTS, 'getByName').mockImplementation((name, options) => {
+    if (name === objectName) throw new Error('object unreachable')
+    return getByName(name, options)
+  })
 }
 
 async function credential(provider = 'openai') {
@@ -179,6 +190,36 @@ describe('fixed anomalies', () => {
     expect(removed.filter((finding) => finding.detail.includes(own.credentialId))).toEqual([])
   })
 
+  it('keeps a grant that is referenced again between the read and the removal', async () => {
+    const own = await credential()
+    const agentId = await newAgentId()
+    await agentService().grantCredential(own.credentialId, agentId)
+    const now = Date.now()
+    await checkAll(now)
+    // Read as unused for 31 days, then assigned before the removal runs.
+    await agentService().assignCredential(own.credentialId, agentId)
+    const results = await runBatch(
+      management,
+      expireGrantStatements(management, {
+        credentialId: own.credentialId,
+        agentId,
+        before: now + DAY,
+        opId: `credential.grant.expire:${own.credentialId}:${agentId}:race`,
+        at: now + 31 * DAY,
+        detailJson: '{}',
+      }),
+    )
+    expect(results.map((result) => result.meta.changes)).toEqual([0, 0])
+    expect(
+      (await listAllCredentialGrants(management)).some(
+        (grant) => grant.agentId === agentId && grant.credentialId === own.credentialId,
+      ),
+    ).toBe(true)
+    expect(
+      (await listAuditByTarget(management, { targetId: agentId })).map((a) => a.action),
+    ).not.toContain('credential.grant.expire')
+  })
+
   it('resumes a purge stuck for a day', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
     const agentId = await newAgentId()
@@ -208,6 +249,49 @@ describe('fixed anomalies', () => {
 })
 
 describe('bounded and resumable runs', () => {
+  it('reports a re-push that does not apply instead of claiming it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const failing = await newAgentId()
+    const healthy = await newAgentId()
+    for (const agentId of [failing, healthy]) {
+      await runBatch(management, [
+        updateAgentVersionsStatement(management, { agentId, currentVersion: 1, appliedVersion: 0 }),
+      ])
+    }
+    await failObject(failing)
+    const findings = await checkAll(Date.now() + 2 * HOUR)
+    expect(findingsOf(findings, 'version_drift', failing)).toEqual([
+      expect.objectContaining({
+        action: 'reported',
+        detail: 'applied 0 of 1; re-push did not apply (failed)',
+      }),
+    ])
+    expect(findingsOf(findings, 'version_drift', healthy)).toEqual([
+      expect.objectContaining({ action: 'repushed' }),
+    ])
+  })
+
+  it('reports an agent whose purge fails and resumes the rest of the page', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const failing = await newAgentId()
+    const healthy = await newAgentId()
+    for (const agentId of [failing, healthy]) await agentService().deleteAgent(agentId)
+    await failObject(failing)
+    const findings = await checkAll(Date.now() + PURGE_GRACE_MS + 2 * DAY)
+    expect(findingsOf(findings, 'stuck_purge', failing)).toEqual([
+      expect.objectContaining({
+        action: 'reported',
+        detail: 'purge stuck at management; resuming failed (Error)',
+      }),
+    ])
+    expect(findingsOf(findings, 'stuck_purge', healthy)).toEqual([
+      expect.objectContaining({
+        action: 'resumed',
+        detail: 'purge stuck at management; now deleted',
+      }),
+    ])
+  })
+
   it('spreads more rows than a run reads over several runs', async () => {
     const agentIds = Array.from({ length: CHECK_LIMIT + 5 }, () => uuidv7())
     for (let i = 0; i < agentIds.length; i += 50)

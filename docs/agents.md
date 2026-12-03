@@ -1452,9 +1452,14 @@ commitment, and reports the rest:
 - **Bounded and resumable**: each check reads at most 500 rows per run after its own cursor in
   `system_settings.consistency_cursor`, and commits the cursor before the next check starts. A run
   over more rows continues in the next run; a check that fails is recorded and resumes from its
-  last committed cursor, and the other checks still run.
+  last committed cursor, and the other checks still run. Within a fixing check, an agent whose fix
+  throws is reported (`action: 'reported'`) and the rest of the page still runs.
+- **Honest actions**: a finding says `resumed` or `repushed` only when the purge moved on or the
+  object applied a newer version; otherwise it is `reported` with what happened.
 - **Grants**: a grant first seen unused gets `unreferenced_since`; a later reference clears it.
-  Removal is audited as `credential.grant.expire`. Removing a grant only narrows access.
+  Removal is audited as `credential.grant.expire`. The removal and its audit row check again that
+  nothing references the grant, so an assignment made after the read keeps it. Removing a grant
+  only narrows access.
 - **No false orphans**: agents in `provisioning`, `pausing`, or `deleting` are mid-change and are
   never reported; the purge removes a deleting agent's data. Archive segments are read from their
   D1 rows, which belong to a registered agent while pruning writes them. Nothing in memory D1 or R2
