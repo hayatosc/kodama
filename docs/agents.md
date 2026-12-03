@@ -393,10 +393,16 @@ admitted after a resume or a restore. The audit row's `op_id` names the row vers
 so racing moves from one state are audited once. Asking for the state an agent is already in is a
 harmless repeat; any other move outside the table is refused with `lifecycle_conflict:`.
 
-The registry records the state each object last confirmed taking (`agents.object_status`), together
-with the row version it came from. A move whose object sync failed leaves that record behind, and
-the daily reconciliation syncs every working agent in `active`, `paused`, or `archived` whose object
-has not confirmed its state.
+Each move is also guarded by the row version it read (`updated_at`), so a move that read a state the
+agent has since left and come back to changes nothing and decides again from the latest row.
+
+The registry records the state each object last confirmed taking (`agents.object_status`). Every
+status write clears it, and a confirmation counts only for the row version it came from, so a
+confirmation that arrives after a later move is dropped and leaves the record cleared. A move whose
+object sync or stop failed therefore leaves the record behind, and the daily reconciliation catches
+up every working agent in `active`, `paused`, or `archived` whose object has not confirmed its
+state: the object takes the registry's state and, when that state stops external calls, stops its
+current run and withdraws queued input as the lost stop would have.
 
 - **Pause** (`pauseAgent`): `active` → `pausing` refuses new input at once, because admission
   reads the registry. The object then takes `pausing`, which stops its next model request, tool
@@ -416,14 +422,20 @@ has not confirmed its state.
   reads through `AgentService`, configuration writes and renames, reservations, inbox events,
   messages from other agents, memory jobs about the agent, credential grants and assignments
   (`credential_unavailable:`; `assignCredential(…, 'all')` skips deleted agents), and model
-  requests with its credentials. The object stops as with a pause. A repeated delete returns the row.
+  requests with its credentials: the object's credential store reads the registry on every
+  resolution and refuses any agent whose state stops external calls, so a running turn is refused
+  its next model request even when the stop has not reached the object. Configuration reads
+  (`getConfig`, `configHistory`) are refused too; the registry row itself stays listed. The object
+  stops as with a pause. A repeated delete returns the row.
   Writes that check the registry before their batch (renames, configuration versions, credential
   grants and assignments) also open the batch with a fence row that fails the whole batch when the
   agent is `deleting` or `deleted` at commit time, so a delete that lands in between wins. The
   object's copy of its state never leaves `deleting` or `deleted`, so a late writer holding an
   older state cannot reopen it. When stopping the object fails at delete time, the daily cron
   retries the stop until it succeeds (`object_stopped_at`), the stops tried least recently first
-  (`stop_attempted_at`). A configuration version the deleting agent never applied reports
+  (`stop_attempted_at`). No purge step runs before the object confirmed its stop: the due list
+  leaves unstopped agents out, and a purge started any other way tries the stop first and stops
+  when it fails, however long the grace period has passed. A configuration version the deleting agent never applied reports
   `failed`, not `stale`.
 
 After the grace period, the daily cron's purge
@@ -434,15 +446,17 @@ from the step in `purge_state`, and each step is idempotent and writes its own a
 
 1. `management` (one batch): credential grants and references, MCP assignments, intents, requests,
    and proposals, and configuration versions; the slug is released for reuse.
-2. `memory`: the memory agent declines queued jobs about the agent; then its own scope's records
-   with their search terms and ledger rows (each batch's ledger rows belong to exactly the
-   records it deletes), its skills, task progress, extraction checkpoint, scope
-   revision, and archive segment rows are deleted in bounded batches.
+2. `memory`: the memory agent declines queued jobs about the agent; then batches of at most 500
+   rows per table remove the search terms, ledger rows, and revision claims of its own scope's
+   records, the records left with none of them, the ledger rows and revision claims of its skills,
+   tasks, and extraction checkpoint, its skills, task progress, archive segment rows, extraction
+   checkpoint, and scope revision, until a batch removes nothing.
 3. `archive`: its R2 transcript archive (`archive/<uuid>/`) and artifacts (`artifacts/<uuid>/`), a
    bounded number of list pages per prefix per run, so both drain together.
 4. `object`: its remaining usage is ingested into the daily totals, then the object's storage and
    alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge.object` and
-   `agent.purge`). The object starts no new contact call once its purge starts and waits a few
+   `agent.purge`). Tombstones keep their usage history but leave the freshness of usage, which
+   counts only agents that still have an object to ingest. The object starts no new contact call once its purge starts and waits a few
    seconds for those in flight, whose results would otherwise rearm its alarm; while one is still
    pending, nothing is removed and the next run retries.
 
@@ -506,7 +520,7 @@ rows; a disabled principal is refused with `forbidden:`. Roles and permissions a
 | `consistencyReport()`, `checkConsistency()`                                      | the latest (or a new) [consistency](#consistency-check) report               |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
-and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. Reusing
+and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. The activation and its `agent.activate` audit row are written only while the row is still `provisioning`, so a delete that lands first leaves no activation. Reusing
 `requestId` returns the first agent. Registry rows carry `desiredVersion`, `appliedVersion`, and
 `pending`.
 
@@ -605,7 +619,7 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
    stays applied and reported, and the held version is retried.
 4. Missed versions converge: the object compares the registry's desired version with its own when
    the harness opens, and the daily cron pushes every row where `current_version ≠ applied_version`
-   again, finishes agents stuck in `provisioning`, and syncs objects whose state fell behind
+   again, finishes agents stuck in `provisioning`, and catches up objects whose state fell behind
    ([Lifecycle](#lifecycle))
    ([`src/control-plane/workflows/reconcile.service.ts`](../packages/agents/src/control-plane/workflows/reconcile.service.ts)). Each run takes up to 100
    agents in ID order, starting after the agent the previous run stopped at

@@ -35,6 +35,13 @@ export async function listUnstoppedDeletes(db: ManagementDb, limit: number): Pro
   return rows.map(parseAgentRow)
 }
 
+/** Whether a deleting agent's object confirmed it holds `deleting` and its run was stopped. */
+export async function isObjectStopped(db: ManagementDb, agentId: string): Promise<boolean> {
+  return (
+    ((await queries.getAgentObjectStopped.run(db, { agentId }))?.objectStoppedAt ?? null) !== null
+  )
+}
+
 /** Record that a deleting agent's object holds `deleting` and its run was stopped. */
 export async function markObjectStopped(db: ManagementDb, agentId: string, at: number) {
   await queries.updateObjectStopped.run(db, { agentId, at })
@@ -50,7 +57,10 @@ export async function markPurgeAttempted(db: ManagementDb, agentId: string, at: 
   await queries.updatePurgeAttempted.run(db, { agentId, at })
 }
 
-/** Deleting agents whose grace period has passed, the least recently tried first. */
+/**
+ * Deleting agents whose grace period has passed and whose object confirmed it stopped, the least
+ * recently tried first.
+ */
 export async function listDuePurges(
   db: ManagementDb,
   now: number,

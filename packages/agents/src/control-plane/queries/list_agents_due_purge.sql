@@ -12,6 +12,6 @@ SELECT
   created_at AS createdAt,
   updated_at AS updatedAt
 FROM agents
-WHERE status = 'deleting' AND purge_after <= :now
+WHERE status = 'deleting' AND purge_after <= :now AND object_stopped_at IS NOT NULL
 ORDER BY COALESCE(purge_attempted_at, 0) ASC, purge_after ASC, agent_id ASC
 LIMIT :limit;

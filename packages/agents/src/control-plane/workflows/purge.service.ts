@@ -26,6 +26,7 @@ import type { AgentEnv } from '../../env.ts'
 import { auditIgnoreStatement } from '../audit.service.ts'
 import type { AgentRow } from '../db.ts'
 import {
+  isObjectStopped,
   listDuePurges,
   listUnstoppedDeletes,
   markPurgeAttempted,
@@ -180,9 +181,11 @@ const STEPS: Record<
 /**
  * Run the purge of one deleting agent from the step the registry holds, as far as this run's
  * bounds allow. An agent that is not deleting, or whose grace period has not passed, is left as
- * it is.
+ * it is. Nothing is removed before the object confirmed it stopped: the stop is tried first, and
+ * its failure leaves every step for a later run.
  *
  * @returns The registry row after the run; `deleted` once the purge finished.
+ * @throws When the object could not be stopped.
  */
 export async function purgeAgent(call: PurgeCall, agentId: string): Promise<AgentRow> {
   return (await continuePurge(call, agentId)).row
@@ -203,6 +206,10 @@ export async function continuePurge(
     }
     const state = row.purgeState ?? 'management'
     if (state === 'done') return { row, held: false }
+    if (state !== 'object' && !(await isObjectStopped(call.db, agentId))) {
+      await stopDeleting(call, row)
+      if (!(await isObjectStopped(call.db, agentId))) return { row, held: true }
+    }
     const outcome = await STEPS[state](call, row)
     if (outcome !== 'advanced') return { row, held: outcome === 'held' }
   }
