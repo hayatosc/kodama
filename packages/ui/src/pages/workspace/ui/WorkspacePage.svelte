@@ -136,15 +136,17 @@
         modelId: snapshot.modelId,
         tools: snapshot.tools.map((tool) => ({ ...tool })),
       })
+        // A save that finishes after another agent's settings were loaded leaves them alone.
         .then((result) => {
-          saved = { agentId: base.agentId, version: result.version, edit: snapshot }
+          if (saved === base)
+            saved = { agentId: base.agentId, version: result.version, edit: snapshot }
         })
         .catch((error: unknown) => {
           toast('設定を保存できませんでした', {
             description: error instanceof Error ? error.message : String(error),
             variant: 'destructive',
           })
-          saved = undefined
+          if (saved === base) saved = undefined
           void agentDetails(base.agentId).refresh()
         })
     }
@@ -159,8 +161,14 @@
     }
   })
 
-  // Leaving the workspace saves an edit still waiting for its delay instead of dropping it.
+  // Leaving the workspace or the agent saves an edit still waiting for its delay instead of
+  // dropping it.
   beforeNavigate(() => flushSave?.())
+
+  function choose(agentId: string | undefined): void {
+    flushSave?.()
+    chosenAgentId = agentId
+  }
 
   /** Sends the operator's message and remembers its text for the queue. */
   async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
@@ -170,7 +178,7 @@
       const accepted = await sendInput({ agentId, content: text, whenBusy })
       live.remember(agentId, accepted.submissionId, text)
     } catch (error) {
-      draft = text
+      if (currentAgentId === agentId && draft === '') draft = text
       toast('送信できませんでした', {
         description: error instanceof Error ? error.message : String(error),
         variant: 'destructive',
@@ -267,7 +275,7 @@
     agents={agentsNow}
     {mainAgentId}
     account={{ name: registry.current?.operator.email ?? '' }}
-    bind:currentAgentId={chosenAgentId}
+    bind:currentAgentId={() => chosenAgentId, choose}
     {profile}
     bind:provider
     bind:model
