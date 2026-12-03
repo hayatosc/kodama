@@ -104,5 +104,5 @@ export async function updateSettings(
 /** Put an agent in `status` in the registry and have its object take it. */
 export async function holdStatus(agentId: string, status: AgentStatus): Promise<void> {
   await updateAgentStatus(management, { agentId, status })
-  await env.AGENTS.getByName(agentId).syncStatus()
+  await env.AGENTS.getByName(agentId).stop()
 }

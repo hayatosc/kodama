@@ -28,7 +28,8 @@ import {
   listAgentsForReconcile,
   updateStatusStatement,
 } from '../registry.repository.ts'
-import { archiveAgent, pauseAgent } from './lifecycle.service.ts'
+import { renameAgent } from './agents.service.ts'
+import { archiveAgent, pauseAgent, syncObject } from './lifecycle.service.ts'
 import { reconcileAgents } from './reconcile.service.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -224,7 +225,6 @@ describe('late and lost object syncs', () => {
 
     const stub = env.AGENTS.getByName(agentId)
     expect(await stub.stop()).toMatchObject({ status: 'active' })
-    expect(await stub.syncStatus()).toMatchObject({ status: 'active' })
     response.resolve(modelResponse())
     expect((await settled(agentId, 'restored'))?.status).toBe('done')
     expect(await objectStatus(agentId)).toBe('active')
@@ -264,6 +264,47 @@ describe('late and lost object syncs', () => {
     const moves = (await actions(agentId)).filter((action) => action !== 'agent.create')
     expect(moves.filter((action) => action === 'agent.pause')).toHaveLength(2)
     expect(moves.filter((action) => action === 'agent.pause.complete')).toHaveLength(2)
+  })
+
+  it('decides a move again when a late rename wrote an older time than the row had', async () => {
+    const agentId = await newAgentId()
+    const before = await findAgentById(management, agentId)
+    if (!before) throw new Error('Missing agent')
+    const gate = Promise.withResolvers<void>()
+    const late = holding((sql) => sql === 'batch', gate.promise)
+    const pause = pauseAgent(call(late.db), agentId)
+    await late.reached
+    await agentService().pauseAgent(agentId)
+    await agentService().resumeAgent(agentId)
+    const resumedAt = (await findAgentById(management, agentId))?.updatedAt ?? 0
+    // A rename that read its clock before the pause commits after the resume.
+    await renameAgent({ ...call(), now: before.updatedAt }, agentId, { displayName: 'Renamed' })
+    expect((await findAgentById(management, agentId))?.updatedAt).toBeGreaterThan(resumedAt)
+    gate.resolve()
+
+    expect((await pause).status).toBe('paused')
+    const moves = (await actions(agentId)).filter((action) => action === 'agent.pause')
+    expect(moves).toHaveLength(2)
+  })
+
+  it('stops running work when a late sync delivers an archive whose stop was lost', async () => {
+    const agentId = await newAgentId()
+    const started = Promise.withResolvers<void>()
+    const response = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      started.resolve()
+      init?.signal?.addEventListener('abort', () => response.resolve(textResponse('Too late')))
+      return response.promise
+    })
+    await agentService().sendMessage(agentId, { requestId: 'running', content: 'Hello' })
+    await started.promise
+    // An archive's registry write landed and its stop never reached the object.
+    await updateAgentStatus(management, { status: 'archived', agentId })
+
+    // The sync of an earlier resume arrives now and reads the archive.
+    await syncObject(call(), agentId)
+    expect((await settled(agentId, 'running'))?.status).toBe('unanswered')
+    expect(await objectStatus(agentId)).toBe('archived')
   })
 
   it('finds an object behind when its confirmation arrived after a later move', async () => {

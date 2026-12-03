@@ -14,7 +14,7 @@ import { listAgentsForReconcile, listAgentsForReconcileWrap } from '../registry.
 import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { finishProvisioning, pushDesired } from './agents.service.ts'
 import type { ManagementCall } from './agents.service.ts'
-import { catchUpObject, completePause } from './lifecycle.service.ts'
+import { completePause, syncObject } from './lifecycle.service.ts'
 
 const RECONCILE_BATCH = 100
 
@@ -55,7 +55,7 @@ export async function reconcileAgents(call: ManagementCall): Promise<ReconcileRe
     try {
       if (row.status === 'pausing') await completePause(call, row.agentId)
       if (row.kind === 'working' && SYNCED_STATUSES.includes(row.status))
-        await catchUpObject(call, row.agentId)
+        await syncObject(call, row.agentId)
       const after =
         row.status === 'provisioning'
           ? (await finishProvisioning(call, row.agentId)).appliedVersion

@@ -128,10 +128,13 @@ export function insertAgentStatement(
   return prepareQuery(db, queries.insertAgent, params)
 }
 
-/** Prepare a statement transitioning a provisioning agent to active. */
+/**
+ * Prepare a statement moving a provisioning agent, as of `expectedAt`, to `status`; it changes
+ * nothing when the row was written since.
+ */
 export function activateAgentStatement(
   db: ManagementDb,
-  params: { status: AgentStatus; updatedAt: number; agentId: string },
+  params: { status: AgentStatus; updatedAt: number; expectedAt: number; agentId: string },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateActivateAgent, params)
 }

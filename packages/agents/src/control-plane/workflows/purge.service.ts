@@ -8,8 +8,9 @@
  *    skills, task progress, extraction checkpoint, and archive segment rows are deleted in bounded
  *    batches;
  * 3. `archive`: its transcript archive and artifacts in R2, a bounded number of pages per run;
- * 4. `object`: its last usage is ingested, then the object's storage and alarm are removed and the
- *    registry row becomes a `deleted` tombstone.
+ * 4. `object`: its last usage is ingested;
+ * 5. `done`: the object's storage and alarm are removed and the registry row becomes a `deleted`
+ *    tombstone. From this step on, waking the object erases it.
  *
  * Shared-space records, shared credentials, daily usage totals, and the audit log stay.
  *
@@ -36,6 +37,7 @@ import {
   purgeManagementStatements,
   purgeStepStatement,
   releasePurgeLease,
+  renewPurgeLease,
 } from '../purge.repository.ts'
 import type { PurgeState } from '../purge.repository.ts'
 import { agentRow } from '../registry.service.ts'
@@ -62,6 +64,12 @@ const PURGE_LEASE_MS = 15 * 60_000
 /** Usage pages ingested before the object is removed. */
 const USAGE_PAGES = 20
 
+/**
+ * Why a purge run could not proceed: another run holds the purge, the object has not confirmed its
+ * stop, an unfinished invocation holds its usage back, or a memory job about it is still running.
+ */
+export type PurgeHold = 'lease' | 'stop' | 'usage' | 'memory_job'
+
 /** How many due agents a run finished, and how many it left for a later run. */
 export interface PurgeResult {
   purged: number
@@ -85,12 +93,18 @@ function stepAudit(call: PurgeCall, row: AgentRow, step: PurgeState): D1Prepared
   })
 }
 
+/** One purge run: the call and the purge lease it holds. */
+interface PurgeRun {
+  call: PurgeCall
+  leaseId: string
+}
+
 /**
  * Advance the purge of `row` from `expected` to `next`, with the step's audit row and any
  * `statements` of the step itself in the same batch.
  */
 async function advance(
-  call: PurgeCall,
+  { call, leaseId }: PurgeRun,
   row: AgentRow,
   expected: PurgeState,
   next: PurgeState,
@@ -100,6 +114,7 @@ async function advance(
     ...statements,
     purgeStepStatement(call.db, {
       agentId: row.agentId,
+      leaseId,
       expected,
       next,
       releaseSlug: expected === 'management',
@@ -109,19 +124,23 @@ async function advance(
 }
 
 /** What one purge step did: finished its step, used up this run's bounds, or could not proceed. */
-type StepOutcome = 'advanced' | 'more' | 'held'
+type StepOutcome = 'advanced' | 'more' | PurgeHold
 
-async function purgeManagement(call: PurgeCall, row: AgentRow): Promise<StepOutcome> {
-  await advance(call, row, 'management', 'memory', purgeManagementStatements(call.db, row.agentId))
+async function purgeManagement(run: PurgeRun, row: AgentRow): Promise<StepOutcome> {
+  const statements = purgeManagementStatements(run.call.db, row.agentId)
+  await advance(run, row, 'management', 'memory', statements)
   return 'advanced'
 }
 
-async function purgeMemory(call: PurgeCall, row: AgentRow): Promise<StepOutcome> {
-  await call.env.AGENTS.getByName(MEMORY_AGENT_NAME).declineMemoryJobsOf(row.agentId)
-  const db = memoryDb(call.env.MEMORY_DB)
+async function purgeMemory(run: PurgeRun, row: AgentRow): Promise<StepOutcome> {
+  const memoryAgent = run.call.env.AGENTS.getByName(MEMORY_AGENT_NAME)
+  const jobs = await memoryAgent.declineMemoryJobsOf(row.agentId)
+  // A running job's writes could land after the rows are removed; the next run tries again.
+  if (jobs.running) return 'memory_job'
+  const db = memoryDb(run.call.env.MEMORY_DB)
   for (let round = 0; round < MEMORY_ROUNDS; round++) {
     if ((await purgeAgentMemoryBatch(db, row.agentId, MEMORY_BATCH)) > 0) continue
-    await advance(call, row, 'memory', 'archive')
+    await advance(run, row, 'memory', 'archive')
     return 'advanced'
   }
   return 'more'
@@ -142,24 +161,39 @@ async function drainPrefix(call: PurgeCall, prefix: string): Promise<boolean> {
 }
 
 // Each prefix has its own budget, so a long transcript archive does not hold back the artifacts.
-async function purgeArchive(call: PurgeCall, row: AgentRow): Promise<StepOutcome> {
+async function purgeArchive(run: PurgeRun, row: AgentRow): Promise<StepOutcome> {
   let drained = true
   for (const prefix of agentR2Prefixes(row.agentId)) {
-    if (!(await drainPrefix(call, prefix))) drained = false
+    if (!(await drainPrefix(run.call, prefix))) drained = false
   }
   if (!drained) return 'more'
-  await advance(call, row, 'archive', 'object')
+  await advance(run, row, 'archive', 'object')
   return 'advanced'
 }
 
-async function purgeObject(call: PurgeCall, row: AgentRow): Promise<StepOutcome> {
+async function purgeObject(run: PurgeRun, row: AgentRow): Promise<StepOutcome> {
   // Usage the object recorded but the daily totals have not ingested would be lost with it.
-  const usage = await drainUsage(call, row, USAGE_PAGES)
-  if (usage !== 'drained') return usage
-  await call.env.AGENTS.getByName(row.objectName).purgeStorage()
+  const usage = await drainUsage(run.call, row, USAGE_PAGES)
+  if (usage === 'held') return 'usage'
+  if (usage === 'more') return 'more'
+  await advance(run, row, 'object', 'done')
+  return 'advanced'
+}
+
+/** The refusal of a call that woke the object of an agent whose purge reached `done`. */
+function isPurgedRefusal(error: unknown): boolean {
+  return error instanceof Error && /^agent_unavailable: .* is purged$/.test(error.message)
+}
+
+async function removeObject({ call, leaseId }: PurgeRun, row: AgentRow): Promise<StepOutcome> {
+  try {
+    await call.env.AGENTS.getByName(row.objectName).purgeStorage()
+  } catch (error) {
+    // An object woken by this call erased its storage before refusing it.
+    if (!isPurgedRefusal(error)) throw error
+  }
   await runBatch(call.db, [
-    ...purgedStatements(call.db, { agentId: row.agentId, updatedAt: call.now }),
-    stepAudit(call, row, 'object'),
+    ...purgedStatements(call.db, { agentId: row.agentId, leaseId, updatedAt: call.now }),
     auditIgnoreStatement(call.db, {
       opId: `agent.purge:${row.agentId}`,
       at: call.now,
@@ -172,14 +206,12 @@ async function purgeObject(call: PurgeCall, row: AgentRow): Promise<StepOutcome>
   return 'advanced'
 }
 
-const STEPS: Record<
-  Exclude<PurgeState, 'done'>,
-  (call: PurgeCall, row: AgentRow) => Promise<StepOutcome>
-> = {
+const STEPS: Record<PurgeState, (run: PurgeRun, row: AgentRow) => Promise<StepOutcome>> = {
   management: purgeManagement,
   memory: purgeMemory,
   archive: purgeArchive,
   object: purgeObject,
+  done: removeObject,
 }
 
 /**
@@ -196,46 +228,53 @@ export async function purgeAgent(call: PurgeCall, agentId: string): Promise<Agen
 }
 
 /**
- * {@link purgeAgent}, also telling whether the run stopped because its step could not proceed or
- * another run holds the purge (`held`), rather than because it finished or used up this run's
- * bounds. Every entry holds the agent's purge lease while it runs, so the cron and a manual check
- * never ingest the same usage page or remove the same data at once.
+ * {@link purgeAgent}, also telling why the run stopped when its step could not proceed or another
+ * run holds the purge (`held`), rather than because it finished or used up this run's bounds.
+ * Every entry holds the agent's purge lease while it runs, so the cron and a manual check never
+ * ingest the same usage page or remove the same data at once, and renews it before each step: a
+ * run that stalled past its lease finds it taken over and stops, and every step it still commits
+ * changes nothing.
  */
 export async function continuePurge(
   call: PurgeCall,
   agentId: string,
-): Promise<{ row: AgentRow; held: boolean }> {
+): Promise<{ row: AgentRow; held: PurgeHold | null }> {
   const leaseId = crypto.randomUUID()
   // Leases follow the wall clock: a run's `now` may be set ahead to pass the grace period.
   const now = Date.now()
   if (!(await claimPurgeLease(call.db, { agentId, leaseId, now, until: now + PURGE_LEASE_MS }))) {
     const row = await agentRow(call.db, agentId)
-    return { row, held: row.status === 'deleting' }
+    return { row, held: row.status === 'deleting' ? 'lease' : null }
   }
   try {
-    return await purgeSteps(call, agentId)
+    return await purgeSteps({ call, leaseId }, agentId)
   } finally {
     await releasePurgeLease(call.db, agentId, leaseId)
   }
 }
 
 async function purgeSteps(
-  call: PurgeCall,
+  run: PurgeRun,
   agentId: string,
-): Promise<{ row: AgentRow; held: boolean }> {
+): Promise<{ row: AgentRow; held: PurgeHold | null }> {
+  const { call, leaseId } = run
   while (true) {
     const row = await agentRow(call.db, agentId)
     if (row.status !== 'deleting' || row.purgeAfter === null || row.purgeAfter > call.now) {
-      return { row, held: false }
+      return { row, held: null }
+    }
+    const until = Date.now() + PURGE_LEASE_MS
+    if (!(await renewPurgeLease(call.db, { agentId, leaseId, until }))) {
+      return { row, held: 'lease' }
     }
     const state = row.purgeState ?? 'management'
-    if (state === 'done') return { row, held: false }
-    if (state !== 'object' && !(await isObjectStopped(call.db, agentId))) {
+    if (state !== 'object' && state !== 'done' && !(await isObjectStopped(call.db, agentId))) {
       await stopDeleting(call, row)
-      if (!(await isObjectStopped(call.db, agentId))) return { row, held: true }
+      if (!(await isObjectStopped(call.db, agentId))) return { row, held: 'stop' }
     }
-    const outcome = await STEPS[state](call, row)
-    if (outcome !== 'advanced') return { row, held: outcome === 'held' }
+    const outcome = await STEPS[state](run, row)
+    if (outcome === 'advanced') continue
+    return { row, held: outcome === 'more' ? null : outcome }
   }
 }
 

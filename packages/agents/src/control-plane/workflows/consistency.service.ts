@@ -43,7 +43,7 @@ import {
 import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { pushDesired } from './agents.service.ts'
 import { continuePurge } from './purge.service.ts'
-import type { PurgeCall } from './purge.service.ts'
+import type { PurgeCall, PurgeHold } from './purge.service.ts'
 
 /** Rows each check reads per run. */
 export const CHECK_LIMIT = 500
@@ -115,7 +115,13 @@ async function unusedGrants(call: PurgeCall, cursor: string): Promise<CheckResul
       if (row.unreferencedSince !== null)
         statements.push(markGrantReferencedStatement(call.db, grant))
     } else if (row.unreferencedSince === null) {
-      statements.push(markGrantUnreferencedStatement(call.db, { ...grant, since: call.now }))
+      statements.push(
+        markGrantUnreferencedStatement(call.db, {
+          ...grant,
+          since: call.now,
+          generation: row.referenceGeneration,
+        }),
+      )
     } else if (row.unreferencedSince <= before) {
       statements.push(
         ...expireGrantStatements(call.db, {
@@ -149,6 +155,13 @@ async function unusedGrants(call: PurgeCall, cursor: string): Promise<CheckResul
   return { findings, next: nextCursor(rows.map((row) => row.cursorKey)) }
 }
 
+const HOLD_REASONS: Record<PurgeHold, string> = {
+  lease: 'another purge run in progress',
+  stop: 'an object that has not confirmed its stop',
+  usage: 'an unfinished invocation',
+  memory_job: 'a memory job still running about the agent',
+}
+
 async function stuckPurges(call: PurgeCall, cursor: string): Promise<CheckResult> {
   const rows = await listStuckPurges(call.db, {
     cursor,
@@ -166,7 +179,7 @@ async function stuckPurges(call: PurgeCall, cursor: string): Promise<CheckResult
         check: 'stuck_purge',
         agentId: row.agentId,
         detail: held
-          ? `purge stuck at ${from}; now ${to}, held back by an unfinished invocation`
+          ? `purge stuck at ${from}; now ${to}, held back by ${HOLD_REASONS[held]}`
           : `purge stuck at ${from}; now ${to}${to === from ? ', continuing within run bounds' : ''}`,
         action: held && to === from ? 'reported' : 'resumed',
       })
