@@ -89,7 +89,10 @@ export function insertAgentCredentialRefStatement(
 /**
  * Prepare statements replacing an agent's credential reference reverse index. Each reference
  * clears its grant's unused marker in the same batch, so a reference made and dropped between two
- * consistency runs still counts as use.
+ * consistency runs still counts as use. Each also opens a fence that fails the whole batch when
+ * its grant is gone at commit time, so a grant removed after the references were validated cannot
+ * leave a version that selects a credential the agent may not use. Grants the same batch inserts
+ * must come before these statements.
  */
 export function referenceStatements(
   db: ManagementDb,
@@ -99,10 +102,19 @@ export function referenceStatements(
   const rows = Object.entries(settings.credentials?.primary ?? {}).map(
     ([provider, credentialId]) => ({ agentId, provider, credentialId }),
   )
+  const fences = rows.map((row) => ({
+    operationId: crypto.randomUUID(),
+    credentialId: row.credentialId,
+    agentId,
+  }))
   return [
+    ...fences.map((fence) => prepareQuery(db, queries.insertGrantWriteFence, fence)),
     prepareQuery(db, queries.deleteAgentCredentialRefs, { agentId }),
     ...rows.map((row) => prepareQuery(db, queries.insertAgentCredentialRef, row)),
     ...rows.map((row) => markGrantReferencedStatement(db, row)),
+    ...fences.map(({ operationId }) =>
+      prepareQuery(db, queries.deleteGrantWriteFence, { operationId }),
+    ),
   ]
 }
 

@@ -28,7 +28,6 @@ export const SYSTEM_SETTING_KEYS = [
   'install_id',
   'reconcile_cursor',
   'usage_sweep_cursor',
-  'consistency_cursor',
   'consistency_report',
 ] as const
 /** What an audit row is about. */

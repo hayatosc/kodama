@@ -4,6 +4,7 @@
  * @module
  */
 import deleteAgentWriteFence from './delete_agent_write_fence.sql'
+import deleteConsistencyCursor from './delete_consistency_cursor.sql'
 import deleteExpiredGrant from './delete_expired_grant.sql'
 import deletePurgeConfigVersions from './delete_purge_config_versions.sql'
 import deletePurgeCredentialGrants from './delete_purge_credential_grants.sql'
@@ -16,6 +17,7 @@ import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
 import getAgentById from './get_agent_by_id.sql'
 import getAgentByObjectName from './get_agent_by_object_name.sql'
 import getAgentBySlug from './get_agent_by_slug.sql'
+import getAgentObjectStopped from './get_agent_object_stopped.sql'
 import getAuditByOpId from './get_audit_by_op_id.sql'
 import getConfigVersion from './get_config_version.sql'
 import getSetting from './get_setting.sql'
@@ -27,6 +29,7 @@ import insertAudit from './insert_audit.sql'
 import insertAuditIgnore from './insert_audit_ignore.sql'
 import insertCommitMcpFenceAgentAssignment from './insert_commit_mcp_fence_agent_assignment.sql'
 import insertConfigVersion from './insert_config_version.sql'
+import insertConsistencyCursor from './insert_consistency_cursor.sql'
 import insertGrantExpireAudit from './insert_grant_expire_audit.sql'
 import insertLifecycleAudit from './insert_lifecycle_audit.sql'
 import insertSettingIgnore from './insert_setting_ignore.sql'
@@ -46,6 +49,7 @@ import listAudit from './list_audit.sql'
 import listConfigVersions from './list_config_versions.sql'
 import listConsistencyCoverage from './list_consistency_coverage.sql'
 import listConsistencyCredentialStatus from './list_consistency_credential_status.sql'
+import listConsistencyCursors from './list_consistency_cursors.sql'
 import listConsistencyDrift from './list_consistency_drift.sql'
 import listConsistencyGrants from './list_consistency_grants.sql'
 import listConsistencyStuckPurges from './list_consistency_stuck_purges.sql'
@@ -60,10 +64,13 @@ import updateAgentDelete from './update_agent_delete.sql'
 import updateAgentPurged from './update_agent_purged.sql'
 import updateAgentStatus from './update_agent_status.sql'
 import updateConfirmObjectStatus from './update_confirm_object_status.sql'
+import updateConsistencyCursor from './update_consistency_cursor.sql'
 import updateGrantReferenced from './update_grant_referenced.sql'
 import updateGrantUnreferenced from './update_grant_unreferenced.sql'
 import updateObjectStopped from './update_object_stopped.sql'
 import updatePurgeAttempted from './update_purge_attempted.sql'
+import updatePurgeLeaseClaim from './update_purge_lease_claim.sql'
+import updatePurgeLeaseRelease from './update_purge_lease_release.sql'
 import updatePurgeStep from './update_purge_step.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
@@ -73,6 +80,7 @@ import updateUsageIngestion from './update_usage_ingestion.sql'
 /** Typed SQL queries owned by `control-plane`. */
 export const queries = {
   deleteAgentWriteFence,
+  deleteConsistencyCursor,
   deleteExpiredGrant,
   deletePurgeConfigVersions,
   deletePurgeCredentialGrants,
@@ -85,6 +93,7 @@ export const queries = {
   getAgentById,
   getAgentByObjectName,
   getAgentBySlug,
+  getAgentObjectStopped,
   getAuditByOpId,
   getConfigVersion,
   getSetting,
@@ -96,6 +105,7 @@ export const queries = {
   insertAuditIgnore,
   insertCommitMcpFenceAgentAssignment,
   insertConfigVersion,
+  insertConsistencyCursor,
   insertGrantExpireAudit,
   insertLifecycleAudit,
   insertSettingIgnore,
@@ -115,6 +125,7 @@ export const queries = {
   listConfigVersions,
   listConsistencyCoverage,
   listConsistencyCredentialStatus,
+  listConsistencyCursors,
   listConsistencyDrift,
   listConsistencyGrants,
   listConsistencyStuckPurges,
@@ -129,10 +140,13 @@ export const queries = {
   updateAgentPurged,
   updateAgentStatus,
   updateConfirmObjectStatus,
+  updateConsistencyCursor,
   updateGrantReferenced,
   updateGrantUnreferenced,
   updateObjectStopped,
   updatePurgeAttempted,
+  updatePurgeLeaseClaim,
+  updatePurgeLeaseRelease,
   updatePurgeStep,
   updateRenameAgent,
   updateReportAppliedVersion,

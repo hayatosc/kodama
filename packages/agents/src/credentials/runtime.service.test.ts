@@ -2,12 +2,17 @@
 import { evictDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { Agent } from '../agent/agent.ts'
+import { defaultAgentSettings } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
-import { credentialCall } from '../testing/credentials.ts'
-import { newAgentId } from '../testing/management.ts'
+import { findAgentById } from '../control-plane/registry.repository.ts'
+import { credentialCall, grantTestCredentials } from '../testing/credentials.ts'
+import { agentService, newAgentId } from '../testing/management.ts'
+import { rpcRejection } from '../testing/rpc.ts'
 import { modelResponse, waitForAnswer } from '../testing/rpc.ts'
 import { assignCredential } from './assignments.service.ts'
 import { putCredential } from './management.service.ts'
+import { agentCredentialStore } from './runtime.service.ts'
 import { findCredentialById } from './vault.repository.ts'
 import '@earendil-works/pi-ai/api/openai-responses'
 
@@ -119,4 +124,21 @@ it('refuses admission with structured reauthentication facts after refresh rejec
   ).rejects.toMatchObject(failure)
   expect(fetch).toHaveBeenCalledTimes(1)
   expect(await exports.default.submission(agentId, 'rejected')).toBeUndefined()
+})
+
+it('refuses a deleting agent its credentials even when the stop never reached its object', async () => {
+  const agentId = await newAgentId()
+  const refs = await grantTestCredentials(agentId)
+  const row = await findAgentById(db, agentId)
+  if (!row) throw new Error('Missing agent')
+  const store = agentCredentialStore(
+    { ...env, CLI_TOKEN: '' },
+    () => row.objectName,
+    async () => ({ ...defaultAgentSettings(env), credentials: refs }),
+  ).store
+  expect(await store.read('openai')).toBeDefined()
+
+  vi.spyOn(Agent.prototype, 'stop').mockRejectedValue(new Error('unreachable'))
+  expect(await rpcRejection(agentService().deleteAgent(agentId))).toMatch(/unreachable/)
+  await expect(store.read('openai')).rejects.toThrow('credential_unavailable: agent is deleting')
 })

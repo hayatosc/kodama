@@ -11,4 +11,5 @@ SELECT
   ) AS pendingSources,
   MIN(i.updated_at) AS oldestCheckedAt
 FROM agents a
-LEFT JOIN usage_ingestion i ON a.agent_id = i.agent_id;
+LEFT JOIN usage_ingestion i ON a.agent_id = i.agent_id
+WHERE a.status != 'deleted';

@@ -28,7 +28,7 @@ import type {
   UpdateConfigRequest,
 } from '../../protocol.ts'
 import { VersionSchema } from '../../validation.ts'
-import { auditByOpId, auditIgnoreStatement, auditStatement } from '../audit.service.ts'
+import { auditByOpId, auditStatement } from '../audit.service.ts'
 import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
 import type { AgentRow, ManagementDb, VersionRow } from '../db.ts'
 import {
@@ -36,6 +36,7 @@ import {
   agentWriteFence,
   commitMcpFenceAgentAssignmentStatement,
   insertAgentStatement,
+  lifecycleAuditStatement,
   renameAgentStatement,
 } from '../registry.repository.ts'
 import { agentRow, listAgentRows, resolveAgentRef, summaryOf } from '../registry.service.ts'
@@ -134,22 +135,22 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
   const apply = await pushVersion(call.env, call.db, row, row.currentVersion, settings)
   if (apply.appliedVersion < row.currentVersion) return agentRow(call.db, agentId)
   const active: AgentStatus = 'active'
+  const at = Math.max(call.now, row.updatedAt + 1)
   await runBatch(call.db, [
-    activateAgentStatement(call.db, {
-      status: active,
-      updatedAt: call.now,
-      agentId,
-    }),
-    auditIgnoreStatement(call.db, {
+    activateAgentStatement(call.db, { status: active, updatedAt: at, agentId }),
+    // Written only when the activation itself landed: a delete first leaves no activation.
+    lifecycleAuditStatement(call.db, {
       opId: `agent.activate:${agentId}`,
-      at: call.now,
+      at,
       source: call.source,
       action: 'agent.activate',
-      targetKind: 'agent',
-      targetId: agentId,
+      agentId,
+      status: active,
+      detailJson: JSON.stringify({ from: 'provisioning', to: active }),
     }),
   ])
-  return syncObject(call, agentId)
+  const after = await agentRow(call.db, agentId)
+  return after.status === active ? syncObject(call, agentId) : after
 }
 
 /**
@@ -382,6 +383,8 @@ async function writeVersion(
     assertNotRemoved(await agentRow(call.db, agentId))
     const replay = await replayed()
     if (replay !== undefined) return replay
+    // A grant removed after validation fails the batch; name it rather than a version conflict.
+    await validateCredentialRefs(call.db, write.settings, agentId)
     throw versionConflict(agentId, write.expected)
   }
   const version = write.expected + 1
@@ -435,9 +438,11 @@ export async function rollbackConfig(
  * The desired version of an agent.
  *
  * @throws {@link TypeError} When the agent is unknown or has no version yet.
+ * @throws {@link Error} Starting `agent_unavailable:`, when the agent is deleting or deleted.
  */
 export async function getConfig(call: ManagementCall, agentId: string): Promise<ConfigVersion> {
   const row = await agentRow(call.db, agentId)
+  assertNotRemoved(row)
   const stored = await versionRow(call.db, agentId, row.currentVersion)
   if (stored === undefined) throw new TypeError(`Agent ${agentId} has no configuration version`)
   return configVersionOf(call.models, stored)
@@ -445,13 +450,17 @@ export async function getConfig(call: ManagementCall, agentId: string): Promise<
 
 const HISTORY_PAGE = { default: 20, max: 100 }
 
-/** An agent's versions, newest first: who wrote what, and when. */
+/**
+ * An agent's versions, newest first: who wrote what, and when.
+ *
+ * @throws {@link Error} Starting `agent_unavailable:`, when the agent is deleting or deleted.
+ */
 export async function configHistory(
   call: ManagementCall,
   agentId: string,
   page: { before?: number; limit?: number },
 ): Promise<ConfigVersion[]> {
-  await agentRow(call.db, agentId)
+  assertNotRemoved(await agentRow(call.db, agentId))
   const limit = Math.min(page.limit ?? HISTORY_PAGE.default, HISTORY_PAGE.max)
   const rows = await versionRows(call.db, agentId, {
     limit,

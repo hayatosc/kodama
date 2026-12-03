@@ -9,6 +9,7 @@
 import {
   activityOf,
   applyEvent,
+  changesApprovals,
   emptyLive,
   failed,
   lookOf,
@@ -60,10 +61,13 @@ function lastReply(items: readonly TurnItem[]): string | undefined {
  * registry and notifications describe them.
  *
  * @param clock - The time events happen at; tests and stories pass their own.
+ * @param onapprovals - Called with an agent whose pending approvals an event may have changed;
+ *   they are read apart from the stream, so the screen reads them again.
  */
 export function createLiveWorkspace(
   registry: () => readonly SidebarAgent[],
   clock: () => number = Date.now,
+  onapprovals: (agentId: string) => void = () => {},
 ) {
   const lives: Record<string, AgentLive> = $state({})
   const lastAt: Record<string, number> = $state({})
@@ -166,6 +170,7 @@ export function createLiveWorkspace(
       lives[agentId] = applyEvent(lives[agentId] ?? emptyLive(), item, now)
       lastAt[agentId] = now
       wake()
+      if (changesApprovals(item)) onapprovals(agentId)
     },
     /** Remembers the text of a follow-up this screen sent; submission IDs are per agent. */
     remember(agentId: string, submissionId: number, text: string): void {

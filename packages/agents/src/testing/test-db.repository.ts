@@ -8,6 +8,11 @@ import { prepareQuery } from '../lib/reylo.ts'
 import type { MemoryDb } from '../memory/store/db.ts'
 import { queries } from './queries/index.ts'
 
+/** Execute test helper query `countAgentSkills`. */
+export async function countAgentSkills(db: MemoryDb, agentId: string): Promise<number> {
+  return (await queries.countAgentSkills.run(db, { agentId }))?.count ?? 0
+}
+
 /** Execute test helper query `deleteAllContactRequests`. */
 export function deleteAllContactRequests(sql: SqlStorage) {
   return queries.deleteAllContactRequests.runSync(sql)
@@ -244,6 +249,11 @@ export function insertMcpRequestWithStatusStatement(
   },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.insertMcpRequestWithStatus, params)
+}
+
+/** Execute test helper query `insertTestSkills`. */
+export function insertTestSkills(db: MemoryDb, params: { agentId: string; count: number }) {
+  return queries.insertTestSkills.run(db, params)
 }
 
 /** Execute test helper query `listActiveRecordsByScope`. */

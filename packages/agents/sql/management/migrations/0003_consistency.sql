@@ -3,9 +3,21 @@ ALTER TABLE credential_grants ADD COLUMN unreferenced_since INTEGER;
 
 -- SQLite cannot change a CHECK constraint in place, so the table is rebuilt with the new keys.
 CREATE TABLE system_settings_next (
-  key TEXT PRIMARY KEY NOT NULL CHECK (key IN ('install_id', 'reconcile_cursor', 'usage_sweep_cursor', 'consistency_cursor', 'consistency_report')),
+  key TEXT PRIMARY KEY NOT NULL CHECK (key IN ('install_id', 'reconcile_cursor', 'usage_sweep_cursor', 'consistency_report')),
   value_json TEXT NOT NULL
 );
 INSERT INTO system_settings_next (key, value_json) SELECT key, value_json FROM system_settings;
 DROP TABLE system_settings;
 ALTER TABLE system_settings_next RENAME TO system_settings;
+
+-- Where each consistency check continues. A run moves a check's row only from the cursor it read,
+-- so overlapping runs never move another check's cursor back.
+CREATE TABLE consistency_cursors (
+  check_name TEXT PRIMARY KEY NOT NULL,
+  cursor TEXT NOT NULL
+);
+
+-- The purge run holding a deleting agent, so the cron and a manual check never advance the same
+-- purge at once; a lease past purge_lease_until is free again.
+ALTER TABLE agents ADD COLUMN purge_lease_id TEXT;
+ALTER TABLE agents ADD COLUMN purge_lease_until INTEGER;
