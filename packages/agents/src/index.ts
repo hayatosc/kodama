@@ -508,12 +508,15 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   /**
-   * Disable a credential and clear its envelope with an atomic D1 audit record. With
-   * `reviewedAgents`, refused when an agent outside them gained a grant or reference.
+   * Disable a credential and clear its envelope with an atomic D1 audit record. With `reviewed`,
+   * refused when an agent outside `references` selects it or one outside `grants` holds a grant.
    */
-  async revokeCredential(credentialId: string, options?: { reviewedAgents?: string[] }) {
+  async revokeCredential(
+    credentialId: string,
+    options?: { reviewed?: { references: string[]; grants: string[] } },
+  ) {
     return credentialFlows.credentialRpc(async () =>
-      credentialFlows.revokeCredential(this.#call(), credentialId, options?.reviewedAgents),
+      credentialFlows.revokeCredential(this.#call(), credentialId, options?.reviewed),
     )
   }
 

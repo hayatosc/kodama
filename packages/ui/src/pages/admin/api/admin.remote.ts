@@ -215,15 +215,18 @@ export const assignCredential = command(
 
 /**
  * Revoke a credential; agents that select it stop until they select another. The server refuses
- * when an agent outside `reviewedAgents`, those the operator was shown, gained a grant or
- * reference. The list is read again even when the call fails, because the key may already be
- * erased when a later step fails.
+ * when an agent outside `reviewed.references`, those the operator was shown selecting it, selects
+ * it, or one outside `reviewed.grants` holds a grant. The list is read again even when the call
+ * fails, because the key may already be erased when a later step fails.
  */
 export const revokeCredential = command(
-  v.object({ credentialId: CredentialId, reviewedAgents: v.array(AgentId) }),
-  async ({ credentialId, reviewedAgents }) => {
+  v.object({
+    credentialId: CredentialId,
+    reviewed: v.object({ references: v.array(AgentId), grants: v.array(AgentId) }),
+  }),
+  async ({ credentialId, reviewed }) => {
     try {
-      return await attempt(() => agentService().revokeCredential(credentialId, { reviewedAgents }))
+      return await attempt(() => agentService().revokeCredential(credentialId, { reviewed }))
     } finally {
       void credentials().refresh()
       void credentialCoverage(credentialId).refresh()

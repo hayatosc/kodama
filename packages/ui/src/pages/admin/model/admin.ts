@@ -239,8 +239,8 @@ export interface RevokeImpact {
   maybe: string[]
   /** Whether `maybe` is every other granted agent because the agent list could not be read. */
   pendingUnknown: boolean
-  /** Every agent the operator saw holding a grant or reference, for the server to compare. */
-  reviewed: string[]
+  /** What the server compares at revocation: the agents selecting it and those granted it. */
+  reviewed: { references: string[]; grants: string[] }
 }
 
 /**
@@ -262,7 +262,7 @@ export function revokeImpact(
     selecting,
     maybe,
     pendingUnknown: agents === undefined,
-    reviewed: [...new Set([...selecting, ...coverage.agents])],
+    reviewed: { references: selecting, grants: [...coverage.agents] },
   }
 }
 

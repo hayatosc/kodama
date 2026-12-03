@@ -162,7 +162,7 @@ describe('revokeImpact', () => {
       selecting: ['a'],
       maybe: ['b'],
       pendingUnknown: false,
-      reviewed: ['a', 'b', 'c', 'd'],
+      reviewed: { references: ['a'], grants: ['a', 'b', 'c', 'd'] },
     })
   })
 

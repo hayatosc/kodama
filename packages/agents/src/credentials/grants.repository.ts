@@ -100,22 +100,29 @@ export function referenceStatements(
   ]
 }
 
+/** The agents an operator reviewed before revoking: those selecting the credential, and those granted it. */
+export interface ReviewedCoverage {
+  references: readonly string[]
+  grants: readonly string[]
+}
+
 /**
  * Statements to put first and last in a revocation batch: the first fails the whole batch with a
- * constraint error when an agent outside `reviewedAgents` holds a grant of or a reference to
- * `credentialId` at commit time.
+ * constraint error when, at commit time, an agent outside `reviewed.references` references
+ * `credentialId` or one outside `reviewed.grants` holds a grant of it.
  */
 export function revokeCoverageFence(
   db: ManagementDb,
   credentialId: string,
-  reviewedAgents: readonly string[],
+  reviewed: ReviewedCoverage,
 ): readonly [open: D1PreparedStatement, close: D1PreparedStatement] {
   const operationId = crypto.randomUUID()
   return [
     prepareQuery(db, queries.insertRevokeCoverageFence, {
       operationId,
       credentialId,
-      reviewedJson: JSON.stringify(reviewedAgents),
+      referencesJson: JSON.stringify(reviewed.references),
+      grantsJson: JSON.stringify(reviewed.grants),
     }),
     prepareQuery(db, queries.deleteRevokeCoverageFence, { operationId }),
   ] as const

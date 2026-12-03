@@ -27,6 +27,7 @@ import {
   listCredentialReferences,
   revokeCoverageFence,
 } from './grants.repository.ts'
+import type { ReviewedCoverage } from './grants.repository.ts'
 import { invalidateCredential } from './invalidation.service.ts'
 import {
   findCredentialById,
@@ -194,19 +195,26 @@ export async function grantCredential(call: ManagementCall, credentialId: string
 }
 
 const ReviewedAgentsSchema = v.pipe(v.array(AgentIdSchema), v.maxLength(10_000))
+const ReviewedCoverageSchema = v.strictObject({
+  references: ReviewedAgentsSchema,
+  grants: ReviewedAgentsSchema,
+})
 
 /**
  * Revoke and clear the envelope atomically with audit; repeated calls preserve the first
- * revocation. With `reviewedAgents`, the agents whose grants and references the caller reviewed,
- * the revocation is refused (`credential_conflict:`) when another agent holds either at commit.
+ * revocation. With `reviewed`, the agents the caller saw selecting the credential and holding a
+ * grant of it, the revocation is refused (`credential_conflict:`) when, at commit, another agent
+ * references it or holds a grant, each compared with its own set.
  */
 export async function revokeCredential(
   call: ManagementCall,
   credentialId: string,
-  reviewedAgents?: readonly string[],
+  reviewedCoverage?: ReviewedCoverage,
 ) {
   const reviewed =
-    reviewedAgents === undefined ? undefined : parseInput(ReviewedAgentsSchema, reviewedAgents)
+    reviewedCoverage === undefined
+      ? undefined
+      : parseInput(ReviewedCoverageSchema, reviewedCoverage)
   const row = await credentialRow(call, credentialId)
   const coverage = await credentialCoverage(call, credentialId)
   if (row.status !== 'revoked') {

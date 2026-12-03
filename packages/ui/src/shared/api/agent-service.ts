@@ -88,7 +88,7 @@ export interface AgentServiceRpc {
   ): Promise<{ credentialId: string; agents: { agentId: string; version: number }[] }>
   revokeCredential(
     credentialId: string,
-    options?: { reviewedAgents?: string[] },
+    options?: { reviewed?: { references: string[]; grants: string[] } },
   ): Promise<{ credentialId: string; status: 'revoked'; affectedAgents: string[] }>
   usage(query: UsageQuery): Promise<UsageReport>
   audit(query: AuditQuery): Promise<AuditPage>

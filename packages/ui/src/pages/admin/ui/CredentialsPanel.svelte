@@ -21,31 +21,39 @@
     CREDENTIAL_STATUS_WORDS,
     currentChoice,
     formatTime,
-    latestOnly,
     PROVIDER_PATTERN,
     reauthCommand,
     requestIds,
-    revokeImpact,
     type RevokeImpact,
   } from '../model/admin.js'
   import { reasonOf, report } from '../model/feedback.js'
+  import { createRevokeReview } from '../model/revoke.svelte.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { CredentialMetadata } from '@kodama/agents/protocol'
 
   const list = credentials()
   const agents = adminAgents()
   const registrations = requestIds()
-  const reviews = latestOnly()
 
   let provider = $state('openai')
   let secret = $state('')
   let registering = $state(false)
   /** The agent chosen in each credential's row for assigning or unassigning. */
   let target: Record<string, string> = $state({})
-  /** The credential whose revocation is being confirmed, to read its coverage. */
-  let revoking: string | undefined = $state()
-  /** What the open dialog shows, read after it opened; the revocation is checked against it. */
-  let review: { credentialId: string; impact: RevokeImpact } | undefined = $state()
+  // Each read is fresh, so the dialog never confirms against a cached answer.
+  const review = createRevokeReview({
+    coverage: async (credentialId) => {
+      const read = credentialCoverage(credentialId)
+      await read.refresh()
+      if (!read.current) throw new Error('No coverage was read')
+      return read.current
+    },
+    agents: async () => {
+      await agents.refresh()
+      if (!agents.current) throw new Error('No agent list was read')
+      return agents.current
+    },
+  })
   let revokingNow = $state(false)
 
   const assignable = $derived(
@@ -56,8 +64,9 @@
   const options = $derived(assignable.map((agent) => agent.agentId))
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const needsReauth = $derived((list.current ?? []).filter((c) => c.status === 'needs_reauth'))
-  const coverage = $derived(revoking ? credentialCoverage(revoking) : undefined)
-  const impact = $derived(review?.credentialId === revoking ? review?.impact : undefined)
+  const coverage = $derived(
+    review.credentialId ? credentialCoverage(review.credentialId) : undefined,
+  )
 
   function nameList(ids: readonly string[]): string {
     return ids.map((id) => names.get(id) ?? id).join('、')
@@ -95,36 +104,12 @@
     )
   }
 
-  /**
-   * Reads the coverage and then the agent list again, so the dialog never confirms against a
-   * cached answer. Only the latest opening applies what it read.
-   */
-  async function openRevoke(credentialId: string): Promise<void> {
-    const run = reviews.start()
-    revoking = credentialId
-    review = undefined
-    const read = credentialCoverage(credentialId)
-    try {
-      await read.refresh()
-    } catch {
-      // The dialog shows the query's error and offers to read it again.
-      return
-    }
-    // Without the agent list, which agents run an older version is unknown, not "none".
-    const listed = await agents.refresh().then(
-      () => agents.current,
-      () => undefined,
-    )
-    if (!reviews.isLatest(run) || !read.current) return
-    review = { credentialId, impact: revokeImpact(read.current, listed) }
-  }
-
   async function revoke(credential: CredentialMetadata, impact: RevokeImpact): Promise<void> {
     revokingNow = true
     try {
       await revokeCredential({
         credentialId: credential.credentialId,
-        reviewedAgents: impact.reviewed,
+        reviewed: impact.reviewed,
       })
       toast('失効させました', { variant: 'success', duration: 4000 })
     } catch (error) {
@@ -301,21 +286,25 @@
           </Table.Cell>
           <Table.Cell class="text-end">
             {#if credential.status !== 'revoked'}
-              <AlertDialog.Root>
-                <AlertDialog.Trigger onclick={() => void openRevoke(credential.credentialId)}>
-                  失効
-                </AlertDialog.Trigger>
+              <AlertDialog.Root
+                bind:open={
+                  () => review.credentialId === credential.credentialId,
+                  (next) => (next ? void review.open(credential.credentialId) : review.close())
+                }
+              >
+                <AlertDialog.Trigger>失効</AlertDialog.Trigger>
                 <AlertDialog.Content>
                   <AlertDialog.Header>
                     <AlertDialog.Title>
                       {credential.provider}（…{credential.last4}）を失効させますか？
                     </AlertDialog.Title>
                     <AlertDialog.Description>
-                      {#if revoking !== credential.credentialId}
+                      {#if review.credentialId !== credential.credentialId}
                         影響するエージェントを確かめています…
                       {:else if coverage?.error}
                         影響するエージェントを確かめられませんでした。
-                      {:else if impact}
+                      {:else if review.impact}
+                        {@const impact = review.impact}
                         {impact.selecting.length > 0
                           ? `選んでいるエージェントは止まります：${nameList(impact.selecting)}。`
                           : 'これを選んでいるエージェントはありません。'}
@@ -332,19 +321,22 @@
                       暗号化したキーは消え、元に戻せません。
                     </AlertDialog.Description>
                   </AlertDialog.Header>
-                  {#if revoking === credential.credentialId && coverage?.error}
+                  {#if review.credentialId === credential.credentialId && coverage?.error}
                     <ReadFailed
                       title="影響を確かめられませんでした"
                       error={coverage.error}
-                      onretry={() => void openRevoke(credential.credentialId)}
+                      onretry={() => void review.open(credential.credentialId)}
                     />
                   {/if}
                   <AlertDialog.Footer>
                     <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
                     <AlertDialog.Action
                       variant="destructive"
-                      disabled={revokingNow || !impact || revoking !== credential.credentialId}
-                      onclick={() => impact && void revoke(credential, impact)}
+                      disabled={revokingNow || review.impact === undefined}
+                      onclick={() => {
+                        const impact = review.impact
+                        if (impact) void revoke(credential, impact)
+                      }}
                     >
                       失効
                     </AlertDialog.Action>
