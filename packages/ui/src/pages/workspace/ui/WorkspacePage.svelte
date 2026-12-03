@@ -174,8 +174,36 @@
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
     void registry.refresh()
-    if (currentAgentId) void agentDetails(currentAgentId).refresh()
+    if (currentAgentId) settle(currentAgentId)
   })
+
+  /** The agent whose settings stay locked until they are read again, so no edit starts stale. */
+  let settling: string | undefined = $state()
+  let settleRetry: ReturnType<typeof setTimeout> | undefined
+  onDestroy(() => clearTimeout(settleRetry))
+
+  /** Reads `agentId`'s details again, retrying with backoff, and unlocks its settings after. */
+  function settle(agentId: string, wait = 0): void {
+    clearTimeout(settleRetry)
+    settling = agentId
+    agentDetails(agentId)
+      .refresh()
+      .then(
+        () => {
+          if (settling === agentId) settling = undefined
+        },
+        (error: unknown) => {
+          if (settling !== agentId) return
+          if (wait === 0)
+            toast('最新の設定を読めませんでした', {
+              description: error instanceof Error ? error.message : String(error),
+              variant: 'destructive',
+            })
+          const next = reconnectDelay(wait, 0)
+          settleRetry = setTimeout(() => settle(agentId, next), next)
+        },
+      )
+  }
 
   /** Opens the settings dialog over the workspace; closing it goes back to this entry. */
   function openSettings(route: SettingsRoute = {}): void {
@@ -243,6 +271,7 @@
     models: tools.current ? modelOptions(tools.current, provider, model) : [],
     activity: (details?.current?.notifications ?? []).map(activityOf),
     memories: details?.current?.memories ?? [],
+    disabled: settling !== undefined && settling === currentAgentId,
   })
 </script>
 
