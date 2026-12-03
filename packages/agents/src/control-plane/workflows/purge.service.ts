@@ -117,7 +117,9 @@ async function purgeManagement(call: PurgeCall, row: AgentRow): Promise<StepOutc
 }
 
 async function purgeMemory(call: PurgeCall, row: AgentRow): Promise<StepOutcome> {
-  await call.env.AGENTS.getByName(MEMORY_AGENT_NAME).declineMemoryJobsOf(row.agentId)
+  const jobs = await call.env.AGENTS.getByName(MEMORY_AGENT_NAME).declineMemoryJobsOf(row.agentId)
+  // A running job's writes could land after the rows are removed; the next run tries again.
+  if (jobs.running) return 'held'
   const db = memoryDb(call.env.MEMORY_DB)
   for (let round = 0; round < MEMORY_ROUNDS; round++) {
     if ((await purgeAgentMemoryBatch(db, row.agentId, MEMORY_BATCH)) > 0) continue

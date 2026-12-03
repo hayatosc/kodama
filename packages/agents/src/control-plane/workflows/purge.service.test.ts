@@ -4,7 +4,7 @@
  *
  * @module
  */
-import { runInDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { Agent } from '../../agent/agent.ts'
@@ -24,16 +24,22 @@ import {
   newAgentId,
   seedOnce,
 } from '../../testing/management.ts'
+import { COMPACT_AFTER_TURN_7, compactedAgent, mockModel } from '../../testing/conversation.ts'
 import { context, db, memoryAgent, write } from '../../testing/memory.ts'
 import { modelResponse, rpcRejection, waitForAnswer } from '../../testing/rpc.ts'
 import {
   countAgentSkills,
+  countLedgerRows,
+  countRevisionClaims,
+  insertTestLedgerRows,
+  insertTestRevisionClaims,
   insertTestSkills,
   listAllAgentCredentialRefs,
   listAllConfigVersions,
   listAllCredentialGrants,
   listAllRevisionClaims,
   listAuditByTarget,
+  updateAgentStatus,
   updateAgentVersions,
 } from '../../testing/test-db.repository.ts'
 import { defaultAgentSettings } from '../config.ts'
@@ -43,7 +49,7 @@ import { auditByOpId, auditStatement } from '../audit.service.ts'
 import { listDuePurges, listUnstoppedDeletes, markPurgeAttempted } from '../purge.repository.ts'
 import { agentWriteFence, findAgentById } from '../registry.repository.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
-import { finishProvisioning, pushDesired } from './agents.service.ts'
+import { finishProvisioning, pushDesired, renameAgent } from './agents.service.ts'
 import { agentR2Prefixes, purgeAgent, purgeAgents } from './purge.service.ts'
 import { aggregateUsage } from './usage.service.ts'
 // Load the provider outside short-lived DO requests.
@@ -157,11 +163,42 @@ describe('delete', () => {
     expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
   })
 
-  it('keeps the object deleting when a sync or a stop arrives late', async () => {
+  it('refuses a stop that arrives after the purge removed the object storage', async () => {
+    const { agentId } = await populatedAgent()
+    await agentService().deleteAgent(agentId)
+    const later = Date.now() + PURGE_GRACE_MS + 60_000
+    while ((await purgeAgent(call(later), agentId)).status !== 'deleted');
+
+    expect(await rpcRejection(env.AGENTS.getByName(agentId).stop())).toMatch(
+      /agent_unavailable: .* is purged/,
+    )
+    expect(await storedNames(agentId)).toEqual([])
+  })
+
+  it('erases what a late call created when it wakes the object of a purged agent', async () => {
+    const agentId = await newAgentId()
+    await holdStatus(agentId, 'active')
+    const stub = env.AGENTS.getByName(agentId)
+    expect(await runInDurableObject(stub, (_, state) => state.storage.kv.get(STATUS_KEY))).toBe(
+      'active',
+    )
+    // The registry holds the tombstone, but this object's storage was left behind.
+    await updateAgentStatus(management, { agentId, status: 'deleted' })
+    await evictDurableObject(stub)
+
+    expect(await rpcRejection(stub.stop())).toMatch(/agent_unavailable: .* is purged/)
+    // Readable again only to look: the refused call broke that stub, so a new one wakes it.
+    await updateAgentStatus(management, { agentId, status: 'deleting' })
+    const fresh = env.AGENTS.getByName(agentId)
+    expect(await runInDurableObject(fresh, (_, state) => state.storage.kv.get(STATUS_KEY))).toBe(
+      undefined,
+    )
+  })
+
+  it('keeps the object deleting when a stop arrives late', async () => {
     const agentId = await newAgentId()
     await agentService().deleteAgent(agentId)
     const stub = env.AGENTS.getByName(agentId)
-    expect(await stub.syncStatus()).toMatchObject({ status: 'deleting' })
     expect(await stub.stop()).toMatchObject({ status: 'deleting' })
     expect(await runInDurableObject(stub, (_, state) => state.storage.kv.get(STATUS_KEY))).toBe(
       'deleting',
@@ -262,6 +299,45 @@ describe('delete', () => {
     )
     expect(actions).toContain('agent.delete')
     expect(actions).not.toContain('agent.activate')
+  })
+
+  it('activates and audits an agent renamed while it was being activated', async () => {
+    const agentId = await newAgentId()
+    await holdStatus(agentId, 'provisioning')
+    const gate = Promise.withResolvers<void>()
+    const reached = Promise.withResolvers<void>()
+    let activating = false
+    const real = managementDb(env.MANAGEMENT_DB)
+    const held = new Proxy(real, {
+      get(target, key) {
+        if (key === 'prepare')
+          return (sql: string) => {
+            if (sql.includes("status = 'provisioning'")) activating = true
+            return target.prepare(sql)
+          }
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            if (activating) {
+              activating = false
+              reached.resolve()
+              await gate.promise
+            }
+            return target.batch(statements)
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const finishing = finishProvisioning({ ...call(Date.now()), db: held }, agentId)
+    await reached.promise
+    // Its clock is ahead of the activation's, so its write is newer than the one the activation read.
+    await renameAgent(call(Date.now() + 60_000), agentId, { displayName: 'Renamed' })
+    gate.resolve()
+    expect((await finishing).status).toBe('active')
+    const actions = (await listAuditByTarget(management, { targetId: agentId })).map(
+      (row) => row.action,
+    )
+    expect(actions).toContain('agent.activate')
   })
 
   it('lets the failing stops take turns with the others', async () => {
@@ -369,6 +445,59 @@ describe('purge', () => {
     expect(await listActiveRecordContents(db, agentScope(agentId))).toEqual([])
   })
 
+  it('shares one batch limit between the record and the skill and task rows of a table', async () => {
+    const agentId = uuidv7()
+    const own = await write({
+      scope: agentScope(agentId),
+      kind: 'fact',
+      content: 'Mixed history',
+      sourceAgentId: agentId,
+    })
+    const task = `${agentId}/task-1`
+    await insertTestLedgerRows(db, { target: 'record', targetId: own, count: 500 })
+    await insertTestLedgerRows(db, { target: 'task', targetId: task, count: 500 })
+    await insertTestRevisionClaims(db, { target: 'record', targetId: own, count: 500 })
+    await insertTestRevisionClaims(db, { target: 'task', targetId: task, count: 500 })
+    const ledger = async () => (await countLedgerRows(db, own)) + (await countLedgerRows(db, task))
+    const claims = async () =>
+      (await countRevisionClaims(db, own)) + (await countRevisionClaims(db, task))
+    const before = { ledger: await ledger(), claims: await claims() }
+
+    await purgeAgentMemoryBatch(db, agentId, 500)
+    expect(before.ledger - (await ledger())).toBe(500)
+    expect(before.claims - (await claims())).toBe(500)
+    while ((await purgeAgentMemoryBatch(db, agentId, 500)) > 0);
+    expect(await ledger()).toBe(0)
+    expect(await claims()).toBe(0)
+  })
+
+  it('archives no more of a deleted agent', async () => {
+    const agentId = await newAgentId()
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(agentId, 'doomed-archive')
+    await agentService().deleteAgent(agentId)
+
+    expect(await env.AGENTS.getByName(agentId).prune({ force: true })).toBe('nothing')
+    expect(await r2Keys(agentId)).toEqual([])
+  })
+
+  it('confirms the stop of a deleted agent only after an archive pass in flight ended', async () => {
+    const agentId = await newAgentId()
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(agentId, 'doomed-in-flight')
+    let ended = false
+    const pass = env.AGENTS.getByName(agentId)
+      .prune({ force: true })
+      .then((outcome) => {
+        ended = true
+        return outcome
+      })
+    await agentService().deleteAgent(agentId)
+
+    expect(ended).toBe(true)
+    expect(await pass).toBe('pruned')
+  })
+
   it('resumes from the step that failed', async () => {
     const { agentId } = await populatedAgent()
     await agentService().deleteAgent(agentId)
@@ -432,6 +561,46 @@ describe('purge', () => {
     ).toMatch(/agent_unavailable/)
     expect(await rpcRejection(agentService().deleteAgent(agentId))).toBe('accepted')
     expect(await storedNames(agentId)).toEqual([])
+  })
+
+  it('stops a memory job still running about a deleted agent before removing its memory', async () => {
+    const agentId = await newAgentId()
+    const started = Promise.withResolvers<void>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          started.resolve()
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+            once: true,
+          })
+        }),
+    )
+    const { jobId } = await memoryAgent().enqueue({
+      kind: 'remember',
+      sourceAgentId: agentId,
+      content: 'Still running',
+      sourceEntries: { from: 1, to: 1 },
+    })
+    await started.promise
+    await agentService().deleteAgent(agentId)
+    await write({
+      scope: agentScope(agentId),
+      kind: 'fact',
+      content: 'Own',
+      sourceAgentId: agentId,
+    })
+    const later = Date.now() + PURGE_GRACE_MS + 60_000
+
+    await purgeAgent(call(later), agentId)
+    expect((await findAgentById(management, agentId))?.purgeState).toBe('memory')
+    expect(await listActiveRecordContents(db, agentScope(agentId))).toEqual(['Own'])
+    await expect
+      .poll(async () => (await memoryAgent().jobStatus(jobId))?.status, { timeout: 10_000 })
+      .not.toBe('running')
+
+    await purgeAgent(call(later), agentId)
+    expect(await listActiveRecordContents(db, agentScope(agentId))).toEqual([])
+    expect((await memoryAgent().jobStatus(jobId))?.outcome).toBe('declined')
   })
 
   it('declines queued memory jobs about a deleted agent', async () => {
