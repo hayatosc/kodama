@@ -16,7 +16,7 @@ import {
   usagePage,
   type SettingsRead,
 } from './settings.js'
-import { ids, now } from './workspace.js'
+import { now } from './workspace.js'
 import type { AgentSummary, CredentialMetadata } from '@kodama/agents/protocol'
 
 /** What a remote query offers the dialog. */
@@ -58,9 +58,6 @@ export const agentConfig = (agentId: string) =>
     const [config] = history
     return { agent, config: removed ? undefined : config, history: removed ? [] : history }
   })
-
-export const createAgent = (request: { displayName: string; slug?: string }) =>
-  answer({ ...agentOf(ids.kodama), ...request, agentId: crypto.randomUUID() })
 
 export const renameAgent = (request: { agentId: string; displayName: string; slug: string }) =>
   answer({ ...agentOf(request.agentId), displayName: request.displayName, slug: request.slug })
