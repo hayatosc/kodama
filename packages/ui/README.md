@@ -118,8 +118,10 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   navigation pane and the chosen section beside it, or one of the two at a time on a phone, and
   its own Toaster. `api/settings.remote.ts` holds its remote functions: the registry and lifecycle moves (pause, resume, archive, restore,
   delete), creating and renaming agents, configuration versions (a JSON editor written on top of
-  the version it was loaded from, and rollback), credentials (register an API key once, assign,
-  unassign, and revoke after reading who it reaches), usage with its freshness, the audit log, and
+  the version it was loaded from, and rollback, with older versions read a page at a time),
+  credentials (register an API key once, assign, revoke after reading who it reaches, and
+  unassign, a revoked one too), usage with its freshness (an amount nothing reported reads
+  「不明」, and one with partial or unknown attempts 「少なくとも」), the audit log, and
   the consistency report. `model/admin.ts` holds their words, the moves each state allows (mirroring
   the agents' lifecycle table), and formatting. The workspace's settings and new-agent buttons open
   it.

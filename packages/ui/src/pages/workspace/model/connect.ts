@@ -35,6 +35,18 @@ export function mainAgentOf(agents: readonly AgentSummary[]): string | undefined
   return (working.find((agent) => agent.slug === 'assistant') ?? working[0])?.agentId
 }
 
+/**
+ * The agent the screen shows and every command goes to: the one the operator chose while the
+ * registry still lists it, else the main agent. A chosen agent deleted meanwhile is not kept.
+ */
+export function selectedAgentOf(
+  rows: readonly Pick<SidebarAgent, 'agentId'>[],
+  chosen: string | undefined,
+  main: string | undefined,
+): string | undefined {
+  return chosen !== undefined && rows.some((row) => row.agentId === chosen) ? chosen : main
+}
+
 /** The line a row shows before any event arrives. */
 const RESTING_LINE: Partial<Record<AgentSummary['status'], string>> = {
   provisioning: '準備中',

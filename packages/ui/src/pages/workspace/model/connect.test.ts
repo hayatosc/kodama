@@ -12,6 +12,7 @@ import {
   HEALTHY_STREAM_MS,
   providerOptions,
   sameEdit,
+  selectedAgentOf,
   sendRefusal,
   sidebarRows,
   streamKeyOf,
@@ -84,6 +85,20 @@ describe('registry rows', () => {
       latest: '一時停止中',
     })
     expect(rows.find((row) => row.agentId === 'm')?.avatar.color).toBe('system')
+  })
+})
+
+describe('selectedAgentOf', () => {
+  it('drops a chosen agent the registry no longer lists for the main agent', () => {
+    const rows = sidebarRows([summary('a'), summary('b', { slug: 'assistant' })], {}, 'b')
+    expect(selectedAgentOf(rows, 'a', 'b')).toBe('a')
+    expect(selectedAgentOf(rows, undefined, 'b')).toBe('b')
+    const afterDelete = sidebarRows(
+      [summary('a', { status: 'deleting' }), summary('b', { slug: 'assistant' })],
+      {},
+      'b',
+    )
+    expect(selectedAgentOf(afterDelete, 'a', 'b')).toBe('b')
   })
 })
 

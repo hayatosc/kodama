@@ -11,6 +11,7 @@
   import { Textarea } from '#shared/ui/textarea/index.js'
   import {
     agentConfig,
+    configHistoryPage,
     moveAgent,
     renameAgent,
     rollbackConfig,
@@ -22,6 +23,7 @@
     confirms,
     formatTime,
     movesOf,
+    olderHistoryBefore,
     type LifecycleMove,
     SLUG_PATTERN,
   } from '../model/admin.js'
@@ -33,6 +35,21 @@
   const loaded = $derived(agentConfig(agentId))
   const agent = $derived(loaded.current?.agent)
   const config = $derived(loaded.current?.config)
+  /** The older pages of versions read, by agent, so another agent starts from its first page. */
+  let older: { agentId: string; before: number }[] = $state([])
+  const olderPages = $derived(
+    older.filter((page) => page.agentId === agentId).map((page) => configHistoryPage(page)),
+  )
+  const versions = $derived([
+    ...(loaded.current?.history ?? []),
+    ...olderPages.flatMap((page) => page.current ?? []),
+  ])
+  const olderFailed = $derived(olderPages.find((page) => page.error !== undefined))
+  const nextBefore = $derived.by(() => {
+    const last = olderPages.at(-1)
+    if (last === undefined) return olderHistoryBefore(loaded.current?.history ?? [])
+    return last.current === undefined ? undefined : olderHistoryBefore(last.current)
+  })
 
   let displayName = $state('')
   let slug = $state('')
@@ -289,7 +306,7 @@
           </Table.Row>
         </Table.Header>
         <Table.Body>
-          {#each loaded.current?.history ?? [] as version (version.version)}
+          {#each versions as version (version.version)}
             <Table.Row>
               <Table.Cell class="text-end tabular-nums">{version.version}</Table.Cell>
               <Table.Cell class="whitespace-nowrap tabular-nums"
@@ -308,6 +325,21 @@
           {/each}
         </Table.Body>
       </Table.Root>
+      {#if olderFailed}
+        <ReadFailed
+          title="古い版を読めませんでした"
+          error={olderFailed.error}
+          onretry={() => void olderFailed.refresh()}
+        />
+      {:else if nextBefore !== undefined}
+        {@const before = nextBefore}
+        <div class="flex items-center gap-3">
+          <p class="text-sm text-muted-foreground">これより古い版があります。</p>
+          <Button variant="secondary" onclick={() => (older = [...older, { agentId, before }])}>
+            さらに読む
+          </Button>
+        </div>
+      {/if}
     {/if}
   {/if}
 </div>

@@ -30,6 +30,7 @@ export const credentialIds = {
   apiKey: '019abf00-0000-7000-8000-0000000000c2',
   expired: '019abf00-0000-7000-8000-0000000000c3',
   xai: '019abf00-0000-7000-8000-0000000000c4',
+  revoked: '019abf00-0000-7000-8000-0000000000c5',
 } as const
 
 function agent(
@@ -145,6 +146,7 @@ export const credentialRows: CredentialMetadata[] = [
     lastRefreshFailureAt: at(6 * H),
     lastRefreshFailureCategory: 'rejected',
   }),
+  credential(credentialIds.revoked, 'api_key', 'revoked', '0b6e', 90 * DAY),
 ]
 
 /** Who each credential reaches, as `credentialCoverage` returns it. */
@@ -303,6 +305,7 @@ export const consistencyReport: ConsistencyReport = {
 export type SettingsRead =
   | 'adminAgents'
   | 'agentConfig'
+  | 'configHistoryPage'
   | 'credentials'
   | 'credentialCoverage'
   | 'usage'

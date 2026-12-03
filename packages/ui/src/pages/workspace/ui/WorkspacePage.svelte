@@ -32,6 +32,7 @@
     providerOptions,
     reconnectDelay,
     sameEdit,
+    selectedAgentOf,
     sendRefusal,
     sidebarRows,
     streamKeyOf,
@@ -56,7 +57,7 @@
   const mainAgentId = $derived(mainAgentOf(summaries))
   const rows = $derived(sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId))
   let chosenAgentId: string | undefined = $state()
-  const currentAgentId = $derived(chosenAgentId ?? mainAgentId)
+  const currentAgentId = $derived(selectedAgentOf(rows, chosenAgentId, mainAgentId))
   // Approvals are read with the details, not streamed, so a deferred call shows up only when the
   // open agent's details are read again.
   const live = createLiveWorkspace(
@@ -364,7 +365,7 @@
     agents={agentsNow}
     {mainAgentId}
     account={{ name: registry.current?.operator.email ?? '' }}
-    bind:currentAgentId={() => chosenAgentId, choose}
+    bind:currentAgentId={() => currentAgentId, choose}
     {profile}
     bind:provider={() => provider, chooseProvider}
     bind:model
