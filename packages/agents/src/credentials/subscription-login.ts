@@ -23,6 +23,7 @@ import {
   forgetSubscriptionLogin,
   keepSubscriptionCredential,
   releaseSubscriptionLogin,
+  startSubscriptionExchange,
 } from './subscription-login.repository.ts'
 
 const AUTHORIZE_URL = 'https://auth.openai.com/api/accounts/authorize'
@@ -304,7 +305,12 @@ async function register(
     kind: 'oauth_subscription',
     secret,
   })
-  await forgetSubscriptionLogin(call.db, pending.requestId)
+  try {
+    await forgetSubscriptionLogin(call.db, pending.requestId)
+  } catch {
+    // The credential is registered either way; the daily sweep forgets the login once it expires.
+    console.error(`Forgetting subscription login ${pending.requestId} failed`)
+  }
   return registered
 }
 
@@ -335,6 +341,9 @@ async function finishClaimed(
       await releaseSubscriptionLogin(call.db, requestId, claim.claimId)
       return undefined
     }
+    // From here on the code may be spent, so the claim can no longer be taken over.
+    if (!(await startSubscriptionExchange(call.db, { ...claim, requestId, startedAt: Date.now() })))
+      return undefined
     tokens = await exchange(code.code, code.clientId, pending, call.now)
   } catch (error) {
     await releaseSubscriptionLogin(call.db, requestId, claim.claimId)
@@ -373,7 +382,8 @@ async function finishClaimed(
  *
  * @throws {@link Error} `credential_login: in_progress` when another finish still holds the code
  *   after waiting; finishing again later picks up its result. `credential_login: sign_in_again`
- *   when the exchange succeeded but its tokens could be neither kept nor registered.
+ *   when the exchange succeeded but its tokens could be neither kept nor registered, or when the
+ *   finish that started the exchange has held the code past its claim without keeping any tokens.
  */
 export async function finishSubscriptionLogin(
   call: ManagementCall,
@@ -389,11 +399,18 @@ export async function finishSubscriptionLogin(
   for (;;) {
     const registered = await registeredCredential(call, requestId)
     if (registered) return registered
-    const kept = (await findSubscriptionLogin(call.db, requestId))?.sealedCredential
-    if (kept) {
-      const secret = await unseal(kept, credentialContext(requestId), env.CREDENTIAL_KEK_V1)
+    const login = await findSubscriptionLogin(call.db, requestId)
+    if (login?.sealedCredential) {
+      const secret = await unseal(
+        login.sealedCredential,
+        credentialContext(requestId),
+        env.CREDENTIAL_KEK_V1,
+      )
       return register(call, env, pending, secret)
     }
+    // Its holder spent the code and stopped before keeping or registering the tokens.
+    if (login?.exchangeStartedAt != null && login.claimedAt <= Date.now() - CLAIM_MS)
+      throw failed('sign_in_again')
     if (pending.expiresAt <= call.now) throw failed('expired')
     const code = authorization(input.output.callbackUrl, pending.state)
     const claim = { claimId: crypto.randomUUID(), claimedAt: Date.now() }

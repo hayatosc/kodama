@@ -13,13 +13,15 @@ export interface SubscriptionLoginRow {
   /** The claim's own ID; a holder whose claim was taken over no longer matches it. */
   claimId: string
   claimedAt: number
+  /** When the holder started exchanging the code; no other finish may exchange it after. */
+  exchangeStartedAt: number | null
   /** The exchanged tokens, sealed; absent until the exchange succeeds. */
   sealedCredential: string | null
 }
 
 /**
- * Claim `requestId` for one exchange as `claimId`: a new claim, or one whose holder stopped before
- * keeping any tokens and is older than `staleBefore`.
+ * Claim `requestId` for one exchange as `claimId`: a new claim, or one older than `staleBefore`
+ * whose holder stopped before it started exchanging the code.
  *
  * @returns Whether this caller holds the claim.
  */
@@ -42,6 +44,18 @@ export async function findSubscriptionLogin(
   requestId: string,
 ): Promise<SubscriptionLoginRow | undefined> {
   return (await queries.getSubscriptionLogin.run(db, { requestId })) ?? undefined
+}
+
+/**
+ * Record that `claimId` starts exchanging the code, which spends it.
+ *
+ * @returns Whether `claimId` still held the claim; if not, it must not exchange.
+ */
+export async function startSubscriptionExchange(
+  db: ManagementDb,
+  params: { requestId: string; claimId: string; startedAt: number },
+): Promise<boolean> {
+  return (await queries.updateSubscriptionLoginExchange.run(db, params)) !== null
 }
 
 /**

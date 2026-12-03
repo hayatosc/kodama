@@ -224,7 +224,7 @@ it('registers the exchanged tokens when keeping them failed', async () => {
     .spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json(token))
     .mockResolvedValue(Response.json({ error: 'invalid_grant' }, { status: 400 }))
-  const unkept = intercepting('UPDATE subscription_logins', () => {
+  const unkept = intercepting('UPDATE subscription_logins\nSET sealed_credential', () => {
     throw new Error('D1 unavailable')
   })
   const request = { login: start.login, callbackUrl: callback.toString() }
@@ -234,10 +234,48 @@ it('registers the exchanged tokens when keeping them failed', async () => {
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
+it('returns the registered credential when only forgetting the login afterwards failed', async () => {
+  const { start, callback } = await started()
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(token))
+    .mockResolvedValue(Response.json({ error: 'invalid_grant' }, { status: 400 }))
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const failing = (statement: D1PreparedStatement) =>
+    new Proxy(statement, {
+      get(target, key) {
+        if (key === 'bind') return () => failing(statement)
+        if (key === 'run' || key === 'first' || key === 'all')
+          return async () => {
+            throw new Error('D1 unavailable')
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  const unkept = intercepting('UPDATE subscription_logins\nSET sealed_credential', failing)
+  const unforgotten = new Proxy(unkept, {
+    get(target, key) {
+      if (key === 'prepare')
+        return (sql: string) =>
+          sql.trimStart().startsWith('DELETE FROM subscription_logins\nWHERE request_id = ? /*')
+            ? failing(target.prepare(sql))
+            : target.prepare(sql)
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  const registered = await finishSubscriptionLogin({ ...call(), db: unforgotten }, env, request)
+  expect(registered).toMatchObject({ kind: 'oauth_subscription' })
+  expect(await finishSubscriptionLogin(call(), env, request)).toEqual(registered)
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
 it('asks to sign in again when the exchanged tokens could be neither kept nor registered', async () => {
   const { start, callback } = await started()
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(token))
-  const unkept = intercepting('UPDATE subscription_logins', () => {
+  const unkept = intercepting('UPDATE subscription_logins\nSET sealed_credential', () => {
     throw new Error('D1 unavailable')
   })
   const broken = new Proxy(unkept, {
@@ -313,6 +351,32 @@ it('leaves the code and the claim to the finish that took over a stalled claim',
   expect((await findSubscriptionLogin(db, requestId))?.claimId).toBe(taken?.claimId)
   answer(Response.json(token))
   expect(await second).toMatchObject({ kind: 'oauth_subscription' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('never exchanges again for a finish stalled after its exchange, before it kept the tokens', async () => {
+  const { start, callback } = await started()
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(token))
+  let wake: () => void = () => {}
+  const gate = new Promise<void>((resolve) => (wake = resolve))
+  let keeping = false
+  const slow = intercepting('UPDATE subscription_logins\nSET sealed_credential', (statement) => {
+    keeping = true
+    return held(statement, gate)
+  })
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  const first = finishSubscriptionLogin({ ...call(), db: slow }, env, request)
+  await vi.waitFor(() => expect(keeping).toBe(true))
+  const now = Date.now.bind(Date)
+  vi.spyOn(Date, 'now').mockImplementation(() => now() + 31_000)
+  await expect(finishSubscriptionLogin(call(), env, request)).rejects.toThrow(
+    'credential_login: sign_in_again',
+  )
+  expect(fetch).toHaveBeenCalledTimes(1)
+  wake()
+  const registered = await first
+  expect(registered).toMatchObject({ kind: 'oauth_subscription' })
+  expect(await finishSubscriptionLogin(call(), env, request)).toEqual(registered)
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 

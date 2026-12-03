@@ -35,6 +35,7 @@ import updateRefreshFailure from './update_refresh_failure.sql'
 import updateReleaseCredentialLease from './update_release_credential_lease.sql'
 import updateRevokeCredential from './update_revoke_credential.sql'
 import updateSubscriptionLoginCredential from './update_subscription_login_credential.sql'
+import updateSubscriptionLoginExchange from './update_subscription_login_exchange.sql'
 
 /** Typed SQL queries owned by `credentials`. */
 export const queries = {
@@ -70,4 +71,5 @@ export const queries = {
   updateReleaseCredentialLease,
   updateRevokeCredential,
   updateSubscriptionLoginCredential,
+  updateSubscriptionLoginExchange,
 } as const

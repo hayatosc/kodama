@@ -153,6 +153,49 @@ it('moves an agent off a replaced credential only while it still selects it at c
   expect(await findCredentialGrant(call.db, renewed.credentialId, racing)).toBeUndefined()
 })
 
+it('moves an agent off a replaced credential after another provider’s key was unassigned first', async () => {
+  const call = credentialCall()
+  const key = (provider: string, name: string) =>
+    putCredential(call, env, { requestId: uuidv7(), provider, secret: `sk-${name}-1234` })
+  const [old, renewed, other] = [
+    await key('openai', 'old-openai'),
+    await key('openai', 'renewed-openai'),
+    await key('xai', 'other-xai'),
+  ]
+  const agentId = await newAgentId()
+  await assignCredential(call, old.credentialId, agentId)
+  await assignCredential(call, other.credentialId, agentId)
+  let first = true
+  const real = call.db
+  const racing = new Proxy(real, {
+    get(target, key) {
+      if (key === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          if (first) {
+            first = false
+            await assignCredential(call, other.credentialId, agentId, true)
+          }
+          return target.batch(statements)
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  expect(
+    await replaceCredential(
+      { ...call, db: racing },
+      renewed.credentialId,
+      agentId,
+      old.credentialId,
+    ),
+  ).toEqual({ moved: true })
+  const row = await findAgentById(call.db, agentId)
+  const version = await versionRow(call.db, agentId, row?.currentVersion ?? 0)
+  const settings: unknown = JSON.parse(version?.settingsJson ?? '{}')
+  expect(settings).toMatchObject({ credentials: { primary: { openai: renewed.credentialId } } })
+  expect(settings).not.toMatchObject({ credentials: { primary: { xai: other.credentialId } } })
+})
+
 it('writes no version when unassigning a credential the agent does not select', async () => {
   const db = managementDb(env.MANAGEMENT_DB)
   const agentId = await newAgentId()

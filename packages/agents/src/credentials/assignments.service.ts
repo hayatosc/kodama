@@ -118,11 +118,16 @@ export async function assignCredential(
   } catch (error) {
     if (!isConstraintError(error)) throw error
     // An agent that started deleting after it was read stops the whole assignment.
+    let moved = false
     for (const { agent } of changes) {
       const now = await findAgentById(call.db, agent.agentId)
       if (now && removed(now))
         throw new Error(`credential_unavailable: agent ${agent.agentId} is ${now.status}`)
+      if (now && now.currentVersion !== agent.currentVersion) moved = true
     }
+    // A version written after the read may itself have dropped the missing grant below; the
+    // caller retries from the new version instead.
+    if (moved) throw error
     // So did a grant of another credential an agent keeps that was removed after it was read.
     for (const { agent, updated } of changes)
       for (const kept of Object.values(updated.credentials?.primary ?? {}))

@@ -73,9 +73,14 @@ data, until `putCredential` succeeds and the row is deleted.
 - A finish after a failed registration registers the kept tokens.
 - A finish that takes the claim checks for a registered credential again before exchanging,
   since registration deletes the row another finish may have been waiting on.
-- A claim older than 30 seconds without tokens is taken over. The exchange times out after 15
-  seconds, and a holder starts it only while it would end within its claim's 30 seconds; a holder
-  that stalled past that gives the claim up without exchanging.
+- A claim older than 30 seconds is taken over only if its holder never started the exchange. The
+  exchange times out after 15 seconds, and a holder starts it only while it would end within its
+  claim's 30 seconds; a holder that stalled past that gives the claim up without exchanging.
+- A holder records that it starts the exchange, matched on its claim ID, before sending the code;
+  from then on the code may be spent and no other finish exchanges it. A finish that finds such a
+  claim older than 30 seconds with no tokens kept and no credential registered fails with
+  `sign_in_again`; if that holder was only slow, it still registers, and finishing again returns
+  the credential.
 - Releasing a claim and keeping tokens both match the claim ID, so a holder whose claim was taken
   over neither deletes the new claim nor overwrites it.
 - A failed exchange releases the claim, so the operator can try again without waiting for it to go
@@ -83,14 +88,16 @@ data, until `putCredential` succeeds and the row is deleted.
   and registration runs even when none succeeded. If registration then fails as well, the finish
   fails with `sign_in_again` and the operator starts a new login.
 - Rows are deleted an hour after their login expires, kept tokens included, by the next finish or
-  by the daily cron, whichever comes first.
+  by the daily cron, whichever comes first. A registered login whose row could not be deleted at
+  once still returns its credential and is left to that sweep.
 
 For a `needs_reauth` credential the UI starts the same flow, then calls
 `replaceCredential(newId, agentId, oldId)` for each agent that selected the old one. It moves the
 agent only if, when the new version commits, the agent still selects the old credential; an agent
 the operator moved to another credential in the meantime keeps it and is reported as skipped. A
 version written between the read and the commit fails the batch, which is retried up to three
-times. The old credential stays as it is until revoked.
+times from the new version, even when that version also dropped another provider's grant the old
+one kept. The old credential stays as it is until revoked.
 
 ## OAuth refresh contract
 
