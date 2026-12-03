@@ -15,5 +15,5 @@ FROM agents
 WHERE status = 'deleting'
   AND object_stopped_at IS NULL
   AND purge_state IN ('management', 'memory', 'archive')
-ORDER BY updated_at ASC, agent_id ASC
+ORDER BY COALESCE(stop_attempted_at, 0) ASC, updated_at ASC, agent_id ASC
 LIMIT :limit;

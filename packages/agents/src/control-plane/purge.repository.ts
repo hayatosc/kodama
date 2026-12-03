@@ -26,7 +26,10 @@ export function deleteAgentStatement(
   return prepareQuery(db, queries.updateAgentDelete, params)
 }
 
-/** Deleting agents whose object has not confirmed it stopped, before the purge reaches it. */
+/**
+ * Deleting agents whose object has not confirmed it stopped, before the purge reaches it, the least
+ * recently tried first.
+ */
 export async function listUnstoppedDeletes(db: ManagementDb, limit: number): Promise<AgentRow[]> {
   const rows = await queries.listAgentsUnstopped.run(db, { limit })
   return rows.map(parseAgentRow)
@@ -35,6 +38,11 @@ export async function listUnstoppedDeletes(db: ManagementDb, limit: number): Pro
 /** Record that a deleting agent's object holds `deleting` and its run was stopped. */
 export async function markObjectStopped(db: ManagementDb, agentId: string, at: number) {
   await queries.updateObjectStopped.run(db, { agentId, at })
+}
+
+/** Record a stop retry, which moves the agent behind the other unstopped agents. */
+export async function markStopAttempted(db: ManagementDb, agentId: string, at: number) {
+  await queries.updateStopAttempted.run(db, { agentId, at })
 }
 
 /** Record a purge attempt, which moves the agent behind the other due agents. */

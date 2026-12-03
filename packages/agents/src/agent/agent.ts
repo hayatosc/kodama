@@ -24,7 +24,7 @@ import { applyOperation } from '../memory/store/records.service.ts'
 import type { Operation } from '../memory/store/records.service.ts'
 import type { OperationContext } from '../memory/store/statements.repository.ts'
 import { safeFailure } from '../lib/errors.ts'
-import { deadline } from '../lib/deadline.ts'
+import { deadline, settledWithin } from '../lib/deadline.ts'
 import { DurableObject } from 'cloudflare:workers'
 import {
   BACKGROUND_CONTEXT,
@@ -101,6 +101,7 @@ import {
   CONTACT_ATTEMPT_MS,
   CONTACT_ALARM_BUDGET_MS,
   MAX_CONTACT_FLIGHTS,
+  PURGE_CONTACT_WAIT_MS,
 } from './contact.service.ts'
 import { CONTACT_WAIT_MS } from '../tools/contact.ts'
 import {
@@ -244,6 +245,10 @@ export class Agent extends DurableObject<AgentEnv> {
   #inboxDispatch: Promise<void> | undefined
   /** Concurrent observations share a single network operation per contact. */
   readonly #contactFlights = new Map<string, Promise<void>>()
+  /** The network operations behind the flights, which can outlive their observers. */
+  readonly #contactOperations = new Set<Promise<void>>()
+  /** Set once the storage purge starts; no new contact flight may begin after it. */
+  #purging = false
   /** A memory change arrived while the agent was busy; refresh at the next idle moment. */
   #memoryChanged = false
   /** Why the next external call must not happen, checked before each one. */
@@ -1350,6 +1355,7 @@ export class Agent extends DurableObject<AgentEnv> {
    * the normal save/notification/ack order and RPC disposal. The cap also bounds hung ack flights.
    */
   #collectContact(id: string): Promise<void> {
+    if (this.#purging) return Promise.reject(new Error('agent_purging'))
     const flight = this.#contactFlights.get(id)
     if (flight) {
       return (async () => {
@@ -1380,7 +1386,9 @@ export class Agent extends DurableObject<AgentEnv> {
     })().finally(() => {
       // Never release exclusivity merely because an observer's deadline expired.
       this.#contactFlights.delete(id)
+      this.#contactOperations.delete(operation)
     })
+    this.#contactOperations.add(operation)
     const observation = (async () => {
       using budget = deadline(CONTACT_ATTEMPT_MS)
       try {
@@ -1752,9 +1760,17 @@ export class Agent extends DurableObject<AgentEnv> {
 
   /**
    * Remove all of this object's storage and its alarm: the last step of purging a deleted agent.
-   * The registry guards every path to the object first, so nothing recreates its storage after.
+   * The registry guards every path to the object first, and a contact call already in flight is
+   * waited for, so nothing recreates its storage after.
+   *
+   * @throws {@link Error} `contact_in_flight` when a contact call is still pending after a short
+   *   wait; nothing is removed, and the next purge run tries again.
    */
   async purgeStorage(): Promise<void> {
+    this.#purging = true
+    // A flight settling after the purge would rearm the contact alarm and recreate storage.
+    if (!(await settledWithin(this.#contactOperations, PURGE_CONTACT_WAIT_MS)))
+      throw new Error('contact_in_flight: a contact call is still pending; the purge retries later')
     await this.ctx.storage.deleteAlarm()
     await this.ctx.storage.deleteAll()
   }

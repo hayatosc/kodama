@@ -29,6 +29,7 @@ import {
   listDuePurges,
   listUnstoppedDeletes,
   markPurgeAttempted,
+  markStopAttempted,
   purgedStatements,
   purgeManagementStatements,
   purgeStepStatement,
@@ -210,10 +211,11 @@ export async function continuePurge(
 /**
  * Retry the stops of deleting agents whose object did not confirm one, then purge the deleting
  * agents whose grace period has passed, a few per run. One agent's failure is logged and leaves
- * its step for the next run, behind the due agents not tried as recently.
+ * its stop or step for the next run, behind the agents not tried as recently.
  */
 export async function purgeAgents(call: PurgeCall): Promise<PurgeResult> {
   for (const row of await listUnstoppedDeletes(call.db, STOPS_PER_RUN)) {
+    await markStopAttempted(call.db, row.agentId, call.now)
     try {
       await stopDeleting(call, row)
     } catch (error) {
