@@ -1539,9 +1539,9 @@ binding from `cloudflare:workers` (the adapter's platform proxy in `vite dev`), 
 contract with `import type` from `@kodama/agents/protocol` only.
 
 - **Authentication**: `hooks.server.ts` verifies the Cloudflare Access JWT of every request
-  (`Cf-Access-Jwt-Assertion` or the `CF_Authorization` cookie): its RS256 signature against the
-  team's certs, the issuer `https://<ACCESS_TEAM_DOMAIN>`, the audience `ACCESS_AUD`, and its
-  lifetime. Missing settings refuse every request except in `vite dev`. The installation has one
+  (`Cf-Access-Jwt-Assertion` or the `CF_Authorization` cookie) with `jose`: its RS256 signature
+  against the team's certs, the issuer `https://<ACCESS_TEAM_DOMAIN>`, the audience `ACCESS_AUD`,
+  and its lifetime. Missing settings refuse every request except in `vite dev`. The installation has one
   operator, so whoever Access admits operates it.
 - **Reads and commands** are SvelteKit remote functions (`pages/workspace/api/workspace.remote.ts`):
   the registry with unread counts, an agent's configuration, reservations, notifications,
