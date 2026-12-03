@@ -241,12 +241,8 @@
               </div>
             {/if}
           </Table.Cell>
-          <Table.Cell class="whitespace-nowrap tabular-nums"
-            >{formatTime(credential.lastUsedAt)}</Table.Cell
-          >
-          <Table.Cell class="whitespace-nowrap tabular-nums"
-            >{formatTime(credential.expiresAt)}</Table.Cell
-          >
+          <Table.Cell class="tabular-nums">{formatTime(credential.lastUsedAt)}</Table.Cell>
+          <Table.Cell class="tabular-nums">{formatTime(credential.expiresAt)}</Table.Cell>
           <Table.Cell>
             <!-- A key that cannot be used any more can still be taken away from its agents. -->
             {#if credential.status !== 'revoked' && assignable.length > 0}

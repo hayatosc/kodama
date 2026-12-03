@@ -82,3 +82,19 @@
     },
   }}
 />
+
+<Story
+  name="Disabled"
+  args={{ disabled: true }}
+  {template}
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'While a change it made is being read back from the server, the model selects, policies, and switches wait; the tabs and the search still work.',
+      },
+    },
+  }}
+/>
+
+<Story name="Tools disabled" args={{ tab: 'tools', disabled: true }} {template} />

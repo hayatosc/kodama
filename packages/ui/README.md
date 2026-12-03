@@ -118,7 +118,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   no form to create an agent: the operator asks an agent in chat, and its `create_agent` call waits
   on the approval card.
 - `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
-  and the tests; production code never imports it.
+  and the tests; production code never imports it. `settings-remote.ts` and `app-paths.ts` stand
+  in for the settings dialog's remote functions and `$app/paths` in Storybook, which has no server.
 - `src/shared/lib/streamdown/`: a port of Streamdown 2.8.1 and `@streamdown/code` 2.0.1
   (Apache-2.0, `LICENSE` there) without React: `repair.ts` completes Markdown cut off mid-stream
   (remend), `blocks.ts` splits it into blocks with marked's lexer so a growing reply redraws only
@@ -175,7 +176,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   Command) are stories in the file of the component they build on. The Foundations stories
   (colors, type, layout) sit next to `src/shared/styles/tokens.css`.
   `src/app/Introduction.mdx` is Storybook's opening page.
-- `.storybook/`: the toolbar switches `data-theme` between light and dark.
+- `.storybook/`: the toolbar switches `data-theme` between light and dark, and `main.ts` aliases
+  the stand-ins above.
 
 ## Svelte tooling (rsvelte)
 
