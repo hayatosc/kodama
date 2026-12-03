@@ -5,11 +5,12 @@ import { expect, it, vi } from 'vite-plus/test'
 import { Agent } from '../agent/agent.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { findAgentById } from '../control-plane/registry.repository.ts'
+import { versionRow } from '../control-plane/versions.service.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { credentialCall } from '../testing/credentials.ts'
 import { newAgentId } from '../testing/management.ts'
 import { listAllAgentCredentialRefs, listAllAgents } from '../testing/test-db.repository.ts'
-import { assignCredential } from './assignments.service.ts'
+import { assignCredential, replaceCredential } from './assignments.service.ts'
 import { findCredentialGrant } from './grants.repository.ts'
 import { putCredential } from './management.service.ts'
 
@@ -101,4 +102,53 @@ it('unassigns a revoked credential from the agents that still select it', async 
   const after = await exports.default.credentialCoverage(credential.credentialId)
   expect(after.references.some((ref) => ref.agentId === registered.agentId)).toBe(false)
   expect(await findCredentialGrant(db, credential.credentialId, registered.agentId)).toBeUndefined()
+})
+
+it('moves an agent off a replaced credential only while it still selects it at commit', async () => {
+  const call = credentialCall()
+  const key = (name: string) =>
+    putCredential(call, env, { requestId: uuidv7(), provider: 'openai', secret: `sk-${name}-1234` })
+  const [old, renewed, chosen] = [await key('old'), await key('renewed'), await key('chosen')]
+  const selection = async (agentId: string) => {
+    const row = await findAgentById(call.db, agentId)
+    const version = await versionRow(call.db, agentId, row?.currentVersion ?? 0)
+    const settings: unknown = JSON.parse(version?.settingsJson ?? '{}')
+    return settings
+  }
+
+  const moving = await newAgentId()
+  await assignCredential(call, old.credentialId, moving)
+  expect(await replaceCredential(call, renewed.credentialId, moving, old.credentialId)).toEqual({
+    moved: true,
+  })
+  expect(await selection(moving)).toMatchObject({
+    credentials: { primary: { openai: renewed.credentialId } },
+  })
+
+  // The operator picks another credential after the login read who selected the old one.
+  const racing = await newAgentId()
+  await assignCredential(call, old.credentialId, racing)
+  let first = true
+  const real = call.db
+  const held = new Proxy(real, {
+    get(target, key) {
+      if (key === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          if (first) {
+            first = false
+            await assignCredential(call, chosen.credentialId, racing)
+          }
+          return target.batch(statements)
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  expect(
+    await replaceCredential({ ...call, db: held }, renewed.credentialId, racing, old.credentialId),
+  ).toEqual({ moved: false })
+  expect(await selection(racing)).toMatchObject({
+    credentials: { primary: { openai: chosen.credentialId } },
+  })
+  expect(await findCredentialGrant(call.db, renewed.credentialId, racing)).toBeUndefined()
 })

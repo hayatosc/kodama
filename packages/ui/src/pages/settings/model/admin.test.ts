@@ -66,6 +66,7 @@ describe('credentials', () => {
   it('words a failed sign-in, and passes other reasons on', () => {
     expect(loginFailure('credential_login: expired')).toContain('期限が切れました')
     expect(loginFailure('credential_login: in_progress')).toContain('処理中')
+    expect(loginFailure('credential_login: sign_in_again')).toContain('もう一度ログインから')
     expect(loginFailure('credential_login: token_rejected_400_invalid_grant')).toContain(
       '400_invalid_grant',
     )

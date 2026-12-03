@@ -9,6 +9,11 @@ import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { defaultAgentSettings } from './control-plane/config.ts'
 import { findAgentById } from './control-plane/registry.repository.ts'
+import {
+  claimSubscriptionLogin,
+  findSubscriptionLogin,
+  keepSubscriptionCredential,
+} from './credentials/subscription-login.repository.ts'
 import { insertConfigVersionStatement } from './control-plane/versions.repository.ts'
 import AgentService, * as entrypoint from './index.ts'
 import { runBatch } from './lib/reylo.ts'
@@ -171,6 +176,25 @@ describe('AgentService', () => {
       day: consolidationDay(now),
     }
     expect(await memoryAgent().jobStatus(await jobId(job))).toMatchObject({ kind: 'consolidate' })
+  })
+
+  it('forgets the tokens of an expired login no finish came back for', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Done.'))
+    const now = Date.now()
+    const requestId = `login-${crypto.randomUUID()}`
+    const claimId = crypto.randomUUID()
+    await claimSubscriptionLogin(management, {
+      requestId,
+      claimId,
+      claimedAt: now - 2 * 60 * 60_000,
+      staleBefore: 0,
+      keepUntil: now - 60_000,
+    })
+    await keepSubscriptionCredential(management, { requestId, claimId, sealedCredential: 'sealed' })
+
+    await runCron(now)
+
+    expect(await findSubscriptionLogin(management, requestId)).toBeUndefined()
   })
 })
 

@@ -172,6 +172,7 @@ const LOGIN_FAILURE_WORDS: Record<string, string> = {
   invalid_token_response: 'ChatGPT の応答を読めませんでした',
   network: 'ChatGPT に届きませんでした',
   in_progress: '同じログインを別の操作で処理中です。少し待ってからもう一度押してください',
+  sign_in_again: 'ログインの結果を保存できませんでした。もう一度ログインから始めてください',
 }
 
 /** The operator's words for a failed sign-in, from the server's `credential_login:` category. */

@@ -60,6 +60,7 @@
         callbackUrl = ''
       }
       const moved = result.moved.map((id) => names.get(id) ?? id).join('、')
+      const skipped = result.skipped.map((id) => names.get(id) ?? id).join('、')
       if (result.unmoved === undefined)
         toast('ログインしましたが、前の認証情報を使っていたエージェントを読めませんでした', {
           description: `新しい認証情報（…${result.credential.last4}）を一覧から割り当ててください。`,
@@ -72,7 +73,16 @@
         })
       else
         toast('ChatGPT でログインしました', {
-          ...(moved ? { description: `${moved} が新しい認証情報を使います。` } : {}),
+          ...(moved || skipped
+            ? {
+                description: [
+                  moved ? `${moved} が新しい認証情報を使います。` : '',
+                  skipped
+                    ? `${skipped} は別の認証情報を選び直していたので、そのままにしました。`
+                    : '',
+                ].join(''),
+              }
+            : {}),
           variant: 'success',
           duration: 4000,
         })

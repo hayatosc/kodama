@@ -18,7 +18,8 @@ import {
 import { manageMcpOAuth, recoverMcpOAuth } from './mcp/authorization/operations.service.ts'
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import * as credentialFlows from './credentials/management.service.ts'
-import { assignCredential } from './credentials/assignments.service.ts'
+import { assignCredential, replaceCredential } from './credentials/assignments.service.ts'
+import { forgetExpiredSubscriptionLogins } from './credentials/subscription-login.repository.ts'
 import {
   finishSubscriptionLogin,
   startSubscriptionLogin,
@@ -121,8 +122,8 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   /**
    * The daily cron trigger: push configuration versions the objects have not applied, ingest usage,
-   * purge deleted agents whose grace period has passed, check consistency, then the memory agent
-   * consolidates what changed in the last day.
+   * purge deleted agents whose grace period has passed, forget expired ChatGPT logins, check
+   * consistency, then the memory agent consolidates what changed in the last day.
    */
   override async scheduled(controller: ScheduledController): Promise<void> {
     try {
@@ -147,6 +148,15 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       if (purge.pending > 0) console.warn('Deleted agents still being purged', purge)
     } catch (error) {
       console.error('Agent purge failed', safeFailure(error))
+    }
+    try {
+      // Tokens kept for a login whose finish never came back must not wait for another finish.
+      await forgetExpiredSubscriptionLogins(
+        managementDb(this.env.MANAGEMENT_DB),
+        controller.scheduledTime,
+      )
+    } catch (error) {
+      console.error('Forgetting expired subscription logins failed', safeFailure(error))
     }
     try {
       const report = await checkConsistency({ ...this.#systemCall(), env: this.env })
@@ -524,6 +534,16 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   async assignCredential(credentialId: string, target: string) {
     return credentialFlows.credentialRpc(async () =>
       assignCredential(this.#call(), credentialId, target),
+    )
+  }
+
+  /**
+   * Move one agent from `replaces` to `credentialId`, only while it still selects `replaces` when
+   * the move commits; after a login again, an agent that chose another credential keeps it.
+   */
+  async replaceCredential(credentialId: string, agentId: string, replaces: string) {
+    return credentialFlows.credentialRpc(async () =>
+      replaceCredential(this.#call(), credentialId, parseAgentId(agentId), replaces),
     )
   }
 

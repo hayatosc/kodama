@@ -26,7 +26,8 @@ the same encrypted storage and metadata-only results. OAuth access and refresh t
 strings with at least eight non-padding characters, an application policy rather than an RFC token-size rule. Metadata includes a last-four suffix only for tokens
 with at least sixteen characters. The local CLI implements OAuth login through Pi, and the settings
 UI through the Worker (below); the credential runtime refreshes ChatGPT tokens under D1-backed
-leases. There is no credential rotation RPC; the UI's re-login reassigns agents itself.
+leases. There is no credential rotation RPC; the UI's re-login moves agents one at a time with
+`replaceCredential` (below).
 
 Unassignment removes an agent's grant and reference. Revocation affects all grants and atomically
 clears the encrypted envelope and lease while appending audit. Metadata remains; no separate
@@ -56,14 +57,15 @@ minutes.
 After signing in, the browser fails to open the `127.0.0.1:1455` callback; the operator pastes that
 address into the UI, which calls `finishSubscriptionLogin({ login, callbackUrl })`. It checks the
 address's origin and path, the error parameter, the code, the state and the issued client ID, then
-exchanges the code (requiring an ID token and `chatgpt.tokens.use.direct`) and registers an
+exchanges the code (requiring an ID token, a case-insensitive Bearer `token_type`, and
+`chatgpt.tokens.use.direct`) and registers an
 `oauth_subscription` with `putCredential` under the sealed `requestId`. Failures throw
 `credential_login: <category>`; provider bodies are never passed on beyond a known OAuth error code.
 
 The code is single-use, so only one finish at a time may exchange it. Before exchanging, a
-finish claims the `requestId` in `subscription_logins`; after the exchange it keeps the tokens
-there, sealed under the same derived key with the `requestId` bound as additional data, until
-`putCredential` succeeds and the row is deleted.
+finish claims the `requestId` in `subscription_logins` under a fresh claim ID; after the exchange it
+keeps the tokens there, sealed under the same derived key with the `requestId` bound as additional
+data, until `putCredential` succeeds and the row is deleted.
 
 - Finishing a registered login again returns its credential.
 - A finish that overlaps another holding the claim waits up to 25 seconds for its result, then
@@ -71,13 +73,24 @@ there, sealed under the same derived key with the `requestId` bound as additiona
 - A finish after a failed registration registers the kept tokens.
 - A finish that takes the claim checks for a registered credential again before exchanging,
   since registration deletes the row another finish may have been waiting on.
-- A failed exchange, or a failure to keep its tokens, releases the claim, so the operator can try
-  again without waiting for it to go stale.
-- A claim older than 30 seconds without tokens is taken over, since the exchange times out after 15.
-- Rows are deleted an hour after their login expires, kept tokens included.
+- A claim older than 30 seconds without tokens is taken over. The exchange times out after 15
+  seconds, and a holder starts it only while it would end within its claim's 30 seconds; a holder
+  that stalled past that gives the claim up without exchanging.
+- Releasing a claim and keeping tokens both match the claim ID, so a holder whose claim was taken
+  over neither deletes the new claim nor overwrites it.
+- A failed exchange releases the claim, so the operator can try again without waiting for it to go
+  stale. Once the exchange has succeeded the code is spent: keeping the tokens is tried three times,
+  and registration runs even when none succeeded. If registration then fails as well, the finish
+  fails with `sign_in_again` and the operator starts a new login.
+- Rows are deleted an hour after their login expires, kept tokens included, by the next finish or
+  by the daily cron, whichever comes first.
 
-For a `needs_reauth` credential the UI starts the same flow, then assigns the new credential to each
-agent whose current version selects the old one. The old credential stays as it is until revoked.
+For a `needs_reauth` credential the UI starts the same flow, then calls
+`replaceCredential(newId, agentId, oldId)` for each agent that selected the old one. It moves the
+agent only if, when the new version commits, the agent still selects the old credential; an agent
+the operator moved to another credential in the meantime keeps it and is reported as skipped. A
+version written between the read and the commit fails the batch, which is retried up to three
+times. The old credential stays as it is until revoked.
 
 ## OAuth refresh contract
 

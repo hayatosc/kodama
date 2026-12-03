@@ -18,12 +18,19 @@ import {
 } from './grants.repository.ts'
 import { credentialRow } from './management.service.ts'
 
-/** Assign or unassign one credential, for one agent or every current agent, as one D1 transaction. */
+/**
+ * Assign or unassign one credential, for one agent or every current agent, as one D1 transaction.
+ *
+ * @param replaces Assign only to agents whose version being replaced selects this credential for
+ *   the provider; the others are left as they are. The version write checks that no other version
+ *   came first, so the selection is the one at commit time.
+ */
 export async function assignCredential(
   call: ManagementCall,
   credentialId: string,
   target: string,
   remove = false,
+  replaces?: string,
 ) {
   const credential = await credentialRow(call, credentialId)
   if (!remove && credential.status !== 'active')
@@ -40,32 +47,39 @@ export async function assignCredential(
             throw new Error(`credential_unavailable: agent ${row.agentId} is ${row.status}`)
           return [row]
         })()
-  const changes = await Promise.all(
+  const read = await Promise.all(
     targets.map(async (agent) => {
       const row = await versionRow(call.db, agent.agentId, agent.currentVersion)
       if (!row) throw new Error('Agent has no configuration')
-      const settings = parseSettings(call.models, JSON.parse(row.settingsJson))
-      const next = { primary: { ...settings.credentials?.primary } }
-      if (remove) {
-        if (next.primary[credential.provider] === credentialId)
-          delete next.primary[credential.provider]
-      } else next.primary[credential.provider] = credentialId
-      const updated = { ...settings, credentials: next }
-      const statements = writeVersionStatements(
-        call.db,
-        {
-          source: call.source,
-          now: call.now,
-          opId: uuidv7(),
-        },
-        agent.agentId,
-        agent.currentVersion,
-        updated,
-        { comment: remove ? 'Credential unassigned' : 'Credential assigned' },
-      )
-      return { agent, updated, statements }
+      return { agent, settings: parseSettings(call.models, JSON.parse(row.settingsJson)) }
     }),
   )
+  const chosen = read.filter(
+    ({ settings }) =>
+      replaces === undefined || settings.credentials?.primary[credential.provider] === replaces,
+  )
+  if (replaces !== undefined && chosen.length === 0) return { credentialId, agents: [] }
+  const changes = chosen.map(({ agent, settings }) => {
+    const next = { primary: { ...settings.credentials?.primary } }
+    if (remove) {
+      if (next.primary[credential.provider] === credentialId)
+        delete next.primary[credential.provider]
+    } else next.primary[credential.provider] = credentialId
+    const updated = { ...settings, credentials: next }
+    const statements = writeVersionStatements(
+      call.db,
+      {
+        source: call.source,
+        now: call.now,
+        opId: uuidv7(),
+      },
+      agent.agentId,
+      agent.currentVersion,
+      updated,
+      { comment: remove ? 'Credential unassigned' : 'Credential assigned' },
+    )
+    return { agent, updated, statements }
+  })
   const batch = [
     auditStatement(call.db, {
       opId: uuidv7(),
@@ -78,7 +92,7 @@ export async function assignCredential(
         kind: credential.kind,
         provider: credential.provider,
         fingerprint: credential.fingerprint,
-        agents: targets.map((row) => row.agentId),
+        agents: changes.map(({ agent }) => agent.agentId),
       },
     }),
     ...changes.flatMap(({ agent, updated, statements }) => {
@@ -137,5 +151,31 @@ export async function assignCredential(
       agentId: agent.agentId,
       version: agent.currentVersion + 1,
     })),
+  }
+}
+
+/** Attempts of {@link replaceCredential} when another version lands first. */
+const REPLACE_ATTEMPTS = 3
+
+/**
+ * Move `agentId` from `replaces` to `credentialId` if, when the move commits, it still selects
+ * `replaces` for the provider; an agent that selected another credential meanwhile keeps it.
+ *
+ * @returns Whether the agent was moved.
+ */
+export async function replaceCredential(
+  call: ManagementCall,
+  credentialId: string,
+  agentId: string,
+  replaces: string,
+): Promise<{ moved: boolean }> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const result = await assignCredential(call, credentialId, agentId, false, replaces)
+      return { moved: result.agents.length > 0 }
+    } catch (error) {
+      // A version written after the read fails the batch; read the agent's selection again.
+      if (!isConstraintError(error) || attempt >= REPLACE_ATTEMPTS) throw error
+    }
   }
 }

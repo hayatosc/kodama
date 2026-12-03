@@ -192,8 +192,10 @@ export const startSubscriptionLogin = command(
 
 /**
  * Register the subscription from the address the browser ended on. With `replaces`, each agent
- * that selected that credential selects the new one; `moved` and `unmoved` tell which did, and
- * `unmoved` is `undefined` when who selected it could not be read.
+ * that selected that credential selects the new one if it still selects the old one when the move
+ * commits. `moved` lists the agents moved, `skipped` those that chose another credential
+ * meanwhile, and `unmoved` those whose move failed; `unmoved` is `undefined` when who selected the
+ * old credential could not be read.
  */
 export const finishSubscriptionLogin = command(
   v.object({
@@ -206,23 +208,28 @@ export const finishSubscriptionLogin = command(
     try {
       const credential = await attempt(() => rpc.finishSubscriptionLogin({ login, callbackUrl }))
       const moved: string[] = []
-      if (!replaces) return { credential, moved, unmoved: [] }
+      const skipped: string[] = []
+      if (!replaces) return { credential, moved, skipped, unmoved: [] }
       let references: string[]
       try {
         references = (await rpc.credentialCoverage(replaces)).references.map((r) => r.agentId)
       } catch {
-        return { credential, moved, unmoved: undefined }
+        return { credential, moved, skipped, unmoved: undefined }
       }
       const unmoved: string[] = []
       for (const agentId of references) {
         try {
-          await rpc.assignCredential(credential.credentialId, agentId)
-          moved.push(agentId)
+          const { moved: done } = await rpc.replaceCredential(
+            credential.credentialId,
+            agentId,
+            replaces,
+          )
+          ;(done ? moved : skipped).push(agentId)
         } catch {
           unmoved.push(agentId)
         }
       }
-      return { credential, moved, unmoved }
+      return { credential, moved, skipped, unmoved }
     } finally {
       void credentials().refresh()
       void adminAgents().refresh()

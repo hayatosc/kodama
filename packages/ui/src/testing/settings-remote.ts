@@ -111,10 +111,12 @@ export function finishSubscriptionLogin(request: {
   const moved = request.replaces
     ? coverageOf(request.replaces).references.map((r) => r.agentId)
     : []
+  const skipped: string[] = []
   const unmoved: string[] = []
   return answer({
     credential: { ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() },
     moved,
+    skipped,
     unmoved,
   })
 }

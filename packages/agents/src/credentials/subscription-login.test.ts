@@ -5,6 +5,7 @@ import { managementDb } from '../control-plane/db.ts'
 import { installationId } from '../control-plane/installation.service.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { credentialRpc, listCredentials } from './management.service.ts'
+import { findSubscriptionLogin } from './subscription-login.repository.ts'
 import { finishSubscriptionLogin, startSubscriptionLogin } from './subscription-login.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
@@ -217,20 +218,102 @@ it('does not exchange again when another finish registered just before its claim
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-it('releases the claim when keeping the exchanged tokens failed', async () => {
+it('registers the exchanged tokens when keeping them failed', async () => {
   const { start, callback } = await started()
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(token))
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json(token))
+    .mockResolvedValue(Response.json({ error: 'invalid_grant' }, { status: 400 }))
   const unkept = intercepting('UPDATE subscription_logins', () => {
     throw new Error('D1 unavailable')
   })
   const request = { login: start.login, callbackUrl: callback.toString() }
-  await expect(finishSubscriptionLogin({ ...call(), db: unkept }, env, request)).rejects.toThrow(
-    'D1 unavailable',
-  )
-  expect(await finishSubscriptionLogin(call(), env, request)).toMatchObject({
+  expect(await finishSubscriptionLogin({ ...call(), db: unkept }, env, request)).toMatchObject({
     kind: 'oauth_subscription',
   })
-  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('asks to sign in again when the exchanged tokens could be neither kept nor registered', async () => {
+  const { start, callback } = await started()
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(token))
+  const unkept = intercepting('UPDATE subscription_logins', () => {
+    throw new Error('D1 unavailable')
+  })
+  const broken = new Proxy(unkept, {
+    get(target, key) {
+      if (key === 'batch')
+        return async () => {
+          throw new Error('D1 unavailable')
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  await expect(finishSubscriptionLogin({ ...call(), db: broken }, env, request)).rejects.toThrow(
+    'credential_login: sign_in_again',
+  )
+})
+
+/** `statement`, passing its bound values to `bound` and returning its result once `gate` settles. */
+function stalled(
+  statement: D1PreparedStatement,
+  gate: Promise<unknown>,
+  bound: (values: unknown[]) => void,
+): D1PreparedStatement {
+  return new Proxy(statement, {
+    get(target, key) {
+      if (key === 'bind')
+        return (...values: unknown[]) => {
+          bound(values)
+          return stalled(target.bind(...values), gate, bound)
+        }
+      const value: unknown = Reflect.get(target, key)
+      if (typeof value !== 'function') return value
+      if (key === 'first' || key === 'all' || key === 'run' || key === 'raw')
+        return async (...args: unknown[]) => {
+          const result: unknown = await Reflect.apply(value, target, args)
+          await gate
+          return result
+        }
+      return value.bind(target)
+    },
+  })
+}
+
+it('leaves the code and the claim to the finish that took over a stalled claim', async () => {
+  const { start, callback } = await started()
+  let answer: (response: Response) => void = () => {}
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+  let wake: () => void = () => {}
+  const gate = new Promise<void>((resolve) => (wake = resolve))
+  let requestId = ''
+  const slow = intercepting('INSERT INTO subscription_logins', (statement) =>
+    stalled(statement, gate, (values) => {
+      const id = values.find((value) => typeof value === 'string' && value.startsWith('login-'))
+      if (typeof id === 'string') requestId = id
+    }),
+  )
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  const first = finishSubscriptionLogin({ ...call(), db: slow }, env, request)
+  await vi.waitFor(async () => {
+    expect(requestId).not.toBe('')
+    expect(await findSubscriptionLogin(db, requestId)).toBeDefined()
+  })
+  const now = Date.now.bind(Date)
+  vi.spyOn(Date, 'now').mockImplementation(() => now() + 31_000)
+  const second = finishSubscriptionLogin(call(), env, request)
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+  const taken = await findSubscriptionLogin(db, requestId)
+  wake()
+  await expect(first).rejects.toThrow('credential_login: in_progress')
+  expect((await findSubscriptionLogin(db, requestId))?.claimId).toBe(taken?.claimId)
+  answer(Response.json(token))
+  expect(await second).toMatchObject({ kind: 'oauth_subscription' })
+  expect(fetch).toHaveBeenCalledTimes(1)
 })
 
 it('registers the kept tokens when registration failed after the exchange', async () => {
@@ -257,11 +340,12 @@ it('registers the kept tokens when registration failed after the exchange', asyn
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-it('registers nothing without the direct-use scope or an ID token', async () => {
+it('registers nothing without the direct-use scope, an ID token, or a bearer token type', async () => {
   const before = (await listCredentials(call())).length
   for (const [change, category] of [
     [{ scope: 'openid offline_access' }, 'missing_scope'],
     [{ id_token: undefined }, 'invalid_token_response'],
+    [{ token_type: 'mac' }, 'invalid_token_response'],
   ] as const) {
     const { start, callback } = await started()
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...token, ...change }))

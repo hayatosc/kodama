@@ -86,6 +86,11 @@ export interface AgentServiceRpc {
     credentialId: string,
     target: string,
   ): Promise<{ credentialId: string; agents: { agentId: string; version: number }[] }>
+  replaceCredential(
+    credentialId: string,
+    agentId: string,
+    replaces: string,
+  ): Promise<{ moved: boolean }>
   unassignCredential(
     credentialId: string,
     agentId: string,

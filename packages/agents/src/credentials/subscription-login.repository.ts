@@ -10,20 +10,28 @@ import { queries } from './queries/index.ts'
 /** A login some finish has claimed. */
 export interface SubscriptionLoginRow {
   requestId: string
+  /** The claim's own ID; a holder whose claim was taken over no longer matches it. */
+  claimId: string
   claimedAt: number
   /** The exchanged tokens, sealed; absent until the exchange succeeds. */
   sealedCredential: string | null
 }
 
 /**
- * Claim `requestId` for one exchange: a new claim, or one whose holder stopped before keeping any
- * tokens and is older than `staleBefore`.
+ * Claim `requestId` for one exchange as `claimId`: a new claim, or one whose holder stopped before
+ * keeping any tokens and is older than `staleBefore`.
  *
  * @returns Whether this caller holds the claim.
  */
 export async function claimSubscriptionLogin(
   db: ManagementDb,
-  params: { requestId: string; claimedAt: number; staleBefore: number; keepUntil: number },
+  params: {
+    requestId: string
+    claimId: string
+    claimedAt: number
+    staleBefore: number
+    keepUntil: number
+  },
 ): Promise<boolean> {
   return (await queries.insertSubscriptionLoginClaim.run(db, params)) !== null
 }
@@ -36,17 +44,25 @@ export async function findSubscriptionLogin(
   return (await queries.getSubscriptionLogin.run(db, { requestId })) ?? undefined
 }
 
-/** Keep the sealed tokens an exchange returned, so registration can be retried without it. */
+/**
+ * Keep the sealed tokens an exchange returned, so registration can be retried without it.
+ *
+ * @returns Whether `claimId` still held the claim and the tokens were kept.
+ */
 export async function keepSubscriptionCredential(
   db: ManagementDb,
-  params: { requestId: string; sealedCredential: string },
-): Promise<void> {
-  await queries.updateSubscriptionLoginCredential.run(db, params)
+  params: { requestId: string; claimId: string; sealedCredential: string },
+): Promise<boolean> {
+  return (await queries.updateSubscriptionLoginCredential.run(db, params)) !== null
 }
 
-/** Give up a claim whose exchange failed, unless tokens were kept. */
-export async function releaseSubscriptionLogin(db: ManagementDb, requestId: string): Promise<void> {
-  await queries.deleteSubscriptionLoginClaim.run(db, { requestId })
+/** Give up `claimId`'s claim after its exchange failed, unless it was taken over or kept tokens. */
+export async function releaseSubscriptionLogin(
+  db: ManagementDb,
+  requestId: string,
+  claimId: string,
+): Promise<void> {
+  await queries.deleteSubscriptionLoginClaim.run(db, { requestId, claimId })
 }
 
 /** Forget a login once its credential is registered. */
