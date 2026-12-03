@@ -50,6 +50,14 @@ export type JobKind = MemoryJob['kind']
  */
 export type JobOutcome = 'persisted' | 'declined' | 'conflict' | 'failed'
 
+/** What declining a purged agent's jobs found. */
+export interface DeclinedJobs {
+  /** Queued jobs about the agent that will not run. */
+  declined: number
+  /** Whether a job about the agent was running; it was stopped, and may still be settling. */
+  running: boolean
+}
+
 /** A job's place in the memory agent's queue. */
 export interface JobStatus {
   jobId: string

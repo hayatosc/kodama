@@ -1,5 +1,8 @@
 -- When the consistency check first found a grant nothing uses; it is removed 30 days later.
 ALTER TABLE credential_grants ADD COLUMN unreferenced_since INTEGER;
+-- Moves on every reference write, so the check marks a grant unused only when no reference was made
+-- since it read the grant.
+ALTER TABLE credential_grants ADD COLUMN reference_generation INTEGER NOT NULL DEFAULT 0;
 
 -- SQLite cannot change a CHECK constraint in place, so the table is rebuilt with the new keys.
 CREATE TABLE system_settings_next (
