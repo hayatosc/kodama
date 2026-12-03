@@ -78,7 +78,9 @@ export async function verifyAccessToken(token: string, config: AccessConfig): Pr
     throw new AccessError('Malformed Access token')
   const header = jsonPart(headerPart)
   if (header.alg !== 'RS256') throw new AccessError('Unsupported Access token algorithm')
-  const signedBy = (keys: readonly AccessKey[]) => keys.find((key) => key.kid === header.kid)
+  // Only an RSA key can verify RS256; another type under the same `kid` would fail to import.
+  const signedBy = (keys: readonly AccessKey[]) =>
+    keys.find((key) => key.kty === 'RSA' && key.kid === header.kid)
   // A key Access rotated in after the keys were cached is found by reading them again.
   const jwk =
     signedBy(await config.keys(config.teamDomain)) ??

@@ -80,3 +80,13 @@ export function runStateOf(lifecycle: AgentLifecycle): RunState {
       return 'error'
   }
 }
+
+/** Whether `subscribe` and the other reads admit an agent in this state (docs/agents.md — Lifecycle). */
+export function isReadable(lifecycle: AgentLifecycle): boolean {
+  return (
+    lifecycle === 'active' ||
+    lifecycle === 'pausing' ||
+    lifecycle === 'paused' ||
+    lifecycle === 'archived'
+  )
+}

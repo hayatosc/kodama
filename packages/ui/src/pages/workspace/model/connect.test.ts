@@ -11,6 +11,7 @@ import {
   providerOptions,
   sameEdit,
   sidebarRows,
+  streamKeyOf,
   toolRows,
 } from './connect.js'
 import type { AgentCatalog, AgentSettings, AgentSummary } from '@kodama/agents/protocol'
@@ -80,6 +81,25 @@ describe('registry rows', () => {
       latest: '一時停止中',
     })
     expect(rows.find((row) => row.agentId === 'm')?.avatar.color).toBe('system')
+  })
+})
+
+describe('streamKeyOf', () => {
+  it('changes when a provisioning agent becomes readable', () => {
+    const before = streamKeyOf([summary('b'), summary('a', { status: 'provisioning' })])
+    const after = streamKeyOf([summary('b'), summary('a')])
+    expect(before).toBe('b')
+    expect(after).toBe('a,b')
+  })
+
+  it('leaves out dedicated and removed agents', () => {
+    expect(
+      streamKeyOf([
+        summary('a', { status: 'archived' }),
+        summary('d', { status: 'deleting' }),
+        summary('m', { kind: 'dedicated' }),
+      ]),
+    ).toBe('a')
   })
 })
 
