@@ -414,7 +414,9 @@ in is a harmless repeat; any other move outside the table is refused with `lifec
   agent is `deleting` or `deleted` at commit time, so a delete that lands in between wins. The
   object's copy of its state never leaves `deleting` or `deleted`, so a late writer holding an
   older state cannot reopen it. When stopping the object fails at delete time, the daily cron
-  retries the stop until it succeeds (`object_stopped_at`).
+  retries the stop until it succeeds (`object_stopped_at`), the stops tried least recently first
+  (`stop_attempted_at`). A configuration version the deleting agent never applied reports
+  `failed`, not `stale`.
 
 After the grace period, the daily cron's purge
 ([`src/control-plane/workflows/purge.service.ts`](../packages/agents/src/control-plane/workflows/purge.service.ts))
@@ -432,7 +434,9 @@ from the step in `purge_state`, and each step is idempotent and writes its own a
    bounded number of list pages per prefix per run, so both drain together.
 4. `object`: its remaining usage is ingested into the daily totals, then the object's storage and
    alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge.object` and
-   `agent.purge`).
+   `agent.purge`). The object starts no new contact call once its purge starts and waits a few
+   seconds for those in flight, whose results would otherwise rearm its alarm; while one is still
+   pending, nothing is removed and the next run retries.
 
 Shared-space records (including ones the agent wrote), shared credentials, daily usage totals, and
 the audit log stay. The UUID is never reused. Because an object's constructor opens its tables,
@@ -441,7 +445,9 @@ admission checks the registry first: the memory agent declines jobs whose agent 
 `deleted` before reading its entries or notifying it, the usage sweep skips `deleted` rows and
 rows whose purge reached the object, reconciliation skips both states, MCP registration notices
 check the registry, and a pending contact to a removed agent settles as `unanswered`
-(`target_removed`) without reaching it.
+(`target_removed`) without reaching it. A contact already settled but still waiting to
+acknowledge its result to a removed agent stops retrying: the receipt went with the receiver's
+storage.
 
 ### Seed
 

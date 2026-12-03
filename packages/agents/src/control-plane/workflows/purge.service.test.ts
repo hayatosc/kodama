@@ -23,6 +23,7 @@ import {
   listAllConfigVersions,
   listAllCredentialGrants,
   listAuditByTarget,
+  updateAgentVersions,
 } from '../../testing/test-db.repository.ts'
 import { defaultAgentSettings } from '../config.ts'
 import { managementDb } from '../db.ts'
@@ -31,6 +32,7 @@ import { auditByOpId, auditStatement } from '../audit.service.ts'
 import { listDuePurges, listUnstoppedDeletes, markPurgeAttempted } from '../purge.repository.ts'
 import { agentWriteFence, findAgentById } from '../registry.repository.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
+import { pushDesired } from './agents.service.ts'
 import { agentR2Prefixes, purgeAgent, purgeAgents } from './purge.service.ts'
 import { aggregateUsage } from './usage.service.ts'
 // Load the provider outside short-lived DO requests.
@@ -188,6 +190,36 @@ describe('delete', () => {
     expect(await unstopped()).toContain(agentId)
     await purgeAgents(call(Date.now()))
     expect(await unstopped()).not.toContain(agentId)
+  })
+
+  it('lets the failing stops take turns with the others', async () => {
+    const cancel = vi.spyOn(Agent.prototype, 'cancel').mockRejectedValue(new Error('busy'))
+    const [first, second] = [await newAgentId(), await newAgentId()]
+    expect(await rpcRejection(agentService().deleteAgent(first))).toMatch(/busy/)
+    await purgeAgents(call(Date.now()))
+    expect(await rpcRejection(agentService().deleteAgent(second))).toMatch(/busy/)
+    const order = (await listUnstoppedDeletes(management, 1_000))
+      .map((row) => row.agentId)
+      .filter((id) => id === first || id === second)
+    expect(order).toEqual([second, first])
+    cancel.mockRestore()
+    // Leave no due agent ahead of the cron purges the later tests run.
+    for (const agentId of [first, second])
+      expect((await purgeLater(agentId)).status).toBe('deleted')
+  })
+
+  it('reports a version a deleting agent never applies as failed', async () => {
+    const agentId = await newAgentId()
+    await agentService().deleteAgent(agentId)
+    // A version written before the delete that the object had not applied yet.
+    await updateAgentVersions(management, { agentId, currentVersion: 2, appliedVersion: 1 })
+    const apply = vi.spyOn(Agent.prototype, 'applyConfig')
+    expect(await pushDesired(call(Date.now()), agentId)).toEqual({
+      state: 'failed',
+      appliedVersion: 1,
+    })
+    expect(apply).not.toHaveBeenCalled()
+    expect((await purgeLater(agentId)).status).toBe('deleted')
   })
 })
 

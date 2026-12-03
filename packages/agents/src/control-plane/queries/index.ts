@@ -56,6 +56,7 @@ import updatePurgeAttempted from './update_purge_attempted.sql'
 import updatePurgeStep from './update_purge_step.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
+import updateStopAttempted from './update_stop_attempted.sql'
 import updateUsageIngestion from './update_usage_ingestion.sql'
 
 /** Typed SQL queries owned by `control-plane`. */
@@ -113,5 +114,6 @@ export const queries = {
   updatePurgeStep,
   updateRenameAgent,
   updateReportAppliedVersion,
+  updateStopAttempted,
   updateUsageIngestion,
 } as const
