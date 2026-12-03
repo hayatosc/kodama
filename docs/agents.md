@@ -394,7 +394,9 @@ so racing moves from one state are audited once. Asking for the state an agent i
 harmless repeat; any other move outside the table is refused with `lifecycle_conflict:`.
 
 Each move is also guarded by the row version it read (`updated_at`), so a move that read a state the
-agent has since left and come back to changes nothing and decides again from the latest row.
+agent has since left and come back to changes nothing and decides again from the latest row. Every
+write of an agent row, a rename or a new desired version included, moves `updated_at` past its
+previous value even when the writer's clock is behind, so no row version is used twice.
 
 The registry records the state each object last confirmed taking (`agents.object_status`). Every
 status write clears it, and a confirmation counts only for the row version it came from, so a
@@ -402,7 +404,9 @@ confirmation that arrives after a later move is dropped and leaves the record cl
 object sync or stop failed therefore leaves the record behind, and the daily reconciliation catches
 up every working agent in `active`, `paused`, or `archived` whose object has not confirmed its
 state: the object takes the registry's state and, when that state stops external calls, stops its
-current run and withdraws queued input as the lost stop would have.
+current run and withdraws queued input as the lost stop would have. Every sync does the same, so
+whichever move's sync reaches the object, a state that stops calls is confirmed only after the
+object has stopped.
 
 - **Pause** (`pauseAgent`): `active` → `pausing` refuses new input at once, because admission
   reads the registry. The object then takes `pausing`, which stops its next model request, tool
@@ -631,7 +635,7 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
 
 Configuration waits for idle; restrictions do not
 ([`src/agent/runtime/restrictions.ts`](../packages/agents/src/agent/runtime/restrictions.ts)). The object holds a
-copy of its registry state under `kodama:status`, taken with `Agent.syncStatus()` or `Agent.stop()`, and checks it
+copy of its registry state under `kodama:status`, taken with `Agent.stop()`, and checks it
 before every external call:
 
 - every model request, through the `Models` the harness uses: a refused request fails without
@@ -781,7 +785,6 @@ few more methods, for other Durable Objects and for `AgentService`:
 | ------------------------------- | ----------------------------------- | ------------------------------------------------------------------- |
 | `sendTo(agentId, message)`      | an agent                            | deliver to another agent; returns once the target admits input      |
 | `applyConfig(pushed)`           | AgentService                        | apply a configuration version now, or hold it until idle            |
-| `syncStatus()`                  | AgentService                        | take the registry's state as the object's copy                      |
 | `stop()`                        | AgentService                        | take the registry's state; cancel the run when it stops calls       |
 | `getConfig()`                   | tests, tools                        | the applied configuration as Pi holds it                            |
 | `readEntries({ after, limit })` | memory agent                        | conversation text after an entry, from Pi or from the archive       |
