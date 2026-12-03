@@ -172,3 +172,18 @@ export function parseAgentFrame(data: string): AgentFrame | undefined {
   if (!('event' in value) || !isAgentEvent(value.event)) return undefined
   return { agentId: value.agentId, event: value.event }
 }
+
+/** The first and the longest wait before the event stream is opened again. */
+export const RECONNECT_MIN_MS = 1_000
+export const RECONNECT_MAX_MS = 30_000
+/** A connection that stayed open this long was healthy, and the next wait starts over. */
+export const HEALTHY_STREAM_MS = 10_000
+
+/**
+ * The wait before opening the event stream again, after the previous wait `previousMs` and a
+ * connection that stayed open `openMs`. A stream that keeps failing waits twice as long each time.
+ */
+export function reconnectDelay(previousMs: number, openMs: number): number {
+  if (openMs >= HEALTHY_STREAM_MS) return RECONNECT_MIN_MS
+  return Math.min(Math.max(previousMs * 2, RECONNECT_MIN_MS), RECONNECT_MAX_MS)
+}

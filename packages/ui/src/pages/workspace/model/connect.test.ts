@@ -5,6 +5,9 @@ import {
   mainAgentOf,
   modelOptions,
   parseAgentFrame,
+  reconnectDelay,
+  RECONNECT_MAX_MS,
+  HEALTHY_STREAM_MS,
   providerOptions,
   sameEdit,
   sidebarRows,
@@ -129,5 +132,22 @@ describe('parseAgentFrame', () => {
     })
     for (const data of ['nope', '{}', '{"agentId":1,"event":{"type":"x"}}', '{"agentId":"a"}'])
       expect(parseAgentFrame(data)).toBeUndefined()
+  })
+})
+
+describe('reconnectDelay', () => {
+  it('doubles the wait while the stream keeps failing, up to a limit', () => {
+    let wait = 0
+    const waits = []
+    for (let attempt = 0; attempt < 8; attempt++) {
+      wait = reconnectDelay(wait, 50)
+      waits.push(wait)
+    }
+    expect(waits).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000])
+    expect(Math.max(...waits)).toBe(RECONNECT_MAX_MS)
+  })
+
+  it('starts over after a connection that stayed open', () => {
+    expect(reconnectDelay(16_000, HEALTHY_STREAM_MS)).toBe(1000)
   })
 })

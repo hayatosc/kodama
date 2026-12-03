@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { beforeNavigate } from '$app/navigation'
   import { Bird, Unplug } from '@lucide/svelte'
   import { onDestroy } from 'svelte'
   import { activityOf } from '#entities/activity/index.js'
@@ -22,6 +23,7 @@
     modelOptions,
     parseAgentFrame,
     providerOptions,
+    reconnectDelay,
     sameEdit,
     sidebarRows,
     toolRows,
@@ -70,12 +72,29 @@
   )
   $effect(() => {
     if (!streamKey) return
-    const source = new EventSource('/api/events')
-    source.addEventListener('agent', (message) => {
-      const frame = parseAgentFrame(message.data)
-      if (frame) live.dispatch(frame.agentId, frame.event)
-    })
-    return () => source.close()
+    let source: EventSource | undefined
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let wait = 0
+    const open = () => {
+      const openedAt = Date.now()
+      const opened = new EventSource('/api/events')
+      source = opened
+      opened.addEventListener('agent', (message) => {
+        const frame = parseAgentFrame(message.data)
+        if (frame) live.dispatch(frame.agentId, frame.event)
+      })
+      // The browser would reconnect at a fixed pace; a stream that keeps failing backs off.
+      opened.addEventListener('error', () => {
+        opened.close()
+        wait = reconnectDelay(wait, Date.now() - openedAt)
+        retry = setTimeout(open, wait)
+      })
+    }
+    open()
+    return () => {
+      clearTimeout(retry)
+      source?.close()
+    }
   })
 
   $effect(() => {
@@ -89,7 +108,11 @@
     const catalogNow = tools.current
     if (!loaded || !catalogNow || !currentAgentId) return
     const version = loaded.config.version
-    if (saved?.agentId === currentAgentId && saved.version >= version) return
+    if (saved?.agentId === currentAgentId) {
+      if (saved.version >= version) return
+      // An edit not saved yet stays; its save meets the newer version and reports the conflict.
+      if (!sameEdit({ provider, modelId: model, tools: agentTools }, saved.edit)) return
+    }
     const rowsNow = toolRows(catalogNow, loaded.config.settings)
     provider = loaded.config.settings.model.provider
     model = loaded.config.settings.model.modelId
@@ -101,13 +124,17 @@
     }
   })
 
+  /** Saves the pending edit at once; set while an edit waits for the operator to pause. */
+  let flushSave: (() => void) | undefined
+
   // Save an edit of the model or the tools as a new version, once the operator pauses.
   $effect(() => {
     const base = saved
     const edit: SettingsEdit = { provider, modelId: model, tools: agentTools }
     if (!base || base.agentId !== currentAgentId || sameEdit(edit, base.edit)) return
     const snapshot = structuredClone($state.snapshot(edit))
-    const timer = setTimeout(() => {
+    const save = () => {
+      flushSave = undefined
       saveSettings({
         agentId: base.agentId,
         expectedVersion: base.version,
@@ -126,9 +153,20 @@
           saved = undefined
           void agentDetails(base.agentId).refresh()
         })
-    }, SAVE_DELAY_MS)
-    return () => clearTimeout(timer)
+    }
+    const timer = setTimeout(save, SAVE_DELAY_MS)
+    flushSave = () => {
+      clearTimeout(timer)
+      save()
+    }
+    return () => {
+      clearTimeout(timer)
+      flushSave = undefined
+    }
   })
+
+  // Leaving the workspace saves an edit still waiting for its delay instead of dropping it.
+  beforeNavigate(() => flushSave?.())
 
   /** Sends the operator's message and remembers its text for the queue. */
   async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {

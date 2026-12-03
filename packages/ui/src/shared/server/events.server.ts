@@ -3,8 +3,9 @@
  * `EventSource` for the whole workspace. Each upstream event becomes an `agent` event whose data is
  * `{"agentId": …, "event": <the upstream JSON>}`; the upstream JSON is passed through untouched.
  *
- * When any upstream ends or fails, the merged stream closes: `EventSource` reconnects and every
- * agent starts again from a fresh `snapshot`, which the screen treats as a state replacement.
+ * When any upstream ends or fails, the merged stream closes: the workspace opens it again, waiting
+ * longer each time a stream fails soon after opening, and every agent starts again from a fresh
+ * `snapshot`, which the screen treats as a state replacement.
  *
  * @module
  */
