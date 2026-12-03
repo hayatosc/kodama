@@ -4,14 +4,15 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, consistency, runConsistency } from '../api/settings.remote.js'
-  import { CHECKS, CHECK_WORDS, formatTime } from '../model/admin.js'
+  import { adminAgents, consistency, credentials, runConsistency } from '../api/settings.remote.js'
+  import { CHECKS, CHECK_WORDS, formatTime, namesOf } from '../model/admin.js'
   import { report } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
 
   const latest = consistency()
   const agents = adminAgents()
-  const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
+  const keys = credentials()
+  const name = $derived(namesOf(agents.current ?? [], keys.current ?? []))
   let running = $state(false)
 
   const ACTION_WORDS = {
@@ -83,8 +84,13 @@
           {#each current.findings as finding, index (index)}
             <Table.Row>
               <Table.Cell>{CHECK_WORDS[finding.check]}</Table.Cell>
-              <Table.Cell>{names.get(finding.agentId) ?? finding.agentId}</Table.Cell>
-              <Table.Cell class="mono-xs break-all">{finding.detail}</Table.Cell>
+              <Table.Cell>{name(finding.agentId) ?? '登録されていないエージェント'}</Table.Cell>
+              <Table.Cell class="mono-xs break-all">
+                {#if finding.credentialId !== undefined}
+                  <span class="font-sans">{name(finding.credentialId) ?? '認証情報'}</span>
+                {/if}
+                {finding.detail}
+              </Table.Cell>
               <Table.Cell>{ACTION_WORDS[finding.action]}</Table.Cell>
             </Table.Row>
           {/each}

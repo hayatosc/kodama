@@ -154,8 +154,6 @@
   {/if}
 
   {#if agent}
-    <p class="mono-sm text-muted-foreground">{agent.agentId}</p>
-
     {#if agent.status === 'deleting'}
       <Callout.Root variant="destructive">
         <Callout.Title>削除待ちです</Callout.Title>

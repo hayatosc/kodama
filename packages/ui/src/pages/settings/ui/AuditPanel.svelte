@@ -1,15 +1,16 @@
 <script lang="ts">
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, audit } from '../api/settings.remote.js'
-  import { auditDetail, formatTime } from '../model/admin.js'
+  import { adminAgents, audit, credentials } from '../api/settings.remote.js'
+  import { auditDetail, auditTarget, formatTime, namesOf } from '../model/admin.js'
   import ReadFailed from './ReadFailed.svelte'
 
   /** The cursors of the pages shown so far; each page starts before the previous one's last row. */
   let cursors: (number | undefined)[] = $state([undefined])
 
   const agents = adminAgents()
-  const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
+  const keys = credentials()
+  const name = $derived(namesOf(agents.current ?? [], keys.current ?? []))
   const pages = $derived(cursors.map((before) => audit(before === undefined ? {} : { before })))
   const last = $derived(pages.at(-1))
   /** The first page that could not be read; later pages wait until it is read again. */
@@ -33,10 +34,10 @@
           <Table.Row>
             <Table.Cell class="whitespace-nowrap tabular-nums">{formatTime(entry.at)}</Table.Cell>
             <Table.Cell class="mono-sm">{entry.action}</Table.Cell>
-            <Table.Cell>{names.get(entry.targetId) ?? entry.targetId}</Table.Cell>
+            <Table.Cell>{auditTarget(entry, name)}</Table.Cell>
             <Table.Cell>{entry.source === 'operator' ? '操作' : 'システム'}</Table.Cell>
             <Table.Cell class="mono-xs break-all text-muted-foreground"
-              >{auditDetail(entry.detail)}</Table.Cell
+              >{auditDetail(entry.detail, name)}</Table.Cell
             >
           </Table.Row>
         {/each}
