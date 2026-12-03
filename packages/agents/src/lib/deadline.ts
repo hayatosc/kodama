@@ -17,3 +17,15 @@ export function deadline(
     },
   }
 }
+
+/** Whether every promise settled, fulfilled or rejected, within `milliseconds`. */
+export async function settledWithin(
+  promises: Iterable<Promise<unknown>>,
+  milliseconds: number,
+): Promise<boolean> {
+  using budget = deadline(milliseconds)
+  const expired = new Promise<false>((resolve) => {
+    budget.signal.addEventListener('abort', () => resolve(false), { once: true })
+  })
+  return await Promise.race([Promise.allSettled(promises).then(() => true), expired])
+}
