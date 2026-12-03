@@ -2,8 +2,10 @@
  * Sign in with ChatGPT from the settings UI. Pi's login runs a callback server on port 1455, which a
  * Worker cannot, so this follows the same public-client flow with the manual step Pi also offers:
  * the operator signs in, and pastes the `127.0.0.1:1455` address the browser could not open. The
- * PKCE verifier and state travel to the UI sealed with a key derived from the KEK, so nothing is
- * stored until the credential itself is registered.
+ * PKCE verifier and state travel to the UI sealed with a key derived from the KEK. Finishing claims
+ * the login's single-use code in `subscription_logins`, so only one finish exchanges it, and keeps
+ * the exchanged tokens sealed there until they are registered, so a failed registration is retried
+ * without a second exchange.
  * @see docs/credentials.md — Signing in from the UI
  * @module
  */
@@ -14,6 +16,14 @@ import type { ManagementCall } from '../control-plane/workflows/agents.service.t
 import type { AgentEnv } from '../env.ts'
 import type { CredentialMetadata, SubscriptionLoginStart } from '../protocol.ts'
 import { putCredential, registeredCredential } from './management.service.ts'
+import {
+  claimSubscriptionLogin,
+  findSubscriptionLogin,
+  forgetExpiredSubscriptionLogins,
+  forgetSubscriptionLogin,
+  keepSubscriptionCredential,
+  releaseSubscriptionLogin,
+} from './subscription-login.repository.ts'
 
 const AUTHORIZE_URL = 'https://auth.openai.com/api/accounts/authorize'
 const TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token'
@@ -24,6 +34,13 @@ const DIRECT_SCOPE = 'chatgpt.tokens.use.direct'
 const SCOPE = `openid profile email offline_access resource.invoke ${DIRECT_SCOPE}`
 const LOGIN_TTL_MS = 15 * 60_000
 const SEAL_INFO = 'kodama-subscription-login-v1'
+/** How long kept tokens wait for a retried registration after the login itself expires. */
+const KEEP_MS = 60 * 60_000
+/** An exchange times out after 15 seconds, so a claim this old has no live holder. */
+const CLAIM_MS = 30_000
+/** How long a finish waits for a concurrent one holding the claim. */
+const WAIT_MS = 25_000
+const POLL_MS = 500
 
 const pendingSchema = v.strictObject({
   provider: v.literal('openai'),
@@ -101,12 +118,12 @@ async function sealKey(kek: string): Promise<CryptoKey> {
   }
 }
 
-async function seal(pending: PendingLogin, kek: string): Promise<string> {
+async function seal(text: string, context: string, kek: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(SEAL_INFO) },
+    { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(context) },
     await sealKey(kek),
-    new TextEncoder().encode(JSON.stringify(pending)),
+    new TextEncoder().encode(text),
   )
   const sealed = new Uint8Array(12 + ciphertext.byteLength)
   sealed.set(iv)
@@ -114,24 +131,37 @@ async function seal(pending: PendingLogin, kek: string): Promise<string> {
   return base64url(sealed)
 }
 
-async function unseal(login: string, kek: string): Promise<PendingLogin> {
+/** @throws {@link Error} `credential_login: invalid_login` when `sealed` was not sealed here. */
+async function unseal(sealed: string, context: string, kek: string): Promise<string> {
   const key = await sealKey(kek)
   try {
-    const sealed = fromBase64url(login)
+    const bytes = fromBase64url(sealed)
     const plaintext = await crypto.subtle.decrypt(
       {
         name: 'AES-GCM',
-        iv: sealed.slice(0, 12),
-        additionalData: new TextEncoder().encode(SEAL_INFO),
+        iv: bytes.slice(0, 12),
+        additionalData: new TextEncoder().encode(context),
       },
       key,
-      sealed.slice(12),
+      bytes.slice(12),
     )
-    return v.parse(pendingSchema, JSON.parse(new TextDecoder().decode(plaintext)))
+    return new TextDecoder().decode(plaintext)
   } catch {
     throw failed('invalid_login')
   }
 }
+
+async function unsealPending(login: string, kek: string): Promise<PendingLogin> {
+  const text = await unseal(login, SEAL_INFO, kek)
+  try {
+    return v.parse(pendingSchema, JSON.parse(text))
+  } catch {
+    throw failed('invalid_login')
+  }
+}
+
+/** Tokens kept for one login are sealed for that login only. */
+const credentialContext = (requestId: string) => `${SEAL_INFO}:credential:${requestId}`
 
 /** Build the ChatGPT sign-in address for this installation and seal what finishing needs. */
 export async function startSubscriptionLogin(
@@ -168,7 +198,7 @@ export async function startSubscriptionLogin(
   }).toString()
   return {
     authorizationUrl: authorizationUrl.toString(),
-    login: await seal(pending, env.CREDENTIAL_KEK_V1),
+    login: await seal(JSON.stringify(pending), SEAL_INFO, env.CREDENTIAL_KEK_V1),
     expiresAt: pending.expiresAt,
   }
 }
@@ -251,9 +281,30 @@ async function exchange(
   }
 }
 
+async function register(
+  call: ManagementCall,
+  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
+  pending: PendingLogin,
+  secret: string,
+): Promise<CredentialMetadata> {
+  const registered = await putCredential(call, env, {
+    provider: pending.provider,
+    requestId: pending.requestId,
+    kind: 'oauth_subscription',
+    secret,
+  })
+  await forgetSubscriptionLogin(call.db, pending.requestId)
+  return registered
+}
+
 /**
  * Exchange the code in the pasted address and register the subscription as a new credential.
- * Finishing the same login again returns the credential it registered, without a second exchange.
+ * Finishing the same login again returns the credential it registered, a finish that overlaps
+ * another waits for it, and one after a failed registration registers the kept tokens; none of
+ * them exchanges the code a second time.
+ *
+ * @throws {@link Error} `credential_login: in_progress` when another finish still holds the code
+ *   after waiting; finishing again later picks up its result.
  */
 export async function finishSubscriptionLogin(
   call: ManagementCall,
@@ -262,16 +313,42 @@ export async function finishSubscriptionLogin(
 ): Promise<CredentialMetadata> {
   const input = v.safeParse(finishSchema, request)
   if (!input.success) throw new TypeError('Invalid subscription login')
-  const pending = await unseal(input.output.login, env.CREDENTIAL_KEK_V1)
-  const registered = await registeredCredential(call, pending.requestId)
-  if (registered) return registered
-  if (pending.expiresAt <= call.now) throw failed('expired')
-  const { code, clientId } = authorization(input.output.callbackUrl, pending.state)
-  const credential = await exchange(code, clientId, pending, call.now)
-  return putCredential(call, env, {
-    provider: pending.provider,
-    requestId: pending.requestId,
-    kind: 'oauth_subscription',
-    secret: JSON.stringify(credential),
-  })
+  const pending = await unsealPending(input.output.login, env.CREDENTIAL_KEK_V1)
+  const { requestId } = pending
+  await forgetExpiredSubscriptionLogins(call.db, call.now)
+  const deadline = Date.now() + WAIT_MS
+  for (;;) {
+    const registered = await registeredCredential(call, requestId)
+    if (registered) return registered
+    const kept = (await findSubscriptionLogin(call.db, requestId))?.sealedCredential
+    if (kept) {
+      const secret = await unseal(kept, credentialContext(requestId), env.CREDENTIAL_KEK_V1)
+      return register(call, env, pending, secret)
+    }
+    if (pending.expiresAt <= call.now) throw failed('expired')
+    const { code, clientId } = authorization(input.output.callbackUrl, pending.state)
+    const now = Date.now()
+    const claimed = await claimSubscriptionLogin(call.db, {
+      requestId,
+      claimedAt: now,
+      staleBefore: now - CLAIM_MS,
+      keepUntil: pending.expiresAt + KEEP_MS,
+    })
+    if (claimed) {
+      let secret: string
+      try {
+        secret = JSON.stringify(await exchange(code, clientId, pending, call.now))
+      } catch (error) {
+        await releaseSubscriptionLogin(call.db, requestId)
+        throw error
+      }
+      await keepSubscriptionCredential(call.db, {
+        requestId,
+        sealedCredential: await seal(secret, credentialContext(requestId), env.CREDENTIAL_KEK_V1),
+      })
+      return register(call, env, pending, secret)
+    }
+    if (Date.now() >= deadline) throw failed('in_progress')
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+  }
 }

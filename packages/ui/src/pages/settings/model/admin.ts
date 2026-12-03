@@ -130,6 +130,7 @@ const LOGIN_FAILURE_WORDS: Record<string, string> = {
   missing_scope: 'サブスクリプションを使う許可が得られませんでした',
   invalid_token_response: 'ChatGPT の応答を読めませんでした',
   network: 'ChatGPT に届きませんでした',
+  in_progress: '同じログインをまだ完了しています。少し待ってからもう一度押してください',
 }
 
 /** The operator's words for a failed sign-in, from the server's `credential_login:` category. */

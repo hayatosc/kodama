@@ -50,15 +50,28 @@ Pi's ChatGPT login listens on `127.0.0.1:1455` for the browser's callback, which
 `ext_agent_host_id` from the installation ID, agent name `kodama`) and returns the authorization
 URL with a sealed `login`: the PKCE verifier, state and a fresh `requestId`, encrypted with
 AES-256-GCM under a key derived from `CREDENTIAL_KEK_V1` (HKDF, info
-`kodama-subscription-login-v1`). Nothing is stored. The login expires after 15 minutes.
+`kodama-subscription-login-v1`). Nothing is stored at this point. The login expires after 15
+minutes.
 
 After signing in, the browser fails to open the `127.0.0.1:1455` callback; the operator pastes that
 address into the UI, which calls `finishSubscriptionLogin({ login, callbackUrl })`. It checks the
 address's origin and path, the error parameter, the code, the state and the issued client ID, then
 exchanges the code (requiring an ID token and `chatgpt.tokens.use.direct`) and registers an
-`oauth_subscription` with `putCredential` under the sealed `requestId`. Finishing the same login
-again returns that credential without a second exchange. Failures throw `credential_login:
-<category>`; provider bodies are never passed on beyond a known OAuth error code.
+`oauth_subscription` with `putCredential` under the sealed `requestId`. Failures throw
+`credential_login: <category>`; provider bodies are never passed on beyond a known OAuth error code.
+
+The code is single-use, so only one finish at a time may exchange it. Before exchanging, a
+finish claims the `requestId` in `subscription_logins`; after the exchange it keeps the tokens
+there, sealed under the same derived key with the `requestId` bound as additional data, until
+`putCredential` succeeds and the row is deleted.
+
+- Finishing a registered login again returns its credential.
+- A finish that overlaps another holding the claim waits up to 25 seconds for its result, then
+  fails with `in_progress`.
+- A finish after a failed registration registers the kept tokens.
+- A failed exchange releases the claim, so the operator can try again.
+- A claim older than 30 seconds without tokens is taken over, since the exchange times out after 15.
+- Rows are deleted an hour after their login expires, kept tokens included.
 
 For a `needs_reauth` credential the UI starts the same flow, then assigns the new credential to each
 agent whose current version selects the old one. The old credential stays as it is until revoked.

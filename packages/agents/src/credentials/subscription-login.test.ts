@@ -132,6 +132,61 @@ it('passes on only a known OAuth error from a rejected exchange', async () => {
   await expect(failure).rejects.not.toThrow('do-not-expose')
 })
 
+it('lets a finish try again after its exchange failed', async () => {
+  const { start, callback } = await started()
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValueOnce(new TypeError('network down'))
+    .mockResolvedValue(Response.json(token))
+  const finish = () =>
+    finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.toString() })
+  await expect(finish()).rejects.toThrow('credential_login: network')
+  expect(await finish()).toMatchObject({ kind: 'oauth_subscription' })
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('exchanges the code once when two finishes overlap', async () => {
+  const { start, callback } = await started()
+  let answer: (response: Response) => void = () => {}
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+  const finish = () =>
+    finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.toString() })
+  const first = finish()
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+  const second = finish()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  answer(Response.json(token))
+  const [a, b] = await Promise.all([first, second])
+  expect(b.credentialId).toBe(a.credentialId)
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('registers the kept tokens when registration failed after the exchange', async () => {
+  const { start, callback } = await started()
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(token))
+  let failed = false
+  const flaky = new Proxy(db, {
+    get(target, key) {
+      if (key === 'batch' && !failed)
+        return async () => {
+          failed = true
+          throw new Error('D1 unavailable')
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  await expect(finishSubscriptionLogin({ ...call(), db: flaky }, env, request)).rejects.toThrow(
+    'D1 unavailable',
+  )
+  const registered = await finishSubscriptionLogin(call(), env, request)
+  expect(registered).toMatchObject({ provider: 'openai', kind: 'oauth_subscription' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
 it('registers nothing without the direct-use scope or an ID token', async () => {
   const before = (await listCredentials(call())).length
   for (const [change, category] of [

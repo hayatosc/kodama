@@ -19,12 +19,17 @@
   let starting = $state(false)
   let finishing = $state(false)
   let card: HTMLElement | null = $state(null)
+  /** Numbers the starts, so only the latest one becomes the sign-in under way. */
+  let starts = 0
 
   /** Start a sign-in; with `replaces`, the new credential takes over that one's agents. */
   export async function begin(replaces?: CredentialMetadata): Promise<void> {
+    const run = ++starts
     starting = true
     try {
-      pending = { start: await startSubscriptionLogin({ provider: 'openai' }), replaces }
+      const start = await startSubscriptionLogin({ provider: 'openai' })
+      if (run !== starts) return
+      pending = { start, replaces }
       callbackUrl = ''
       card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     } catch (failure) {
@@ -33,14 +38,15 @@
         variant: 'destructive',
       })
     } finally {
-      starting = false
+      if (run === starts) starting = false
     }
   }
 
   async function finish(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (!pending) return
-    const { start, replaces } = pending
+    const current = pending
+    const { start, replaces } = current
     finishing = true
     try {
       const result = await finishSubscriptionLogin({
@@ -48,8 +54,11 @@
         callbackUrl,
         ...(replaces ? { replaces: replaces.credentialId } : {}),
       })
-      pending = undefined
-      callbackUrl = ''
+      // A sign-in started while this one was finishing stays on the form.
+      if (pending === current) {
+        pending = undefined
+        callbackUrl = ''
+      }
       const moved = result.moved.map((id) => names.get(id) ?? id).join('、')
       if (result.unmoved === undefined)
         toast('ログインしましたが、前の認証情報を使っていたエージェントを読めませんでした', {
