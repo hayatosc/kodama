@@ -216,11 +216,12 @@
             >
               {agent.displayName}
             </a>
-            <div class="mono-xs text-muted-foreground">
-              {agent.slug ?? agent.agentId.slice(0, 8)}{agent.kind === 'dedicated'
-                ? '・システム'
-                : ''}
-            </div>
+            {@const note = [agent.slug, agent.kind === 'dedicated' ? 'システム' : undefined]
+              .filter((part) => part !== undefined && part !== null)
+              .join('・')}
+            {#if note}
+              <div class="mono-xs text-muted-foreground">{note}</div>
+            {/if}
           </Table.Cell>
           <Table.Cell>
             <Badge variant={statusVariant(agent)}>{LIFECYCLE_WORDS[agent.status]}</Badge>
