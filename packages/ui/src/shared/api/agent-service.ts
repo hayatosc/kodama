@@ -19,6 +19,7 @@ import type {
   CredentialMetadata,
   RenameAgentRequest,
   RollbackConfigRequest,
+  SubscriptionLoginStart,
   UsageQuery,
   UsageReport,
   DeferredCallView,
@@ -76,6 +77,11 @@ export interface AgentServiceRpc {
     secret: string
   }): Promise<CredentialMetadata>
   credentialCoverage(credentialId: string): Promise<CredentialCoverage>
+  startSubscriptionLogin(provider: 'openai'): Promise<SubscriptionLoginStart>
+  finishSubscriptionLogin(request: {
+    login: string
+    callbackUrl: string
+  }): Promise<CredentialMetadata>
   assignCredential(
     credentialId: string,
     target: string,

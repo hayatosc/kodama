@@ -90,6 +90,32 @@ export function registerCredential(request: {
   })
 }
 
+export const startSubscriptionLogin = (_request: { provider: 'openai' }) =>
+  answer({
+    authorizationUrl:
+      'https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client',
+    login: 'sealed-login',
+    expiresAt: now.getTime() + 15 * 60_000,
+  })
+
+export function finishSubscriptionLogin(request: {
+  login: string
+  callbackUrl: string
+  replaces?: string
+}) {
+  const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
+  if (!template) throw new Error('No mock subscription')
+  const moved = request.replaces
+    ? coverageOf(request.replaces).references.map((r) => r.agentId)
+    : []
+  const unmoved: string[] = []
+  return answer({
+    credential: { ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() },
+    moved,
+    unmoved,
+  })
+}
+
 export const assignCredential = (request: { credentialId: string; agentId: string }) =>
   answer({
     credentialId: request.credentialId,

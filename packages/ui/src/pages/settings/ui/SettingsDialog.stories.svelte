@@ -142,6 +142,27 @@
   {@render screen()}
 </Story>
 
+<Story
+  name="Subscription login"
+  asChild
+  beforeEach={data()}
+  parameters={{
+    ...at({ section: 'credentials' }),
+    docs: {
+      description: {
+        story:
+          'Signing in with ChatGPT: open it, then paste the 127.0.0.1:1455 address the browser could not open. ログインし直す on a credential that needs it starts the same steps, and the new credential takes over its agents.',
+      },
+    },
+  }}
+  play={async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'ChatGPT でログイン' }))
+    await canvas.findByRole('button', { name: 'ChatGPT を開く' })
+  }}
+>
+  {@render screen()}
+</Story>
+
 <Story name="Usage" asChild beforeEach={data()} parameters={at({ section: 'usage' })}>
   {@render screen()}
 </Story>

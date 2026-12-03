@@ -174,6 +174,53 @@ export const registerCredential = command(
   },
 )
 
+/** Start signing in with a ChatGPT subscription: the address to open, and the sealed login. */
+export const startSubscriptionLogin = command(
+  v.object({ provider: v.literal('openai') }),
+  ({ provider }) => attempt(() => agentService().startSubscriptionLogin(provider)),
+)
+
+/**
+ * Register the subscription from the address the browser ended on. With `replaces`, each agent
+ * that selected that credential selects the new one; `moved` and `unmoved` tell which did, and
+ * `unmoved` is `undefined` when who selected it could not be read.
+ */
+export const finishSubscriptionLogin = command(
+  v.object({
+    login: v.pipe(v.string(), v.maxLength(4096)),
+    callbackUrl: v.pipe(v.string(), v.trim(), v.maxLength(8192)),
+    replaces: v.optional(CredentialId),
+  }),
+  async ({ login, callbackUrl, replaces }) => {
+    const rpc = agentService()
+    try {
+      const credential = await attempt(() => rpc.finishSubscriptionLogin({ login, callbackUrl }))
+      const moved: string[] = []
+      if (!replaces) return { credential, moved, unmoved: [] }
+      let references: string[]
+      try {
+        references = (await rpc.credentialCoverage(replaces)).references.map((r) => r.agentId)
+      } catch {
+        return { credential, moved, unmoved: undefined }
+      }
+      const unmoved: string[] = []
+      for (const agentId of references) {
+        try {
+          await rpc.assignCredential(credential.credentialId, agentId)
+          moved.push(agentId)
+        } catch {
+          unmoved.push(agentId)
+        }
+      }
+      return { credential, moved, unmoved }
+    } finally {
+      void credentials().refresh()
+      void adminAgents().refresh()
+      if (replaces) void credentialCoverage(replaces).refresh()
+    }
+  },
+)
+
 /** Select a credential in an agent's configuration, or remove it. */
 export const assignCredential = command(
   v.object({ credentialId: CredentialId, agentId: AgentId, unassign: v.boolean() }),

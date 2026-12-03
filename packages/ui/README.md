@@ -111,8 +111,9 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   navigation pane and the chosen section beside it, or one of the two at a time on a phone, and
   its own Toaster. `api/settings.remote.ts` holds its remote functions: the registry and lifecycle moves (pause, resume, archive, restore,
   delete), renaming agents, configuration versions (a JSON editor written on top of
-  the version it was loaded from, and rollback), credentials (register an API key once, assign,
-  unassign, and revoke after reading who it reaches), usage with its freshness, the audit log, and
+  the version it was loaded from, and rollback), credentials (register an API key once, sign in
+  with ChatGPT by pasting the callback address, log in again for a `needs_reauth` credential and
+  move its agents to the new one, assign, unassign, and revoke after reading who it reaches), usage with its freshness, the audit log, and
   the consistency report. `model/admin.ts` holds their words, the moves each state allows (mirroring
   the agents' lifecycle table), and formatting. The workspace's settings button opens it. There is
   no form to create an agent: the operator asks an agent in chat, and its `create_agent` call waits
@@ -235,7 +236,7 @@ The mockups are built in small steps, each reviewed in Storybook before the next
    at `/` driven by real registry rows, events, and commands, with an error state when the agents
    Worker cannot be reached and an empty state before the seed.
 10. **Settings** (done): a modal over the workspace with agents (lifecycle moves with
-    confirmation; new agents come from `create_agent` in chat), credentials (registration, assignment, coverage-aware revocation, the re-login
-    command for `needs_reauth`), usage, audit, and consistency, and each agent's view with renaming,
+    confirmation; new agents come from `create_agent` in chat), credentials (API keys, Sign in with ChatGPT and re-login for `needs_reauth`,
+    assignment, coverage-aware revocation), usage, audit, and consistency, and each agent's view with renaming,
     the configuration editor, and version history with rollback. The UI only offers what the server would allow;
     `AgentService` enforces every rule.

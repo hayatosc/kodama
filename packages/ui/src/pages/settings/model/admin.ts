@@ -90,12 +90,36 @@ export const CREDENTIAL_STATUS_WORDS: Record<CredentialMetadata['status'], strin
   needs_reauth: '再ログインが必要',
 }
 
-/**
- * The command that replaces a credential which needs re-authentication: log in again, then assign
- * the new credential to the agents that used the old one (docs/agents.md — Local agent CLI).
- */
-export function reauthCommand(credential: Pick<CredentialMetadata, 'provider'>): string {
-  return `pnpm agent credentials login --provider ${credential.provider}`
+/** Where ChatGPT sends the browser after signing in; nothing listens there for the UI. */
+export const CALLBACK_PREFIX = 'http://127.0.0.1:1455/auth/callback?'
+
+/** Whether `input` is the address ChatGPT sent the browser to, and worth sending to the server. */
+export function isCallbackAddress(input: string): boolean {
+  return input.trim().startsWith(CALLBACK_PREFIX)
+}
+
+const LOGIN_FAILURE_WORDS: Record<string, string> = {
+  expired: 'ログインの期限が切れました。もう一度始めてください',
+  invalid_login: 'このログインは続けられません。もう一度始めてください',
+  invalid_url: 'アドレス全体を貼り付けてください',
+  wrong_redirect: `${CALLBACK_PREFIX.slice(0, -1)} のアドレスではありません`,
+  authorization_rejected: 'ChatGPT でのサインインが許可されませんでした',
+  missing_code: 'アドレスに code がありません',
+  state_mismatch:
+    '別のログインのアドレスです。このログインで開いたページのアドレスを貼り付けてください',
+  missing_client_id: 'アドレスに client_id がありません',
+  missing_scope: 'サブスクリプションを使う許可が得られませんでした',
+  invalid_token_response: 'ChatGPT の応答を読めませんでした',
+  network: 'ChatGPT に届きませんでした',
+}
+
+/** The operator's words for a failed sign-in, from the server's `credential_login:` category. */
+export function loginFailure(reason: string): string {
+  const category = /^credential_login: (\w+)$/.exec(reason)?.[1]
+  if (category === undefined) return reason
+  if (category.startsWith('token_rejected_'))
+    return `ChatGPT がコードを受け付けませんでした（${category.slice('token_rejected_'.length)}）。もう一度始めてください`
+  return LOGIN_FAILURE_WORDS[category] ?? reason
 }
 
 /**

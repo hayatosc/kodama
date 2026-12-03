@@ -7,11 +7,12 @@ import {
   formatTime,
   formatUsd,
   usageFreshness,
+  isCallbackAddress,
   isSlug,
+  loginFailure,
   latestOnly,
   movesOf,
   PROVIDER_PATTERN,
-  reauthCommand,
   requestIds,
   revokeImpact,
   SLUG_PATTERN,
@@ -32,9 +33,20 @@ describe('movesOf', () => {
 })
 
 describe('credentials', () => {
-  it('names the command that logs in again', () => {
-    expect(reauthCommand({ provider: 'openai' })).toBe(
-      'pnpm agent credentials login --provider openai',
+  it('takes only the address ChatGPT sent the browser to', () => {
+    expect(isCallbackAddress(' http://127.0.0.1:1455/auth/callback?code=a&state=b ')).toBe(true)
+    expect(isCallbackAddress('http://localhost:1455/auth/callback?code=a')).toBe(false)
+    expect(isCallbackAddress('code=a')).toBe(false)
+  })
+
+  it('words a failed sign-in, and passes other reasons on', () => {
+    expect(loginFailure('credential_login: expired')).toContain('期限が切れました')
+    expect(loginFailure('credential_login: token_rejected_400_invalid_grant')).toContain(
+      '400_invalid_grant',
+    )
+    expect(loginFailure('credential_login: something_new')).toBe('credential_login: something_new')
+    expect(loginFailure('credential_unavailable: operation failed')).toBe(
+      'credential_unavailable: operation failed',
     )
   })
 })

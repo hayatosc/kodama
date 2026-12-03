@@ -19,6 +19,10 @@ import { manageMcpOAuth, recoverMcpOAuth } from './mcp/authorization/operations.
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import * as credentialFlows from './credentials/management.service.ts'
 import { assignCredential } from './credentials/assignments.service.ts'
+import {
+  finishSubscriptionLogin,
+  startSubscriptionLogin,
+} from './credentials/subscription-login.ts'
 import type { AgentEnv } from './env.ts'
 import type {
   AgentSnapshotResponse,
@@ -476,6 +480,23 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   async putCredential(request: unknown) {
     return credentialFlows.credentialRpc(async () =>
       credentialFlows.putCredential(this.#call(), this.env, request),
+    )
+  }
+
+  /**
+   * Start signing in with a provider subscription (ChatGPT): the address to open, and a sealed
+   * login to pass back with the address the browser ends on.
+   */
+  async startSubscriptionLogin(provider: string) {
+    return credentialFlows.credentialRpc(async () =>
+      startSubscriptionLogin(this.#call(), this.env, provider),
+    )
+  }
+
+  /** Register the subscription from the pasted callback address; repeating it is a no-op. */
+  async finishSubscriptionLogin(request: unknown) {
+    return credentialFlows.credentialRpc(async () =>
+      finishSubscriptionLogin(this.#call(), this.env, request),
     )
   }
 

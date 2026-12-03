@@ -24,9 +24,9 @@ Register credentials with `putCredential`, grant access with `grantCredential`, 
 `assignCredential` through a trusted private service binding. API keys and OAuth subscriptions use
 the same encrypted storage and metadata-only results. OAuth access and refresh tokens are opaque,
 strings with at least eight non-padding characters, an application policy rather than an RFC token-size rule. Metadata includes a last-four suffix only for tokens
-with at least sixteen characters. The local CLI implements OAuth login through Pi; the credential
-runtime refreshes ChatGPT tokens under D1-backed leases. There is no credential rotation RPC or
-automatic reassignment workflow.
+with at least sixteen characters. The local CLI implements OAuth login through Pi, and the settings
+UI through the Worker (below); the credential runtime refreshes ChatGPT tokens under D1-backed
+leases. There is no credential rotation RPC; the UI's re-login reassigns agents itself.
 
 Unassignment removes an agent's grant and reference. Revocation affects all grants and atomically
 clears the encrypted envelope and lease while appending audit. Metadata remains; no separate
@@ -42,6 +42,26 @@ never served from a stale cache. Cross-object modifications acquire a 30-second 
 contending callers wait up to 30 seconds, honor cancellation, and recheck live permission before
 acquiring the lease. The callback reads the newest committed value, so a concurrent OAuth refresh
 can observe the first caller's update rather than refresh the same token twice.
+
+## Signing in from the UI
+
+Pi's ChatGPT login listens on `127.0.0.1:1455` for the browser's callback, which a Worker cannot.
+`startSubscriptionLogin('openai')` follows the same public-client flow (dynamic client, PKCE S256,
+`ext_agent_host_id` from the installation ID, agent name `kodama`) and returns the authorization
+URL with a sealed `login`: the PKCE verifier, state and a fresh `requestId`, encrypted with
+AES-256-GCM under a key derived from `CREDENTIAL_KEK_V1` (HKDF, info
+`kodama-subscription-login-v1`). Nothing is stored. The login expires after 15 minutes.
+
+After signing in, the browser fails to open the `127.0.0.1:1455` callback; the operator pastes that
+address into the UI, which calls `finishSubscriptionLogin({ login, callbackUrl })`. It checks the
+address's origin and path, the error parameter, the code, the state and the issued client ID, then
+exchanges the code (requiring an ID token and `chatgpt.tokens.use.direct`) and registers an
+`oauth_subscription` with `putCredential` under the sealed `requestId`. Finishing the same login
+again returns that credential without a second exchange. Failures throw `credential_login:
+<category>`; provider bodies are never passed on beyond a known OAuth error code.
+
+For a `needs_reauth` credential the UI starts the same flow, then assigns the new credential to each
+agent whose current version selects the old one. The old credential stays as it is until revoked.
 
 ## OAuth refresh contract
 
@@ -162,7 +182,8 @@ resolution; removing response redaction does not weaken revocation or authorize 
 For local development, set a stable development KEK and run
 `pnpm agent dev seed-credentials < /secure/path/provider-keys.json`.
 Alternatively, register an API key with `pnpm agent credentials add --provider openai` using piped
-stdin, or run `pnpm agent credentials login --provider openai` for ChatGPT OAuth. Registration/login
+stdin, or run `pnpm agent credentials login --provider openai` for ChatGPT OAuth (the settings UI
+signs in too). Registration/login
 lazily initialize identity without creating agents. Pass the returned ID to
 `pnpm agent seed --credential ID` and `pnpm agent create second --credential ID`; use
 `credentials assign ID AGENT` only when changing an existing selection. The JSON object maps provider

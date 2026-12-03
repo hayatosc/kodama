@@ -124,6 +124,12 @@ export async function putCredential(
   }
 }
 
+/** The credential the registration with `requestId` created, if it has run. */
+export async function registeredCredential(call: ManagementCall, requestId: string) {
+  const previous = await auditByOpId(call.db, `credential.put:${requestId}`)
+  return previous ? credentialMetadata(await credentialRow(call, previous.targetId)) : undefined
+}
+
 /** List metadata only; envelopes are never part of this result. */
 export async function listCredentials(call: ManagementCall) {
   return (await listProviderCredentials(call.db)).map(credentialMetadata)

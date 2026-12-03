@@ -22,13 +22,13 @@
     currentChoice,
     formatTime,
     PROVIDER_PATTERN,
-    reauthCommand,
     requestIds,
     type RevokeImpact,
   } from '../model/admin.js'
   import { reasonOf, report } from '../model/feedback.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import ReadFailed from './ReadFailed.svelte'
+  import SubscriptionLogin from './SubscriptionLogin.svelte'
   import type { CredentialMetadata } from '@kodama/agents/protocol'
 
   const list = credentials()
@@ -55,6 +55,7 @@
     },
   })
   let revokingNow = $state(false)
+  let login: SubscriptionLogin | undefined = $state()
 
   const assignable = $derived(
     (agents.current ?? []).filter(
@@ -149,20 +150,21 @@
       <Callout.Title>
         {credential.provider} の認証情報（…{credential.last4}）は再ログインが必要です
       </Callout.Title>
-      <Callout.Description>
-        CLI でログインし直し、表示された新しい ID を使っていたエージェントに割り当ててください：
-        <code class="mono-sm">{reauthCommand(credential)}</code>
-      </Callout.Description>
+      {#if credential.provider === 'openai'}
+        <Callout.Description>
+          <Button size="sm" variant="secondary" onclick={() => void login?.begin(credential)}>
+            ログインし直す
+          </Button>
+        </Callout.Description>
+      {/if}
     </Callout.Root>
   {/each}
+
+  <SubscriptionLogin bind:this={login} {names} />
 
   <Card.Root>
     <Card.Header>
       <Card.Title>API キーを登録</Card.Title>
-      <Card.Description>
-        ChatGPT のサブスクリプションは
-        <code class="mono-sm">pnpm agent credentials login --provider openai</code> で登録します。
-      </Card.Description>
     </Card.Header>
     <Card.Content>
       <form class="grid gap-4 sm:grid-cols-[12rem_1fr_auto] sm:items-end" onsubmit={register}>

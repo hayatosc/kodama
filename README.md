@@ -295,8 +295,8 @@ CREDENTIAL_KEK_V1=...
 ```
 
 Register API keys with `pnpm agent credentials add` using piped stdin or an explicitly supplied
-shell environment variable, or use `pnpm agent credentials login --provider openai` for Sign in
-with ChatGPT. The CLI's `--key-from-env` is an explicit registration input, not Worker environment
+shell environment variable, or use `pnpm agent credentials login --provider openai` (or
+Settings > 認証情報 in the UI) for Sign in with ChatGPT. The CLI's `--key-from-env` is an explicit registration input, not Worker environment
 authentication. Assign the returned credential ID before sending; reads return only metadata.
 The CLI writes no auth.json. See [Local agent CLI](docs/agents.md#local-agent-cli) for
 assignment, unassignment, revocation and hidden OAuth redirect input.

@@ -1,0 +1,164 @@
+/** Signing in with ChatGPT from the UI: the address, the pasted callback, and registration. @module */
+import { env, exports } from 'cloudflare:workers'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { managementDb } from '../control-plane/db.ts'
+import { installationId } from '../control-plane/installation.service.ts'
+import { createAgentModels } from '../control-plane/models.ts'
+import { credentialRpc, listCredentials } from './management.service.ts'
+import { finishSubscriptionLogin, startSubscriptionLogin } from './subscription-login.ts'
+
+const db = managementDb(env.MANAGEMENT_DB)
+
+function call(now = Date.now()) {
+  return { db, env, models: createAgentModels(), now, source: 'operator' as const }
+}
+
+const token = {
+  access_token: 'access-token-value',
+  refresh_token: 'refresh-token-value',
+  id_token: 'id-token-value',
+  token_type: 'Bearer',
+  expires_in: 3600,
+  scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
+}
+
+async function started() {
+  const start = await startSubscriptionLogin(call(), env, 'openai')
+  const url = new URL(start.authorizationUrl)
+  const callback = new URL('http://127.0.0.1:1455/auth/callback')
+  callback.search = new URLSearchParams({
+    code: 'authorization-code',
+    state: url.searchParams.get('state') ?? '',
+    client_id: 'issued-client',
+  }).toString()
+  return { start, url, callback }
+}
+
+async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '')
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+it('sends the operator to ChatGPT as this installation, with PKCE', async () => {
+  const { start, url } = await started()
+  expect(url.origin + url.pathname).toBe('https://auth.openai.com/api/accounts/authorize')
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({
+    client_id: 'dynamic_agent_client',
+    ext_agent_host_id: `urn:uuid:${await installationId(db, Date.now())}`,
+    redirect_uri: 'http://127.0.0.1:1455/auth/callback',
+    resource: 'https://api.openai.com/v1',
+    response_type: 'code',
+    code_challenge_method: 'S256',
+  })
+  expect(url.searchParams.get('scope')).toContain('chatgpt.tokens.use.direct')
+  expect(start.expiresAt).toBeGreaterThan(Date.now())
+  expect(start.login).not.toContain(url.searchParams.get('state'))
+})
+
+it('registers the subscription from the pasted address, once', async () => {
+  const { url, start, callback } = await started()
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(token))
+  const registered = await finishSubscriptionLogin(call(), env, {
+    login: start.login,
+    callbackUrl: ` ${callback.toString()} `,
+  })
+  expect(registered).toMatchObject({ provider: 'openai', kind: 'oauth_subscription' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  const [target, init] = fetch.mock.calls[0] ?? []
+  if (!target) throw new Error('Missing token request')
+  const request = new Request(target, init)
+  expect(request.url).toBe('https://auth.openai.com/api/accounts/oauth/token')
+  const body = new URLSearchParams(await request.text())
+  expect(body.get('grant_type')).toBe('authorization_code')
+  expect(body.get('client_id')).toBe('issued-client')
+  expect(body.get('code')).toBe('authorization-code')
+  expect(await sha256(body.get('code_verifier') ?? '')).toBe(url.searchParams.get('code_challenge'))
+
+  const again = await finishSubscriptionLogin(call(), env, {
+    login: start.login,
+    callbackUrl: callback.toString(),
+  })
+  expect(again.credentialId).toBe(registered.credentialId)
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  ['state_mismatch', (callback: URL) => callback.searchParams.set('state', 'forged')],
+  ['wrong_redirect', (callback: URL) => (callback.port = '1456')],
+  ['authorization_rejected', (callback: URL) => callback.searchParams.set('error', 'denied')],
+  ['missing_code', (callback: URL) => callback.searchParams.delete('code')],
+  ['missing_client_id', (callback: URL) => callback.searchParams.delete('client_id')],
+])('refuses a callback with %s before any exchange', async (category, change) => {
+  const { start, callback } = await started()
+  change(callback)
+  const fetch = vi.spyOn(globalThis, 'fetch')
+  await expect(
+    finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.toString() }),
+  ).rejects.toThrow(`credential_login: ${category}`)
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('refuses a login that was changed or has expired', async () => {
+  const { start, callback } = await started()
+  const tampered = `${start.login.slice(0, -2)}AA`
+  await expect(
+    finishSubscriptionLogin(call(), env, { login: tampered, callbackUrl: callback.toString() }),
+  ).rejects.toThrow('credential_login: invalid_login')
+  await expect(
+    finishSubscriptionLogin(call(Date.now() + 16 * 60_000), env, {
+      login: start.login,
+      callbackUrl: callback.toString(),
+    }),
+  ).rejects.toThrow('credential_login: expired')
+})
+
+it('passes on only a known OAuth error from a rejected exchange', async () => {
+  const { start, callback } = await started()
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({ error: 'invalid_grant', error_description: 'do-not-expose' }, { status: 400 }),
+  )
+  const failure = finishSubscriptionLogin(call(), env, {
+    login: start.login,
+    callbackUrl: callback.toString(),
+  })
+  await expect(failure).rejects.toThrow('credential_login: token_rejected_400_invalid_grant')
+  await expect(failure).rejects.not.toThrow('do-not-expose')
+})
+
+it('registers nothing without the direct-use scope or an ID token', async () => {
+  const before = (await listCredentials(call())).length
+  for (const [change, category] of [
+    [{ scope: 'openid offline_access' }, 'missing_scope'],
+    [{ id_token: undefined }, 'invalid_token_response'],
+  ] as const) {
+    const { start, callback } = await started()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...token, ...change }))
+    await expect(
+      finishSubscriptionLogin(call(), env, {
+        login: start.login,
+        callbackUrl: callback.toString(),
+      }),
+    ).rejects.toThrow(`credential_login: ${category}`)
+  }
+  expect(await listCredentials(call())).toHaveLength(before)
+})
+
+it('keeps its failure categories through the RPC boundary', async () => {
+  const start = await exports.default.startSubscriptionLogin('openai')
+  expect(start.authorizationUrl).toMatch(/^https:\/\/auth\.openai\.com\//)
+  await expect(credentialRpc(() => startSubscriptionLogin(call(), env, 'xai'))).rejects.toThrow(
+    'credential_login: unsupported_provider',
+  )
+  await expect(
+    credentialRpc(() =>
+      finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: 'not a url' }),
+    ),
+  ).rejects.toThrow('credential_login: invalid_url')
+})
