@@ -393,10 +393,16 @@ admitted after a resume or a restore. The audit row's `op_id` names the row vers
 so racing moves from one state are audited once. Asking for the state an agent is already in is a
 harmless repeat; any other move outside the table is refused with `lifecycle_conflict:`.
 
-The registry records the state each object last confirmed taking (`agents.object_status`), together
-with the row version it came from. A move whose object sync failed leaves that record behind, and
-the daily reconciliation syncs every working agent in `active`, `paused`, or `archived` whose object
-has not confirmed its state.
+Each move is also guarded by the row version it read (`updated_at`), so a move that read a state the
+agent has since left and come back to changes nothing and decides again from the latest row.
+
+The registry records the state each object last confirmed taking (`agents.object_status`). Every
+status write clears it, and a confirmation counts only for the row version it came from, so a
+confirmation that arrives after a later move is dropped and leaves the record cleared. A move whose
+object sync or stop failed therefore leaves the record behind, and the daily reconciliation catches
+up every working agent in `active`, `paused`, or `archived` whose object has not confirmed its
+state: the object takes the registry's state and, when that state stops external calls, stops its
+current run and withdraws queued input as the lost stop would have.
 
 - **Pause** (`pauseAgent`): `active` → `pausing` refuses new input at once, because admission
   reads the registry. The object then takes `pausing`, which stops its next model request, tool

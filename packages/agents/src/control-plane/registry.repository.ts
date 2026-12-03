@@ -137,12 +137,19 @@ export function activateAgentStatement(
 }
 
 /**
- * Prepare a statement moving a working agent from `expected` to `status`; it changes nothing when
- * the agent is no longer in `expected`.
+ * Prepare a statement moving a working agent from `expected` as of `expectedAt` to `status`; it
+ * changes nothing when the row moved since, even back to `expected`. The move clears the state the
+ * object confirmed, so reconciliation finds the object behind until it confirms the new state.
  */
 export function updateStatusStatement(
   db: ManagementDb,
-  params: { agentId: string; expected: AgentStatus; status: AgentStatus; updatedAt: number },
+  params: {
+    agentId: string
+    expected: AgentStatus
+    expectedAt: number
+    status: AgentStatus
+    updatedAt: number
+  },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateAgentStatus, params)
 }

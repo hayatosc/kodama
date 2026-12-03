@@ -56,7 +56,13 @@ async function move(
   if (!from.includes(row.status) || !canMove(row.status, to)) throw conflict(row, action)
   const at = Math.max(call.now, row.updatedAt + 1)
   const [update] = await runBatch(call.db, [
-    updateStatusStatement(call.db, { agentId, expected: row.status, status: to, updatedAt: at }),
+    updateStatusStatement(call.db, {
+      agentId,
+      expected: row.status,
+      expectedAt: row.updatedAt,
+      status: to,
+      updatedAt: at,
+    }),
     lifecycleAuditStatement(call.db, {
       // Named by the row version it moves from, so racing moves from one version audit it once.
       opId: `agent.${action}:${agentId}:${row.updatedAt}`,
@@ -99,6 +105,16 @@ export async function syncObject(call: ManagementCall, agentId: string): Promise
  */
 async function stopObject(call: ManagementCall, row: AgentRow): Promise<AgentRow> {
   return confirm(call, row.agentId, await call.env.AGENTS.getByName(row.objectName).stop())
+}
+
+/**
+ * Have an object that has not confirmed the registry's state take it, stopping its work when that
+ * state stops external calls, as the move whose stop was lost would have.
+ *
+ * @returns The registry row after the stop.
+ */
+export async function catchUpObject(call: ManagementCall, agentId: string): Promise<AgentRow> {
+  return stopObject(call, await workingRow(call, agentId))
 }
 
 /** Finish a pause the registry already holds as `pausing`: stop the object, then mark it paused. */
