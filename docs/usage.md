@@ -60,7 +60,9 @@ invocation start, including when a response arrives after midnight. Stored catal
 are not repriced against today's model catalog.
 
 Freshness reports all registry sources, pending/unvisited/stale sources (26 hours), and the
-oldest check timestamp. It is deliberately conservative even with an agent filter: another
+oldest check timestamp; `incomplete` is set while any source is pending, and says nothing about
+how rows were measured, which their own `unknown` and `partial` counts tell. It is deliberately
+conservative even with an agent filter: another
 object may charge that agent. It is not a live watermark. Large installations/backlogs can
 take several daily sweeps; an incomplete or stale response must not be shown as measured zero.
 `credentials.lastUsedAt` is the latest observed selected-credential invocation start, updated

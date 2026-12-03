@@ -24,6 +24,7 @@ import { context, db as memory, write } from '../../testing/memory.ts'
 import { modelResponse } from '../../testing/rpc.ts'
 import {
   insertFullUsage,
+  insertTestLedgerRows,
   listAllCredentialGrants,
   listAuditByTarget,
   listUsageDailyByAgent,
@@ -38,6 +39,7 @@ import { findAgentById, insertAgentStatement } from '../registry.repository.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
 import {
   expireGrantStatements,
+  listGrantUse,
   markGrantUnreferencedStatement,
   moveConsistencyCursor,
   readConsistencyCursors,
@@ -234,6 +236,20 @@ describe('memory owned by an agent outside its records', () => {
         expect.objectContaining({ detail: 'memory of an unregistered agent' }),
       ])
   })
+
+  it('reports an unregistered agent known only by the history of its tasks or skills', async () => {
+    const [tasked, skilled, record] = [uuidv7(), uuidv7(), uuidv7()]
+    await insertTestLedgerRows(memory, { target: 'task', targetId: `${tasked}/report`, count: 1 })
+    await insertTestLedgerRows(memory, { target: 'skill', targetId: `${skilled}/deploy`, count: 1 })
+    // A record's history names the record, not an agent.
+    await insertTestLedgerRows(memory, { target: 'record', targetId: record, count: 1 })
+    const findings = await checkAll()
+    for (const agentId of [tasked, skilled])
+      expect(findingsOf(findings, 'orphan_memory', agentId)).toEqual([
+        expect.objectContaining({ detail: 'memory of an unregistered agent' }),
+      ])
+    expect(findingsOf(findings, 'orphan_memory', record)).toEqual([])
+  })
 })
 
 describe('fixed anomalies', () => {
@@ -325,15 +341,37 @@ describe('fixed anomalies', () => {
     const agentId = await newAgentId()
     await agentService().grantCredential(own.credentialId, agentId)
     // Read as unreferenced, then assigned before the marker is written.
+    const generation = await readGeneration(own.credentialId, agentId)
     await agentService().assignCredential(own.credentialId, agentId)
     const marked = await markGrantUnreferencedStatement(management, {
       credentialId: own.credentialId,
       agentId,
       since: Date.now(),
+      generation,
     }).run()
     expect(marked.meta.changes).toBe(0)
     const findings = await checkAll(Date.now() + 31 * DAY)
     expect(findingsOf(findings, 'unused_grant', agentId)).toEqual([])
+  })
+
+  it('starts no unused period before a reference made and dropped after the check read it', async () => {
+    const own = await credential()
+    const agentId = await newAgentId()
+    const previous = (await desiredSettings(agentId)).credentials?.primary.openai
+    if (previous === undefined) throw new Error('The test agent has no openai credential')
+    await agentService().grantCredential(own.credentialId, agentId)
+    const read = Date.now()
+    const generation = await readGeneration(own.credentialId, agentId)
+    // Used and replaced between the read and the marker, so nothing references it at the write.
+    await agentService().assignCredential(own.credentialId, agentId)
+    await agentService().assignCredential(previous, agentId)
+    const marked = await markGrantUnreferencedStatement(management, {
+      credentialId: own.credentialId,
+      agentId,
+      since: read,
+      generation,
+    }).run()
+    expect(marked.meta.changes).toBe(0)
   })
 
   it('refuses a version whose grant was removed after the version was validated', async () => {
@@ -541,6 +579,14 @@ describe('bounded and resumable runs', () => {
   })
 })
 
+/** The reference generation of one grant, as the consistency check reads it. */
+async function readGeneration(credentialId: string, agentId: string): Promise<number> {
+  const rows = await listGrantUse(management, { cursor: `${credentialId}/`, limit: 1000 })
+  const row = rows.find((grant) => grant.agentId === agentId && grant.credentialId === credentialId)
+  if (row === undefined) throw new Error('The grant was not listed')
+  return row.referenceGeneration
+}
+
 describe('overlapping purge runs', () => {
   it('lets one run hold a purge, and ingests a late page of a purged agent nothing', async () => {
     const agentId = await newAgentId()
@@ -557,7 +603,7 @@ describe('overlapping purge runs', () => {
     expect(await claimPurgeLease(management, { agentId, leaseId, now, until: now + HOUR })).toBe(
       true,
     )
-    expect(await continuePurge(call(later), agentId)).toMatchObject({ held: true })
+    expect(await continuePurge(call(later), agentId)).toMatchObject({ held: 'lease' })
     expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
     await releasePurgeLease(management, agentId, leaseId)
 

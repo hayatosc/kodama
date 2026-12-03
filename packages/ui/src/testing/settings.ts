@@ -153,7 +153,13 @@ export const credentialRows: CredentialMetadata[] = [
 export function coverageOf(credentialId: string): CredentialCoverage {
   const found = credentialRows.find((row) => row.credentialId === credentialId)
   if (!found) throw new Error(`No mock credential ${credentialId}`)
-  const selecting = credentialId === credentialIds.subscription ? [ids.kodama] : []
+  // The revoked key is still selected by one agent, which can only be unassigned from it.
+  const selecting =
+    credentialId === credentialIds.subscription
+      ? [ids.kodama]
+      : credentialId === credentialIds.revoked
+        ? [ids.research]
+        : []
   const granted =
     credentialId === credentialIds.subscription ? [ids.kodama, ids.research] : selecting
   return {

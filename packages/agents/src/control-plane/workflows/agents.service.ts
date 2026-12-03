@@ -140,8 +140,13 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
   if (apply.appliedVersion < row.currentVersion) return agentRow(call.db, agentId)
   const active: AgentStatus = 'active'
   const at = Math.max(call.now, row.updatedAt + 1)
-  await runBatch(call.db, [
-    activateAgentStatement(call.db, { status: active, updatedAt: at, agentId }),
+  const [activated] = await runBatch(call.db, [
+    activateAgentStatement(call.db, {
+      status: active,
+      updatedAt: at,
+      expectedAt: row.updatedAt,
+      agentId,
+    }),
     // Written only when the activation itself landed: a delete first leaves no activation.
     lifecycleAuditStatement(call.db, {
       opId: `agent.activate:${agentId}`,
@@ -154,7 +159,11 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
     }),
   ])
   const after = await agentRow(call.db, agentId)
-  return after.status === active ? syncObject(call, agentId) : after
+  if (after.status === active) return syncObject(call, agentId)
+  // Another write, such as a rename, landed first: activate again from the latest row.
+  if ((activated?.meta.changes ?? 0) === 0 && after.status === 'provisioning')
+    return finishProvisioning(call, agentId)
+  return after
 }
 
 /**
