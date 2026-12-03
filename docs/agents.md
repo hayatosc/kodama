@@ -386,9 +386,17 @@ Creation moves an agent from `provisioning` to `active`.
 [`src/control-plane/workflows/lifecycle.service.ts`](../packages/agents/src/control-plane/workflows/lifecycle.service.ts)
 carries out the moves of working agents; dedicated agents have none. Each move writes the registry
 row and its audit row (`agent.pause`, `agent.pause.complete`, `agent.resume`, `agent.archive`,
-`agent.restore`) in one batch, guarded by the state it moves from, then gives the object the
-registry's state, read again so a move that raced it wins. Asking for the state an agent is already
-in is a harmless repeat; any other move outside the table is refused with `lifecycle_conflict:`.
+`agent.restore`) in one batch, guarded by the state it moves from, then has the object take the
+registry's state. The object reads the registry itself, one sync at a time, so a sync or a stop
+that arrives after a later move still leaves the later state, and a late stop never cancels work
+admitted after a resume or a restore. The audit row's `op_id` names the row version the move left,
+so racing moves from one state are audited once. Asking for the state an agent is already in is a
+harmless repeat; any other move outside the table is refused with `lifecycle_conflict:`.
+
+The registry records the state each object last confirmed taking (`agents.object_status`), together
+with the row version it came from. A move whose object sync failed leaves that record behind, and
+the daily reconciliation syncs every working agent in `active`, `paused`, or `archived` whose object
+has not confirmed its state.
 
 - **Pause** (`pauseAgent`): `active` → `pausing` refuses new input at once, because admission
   reads the registry. The object then takes `pausing`, which stops its next model request, tool
@@ -499,7 +507,7 @@ rows; a disabled principal is refused with `forbidden:`. Roles and permissions a
 | `catalog()`                                                                      | the registered optional tools and the installed model catalog                |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
-and the audit row in one batch, then initializes the object and sets it `active`. Reusing
+and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. Reusing
 `requestId` returns the first agent. Registry rows carry `desiredVersion`, `appliedVersion`, and
 `pending`.
 
@@ -598,7 +606,8 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
    stays applied and reported, and the held version is retried.
 4. Missed versions converge: the object compares the registry's desired version with its own when
    the harness opens, and the daily cron pushes every row where `current_version ≠ applied_version`
-   again and finishes agents stuck in `provisioning`
+   again, finishes agents stuck in `provisioning`, and syncs objects whose state fell behind
+   ([Lifecycle](#lifecycle))
    ([`src/control-plane/workflows/reconcile.service.ts`](../packages/agents/src/control-plane/workflows/reconcile.service.ts)). Each run takes up to 100
    agents in ID order, starting after the agent the previous run stopped at
    (`system_settings.reconcile_cursor`) and wrapping around, so agents that keep failing cannot keep
@@ -610,7 +619,7 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
 
 Configuration waits for idle; restrictions do not
 ([`src/agent/runtime/restrictions.ts`](../packages/agents/src/agent/runtime/restrictions.ts)). The object holds a
-copy of its registry state under `kodama:status`, set with `Agent.setStatus(status)`, and checks it
+copy of its registry state under `kodama:status`, taken with `Agent.syncStatus()` or `Agent.stop()`, and checks it
 before every external call:
 
 - every model request, through the `Models` the harness uses: a refused request fails without
@@ -784,7 +793,8 @@ few more methods, for other Durable Objects and for `AgentService`:
 | ------------------------------- | ----------------------------------- | ------------------------------------------------------------------- |
 | `sendTo(agentId, message)`      | an agent                            | deliver to another agent; returns once the target admits input      |
 | `applyConfig(pushed)`           | AgentService                        | apply a configuration version now, or hold it until idle            |
-| `setStatus(status)`             | AgentService                        | set the object's copy of its registry state                         |
+| `syncStatus()`                  | AgentService                        | take the registry's state as the object's copy                      |
+| `stop()`                        | AgentService                        | take the registry's state; cancel the run when it stops calls       |
 | `getConfig()`                   | tests, tools                        | the applied configuration as Pi holds it                            |
 | `readEntries({ after, limit })` | memory agent                        | conversation text after an entry, from Pi or from the archive       |
 | `memoryChanged()`               | memory agent                        | refresh the always-loaded memory now, or when next idle             |
