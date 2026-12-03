@@ -6,6 +6,7 @@ import { managementDb } from '../../control-plane/db.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import {
   agentService,
+  holdStatus,
   management,
   newAgentId,
   desiredSettings,
@@ -190,7 +191,7 @@ describe('restrictions', () => {
     await exports.default.sendMessage(agentId, { requestId: 'restricted', content: 'Time?' })
     // Restricted while the first model request is in flight: the turn is still running.
     await started.promise
-    await stub().setStatus('paused')
+    await holdStatus(agentId, 'paused')
     response.resolve(toolCallResponse({ name: 'current_time', arguments: {} }))
     const submission = await settled(agentId, 'restricted')
     expect(submission).toMatchObject({ status: 'unanswered', reason: 'model_error' })
@@ -205,7 +206,7 @@ describe('restrictions', () => {
     )
     expect(sent).toMatch(/agent_restricted/)
 
-    await stub().setStatus('active')
+    await holdStatus(agentId, 'active')
     vi.mocked(globalThis.fetch).mockImplementation(async () => modelResponse())
     await exports.default.sendMessage(agentId, { requestId: 'again', content: 'Hello' })
     await waitForAnswer(agentId, 'again')
