@@ -172,7 +172,8 @@ export const PURGE_GRACE_MS = 7 * 24 * 60 * 60_000
  * repeated call returns the row as it is.
  *
  * @throws {@link TypeError} When the agent is unknown or dedicated.
- * @throws {@link Error} Starting `lifecycle_conflict:`, while the agent is pausing.
+ * @throws {@link Error} Starting `lifecycle_conflict:`, while the agent is pausing, or when it is
+ *   the last working agent that is not being deleted.
  */
 export async function deleteAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
   const row = await workingRow(call, agentId)
@@ -194,8 +195,14 @@ export async function deleteAgent(call: ManagementCall, agentId: string): Promis
       }),
     ])
     const after = await workingRow(call, agentId)
-    // Another move landed first: decide again from the state it left.
-    if (after.status !== 'deleting') return deleteAgent(call, agentId)
+    if (after.status !== 'deleting') {
+      if (after.status === row.status && after.updatedAt === row.updatedAt)
+        throw new Error(
+          `lifecycle_conflict: cannot delete ${agentId}: it is the last working agent, and only a working agent can create others`,
+        )
+      // Another move landed first: decide again from the state it left.
+      return deleteAgent(call, agentId)
+    }
     return summaryOf(await stopDeleting(call, after))
   }
   return summaryOf(await stopDeleting(call, row))

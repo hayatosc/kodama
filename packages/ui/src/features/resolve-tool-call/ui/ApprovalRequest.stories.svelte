@@ -15,10 +15,10 @@
       slug: 'research',
       systemPrompt: 'You research a topic and report what the sources say, with links.',
       model: { provider: 'openai', modelId: 'gpt-6-luna' },
-      extraTools: ['web_fetch'],
+      extraTools: ['current_time'],
     }),
     reason:
-      "Tool create_agent requires operator approval before execution. New agent: model openai/gpt-6-luna, this agent's openai credential …a1b2, tools web_search, contact_agent, web_fetch.",
+      "Tool create_agent requires operator approval before execution. New agent: model openai/gpt-6-luna, this agent's openai credential …a1b2, tools web_search, web_fetch, mcp_registration, send_outbox, create_agent, current_time.",
   }
 
   const { Story } = defineMeta({

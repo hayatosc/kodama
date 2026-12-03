@@ -101,7 +101,7 @@
           >
           <Table.Cell>
             <div class="flex justify-end gap-2">
-              {#each movesOf(agent) as action (action)}
+              {#each movesOf(agent, agents.current) as action (action)}
                 {#if confirms(action)}
                   <AlertDialog.Root>
                     <AlertDialog.Trigger>{MOVE_WORDS[action]}</AlertDialog.Trigger>

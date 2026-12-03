@@ -202,7 +202,7 @@ import {
   invalidateMcpDeferredCalls,
   listDeferredCalls,
 } from './local-db/deferred.repository.ts'
-import type { PermissionDeps } from './permissions.service.ts'
+import { approvedBinding, type PermissionDeps } from './permissions.service.ts'
 import {
   armScheduling,
   dispatchSchedules,
@@ -694,7 +694,14 @@ export class Agent extends DurableObject<AgentEnv> {
           settings.toolPolicy?.create_agent === 'deny'
         )
           throw new Error('create_agent_disabled')
-        return createAgentFromChat(this.env, this.#agentId(), settings, input, String(api.taskId))
+        return createAgentFromChat(
+          this.env,
+          this.#agentId(),
+          settings,
+          input,
+          String(api.taskId),
+          approvedBinding(api),
+        )
       },
     )
   }

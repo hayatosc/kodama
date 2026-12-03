@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
+import { createAgentFromChat } from './create-agent.service.ts'
 import { classifyToolRisk, defaultToolPolicy } from './permissions.service.ts'
 import { setAlarm } from './runtime/alarms.ts'
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -107,6 +108,61 @@ describe('create_agent', () => {
         detail: { displayName: 'Researcher', slug, createdBy: id },
       }),
     )
+  })
+
+  it('asks again instead of creating when the creator’s model changed after approval', async () => {
+    const id = await newAgentId()
+    const slug = `moved-${id.slice(-12)}`
+    const args = { displayName: 'Moved', slug }
+    const turn = (requestId: string) => {
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () =>
+          toolCallResponse({ name: 'create_agent', arguments: args }),
+        )
+        .mockImplementationOnce(async () => textResponse('Done.'))
+      return requestId
+    }
+    await exports.default.sendMessage(id, {
+      requestId: turn('req-create-moved'),
+      content: 'Make one.',
+    })
+    await waitForAnswer(id, 'req-create-moved')
+    const [approved] = await exports.default.deferredCalls(id)
+    if (!approved) throw new Error('Expected a pending approval')
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: approved.approvalId,
+      decision: 'approve',
+    })
+
+    await updateSettings(id, { model: { provider: 'openai', modelId: 'gpt-6-sol' } })
+    turn('retry')
+    await wakeInbox(id)
+    await waitForAnswer(id, `approval-${approved.approvalId}-approve`)
+
+    expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
+    const calls = await exports.default.deferredCalls(id)
+    expect(calls.find((call) => call.approvalId === approved.approvalId)?.state).toBe('approved')
+    const pending = calls.filter((call) => call.state === 'pending')
+    expect(pending).toEqual([expect.objectContaining({ toolName: 'create_agent' })])
+    expect(pending[0]?.reason).toContain('model openai/gpt-6-sol')
+  })
+
+  it('refuses to create from settings other than the approved ones', async () => {
+    const id = await newAgentId()
+    const { settings } = await exports.default.getConfig(id)
+    await expect(
+      createAgentFromChat(
+        { ...env, CLI_TOKEN: '' },
+        id,
+        settings,
+        { displayName: 'Stale' },
+        'task-stale',
+        'other',
+      ),
+    ).rejects.toThrow('create_agent_changed')
+    expect(
+      (await exports.default.listAgents()).some((agent) => agent.displayName === 'Stale'),
+    ).toBe(false)
   })
 
   it('refuses a model whose provider the creator has no credential for', async () => {

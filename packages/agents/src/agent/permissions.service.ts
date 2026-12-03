@@ -28,9 +28,22 @@ export interface PermissionDeps {
   toolDigest?: (toolName: string) => Promise<string | undefined> | string | undefined
   /**
    * Checks a call before it is deferred, so one that cannot succeed fails without asking the
-   * operator; returns words added to the approval reason.
+   * operator. Returns words added to the approval reason and a binding: what the call would do
+   * beyond its arguments. An approval is consumed only while the binding is unchanged, and the
+   * call reads the approved one back with {@link approvedBinding}.
    */
-  precheck?: (toolName: string, args: unknown, api: ToolExecutionApi) => Promise<string | undefined>
+  precheck?: (
+    toolName: string,
+    args: unknown,
+    api: ToolExecutionApi,
+  ) => Promise<{ detail: string; binding: string } | undefined>
+}
+
+const approvedBindings = new WeakMap<ToolExecutionApi, string>()
+
+/** The binding of the approval that let this execution run, when its precheck gave one. */
+export function approvedBinding(api: ToolExecutionApi): string | undefined {
+  return approvedBindings.get(api)
 }
 
 const LOW_RISK_TOOLS = new Set([
@@ -130,14 +143,16 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       if (policy === 'auto' && classifyToolRisk(tool.name, args, readOnlyMcp) === 'low') {
         return tool.execute(args, api, context)
       }
-      const detail = await deps.precheck?.(tool.name, args, api)
+      const check = await deps.precheck?.(tool.name, args, api)
       const base =
         policy === 'ask'
           ? `Tool ${tool.name} requires operator approval before execution`
           : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
-      const reason = detail ? `${base}. ${detail}` : base
+      const reason = check ? `${base}. ${check.detail}` : base
       const argumentsJson = stableArgsJson(args)
-      const digest = (deps.toolDigest ? await deps.toolDigest(tool.name) : undefined) ?? null
+      const toolDigest = deps.toolDigest ? await deps.toolDigest(tool.name) : undefined
+      const digest =
+        [toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
@@ -170,6 +185,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
         return { kind: 'deferred' as const, row }
       })
       if (outcome.kind === 'approved') {
+        if (check) approvedBindings.set(api, check.binding)
         return tool.execute(args, api, context)
       }
       await deps.onDeferred?.()

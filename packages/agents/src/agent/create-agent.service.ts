@@ -21,6 +21,7 @@ import { sha256Hex } from '../lib/hash.ts'
 import type { AgentSettings } from '../protocol.ts'
 import type { CreateAgentInput } from '../tools/create-agent.ts'
 import { DisplayNameSchema, parseInput, SlugSchema } from '../validation.ts'
+import { stableArgsJson } from './permissions.service.ts'
 
 const InputSchema = v.strictObject({
   displayName: DisplayNameSchema,
@@ -38,6 +39,8 @@ interface ChatAgentPlan {
   settings: AgentSettings
   /** The model, credential, and tools the new agent gets, for the approval card. */
   summary: string
+  /** A digest of `settings`, which an approval of this request is bound to. */
+  binding: string
 }
 
 /**
@@ -85,6 +88,7 @@ async function planAgentFromChat(
     displayName: input.displayName,
     ...(input.slug === undefined ? {} : { slug: input.slug }),
     settings,
+    binding: await sha256Hex(stableArgsJson(settings)),
     summary: `New agent: model ${model.provider}/${model.modelId}, this agent's ${model.provider} credential${last4 ? ` …${last4}` : ''}, tools ${settings.tools.join(', ')}.`,
   }
 }
@@ -92,7 +96,8 @@ async function planAgentFromChat(
 /**
  * Check a `create_agent` request before it is deferred for approval.
  *
- * @returns What the new agent gets, to show on the approval card.
+ * @returns What the new agent gets, to show on the approval card, and the digest of its settings
+ *   that the approval is bound to.
  * @throws As {@link createAgentFromChat} would.
  */
 export async function checkAgentFromChat(
@@ -101,17 +106,20 @@ export async function checkAgentFromChat(
   creator: AgentSettings,
   input: unknown,
   taskId: string,
-): Promise<string> {
-  return (await planAgentFromChat(env, creatorId, creator, input, taskId)).summary
+): Promise<{ detail: string; binding: string }> {
+  const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
+  return { detail: plan.summary, binding: plan.binding }
 }
 
 /**
  * Create the agent `input` describes on behalf of `creatorId`, idempotently per tool task.
  *
+ * @param approved The binding of the approval this call runs under, if it ran under one.
  * @returns The new registry row as JSON for the model.
  * @throws {@link Error} `credential_required:` when the creator has no credential for the model's
  *   provider; {@link TypeError} when the name, slug, model, tools, or credential is invalid, the
- *   creator no longer holds the credential, or the slug is taken.
+ *   creator no longer holds the credential, the slug is taken, or the settings differ from the
+ *   approved ones.
  */
 export async function createAgentFromChat(
   env: AgentEnv,
@@ -119,8 +127,13 @@ export async function createAgentFromChat(
   creator: AgentSettings,
   input: CreateAgentInput,
   taskId: string,
+  approved?: string,
 ): Promise<string> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
+  if (approved !== undefined && approved !== plan.binding)
+    throw new TypeError(
+      "create_agent_changed: this agent's model, credential, or tools changed after the operator approved; call create_agent again to ask for a new approval",
+    )
   const created = await createAgent(
     {
       env,
