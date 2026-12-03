@@ -1269,21 +1269,11 @@ export class Agent extends DurableObject<AgentEnv> {
   }
 
   /**
-   * Take this agent's state from the registry. Each sync reads the registry again in turn, so one
-   * that arrives late still leaves the newest state. It takes effect at the next external call,
-   * even in the middle of a turn.
-   *
-   * @returns The state the object now holds and the version of the registry row it came from.
-   * @throws {@link TypeError} When the registry has no agent for this object.
-   */
-  syncStatus(): Promise<HeldStatus> {
-    return this.#statusSerial(() => this.#holdRegistryStatus())
-  }
-
-  /**
    * Take this agent's state from the registry, then, when that state stops external calls, stop the
-   * current run and withdraw queued input as {@link Agent.cancel} does. A stop that arrives after
-   * the agent was resumed or restored leaves its work running.
+   * current run and withdraw queued input as {@link Agent.cancel} does. Each call reads the registry
+   * again in turn, so one that arrives late still leaves the newest state, and one that arrives
+   * after the agent was resumed or restored leaves its work running. The state takes effect at the
+   * next external call, even in the middle of a turn.
    *
    * @returns The state the object now holds and the version of the registry row it came from.
    * @throws {@link TypeError} When the registry has no agent for this object.

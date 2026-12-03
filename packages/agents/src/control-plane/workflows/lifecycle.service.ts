@@ -88,32 +88,22 @@ async function confirm(call: ManagementCall, agentId: string, held: HeldStatus):
 }
 
 /**
- * Have the object take the registry's current state. The object reads it itself, one sync at a
- * time, so a sync that arrives after a later move still leaves the later state.
- *
- * @returns The registry row after the sync.
- */
-export async function syncObject(call: ManagementCall, agentId: string): Promise<AgentRow> {
-  const row = await workingRow(call, agentId)
-  return confirm(call, agentId, await call.env.AGENTS.getByName(row.objectName).syncStatus())
-}
-
-/**
- * Stop the object's work for a pause or an archive: it takes the registry's state, so its next
- * external call is refused, then stops the current run and withdraws queued input. A stop that
- * arrives after a resume or a restore leaves the work admitted since running.
+ * Have the object take the registry's current state, stopping its current run and withdrawing
+ * queued input when that state stops external calls. The object reads the state itself, one sync
+ * at a time, so a sync that arrives after a later move still leaves the later state, and a state
+ * is confirmed only once the object has stopped what it requires stopped, whichever move's sync
+ * delivered it.
  */
 async function stopObject(call: ManagementCall, row: AgentRow): Promise<AgentRow> {
   return confirm(call, row.agentId, await call.env.AGENTS.getByName(row.objectName).stop())
 }
 
 /**
- * Have an object that has not confirmed the registry's state take it, stopping its work when that
- * state stops external calls, as the move whose stop was lost would have.
+ * {@link stopObject} for the agent's current row.
  *
- * @returns The registry row after the stop.
+ * @returns The registry row after the sync.
  */
-export async function catchUpObject(call: ManagementCall, agentId: string): Promise<AgentRow> {
+export async function syncObject(call: ManagementCall, agentId: string): Promise<AgentRow> {
   return stopObject(call, await workingRow(call, agentId))
 }
 
