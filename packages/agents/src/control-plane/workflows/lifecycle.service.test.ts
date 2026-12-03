@@ -23,7 +23,7 @@ import { listAuditByTarget, updateAgentStatus } from '../../testing/test-db.repo
 import { currentTimeTool } from '../../tools/current-time.ts'
 import { managementDb } from '../db.ts'
 import { createAgentModels } from '../models.ts'
-import { findAgentById } from '../registry.repository.ts'
+import { findAgentById, listAgentsForReconcile } from '../registry.repository.ts'
 import { reconcileAgents } from './reconcile.service.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -42,6 +42,16 @@ async function objectStatus(agentId: string) {
 
 async function actions(agentId: string) {
   return (await listAuditByTarget(management, { targetId: agentId })).map((row) => row.action)
+}
+
+function reconcile() {
+  return reconcileAgents({
+    env,
+    db: managementDb(env.MANAGEMENT_DB),
+    models: createAgentModels(),
+    source: 'system',
+    now: Date.now(),
+  })
 }
 
 async function settled(agentId: string, requestId: string) {
@@ -120,13 +130,7 @@ describe('pause and resume', () => {
   it('finishes a pause left in pausing at reconciliation', async () => {
     const agentId = await newAgentId()
     await updateAgentStatus(management, { status: 'pausing', agentId })
-    await reconcileAgents({
-      env,
-      db: managementDb(env.MANAGEMENT_DB),
-      models: createAgentModels(),
-      source: 'system',
-      now: Date.now(),
-    })
+    await reconcile()
     expect(await registryStatus(agentId)).toBe('paused')
     expect(await objectStatus(agentId)).toBe('paused')
   })
@@ -157,6 +161,52 @@ describe('archive and restore', () => {
     const agentId = await newAgentId()
     await agentService().pauseAgent(agentId)
     expect((await agentService().archiveAgent(agentId)).status).toBe('archived')
+  })
+})
+
+describe('late and lost object syncs', () => {
+  it('leaves work admitted after a restore running when the archive stop arrives late', async () => {
+    const agentId = await newAgentId()
+    await agentService().archiveAgent(agentId)
+    await agentService().restoreAgent(agentId)
+    const started = Promise.withResolvers<void>()
+    const response = Promise.withResolvers<Response>()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      started.resolve()
+      return response.promise
+    })
+    await agentService().sendMessage(agentId, { requestId: 'restored', content: 'Hello' })
+    await started.promise
+
+    const stub = env.AGENTS.getByName(agentId)
+    expect(await stub.stop()).toMatchObject({ status: 'active' })
+    expect(await stub.syncStatus()).toMatchObject({ status: 'active' })
+    response.resolve(modelResponse())
+    expect((await settled(agentId, 'restored'))?.status).toBe('done')
+    expect(await objectStatus(agentId)).toBe('active')
+  })
+
+  it('syncs an object at reconciliation when a move left it behind', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const agentId = await newAgentId()
+    await agentService().archiveAgent(agentId)
+    // The restore's registry write landed and its object sync was lost.
+    await updateAgentStatus(management, { status: 'active', agentId })
+    expect(await objectStatus(agentId)).toBe('archived')
+
+    for (let run = 0; run < 3 && (await objectStatus(agentId)) !== 'active'; run++)
+      await reconcile()
+    expect(await objectStatus(agentId)).toBe('active')
+    await agentService().sendMessage(agentId, { requestId: 'synced', content: 'Hello' })
+    await waitForAnswer(agentId, 'synced')
+    const pending = await listAgentsForReconcile(management, '', 1000)
+    expect(pending.map((row) => row.agentId)).not.toContain(agentId)
+  })
+
+  it('audits racing moves from one state once', async () => {
+    const agentId = await newAgentId()
+    await Promise.all([agentService().pauseAgent(agentId), agentService().pauseAgent(agentId)])
+    expect((await actions(agentId)).filter((action) => action === 'agent.pause')).toHaveLength(1)
   })
 })
 

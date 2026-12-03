@@ -167,6 +167,18 @@ export function lifecycleAuditStatement(
   return prepareQuery(db, queries.insertLifecycleAudit, { ...params, movedAt: params.at })
 }
 
+/**
+ * Record that the agent's object took `status` from the registry row of version `updatedAt`; it
+ * changes nothing when the row moved on since, so a late confirmation never covers a newer state.
+ */
+export async function confirmObjectStatus(
+  db: ManagementDb,
+  agentId: string,
+  held: { status: AgentStatus; updatedAt: number },
+): Promise<void> {
+  await queries.updateConfirmObjectStatus.run(db, { agentId, ...held })
+}
+
 /** Prepare a statement updating an agent's display name and/or slug. */
 export function renameAgentStatement(
   db: ManagementDb,

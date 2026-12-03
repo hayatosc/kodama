@@ -42,7 +42,6 @@ import type {
   SubmissionDraft,
   TaskId,
 } from '@earendil-works/pi-durable'
-import * as v from 'valibot'
 import {
   dispatchAlarms,
   setAlarm,
@@ -59,7 +58,10 @@ import {
   readSharedSpaces,
   readConfig,
 } from '../control-plane/config.ts'
-import { AGENT_STATUSES, managementDb } from '../control-plane/db.ts'
+import { managementDb } from '../control-plane/db.ts'
+import { CALLING_STATUSES } from '../control-plane/lifecycle.ts'
+import type { HeldStatus } from '../control-plane/lifecycle.ts'
+import { findAgentByObjectName } from '../control-plane/registry.repository.ts'
 import {
   admitAgent,
   agentRow,
@@ -236,6 +238,8 @@ export class Agent extends DurableObject<AgentEnv> {
   #harness: Promise<Harness>
   /** Alarm updates and admissions that depend on them run one at a time. */
   readonly #serial = serialQueue()
+  /** Registry state syncs run one at a time, so a late one never replaces a newer state. */
+  readonly #statusSerial = serialQueue()
   /** Tasks the recovery alarm already watches. */
   readonly #watching = new Set<TaskId>()
   /** The pruning pass in progress; concurrent calls share it. */
@@ -762,13 +766,12 @@ export class Agent extends DurableObject<AgentEnv> {
       await this.#inboxDispatch
     }
     if (purpose === 'extract') {
-      // A paused or archived agent queues no memory work; the pending activity waits for resume.
-      if (this.#refusal() !== undefined) {
-        await setAlarm(this.ctx.storage, 'extract', undefined)
-        return
-      }
       const harness = await this.#harness
-      await this.#serial(() => runExtraction(this.#workingMemory(), harness, this.ctx.storage))
+      await this.#serial(async () => {
+        // A paused or archived agent queues no memory work; the pending activity waits for resume.
+        if (this.#refusal() !== undefined) return setAlarm(this.ctx.storage, 'extract', undefined)
+        return runExtraction(this.#workingMemory(), harness, this.ctx.storage)
+      })
     }
     if (purpose === 'prune') await this.prune()
     if (purpose === 'contact') {
@@ -1290,20 +1293,43 @@ export class Agent extends DurableObject<AgentEnv> {
   }
 
   /**
-   * Set this object's copy of its registry state. It takes effect at the next external call, even
-   * in the middle of a turn. Once the copy is `deleting` or `deleted`, other states are ignored.
+   * Take this agent's state from the registry. Each sync reads the registry again in turn, so one
+   * that arrives late still leaves the newest state. It takes effect at the next external call,
+   * even in the middle of a turn.
    *
-   * @throws {@link TypeError} When `status` is not a lifecycle state.
+   * @returns The state the object now holds and the version of the registry row it came from.
+   * @throws {@link TypeError} When the registry has no agent for this object.
    */
-  async setStatus(status: AgentStatus): Promise<void> {
-    const next = parseInput(v.picklist(AGENT_STATUSES), status)
+  syncStatus(): Promise<HeldStatus> {
+    return this.#statusSerial(() => this.#holdRegistryStatus())
+  }
+
+  /**
+   * Take this agent's state from the registry, then, when that state stops external calls, stop the
+   * current run and withdraw queued input as {@link Agent.cancel} does. A stop that arrives after
+   * the agent was resumed or restored leaves its work running.
+   *
+   * @returns The state the object now holds and the version of the registry row it came from.
+   * @throws {@link TypeError} When the registry has no agent for this object.
+   */
+  stop(): Promise<HeldStatus> {
+    return this.#statusSerial(async () => {
+      const held = await this.#holdRegistryStatus()
+      if (!CALLING_STATUSES.includes(held.status)) await this.cancel()
+      return held
+    })
+  }
+
+  async #holdRegistryStatus(): Promise<HeldStatus> {
+    const db = managementDb(this.env.MANAGEMENT_DB)
+    const row = await findAgentByObjectName(db, this.#agentId())
+    if (row === undefined) throw new TypeError(`Unknown agent object: ${this.#agentId()}`)
     const previous = this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)
-    // Deletion is never undone, so a late writer holding an older state cannot reopen the object.
-    if (isRemovedStatus(previous) && !isRemovedStatus(next)) return
-    this.ctx.storage.kv.put(STATUS_KEY, next)
+    this.ctx.storage.kv.put(STATUS_KEY, row.status)
     // Extraction held back while the agent could not call resumes from the idle delay.
-    if (previous !== undefined && previous !== next && this.#refusal() === undefined)
+    if (previous !== undefined && previous !== row.status && this.#refusal() === undefined)
       await scheduleExtraction(this.ctx.storage)
+    return { status: row.status, updatedAt: row.updatedAt }
   }
 
   /**
