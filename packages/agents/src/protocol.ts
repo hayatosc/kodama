@@ -405,7 +405,9 @@ export interface ConsistencyFinding {
   check: ConsistencyCheck
   /** The agent (or the agent ID of an orphaned memory scope) the finding is about. */
   agentId: string
-  /** IDs and states only, never secrets: the credential, provider, versions, or purge step. */
+  /** The credential the finding is about, for `credential_status` and `unused_grant`. */
+  credentialId?: string
+  /** States only, never IDs or secrets: the provider, versions, or purge step. */
   detail: string
   /** `reported` needs the operator; the others were done by the run. */
   action: 'reported' | 'removed' | 'resumed' | 'repushed'
