@@ -768,13 +768,15 @@ stored as the deferred call's `tool_digest` (which the MCP invalidation sweep le
 retry consumes it only while the creator's model, credential, and tools still produce the same
 settings, and otherwise asks for a new approval; the creation checks the digest once more and
 refuses with `create_agent_changed:` if the settings moved in between. The creation batch opens
-with a fence per passed-on credential that fails the whole batch when the creator's grant of it is
-gone at commit time, so an unassignment that lands after the checks leaves no new agent and no
-grant (`credential_unavailable:`). The `requestId` is derived from the creator and the tool task,
-so a replayed task returns the agent it created. When the creation committed but the approved call
-was interrupted before its result was saved, the approval is already consumed; the precheck sees
-the creation's audit row for that task and lets the replayed call run without one, returning the
-same agent. Another task never matches that audit row, so it still needs its own approval. The
+with a fence per passed-on credential that fails the whole batch when, at commit time, the
+creator's grant of it is gone or the credential is no longer active, so an unassignment or a
+revocation that lands after the checks leaves no new agent and no grant (`credential_unavailable:`).
+The `requestId` is derived from the creator and the tool task, so a replayed task returns the agent
+it created. When the creation committed but the approved call was interrupted before its result was
+saved, the approval is already consumed; the precheck sees the creation's audit row for that task
+and lets the replayed call run without one, returning the same agent. The audit row is looked up
+before any other check, so the replay succeeds even after the creator's model or credentials
+changed. Another task never matches that audit row, so it still needs its own approval. The
 version and audit row record `system` as their source, and the audit row's `detail.createdBy`
 names the creator.
 

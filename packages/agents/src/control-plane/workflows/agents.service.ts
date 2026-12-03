@@ -10,7 +10,7 @@ import type { Models } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
 import {
-  heldGrantFences,
+  heldActiveGrantFences,
   initialGrantStatements,
   referenceStatements,
 } from '../../credentials/grants.repository.ts'
@@ -200,11 +200,11 @@ export async function createAgent(
     throw new TypeError('MCP tools require explicit assignment after agent creation')
   await validateCredentialRefs(call.db, settings)
   const agentId = uuidv7(call.now)
-  // A creator passes on only credentials it still holds when the creation commits.
+  // A creator passes on only active credentials it still holds when the creation commits.
   const held =
     createdBy === undefined
       ? { open: [], close: [] }
-      : heldGrantFences(call.db, createdBy, settings)
+      : heldActiveGrantFences(call.db, createdBy, settings)
   try {
     await runBatch(call.db, [
       ...held.open,

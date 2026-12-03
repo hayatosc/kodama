@@ -96,13 +96,39 @@ export function heldGrantFences(
   holderId: string,
   settings: AgentSettings,
 ): { open: D1PreparedStatement[]; close: D1PreparedStatement[] } {
+  return grantFences(db, holderId, settings, false)
+}
+
+/**
+ * Like {@link heldGrantFences}, and also failing the batch when one of those credentials is no
+ * longer active at commit time. A revocation leaves its grants behind, so only a batch that passes
+ * credentials on to a new holder needs this; cleanup of references to a revoked key must not.
+ */
+export function heldActiveGrantFences(
+  db: ManagementDb,
+  holderId: string,
+  settings: AgentSettings,
+): { open: D1PreparedStatement[]; close: D1PreparedStatement[] } {
+  return grantFences(db, holderId, settings, true)
+}
+
+function grantFences(
+  db: ManagementDb,
+  holderId: string,
+  settings: AgentSettings,
+  active: boolean,
+): { open: D1PreparedStatement[]; close: D1PreparedStatement[] } {
   const fences = Object.values(settings.credentials?.primary ?? {}).map((credentialId) => ({
     operationId: crypto.randomUUID(),
     credentialId,
     agentId: holderId,
   }))
   return {
-    open: fences.map((fence) => prepareQuery(db, queries.insertGrantWriteFence, fence)),
+    open: fences.map((params) =>
+      active
+        ? prepareQuery(db, queries.insertActiveGrantWriteFence, params)
+        : prepareQuery(db, queries.insertGrantWriteFence, params),
+    ),
     close: fences.map(({ operationId }) =>
       prepareQuery(db, queries.deleteGrantWriteFence, { operationId }),
     ),
