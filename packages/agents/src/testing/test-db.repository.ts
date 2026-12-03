@@ -475,6 +475,14 @@ export function updateAgentSlug(
   return queries.updateAgentSlug.run(db, params)
 }
 
+/** Execute test helper query `updateAgentPurgeState`. */
+export function updateAgentPurgeState(
+  db: ManagementDb,
+  params: { purgeState: string; agentId: string },
+) {
+  return queries.updateAgentPurgeState.run(db, params)
+}
+
 /** Execute test helper query `updateAgentStatus`. */
 export function updateAgentStatus(db: ManagementDb, params: { status: string; agentId: string }) {
   return queries.updateAgentStatus.run(db, params)

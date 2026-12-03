@@ -461,9 +461,11 @@ from the step in `purge_state`, and each step is idempotent and writes its own a
    bounded number of list pages per prefix per run, so both drain together. A deleted agent's
    object archives nothing more, and its stop is confirmed only after an archive pass already
    running has ended, so no segment lands after the drain.
-4. `object`: its remaining usage is ingested into the daily totals, then the object's storage and
-   alarm are removed, and the row becomes a `deleted` tombstone (`agent.purge.object` and
-   `agent.purge`). Tombstones keep their usage history but leave the freshness of usage, which
+4. `object`: its remaining usage is ingested into the daily totals (`agent.purge.object`).
+5. `done`: the object's storage and alarm are removed, and the row becomes a `deleted` tombstone
+   (`agent.purge`). Once the purge reaches this step, an object woken by any call erases its
+   storage and refuses the call, so nothing that reaches it between the removal and the tombstone
+   recreates it. Tombstones keep their usage history but leave the freshness of usage, which
    counts only agents that still have an object to ingest. The object starts no new contact call once its purge starts and waits a few
    seconds for those in flight, whose results would otherwise rearm its alarm; while one is still
    pending, nothing is removed and the next run retries. The removal waits for a stop already
@@ -480,8 +482,9 @@ check the registry, and a pending contact to a removed agent settles as `unanswe
 (`target_removed`) without reaching it. A contact already settled but still waiting to
 acknowledge its result to a removed agent stops retrying: the receipt went with the receiver's
 storage. A call that reaches a purged object anyway, such as a stop delayed past the purge, finds
-the `deleted` row when the object wakes, erases what waking it created, and is refused
-(`agent_unavailable:`).
+the `deleted` row (or a purge at `done`) when the object wakes, erases what waking it created, and
+is refused (`agent_unavailable:`); an object still running after its removal refuses usage reads
+and acknowledgements.
 
 ### Seed
 
@@ -1508,18 +1511,23 @@ commitment, and reports the rest:
   walks the memory tables' indexes one agent ID at a time, so a page costs at most a few index
   seeks per ID however much memory one agent has.
 - **One purge at a time**: every purge run, the cron's or a stuck-purge resume, holds the agent's
-  purge lease (`purge_lease_id`, `purge_lease_until`, 15 minutes) while it runs; a second run
-  finds it held and reports it. Usage ingestion creates no checkpoint for a `deleted` agent, so a
+  purge lease (`purge_lease_id`, `purge_lease_until`, 15 minutes) while it runs and renews it
+  before each step; a second run finds it held and reports it. A run that stalled past its lease
+  finds it taken over at its next step and stops, and every step and the tombstone commit only
+  under the lease, so a stale run commits nothing. Usage ingestion creates no checkpoint for a `deleted` agent, so a
   page read before the purge finished and committed after it adds nothing. Within a fixing check, an agent whose fix
   throws is reported (`action: 'reported'`) and the rest of the page still runs.
 - **Honest actions**: a finding says `resumed` or `repushed` only when the purge made progress
   or the object applied a newer version; otherwise it is `reported` with what happened. A purge
-  step that used up its run's bounds made progress and is `resumed`; one held back by an
-  unfinished invocation is `reported`.
+  step that used up its run's bounds made progress and is `resumed`; one held back is `reported`
+  with why: another purge run in progress, an object that has not confirmed its stop, an
+  unfinished invocation, or a memory job still running about the agent.
 - **Unreadable stored state**: a stored report that does not parse is ignored, and the run stores a
   fresh one.
 - **Grants**: a grant first seen unused gets `unreferenced_since`, written only while nothing
-  references it, so a reference made after the read leaves no marker. Writing a reference to it, in
+  references it and no reference was written since the read (`reference_generation`, moved by
+  every reference write), so a reference made after the read leaves no marker even when it was
+  dropped again before the marker. Writing a reference to it, in
   a version or an MCP assignment, clears the marker in the same batch, so a reference made and
   dropped between two runs still counts as use. Every batch that writes references opens a fence
   per referenced grant that fails the batch when the grant is gone at commit time, so a removal
@@ -1532,8 +1540,8 @@ commitment, and reports the rest:
   re-pushed by `credential_status`, `coverage`, `version_drift`, or `orphan_memory`; the purge
   removes a deleting agent's data. `orphan_memory` finds an agent by any row that belongs to it
   alone: its scope's records and scope revision, skills, task progress, extraction checkpoint,
-  archive segments, and the revision claims of its checkpoint, skills, and tasks; shared records it
-  wrote belong to their space. Archive segments are read from their
+  archive segments, the revision claims of its checkpoint, skills, and tasks, and the history of its
+  skills and tasks; shared records it wrote, and their history, belong to their space. Archive segments are read from their
   D1 rows, which belong to a registered agent while pruning writes them. Nothing in memory D1 or R2
   is deleted by this check.
 - **Report**: every run is audited as `consistency.check` (target `system:consistency`, source

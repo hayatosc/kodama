@@ -39,6 +39,7 @@ import {
   listAllCredentialGrants,
   listAllRevisionClaims,
   listAuditByTarget,
+  updateAgentPurgeState,
   updateAgentStatus,
   updateAgentVersions,
 } from '../../testing/test-db.repository.ts'
@@ -46,11 +47,16 @@ import { defaultAgentSettings } from '../config.ts'
 import { managementDb } from '../db.ts'
 import { createAgentModels } from '../models.ts'
 import { auditByOpId, auditStatement } from '../audit.service.ts'
-import { listDuePurges, listUnstoppedDeletes, markPurgeAttempted } from '../purge.repository.ts'
+import {
+  claimPurgeLease,
+  listDuePurges,
+  listUnstoppedDeletes,
+  markPurgeAttempted,
+} from '../purge.repository.ts'
 import { agentWriteFence, findAgentById } from '../registry.repository.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
 import { finishProvisioning, pushDesired, renameAgent } from './agents.service.ts'
-import { agentR2Prefixes, purgeAgent, purgeAgents } from './purge.service.ts'
+import { agentR2Prefixes, continuePurge, purgeAgent, purgeAgents } from './purge.service.ts'
 import { aggregateUsage } from './usage.service.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -561,6 +567,69 @@ describe('purge', () => {
     ).toMatch(/agent_unavailable/)
     expect(await rpcRejection(agentService().deleteAgent(agentId))).toBe('accepted')
     expect(await storedNames(agentId)).toEqual([])
+  })
+
+  it('stops a run whose purge lease another run took over, committing none of its steps', async () => {
+    const agentId = await newAgentId()
+    await agentService().deleteAgent(agentId)
+    const gate = Promise.withResolvers<void>()
+    const reached = Promise.withResolvers<void>()
+    let stepping = false
+    const real = managementDb(env.MANAGEMENT_DB)
+    const stalled = new Proxy(real, {
+      get(target, key) {
+        if (key === 'prepare')
+          return (sql: string) => {
+            if (sql.includes('SET purge_state')) stepping = true
+            return target.prepare(sql)
+          }
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            if (stepping) {
+              stepping = false
+              reached.resolve()
+              await gate.promise
+            }
+            return target.batch(statements)
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const stale = continuePurge({ ...call(later()), db: stalled }, agentId)
+    await reached.promise
+    // The stalled run's lease lapses, and another run takes the purge over.
+    const takeover = Date.now() + 16 * 60_000
+    expect(
+      await claimPurgeLease(management, {
+        agentId,
+        leaseId: uuidv7(),
+        now: takeover,
+        until: takeover + 15 * 60_000,
+      }),
+    ).toBe(true)
+    gate.resolve()
+
+    expect((await stale).held).toBe('lease')
+    expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
+  })
+
+  it('erases and refuses a call that wakes the object once the purge decided to remove it', async () => {
+    const agentId = await newAgentId()
+    await holdStatus(agentId, 'active')
+    const stub = env.AGENTS.getByName(agentId)
+    await updateAgentStatus(management, { agentId, status: 'deleting' })
+    await updateAgentPurgeState(management, { agentId, purgeState: 'done' })
+    await evictDurableObject(stub)
+
+    // A run that stalled past its lease acknowledges usage before the removal commits.
+    expect(await rpcRejection(stub.acknowledgeUsage(0))).toMatch(/agent_unavailable: .* is purged/)
+    // Readable again only to look: the refused call broke that stub, so a new one wakes it.
+    await updateAgentPurgeState(management, { agentId, purgeState: 'object' })
+    const fresh = env.AGENTS.getByName(agentId)
+    expect(await runInDurableObject(fresh, (_, state) => state.storage.kv.get(STATUS_KEY))).toBe(
+      undefined,
+    )
   })
 
   it('stops a memory job still running about a deleted agent before removing its memory', async () => {

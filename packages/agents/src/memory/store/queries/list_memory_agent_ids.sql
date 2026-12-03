@@ -71,6 +71,22 @@ WITH RECURSIVE walk (agentId, n) AS (
             ORDER BY target_id LIMIT 1
           ),
           '~'
+        ),
+        COALESCE(
+          (
+            SELECT substr(target_id, 1, instr(target_id, '/') - 1) FROM memory_ledger
+            WHERE target = 'skill' AND target_id > walk.agentId || '0'
+            ORDER BY target_id LIMIT 1
+          ),
+          '~'
+        ),
+        COALESCE(
+          (
+            SELECT substr(target_id, 1, instr(target_id, '/') - 1) FROM memory_ledger
+            WHERE target = 'task' AND target_id > walk.agentId || '0'
+            ORDER BY target_id LIMIT 1
+          ),
+          '~'
         )
       ),
       '~'

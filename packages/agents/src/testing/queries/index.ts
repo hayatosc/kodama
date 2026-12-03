@@ -67,6 +67,7 @@ import listPiEntryRecords from './list_pi_entry_records.sql'
 import listScheduledOccurrencesByTask from './list_scheduled_occurrences_by_task.sql'
 import listUsageDailyByAgent from './list_usage_daily_by_agent.sql'
 import updateAgentSlug from './update_agent_slug.sql'
+import updateAgentPurgeState from './update_agent_purge_state.sql'
 import updateAgentStatus from './update_agent_status.sql'
 import updateAgentStatusReturning from './update_agent_status_returning.sql'
 import updateAgentVersions from './update_agent_versions.sql'
@@ -172,6 +173,7 @@ export const queries = {
   listScheduledOccurrencesByTask,
   listUsageDailyByAgent,
   updateAgentSlug,
+  updateAgentPurgeState,
   updateAgentStatus,
   updateAgentStatusReturning,
   updateAgentVersions,

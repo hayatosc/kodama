@@ -47,6 +47,18 @@ export async function claimPurgeLease(
   return (await queries.updatePurgeLeaseClaim.run(db, params)) !== null
 }
 
+/**
+ * Extend a purge lease this run still holds, so the next step runs with the full lease ahead.
+ *
+ * @returns Whether this run still holds it; another run took it over once it lapsed.
+ */
+export async function renewPurgeLease(
+  db: ManagementDb,
+  params: { agentId: string; leaseId: string; until: number },
+): Promise<boolean> {
+  return (await queries.updatePurgeLeaseRenew.run(db, params)) !== null
+}
+
 /** Give up a purge lease this run holds. */
 export async function releasePurgeLease(db: ManagementDb, agentId: string, leaseId: string) {
   await queries.updatePurgeLeaseRelease.run(db, { agentId, leaseId })
@@ -108,25 +120,36 @@ export function purgeManagementStatements(
 }
 
 /**
- * Prepare the advance of a deleting agent's purge from `expected` to `next`; it changes nothing
- * when another run advanced it first. `releaseSlug` frees the slug for reuse.
+ * Prepare the advance of a deleting agent's purge from `expected` to `next` by the run holding
+ * `leaseId`; it changes nothing when another run advanced it first or took the lease over.
+ * `releaseSlug` frees the slug for reuse.
  */
 export function purgeStepStatement(
   db: ManagementDb,
-  params: { agentId: string; expected: PurgeState; next: PurgeState; releaseSlug: boolean },
+  params: {
+    agentId: string
+    leaseId: string
+    expected: PurgeState
+    next: PurgeState
+    releaseSlug: boolean
+  },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updatePurgeStep, {
     agentId: params.agentId,
+    leaseId: params.leaseId,
     expected: params.expected,
     next: params.next,
     releaseSlug: params.releaseSlug ? 1 : 0,
   })
 }
 
-/** Prepare the final move of a purged agent to `deleted`, leaving its row as a tombstone. */
+/**
+ * Prepare the final move of a purged agent to `deleted` by the run holding `leaseId`, leaving its
+ * row as a tombstone.
+ */
 export function purgedStatements(
   db: ManagementDb,
-  params: { agentId: string; updatedAt: number },
+  params: { agentId: string; leaseId: string; updatedAt: number },
 ): D1PreparedStatement[] {
   return [
     prepareQuery(db, queries.updateAgentPurged, params),
