@@ -163,6 +163,76 @@ it('exchanges the code once when two finishes overlap', async () => {
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
+/** `db`, with each statement whose SQL starts with `prefix` passed to `change`. */
+function intercepting(
+  prefix: string,
+  change: (statement: D1PreparedStatement) => D1PreparedStatement,
+): D1Database {
+  return new Proxy(db, {
+    get(target, key) {
+      if (key === 'prepare')
+        return (sql: string) => {
+          const statement = target.prepare(sql)
+          return sql.trimStart().startsWith(prefix) ? change(statement) : statement
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
+/** `statement`, running only once `gate` settles. */
+function held(statement: D1PreparedStatement, gate: Promise<unknown>): D1PreparedStatement {
+  return new Proxy(statement, {
+    get(target, key) {
+      if (key === 'bind') return (...values: unknown[]) => held(target.bind(...values), gate)
+      const value: unknown = Reflect.get(target, key)
+      if (typeof value !== 'function') return value
+      if (key === 'first' || key === 'all' || key === 'run' || key === 'raw')
+        return async (...args: unknown[]) => {
+          await gate.catch(() => {})
+          return Reflect.apply(value, target, args)
+        }
+      return value.bind(target)
+    },
+  })
+}
+
+it('does not exchange again when another finish registered just before its claim', async () => {
+  const { start, callback } = await started()
+  let answer: (response: Response) => void = () => {}
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    .mockImplementation(async () => Response.json(token))
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  const first = finishSubscriptionLogin(call(), env, request)
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+  const late = intercepting('INSERT INTO subscription_logins', (claim) => held(claim, first))
+  const second = finishSubscriptionLogin({ ...call(), db: late }, env, request)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  answer(Response.json(token))
+  const [a, b] = await Promise.all([first, second])
+  expect(b.credentialId).toBe(a.credentialId)
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('releases the claim when keeping the exchanged tokens failed', async () => {
+  const { start, callback } = await started()
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(token))
+  const unkept = intercepting('UPDATE subscription_logins', () => {
+    throw new Error('D1 unavailable')
+  })
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  await expect(finishSubscriptionLogin({ ...call(), db: unkept }, env, request)).rejects.toThrow(
+    'D1 unavailable',
+  )
+  expect(await finishSubscriptionLogin(call(), env, request)).toMatchObject({
+    kind: 'oauth_subscription',
+  })
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
 it('registers the kept tokens when registration failed after the exchange', async () => {
   const { start, callback } = await started()
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(token))

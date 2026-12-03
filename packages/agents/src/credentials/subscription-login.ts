@@ -337,15 +337,21 @@ export async function finishSubscriptionLogin(
     if (claimed) {
       let secret: string
       try {
+        // A finish that registered after this one's first check has already forgotten its claim.
+        const late = await registeredCredential(call, requestId)
+        if (late) {
+          await releaseSubscriptionLogin(call.db, requestId)
+          return late
+        }
         secret = JSON.stringify(await exchange(code, clientId, pending, call.now))
+        await keepSubscriptionCredential(call.db, {
+          requestId,
+          sealedCredential: await seal(secret, credentialContext(requestId), env.CREDENTIAL_KEK_V1),
+        })
       } catch (error) {
         await releaseSubscriptionLogin(call.db, requestId)
         throw error
       }
-      await keepSubscriptionCredential(call.db, {
-        requestId,
-        sealedCredential: await seal(secret, credentialContext(requestId), env.CREDENTIAL_KEK_V1),
-      })
       return register(call, env, pending, secret)
     }
     if (Date.now() >= deadline) throw failed('in_progress')

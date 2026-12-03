@@ -69,7 +69,10 @@ there, sealed under the same derived key with the `requestId` bound as additiona
 - A finish that overlaps another holding the claim waits up to 25 seconds for its result, then
   fails with `in_progress`.
 - A finish after a failed registration registers the kept tokens.
-- A failed exchange releases the claim, so the operator can try again.
+- A finish that takes the claim checks for a registered credential again before exchanging,
+  since registration deletes the row another finish may have been waiting on.
+- A failed exchange, or a failure to keep its tokens, releases the claim, so the operator can try
+  again without waiting for it to go stale.
 - A claim older than 30 seconds without tokens is taken over, since the exchange times out after 15.
 - Rows are deleted an hour after their login expires, kept tokens included.
 
