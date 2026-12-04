@@ -13,6 +13,7 @@ describe('reasonOf', () => {
 
   it("reads a query's error body and a plain Error", () => {
     expect(reasonOf({ message: 'Agent not found' })).toBe('Agent not found')
+    expect(reasonOf({ status: 400, message: 'database unavailable' })).toBe('database unavailable')
     expect(reasonOf(new Error('offline'))).toBe('offline')
     expect(reasonOf('boom')).toBe('boom')
   })

@@ -240,9 +240,10 @@
       await createFirstAgent()
     } catch (error) {
       toast('エージェントを作成できませんでした', {
-        description: error instanceof Error ? error.message : String(error),
+        description: reasonOf(error),
         variant: 'destructive',
       })
+      void readAgain(firstAgent)
     } finally {
       creatingFirst = false
     }
@@ -253,7 +254,7 @@
     () => currentAgentId,
     (error) =>
       toast('最新の設定を読み込めませんでした', {
-        description: error instanceof Error ? error.message : String(error),
+        description: reasonOf(error),
         variant: 'destructive',
       }),
   )

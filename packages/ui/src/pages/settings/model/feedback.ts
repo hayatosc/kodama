@@ -5,18 +5,8 @@
  * @module
  */
 
+import { reasonOf } from '#shared/lib/failure.js'
 import { toast } from '#shared/ui/toast/index.js'
-
-/**
- * The reason of a failure, as the server gave it: a command throws an error with a `body`, while
- * a query's `error` is that body itself.
- */
-export function reasonOf(failure: unknown): string {
-  const body =
-    typeof failure === 'object' && failure !== null && 'body' in failure ? failure.body : failure
-  if (typeof body === 'object' && body !== null && 'message' in body) return String(body.message)
-  return String(failure)
-}
 
 /**
  * Run a command and toast its outcome.
