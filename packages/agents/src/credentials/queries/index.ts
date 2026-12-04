@@ -15,6 +15,7 @@ import insertCredential from './insert_credential.sql'
 import insertCredentialGrant from './insert_credential_grant.sql'
 import insertCredentialGrantIgnore from './insert_credential_grant_ignore.sql'
 import insertGrantWriteFence from './insert_grant_write_fence.sql'
+import insertVersionWriteFence from './insert_version_write_fence.sql'
 import insertRefreshFailureAudit from './insert_refresh_failure_audit.sql'
 import insertRevokeCoverageFence from './insert_revoke_coverage_fence.sql'
 import listCredentialGrantsByCredential from './list_credential_grants_by_credential.sql'
@@ -43,6 +44,7 @@ export const queries = {
   insertCredentialGrant,
   insertCredentialGrantIgnore,
   insertGrantWriteFence,
+  insertVersionWriteFence,
   insertRefreshFailureAudit,
   insertRevokeCoverageFence,
   listCredentialGrantsByCredential,

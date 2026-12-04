@@ -1362,7 +1362,8 @@ The CLI works like this:
 - Credential registration is write-only. Listing returns only metadata (ID, kind, provider, status,
   fingerprint, last4 and timestamps), never key or token values. Assign/unassign update configuration
   through the existing management RPCs (unassigning from an agent that does not select the
-  credential removes only its grant, without a version); revoke immediately prevents further resolution. Configure
+  credential removes only its grant, without a version, and fails with `credential_conflict` when the
+  agent took a new version after it was read, since that version may select it); revoke immediately prevents further resolution. Configure
   `CREDENTIAL_KEK_V1` in the local Worker before registration; the CLI never manages Worker Secrets.
   `.dev.vars` must contain only the KEK and non-secret local settings, never provider API keys.
   The CLI does not load credentials from `.dev.vars`: supply a temporary key variable in your

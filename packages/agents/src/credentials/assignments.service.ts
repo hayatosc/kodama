@@ -15,6 +15,7 @@ import {
   findCredentialGrant,
   insertCredentialGrantIgnoreStatement,
   referenceStatements,
+  versionWriteFence,
 } from './grants.repository.ts'
 import { credentialRow } from './management.service.ts'
 
@@ -90,8 +91,14 @@ export async function assignCredential(
     ...changes.flatMap(({ agent, updated, statements, versioned }) => {
       const [fence, release] = agentWriteFence(call.db, agent.agentId)
       const references = versioned ? referenceStatements(call.db, agent.agentId, updated) : []
+      // Unselected was read from this version; a version that selects the credential since keeps
+      // its grant.
+      const pinned = versioned
+        ? undefined
+        : versionWriteFence(call.db, agent.agentId, agent.currentVersion)
       return [
         fence,
+        ...(pinned ? [pinned[0]] : []),
         ...statements,
         ...(remove
           ? [...references, deleteCredentialGrantStatement(call.db, credentialId, agent.agentId)]
@@ -99,6 +106,7 @@ export async function assignCredential(
               insertCredentialGrantIgnoreStatement(call.db, credentialId, agent.agentId),
               ...references,
             ]),
+        ...(pinned ? [pinned[1]] : []),
         release,
       ]
     }),
@@ -112,6 +120,14 @@ export async function assignCredential(
       const now = await findAgentById(call.db, agent.agentId)
       if (now && removed(now))
         throw new Error(`credential_unavailable: agent ${agent.agentId} is ${now.status}`)
+    }
+    // So did a new version of an agent this read as not selecting the credential.
+    for (const { agent, versioned } of changes) {
+      const now = await findAgentById(call.db, agent.agentId)
+      if (!versioned && now && now.currentVersion !== agent.currentVersion)
+        throw new Error(
+          `credential_conflict: agent ${agent.agentId} changed its settings while unassigning; try again`,
+        )
     }
     // So did a grant of another credential an agent keeps that was removed after it was read.
     for (const { agent, updated } of changes)
