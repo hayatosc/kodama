@@ -9,6 +9,7 @@ import {
   assistantEntry,
   block,
   event,
+  failedEntry,
   peerEntry,
   scheduledEntry,
   toolResultEntry,
@@ -154,6 +155,26 @@ describe('tool_execution_end without a result', () => {
     ])
     expect(live.tools['t1']?.state).toBe('error')
     expect(live.flash).toBeUndefined()
+  })
+})
+
+describe('a reply the provider failed to give', () => {
+  test('shows the provider error after the blocks, from a snapshot as well as live', () => {
+    const entry = failedEntry(2, 'OpenAI API error (401): invalid_api_key')
+    const expected = [
+      { kind: 'user', key: 'e1', text: 'こんにちは' },
+      { kind: 'failed', key: 'e2.failed', detail: 'OpenAI API error (401): invalid_api_key' },
+    ]
+    expect(play([event.snapshot([userEntry(1, 'こんにちは'), entry])]).items).toEqual(expected)
+    expect(
+      play([event.entry(userEntry(1, 'こんにちは')), event.runStart(1), event.messageEnd(entry)])
+        .items,
+    ).toEqual(expected)
+  })
+
+  test('a reply that ended normally adds no failure', () => {
+    const live = play([event.snapshot([assistantEntry(2, [block.text('了解')])])])
+    expect(live.items.map((item) => item.kind)).toEqual(['assistant'])
   })
 })
 

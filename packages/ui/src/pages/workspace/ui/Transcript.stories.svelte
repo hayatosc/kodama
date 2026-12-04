@@ -4,6 +4,7 @@
     assistantEntry,
     block,
     event,
+    failedEntry,
     peerEntry,
     scheduledEntry,
     toolResultEntry,
@@ -37,6 +38,19 @@
     event.thinking('出典のページを開いている'),
   ].reduce((state, item, index) => applyEvent(state, item, index), emptyLive())
 
+  /** A reply the provider refused because the key was wrong. */
+  const failed = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      userEntry(1, 'こんにちは。自己紹介して'),
+      failedEntry(
+        2,
+        'OpenAI API error (401): {"message":"Incorrect API key provided: sk-test-****abcd. You can find your API key at https://platform.openai.com/account/api-keys.","type":"invalid_request_error","code":"invalid_api_key"}',
+      ),
+    ]),
+    0,
+  )
+
   const { Story } = defineMeta({
     title: 'Screens/Transcript',
     component: Transcript,
@@ -46,7 +60,7 @@
       docs: {
         description: {
           component:
-            'One agent’s conversation drawn from its `subscribe` events: the operator’s messages (`kodama.operator-message`), other agents’ requests with their sender and hop (`kodama.agent-message`), the runs a reservation started (`kodama.scheduled-message`), thoughts, tool calls from `tool_execution_start` to their result, and replies; then calls waiting for approval (`deferredCalls`) and the reply being written. Replies and peer requests are Markdown, rendered by Streamdown as they stream.',
+            'One agent’s conversation drawn from its `subscribe` events: the operator’s messages (`kodama.operator-message`), other agents’ requests with their sender and hop (`kodama.agent-message`), the runs a reservation started (`kodama.scheduled-message`), thoughts, tool calls from `tool_execution_start` to their result, and replies, or the provider’s error when a reply failed; then calls waiting for approval (`deferredCalls`) and the reply being written. Replies and peer requests are Markdown, rendered by Streamdown as they stream.',
         },
       },
     },
@@ -61,6 +75,19 @@
   parameters={{
     docs: {
       description: { story: 'A call deferred for approval waits at the end with 承認 and 拒否.' },
+    },
+  }}
+/>
+
+<Story
+  name="Failed reply"
+  args={{ live: failed }}
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'A reply the model failed to give: 応答できませんでした with the provider’s error, kept after a reload because it comes from the entry.',
+      },
     },
   }}
 />

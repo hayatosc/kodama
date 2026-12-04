@@ -111,6 +111,16 @@ export function assistantEntry(entryId: number, content: Block[]): Entry {
   }
 }
 
+/** An assistant entry the provider ended with an error instead of a reply. */
+export function failedEntry(entryId: number, errorMessage: string): Entry {
+  return {
+    id: id<EntryId>(entryId),
+    conversationId,
+    kind: 'pi.assistant',
+    model: [{ ...assistantMessage([]), stopReason: 'error', errorMessage }],
+  }
+}
+
 /** A tool's result. */
 export function toolResultEntry(
   entryId: number,
