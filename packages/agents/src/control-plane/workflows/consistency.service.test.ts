@@ -126,6 +126,7 @@ describe('reported anomalies', () => {
         action: 'reported',
         credentialId: own.credentialId,
         detail: 'openai credential is revoked',
+        facts: { provider: 'openai', credentialStatus: 'revoked' },
       }),
     ])
   })
@@ -156,7 +157,10 @@ describe('reported anomalies', () => {
       }),
     ])
     expect(findingsOf(await checkAll(), 'coverage', agentId)).toEqual([
-      expect.objectContaining({ action: 'reported' }),
+      expect.objectContaining({
+        action: 'reported',
+        facts: { provider: defaultAgentSettings(env).model.provider },
+      }),
     ])
   })
 
@@ -215,7 +219,11 @@ describe('reported anomalies', () => {
     await agentService().deleteAgent(deleting)
     const findings = await checkAll()
     expect(findingsOf(findings, 'orphan_memory', unregistered)).toEqual([
-      expect.objectContaining({ detail: 'memory of an unregistered agent', action: 'reported' }),
+      expect.objectContaining({
+        detail: 'memory of an unregistered agent',
+        facts: { agentStatus: 'unregistered' },
+        action: 'reported',
+      }),
     ])
     expect(findingsOf(findings, 'orphan_memory', deleting)).toEqual([])
     expect(findingsOf(findings, 'orphan_memory', active)).toEqual([])
@@ -262,7 +270,11 @@ describe('fixed anomalies', () => {
     expect(findingsOf(await checkAll(now + 29 * DAY), 'unused_grant', agentId)).toEqual([])
     expect(await granted(own.credentialId, agentId)).toBe(true)
     expect(findingsOf(await checkAll(now + 31 * DAY), 'unused_grant', agentId)).toEqual([
-      expect.objectContaining({ action: 'removed', credentialId: own.credentialId }),
+      expect.objectContaining({
+        action: 'removed',
+        credentialId: own.credentialId,
+        facts: { unusedSince: expect.any(Number) },
+      }),
     ])
     expect(await granted(own.credentialId, agentId)).toBe(false)
     expect(
@@ -462,6 +474,7 @@ describe('fixed anomalies', () => {
       expect.objectContaining({
         action: 'resumed',
         detail: 'purge stuck at management; now deleted',
+        facts: { purgeFrom: 'management', purgeTo: 'deleted' },
       }),
     ])
     expect((await findAgentById(management, agentId))?.status).toBe('deleted')
@@ -481,6 +494,7 @@ describe('fixed anomalies', () => {
       expect.objectContaining({
         action: 'resumed',
         detail: 'purge stuck at archive; now archive, continuing within run bounds',
+        facts: { purgeFrom: 'archive', purgeTo: 'archive' },
       }),
     ])
   })
@@ -493,7 +507,15 @@ describe('fixed anomalies', () => {
       updateAgentVersionsStatement(management, { agentId, currentVersion: 1, appliedVersion: 0 }),
     ])
     expect(findingsOf(await checkAll(Date.now() + 2 * HOUR), 'version_drift', agentId)).toEqual([
-      expect.objectContaining({ action: 'repushed', detail: 'applied 0 of 1; after re-push 1' }),
+      expect.objectContaining({
+        action: 'repushed',
+        detail: 'applied 0 of 1; after re-push 1',
+        facts: {
+          appliedVersion: 0,
+          currentVersion: 1,
+          repush: { state: 'stale', appliedVersion: 1 },
+        },
+      }),
     ])
     expect((await findAgentById(management, agentId))?.appliedVersion).toBe(1)
   })
@@ -515,6 +537,11 @@ describe('bounded and resumable runs', () => {
       expect.objectContaining({
         action: 'reported',
         detail: 'applied 0 of 1; re-push did not apply (failed)',
+        facts: {
+          appliedVersion: 0,
+          currentVersion: 1,
+          repush: { state: 'failed', appliedVersion: 0 },
+        },
       }),
     ])
     expect(findingsOf(findings, 'version_drift', healthy)).toEqual([
@@ -533,12 +560,14 @@ describe('bounded and resumable runs', () => {
       expect.objectContaining({
         action: 'reported',
         detail: 'purge stuck at management; resuming failed (Error)',
+        facts: { purgeFrom: 'management', failure: 'Error' },
       }),
     ])
     expect(findingsOf(findings, 'stuck_purge', healthy)).toEqual([
       expect.objectContaining({
         action: 'resumed',
         detail: 'purge stuck at management; now deleted',
+        facts: { purgeFrom: 'management', purgeTo: 'deleted' },
       }),
     ])
   })
