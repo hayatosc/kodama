@@ -157,7 +157,7 @@
       {#if credential.provider === 'openai'}
         <Callout.Description>
           <Button size="sm" variant="secondary" onclick={() => void login?.begin(credential)}>
-            ログインし直す
+            再ログイン
           </Button>
         </Callout.Description>
       {/if}

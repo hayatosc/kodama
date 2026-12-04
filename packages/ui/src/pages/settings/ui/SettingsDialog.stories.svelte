@@ -151,7 +151,7 @@
     docs: {
       description: {
         story:
-          'Signing in with ChatGPT: open it, then paste the 127.0.0.1:1455 address the browser could not open. ログインし直す on a credential that needs it starts the same steps, and the new credential takes over its agents.',
+          'Signing in with ChatGPT: open it, then paste the 127.0.0.1:1455 address the browser could not open. 再ログイン on a credential that needs it starts the same steps, and the new credential takes over its agents.',
       },
     },
   }}

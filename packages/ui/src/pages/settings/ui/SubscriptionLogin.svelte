@@ -33,7 +33,7 @@
       callbackUrl = ''
       card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     } catch (failure) {
-      toast('ログインを始められませんでした', {
+      toast('ログインを開始できませんでした', {
         description: loginFailure(reasonOf(failure)),
         variant: 'destructive',
       })
@@ -62,13 +62,13 @@
       const moved = result.moved.map((id) => names.get(id) ?? id).join('、')
       const skipped = result.skipped.map((id) => names.get(id) ?? id).join('、')
       if (result.unmoved === undefined)
-        toast('ログインしましたが、前の認証情報を使っていたエージェントを読めませんでした', {
+        toast('ログインしましたが、以前の認証情報を使っていたエージェントを確認できませんでした', {
           description: `新しい認証情報（…${result.credential.last4}）を一覧から割り当ててください。`,
           variant: 'destructive',
         })
       else if (result.unmoved.length > 0)
         toast('ログインしましたが、一部のエージェントに割り当てられませんでした', {
-          description: `${result.unmoved.map((id) => names.get(id) ?? id).join('、')} には一覧から割り当ててください。`,
+          description: `${result.unmoved.map((id) => names.get(id) ?? id).join('、')} には一覧から手動で割り当ててください。`,
           variant: 'destructive',
         })
       else
@@ -76,10 +76,8 @@
           ...(moved || skipped
             ? {
                 description: [
-                  moved ? `${moved} が新しい認証情報を使います。` : '',
-                  skipped
-                    ? `${skipped} は別の認証情報を選び直していたので、そのままにしました。`
-                    : '',
+                  moved ? `${moved} は新しい認証情報に切り替えました。` : '',
+                  skipped ? `${skipped} は別の認証情報を使用しているため、変更していません。` : '',
                 ].join(''),
               }
             : {}),
@@ -105,7 +103,7 @@
   <Card.Header>
     <Card.Title>
       {pending?.replaces
-        ? `${pending.replaces.provider} の認証情報（…${pending.replaces.last4}）にログインし直す`
+        ? `${pending.replaces.provider} の認証情報（…${pending.replaces.last4}）に再ログイン`
         : 'ChatGPT のサブスクリプション'}
     </Card.Title>
   </Card.Header>
@@ -125,7 +123,7 @@
           </li>
           <li>
             <Field.Root>
-              <Field.Label>サインイン後に開けなかったページのアドレス</Field.Label>
+              <Field.Label>サインイン後にリダイレクトされたページの URL</Field.Label>
               <Input
                 name="callbackUrl"
                 type="url"
@@ -150,7 +148,7 @@
               callbackUrl = ''
             }}
           >
-            やめる
+            キャンセル
           </Button>
         </div>
       </form>
