@@ -18,7 +18,7 @@
  *
  * @module
  */
-import { safeFailure } from '../../lib/errors.ts'
+import { isConstraintError, safeFailure } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { MEMORY_AGENT_NAME } from '../../memory/jobs.ts'
 import { memoryDb } from '../../memory/store/db.ts'
@@ -34,6 +34,7 @@ import {
   markPurgeAttempted,
   markStopAttempted,
   purgedStatements,
+  purgeLeaseFence,
   purgeManagementStatements,
   purgeStepStatement,
   releasePurgeLease,
@@ -99,27 +100,53 @@ interface PurgeRun {
   leaseId: string
 }
 
+/** The run's purge lease was taken over before one of its batches committed. */
+class LeaseLost extends Error {}
+
+/**
+ * Run `statements` of the step `state` as one batch that commits only while this run still holds
+ * the purge lease at that step, so a run that stalled past its lease commits none of them.
+ *
+ * @throws {@link LeaseLost} When another run took the lease over first.
+ */
+async function leasedBatch(
+  { call, leaseId }: PurgeRun,
+  agentId: string,
+  state: PurgeState,
+  statements: readonly D1PreparedStatement[],
+): Promise<void> {
+  const [open, close] = purgeLeaseFence(call.db, { agentId, leaseId, state })
+  try {
+    await runBatch(call.db, [open, ...statements, close])
+  } catch (error) {
+    if (!isConstraintError(error)) throw error
+    const until = Date.now() + PURGE_LEASE_MS
+    if (!(await renewPurgeLease(call.db, { agentId, leaseId, until }))) throw new LeaseLost()
+    throw error
+  }
+}
+
 /**
  * Advance the purge of `row` from `expected` to `next`, with the step's audit row and any
  * `statements` of the step itself in the same batch.
  */
 async function advance(
-  { call, leaseId }: PurgeRun,
+  run: PurgeRun,
   row: AgentRow,
   expected: PurgeState,
   next: PurgeState,
   statements: readonly D1PreparedStatement[] = [],
 ): Promise<void> {
-  await runBatch(call.db, [
+  await leasedBatch(run, row.agentId, expected, [
     ...statements,
-    purgeStepStatement(call.db, {
+    purgeStepStatement(run.call.db, {
       agentId: row.agentId,
-      leaseId,
+      leaseId: run.leaseId,
       expected,
       next,
       releaseSlug: expected === 'management',
     }),
-    stepAudit(call, row, expected),
+    stepAudit(run.call, row, expected),
   ])
 }
 
@@ -185,14 +212,15 @@ function isPurgedRefusal(error: unknown): boolean {
   return error instanceof Error && /^agent_unavailable: .* is purged$/.test(error.message)
 }
 
-async function removeObject({ call, leaseId }: PurgeRun, row: AgentRow): Promise<StepOutcome> {
+async function removeObject(run: PurgeRun, row: AgentRow): Promise<StepOutcome> {
+  const { call, leaseId } = run
   try {
     await call.env.AGENTS.getByName(row.objectName).purgeStorage()
   } catch (error) {
     // An object woken by this call erased its storage before refusing it.
     if (!isPurgedRefusal(error)) throw error
   }
-  await runBatch(call.db, [
+  await leasedBatch(run, row.agentId, 'done', [
     ...purgedStatements(call.db, { agentId: row.agentId, leaseId, updatedAt: call.now }),
     auditIgnoreStatement(call.db, {
       opId: `agent.purge:${row.agentId}`,
@@ -272,7 +300,13 @@ async function purgeSteps(
       await stopDeleting(call, row)
       if (!(await isObjectStopped(call.db, agentId))) return { row, held: 'stop' }
     }
-    const outcome = await STEPS[state](run, row)
+    let outcome: StepOutcome
+    try {
+      outcome = await STEPS[state](run, row)
+    } catch (error) {
+      if (error instanceof LeaseLost) return { row, held: 'lease' }
+      throw error
+    }
     if (outcome === 'advanced') continue
     return { row, held: outcome === 'more' ? null : outcome }
   }

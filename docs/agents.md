@@ -1518,8 +1518,10 @@ commitment, and reports the rest:
 - **One purge at a time**: every purge run, the cron's or a stuck-purge resume, holds the agent's
   purge lease (`purge_lease_id`, `purge_lease_until`, 15 minutes) while it runs and renews it
   before each step; a second run finds it held and reports it. A run that stalled past its lease
-  finds it taken over at its next step and stops, and every step and the tombstone commit only
-  under the lease, so a stale run commits nothing. Usage ingestion creates no checkpoint for a `deleted` agent, so a
+  finds it taken over at its next step and stops. Each step's batch, with its deletions and audit
+  row, and the tombstone's batch, with the removal of the usage checkpoint, open with a fence that
+  fails the whole batch unless the run still holds the lease at that step, so a stale run commits
+  nothing at all. Usage ingestion creates no checkpoint for a `deleted` agent, so a
   page read before the purge finished and committed after it adds nothing. Within a fixing check, an agent whose fix
   throws is reported (`action: 'reported'`) and the rest of the page still runs.
 - **Honest actions**: a finding says `resumed` or `repushed` only when the purge made progress
@@ -1529,7 +1531,8 @@ commitment, and reports the rest:
   unfinished invocation, or a memory job still running about the agent.
 - **Unreadable stored state**: a stored report that does not parse is ignored, and the run stores a
   fresh one.
-- **Grants**: a grant first seen unused gets `unreferenced_since`, written only while nothing
+- **Grants**: a grant first seen unused gets `unreferenced_since`, the time of the read that found
+  it unreferenced rather than the start of the run, written only while nothing
   references it and no reference was written since the read (`reference_generation`, moved by
   every reference write), so a reference made after the read leaves no marker even when it was
   dropped again before the marker. Writing a reference to it, in

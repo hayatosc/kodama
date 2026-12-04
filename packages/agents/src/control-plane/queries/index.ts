@@ -25,6 +25,7 @@ import getUsageFreshness from './get_usage_freshness.sql'
 import getUsageIngestion from './get_usage_ingestion.sql'
 import insertAgent from './insert_agent.sql'
 import insertAgentWriteFence from './insert_agent_write_fence.sql'
+import insertPurgeLeaseFence from './insert_purge_lease_fence.sql'
 import insertAudit from './insert_audit.sql'
 import insertAuditIgnore from './insert_audit_ignore.sql'
 import insertCommitMcpFenceAgentAssignment from './insert_commit_mcp_fence_agent_assignment.sql'
@@ -102,6 +103,7 @@ export const queries = {
   getUsageIngestion,
   insertAgent,
   insertAgentWriteFence,
+  insertPurgeLeaseFence,
   insertAudit,
   insertAuditIgnore,
   insertCommitMcpFenceAgentAssignment,

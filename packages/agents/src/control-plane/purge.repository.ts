@@ -162,3 +162,19 @@ export function purgedStatements(
     prepareQuery(db, queries.deletePurgeUsageIngestion, { agentId: params.agentId }),
   ]
 }
+
+/**
+ * Statements to put first and last in a batch of the purge run holding `leaseId` at step `state`:
+ * the first fails the whole batch with a constraint error when, at commit time, another run has
+ * taken the lease over or the purge has left that step.
+ */
+export function purgeLeaseFence(
+  db: ManagementDb,
+  params: { agentId: string; leaseId: string; state: PurgeState },
+): readonly [open: D1PreparedStatement, close: D1PreparedStatement] {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertPurgeLeaseFence, { operationId, ...params }),
+    prepareQuery(db, queries.deleteAgentWriteFence, { operationId }),
+  ] as const
+}
