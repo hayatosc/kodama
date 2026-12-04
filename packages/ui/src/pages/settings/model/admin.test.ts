@@ -365,11 +365,11 @@ describe('findingWords', () => {
 
   it('words a credential that is revoked or needs logging in again by its name', () => {
     expect(findingWords(finding('credential_status', { credentialStatus: 'revoked' }), name)).toBe(
-      'openai（…9f3c） が失効しています',
+      'openai（…9f3c）が失効しています',
     )
     expect(
       findingWords(finding('credential_status', { credentialStatus: 'needs_reauth' }), name),
-    ).toBe('openai（…9f3c） は再ログインが必要です')
+    ).toBe('openai（…9f3c）は再ログインが必要です')
   })
 
   it('names the provider an agent has no credential for', () => {

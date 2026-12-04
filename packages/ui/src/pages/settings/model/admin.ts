@@ -285,8 +285,8 @@ export function findingWords(finding: ConsistencyFinding, name: NameOf): string 
     (finding.credentialId === undefined ? undefined : name(finding.credentialId)) ?? '認証情報'
   switch (finding.check) {
     case 'credential_status':
-      if (facts.credentialStatus === 'revoked') return `${credential} が失効しています`
-      if (facts.credentialStatus === 'needs_reauth') return `${credential} は再ログインが必要です`
+      if (facts.credentialStatus === 'revoked') return `${credential}が失効しています`
+      if (facts.credentialStatus === 'needs_reauth') return `${credential}は再ログインが必要です`
       break
     case 'coverage':
       return facts.provider === undefined
@@ -294,7 +294,7 @@ export function findingWords(finding: ConsistencyFinding, name: NameOf): string 
         : `${facts.provider} の認証情報がありません`
     case 'unused_grant':
       if (facts.unusedSince !== undefined)
-        return `${formatTime(facts.unusedSince)} から ${credential} を使っていません`
+        return `${formatTime(facts.unusedSince)}から${credential}を使っていません`
       break
     case 'stuck_purge': {
       if (facts.purgeFrom === undefined) break
