@@ -302,6 +302,65 @@ describe('late and lost object syncs', () => {
     expect((await repeat).status).toBe('paused')
   })
 
+  it('stops a newer pause again before completing it from an older stop', async () => {
+    const agentId = await newAgentId()
+    const events: string[] = []
+    /** `env`, whose agent stubs record each stop, or hold it until `gate` settles. */
+    const stubs = (record: boolean, gate?: Promise<unknown>) =>
+      new Proxy(env, {
+        get(target, key) {
+          if (key !== 'AGENTS') return Reflect.get(target, key)
+          return new Proxy(target.AGENTS, {
+            get(agents, name) {
+              if (name !== 'getByName') return Reflect.get(agents, name)
+              return (id: string) => {
+                const stub = agents.getByName(id)
+                return new Proxy(stub, {
+                  get(object, method) {
+                    if (method !== 'stop') return Reflect.get(object, method)
+                    return async () => {
+                      if (record) events.push('stop')
+                      await gate
+                      return object.stop()
+                    }
+                  },
+                })
+              }
+            },
+          })
+        },
+      })
+    const gate = Promise.withResolvers<void>()
+    let batches = 0
+    const completion = holding((sql) => sql === 'batch' && ++batches === 2, gate.promise)
+    const recorded = new Proxy(completion.db, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            const result = await target.batch(statements)
+            if (batches >= 2) events.push('batch')
+            return result
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const first = pauseAgent({ ...call(recorded), env: stubs(true) }, agentId)
+    await completion.reached
+    await agentService().resumeAgent(agentId)
+    const stalled = Promise.withResolvers<void>()
+    const second = pauseAgent({ ...call(), env: stubs(false, stalled.promise) }, agentId)
+    await expect.poll(() => registryStatus(agentId)).toBe('pausing')
+    events.length = 0
+    gate.resolve()
+
+    expect((await first).status).toBe('paused')
+    // The completion held from the first stop lost; the newer pause was stopped before it landed.
+    expect(events).toEqual(['batch', 'stop', 'batch', 'stop'])
+    stalled.resolve()
+    expect((await second).status).toBe('paused')
+  })
+
   it('audits only the move that landed when a losing move used the same time', async () => {
     const agentId = await newAgentId()
     const before = await findAgentById(management, agentId)

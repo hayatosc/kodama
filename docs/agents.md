@@ -415,7 +415,8 @@ object has stopped.
   reads the registry. The object then takes `pausing`, which stops its next model request, tool
   call, or message to another agent; `cancel` stops the current run, including an in-flight model
   request, and withdraws queued input, whose submissions settle `unanswered`. Then the agent moves to
-  `paused`. A pause interrupted before that is finished by the daily reconciliation. While paused,
+  `paused`, only from the `pausing` row version that stop followed: when a resume and another pause
+  landed meanwhile, the newer `pausing` is stopped again before it is marked paused. A pause interrupted before that is finished by the daily reconciliation. While paused,
   due reservations are refused (`admission_refused`), inbox events and messages from other agents
   are refused, and idle extraction queues no memory work, checked again right before its entries
   are queued; its pending activity is extracted after the agent resumes. The object's copy is durable, so a restart or eviction keeps the agent paused.

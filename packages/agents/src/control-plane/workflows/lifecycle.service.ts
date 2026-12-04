@@ -56,6 +56,26 @@ async function move(
   const row = await workingRow(call, agentId)
   if (done.includes(row.status)) return row
   if (!from.includes(row.status) || !canMove(row.status, to)) throw conflict(row, action)
+  if (await moveFrom(call, row, to, action)) return workingRow(call, agentId)
+  const after = await workingRow(call, agentId)
+  if (done.includes(after.status)) return after
+  // Another move landed first: decide again from the state it left.
+  if (!from.includes(after.status)) throw conflict(after, action)
+  return move(call, agentId, from, to, action, done)
+}
+
+/**
+ * Move `row` to `to` with an audit row, only while the registry still holds that row version.
+ *
+ * @returns Whether the move landed.
+ */
+async function moveFrom(
+  call: ManagementCall,
+  row: AgentRow,
+  to: AgentStatus,
+  action: LifecycleAction,
+): Promise<boolean> {
+  const { agentId } = row
   const at = Math.max(call.now, row.updatedAt + 1)
   const [, update] = await runBatch(call.db, [
     lifecycleAuditStatement(call.db, {
@@ -77,11 +97,7 @@ async function move(
       updatedAt: at,
     }),
   ])
-  const after = await workingRow(call, agentId)
-  if ((update?.meta.changes ?? 0) > 0 || done.includes(after.status)) return after
-  // Another move landed first: decide again from the state it left.
-  if (!from.includes(after.status)) throw conflict(after, action)
-  return move(call, agentId, from, to, action, done)
+  return (update?.meta.changes ?? 0) > 0
 }
 
 /** Record the state the object took, so reconciliation syncs it again only when it fell behind. */
@@ -110,16 +126,19 @@ export async function syncObject(call: ManagementCall, agentId: string): Promise
   return stopObject(call, await workingRow(call, agentId))
 }
 
-/** Finish a pause the registry already holds as `pausing`: stop the object, then mark it paused. */
+/**
+ * Finish a pause the registry already holds as `pausing`: stop the object, then mark it paused.
+ * Only the `pausing` row version the stop followed is marked: a resume and a new pause during the
+ * stop leave work the stop never saw, so that pause is stopped again before it completes.
+ */
 export async function completePause(call: ManagementCall, agentId: string): Promise<AgentRow> {
   const row = await workingRow(call, agentId)
   if (row.status !== 'pausing') return syncObject(call, agentId)
   await stopObject(call, row)
-  try {
-    await move(call, agentId, ['pausing'], 'paused', 'pause.complete')
-  } catch (error) {
+  if (!(await moveFrom(call, row, 'paused', 'pause.complete'))) {
+    const after = await workingRow(call, agentId)
+    if (after.status === 'pausing') return completePause(call, agentId)
     // A resume during the stop wins; the object takes whatever the registry now holds.
-    if (!(error instanceof Error && error.message.startsWith('lifecycle_conflict:'))) throw error
   }
   return syncObject(call, agentId)
 }
