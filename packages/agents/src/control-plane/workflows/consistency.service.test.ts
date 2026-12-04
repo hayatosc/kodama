@@ -7,6 +7,7 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { isConstraintError } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
@@ -659,7 +660,7 @@ async function readGrant(
 }
 
 describe('overlapping purge runs', () => {
-  it('lets one run hold a purge, and ingests a late page of a purged agent nothing', async () => {
+  it('lets one run hold a purge, and refuses a late page of a purged agent', async () => {
     const agentId = await newAgentId()
     const row = usageRecord({ chargedAgentId: agentId })
     await runInDurableObject(env.AGENTS.getByName(agentId), async (_, state) => {
@@ -686,7 +687,9 @@ describe('overlapping purge runs', () => {
       )
     expect(await totals()).toBe(1)
     // A run that read the same last page before the purge finished commits it afterwards.
-    await ingestUsage(management, agentId, 0, { rows: [row], through: 1, more: false }, later)
+    await expect(
+      ingestUsage(management, agentId, 0, { rows: [row], through: 1, more: false }, later),
+    ).rejects.toSatisfy(isConstraintError)
     expect(await totals()).toBe(1)
   })
 })
