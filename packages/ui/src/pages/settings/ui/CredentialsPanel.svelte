@@ -26,6 +26,7 @@
     CREDENTIAL_STATUS_WORDS,
     credentialActions,
     credentialName,
+    credentialNumbers,
     credentialTargets,
     currentChoice,
     formatTime,
@@ -40,6 +41,9 @@
   import type { CredentialMetadata } from '@kodama/agents/protocol'
 
   const list = credentials()
+  const numbers = $derived(credentialNumbers(list.current ?? []))
+  const nameOf = (credential: CredentialMetadata) =>
+    credentialName(credential, numbers.get(credential.credentialId))
   const agents = adminAgents()
   const registrations = requestIds()
 
@@ -165,7 +169,7 @@
   {#each needsReauth as credential (credential.credentialId)}
     <Callout.Root variant="destructive">
       <Callout.Title>
-        {credential.provider} の認証情報（…{credential.last4}）は再ログインが必要です
+        {nameOf(credential)}は再ログインが必要です
       </Callout.Title>
       {#if credential.provider === 'openai'}
         <Callout.Description>
@@ -250,7 +254,10 @@
         )}
         <Table.Row>
           <Table.Cell>
-            <div class="font-semibold">{credential.provider}</div>
+            <div class="font-semibold">
+              {credential.provider}
+              {numbers.get(credential.credentialId)}
+            </div>
             <div class="text-xs whitespace-nowrap text-muted-foreground">
               {credential.kind === 'oauth_subscription' ? 'サブスクリプション' : 'API キー'}
               {#if credential.last4 !== ''}<span class="mono-xs">…{credential.last4}</span>{/if}
@@ -343,7 +350,7 @@
                 <AlertDialog.Content>
                   <AlertDialog.Header>
                     <AlertDialog.Title>
-                      {credentialName(credential)}を失効させますか？
+                      {nameOf(credential)}を失効させますか？
                     </AlertDialog.Title>
                     <AlertDialog.Description>
                       {formatTime(credential.createdAt)} に登録した認証情報です。

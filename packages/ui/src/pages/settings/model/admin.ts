@@ -417,21 +417,55 @@ const TIME_KEY = /(At|After|Since)$/
 /** The name of an ID the settings pages know, such as an agent or a credential. */
 export type NameOf = (id: string) => string | undefined
 
-/** Names agents by display name and credentials by provider and the last characters of the key. */
+/** Names agents by display name and credentials by {@link credentialName}. */
 export function namesOf(
   agents: readonly Pick<AgentSummary, 'agentId' | 'displayName'>[],
-  credentials: readonly Pick<CredentialMetadata, 'credentialId' | 'provider' | 'last4'>[],
+  credentials: readonly Pick<
+    CredentialMetadata,
+    'credentialId' | 'provider' | 'last4' | 'createdAt'
+  >[],
 ): NameOf {
+  const numbers = credentialNumbers(credentials)
   const names = new Map<string, string>([
     ...agents.map((agent) => [agent.agentId, agent.displayName] as const),
-    ...credentials.map((row) => [row.credentialId, credentialName(row)] as const),
+    ...credentials.map(
+      (row) => [row.credentialId, credentialName(row, numbers.get(row.credentialId))] as const,
+    ),
   ])
   return (id) => names.get(id)
 }
 
-/** A credential as the settings pages name it: `openai（…a1b2）`, or the provider alone. */
-export function credentialName(row: Pick<CredentialMetadata, 'provider' | 'last4'>): string {
-  return row.last4 === '' ? row.provider : `${row.provider}（…${row.last4}）`
+/**
+ * Each credential's number among its provider's, in the order they were registered. Credentials
+ * are revoked but never removed, so a number keeps naming the same credential.
+ */
+export function credentialNumbers(
+  credentials: readonly Pick<CredentialMetadata, 'credentialId' | 'provider' | 'createdAt'>[],
+): Map<string, number> {
+  const ordered = credentials.toSorted(
+    (a, b) => a.createdAt - b.createdAt || a.credentialId.localeCompare(b.credentialId),
+  )
+  const counts = new Map<string, number>()
+  const numbers = new Map<string, number>()
+  for (const row of ordered) {
+    const next = (counts.get(row.provider) ?? 0) + 1
+    counts.set(row.provider, next)
+    numbers.set(row.credentialId, next)
+  }
+  return numbers
+}
+
+/**
+ * A credential as the settings pages name it: its provider, its number from
+ * {@link credentialNumbers} when known, and the last characters of the key, as in
+ * `openai 2（…a1b2）`.
+ */
+export function credentialName(
+  row: Pick<CredentialMetadata, 'provider' | 'last4'>,
+  number?: number,
+): string {
+  const name = number === undefined ? row.provider : `${row.provider} ${number}`
+  return row.last4 === '' ? name : `${name}（…${row.last4}）`
 }
 
 /** What an audit target is called when it has no name: its kind, read from the action. */
