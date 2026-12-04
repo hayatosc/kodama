@@ -95,5 +95,22 @@ describe('createRevokeReview', () => {
     await review.open('k')
     expect(review.credentialId).toBe('k')
     expect(review.impact).toBeUndefined()
+    expect(review.failure).toEqual(new Error('unreachable'))
+  })
+
+  test('clears a failed read when the dialog opens again', async () => {
+    let fail = true
+    const review = createRevokeReview({
+      coverage: async () => {
+        if (fail) throw new Error('unreachable')
+        return coverage
+      },
+      agents: async () => agents,
+    })
+    await review.open('k')
+    fail = false
+    await review.open('k')
+    expect(review.failure).toBeUndefined()
+    expect(review.impact).toMatchObject({ selecting: ['a'] })
   })
 })

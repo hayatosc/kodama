@@ -262,9 +262,13 @@
   /** The settings loaded for the agent shown; another agent's, such as one just deleted, never. */
   const editing = $derived(shownSettings(saved, currentAgentId))
 
-  /** Opens the settings dialog over the workspace; closing it goes back to this entry. */
-  function openSettings(route: SettingsRoute = {}): void {
-    void goto(resolve(`/${settingsHash(route)}`), {
+  /**
+   * Opens the settings dialog over the workspace once every save here has ended, so the dialog
+   * reads the configuration they wrote; closing it goes back to this entry.
+   */
+  async function openSettings(route: SettingsRoute = {}): Promise<void> {
+    await saves.settle()
+    await goto(resolve(`/${settingsHash(route)}`), {
       reset: false,
       state: { settingsOpened: true },
     })
@@ -496,7 +500,7 @@
           <Button
             size="sm"
             variant="secondary"
-            onclick={() => openSettings({ section: 'credentials' })}
+            onclick={() => void openSettings({ section: 'credentials' })}
           >
             認証情報を登録
           </Button>
@@ -518,7 +522,7 @@
     peek={running && draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
-    onsettings={() => openSettings()}
+    onsettings={() => void openSettings()}
   >
     {#if currentAgentId}
       <Transcript

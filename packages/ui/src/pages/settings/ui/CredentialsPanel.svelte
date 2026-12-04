@@ -16,12 +16,16 @@
     assignCredential,
     credentialCoverage,
     credentials,
+    readAgents,
+    readCoverage,
+    readCredentials,
     registerCredential,
     revokeCredential,
   } from '../api/settings.remote.js'
   import {
     CREDENTIAL_STATUS_WORDS,
     credentialActions,
+    credentialName,
     credentialTargets,
     currentChoice,
     formatTime,
@@ -44,31 +48,23 @@
   let registering = $state(false)
   /** The agent chosen in each credential's row for assigning or unassigning. */
   let target: Record<string, string> = $state({})
-  // Each read is fresh, so the dialog never confirms against a cached answer.
   const review = createRevokeReview({
-    coverage: async (credentialId) => {
-      const read = credentialCoverage(credentialId)
-      await read.refresh()
-      if (!read.current) throw new Error('No coverage was read')
-      return read.current
-    },
-    agents: async () => {
-      await agents.refresh()
-      if (!agents.current) throw new Error('No agent list was read')
-      return agents.current
-    },
+    coverage: (credentialId) => readCoverage(credentialId),
+    agents: () => readAgents(),
   })
   let revokingNow = $state(false)
   let login: SubscriptionLogin | undefined = $state()
+  /** An unassignment waiting for the operator to confirm it despite a version not applied yet. */
+  let unassigning: { credential: CredentialMetadata; agentId: string } | undefined = $state()
 
   const assignable = $derived(
     agents.current?.filter((agent) => agent.status !== 'deleting' && agent.status !== 'deleted'),
   )
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
-  const needsReauth = $derived((list.current ?? []).filter((c) => c.status === 'needs_reauth'))
-  const coverage = $derived(
-    review.credentialId ? credentialCoverage(review.credentialId) : undefined,
+  const pending = $derived(
+    new Set((agents.current ?? []).filter((a) => a.pending).map((a) => a.agentId)),
   )
+  const needsReauth = $derived((list.current ?? []).filter((c) => c.status === 'needs_reauth'))
 
   function nameList(ids: readonly string[]): string {
     return ids.map((id) => names.get(id) ?? id).join('、')
@@ -106,6 +102,7 @@
   ): Promise<unknown> {
     if (!agentId) return Promise.resolve()
     const name = names.get(agentId) ?? agentId
+    unassigning = undefined
     return report(
       {
         done: unassign ? `${name} への割り当てを解除しました` : `${name} に割り当てました`,
@@ -115,6 +112,15 @@
       },
       () => assignCredential({ credentialId: credential.credentialId, agentId, unassign }),
     )
+  }
+
+  /**
+   * An agent with a version it has not applied may still run an older one that uses the key, which
+   * loses it at once; the operator confirms that first.
+   */
+  function unassign(credential: CredentialMetadata, agentId: string | undefined): void {
+    if (agentId !== undefined && pending.has(agentId)) unassigning = { credential, agentId }
+    else void assign(credential, agentId, true)
   }
 
   async function revoke(credential: CredentialMetadata, impact: RevokeImpact): Promise<void> {
@@ -133,9 +139,9 @@
         })
         return
       }
-      // A later step can fail after the key is erased; the list tells which happened.
-      const now = await list.refresh().then(
-        () => list.current?.find((c) => c.credentialId === credential.credentialId),
+      // A later step can fail after the key is erased; a fresh read of the list tells which.
+      const now = await readCredentials().then(
+        (rows) => rows.find((c) => c.credentialId === credential.credentialId),
         () => undefined,
       )
       if (now === undefined)
@@ -247,7 +253,10 @@
             <div class="font-semibold">{credential.provider}</div>
             <div class="text-xs whitespace-nowrap text-muted-foreground">
               {credential.kind === 'oauth_subscription' ? 'サブスクリプション' : 'API キー'}
-              <span class="mono-xs">…{credential.last4}</span>
+              {#if credential.last4 !== ''}<span class="mono-xs">…{credential.last4}</span>{/if}
+            </div>
+            <div class="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+              {formatTime(credential.createdAt)} に登録
             </div>
           </Table.Cell>
           <Table.Cell>
@@ -314,7 +323,7 @@
                     size="sm"
                     variant="ghost"
                     disabled={chosen === undefined}
-                    onclick={() => void assign(credential, chosen, true)}
+                    onclick={() => unassign(credential, chosen)}
                   >
                     解除
                   </Button>
@@ -334,12 +343,13 @@
                 <AlertDialog.Content>
                   <AlertDialog.Header>
                     <AlertDialog.Title>
-                      {credential.provider}（…{credential.last4}）を失効させますか？
+                      {credentialName(credential)}を失効させますか？
                     </AlertDialog.Title>
                     <AlertDialog.Description>
+                      {formatTime(credential.createdAt)} に登録した認証情報です。
                       {#if review.credentialId !== credential.credentialId}
                         影響するエージェントを確認しています…
-                      {:else if coverage?.error}
+                      {:else if review.failure !== undefined}
                         影響するエージェントを確認できませんでした。
                       {:else if review.impact}
                         {@const impact = review.impact}
@@ -359,10 +369,10 @@
                       暗号化されたキーは削除され、元に戻せません。
                     </AlertDialog.Description>
                   </AlertDialog.Header>
-                  {#if review.credentialId === credential.credentialId && coverage?.error}
+                  {#if review.credentialId === credential.credentialId && review.failure !== undefined}
                     <ReadFailed
                       title="影響を確認できませんでした"
-                      error={coverage.error}
+                      error={review.failure}
                       onretry={() => void review.open(credential.credentialId)}
                     />
                   {/if}
@@ -390,4 +400,35 @@
   {#if list.current?.length === 0}
     <p class="text-sm text-muted-foreground">まだ登録されていません。</p>
   {/if}
+
+  <AlertDialog.Root
+    bind:open={
+      () => unassigning !== undefined,
+      (next) => {
+        if (!next) unassigning = undefined
+      }
+    }
+  >
+    <AlertDialog.Content>
+      {#if unassigning}
+        {@const { credential, agentId } = unassigning}
+        {@const name = names.get(agentId) ?? 'このエージェント'}
+        <AlertDialog.Header>
+          <AlertDialog.Title>{name} への割り当てを解除しますか？</AlertDialog.Title>
+          <AlertDialog.Description>
+            {name} には、まだ適用されていない新しい設定があります。古い設定でこの認証情報を使用している場合、解除するとすぐに使用できなくなります。
+          </AlertDialog.Description>
+        </AlertDialog.Header>
+        <AlertDialog.Footer>
+          <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+          <AlertDialog.Action
+            variant="destructive"
+            onclick={() => void assign(credential, agentId, true)}
+          >
+            解除
+          </AlertDialog.Action>
+        </AlertDialog.Footer>
+      {/if}
+    </AlertDialog.Content>
+  </AlertDialog.Root>
 </div>

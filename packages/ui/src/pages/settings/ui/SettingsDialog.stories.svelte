@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { page } from '$app/state'
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import { userEvent } from 'storybook/test'
+  import { userEvent, within } from 'storybook/test'
   import {
     parseSettingsHash,
     settingsHash,
@@ -159,6 +159,32 @@
   play={async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'ChatGPT でログイン' }))
     await canvas.findByRole('button', { name: 'ChatGPT を開く' })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Unassign from a pending agent"
+  asChild
+  beforeEach={data()}
+  parameters={{
+    ...at({ section: 'credentials' }),
+    docs: {
+      description: {
+        story:
+          'research has a version it has not applied, so its older version may still use the key. Unassigning the key from it asks first, since the agent would lose the key at once.',
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    // The revoked key's only target is research, which its select shows.
+    await canvas.findAllByRole('button', { name: '解除' })
+    const row = (await canvas.findAllByRole('row')).find(
+      (each) => each.querySelector('select')?.value === ids.research,
+    )
+    if (row === undefined) throw new Error('No row targeting research')
+    await userEvent.click(within(row).getByRole('button', { name: '解除' }))
   }}
 >
   {@render screen()}
