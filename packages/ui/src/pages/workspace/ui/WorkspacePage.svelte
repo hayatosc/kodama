@@ -231,7 +231,7 @@
     (agentId) => agentDetails(agentId).refresh(),
     () => currentAgentId,
     (error) =>
-      toast('最新の設定を読めませんでした', {
+      toast('最新の設定を読み込めませんでした', {
         description: error instanceof Error ? error.message : String(error),
         variant: 'destructive',
       }),

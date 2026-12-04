@@ -127,7 +127,7 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   the version it was loaded from, and rollback, with older versions read a page at a time),
   credentials (register an API key once, assign, revoke after reading who it reaches, and
   unassign, a revoked one too), usage with its freshness (an amount nothing reported reads
-  「不明」, and one with partial or unknown attempts 「少なくとも」), the audit log, and
+  「不明」, and one with partial or unknown attempts ends in 「以上」), the audit log, and
   the consistency report. `model/admin.ts` holds their words, the moves each state allows (mirroring
   the agents' lifecycle table), and formatting. The workspace's settings and new-agent buttons open
   it.

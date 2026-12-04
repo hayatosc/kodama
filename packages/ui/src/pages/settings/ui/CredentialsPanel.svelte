@@ -100,8 +100,10 @@
     const name = names.get(agentId) ?? agentId
     return report(
       {
-        done: unassign ? `${name} から外しました` : `${name} に割り当てました`,
-        failed: unassign ? `${name} から外せませんでした` : `${name} に割り当てられませんでした`,
+        done: unassign ? `${name} への割り当てを解除しました` : `${name} に割り当てました`,
+        failed: unassign
+          ? `${name} への割り当てを解除できませんでした`
+          : `${name} に割り当てられませんでした`,
       },
       () => assignCredential({ credentialId: credential.credentialId, agentId, unassign }),
     )
@@ -117,8 +119,8 @@
       toast('失効させました', { variant: 'success', duration: 4000 })
     } catch (error) {
       if (reasonOf(error).startsWith('credential_conflict:')) {
-        toast('割り当てか設定の版が変わったため、失効させませんでした', {
-          description: 'もう一度「失効」を開いて、影響するエージェントを確かめてください。',
+        toast('割り当てか設定が変更されたため、失効を中止しました', {
+          description: 'もう一度「失効」を開き、影響するエージェントを確認してください。',
           variant: 'destructive',
         })
         return
@@ -129,17 +131,16 @@
         () => undefined,
       )
       if (now === undefined)
-        toast('失効したかどうか確かめられませんでした', {
-          description: `${reasonOf(error)}。一覧を読み直して状態を確かめてください。`,
+        toast('失効したか確認できませんでした', {
+          description: `${reasonOf(error)}。一覧を再読み込みして状態を確認してください。`,
           variant: 'destructive',
         })
       else if (now.status === 'revoked')
-        toast('失効させましたが、後片付けの一部が失敗しました', {
+        toast('失効させましたが、一部の後処理に失敗しました', {
           description: reasonOf(error),
           variant: 'destructive',
         })
-      else
-        toast('失効させられませんでした', { description: reasonOf(error), variant: 'destructive' })
+      else toast('失効できませんでした', { description: reasonOf(error), variant: 'destructive' })
     } finally {
       revokingNow = false
     }
@@ -198,14 +199,14 @@
 
   {#if list.error}
     <ReadFailed
-      title="認証情報を読めませんでした"
+      title="認証情報を読み込めませんでした"
       error={list.error}
       onretry={() => readAgain(list)}
     />
   {/if}
   {#if agents.error}
     <ReadFailed
-      title="エージェントを読めませんでした"
+      title="エージェントを読み込めませんでした"
       error={agents.error}
       onretry={() => readAgain(agents)}
     />
@@ -245,7 +246,7 @@
             </Badge>
             {#if credential.refreshFailures > 0}
               <div class="text-xs text-muted-foreground">
-                更新の失敗 {credential.refreshFailures} 回
+                更新失敗 {credential.refreshFailures} 回
               </div>
             {/if}
           </Table.Cell>
@@ -256,20 +257,16 @@
               {#if targets === undefined && holders?.error}
                 <div class="flex items-center justify-end gap-2">
                   <span class="text-xs text-destructive" title={reasonOf(holders.error)}>
-                    割り当て先を読めませんでした
+                    割り当て先を読み込めませんでした
                   </span>
                   <Button size="sm" variant="ghost" onclick={() => readAgain(holders)}>
-                    もう一度読む
+                    再読み込み
                   </Button>
                 </div>
               {:else if targets === undefined && agents.error}
-                <div class="text-end text-xs text-muted-foreground">
-                  エージェントを読めないため表示できません
-                </div>
+                <div class="text-end text-xs text-muted-foreground">表示できません</div>
               {:else if targets === undefined}
-                <div class="text-end text-xs text-muted-foreground">
-                  割り当て先を確かめています…
-                </div>
+                <div class="text-end text-xs text-muted-foreground">読み込み中…</div>
               {:else if targets.length === 0}
                 <div class="text-end text-xs text-muted-foreground">割り当て先なし</div>
               {:else}
@@ -283,7 +280,7 @@
                       (target[credential.credentialId] = event.currentTarget.value)}
                   >
                     {#if chosen === undefined}
-                      <Select.Item value="" disabled>選んでください</Select.Item>
+                      <Select.Item value="" disabled>選択してください</Select.Item>
                     {/if}
                     {#each targets as agent (agent.agentId)}
                       <Select.Item value={agent.agentId}>{agent.displayName}</Select.Item>
@@ -305,7 +302,7 @@
                     disabled={chosen === undefined}
                     onclick={() => void assign(credential, chosen, true)}
                   >
-                    外す
+                    解除
                   </Button>
                 </div>
               {/if}
@@ -327,30 +324,30 @@
                     </AlertDialog.Title>
                     <AlertDialog.Description>
                       {#if review.credentialId !== credential.credentialId}
-                        影響するエージェントを確かめています…
+                        影響するエージェントを確認しています…
                       {:else if coverage?.error}
-                        影響するエージェントを確かめられませんでした。
+                        影響するエージェントを確認できませんでした。
                       {:else if review.impact}
                         {@const impact = review.impact}
                         {impact.selecting.length > 0
-                          ? `選んでいるエージェントは止まります：${nameList(impact.selecting)}。`
-                          : 'これを選んでいるエージェントはありません。'}
+                          ? `この認証情報を使用しているエージェントは停止します：${nameList(impact.selecting)}。`
+                          : 'この認証情報を使用しているエージェントはありません。'}
                         {#if impact.maybe.length > 0}
                           {impact.pendingUnknown
-                            ? 'エージェント一覧を読めなかったため、古い版でこのキーを使っているかもしれないエージェント'
-                            : '新しい版をまだ適用していないため、古い版でこのキーを使っているかもしれないエージェント'}：{nameList(
+                            ? 'エージェント一覧を読み込めなかったため、古い設定でこのキーを使用している可能性があるエージェント'
+                            : '新しい設定がまだ適用されていないため、古い設定でこのキーを使用している可能性があるエージェント'}：{nameList(
                             impact.maybe,
                           )}。
                         {/if}
                       {:else}
-                        影響するエージェントを確かめています…
+                        影響するエージェントを確認しています…
                       {/if}
-                      暗号化したキーは消え、元に戻せません。
+                      暗号化されたキーは削除され、元に戻せません。
                     </AlertDialog.Description>
                   </AlertDialog.Header>
                   {#if review.credentialId === credential.credentialId && coverage?.error}
                     <ReadFailed
-                      title="影響を確かめられませんでした"
+                      title="影響を確認できませんでした"
                       error={coverage.error}
                       onretry={() => void review.open(credential.credentialId)}
                     />

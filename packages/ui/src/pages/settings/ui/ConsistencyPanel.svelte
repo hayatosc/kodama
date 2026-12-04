@@ -18,15 +18,17 @@
 
   const ACTION_WORDS = {
     reported: '要対応',
-    removed: '削除した',
-    resumed: '再開した',
-    repushed: '再送した',
+    removed: '削除済み',
+    resumed: '再開済み',
+    repushed: '再適用済み',
   } as const
 
   async function run(): Promise<void> {
     running = true
     try {
-      await report({ done: '確認しました', failed: '確認できませんでした' }, () => runConsistency())
+      await report({ done: 'チェックしました', failed: 'チェックできませんでした' }, () =>
+        runConsistency(),
+      )
     } finally {
       running = false
     }
@@ -35,33 +37,36 @@
 
 <div class="flex flex-col gap-4">
   <div class="flex justify-end">
-    <Button variant="secondary" disabled={running} onclick={() => void run()}>今すぐ確認</Button>
+    <Button variant="secondary" disabled={running} onclick={() => void run()}>今すぐチェック</Button
+    >
   </div>
 
   {#if latest.error}
     <ReadFailed
-      title="確認の結果を読めませんでした"
+      title="チェック結果を読み込めませんでした"
       error={latest.error}
       onretry={() => readAgain(latest)}
     />
   {:else if latest.current === undefined}
-    <p class="text-sm text-muted-foreground">読み込んでいます…</p>
+    <p class="text-sm text-muted-foreground">読み込み中…</p>
   {:else if latest.current}
     {@const current = latest.current}
     {#if !current.complete}
       <Callout.Root variant={current.failed.length > 0 ? 'destructive' : 'neutral'}>
         <Callout.Title>
-          {current.failed.length > 0 ? '失敗した確認があります' : '次の実行に続きがあります'}
+          {current.failed.length > 0
+            ? '失敗したチェックがあります'
+            : '残りは次回のチェックで続けます'}
         </Callout.Title>
         {#if current.failed.length > 0}
           <Callout.Description>
-            {current.failed.map((check) => CHECK_WORDS[check]).join('、')} は次の実行で再開します。
+            {current.failed.map((check) => CHECK_WORDS[check]).join('、')} は次回のチェックで再開します。
           </Callout.Description>
         {/if}
       </Callout.Root>
     {/if}
     <p class="text-sm text-muted-foreground">
-      最後の確認：{formatTime(current.finishedAt)}
+      最終チェック：{formatTime(current.finishedAt)}
     </p>
     <div class="flex flex-wrap gap-2">
       {#each CHECKS as check (check)}
@@ -72,10 +77,10 @@
       {/each}
     </div>
     {#if current.findings.length > 0}
-      <Table.Root label="見つかったずれ">
+      <Table.Root label="検出された不整合">
         <Table.Header>
           <Table.Row>
-            <Table.Head>確認</Table.Head>
+            <Table.Head>チェック</Table.Head>
             <Table.Head>エージェント</Table.Head>
             <Table.Head>内容</Table.Head>
             <Table.Head>対応</Table.Head>
@@ -85,7 +90,7 @@
           {#each current.findings as finding, index (index)}
             <Table.Row>
               <Table.Cell>{CHECK_WORDS[finding.check]}</Table.Cell>
-              <Table.Cell>{name(finding.agentId) ?? '登録されていないエージェント'}</Table.Cell>
+              <Table.Cell>{name(finding.agentId) ?? '未登録のエージェント'}</Table.Cell>
               <Table.Cell class="mono-xs break-all">
                 {#if finding.credentialId !== undefined}
                   <span class="font-sans">{name(finding.credentialId) ?? '認証情報'}</span>
@@ -100,7 +105,7 @@
     {/if}
   {:else}
     <Empty.Root>
-      <Empty.Title>まだ確認していません</Empty.Title>
+      <Empty.Title>まだチェックしていません</Empty.Title>
     </Empty.Root>
   {/if}
 </div>
