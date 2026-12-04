@@ -3,6 +3,10 @@ ALTER TABLE credential_grants ADD COLUMN unreferenced_since INTEGER;
 -- Moves on every reference write, so the check marks a grant unused only when no reference was made
 -- since it read the grant.
 ALTER TABLE credential_grants ADD COLUMN reference_generation INTEGER NOT NULL DEFAULT 0;
+-- Set anew each time a grant is created, so a check that read a grant removed and granted again
+-- since, whose generation starts over, does not mark the new grant.
+ALTER TABLE credential_grants ADD COLUMN grant_id TEXT;
+UPDATE credential_grants SET grant_id = lower(hex(randomblob(16))) WHERE grant_id IS NULL;
 
 -- SQLite cannot change a CHECK constraint in place, so the table is rebuilt with the new keys.
 CREATE TABLE system_settings_next (

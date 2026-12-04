@@ -415,7 +415,8 @@ object has stopped.
   reads the registry. The object then takes `pausing`, which stops its next model request, tool
   call, or message to another agent; `cancel` stops the current run, including an in-flight model
   request, and withdraws queued input, whose submissions settle `unanswered`. Then the agent moves to
-  `paused`. A pause interrupted before that is finished by the daily reconciliation. While paused,
+  `paused`, only from the `pausing` row version that stop followed: when a resume and another pause
+  landed meanwhile, the newer `pausing` is stopped again before it is marked paused. A pause interrupted before that is finished by the daily reconciliation. While paused,
   due reservations are refused (`admission_refused`), inbox events and messages from other agents
   are refused, and idle extraction queues no memory work, checked again right before its entries
   are queued; its pending activity is extracted after the agent resumes. The object's copy is durable, so a restart or eviction keeps the agent paused.
@@ -1524,7 +1525,12 @@ commitment, and reports the rest:
   finds it taken over at its next step and stops. Each step's batch, with its deletions and audit
   row, and the tombstone's batch, with the removal of the usage checkpoint, open with a fence that
   fails the whole batch unless the run still holds the lease at that step, so a stale run commits
-  nothing at all. Usage ingestion creates no checkpoint for a `deleted` agent, so a
+  none of its management D1 changes: step progress, audit rows, the tombstone, or the removal of
+  the usage checkpoint. The memory D1 rows and R2 objects a memory or archive step deletes go
+  before that batch, so a stale run may still delete some of them; those deletions only repeat what
+  the run that took over deletes anyway. A run that lost its lease reads the agent again: when the
+  run that took over has finished the purge, it reports the agent `deleted` with no purge held.
+  Usage ingestion creates no checkpoint for a `deleted` agent, so a
   page read before the purge finished and committed after it adds nothing. Within a fixing check, an agent whose fix
   throws is reported (`action: 'reported'`) and the rest of the page still runs.
 - **Honest actions**: a finding says `resumed` or `repushed` only when the purge made progress
@@ -1538,7 +1544,9 @@ commitment, and reports the rest:
   it unreferenced rather than the start of the run, written only while nothing
   references it and no reference was written since the read (`reference_generation`, moved by
   every reference write), so a reference made after the read leaves no marker even when it was
-  dropped again before the marker. Writing a reference to it, in
+  dropped again before the marker. The marker is written only on the grant the read found
+  (`grant_id`, set anew each time a grant is created), so a grant removed and granted again after
+  the read, whose generation starts over, gets no marker from it. Writing a reference to it, in
   a version or an MCP assignment, clears the marker in the same batch, so a reference made and
   dropped between two runs still counts as use. Every batch that writes references opens a fence
   per referenced grant that fails the batch when the grant is gone at commit time, so a removal
