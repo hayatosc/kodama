@@ -106,6 +106,7 @@ import updateScheduledTaskHop from './update_scheduled_task_hop.sql'
 import updateScheduledTaskHopAndRule from './update_scheduled_task_hop_and_rule.sql'
 import updateScheduledTaskRule from './update_scheduled_task_rule.sql'
 import updateSkillLastUsedAt from './update_skill_last_used_at.sql'
+import upsertTestIngestionCaughtUp from './upsert_test_ingestion_caught_up.sql'
 
 /** Typed SQL queries owned by `testing`. */
 export const queries = {
@@ -212,4 +213,5 @@ export const queries = {
   updateScheduledTaskHopAndRule,
   updateScheduledTaskRule,
   updateSkillLastUsedAt,
+  upsertTestIngestionCaughtUp,
 } as const

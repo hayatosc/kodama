@@ -824,3 +824,8 @@ export async function countLedgerRows(db: MemoryDb, targetId: string): Promise<n
 export async function countRevisionClaims(db: MemoryDb, targetId: string): Promise<number> {
   return (await queries.countRevisionClaims.run(db, { targetId }))?.count ?? 0
 }
+
+/** Mark the usage ingestion of every agent not deleted as caught up at `at`. */
+export function upsertTestIngestionCaughtUp(db: ManagementDb, params: { at: number }) {
+  return queries.upsertTestIngestionCaughtUp.run(db, params)
+}

@@ -386,17 +386,20 @@ Creation moves an agent from `provisioning` to `active`.
 [`src/control-plane/workflows/lifecycle.service.ts`](../packages/agents/src/control-plane/workflows/lifecycle.service.ts)
 carries out the moves of working agents; dedicated agents have none. Each move writes the registry
 row and its audit row (`agent.pause`, `agent.pause.complete`, `agent.resume`, `agent.archive`,
-`agent.restore`) in one batch, guarded by the state it moves from, then has the object take the
-registry's state. The object reads the registry itself, one sync at a time, so a sync or a stop
+`agent.restore`) in one batch, both guarded by the state and row version it moves from, so only the
+move that lands is audited, even when a losing move chose the same time. It then has the object
+take the registry's state. The object reads the registry itself, one sync at a time, so a sync or a stop
 that arrives after a later move still leaves the later state, and a late stop never cancels work
 admitted after a resume or a restore. The audit row's `op_id` names the row version the move left,
 so racing moves from one state are audited once. Asking for the state an agent is already in is a
-harmless repeat; any other move outside the table is refused with `lifecycle_conflict:`.
+harmless repeat, as is a pause that finds the agent paused by another request after it read the
+agent; any other move outside the table is refused with `lifecycle_conflict:`.
 
 Each move is also guarded by the row version it read (`updated_at`), so a move that read a state the
 agent has since left and come back to changes nothing and decides again from the latest row. Every
-write of an agent row, a rename or a new desired version included, moves `updated_at` past its
-previous value even when the writer's clock is behind, so no row version is used twice.
+change of an agent's lifecycle state, name, or desired version moves `updated_at` past its previous
+value even when the writer's clock is behind, so no row version is used twice. Confirming the
+object's state (`object_status`) and reporting the applied version do not move it.
 
 The registry records the state each object last confirmed taking (`agents.object_status`). Every
 status write clears it, and a confirmation counts only for the row version it came from, so a
@@ -414,15 +417,17 @@ object has stopped.
   request, and withdraws queued input, whose submissions settle `unanswered`. Then the agent moves to
   `paused`. A pause interrupted before that is finished by the daily reconciliation. While paused,
   due reservations are refused (`admission_refused`), inbox events and messages from other agents
-  are refused, and idle extraction queues no memory work; its pending activity is extracted after
-  the agent resumes. The object's copy is durable, so a restart or eviction keeps the agent paused.
+  are refused, and idle extraction queues no memory work, checked again right before its entries
+  are queued; its pending activity is extracted after the agent resumes. The object's copy is durable, so a restart or eviction keeps the agent paused.
 - **Resume** (`resumeAgent`): `paused` or `pausing` → `active`.
 - **Archive** (`archiveAgent`): `active` or `paused` → `archived`. Execution stops as with a pause.
   History, memory, configuration, notifications, and usage stay readable; nothing can be sent.
 - **Restore** (`restoreAgent`): `archived` → `active`.
 
 - **Delete** (`deleteAgent`): `provisioning`, `active`, `paused`, or `archived` → `deleting`, with
-  `purge_after` seven days later (`agent.delete`). From then on everything is refused: chat,
+  `purge_after` seven days later (`agent.delete`). Like the other moves it is guarded by the row
+  version it read, so a delete that read a state the agent has since left and come back to decides
+  again and counts the seven days from the row it moves. From then on everything is refused: chat,
   reads through `AgentService`, configuration writes and renames, reservations, inbox events,
   messages from other agents, memory jobs about the agent, credential grants and assignments
   (`credential_unavailable:`; `assignCredential(…, 'all')` skips deleted agents), and model
@@ -1516,8 +1521,10 @@ commitment, and reports the rest:
 - **One purge at a time**: every purge run, the cron's or a stuck-purge resume, holds the agent's
   purge lease (`purge_lease_id`, `purge_lease_until`, 15 minutes) while it runs and renews it
   before each step; a second run finds it held and reports it. A run that stalled past its lease
-  finds it taken over at its next step and stops, and every step and the tombstone commit only
-  under the lease, so a stale run commits nothing. Usage ingestion creates no checkpoint for a `deleted` agent, so a
+  finds it taken over at its next step and stops. Each step's batch, with its deletions and audit
+  row, and the tombstone's batch, with the removal of the usage checkpoint, open with a fence that
+  fails the whole batch unless the run still holds the lease at that step, so a stale run commits
+  nothing at all. Usage ingestion creates no checkpoint for a `deleted` agent, so a
   page read before the purge finished and committed after it adds nothing. Within a fixing check, an agent whose fix
   throws is reported (`action: 'reported'`) and the rest of the page still runs.
 - **Honest actions**: a finding says `resumed` or `repushed` only when the purge made progress
@@ -1527,7 +1534,8 @@ commitment, and reports the rest:
   unfinished invocation, or a memory job still running about the agent.
 - **Unreadable stored state**: a stored report that does not parse is ignored, and the run stores a
   fresh one.
-- **Grants**: a grant first seen unused gets `unreferenced_since`, written only while nothing
+- **Grants**: a grant first seen unused gets `unreferenced_since`, the time of the read that found
+  it unreferenced rather than the start of the run, written only while nothing
   references it and no reference was written since the read (`reference_generation`, moved by
   every reference write), so a reference made after the read leaves no marker even when it was
   dropped again before the marker. Writing a reference to it, in
