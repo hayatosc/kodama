@@ -34,9 +34,10 @@
   } from '../model/connect.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import {
-    createApplyWatch,
+    createApplyGate,
     createOutbox,
     createSaveQueue,
+    createSettingsBases,
     type Outgoing,
     type SaveResult,
   } from '../model/outbox.js'
@@ -129,17 +130,16 @@
     provider = loaded.config.settings.model.provider
     model = loaded.config.settings.model.modelId
     agentTools = rowsNow
-    saved = {
-      agentId: currentAgentId,
-      version,
-      edit: structuredClone(editOf(loaded.config.settings, rowsNow)),
-    }
+    const edit = structuredClone(editOf(loaded.config.settings, rowsNow))
+    saved = { agentId: currentAgentId, version, edit }
+    bases.loaded(currentAgentId, version, edit)
   })
 
   const saves = createSaveQueue()
-  const applies = createApplyWatch(async (agentId) => {
-    await registry.refresh()
-    return registry.current?.agents.find((agent) => agent.agentId === agentId)?.appliedVersion
+  const bases = createSettingsBases(sameEdit)
+  const applies = createApplyGate(async (agentId, fresh) => {
+    if (fresh) await registry.refresh()
+    return registry.current?.agents.find((agent) => agent.agentId === agentId)
   })
 
   // Save an edit of the model or the tools as a new version, once the operator pauses.
@@ -152,24 +152,26 @@
     const agentId = scheduled.agentId
     const snapshot = structuredClone($state.snapshot(edit))
     return saves.schedule(async (): Promise<SaveResult> => {
-      // Read when the save starts: a save before it may have stored a newer version, or failed.
-      const base = saved
-      if (base?.agentId !== agentId) return 'unsaved'
-      if (sameEdit(snapshot, base.edit)) return 'saved'
       try {
-        const result = await saveSettings({
-          agentId,
-          expectedVersion: base.version,
-          provider: snapshot.provider,
-          modelId: snapshot.modelId,
-          tools: snapshot.tools.map((tool) => ({ ...tool })),
-        })
-        // A save that finishes after another agent's settings were loaded leaves them alone.
-        if (saved === base) saved = { agentId, version: result.version, edit: snapshot }
-        const applied =
-          result.apply.state !== 'failed' || result.apply.appliedVersion >= result.version
-        applies.saved(agentId, result.version, applied)
-        if (applied) return 'saved'
+        // The base is read when the save starts: a save before it may have stored a newer version.
+        const result = await bases.save(agentId, snapshot, (expectedVersion) =>
+          saveSettings({
+            agentId,
+            expectedVersion,
+            provider: snapshot.provider,
+            modelId: snapshot.modelId,
+            tools: snapshot.tools.map((tool) => ({ ...tool })),
+          }),
+        )
+        if (result === undefined) return 'saved'
+        // Details read before this save would show the older version when the agent is opened.
+        void agentDetails(agentId).refresh()
+        if (saved?.agentId === agentId && saved.version < result.version)
+          saved = { agentId, version: result.version, edit: snapshot }
+        const applyFailed =
+          result.apply.state === 'failed' && result.apply.appliedVersion < result.version
+        applies.saved(agentId, result.version, applyFailed)
+        if (!applyFailed) return 'saved'
         toast('設定を反映できませんでした', {
           description:
             '保存した設定をエージェントが読み込めませんでした。反映されるまで送信を止めます',
@@ -181,7 +183,7 @@
           description: error instanceof Error ? error.message : String(error),
           variant: 'destructive',
         })
-        if (saved === base) saved = undefined
+        if (saved?.agentId === agentId) saved = undefined
         void agentDetails(agentId).refresh()
         return 'unsaved'
       }
@@ -208,7 +210,8 @@
     async (agentId) => {
       const settled = await saves.settle()
       if (settled !== 'saved') return settled
-      return (await applies.applied(agentId)) ? 'saved' : 'unapplied'
+      const shown = saved?.agentId === agentId ? saved.version : undefined
+      return (await applies.applied(agentId, shown)) ? 'saved' : 'unapplied'
     },
     (message) => sendInput(message),
   )

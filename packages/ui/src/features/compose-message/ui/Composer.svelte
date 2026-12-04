@@ -114,7 +114,8 @@
   is missing it keeps one line and scrolls), and its 24px corners make a pill at one line. While
   it is empty it stays one line, so a placeholder too long for a narrow screen is cut off with an
   ellipsis rather than wrapping. The sheet also says why the agent takes no messages, which a draft
-  in the input would otherwise hide, and lists the sends that failed with a retry for each.
+  in the input would otherwise hide, and lists the sends that failed with a retry for each, which
+  waits like the send button while the agent takes no messages.
 -->
 <div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
@@ -135,7 +136,7 @@
                   variant="secondary"
                   size="sm"
                   class="h-7 rounded-full px-3 shadow-none"
-                  disabled={item.sending}
+                  disabled={item.sending || unavailable !== undefined}
                   onclick={() => onretry?.(item.requestId)}
                   >{item.sending ? '再送中' : '再送'}</Button
                 >

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import {
-  createApplyWatch,
+  createApplyGate,
   createOutbox,
   createSaveQueue,
+  createSettingsBases,
+  type AppliedState,
   type Outgoing,
   type SaveResult,
 } from './outbox.js'
@@ -92,24 +94,121 @@ describe('createSaveQueue', () => {
   })
 })
 
-describe('createApplyWatch', () => {
+describe('createSettingsBases', () => {
+  const a = '019abf00-0000-7000-8000-00000000000a'
+  const b = '019abf00-0000-7000-8000-00000000000b'
+  const same = (x: string, y: string) => x === y
+
+  test('a save queued for one agent builds on its version after another agent is loaded', async () => {
+    const bases = createSettingsBases(same)
+    const saves = createSaveQueue()
+    const written: number[] = []
+    const write = async (expectedVersion: number) => {
+      written.push(expectedVersion)
+      return { version: expectedVersion + 1 }
+    }
+    bases.loaded(a, 1, 'gpt')
+    saves.schedule(async () => {
+      await bases.save(a, 'claude', write)
+      return 'saved'
+    }, 600)
+    bases.loaded(b, 7, 'gpt')
+    expect(await saves.settle()).toBe('saved')
+    saves.schedule(async () => {
+      await bases.save(a, 'gemini', write)
+      return 'saved'
+    }, 600)
+    expect(await saves.settle()).toBe('saved')
+    expect(written).toEqual([1, 2])
+  })
+
+  test('writes nothing for an edit that asks for the stored settings', async () => {
+    const bases = createSettingsBases(same)
+    const write = vi.fn(async () => ({ version: 2 }))
+    bases.loaded(a, 1, 'gpt')
+    expect(await bases.save(a, 'gpt', write)).toBeUndefined()
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  test('keeps a stored version when older settings are read afterwards', async () => {
+    const bases = createSettingsBases(same)
+    const write = vi.fn(async (expectedVersion: number) => ({ version: expectedVersion + 1 }))
+    bases.loaded(a, 1, 'gpt')
+    await bases.save(a, 'claude', write)
+    bases.loaded(a, 1, 'gpt')
+    await bases.save(a, 'gemini', write)
+    expect(write.mock.calls.map(([version]) => version)).toEqual([1, 2])
+  })
+
+  test('forgets the version after a failed save until the settings are read again', async () => {
+    const bases = createSettingsBases(same)
+    bases.loaded(a, 1, 'gpt')
+    await expect(
+      bases.save(a, 'claude', async () => {
+        throw new Error('409')
+      }),
+    ).rejects.toThrow('409')
+    await expect(bases.save(a, 'claude', async () => ({ version: 2 }))).rejects.toThrow()
+    bases.loaded(a, 3, 'gemini')
+    expect(await bases.save(a, 'claude', async (expected) => ({ version: expected + 1 }))).toEqual({
+      version: 4,
+    })
+  })
+})
+
+describe('createApplyGate', () => {
   const agentId = '019abf00-0000-7000-8000-000000000001'
 
-  test('holds an agent back until the registry shows the failed version applied', async () => {
-    let applied = 3
-    const watch = createApplyWatch(async () => applied)
-    expect(await watch.applied(agentId)).toBe(true)
-    watch.saved(agentId, 4, false)
-    expect(await watch.applied(agentId)).toBe(false)
-    applied = 4
-    expect(await watch.applied(agentId)).toBe(true)
+  /** Reads the registry from a list of states, the last repeating. */
+  function registry(...states: AppliedState[]) {
+    const reads: boolean[] = []
+    const read = async (_agentId: string, fresh: boolean) => {
+      reads.push(fresh)
+      return states[Math.min(reads.length - 1, states.length - 1)]
+    }
+    return { read, reads }
+  }
+
+  const options = { attempts: 3, intervalMs: 1, wait: async () => {} }
+
+  test('waits for a version stored while the agent was busy until the agent applies it', async () => {
+    const { read, reads } = registry(
+      { desiredVersion: 2, appliedVersion: 1 },
+      { desiredVersion: 2, appliedVersion: 1 },
+      { desiredVersion: 2, appliedVersion: 2 },
+    )
+    const gate = createApplyGate(read, options)
+    gate.saved(agentId, 2, false)
+    expect(await gate.applied(agentId)).toBe(true)
+    expect(reads).toEqual([false, true, true])
+  })
+
+  test('holds back a version the registry shows unapplied though nothing was saved here', async () => {
+    const { read } = registry({ desiredVersion: 2, appliedVersion: 1 })
+    expect(await createApplyGate(read, options).applied(agentId)).toBe(false)
+  })
+
+  test('holds back the version the pane shows when the registry has not caught up to it', async () => {
+    const { read } = registry({ desiredVersion: 1, appliedVersion: 1 })
+    const gate = createApplyGate(read, options)
+    expect(await gate.applied(agentId, 2)).toBe(false)
+    expect(await gate.applied(agentId, 1)).toBe(true)
+  })
+
+  test('stops waiting at once for a version the agent failed to apply', async () => {
+    const { read, reads } = registry({ desiredVersion: 2, appliedVersion: 1 })
+    const gate = createApplyGate(read, options)
+    gate.saved(agentId, 2, true)
+    expect(await gate.applied(agentId)).toBe(false)
+    expect(reads).toEqual([false, true])
   })
 
   test('a later version applied clears an earlier one that failed', async () => {
-    const watch = createApplyWatch(async () => 3)
-    watch.saved(agentId, 4, false)
-    watch.saved(agentId, 5, true)
-    expect(await watch.applied(agentId)).toBe(true)
+    const { read } = registry({ desiredVersion: 5, appliedVersion: 5 })
+    const gate = createApplyGate(read, options)
+    gate.saved(agentId, 4, true)
+    gate.saved(agentId, 5, false)
+    expect(await gate.applied(agentId)).toBe(true)
   })
 })
 
