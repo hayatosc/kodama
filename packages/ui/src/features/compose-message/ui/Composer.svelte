@@ -44,7 +44,7 @@
     /** Phones have no Tab key, so the sheet offers a 「キューに追加」 button instead. */
     mobile?: boolean
     /**
-     * Why the agent takes no messages now, such as 「一時停止中のため送れません」. The input then
+     * Why the agent takes no messages now, such as 「一時停止中のため送信できません」. The input then
      * shows it instead of taking text; the conversation above stays readable.
      */
     unavailable?: string | undefined
@@ -139,9 +139,9 @@
         <p role="status" class="px-2 pt-0.5 text-xs text-muted-foreground">{unavailable}</p>
       {/if}
       {#if failed.length > 0}
-        <section aria-label="送れなかったメッセージ" class="flex flex-col gap-0.5">
+        <section aria-label="送信に失敗したメッセージ" class="flex flex-col gap-0.5">
           <p class="px-2 pt-0.5 pb-1 text-xs text-destructive">
-            送れなかったメッセージ。届いたか分からないため、再送は同じメッセージとして扱います
+            送信に失敗しました。再送しても重複して届くことはありません
           </p>
           <ul class="flex flex-col gap-0.5">
             {#each failed as item (item.requestId)}
@@ -168,10 +168,8 @@
         </section>
       {/if}
       {#if unsent.length > 0}
-        <section aria-label="送らなかったメッセージ" class="flex flex-col gap-0.5">
-          <p class="px-2 pt-0.5 pb-1 text-xs text-muted-foreground">
-            送る前に止めたメッセージ。エージェントには届いていません
-          </p>
+        <section aria-label="未送信のメッセージ" class="flex flex-col gap-0.5">
+          <p class="px-2 pt-0.5 pb-1 text-xs text-muted-foreground">未送信のメッセージ</p>
           <ul class="flex flex-col gap-0.5">
             {#each unsent as item (item.id)}
               <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
@@ -188,8 +186,8 @@
                   size="sm"
                   class="h-7 rounded-full px-3"
                   disabled={typed !== ''}
-                  title={typed === '' ? undefined : '入力欄が空のときに戻せます'}
-                  onclick={() => onrestoreunsent?.(item.id)}>入力欄へ</Button
+                  title={typed === '' ? undefined : '入力欄を空にすると戻せます'}
+                  onclick={() => onrestoreunsent?.(item.id)}>入力欄に戻す</Button
                 >
                 <Button
                   variant="ghost"
@@ -223,7 +221,7 @@
               >
             {:else}
               <span class="ms-auto min-w-0 text-end break-keep"
-                >実行が終わると順に処理、<wbr />止めると取り下げ</span
+                >実行が終わると順に処理し、<wbr />停止すると取り消します</span
               >
             {/if}
           </div>

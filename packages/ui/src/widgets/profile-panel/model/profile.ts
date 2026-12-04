@@ -34,9 +34,9 @@ export const MEMORY_KIND_WORDS: Record<MemoryKind, string> = {
 
 /** How a memory was written, as the list says it. */
 export const MEMORY_ORIGIN_WORDS: Record<MemoryView['origin'], string> = {
-  remember: '覚えるよう頼まれた',
+  remember: '依頼から',
   extraction: '会話から',
-  consolidation: '整理して',
+  consolidation: '整理から',
   shared: '共有から',
 }
 

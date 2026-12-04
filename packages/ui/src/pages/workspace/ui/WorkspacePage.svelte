@@ -188,8 +188,7 @@
         applies.saved(agentId, stored.version, applyFailed)
         if (!applyFailed) return 'saved'
         toast('設定を反映できませんでした', {
-          description:
-            '保存した設定をエージェントが読み込めませんでした。反映されるまで送信を止めます',
+          description: '設定が反映されるまでメッセージは送信されません',
           variant: 'destructive',
         })
         return 'unapplied'
@@ -259,8 +258,8 @@
     }
     if (outcome.status === 'failed') {
       failed = [...failed, outcome.message]
-      toast('送信できませんでした', {
-        description: `${errorText(outcome.error)}。届いたか分からないため、入力欄の上から再送できます`,
+      toast('送信に失敗しました', {
+        description: `${errorText(outcome.error)}。入力欄の上から再送できます`,
         variant: 'destructive',
       })
       return
@@ -313,7 +312,7 @@
       failed = failed.filter((each) => each.requestId !== requestId)
       live.remember(message.agentId, outcome.submissionId, message.content)
     } else if (outcome.status === 'failed') {
-      toast('再送できませんでした', {
+      toast('再送に失敗しました', {
         description: errorText(outcome.error),
         variant: 'destructive',
       })
@@ -325,11 +324,11 @@
   }
 
   function stopped(status: 'unsaved' | 'unapplied'): void {
-    toast('メッセージは送っていません', {
+    toast('送信を中止しました', {
       description:
         status === 'unsaved'
-          ? '設定を保存できなかったため、送る前に止めました。設定を確かめてから送り直してください'
-          : '保存した設定がまだエージェントに反映されていないため、送る前に止めました',
+          ? '設定を保存できませんでした。設定を確認してから送信し直してください'
+          : '設定がまだエージェントに反映されていません',
       variant: 'destructive',
     })
   }
@@ -343,7 +342,7 @@
     try {
       await cancelRun(currentAgentId)
     } catch (error) {
-      toast('止められませんでした', {
+      toast('停止できませんでした', {
         description: error instanceof Error ? error.message : String(error),
         variant: 'destructive',
       })
@@ -355,7 +354,7 @@
     try {
       await resolveApproval({ agentId: currentAgentId, approvalId, decision })
     } catch (error) {
-      toast('承認を記録できませんでした', {
+      toast('承認・拒否を反映できませんでした', {
         description: error instanceof Error ? error.message : String(error),
         variant: 'destructive',
       })
@@ -410,11 +409,11 @@
       <Empty.Media><Unplug strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントに接続できません</Empty.Title>
       <Empty.Description>
-        サービスバインディング AGENT_SERVICE と agents Worker が動いているかを確かめてください。
+        サービスバインディング AGENT_SERVICE と agents Worker が動作しているか確認してください。
       </Empty.Description>
       <Empty.Content>
         <Button size="sm" variant="secondary" onclick={() => void readAgain(registry)}>
-          もう一度試す
+          再試行
         </Button>
       </Empty.Content>
     </Empty.Root>
