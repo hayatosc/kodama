@@ -268,9 +268,9 @@ it('moves no agent onto a credential of another or an unknown account', async ()
 
 it('refuses a replacement without the credential it replaces at the RPC boundary', async () => {
   const rpc: { replaceCredential(...args: unknown[]): Promise<unknown> } = exports.default
-  await expect(rpc.replaceCredential(uuidv7(), await newAgentId())).rejects.toThrow(
-    'Invalid credential operation',
-  )
+  await expect(
+    Promise.resolve(rpc.replaceCredential(uuidv7(), await newAgentId())),
+  ).rejects.toThrow('Invalid credential operation')
 })
 
 it('writes no version when unassigning a credential the agent does not select', async () => {
