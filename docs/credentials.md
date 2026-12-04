@@ -86,15 +86,18 @@ data, until `putCredential` succeeds and the row is deleted.
   over neither deletes the new claim nor overwrites it.
 - An exchange the provider refused with a 4xx answer issued no tokens, so it releases the claim
   and the operator can try again without waiting for it to go stale. Any other failure after the
-  code was sent (no answer, a 5xx answer, or a token response without the required fields or
-  scope) may have spent it: the finish fails with its own category and records `abandoned_at`, and
+  code was sent (no answer, a 5xx answer, a redirect, which the exchange does not follow, or a
+  token response without the required fields or scope) may have spent it: the finish fails with its own category and records `abandoned_at`, and
   every later finish fails with `sign_in_again` at once instead of sending the code again.
 - Once the exchange has succeeded the code is spent: keeping the tokens is tried three times, and
   registration runs even when none succeeded. If registration then fails, the finish looks for the
   credential under its `requestId`, since the registration may have committed before a later read
-  failed, and returns it when found. When it is not, the login is abandoned and the finish fails
-  with `sign_in_again`; when that lookup fails too, the finish fails with the error and finishing
-  again looks for the credential first.
+  failed, and returns it when found, whether or not the tokens were kept. When it is not found and
+  no keep reported success, the finish also reads the login row, since a keep may have committed
+  with its answer lost: a kept copy there leaves the error retryable, and finishing again
+  registers it. Only when both reads find nothing is the login abandoned and the finish fails with
+  `sign_in_again`; when either read fails, the finish fails with the error and finishing again
+  looks for the credential and the kept copy first.
 - Giving up a claim that is no longer needed never hides the result: a finish that found the
   credential another finish registered returns it even when releasing its own claim fails.
 - Rows are deleted an hour after their login expires, kept tokens included, by the next finish or

@@ -101,7 +101,8 @@ function base64url(bytes: Uint8Array): string {
 }
 
 function fromBase64url(value: string): Uint8Array<ArrayBuffer> {
-  const padded = value.replaceAll('-', '+').replaceAll('_', '/')
+  const base64 = value.replaceAll('-', '+').replaceAll('_', '/')
+  const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
   return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0))
 }
 
@@ -283,8 +284,9 @@ async function exchange(
       error: failed(
         `token_rejected_${response.status}${reason && known.includes(reason) ? `_${reason}` : ''}`,
       ),
-      // A refusal issued no tokens; a server error may have failed after spending the code.
-      spent: response.status >= 500,
+      // Only a 4xx refusal shows the provider issued no tokens. A server error may have failed
+      // after spending the code, and a redirect, left unfollowed, says nothing about it.
+      spent: response.status < 400 || response.status >= 500,
     }
   }
   const parsed = v.safeParse(tokenSchema, body)
@@ -405,16 +407,20 @@ async function finishClaimed(
   try {
     return await register(call, env, pending, secret)
   } catch (error) {
-    if (kept) throw error
-    // The registration may have committed before a later step of it failed.
+    // The registration may have committed before a later step of it failed, and a keep whose
+    // answer was lost may have committed too. Finishing again finds either one first, so the
+    // failure stays retryable unless both are read and absent.
     let registered: CredentialMetadata | undefined
+    let copy: string | null | undefined
     try {
       registered = await registeredCredential(call, requestId)
+      if (!registered && !kept)
+        copy = (await findSubscriptionLogin(call.db, requestId))?.sealedCredential
     } catch {
-      // Unknown yet; finishing again looks for the registration first.
       throw error
     }
     if (registered) return registered
+    if (kept || copy) throw error
     // Without a kept copy a retry would exchange the spent code, which the provider refuses.
     await abandon()
     throw failed('sign_in_again')

@@ -149,6 +149,10 @@ it('lets a finish try again after the provider refused its exchange', async () =
 it.each([
   ['network', () => Promise.reject(new TypeError('network down'))],
   ['token_rejected_502', async () => Response.json({}, { status: 502 })],
+  [
+    'token_rejected_302',
+    async () => new Response(null, { status: 302, headers: { location: 'https://auth.example/' } }),
+  ],
   ['missing_scope', async () => Response.json({ ...token, scope: 'openid' })],
 ])(
   'asks to sign in again at once, without a second exchange, after %s',
@@ -329,6 +333,79 @@ it('lets a finish try again when it cannot tell whether its registration committ
   const failure = finishSubscriptionLogin({ ...call(), db: unreadable(2) }, env, request)
   await expect(failure).rejects.toThrow('D1 unavailable')
   expect(await finishSubscriptionLogin(call(), env, request)).toMatchObject({
+    kind: 'oauth_subscription',
+  })
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+/** `statement`, whose run commits and then loses its answer. */
+function answerLost(statement: D1PreparedStatement): D1PreparedStatement {
+  return new Proxy(statement, {
+    get(target, key) {
+      if (key === 'bind') return (...values: unknown[]) => answerLost(target.bind(...values))
+      const value: unknown = Reflect.get(target, key)
+      if (typeof value !== 'function') return value
+      if (key === 'first' || key === 'all' || key === 'run' || key === 'raw')
+        return async (...args: unknown[]) => {
+          await Reflect.apply(value, target, args)
+          throw new Error('D1 answer lost')
+        }
+      return value.bind(target)
+    },
+  })
+}
+
+it('lets a finish try again when its kept tokens committed but the answer was lost', async () => {
+  const { start, callback } = await started()
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(token))
+  const lost = intercepting('UPDATE subscription_logins\nSET sealed_credential', answerLost)
+  const unregistered = new Proxy(lost, {
+    get(target, key) {
+      if (key === 'batch')
+        return async () => {
+          throw new Error('D1 unavailable')
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  await expect(
+    finishSubscriptionLogin({ ...call(), db: unregistered }, env, request),
+  ).rejects.toThrow('D1 unavailable')
+  expect(await finishSubscriptionLogin(call(), env, request)).toMatchObject({
+    kind: 'oauth_subscription',
+  })
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('returns the credential whose registration committed with its tokens kept, though a read after it failed', async () => {
+  const { start, callback } = await started()
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(token))
+  let written = false
+  let left = 1
+  const unreadOnce = new Proxy(db, {
+    get(target, key) {
+      if (key === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          const result = await target.batch(statements)
+          written = true
+          return result
+        }
+      if (key === 'prepare')
+        return (sql: string) => {
+          if (written && left > 0 && sql.includes('get_credential_by_id.sql')) {
+            left--
+            return refusing(target.prepare(sql))
+          }
+          return target.prepare(sql)
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  expect(await finishSubscriptionLogin({ ...call(), db: unreadOnce }, env, request)).toMatchObject({
     kind: 'oauth_subscription',
   })
   expect(fetch).toHaveBeenCalledTimes(1)
