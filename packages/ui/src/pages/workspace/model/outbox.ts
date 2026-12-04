@@ -80,28 +80,92 @@ export function createSaveQueue() {
 }
 
 /**
- * The versions of each agent that were saved but that the agent failed to apply, until the
- * registry shows them applied.
+ * The version each agent's settings were last loaded or stored at, so a save queued for one agent
+ * builds on that agent's version even when the pane shows another agent by the time it starts.
  *
- * @param appliedVersion - Reads the version the agent has applied now.
+ * @param same - Whether two edits ask for the same settings.
  */
-export function createApplyWatch(appliedVersion: (agentId: string) => Promise<number | undefined>) {
-  const unapplied = new Map<string, number>()
+export function createSettingsBases<Edit>(same: (a: Edit, b: Edit) => boolean) {
+  const bases = new Map<string, { version: number; edit: Edit }>()
   return {
-    /** Records the outcome of saving `version` of the agent's settings. */
-    saved(agentId: string, version: number, applied: boolean): void {
-      const waiting = unapplied.get(agentId)
-      if (applied) {
-        if (waiting !== undefined && waiting <= version) unapplied.delete(agentId)
-      } else unapplied.set(agentId, Math.max(waiting ?? 0, version))
+    /** Records settings read from the agent, unless a newer version was stored here already. */
+    loaded(agentId: string, version: number, edit: Edit): void {
+      const known = bases.get(agentId)
+      if (known === undefined || known.version <= version) bases.set(agentId, { version, edit })
     },
-    /** Whether every saved version of the agent's settings is applied, read again if one was not. */
-    async applied(agentId: string): Promise<boolean> {
-      const waiting = unapplied.get(agentId)
-      if (waiting === undefined) return true
-      if (((await appliedVersion(agentId)) ?? 0) < waiting) return false
-      if (unapplied.get(agentId) === waiting) unapplied.delete(agentId)
-      return true
+    /**
+     * Stores `edit` on top of the agent's last known version.
+     *
+     * @param write - Stores the edit, failing when the agent has moved past `expectedVersion`.
+     * @returns The stored result, or `undefined` when the edit asks for what is stored already.
+     * @throws When `write` fails; the agent's version is then unknown until it is loaded again.
+     */
+    async save<Stored extends { version: number }>(
+      agentId: string,
+      edit: Edit,
+      write: (expectedVersion: number) => Promise<Stored>,
+    ): Promise<Stored | undefined> {
+      const base = bases.get(agentId)
+      if (base === undefined) throw new Error('the settings were not loaded')
+      if (same(edit, base.edit)) return undefined
+      try {
+        const stored = await write(base.version)
+        bases.set(agentId, { version: stored.version, edit })
+        return stored
+      } catch (error) {
+        if (bases.get(agentId) === base) bases.delete(agentId)
+        throw error
+      }
+    },
+  }
+}
+
+/** The settings versions of one agent as the registry shows them. */
+export type AppliedState = { desiredVersion: number; appliedVersion: number }
+
+/**
+ * Whether an agent runs on every settings version stored for it, waiting a bounded time for one it
+ * has not taken up yet: a version stored while the agent is busy is applied once it is idle.
+ *
+ * @param read - Reads the agent's versions from the registry, again rather than as cached when
+ *   `fresh` is set.
+ */
+export function createApplyGate(
+  read: (agentId: string, fresh: boolean) => Promise<AppliedState | undefined>,
+  {
+    attempts = 10,
+    intervalMs = 1_000,
+    wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
+  }: { attempts?: number; intervalMs?: number; wait?: (ms: number) => Promise<void> } = {},
+) {
+  const stored = new Map<string, number>()
+  const failed = new Map<string, number>()
+  return {
+    /** Records that `version` of the agent's settings was stored, and whether applying it failed. */
+    saved(agentId: string, version: number, applyFailed: boolean): void {
+      stored.set(agentId, Math.max(stored.get(agentId) ?? 0, version))
+      if (applyFailed) failed.set(agentId, Math.max(failed.get(agentId) ?? 0, version))
+    },
+    /**
+     * Waits until the agent has applied every version stored for it, including `shown`, the one
+     * the pane displays.
+     *
+     * @returns `false` when the agent failed to apply one, or has not caught up in time.
+     */
+    async applied(agentId: string, shown = 0): Promise<boolean> {
+      for (let attempt = 0; ; attempt++) {
+        const fresh = attempt > 0
+        if (attempt > 1) await wait(intervalMs)
+        const state = await read(agentId, fresh)
+        const applied = state?.appliedVersion ?? 0
+        const target = Math.max(shown, stored.get(agentId) ?? 0, state?.desiredVersion ?? 0)
+        if (applied >= target) {
+          if ((failed.get(agentId) ?? 0) <= applied) failed.delete(agentId)
+          return true
+        }
+        if (fresh && (failed.get(agentId) ?? 0) > applied) return false
+        if (attempt >= attempts) return false
+      }
     },
   }
 }

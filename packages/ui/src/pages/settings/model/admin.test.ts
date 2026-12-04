@@ -331,7 +331,8 @@ describe('credentialTargets', () => {
       agents: ['b'],
     }
     expect(credentialTargets(agents, false, coverage)).toEqual([{ agentId: 'a' }, { agentId: 'b' }])
-    expect(credentialTargets(agents, false, undefined)).toEqual([])
+    expect(credentialTargets(agents, false, { references: [], agents: [] })).toEqual([])
+    expect(credentialTargets(agents, false, undefined)).toBeUndefined()
     expect(credentialTargets(agents, true, undefined)).toEqual(agents)
   })
 })

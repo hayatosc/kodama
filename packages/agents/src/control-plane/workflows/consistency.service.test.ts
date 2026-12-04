@@ -354,6 +354,24 @@ describe('fixed anomalies', () => {
     expect(findingsOf(findings, 'unused_grant', agentId)).toEqual([])
   })
 
+  it('starts the unused period no earlier than the read that found the grant unreferenced', async () => {
+    const own = await credential()
+    const agentId = await newAgentId()
+    const previous = (await desiredSettings(agentId)).credentials?.primary.openai
+    if (previous === undefined) throw new Error('The test agent has no openai credential')
+    await agentService().grantCredential(own.credentialId, agentId)
+    // The run started an hour ago; the grant was used and dropped while it was under way.
+    const started = Date.now() - HOUR
+    await agentService().assignCredential(own.credentialId, agentId)
+    await agentService().assignCredential(previous, agentId)
+    const lastUsed = Date.now()
+    await checkAll(started)
+
+    const rows = await listGrantUse(management, { cursor: `${own.credentialId}/`, limit: 1000 })
+    const row = rows.find((grant) => grant.agentId === agentId)
+    expect(row?.unreferencedSince).toBeGreaterThanOrEqual(lastUsed)
+  })
+
   it('starts no unused period before a reference made and dropped after the check read it', async () => {
     const own = await credential()
     const agentId = await newAgentId()

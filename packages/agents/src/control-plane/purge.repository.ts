@@ -16,12 +16,18 @@ import { queries } from './queries/index.ts'
 export type PurgeState = (typeof PURGE_STATES)[number]
 
 /**
- * Prepare the move of a working agent from `expected` to `deleting`, starting its purge at the
- * management step once `purgeAfter` has passed.
+ * Prepare the move of a working agent from `expected` as of row version `expectedAt` to `deleting`,
+ * starting its purge at the management step once `purgeAfter` has passed.
  */
 export function deleteAgentStatement(
   db: ManagementDb,
-  params: { agentId: string; expected: AgentStatus; purgeAfter: number; updatedAt: number },
+  params: {
+    agentId: string
+    expected: AgentStatus
+    expectedAt: number
+    purgeAfter: number
+    updatedAt: number
+  },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateAgentDelete, params)
 }
@@ -155,4 +161,20 @@ export function purgedStatements(
     prepareQuery(db, queries.updateAgentPurged, params),
     prepareQuery(db, queries.deletePurgeUsageIngestion, { agentId: params.agentId }),
   ]
+}
+
+/**
+ * Statements to put first and last in a batch of the purge run holding `leaseId` at step `state`:
+ * the first fails the whole batch with a constraint error when, at commit time, another run has
+ * taken the lease over or the purge has left that step.
+ */
+export function purgeLeaseFence(
+  db: ManagementDb,
+  params: { agentId: string; leaseId: string; state: PurgeState },
+): readonly [open: D1PreparedStatement, close: D1PreparedStatement] {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertPurgeLeaseFence, { operationId, ...params }),
+    prepareQuery(db, queries.deleteAgentWriteFence, { operationId }),
+  ] as const
 }

@@ -136,6 +136,22 @@ function grantFences(
 }
 
 /**
+ * Prepare a fence that fails its batch unless the agent is still at `version`, and the statement
+ * that closes it, for a change decided from that version's settings that writes no version itself.
+ */
+export function versionWriteFence(
+  db: ManagementDb,
+  agentId: string,
+  version: number,
+): [open: D1PreparedStatement, close: D1PreparedStatement] {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertVersionWriteFence, { operationId, agentId, version }),
+    prepareQuery(db, queries.deleteGrantWriteFence, { operationId }),
+  ]
+}
+
+/**
  * Prepare statements replacing an agent's credential reference reverse index. Each reference
  * clears its grant's unused marker in the same batch, so a reference made and dropped between two
  * consistency runs still counts as use. The batch also fails as a whole when a referenced grant
