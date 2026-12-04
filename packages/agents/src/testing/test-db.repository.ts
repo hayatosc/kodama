@@ -475,6 +475,14 @@ export function updateAgentSlug(
   return queries.updateAgentSlug.run(db, params)
 }
 
+/** Execute test helper query `updateAgentPurgeState`. */
+export function updateAgentPurgeState(
+  db: ManagementDb,
+  params: { purgeState: string; agentId: string },
+) {
+  return queries.updateAgentPurgeState.run(db, params)
+}
+
 /** Execute test helper query `updateAgentStatus`. */
 export function updateAgentStatus(db: ManagementDb, params: { status: string; agentId: string }) {
   return queries.updateAgentStatus.run(db, params)
@@ -815,4 +823,9 @@ export async function countLedgerRows(db: MemoryDb, targetId: string): Promise<n
 /** Count the revision claims of `targetId`. */
 export async function countRevisionClaims(db: MemoryDb, targetId: string): Promise<number> {
   return (await queries.countRevisionClaims.run(db, { targetId }))?.count ?? 0
+}
+
+/** Mark the usage ingestion of every agent not deleted as caught up at `at`. */
+export function upsertTestIngestionCaughtUp(db: ManagementDb, params: { at: number }) {
+  return queries.upsertTestIngestionCaughtUp.run(db, params)
 }

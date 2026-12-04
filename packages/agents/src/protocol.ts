@@ -390,3 +390,66 @@ export interface MemoryPage {
   memories: MemoryView[]
   nextBefore?: string
 }
+
+/** A check of the daily consistency run. */
+export type ConsistencyCheck =
+  | 'credential_status'
+  | 'coverage'
+  | 'unused_grant'
+  | 'stuck_purge'
+  | 'orphan_memory'
+  | 'version_drift'
+
+/** One anomaly a consistency run found, and what it did about it. */
+export interface ConsistencyFinding {
+  check: ConsistencyCheck
+  /** The agent (or the agent ID of an orphaned memory scope) the finding is about. */
+  agentId: string
+  /** The credential the finding is about, for `credential_status` and `unused_grant`. */
+  credentialId?: string
+  /** States only, never IDs or secrets: the provider, versions, or purge step. */
+  detail: string
+  /** What `detail` says, as values a UI can word itself; absent in reports stored before it. */
+  facts?: ConsistencyFacts
+  /** `reported` needs the operator; the others were done by the run. */
+  action: 'reported' | 'removed' | 'resumed' | 'repushed'
+}
+
+/** The values behind a finding's `detail`. Each check sets only the fields it names. */
+export interface ConsistencyFacts {
+  /** `credential_status`, `coverage`: the model provider; absent when the model names none. */
+  provider?: string
+  /** `credential_status`. */
+  credentialStatus?: 'revoked' | 'needs_reauth'
+  /** `unused_grant`: when the grant was last found unreferenced. */
+  unusedSince?: number
+  /** `stuck_purge`: the step the purge was stuck at. */
+  purgeFrom?: 'management' | 'memory' | 'archive' | 'object' | 'done'
+  /** `stuck_purge`: the step after this run; absent when resuming failed. */
+  purgeTo?: 'management' | 'memory' | 'archive' | 'object' | 'done' | 'deleted'
+  /** `stuck_purge`: what kept the purge from its next step. */
+  heldBy?: 'lease' | 'stop' | 'usage' | 'memory_job'
+  /** `orphan_memory`: whether the registry lacks the agent or has deleted it. */
+  agentStatus?: 'unregistered' | 'deleted'
+  /** `version_drift`: the version the object had applied, and the agent's current one. */
+  appliedVersion?: number
+  currentVersion?: number
+  /** `version_drift`: what the object did with the re-push; absent when it failed. */
+  repush?: { state: 'applied' | 'pending' | 'stale' | 'failed'; appliedVersion: number }
+  /** `stuck_purge`, `version_drift`: why resuming or re-pushing failed. */
+  failure?: string
+}
+
+/** The latest daily consistency run, for the admin UI. */
+export interface ConsistencyReport {
+  startedAt: number
+  finishedAt: number
+  /** Whether every check reached the end of its rows; an incomplete run continues next time. */
+  complete: boolean
+  /** Checks that failed in this run; they resume from their last committed cursor. */
+  failed: ConsistencyCheck[]
+  /** Findings per check in this run. */
+  counts: Record<ConsistencyCheck, number>
+  /** The first findings of this run, at most 100. */
+  findings: ConsistencyFinding[]
+}

@@ -70,6 +70,8 @@ type Management = Pick<
   | 'archiveAgent'
   | 'restoreAgent'
   | 'deleteAgent'
+  | 'consistencyReport'
+  | 'checkConsistency'
 >
 
 /** Resolve an existing agent without provisioning unrelated initial agents. */
@@ -117,6 +119,12 @@ export async function handleCli(
       )
     }
     if (action === 'list') return Response.json(await management.listAgents())
+    if (action === 'consistency')
+      return Response.json(
+        rawAgentRef === 'check'
+          ? await management.checkConsistency()
+          : ((await management.consistencyReport()) ?? null),
+      )
     if (action === 'create') {
       const body = parseInput(
         v.strictObject({

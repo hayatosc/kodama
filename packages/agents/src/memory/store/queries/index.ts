@@ -46,6 +46,7 @@ import listConsolidationRecords from './list_consolidation_records.sql'
 import listCountActiveRecordsByScope from './list_count_active_records_by_scope.sql'
 import listHistorySegments from './list_history_segments.sql'
 import listJobOpsResults from './list_job_ops_results.sql'
+import listMemoryAgentIds from './list_memory_agent_ids.sql'
 import listMemoryRecordsByIds from './list_memory_records_by_ids.sql'
 import listOverridesOfRequired from './list_overrides_of_required.sql'
 import listPromptRecords from './list_prompt_records.sql'
@@ -115,6 +116,7 @@ export const queries = {
   listCountActiveRecordsByScope,
   listHistorySegments,
   listJobOpsResults,
+  listMemoryAgentIds,
   listMemoryRecordsByIds,
   listOverridesOfRequired,
   listPromptRecords,

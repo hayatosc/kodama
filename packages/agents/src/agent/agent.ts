@@ -301,12 +301,13 @@ export class Agent extends DurableObject<AgentEnv> {
   }
 
   /**
-   * A call that reaches the object of a purged agent, however late, erases the storage that waking
-   * it created and is refused, so no path can leave storage behind after the purge.
+   * A call that reaches the object of an agent whose purge decided to remove it, however late,
+   * erases the storage that waking it created and is refused, so no path can leave storage behind
+   * after the purge.
    */
   async #refuseIfPurged(): Promise<void> {
     const row = await findAgentByObjectName(managementDb(this.env.MANAGEMENT_DB), this.#agentId())
-    if (row?.status !== 'deleted') return
+    if (row === undefined || (row.status !== 'deleted' && row.purgeState !== 'done')) return
     this.#purging = true
     await this.ctx.storage.deleteAlarm()
     await this.ctx.storage.deleteAll()
@@ -1580,11 +1581,13 @@ export class Agent extends DurableObject<AgentEnv> {
 
   /** Internal accounting export, including inactive and dedicated agents. */
   async usageSince(after: number, limit: number): Promise<UsagePage> {
+    this.#refuseAfterPurge()
     return usageSince(await this.#local, after, limit)
   }
 
   /** Acknowledge a D1-committed prefix and perform safe local detail retention. */
   async acknowledgeUsage(through: number): Promise<void> {
+    this.#refuseAfterPurge()
     acknowledgeUsage(await this.#local, through)
   }
 
@@ -1808,6 +1811,11 @@ export class Agent extends DurableObject<AgentEnv> {
   /** Dedicated job cleanup; working agents have no job queue. */
   protected onDeclineMemoryJobsOf(_agentId: string): Promise<DeclinedJobs> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
+  }
+
+  // A purge run that stalled past its lease may still call; writing would recreate the storage.
+  #refuseAfterPurge(): void {
+    if (this.#purging) throw new Error('agent_purging')
   }
 
   /**

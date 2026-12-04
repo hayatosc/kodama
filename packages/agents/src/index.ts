@@ -46,6 +46,7 @@ import type {
   RollbackConfigRequest,
   SeedResult,
   UpdateConfigRequest,
+  ConsistencyReport,
 } from './protocol.ts'
 import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
 import { aggregateUsage } from './control-plane/workflows/usage.service.ts'
@@ -65,6 +66,10 @@ import type { ManagementCall } from './control-plane/workflows/agents.service.ts
 import { seed } from './control-plane/workflows/seed.service.ts'
 import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
 import { purgeAgents } from './control-plane/workflows/purge.service.ts'
+import {
+  checkConsistency,
+  consistencyReport,
+} from './control-plane/workflows/consistency.service.ts'
 import { installationId } from './control-plane/installation.service.ts'
 import {
   CreateAgentSchema,
@@ -109,8 +114,8 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   /**
    * The daily cron trigger: push configuration versions the objects have not applied, ingest usage,
-   * purge deleted agents whose grace period has passed, then the memory agent consolidates what
-   * changed in the last day.
+   * purge deleted agents whose grace period has passed, check consistency, then the memory agent
+   * consolidates what changed in the last day.
    */
   override async scheduled(controller: ScheduledController): Promise<void> {
     try {
@@ -135,6 +140,12 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       if (purge.pending > 0) console.warn('Deleted agents still being purged', purge)
     } catch (error) {
       console.error('Agent purge failed', safeFailure(error))
+    }
+    try {
+      const report = await checkConsistency({ ...this.#systemCall(), env: this.env })
+      if (!report.complete) console.warn('Consistency check incomplete', report.failed)
+    } catch (error) {
+      console.error('Consistency check failed', safeFailure(error))
     }
     try {
       await recoverMcpOAuth(managementDb(this.env.MANAGEMENT_DB))
@@ -253,6 +264,16 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   async usage(request: UsageQuery) {
     const call = this.#call()
     return readUsage(call.db, parseInput(UsageQuerySchema, request), call.now)
+  }
+
+  /** The latest daily consistency run: counts, findings, and whether it was complete. */
+  async consistencyReport(): Promise<ConsistencyReport | undefined> {
+    return consistencyReport(this.#call())
+  }
+
+  /** Run the consistency check now, as the daily cron does, and return its report. */
+  async checkConsistency(): Promise<ConsistencyReport> {
+    return checkConsistency({ ...this.#call(), env: this.env })
   }
 
   /** Lazily obtain the installation identity for authentication without creating agents. */

@@ -393,6 +393,8 @@ async function writeVersion(
     assertNotRemoved(await agentRow(call.db, agentId))
     const replay = await replayed()
     if (replay !== undefined) return replay
+    // A grant removed after validation fails the batch; name it rather than a version conflict.
+    await validateCredentialRefs(call.db, write.settings, agentId)
     throw versionConflict(agentId, write.expected)
   }
   const version = write.expected + 1

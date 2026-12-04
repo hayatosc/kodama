@@ -190,6 +190,15 @@ describe('toCommand', () => {
     expect(command(['cancel', agentId])).toEqual({ action: 'cancel', agentRef: agentId })
   })
 
+  it('reads the consistency report and check commands', () => {
+    expect(command(['consistency'])).toEqual({ action: 'consistency' })
+    const check = command(['consistency', 'check'])
+    expect(check).toEqual({ action: 'consistency/check' })
+    if (check.action === 'help') throw new Error('Expected a command')
+    expect(commandRequest(check, 'token').url).toBe(`${LOCAL_WORKER_URL}/cli/consistency/check`)
+    expect(() => command(['consistency', 'now'])).toThrow()
+  })
+
   it('reads the lifecycle moves and sends each to its own adapter path', () => {
     for (const action of ['pause', 'resume', 'archive', 'restore', 'delete'] as const) {
       const parsed = command([action, 'assistant'])

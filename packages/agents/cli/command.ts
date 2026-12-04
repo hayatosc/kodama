@@ -51,6 +51,7 @@ export const USAGE = `Usage:
   pnpm agent notification-read <agent> <seq>
   pnpm agent cancel <agent>
   pnpm agent pause|resume|archive|restore|delete <agent>
+  pnpm agent consistency [check]   Show the latest consistency report, or run a check now
   pnpm agent artifacts upload <agent> <path> [--media-type TYPE]
   pnpm agent artifacts list <agent> [--cursor ID] [--limit N]
   pnpm agent artifacts download <agent> <artifact-id> <new-path>
@@ -98,6 +99,7 @@ export type Command =
   | { action: 'artifact-download'; agentRef: string; artifactId: string; path: string }
   | { action: 'artifact-delete'; agentRef: string; artifactId: string }
   | { action: 'list' | 'credentials/list' | 'credentials/installation' }
+  | { action: 'consistency' | 'consistency/check' }
   | { action: 'seed'; credentialIds?: string[] }
   | { action: 'create'; request: CreateAgentRequest & { credentialIds?: string[] } }
   | { action: 'tools'; agentRef: string; tools: string[]; requestId: string }
@@ -233,6 +235,9 @@ export function toCommand(
   if (action === 'dev' && rawAgentRef === 'seed-credentials' && positionals.length === 2)
     return { action: 'dev/seed-credentials' }
   if (action === 'list' && positionals.length === 1) return { action }
+  if (action === 'consistency' && positionals.length === 1) return { action }
+  if (action === 'consistency' && rawAgentRef === 'check' && positionals.length === 2)
+    return { action: 'consistency/check' }
   if (action === 'tools' && rawAgentRef)
     return {
       action,

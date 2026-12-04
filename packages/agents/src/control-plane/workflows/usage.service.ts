@@ -9,14 +9,14 @@ import type { ManagementCall } from './agents.service.ts'
 /**
  * Ingest up to `pages` pages of one object's finished invocations into the daily totals.
  *
- * @returns Whether the object has no more usage to ingest; `false` while more remains or an
- * unfinished invocation holds it back.
+ * @returns `drained` when the object has no more usage to ingest, `more` while more remains, and
+ * `held` when an unfinished invocation holds the rest back.
  */
 export async function drainUsage(
   call: ManagementCall,
   source: { agentId: string; objectName: string },
   pages: number,
-): Promise<boolean> {
+): Promise<'drained' | 'more' | 'held'> {
   const object = call.env.AGENTS.getByName(source.objectName)
   for (let pageNumber = 0; pageNumber < pages; pageNumber++) {
     const before = (await usageCheckpoint(call.db, source.agentId))?.lastSeq ?? 0
@@ -25,11 +25,11 @@ export async function drainUsage(
     await ingestUsage(call.db, source.agentId, before, page, call.now)
     const committed = await usageCheckpoint(call.db, source.agentId)
     await object.acknowledgeUsage(committed?.lastSeq ?? before)
-    if (!page.more) return true
+    if (!page.more) return 'drained'
     // An unfinished invocation holds the prefix back; try again on a later sweep.
-    if (page.through === before) return false
+    if (page.through === before) return 'held'
   }
-  return false
+  return 'more'
 }
 
 /** Drain a small prefix per source, persisting sweep continuation even when a source fails. */

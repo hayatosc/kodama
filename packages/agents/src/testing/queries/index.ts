@@ -67,6 +67,7 @@ import listPiEntryRecords from './list_pi_entry_records.sql'
 import listScheduledOccurrencesByTask from './list_scheduled_occurrences_by_task.sql'
 import listUsageDailyByAgent from './list_usage_daily_by_agent.sql'
 import updateAgentSlug from './update_agent_slug.sql'
+import updateAgentPurgeState from './update_agent_purge_state.sql'
 import updateAgentStatus from './update_agent_status.sql'
 import updateAgentStatusReturning from './update_agent_status_returning.sql'
 import updateAgentVersions from './update_agent_versions.sql'
@@ -105,6 +106,7 @@ import updateScheduledTaskHop from './update_scheduled_task_hop.sql'
 import updateScheduledTaskHopAndRule from './update_scheduled_task_hop_and_rule.sql'
 import updateScheduledTaskRule from './update_scheduled_task_rule.sql'
 import updateSkillLastUsedAt from './update_skill_last_used_at.sql'
+import upsertTestIngestionCaughtUp from './upsert_test_ingestion_caught_up.sql'
 
 /** Typed SQL queries owned by `testing`. */
 export const queries = {
@@ -172,6 +174,7 @@ export const queries = {
   listScheduledOccurrencesByTask,
   listUsageDailyByAgent,
   updateAgentSlug,
+  updateAgentPurgeState,
   updateAgentStatus,
   updateAgentStatusReturning,
   updateAgentVersions,
@@ -210,4 +213,5 @@ export const queries = {
   updateScheduledTaskHopAndRule,
   updateScheduledTaskRule,
   updateSkillLastUsedAt,
+  upsertTestIngestionCaughtUp,
 } as const

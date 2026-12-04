@@ -334,7 +334,7 @@ truth for agents:
 | `agent_config_versions` | immutable configuration versions, numbered per agent                            |
 | `principals`            | who may call management RPC: people, service tokens, and agents                 |
 | `agent_members`         | roles on one agent                                                              |
-| `system_settings`       | `install_id`, lazily initialized on first use, and the reconciliation cursor    |
+| `system_settings`       | `install_id` (lazy), the sweep cursors, and the latest consistency report       |
 | `audit_log`             | append-only changes, written in the batch of the change, keyed by `op_id`       |
 
 Only the agents Worker binds either database. The UI Worker binds no D1 and reaches both through
@@ -469,7 +469,9 @@ from the step in `purge_state`, and each step is idempotent and writes its own a
    running has ended, so no segment lands after the drain.
 4. `object`: its remaining usage is ingested into the daily totals (`agent.purge.object`).
 5. `done`: the object's storage and alarm are removed, and the row becomes a `deleted` tombstone
-   (`agent.purge`). A retry after the removal only removes the storage again, without reading the
+   (`agent.purge`). Once the purge reaches this step, an object woken by any call erases its
+   storage and refuses the call, so nothing that reaches it between the removal and the tombstone
+   recreates it. A retry after the removal only removes the storage again, without reading the
    usage it held. The tombstone batch deletes the usage checkpoint, and from this step on an
    ingestion batch is refused, so a page read against the old checkpoint is not counted again.
    Tombstones keep their usage history but leave the freshness of usage, which
@@ -489,8 +491,9 @@ check the registry, and a pending contact to a removed agent settles as `unanswe
 (`target_removed`) without reaching it. A contact already settled but still waiting to
 acknowledge its result to a removed agent stops retrying: the receipt went with the receiver's
 storage. A call that reaches a purged object anyway, such as a stop delayed past the purge, finds
-the `deleted` row when the object wakes, erases what waking it created, and is refused
-(`agent_unavailable:`).
+the `deleted` row (or a purge at `done`) when the object wakes, erases what waking it created, and
+is refused (`agent_unavailable:`); an object still running after its removal refuses usage reads
+and acknowledgements.
 
 ### Seed
 
@@ -538,6 +541,7 @@ rows; a disabled principal is refused with `forbidden:`. Roles and permissions a
 | `pauseAgent(agentId)`, `resumeAgent(agentId)`                                    | the row after the move (see [Lifecycle](#lifecycle))                         |
 | `archiveAgent(agentId)`, `restoreAgent(agentId)`                                 | the row after the move                                                       |
 | `deleteAgent(agentId)`                                                           | the `deleting` row, with `purgeAfter`                                        |
+| `consistencyReport()`, `checkConsistency()`                                      | the latest (or a new) [consistency](#consistency-check) report               |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
 and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. The activation and its `agent.activate` audit row are written only while the row is still `provisioning`, so a delete that lands first leaves no activation. Reusing
@@ -1490,6 +1494,81 @@ safe refresh failure health, without decrypting secrets during reads. See [usage
 attribution, aggregation and completeness, and [credentials.md](credentials.md#usage-audit-and-credential-health)
 for audit pagination, event semantics and health fields. Management audit and daily totals remain
 in D1 indefinitely; acknowledged local usage detail expires after 30 days. No audit R2 export runs.
+
+## Consistency check
+
+The daily cron runs a bounded, resumable consistency check after the purge
+([`src/control-plane/workflows/consistency.service.ts`](../packages/agents/src/control-plane/workflows/consistency.service.ts)).
+It finds what slipped past the immediate paths (credential revocation, unassignment, pause, and
+delete take effect at once and are not replaced by it), fixes only what narrows access or repeats a
+commitment, and reports the rest:
+
+| Check               | Anomaly                                                               | Action  |
+| ------------------- | --------------------------------------------------------------------- | ------- |
+| `credential_status` | a current version references a `revoked` or `needs_reauth` credential | report  |
+| `coverage`          | an agent, the memory agent included, has no credential for its model  | report  |
+| `unused_grant`      | a grant no current version or MCP assignment used for 30 days         | remove  |
+| `stuck_purge`       | a purge not finished 24 hours after its grace period ended            | resume  |
+| `orphan_memory`     | memory D1 data of an agent the registry lacks or has `deleted`        | report  |
+| `version_drift`     | a desired version written over an hour ago and not applied            | re-push |
+
+- **Bounded and resumable**: each check reads at most 500 rows per run after its own cursor in
+  `consistency_cursors`, and commits the cursor before the next check starts. A run moves a cursor
+  only from the one it read, so a manual run overlapping the cron never moves another check's
+  progress back. A run over more rows continues in the next run; a check that fails is recorded
+  and resumes from its last committed cursor, and the other checks still run. `orphan_memory`
+  walks the memory tables' indexes one agent ID at a time, so a page costs at most a few index
+  seeks per ID however much memory one agent has.
+- **One purge at a time**: every purge run, the cron's or a stuck-purge resume, holds the agent's
+  purge lease (`purge_lease_id`, `purge_lease_until`, 15 minutes) while it runs and renews it
+  before each step; a second run finds it held and reports it. A run that stalled past its lease
+  finds it taken over at its next step and stops. Each step's batch, with its deletions and audit
+  row, and the tombstone's batch, with the removal of the usage checkpoint, open with a fence that
+  fails the whole batch unless the run still holds the lease at that step, so a stale run commits
+  none of its management D1 changes: step progress, audit rows, the tombstone, or the removal of
+  the usage checkpoint. The memory D1 rows and R2 objects a memory or archive step deletes go
+  before that batch, so a stale run may still delete some of them; those deletions only repeat what
+  the run that took over deletes anyway. A run that lost its lease reads the agent again: when the
+  run that took over has finished the purge, it reports the agent `deleted` with no purge held.
+  Usage ingestion creates no checkpoint for a `deleted` agent, so a
+  page read before the purge finished and committed after it adds nothing. Within a fixing check, an agent whose fix
+  throws is reported (`action: 'reported'`) and the rest of the page still runs.
+- **Honest actions**: a finding says `resumed` or `repushed` only when the purge made progress
+  or the object applied a newer version; otherwise it is `reported` with what happened. A purge
+  step that used up its run's bounds made progress and is `resumed`; one held back is `reported`
+  with why: another purge run in progress, an object that has not confirmed its stop, an
+  unfinished invocation, or a memory job still running about the agent.
+- **Unreadable stored state**: a stored report that does not parse is ignored, and the run stores a
+  fresh one.
+- **Grants**: a grant first seen unused gets `unreferenced_since`, the time of the read that found
+  it unreferenced rather than the start of the run, written only while nothing
+  references it and no reference was written since the read (`reference_generation`, moved by
+  every reference write), so a reference made after the read leaves no marker even when it was
+  dropped again before the marker. The marker is written only on the grant the read found
+  (`grant_id`, set anew each time a grant is created), so a grant removed and granted again after
+  the read, whose generation starts over, gets no marker from it. Writing a reference to it, in
+  a version or an MCP assignment, clears the marker in the same batch, so a reference made and
+  dropped between two runs still counts as use. Every batch that writes references opens a fence
+  per referenced grant that fails the batch when the grant is gone at commit time, so a removal
+  between validation and commit refuses the version (`credential_unavailable:`) instead of storing
+  one the agent cannot use.
+  Removal is audited as `credential.grant.expire`. The removal and its audit row check again that
+  nothing references the grant, so an assignment made after the read keeps it. Removing a grant
+  only narrows access.
+- **Mid-change agents**: agents in `provisioning`, `pausing`, or `deleting` are never reported or
+  re-pushed by `credential_status`, `coverage`, `version_drift`, or `orphan_memory`; the purge
+  removes a deleting agent's data. `orphan_memory` finds an agent by any row that belongs to it
+  alone: its scope's records and scope revision, skills, task progress, extraction checkpoint,
+  archive segments, the revision claims of its checkpoint, skills, and tasks, and the history of its
+  skills and tasks; shared records it wrote, and their history, belong to their space. Archive segments are read from their
+  D1 rows, which belong to a registered agent while pruning writes them. Nothing in memory D1 or R2
+  is deleted by this check.
+- **Report**: every run is audited as `consistency.check` (target `system:consistency`, source
+  `operator` for a manual run and `system` for the cron) with its
+  counts, whether it was complete, and the checks that failed, and is stored as the latest report,
+  read with `AgentService.consistencyReport()` (counts, failures, and the first 100 findings). The
+  admin UI shows it. `checkConsistency()` runs a check at once; the CLI has
+  `pnpm agent consistency [check]`.
 
 ## Connecting a UI
 
