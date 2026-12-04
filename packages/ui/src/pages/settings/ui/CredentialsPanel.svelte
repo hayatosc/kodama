@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reasonOf } from '#shared/lib/failure.js'
   import { readAgain } from '#shared/lib/read-again.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -28,7 +29,7 @@
     requestIds,
     type RevokeImpact,
   } from '../model/admin.js'
-  import { reasonOf, report } from '../model/feedback.js'
+  import { report } from '../model/feedback.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import ReadFailed from './ReadFailed.svelte'
   import SubscriptionLogin from './SubscriptionLogin.svelte'

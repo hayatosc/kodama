@@ -5,6 +5,7 @@
   import { onDestroy } from 'svelte'
   import { activityOf } from '#entities/activity/index.js'
   import { Composer } from '#features/compose-message/index.js'
+  import { reasonOf } from '#shared/lib/failure.js'
   import { readAgain } from '#shared/lib/read-again.js'
   import {
     parseSettingsHash,
@@ -206,7 +207,7 @@
         return 'unapplied'
       } catch (error) {
         toast('設定を保存できませんでした', {
-          description: error instanceof Error ? error.message : String(error),
+          description: reasonOf(error),
           variant: 'destructive',
         })
         // Only the settings this save was built on are in doubt; a newer load or edit stays.
@@ -239,9 +240,10 @@
       await createFirstAgent()
     } catch (error) {
       toast('エージェントを作成できませんでした', {
-        description: error instanceof Error ? error.message : String(error),
+        description: reasonOf(error),
         variant: 'destructive',
       })
+      void readAgain(firstAgent)
     } finally {
       creatingFirst = false
     }
@@ -252,7 +254,7 @@
     () => currentAgentId,
     (error) =>
       toast('最新の設定を読み込めませんでした', {
-        description: error instanceof Error ? error.message : String(error),
+        description: reasonOf(error),
         variant: 'destructive',
       }),
   )
@@ -318,7 +320,7 @@
     if (outcome.status === 'failed') {
       failed = [...failed, outcome.message]
       toast('送信に失敗しました', {
-        description: `${errorText(outcome.error)}。入力欄の上から再送できます`,
+        description: `${reasonOf(outcome.error)}。入力欄の上から再送できます`,
         variant: 'destructive',
       })
       return
@@ -372,7 +374,7 @@
       live.remember(message.agentId, outcome.submissionId, message.content)
     } else if (outcome.status === 'failed') {
       toast('再送に失敗しました', {
-        description: errorText(outcome.error),
+        description: reasonOf(outcome.error),
         variant: 'destructive',
       })
     } else if (outcome.status !== 'sending') stopped(outcome.status)
@@ -392,17 +394,13 @@
     })
   }
 
-  function errorText(error: unknown): string {
-    return error instanceof Error ? error.message : String(error)
-  }
-
   async function cancel(): Promise<void> {
     if (!currentAgentId) return
     try {
       await cancelRun(currentAgentId)
     } catch (error) {
       toast('停止できませんでした', {
-        description: error instanceof Error ? error.message : String(error),
+        description: reasonOf(error),
         variant: 'destructive',
       })
     }
@@ -414,7 +412,7 @@
       await resolveApproval({ agentId: currentAgentId, approvalId, decision })
     } catch (error) {
       toast('承認・拒否を反映できませんでした', {
-        description: error instanceof Error ? error.message : String(error),
+        description: reasonOf(error),
         variant: 'destructive',
       })
     }

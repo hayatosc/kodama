@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { reasonOf } from '#shared/lib/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
-  import { reasonOf } from '../model/feedback.js'
 
   let {
     title,
