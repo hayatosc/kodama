@@ -4,6 +4,7 @@
   import { onDestroy } from 'svelte'
   import { activityOf } from '#entities/activity/index.js'
   import { Composer } from '#features/compose-message/index.js'
+  import { readAgain } from '#shared/lib/read-again.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
@@ -66,7 +67,7 @@
     () => rows,
     Date.now,
     (agentId) => {
-      if (agentId === currentAgentId) void agentDetails(agentId).refresh()
+      if (agentId === currentAgentId) void readAgain(agentDetails(agentId))
     },
   )
   onDestroy(() => live.dispose())
@@ -113,7 +114,7 @@
   })
 
   $effect(() => {
-    const timer = setInterval(() => void registry.refresh(), REGISTRY_REFRESH_MS)
+    const timer = setInterval(() => void readAgain(registry), REGISTRY_REFRESH_MS)
     return () => clearInterval(timer)
   })
 
@@ -174,7 +175,7 @@
         })
         if (result === undefined) return 'saved'
         // Details read before this save would show the older version when the agent is opened.
-        void agentDetails(agentId).refresh()
+        void readAgain(agentDetails(agentId))
         if (
           saved?.agentId === agentId &&
           saved.chain === result.base.chain &&
@@ -199,7 +200,7 @@
         })
         // Only the settings this save was built on are in doubt; a newer load or edit stays.
         if (saved?.agentId === agentId && shows(saved, from)) saved = undefined
-        void agentDetails(agentId).refresh()
+        void readAgain(agentDetails(agentId))
         return 'unsaved'
       }
     }, SAVE_DELAY_MS)
@@ -412,7 +413,7 @@
         サービスバインディング AGENT_SERVICE と agents Worker が動いているかを確かめてください。
       </Empty.Description>
       <Empty.Content>
-        <Button size="sm" variant="secondary" onclick={() => void registry.refresh()}>
+        <Button size="sm" variant="secondary" onclick={() => void readAgain(registry)}>
           もう一度試す
         </Button>
       </Empty.Content>
