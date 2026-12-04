@@ -243,7 +243,7 @@ export const CHECKS: readonly ConsistencyCheck[] = [
 const PURGE_STEP_WORDS: Record<NonNullable<ConsistencyFacts['purgeFrom']>, string> = {
   management: '設定と権限の削除',
   memory: '記憶の削除',
-  archive: '会話履歴の削除',
+  archive: '履歴とファイルの削除',
   object: '使用量の取り込み',
   done: '本体の削除',
 }
@@ -289,11 +289,11 @@ export function findingWords(finding: ConsistencyFinding, name: NameOf): string 
         const hold = HOLD_WORDS[facts.heldBy]
         return to === facts.purgeFrom
           ? `${hold}ため、${from}で止まっています`
-          : `${PURGE_STEP_WORDS[to]}まで進めました。${hold}ため、続きを待っています`
+          : `${PURGE_STEP_WORDS[to]}に進みました。${hold}ため、続きを待っています`
       }
       return to === facts.purgeFrom
         ? `${from}を再開しました。続きは次の削除処理で進めます`
-        : `${from}から再開し、${PURGE_STEP_WORDS[to]}まで進めました`
+        : `${from}から再開し、${PURGE_STEP_WORDS[to]}に進みました`
     }
     case 'orphan_memory':
       if (facts.agentStatus === 'unregistered')

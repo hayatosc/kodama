@@ -370,13 +370,26 @@ describe('findingWords', () => {
     ).toBe('設定と権限の削除から再開し、削除を終えました')
     expect(
       findingWords(
-        finding('stuck_purge', { purgeFrom: 'archive', purgeTo: 'archive', heldBy: 'usage' }),
+        finding('stuck_purge', { purgeFrom: 'object', purgeTo: 'object', heldBy: 'usage' }),
         name,
       ),
-    ).toBe('終わっていない実行があるため、会話履歴の削除で止まっています')
+    ).toBe('終わっていない実行があるため、使用量の取り込みで止まっています')
+    expect(
+      findingWords(
+        finding('stuck_purge', {
+          purgeFrom: 'management',
+          purgeTo: 'memory',
+          heldBy: 'memory_job',
+        }),
+        name,
+      ),
+    ).toBe('記憶の削除に進みました。記憶の処理が実行中のため、続きを待っています')
+    expect(
+      findingWords(finding('stuck_purge', { purgeFrom: 'management', purgeTo: 'archive' }), name),
+    ).toBe('設定と権限の削除から再開し、履歴とファイルの削除に進みました')
     expect(
       findingWords(finding('stuck_purge', { purgeFrom: 'archive', purgeTo: 'archive' }), name),
-    ).toBe('会話履歴の削除を再開しました。続きは次の削除処理で進めます')
+    ).toBe('履歴とファイルの削除を再開しました。続きは次の削除処理で進めます')
     expect(
       findingWords(finding('stuck_purge', { purgeFrom: 'memory', failure: 'Error' }), name),
     ).toBe('記憶の削除で止まっていて、再開できませんでした（Error）')
