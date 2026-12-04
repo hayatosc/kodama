@@ -11,7 +11,11 @@ SELECT
   created_at AS createdAt,
   updated_at AS updatedAt
 FROM agents
-WHERE (current_version != applied_version OR status = 'provisioning')
+WHERE (
+    current_version != applied_version
+    OR status IN ('provisioning', 'pausing')
+    OR (kind = 'working' AND status IN ('active', 'paused', 'archived') AND object_status IS NOT status)
+  )
   AND agent_id > :cursor
 ORDER BY agent_id ASC
 LIMIT :limit;

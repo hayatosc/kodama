@@ -65,6 +65,10 @@ type Management = Pick<
   | 'assignCredential'
   | 'unassignCredential'
   | 'revokeCredential'
+  | 'pauseAgent'
+  | 'resumeAgent'
+  | 'archiveAgent'
+  | 'restoreAgent'
 >
 
 /** Resolve an existing agent without provisioning unrelated initial agents. */
@@ -199,6 +203,10 @@ export async function handleCli(
           parseInput(NotificationReadSchema, await request.json()),
         ),
       })
+    if (action === 'pause') return Response.json(await management.pauseAgent(agentId))
+    if (action === 'resume') return Response.json(await management.resumeAgent(agentId))
+    if (action === 'archive') return Response.json(await management.archiveAgent(agentId))
+    if (action === 'restore') return Response.json(await management.restoreAgent(agentId))
     if (action === 'snapshot') return Response.json(await service.snapshot(agentId))
     if (action === 'cancel') {
       await service.cancel(agentId)

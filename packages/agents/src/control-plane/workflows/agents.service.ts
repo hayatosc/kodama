@@ -39,6 +39,7 @@ import {
 } from '../registry.repository.ts'
 import { agentRow, listAgentRows, resolveAgentRef, summaryOf } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
+import { syncObject } from './lifecycle.service.ts'
 import {
   reportApplied,
   versionRow,
@@ -130,7 +131,6 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
   const apply = await pushVersion(call.env, call.db, row, row.currentVersion, settings)
   if (apply.appliedVersion < row.currentVersion) return agentRow(call.db, agentId)
   const active: AgentStatus = 'active'
-  await call.env.AGENTS.getByName(row.objectName).setStatus(active)
   await runBatch(call.db, [
     activateAgentStatement(call.db, {
       status: active,
@@ -146,7 +146,7 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
       targetId: agentId,
     }),
   ])
-  return agentRow(call.db, agentId)
+  return syncObject(call, agentId)
 }
 
 /**

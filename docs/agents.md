@@ -367,10 +367,10 @@ UUID prefix is ambiguous too, so a rename cannot capture messages addressed by t
 
 ### Lifecycle
 
-The table lists the states and their planned moves.
+The table lists the states and their moves.
 [`src/control-plane/lifecycle.ts`](../packages/agents/src/control-plane/lifecycle.ts) defines what each
-state admits; the moves are enforced once the work that carries them out lands. The registry's
-`status` is the source, and each object holds a copy (see [Restrictions](#restrictions)).
+state admits and which moves it allows. The registry's `status` is the source, and each object holds
+a copy (see [Restrictions](#restrictions)).
 
 | State          | May move to                       | Chat | Reads | External calls |
 | -------------- | --------------------------------- | ---- | ----- | -------------- |
@@ -382,8 +382,50 @@ state admits; the moves are enforced once the work that carries them out lands. 
 | `deleting`     | `deleted`                         | no   | no    | no             |
 | `deleted`      | —                                 | no   | no    | no             |
 
-Creation moves an agent from `provisioning` to `active`. Pause, archive, and delete are defined
-here and carried out by later work.
+Creation moves an agent from `provisioning` to `active`.
+[`src/control-plane/workflows/lifecycle.service.ts`](../packages/agents/src/control-plane/workflows/lifecycle.service.ts)
+carries out the moves of working agents; dedicated agents have none. Each move writes the registry
+row and its audit row (`agent.pause`, `agent.pause.complete`, `agent.resume`, `agent.archive`,
+`agent.restore`) in one batch, both guarded by the state and row version it moves from, so only the
+move that lands is audited, even when a losing move chose the same time. It then has the object
+take the registry's state. The object reads the registry itself, one sync at a time, so a sync or a stop
+that arrives after a later move still leaves the later state, and a late stop never cancels work
+admitted after a resume or a restore. The audit row's `op_id` names the row version the move left,
+so racing moves from one state are audited once. Asking for the state an agent is already in is a
+harmless repeat, as is a pause that finds the agent paused by another request after it read the
+agent; any other move outside the table is refused with `lifecycle_conflict:`.
+
+Each move is also guarded by the row version it read (`updated_at`), so a move that read a state the
+agent has since left and come back to changes nothing and decides again from the latest row. Every
+change of an agent's lifecycle state, name, or desired version moves `updated_at` past its previous
+value even when the writer's clock is behind, so no row version is used twice. Confirming the
+object's state (`object_status`) and reporting the applied version do not move it.
+
+The registry records the state each object last confirmed taking (`agents.object_status`). Every
+status write clears it, and a confirmation counts only for the row version it came from, so a
+confirmation that arrives after a later move is dropped and leaves the record cleared. A move whose
+object sync or stop failed therefore leaves the record behind, and the daily reconciliation catches
+up every working agent in `active`, `paused`, or `archived` whose object has not confirmed its
+state: the object takes the registry's state and, when that state stops external calls, stops its
+current run and withdraws queued input as the lost stop would have. Every sync does the same, so
+whichever move's sync reaches the object, a state that stops calls is confirmed only after the
+object has stopped.
+
+- **Pause** (`pauseAgent`): `active` → `pausing` refuses new input at once, because admission
+  reads the registry. The object then takes `pausing`, which stops its next model request, tool
+  call, or message to another agent; `cancel` stops the current run, including an in-flight model
+  request, and withdraws queued input, whose submissions settle `unanswered`. Then the agent moves to
+  `paused`, only from the `pausing` row version that stop followed: when a resume and another pause
+  landed meanwhile, the newer `pausing` is stopped again before it is marked paused. A pause interrupted before that is finished by the daily reconciliation. While paused,
+  due reservations are refused (`admission_refused`), inbox events and messages from other agents
+  are refused, and idle extraction queues no memory work, checked again right before its entries
+  are queued; its pending activity is extracted after the agent resumes. The object's copy is durable, so a restart or eviction keeps the agent paused.
+- **Resume** (`resumeAgent`): `paused` or `pausing` → `active`.
+- **Archive** (`archiveAgent`): `active` or `paused` → `archived`. Execution stops as with a pause.
+  History, memory, configuration, notifications, and usage stay readable; nothing can be sent.
+- **Restore** (`restoreAgent`): `archived` → `active`.
+
+Delete is defined here and carried out by later work.
 
 ### Seed
 
@@ -428,9 +470,11 @@ rows; a disabled principal is refused with `forbidden:`. Roles and permissions a
 | `updateConfig(actor, agentId, request)`                                          | `{ version, apply }` (see [Configuration versions](#configuration-versions)) |
 | `rollbackConfig(actor, agentId, request)`                                        | `{ version, apply }`                                                         |
 | `configHistory(actor, agentId, page)`                                            | versions, newest first                                                       |
+| `pauseAgent(agentId)`, `resumeAgent(agentId)`                                    | the row after the move (see [Lifecycle](#lifecycle))                         |
+| `archiveAgent(agentId)`, `restoreAgent(agentId)`                                 | the row after the move                                                       |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
-and the audit row in one batch, then initializes the object and sets it `active`. Reusing
+and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. Reusing
 `requestId` returns the first agent. Registry rows carry `desiredVersion`, `appliedVersion`, and
 `pending`.
 
@@ -529,7 +573,8 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
    stays applied and reported, and the held version is retried.
 4. Missed versions converge: the object compares the registry's desired version with its own when
    the harness opens, and the daily cron pushes every row where `current_version ≠ applied_version`
-   again and finishes agents stuck in `provisioning`
+   again, finishes agents stuck in `provisioning`, and syncs objects whose state fell behind
+   ([Lifecycle](#lifecycle))
    ([`src/control-plane/workflows/reconcile.service.ts`](../packages/agents/src/control-plane/workflows/reconcile.service.ts)). Each run takes up to 100
    agents in ID order, starting after the agent the previous run stopped at
    (`system_settings.reconcile_cursor`) and wrapping around, so agents that keep failing cannot keep
@@ -541,7 +586,7 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
 
 Configuration waits for idle; restrictions do not
 ([`src/agent/runtime/restrictions.ts`](../packages/agents/src/agent/runtime/restrictions.ts)). The object holds a
-copy of its registry state under `kodama:status`, set with `Agent.setStatus(status)`, and checks it
+copy of its registry state under `kodama:status`, taken with `Agent.stop()`, and checks it
 before every external call:
 
 - every model request, through the `Models` the harness uses: a refused request fails without
@@ -691,7 +736,7 @@ few more methods, for other Durable Objects and for `AgentService`:
 | ------------------------------- | ----------------------------------- | ------------------------------------------------------------------- |
 | `sendTo(agentId, message)`      | an agent                            | deliver to another agent; returns once the target admits input      |
 | `applyConfig(pushed)`           | AgentService                        | apply a configuration version now, or hold it until idle            |
-| `setStatus(status)`             | AgentService                        | set the object's copy of its registry state                         |
+| `stop()`                        | AgentService                        | take the registry's state; cancel the run when it stops calls       |
 | `getConfig()`                   | tests, tools                        | the applied configuration as Pi holds it                            |
 | `readEntries({ after, limit })` | memory agent                        | conversation text after an entry, from Pi or from the archive       |
 | `memoryChanged()`               | memory agent                        | refresh the always-loaded memory now, or when next idle             |
@@ -1225,6 +1270,10 @@ pnpm agent notifications assistant --unread --limit 20
 pnpm agent notifications assistant --before 42
 pnpm agent notification-read assistant 41
 pnpm agent cancel assistant
+pnpm agent pause second
+pnpm agent resume second
+pnpm agent archive second
+pnpm agent restore second
 pnpm agent send assistant "Hello!" --request-id my-test-1
 pnpm agent send assistant "Change direction." --steer
 pnpm agent send assistant "Hello!" --events
@@ -1269,6 +1318,8 @@ The CLI works like this:
   `notification-read <agent> <seq>` acknowledges exactly one sequence, idempotently, without
   deleting the result. It returns `{ found: false }` for missing or expired metadata.
 - Ctrl+C disconnects the CLI without stopping the agent; `cancel` stops it.
+- `pause`, `resume`, `archive`, and `restore` move an agent through its [lifecycle](#lifecycle)
+  and print its registry row.
 - `artifacts upload/list/download/delete` operates on an admitted working agent's arbitrary binary
   files. Downloads require a new local path, use private file permissions, and never print file bytes
   to the terminal or overwrite an existing file. See [Artifact operations](extensions.md#artifact-operations)

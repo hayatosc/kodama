@@ -279,6 +279,18 @@ it('authenticates the CLI adapter and sends through real Durable Object RPC', as
     exports.default,
   )
   expect(await cancelled.json()).toEqual({ cancelled: true })
+  const move = (action: string) =>
+    handleCli(
+      new Request(`http://localhost/cli/${action}/${agentId}`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-token' },
+      }),
+      'test-token',
+      exports.default,
+      exports.default,
+    )
+  expect(await (await move('pause')).json()).toMatchObject({ agentId, status: 'paused' })
+  expect(await (await move('resume')).json()).toMatchObject({ agentId, status: 'active' })
 })
 
 it('rejects malformed CLI input before RPC admission', async () => {

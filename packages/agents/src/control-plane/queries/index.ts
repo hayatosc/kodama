@@ -16,6 +16,7 @@ import insertAudit from './insert_audit.sql'
 import insertAuditIgnore from './insert_audit_ignore.sql'
 import insertCommitMcpFenceAgentAssignment from './insert_commit_mcp_fence_agent_assignment.sql'
 import insertConfigVersion from './insert_config_version.sql'
+import insertLifecycleAudit from './insert_lifecycle_audit.sql'
 import insertSettingIgnore from './insert_setting_ignore.sql'
 import insertSettingUpsert from './insert_setting_upsert.sql'
 import insertUsageDailyUpsert from './insert_usage_daily_upsert.sql'
@@ -35,6 +36,8 @@ import listUsageByDay from './list_usage_by_day.sql'
 import listUsageByModel from './list_usage_by_model.sql'
 import updateActivateAgent from './update_activate_agent.sql'
 import updateAdvanceDesiredVersion from './update_advance_desired_version.sql'
+import updateAgentStatus from './update_agent_status.sql'
+import updateConfirmObjectStatus from './update_confirm_object_status.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
 import updateUsageIngestion from './update_usage_ingestion.sql'
@@ -54,6 +57,7 @@ export const queries = {
   insertAuditIgnore,
   insertCommitMcpFenceAgentAssignment,
   insertConfigVersion,
+  insertLifecycleAudit,
   insertSettingIgnore,
   insertSettingUpsert,
   insertUsageDailyUpsert,
@@ -73,6 +77,8 @@ export const queries = {
   listUsageByModel,
   updateActivateAgent,
   updateAdvanceDesiredVersion,
+  updateAgentStatus,
+  updateConfirmObjectStatus,
   updateRenameAgent,
   updateReportAppliedVersion,
   updateUsageIngestion,

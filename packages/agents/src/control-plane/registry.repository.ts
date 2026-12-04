@@ -136,6 +136,58 @@ export function activateAgentStatement(
   return prepareQuery(db, queries.updateActivateAgent, params)
 }
 
+/**
+ * Prepare a statement moving a working agent from `expected` as of `expectedAt` to `status`; it
+ * changes nothing when the row moved since, even back to `expected`. The move clears the state the
+ * object confirmed, so reconciliation finds the object behind until it confirms the new state.
+ */
+export function updateStatusStatement(
+  db: ManagementDb,
+  params: {
+    agentId: string
+    expected: AgentStatus
+    expectedAt: number
+    status: AgentStatus
+    updatedAt: number
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateAgentStatus, params)
+}
+
+/**
+ * Prepare the audit row of a lifecycle move, written only while the agent still holds `expected` as
+ * of `expectedAt`. It goes right before {@link updateStatusStatement} with the same condition in
+ * the same batch, so it records only the move that lands, even when a losing move chose the same
+ * time as the winner.
+ */
+export function lifecycleAuditStatement(
+  db: ManagementDb,
+  params: {
+    opId: string
+    at: number
+    source: 'operator' | 'system'
+    action: string
+    agentId: string
+    expected: AgentStatus
+    expectedAt: number
+    detailJson: string
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertLifecycleAudit, params)
+}
+
+/**
+ * Record that the agent's object took `status` from the registry row of version `updatedAt`; it
+ * changes nothing when the row moved on since, so a late confirmation never covers a newer state.
+ */
+export async function confirmObjectStatus(
+  db: ManagementDb,
+  agentId: string,
+  held: { status: AgentStatus; updatedAt: number },
+): Promise<void> {
+  await queries.updateConfirmObjectStatus.run(db, { agentId, ...held })
+}
+
 /** Prepare a statement updating an agent's display name and/or slug. */
 export function renameAgentStatement(
   db: ManagementDb,

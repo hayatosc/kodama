@@ -63,6 +63,7 @@ import { createAgentModels } from './control-plane/models.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed } from './control-plane/workflows/seed.service.ts'
+import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
 import { installationId } from './control-plane/installation.service.ts'
 import {
   CreateAgentSchema,
@@ -312,6 +313,45 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       parseAgentId(agentId),
       parseInput(RenameAgentSchema, change),
     )
+  }
+
+  /**
+   * Pause an active agent. It refuses new input at once, stops its current run before the next
+   * model request or tool call, withdraws queued input, and stays paused across restarts.
+   *
+   * @throws {@link TypeError} When the agent is unknown or dedicated.
+   * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is archived or deleting.
+   */
+  async pauseAgent(agentId: string): Promise<AgentSummary> {
+    return lifecycle.pauseAgent(this.#call(), parseAgentId(agentId))
+  }
+
+  /**
+   * Resume a paused agent.
+   *
+   * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is not paused.
+   */
+  async resumeAgent(agentId: string): Promise<AgentSummary> {
+    return lifecycle.resumeAgent(this.#call(), parseAgentId(agentId))
+  }
+
+  /**
+   * Archive an active or paused agent: it stops like a pause, keeps its history, memory, and
+   * configuration readable, and accepts nothing until it is restored.
+   *
+   * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent cannot be archived now.
+   */
+  async archiveAgent(agentId: string): Promise<AgentSummary> {
+    return lifecycle.archiveAgent(this.#call(), parseAgentId(agentId))
+  }
+
+  /**
+   * Restore an archived agent to `active`.
+   *
+   * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is not archived.
+   */
+  async restoreAgent(agentId: string): Promise<AgentSummary> {
+    return lifecycle.restoreAgent(this.#call(), parseAgentId(agentId))
   }
 
   /**

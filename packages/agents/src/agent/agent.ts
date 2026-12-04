@@ -42,7 +42,6 @@ import type {
   SubmissionDraft,
   TaskId,
 } from '@earendil-works/pi-durable'
-import * as v from 'valibot'
 import {
   dispatchAlarms,
   setAlarm,
@@ -59,7 +58,10 @@ import {
   readSharedSpaces,
   readConfig,
 } from '../control-plane/config.ts'
-import { AGENT_STATUSES, managementDb } from '../control-plane/db.ts'
+import { managementDb } from '../control-plane/db.ts'
+import { CALLING_STATUSES } from '../control-plane/lifecycle.ts'
+import type { HeldStatus } from '../control-plane/lifecycle.ts'
+import { findAgentByObjectName } from '../control-plane/registry.repository.ts'
 import {
   admitAgent,
   agentRow,
@@ -233,6 +235,8 @@ export class Agent extends DurableObject<AgentEnv> {
   #harness: Promise<Harness>
   /** Alarm updates and admissions that depend on them run one at a time. */
   readonly #serial = serialQueue()
+  /** Registry state syncs run one at a time, so a late one never replaces a newer state. */
+  readonly #statusSerial = serialQueue()
   /** Tasks the recovery alarm already watches. */
   readonly #watching = new Set<TaskId>()
   /** The pruning pass in progress; concurrent calls share it. */
@@ -739,7 +743,16 @@ export class Agent extends DurableObject<AgentEnv> {
     }
     if (purpose === 'extract') {
       const harness = await this.#harness
-      await this.#serial(() => runExtraction(this.#workingMemory(), harness, this.ctx.storage))
+      await this.#serial(async () => {
+        // A paused or archived agent queues no memory work; the pending activity waits for resume.
+        if (this.#refusal() !== undefined) return setAlarm(this.ctx.storage, 'extract', undefined)
+        return runExtraction(
+          this.#workingMemory(),
+          harness,
+          this.ctx.storage,
+          () => this.#refusal() !== undefined,
+        )
+      })
     }
     if (purpose === 'prune') await this.prune()
     if (purpose === 'contact') {
@@ -1261,13 +1274,33 @@ export class Agent extends DurableObject<AgentEnv> {
   }
 
   /**
-   * Set this object's copy of its registry state. It takes effect at the next external call, even
-   * in the middle of a turn.
+   * Take this agent's state from the registry, then, when that state stops external calls, stop the
+   * current run and withdraw queued input as {@link Agent.cancel} does. Each call reads the registry
+   * again in turn, so one that arrives late still leaves the newest state, and one that arrives
+   * after the agent was resumed or restored leaves its work running. The state takes effect at the
+   * next external call, even in the middle of a turn.
    *
-   * @throws {@link TypeError} When `status` is not a lifecycle state.
+   * @returns The state the object now holds and the version of the registry row it came from.
+   * @throws {@link TypeError} When the registry has no agent for this object.
    */
-  async setStatus(status: AgentStatus): Promise<void> {
-    this.ctx.storage.kv.put(STATUS_KEY, parseInput(v.picklist(AGENT_STATUSES), status))
+  stop(): Promise<HeldStatus> {
+    return this.#statusSerial(async () => {
+      const held = await this.#holdRegistryStatus()
+      if (!CALLING_STATUSES.includes(held.status)) await this.cancel()
+      return held
+    })
+  }
+
+  async #holdRegistryStatus(): Promise<HeldStatus> {
+    const db = managementDb(this.env.MANAGEMENT_DB)
+    const row = await findAgentByObjectName(db, this.#agentId())
+    if (row === undefined) throw new TypeError(`Unknown agent object: ${this.#agentId()}`)
+    const previous = this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)
+    this.ctx.storage.kv.put(STATUS_KEY, row.status)
+    // Extraction held back while the agent could not call resumes from the idle delay.
+    if (previous !== undefined && previous !== row.status && this.#refusal() === undefined)
+      await scheduleExtraction(this.ctx.storage)
+    return { status: row.status, updatedAt: row.updatedAt }
   }
 
   /**
