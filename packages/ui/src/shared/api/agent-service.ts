@@ -17,6 +17,7 @@ import type {
   ConsistencyReport,
   CredentialCoverage,
   CredentialMetadata,
+  CredentialRefs,
   RenameAgentRequest,
   RollbackConfigRequest,
   UsageQuery,
@@ -30,6 +31,7 @@ import type {
   ResolveDeferredCallResponse,
   ScheduledTaskPage,
   ScheduledTaskQuery,
+  SeedResult,
   SendMessageRequest,
   SendMessageResponse,
   UpdateConfigRequest,
@@ -58,6 +60,7 @@ export interface AgentServiceRpc {
   ): Promise<ResolveDeferredCallResponse>
 
   // Management (docs/agents.md — Management RPC, Lifecycle; docs/credentials.md)
+  seed(credentials?: CredentialRefs): Promise<SeedResult>
   renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary>
   configHistory(
     agentId: string,

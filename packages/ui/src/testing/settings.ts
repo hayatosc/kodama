@@ -289,6 +289,7 @@ export const consistencyReport: ConsistencyReport = {
       agentId: ids.writer,
       credentialId: credentialIds.expired,
       detail: 'openai credential is needs_reauth',
+      facts: { provider: 'openai', credentialStatus: 'needs_reauth' },
       action: 'reported',
     },
     {
@@ -296,12 +297,18 @@ export const consistencyReport: ConsistencyReport = {
       agentId: ids.clipper,
       credentialId: credentialIds.apiKey,
       detail: 'grant unused since 2026-10-24T02:30:00.000Z',
+      facts: { unusedSince: Date.parse('2026-10-24T02:30:00.000Z') },
       action: 'removed',
     },
     {
       check: 'version_drift',
       agentId: ids.research,
       detail: 'applied 1 of 2; after re-push 2',
+      facts: {
+        appliedVersion: 1,
+        currentVersion: 2,
+        repush: { state: 'applied', appliedVersion: 2 },
+      },
       action: 'repushed',
     },
   ],

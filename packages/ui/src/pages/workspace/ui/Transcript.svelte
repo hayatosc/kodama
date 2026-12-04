@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { CalendarClock, Inbox } from '@lucide/svelte'
+  import { CalendarClock, CircleAlert, Inbox } from '@lucide/svelte'
   import { Message, Streamdown, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
+  import * as Callout from '#shared/ui/callout/index.js'
   import { resolveTarget } from '../model/live.svelte.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { AgentLive, TurnItem } from '../model/transcript.js'
@@ -75,8 +76,9 @@
 <!--
   One agent's conversation, drawn from its events (Transcript in pages/workspace): the operator's
   messages, other agents' requests, the runs a reservation or an event started, the agent's
-  thoughts, tool calls, and replies, then the calls waiting for approval and the reply being
-  written. Replies and peer requests are Markdown, rendered by Streamdown as they stream.
+  thoughts, tool calls, and replies, a reply the model failed to give with the provider's error,
+  then the calls waiting for approval and the reply being written. Replies and peer requests are
+  Markdown, rendered by Streamdown as they stream.
 -->
 <div data-slot="transcript" class="flex flex-col gap-3">
   {#each live.items as item (item.key)}
@@ -101,6 +103,16 @@
       <Message role="thinking">{lastLine(item.text)}</Message>
     {:else if item.kind === 'assistant'}
       <Message role="assistant"><Streamdown content={item.text} /></Message>
+    {:else if item.kind === 'failed'}
+      <Callout.Root variant="destructive" class="max-w-message">
+        <CircleAlert aria-hidden="true" />
+        <Callout.Title>応答できませんでした</Callout.Title>
+        {#if item.detail}
+          <Callout.Description class="mono-xs line-clamp-3 break-all" title={item.detail}
+            >{item.detail}</Callout.Description
+          >
+        {/if}
+      </Callout.Root>
     {:else}
       {@const progress = live.tools[item.toolCallId]}
       {#if progress?.state === 'done'}

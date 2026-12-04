@@ -7,6 +7,7 @@ import {
   credentialTargets,
   currentChoice,
   defaultUsageRange,
+  findingWords,
   formatTime,
   formatUsd,
   usageAmount,
@@ -25,7 +26,7 @@ import {
   SLUG_PATTERN,
   usageLabel,
 } from './admin.js'
-import type { AgentSummary, UsageTotals } from '@kodama/agents/protocol'
+import type { AgentSummary, ConsistencyFinding, UsageTotals } from '@kodama/agents/protocol'
 
 describe('movesOf', () => {
   const other = { agentId: 'other', kind: 'working', status: 'active' } as const
@@ -235,6 +236,12 @@ describe('auditDetail', () => {
     expect(auditDetail({ agents: ['a', 'b'], version: 3 }, name)).toBe('agents: a, b  version: 3')
   })
 
+  it('shortens a key fingerprint to its end', () => {
+    expect(auditDetail({ fingerprint: 'ba56fa38402ae790b0d334a1480e4fda' }, name)).toBe(
+      'fingerprint: …480e4fda',
+    )
+  })
+
   it('names known IDs and leaves out the others', () => {
     expect(
       auditDetail({ credentialId, agents: [agentId, unknownId], serverId: unknownId }, name),
@@ -338,5 +345,85 @@ describe('credentialTargets', () => {
     const coverage = { references: [], agents: ['a'] }
     expect(credentialTargets(undefined, false, coverage)).toBeUndefined()
     expect(credentialTargets(undefined, true, undefined)).toBeUndefined()
+  })
+})
+
+describe('findingWords', () => {
+  const name = (id: string) => (id === 'key' ? 'openai（…9f3c）' : undefined)
+  const finding = (
+    check: ConsistencyFinding['check'],
+    facts: ConsistencyFinding['facts'],
+    detail = 'server text',
+  ): ConsistencyFinding => ({
+    check,
+    agentId: 'a',
+    credentialId: 'key',
+    detail,
+    facts,
+    action: 'reported',
+  })
+
+  it('words a credential that is revoked or needs logging in again by its name', () => {
+    expect(findingWords(finding('credential_status', { credentialStatus: 'revoked' }), name)).toBe(
+      'openai（…9f3c） が失効しています',
+    )
+    expect(
+      findingWords(finding('credential_status', { credentialStatus: 'needs_reauth' }), name),
+    ).toBe('openai（…9f3c） は再ログインが必要です')
+  })
+
+  it('names the provider an agent has no credential for', () => {
+    expect(findingWords(finding('coverage', { provider: 'anthropic' }), name)).toBe(
+      'anthropic の認証情報がありません',
+    )
+    expect(findingWords(finding('coverage', {}), name)).toBe(
+      'モデルのプロバイダーの認証情報がありません',
+    )
+  })
+
+  it('says how far a stuck purge got and what holds it back', () => {
+    expect(
+      findingWords(finding('stuck_purge', { purgeFrom: 'management', purgeTo: 'deleted' }), name),
+    ).toBe('設定と権限の削除から再開し、削除を終えました')
+    expect(
+      findingWords(
+        finding('stuck_purge', { purgeFrom: 'archive', purgeTo: 'archive', heldBy: 'usage' }),
+        name,
+      ),
+    ).toBe('終わっていない実行があるため、会話履歴の削除で止まっています')
+    expect(
+      findingWords(finding('stuck_purge', { purgeFrom: 'archive', purgeTo: 'archive' }), name),
+    ).toBe('会話履歴の削除を再開しました。続きは次の削除処理で進めます')
+    expect(
+      findingWords(finding('stuck_purge', { purgeFrom: 'memory', failure: 'Error' }), name),
+    ).toBe('記憶の削除で止まっていて、再開できませんでした（Error）')
+  })
+
+  it('tells a re-push that applied from one that did not', () => {
+    const versions = { appliedVersion: 1, currentVersion: 2 }
+    expect(
+      findingWords(
+        finding('version_drift', { ...versions, repush: { state: 'applied', appliedVersion: 2 } }),
+        name,
+      ),
+    ).toBe('バージョン 2 を適用し直しました')
+    expect(
+      findingWords(
+        finding('version_drift', { ...versions, repush: { state: 'pending', appliedVersion: 1 } }),
+        name,
+      ),
+    ).toBe('バージョン 2 は、エージェントの処理が終わってから適用されます')
+    expect(
+      findingWords(
+        finding('version_drift', { ...versions, repush: { state: 'failed', appliedVersion: 1 } }),
+        name,
+      ),
+    ).toBe('バージョン 2 を適用できませんでした。適用済みはバージョン 1 です')
+  })
+
+  it('keeps the server text of a finding stored before findings had facts', () => {
+    expect(
+      findingWords(finding('orphan_memory', undefined, 'memory of a deleted agent'), name),
+    ).toBe('memory of a deleted agent')
   })
 })

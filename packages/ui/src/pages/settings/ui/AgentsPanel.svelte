@@ -31,8 +31,8 @@
   function move(agent: AgentSummary, action: LifecycleMove): Promise<unknown> {
     return report(
       {
-        done: `${agent.displayName}: ${MOVE_WORDS[action]}しました`,
-        failed: `${agent.displayName}: ${MOVE_WORDS[action]}できませんでした`,
+        done: `${agent.displayName} を${MOVE_WORDS[action]}しました`,
+        failed: `${agent.displayName} を${MOVE_WORDS[action]}できませんでした`,
       },
       () => moveAgent({ agentId: agent.agentId, action }),
     )

@@ -34,10 +34,12 @@
         {#each page.current?.entries ?? [] as entry (entry.seq)}
           <Table.Row>
             <Table.Cell class="whitespace-nowrap tabular-nums">{formatTime(entry.at)}</Table.Cell>
-            <Table.Cell class="mono-sm">{entry.action}</Table.Cell>
-            <Table.Cell>{auditTarget(entry, name)}</Table.Cell>
-            <Table.Cell>{entry.source === 'operator' ? '手動' : 'システム'}</Table.Cell>
-            <Table.Cell class="mono-xs break-all text-muted-foreground"
+            <Table.Cell class="mono-sm whitespace-nowrap">{entry.action}</Table.Cell>
+            <Table.Cell class="whitespace-nowrap">{auditTarget(entry, name)}</Table.Cell>
+            <Table.Cell class="whitespace-nowrap"
+              >{entry.source === 'operator' ? '手動' : 'システム'}</Table.Cell
+            >
+            <Table.Cell class="mono-xs min-w-64 break-all text-muted-foreground"
               >{auditDetail(entry.detail, name)}</Table.Cell
             >
           </Table.Row>
