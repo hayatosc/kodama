@@ -11,9 +11,12 @@
 
   let { names }: { names: ReadonlyMap<string, string> } = $props()
 
-  /** The sign-in under way, and the credential it replaces when it logs in again. */
+  /** The sign-in under way, and the credential it replaces, by name, when it logs in again. */
   let pending:
-    | { start: SubscriptionLoginStart; replaces: CredentialMetadata | undefined }
+    | {
+        start: SubscriptionLoginStart
+        replaces: { credential: CredentialMetadata; name: string } | undefined
+      }
     | undefined = $state.raw()
   let callbackUrl = $state('')
   let starting = $state(false)
@@ -23,13 +26,16 @@
   let starts = 0
 
   /** Start a sign-in; with `replaces`, the new credential takes over that one's agents. */
-  export async function begin(replaces?: CredentialMetadata): Promise<void> {
+  export async function begin(replaces?: {
+    credential: CredentialMetadata
+    name: string
+  }): Promise<void> {
     const run = ++starts
     starting = true
     try {
       const start = await startSubscriptionLogin({
         provider: 'openai',
-        ...(replaces ? { reauthorizes: replaces.credentialId } : {}),
+        ...(replaces ? { reauthorizes: replaces.credential.credentialId } : {}),
       })
       if (run !== starts) return
       pending = { start, replaces }
@@ -64,7 +70,7 @@
       const result = await finishSubscriptionLogin({
         login: start.login,
         callbackUrl,
-        ...(replaces ? { replaces: replaces.credentialId } : {}),
+        ...(replaces ? { replaces: replaces.credential.credentialId } : {}),
       })
       // A sign-in started while this one was finishing stays on the form.
       if (pending === current) {
@@ -119,9 +125,7 @@
 <Card.Root bind:ref={card}>
   <Card.Header>
     <Card.Title>
-      {pending?.replaces
-        ? `${pending.replaces.provider} の認証情報（…${pending.replaces.last4}）に再ログイン`
-        : 'ChatGPT のサブスクリプション'}
+      {pending?.replaces ? `${pending.replaces.name}に再ログイン` : 'ChatGPT のサブスクリプション'}
     </Card.Title>
   </Card.Header>
   <Card.Content>
