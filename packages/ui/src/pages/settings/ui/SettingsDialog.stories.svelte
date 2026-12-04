@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { page } from '$app/state'
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { userEvent } from 'storybook/test'
   import {
     parseSettingsHash,
     settingsHash,
@@ -155,7 +156,7 @@
       },
     },
   }}
-  play={async ({ canvas, userEvent }) => {
+  play={async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'ChatGPT でログイン' }))
     await canvas.findByRole('button', { name: 'ChatGPT を開く' })
   }}
