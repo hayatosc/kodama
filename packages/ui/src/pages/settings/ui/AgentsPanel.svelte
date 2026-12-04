@@ -22,7 +22,7 @@
     type LifecycleMove,
     SLUG_PATTERN,
   } from '../model/admin.js'
-  import { report } from '../model/feedback.js'
+  import { report, readAgain } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
@@ -166,7 +166,7 @@
             <ReadFailed
               title="認証情報を読めませんでした"
               error={registered.error}
-              onretry={() => void registered.refresh()}
+              onretry={() => readAgain(registered)}
             />
           </div>
         {/if}
@@ -186,7 +186,7 @@
     <ReadFailed
       title="エージェントを読めませんでした"
       error={agents.error}
-      onretry={() => void agents.refresh()}
+      onretry={() => readAgain(agents)}
     />
   {/if}
 

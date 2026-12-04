@@ -14,6 +14,7 @@
     usageFreshness,
     usageLabel,
   } from '../model/admin.js'
+  import { readAgain } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
 
   const initial = defaultUsageRange(new Date())
@@ -149,7 +150,7 @@
       <ReadFailed
         title="使用量を読めませんでした"
         error={failed.error}
-        onretry={() => void failed.refresh()}
+        onretry={() => readAgain(failed)}
       />
     {:else if last?.current?.nextCursor}
       {@const next = last.current.nextCursor}

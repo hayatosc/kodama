@@ -28,7 +28,7 @@
     requestIds,
     type RevokeImpact,
   } from '../model/admin.js'
-  import { reasonOf, report } from '../model/feedback.js'
+  import { reasonOf, report, readAgain } from '../model/feedback.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { CredentialMetadata } from '@kodama/agents/protocol'
@@ -59,9 +59,7 @@
   let revokingNow = $state(false)
 
   const assignable = $derived(
-    (agents.current ?? []).filter(
-      (agent) => agent.status !== 'deleting' && agent.status !== 'deleted',
-    ),
+    agents.current?.filter((agent) => agent.status !== 'deleting' && agent.status !== 'deleted'),
   )
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const needsReauth = $derived((list.current ?? []).filter((c) => c.status === 'needs_reauth'))
@@ -201,14 +199,14 @@
     <ReadFailed
       title="認証情報を読めませんでした"
       error={list.error}
-      onretry={() => void list.refresh()}
+      onretry={() => readAgain(list)}
     />
   {/if}
   {#if agents.error}
     <ReadFailed
       title="エージェントを読めませんでした"
       error={agents.error}
-      onretry={() => void agents.refresh()}
+      onretry={() => readAgain(agents)}
     />
   {/if}
 
@@ -259,9 +257,13 @@
                   <span class="text-xs text-destructive" title={reasonOf(holders.error)}>
                     割り当て先を読めませんでした
                   </span>
-                  <Button size="sm" variant="ghost" onclick={() => void holders.refresh()}>
+                  <Button size="sm" variant="ghost" onclick={() => readAgain(holders)}>
                     もう一度読む
                   </Button>
+                </div>
+              {:else if targets === undefined && agents.error}
+                <div class="text-end text-xs text-muted-foreground">
+                  エージェントを読めないため表示できません
                 </div>
               {:else if targets === undefined}
                 <div class="text-end text-xs text-muted-foreground">
