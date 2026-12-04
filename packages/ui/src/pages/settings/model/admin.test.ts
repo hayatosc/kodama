@@ -4,6 +4,8 @@ import {
   auditTarget,
   confirms,
   credentialActions,
+  credentialName,
+  credentialNumbers,
   credentialTargets,
   currentChoice,
   defaultUsageRange,
@@ -202,13 +204,41 @@ describe('requestIds', () => {
   })
 })
 
+describe('credentialNumbers', () => {
+  it("numbers each provider's credentials in the order they were registered", () => {
+    const row = (credentialId: string, provider: string, createdAt: number) => ({
+      credentialId,
+      provider,
+      createdAt,
+    })
+    const numbers = credentialNumbers([
+      row('019abf00-0000-7000-8000-0000000000c3', 'openai', 30),
+      row('019abf00-0000-7000-8000-0000000000c1', 'openai', 10),
+      row('019abf00-0000-7000-8000-0000000000c4', 'xai', 20),
+      // Registered in the same millisecond as the first: the ID orders them.
+      row('019abf00-0000-7000-8000-0000000000c2', 'openai', 10),
+    ])
+    expect(Object.fromEntries(numbers)).toEqual({
+      '019abf00-0000-7000-8000-0000000000c1': 1,
+      '019abf00-0000-7000-8000-0000000000c2': 2,
+      '019abf00-0000-7000-8000-0000000000c3': 3,
+      '019abf00-0000-7000-8000-0000000000c4': 1,
+    })
+  })
+
+  it('names a credential by its number and the end of its key', () => {
+    expect(credentialName({ provider: 'openai', last4: 'a1b2' }, 2)).toBe('openai 2（…a1b2）')
+    expect(credentialName({ provider: 'openai', last4: '' }, 1)).toBe('openai 1')
+  })
+})
+
 describe('auditDetail', () => {
   const agentId = '019abf00-0000-7000-8000-000000000001'
   const credentialId = '019abf00-0000-7000-8000-0000000000c1'
   const unknownId = '019abf00-0000-7000-8000-0000000000ff'
   const name = namesOf(
     [{ agentId, displayName: 'Kodama' }],
-    [{ credentialId, provider: 'openai', last4: 'a1b2' }],
+    [{ credentialId, provider: 'openai', last4: 'a1b2', createdAt: 1 }],
   )
 
   it('writes times as times and lists as lists', () => {
@@ -228,7 +258,7 @@ describe('auditDetail', () => {
   it('names known IDs and leaves out the others', () => {
     expect(
       auditDetail({ credentialId, agents: [agentId, unknownId], serverId: unknownId }, name),
-    ).toBe('credentialId: openai（…a1b2）  agents: Kodama')
+    ).toBe('credentialId: openai 1（…a1b2）  agents: Kodama')
     expect(auditTarget({ action: 'agent.pause', targetId: agentId }, name)).toBe('Kodama')
     expect(auditTarget({ action: 'mcp.discover', targetId: unknownId }, name)).toBe('MCP サーバー')
     expect(auditTarget({ action: 'consistency.check', targetId: 'consistency' }, name)).toBe(

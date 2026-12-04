@@ -17,6 +17,8 @@
     LIFECYCLE_WORDS,
     MOVE_WORDS,
     confirms,
+    credentialName,
+    credentialNumbers,
     currentChoice,
     formatTime,
     movesOf,
@@ -52,6 +54,7 @@
 
   const creations = requestIds()
 
+  const numbers = $derived(credentialNumbers(registered.current ?? []))
   const active = $derived((registered.current ?? []).filter((c) => c.status === 'active'))
   const providers = $derived([...new Set(active.map((c) => c.provider))])
   const defaults = $derived(defaultCredentials(registered.current ?? []))
@@ -160,7 +163,8 @@
               {/if}
               {#each active.filter((c) => c.provider === provider) as credential (credential.credentialId)}
                 <Select.Item value={credential.credentialId}>
-                  …{credential.last4}（{formatTime(credential.createdAt)}）
+                  {credentialName(credential, numbers.get(credential.credentialId))}
+                  {formatTime(credential.createdAt)} に登録
                 </Select.Item>
               {/each}
             </Select.Root>
