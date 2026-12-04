@@ -161,11 +161,9 @@ describe('usageAmount', () => {
   it('marks a total with partial or unknown attempts as a lower bound', () => {
     expect(tokens({ unknown: 0, reported: totals(3, 900), partial: totals(0, 0) })).toBe('900')
     expect(tokens({ unknown: 0, reported: totals(3, 900), partial: totals(1, 40) })).toBe(
-      '少なくとも 940',
+      '940 以上',
     )
-    expect(tokens({ unknown: 1, reported: totals(3, 900), partial: totals(0, 0) })).toBe(
-      '少なくとも 900',
-    )
+    expect(tokens({ unknown: 1, reported: totals(3, 900), partial: totals(0, 0) })).toBe('900 以上')
   })
 })
 

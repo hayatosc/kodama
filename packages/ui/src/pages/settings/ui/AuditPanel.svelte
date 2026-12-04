@@ -25,7 +25,7 @@
         <Table.Head>日時</Table.Head>
         <Table.Head>操作</Table.Head>
         <Table.Head>対象</Table.Head>
-        <Table.Head>由来</Table.Head>
+        <Table.Head>変更元</Table.Head>
         <Table.Head>内容</Table.Head>
       </Table.Row>
     </Table.Header>
@@ -36,7 +36,7 @@
             <Table.Cell class="whitespace-nowrap tabular-nums">{formatTime(entry.at)}</Table.Cell>
             <Table.Cell class="mono-sm">{entry.action}</Table.Cell>
             <Table.Cell>{auditTarget(entry, name)}</Table.Cell>
-            <Table.Cell>{entry.source === 'operator' ? '操作' : 'システム'}</Table.Cell>
+            <Table.Cell>{entry.source === 'operator' ? '手動' : 'システム'}</Table.Cell>
             <Table.Cell class="mono-xs break-all text-muted-foreground"
               >{auditDetail(entry.detail, name)}</Table.Cell
             >
@@ -47,14 +47,16 @@
   </Table.Root>
   {#if failed}
     <ReadFailed
-      title="監査ログを読めませんでした"
+      title="監査ログを読み込めませんでした"
       error={failed.error}
       onretry={() => readAgain(failed)}
     />
   {:else if last?.current?.nextCursor}
     {@const next = last.current.nextCursor}
     <div>
-      <Button variant="secondary" onclick={() => (cursors = [...cursors, next])}>さらに読む</Button>
+      <Button variant="secondary" onclick={() => (cursors = [...cursors, next])}
+        >さらに読み込む</Button
+      >
     </div>
   {:else if last?.current && pages.every((page) => (page.current?.entries.length ?? 0) === 0)}
     <p class="text-sm text-muted-foreground">まだ記録はありません。</p>

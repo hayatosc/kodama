@@ -63,7 +63,7 @@
       <Input type="date" bind:value={() => to, setTo} />
     </Field.Root>
     <Field.Root>
-      <Field.Label>まとめ方</Field.Label>
+      <Field.Label>集計単位</Field.Label>
       <Select.Root
         name="groupBy"
         value={groupBy}
@@ -85,17 +85,19 @@
 
   {#if !validRange}
     <Callout.Root variant="destructive">
-      <Callout.Title>期間を直してください</Callout.Title>
+      <Callout.Title>期間が正しくありません</Callout.Title>
       <Callout.Description
-        >期間は 1〜366 日で、終了日は開始日より後にしてください。</Callout.Description
+        >期間は 1〜366 日の範囲で、終了日を開始日より後にしてください。</Callout.Description
       >
     </Callout.Root>
   {:else if stale}
     <Callout.Root>
-      <Callout.Title>まだ集計しきれていません</Callout.Title>
+      <Callout.Title>集計が完了していません</Callout.Title>
       <Callout.Description>
         {stale.pendingSources} / {stale.sources}
-        のエージェントが未集計か古いままです（最も古い確認 {formatTime(stale.oldestCheckedAt)}）。
+        のエージェントは未集計か、集計が古いままです（最も古い集計 {formatTime(
+          stale.oldestCheckedAt,
+        )}）。
       </Callout.Description>
     </Callout.Root>
   {/if}
@@ -109,7 +111,7 @@
           <Table.Head class="text-end">失敗</Table.Head>
           <Table.Head class="text-end">トークン</Table.Head>
           <Table.Head class="text-end">従量課金（カタログ価格）</Table.Head>
-          <Table.Head class="text-end">サブスクリプション（API 換算の参考）</Table.Head>
+          <Table.Head class="text-end">サブスクリプション（API 料金換算の参考値）</Table.Head>
           <Table.Head class="text-end">不明</Table.Head>
         </Table.Row>
       </Table.Header>
@@ -148,15 +150,15 @@
 
     {#if failed}
       <ReadFailed
-        title="使用量を読めませんでした"
+        title="使用量を読み込めませんでした"
         error={failed.error}
         onretry={() => readAgain(failed)}
       />
     {:else if last?.current?.nextCursor}
       {@const next = last.current.nextCursor}
       <div class="flex items-center gap-3">
-        <p class="text-sm text-muted-foreground">この期間にはまだ続きがあります。</p>
-        <Button variant="secondary" onclick={() => readMore(next)}>さらに読む</Button>
+        <p class="text-sm text-muted-foreground">この期間のデータには続きがあります。</p>
+        <Button variant="secondary" onclick={() => readMore(next)}>さらに読み込む</Button>
       </div>
     {/if}
   {/if}

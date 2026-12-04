@@ -49,7 +49,7 @@
 <div class="flex flex-col gap-6">
   {#if agents.error}
     <ReadFailed
-      title="エージェントを読めませんでした"
+      title="エージェントを読み込めませんでした"
       error={agents.error}
       onretry={() => readAgain(agents)}
     />
@@ -91,7 +91,7 @@
           <Table.Cell>
             <Badge variant={statusVariant(agent)}>{LIFECYCLE_WORDS[agent.status]}</Badge>
             {#if agent.purgeAfter}
-              <div class="text-xs text-muted-foreground">{formatTime(agent.purgeAfter)} に消去</div>
+              <div class="text-xs text-muted-foreground">{formatTime(agent.purgeAfter)} に削除</div>
             {/if}
           </Table.Cell>
           <Table.Cell class="text-end whitespace-nowrap tabular-nums">
@@ -113,8 +113,8 @@
                         >
                         <AlertDialog.Description>
                           {action === 'delete'
-                            ? 'すぐにすべての実行を止め、7日後に設定・記憶・履歴・ファイルを消去します。'
-                            : '実行を止めます。履歴と記憶と設定は残り、復元できます。'}
+                            ? '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
+                            : '実行を止めます。履歴・記憶・設定は残り、あとで復元できます。'}
                         </AlertDialog.Description>
                       </AlertDialog.Header>
                       <AlertDialog.Footer>

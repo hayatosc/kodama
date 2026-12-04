@@ -195,7 +195,7 @@ describe('lookOf', () => {
     expect(lookOf(unanswered, 5000)).toEqual({ pose: 'tilt', mark: '?' })
     const broken = play([event.runStart(1), event.unanswered(1, 'model_error'), event.runEnd(1)])
     expect(lookOf(broken, 5000)).toEqual({ pose: 'error' })
-    expect(activityOf(broken)).toBe('答えられませんでした')
+    expect(activityOf(broken)).toBe('応答できませんでした')
   })
 
   test('stretches when a reservation wakes it, and a new run ends a passing pose', () => {
@@ -222,10 +222,10 @@ describe('activityOf', () => {
       ),
       event.toolStart('t2', 'contact_agent', { target: 'research' }),
     ])
-    expect(activityOf(contact)).toBe('research の返事待ち')
-    expect(activityOf(contact, () => 'Research')).toBe('Research の返事待ち')
+    expect(activityOf(contact)).toBe('research の返信待ち')
+    expect(activityOf(contact, () => 'Research')).toBe('Research の返信待ち')
     expect(activityOf(play([event.runStart(1), event.messageStart(), event.text('骨')]))).toBe(
-      '返答を書いています',
+      '返答を作成しています',
     )
     expect(
       activityOf(play([event.runStart(1), event.thinking('一行目\n公式と突き合わせ中')])),
