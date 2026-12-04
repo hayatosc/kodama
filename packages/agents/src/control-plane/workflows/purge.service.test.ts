@@ -676,6 +676,47 @@ describe('purge', () => {
     expect(actions).not.toContain('agent.purge')
   })
 
+  it('reports no held purge for a run whose lease was taken over by a run that finished it', async () => {
+    const agentId = await newAgentId()
+    await agentService().deleteAgent(agentId)
+    await updateAgentPurgeState(management, { agentId, purgeState: 'done' })
+    const gate = Promise.withResolvers<void>()
+    const reached = Promise.withResolvers<void>()
+    let ending = false
+    const real = managementDb(env.MANAGEMENT_DB)
+    const stalled = new Proxy(real, {
+      get(target, key) {
+        if (key === 'prepare')
+          return (sql: string) => {
+            if (sql.includes("SET status = 'deleted'")) ending = true
+            return target.prepare(sql)
+          }
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            if (ending) {
+              ending = false
+              reached.resolve()
+              await gate.promise
+            }
+            return target.batch(statements)
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const stale = continuePurge({ ...call(later()), db: stalled }, agentId)
+    await reached.promise
+    const now = Date.now.bind(Date)
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + 16 * 60_000)
+    expect((await continuePurge(call(later()), agentId)).row.status).toBe('deleted')
+    clock.mockRestore()
+    gate.resolve()
+
+    const result = await stale
+    expect(result.row.status).toBe('deleted')
+    expect(result.held).toBeNull()
+  })
+
   it('erases and refuses a call that wakes the object once the purge decided to remove it', async () => {
     const agentId = await newAgentId()
     await holdStatus(agentId, 'active')
