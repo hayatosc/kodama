@@ -8,8 +8,9 @@
  *    skills, task progress, extraction checkpoint, and archive segment rows are deleted in bounded
  *    batches;
  * 3. `archive`: its transcript archive and artifacts in R2, a bounded number of pages per run;
- * 4. `object`: its last usage is ingested, then the object's storage and alarm are removed and the
- *    registry row becomes a `deleted` tombstone.
+ * 4. `object`: its last usage is ingested;
+ * 5. `done`: the object's storage and alarm are removed and the registry row becomes a `deleted`
+ *    tombstone.
  *
  * Shared-space records, shared credentials, daily usage totals, and the audit log stay.
  *
@@ -150,10 +151,15 @@ async function purgeArchive(call: PurgeCall, row: AgentRow): Promise<boolean> {
 async function purgeObject(call: PurgeCall, row: AgentRow): Promise<boolean> {
   // Usage the object recorded but the daily totals have not ingested would be lost with it.
   if (!(await drainUsage(call, row, USAGE_PAGES))) return false
+  await advance(call, row, 'object', 'done')
+  return true
+}
+
+// A separate step from the drain, so a retry after the storage is gone does not read it again.
+async function removeObject(call: PurgeCall, row: AgentRow): Promise<boolean> {
   await call.env.AGENTS.getByName(row.objectName).purgeStorage()
   await runBatch(call.db, [
     ...purgedStatements(call.db, { agentId: row.agentId, updatedAt: call.now }),
-    stepAudit(call, row, 'object'),
     auditIgnoreStatement(call.db, {
       opId: `agent.purge:${row.agentId}`,
       at: call.now,
@@ -166,14 +172,12 @@ async function purgeObject(call: PurgeCall, row: AgentRow): Promise<boolean> {
   return true
 }
 
-const STEPS: Record<
-  Exclude<PurgeState, 'done'>,
-  (call: PurgeCall, row: AgentRow) => Promise<boolean>
-> = {
+const STEPS: Record<PurgeState, (call: PurgeCall, row: AgentRow) => Promise<boolean>> = {
   management: purgeManagement,
   memory: purgeMemory,
   archive: purgeArchive,
   object: purgeObject,
+  done: removeObject,
 }
 
 /**
@@ -192,8 +196,7 @@ export async function purgeAgent(call: PurgeCall, agentId: string): Promise<Agen
       return row
     }
     const state = row.purgeState ?? 'management'
-    if (state === 'done') return row
-    if (state !== 'object' && !(await isObjectStopped(call.db, agentId))) {
+    if (state !== 'object' && state !== 'done' && !(await isObjectStopped(call.db, agentId))) {
       await stopDeleting(call, row)
       if (!(await isObjectStopped(call.db, agentId))) return row
     }

@@ -124,6 +124,37 @@ async function r2Keys(agentId: string): Promise<string[]> {
   return keys
 }
 
+/**
+ * Memory rows of another agent, seeded beside the purged one's; `counts` reads them, so a test can
+ * show the purge left them alone.
+ */
+async function bystanderMemory() {
+  const agentId = uuidv7()
+  await insertTestSkills(db, { agentId, count: 3 })
+  const record = await write({
+    scope: agentScope(agentId),
+    kind: 'fact',
+    content: 'Bystander',
+    sourceAgentId: agentId,
+  })
+  const task = `${agentId}/task-1`
+  await insertTestLedgerRows(db, { target: 'record', targetId: record, count: 2 })
+  await insertTestLedgerRows(db, { target: 'task', targetId: task, count: 2 })
+  await insertTestRevisionClaims(db, { target: 'record', targetId: record, count: 2 })
+  await insertTestRevisionClaims(db, { target: 'task', targetId: task, count: 2 })
+  await runBatch(db, [claimRevision(db, context(), 'checkpoint', agentId, 1)])
+  const counts = async () => ({
+    skills: await countAgentSkills(db, agentId),
+    records: await listActiveRecordContents(db, agentScope(agentId)),
+    ledger: (await countLedgerRows(db, record)) + (await countLedgerRows(db, task)),
+    claims:
+      (await countRevisionClaims(db, record)) +
+      (await countRevisionClaims(db, task)) +
+      (await countRevisionClaims(db, agentId)),
+  })
+  return { counts, before: await counts() }
+}
+
 describe('delete', () => {
   it('refuses execution and management at once, and is idempotent', async () => {
     const agentId = await newAgentId()
@@ -420,8 +451,28 @@ describe('purge', () => {
     expect(await storedNames(agentId)).toEqual([])
   })
 
+  it('finishes a removal whose outcome was lost without reading the removed storage', async () => {
+    const agentId = await newAgentId()
+    await agentService().deleteAgent(agentId)
+    const purge = vi.spyOn(Agent.prototype, 'purgeStorage').mockImplementationOnce(async function (
+      this: Agent,
+    ) {
+      purge.mockRestore()
+      await this.purgeStorage()
+      throw new Error('connection lost')
+    })
+    await expect(purgeLater(agentId)).rejects.toThrow('connection lost')
+    expect((await findAgentById(management, agentId))?.purgeState).toBe('done')
+
+    const acknowledge = vi.spyOn(Agent.prototype, 'acknowledgeUsage')
+    expect(await purgeLater(agentId)).toMatchObject({ status: 'deleted', purgeState: 'done' })
+    expect(acknowledge).not.toHaveBeenCalled()
+    expect(await storedNames(agentId)).toEqual([])
+  })
+
   it('removes at most a batch of each memory table at a time, revision claims included', async () => {
     const agentId = uuidv7()
+    const bystander = await bystanderMemory()
     await insertTestSkills(db, { agentId, count: 1_200 })
     const own = await write({
       scope: agentScope(agentId),
@@ -443,10 +494,12 @@ describe('purge', () => {
     )
     expect(claims).toEqual([])
     expect(await listActiveRecordContents(db, agentScope(agentId))).toEqual([])
+    expect(await bystander.counts()).toEqual(bystander.before)
   })
 
   it('shares one batch limit between the record and the skill and task rows of a table', async () => {
     const agentId = uuidv7()
+    const bystander = await bystanderMemory()
     const own = await write({
       scope: agentScope(agentId),
       kind: 'fact',
@@ -469,6 +522,7 @@ describe('purge', () => {
     while ((await purgeAgentMemoryBatch(db, agentId, 500)) > 0);
     expect(await ledger()).toBe(0)
     expect(await claims()).toBe(0)
+    expect(await bystander.counts()).toEqual(bystander.before)
   })
 
   it('archives no more of a deleted agent', async () => {

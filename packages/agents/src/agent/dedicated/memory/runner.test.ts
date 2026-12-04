@@ -33,13 +33,14 @@ import { jobRow, settleJob } from '../../local-db/memory-jobs.repository.ts'
 import {
   listAllUsage,
   listMemoryLedgerByAction,
+  updateAgentStatus,
   updateMemoryJobNotBefore,
   updateReopenRunningMemoryJobRaw,
 } from '../../../testing/test-db.repository.ts'
 import { waitForAnswer } from '../../../testing/rpc.ts'
 // Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
 import '@earendil-works/pi-ai/api/openai-responses'
-import { newAgentId, seedOnce } from '../../../testing/management.ts'
+import { management, newAgentId, seedOnce } from '../../../testing/management.ts'
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
@@ -288,6 +289,42 @@ describe('retries', () => {
 })
 
 describe('memory job recovery', () => {
+  it('declines a job recovered for a removed agent without resuming its model work', async () => {
+    const sourceAgentId = await newAgentId()
+    const model = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (_input, init) =>
+        toolResults(requestBody(init)) === 0
+          ? toolCallResponse({ name: 'memory_decline', arguments: { reason: 'test' } })
+          : textResponse('Declined.'),
+      )
+    const stub = memoryAgent()
+    const { jobId } = await stub.enqueue({
+      kind: 'remember',
+      sourceAgentId,
+      content: 'Recovered after removal',
+      sourceEntries: { from: 1, to: 1 },
+    })
+    await expect
+      .poll(async () => stub.jobStatus(jobId), { timeout: 10_000 })
+      .toMatchObject({ status: 'settled', attempts: 1 })
+    const calls = model.mock.calls.length
+
+    await runInDurableObject(stub, async (_instance, state) => {
+      const local = await openLocalDb(state.storage)
+      updateReopenRunningMemoryJobRaw(local.sql, { jobId })
+      await setAlarm(state.storage, 'jobs', Date.now() + 60_000)
+    })
+    await updateAgentStatus(management, { agentId: sourceAgentId, status: 'deleting' })
+    await evictDurableObject(stub)
+    await runDurableObjectAlarm(stub)
+
+    await expect
+      .poll(async () => stub.jobStatus(jobId), { timeout: 10_000 })
+      .toMatchObject({ status: 'settled', outcome: 'declined', attempts: 1 })
+    expect(model.mock.calls.length).toBe(calls)
+  })
+
   it('settles a completed Pi submission after eviction without another model call or write', async () => {
     const sourceAgentId = await newAgentId()
     const content = 'Deploy only after the checks pass.'
