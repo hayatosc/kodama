@@ -257,7 +257,11 @@
       <SettingsList.Value label="予約はありません" value="" />
     {/each}
     {#if next !== undefined}
-      <SettingsList.Value label="次の起動" value={formatNextRun(next, now)} valueClass="text-xs" />
+      <SettingsList.Value
+        label="次回の実行"
+        value={formatNextRun(next, now)}
+        valueClass="text-xs"
+      />
     {/if}
   </SettingsList.Root>
 {/snippet}

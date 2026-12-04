@@ -23,7 +23,7 @@ import type {
 export const LIFECYCLE_WORDS: Record<AgentStatus, string> = {
   provisioning: '準備中',
   active: '稼働中',
-  pausing: '停止中',
+  pausing: '停止処理中',
   paused: '一時停止',
   archived: 'アーカイブ',
   deleting: '削除待ち',
@@ -105,7 +105,7 @@ export function formatUsd(amount: number): string {
 
 /**
  * One usage amount of a group, worded so it never reads as a measurement it is not: 「不明」
- * when no attempt reported anything, and 「少なくとも」 before a lower bound, which partial
+ * when no attempt reported anything, and 「以上」 after a lower bound, which partial
  * reports and attempts of unknown usage make it (docs/usage.md).
  */
 export function usageAmount(
@@ -116,7 +116,7 @@ export function usageAmount(
   const measured = group.reported.attempts + group.partial.attempts
   if (measured === 0 && group.unknown > 0) return '不明'
   const value = format(pick(group.reported) + pick(group.partial))
-  return group.partial.attempts > 0 || group.unknown > 0 ? `少なくとも ${value}` : value
+  return group.partial.attempts > 0 || group.unknown > 0 ? `${value} 以上` : value
 }
 
 /**
@@ -269,9 +269,9 @@ export function usageLabel(
 export const CHECK_WORDS: Record<ConsistencyCheck, string> = {
   credential_status: '失効した認証情報',
   coverage: '認証情報のないモデル',
-  unused_grant: '使われない許可',
-  stuck_purge: '止まった削除',
-  orphan_memory: '持ち主のいない記憶',
+  unused_grant: '未使用の権限',
+  stuck_purge: '停止した削除処理',
+  orphan_memory: '所有者のいない記憶',
   version_drift: '未適用の設定',
 }
 

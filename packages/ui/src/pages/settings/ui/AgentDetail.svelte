@@ -128,13 +128,15 @@
     // The editor is locked until the write ends, so nothing typed meanwhile is lost.
     saving = true
     try {
-      const saved = await report({ done: '新しい版を書きました', failed: '書けませんでした' }, () =>
-        writeConfig({
-          agentId,
-          expectedVersion: editing?.version ?? 0,
-          settingsJson,
-          ...(comment.trim() ? { comment: comment.trim() } : {}),
-        }),
+      const saved = await report(
+        { done: '新しいバージョンを保存しました', failed: '保存できませんでした' },
+        () =>
+          writeConfig({
+            agentId,
+            expectedVersion: editing?.version ?? 0,
+            settingsJson,
+            ...(comment.trim() ? { comment: comment.trim() } : {}),
+          }),
       )
       if (saved) {
         editing = undefined
@@ -154,8 +156,9 @@
 
   function rollback(toVersion: number): Promise<unknown> {
     const expectedVersion = config?.version ?? 0
-    return report({ done: `版 ${toVersion} の内容に戻しました`, failed: '戻せませんでした' }, () =>
-      rollbackConfig({ agentId, toVersion, expectedVersion }),
+    return report(
+      { done: `バージョン ${toVersion} の内容に戻しました`, failed: '戻せませんでした' },
+      () => rollbackConfig({ agentId, toVersion, expectedVersion }),
     )
   }
 </script>
@@ -172,7 +175,7 @@
 
   {#if loaded.error}
     <ReadFailed
-      title="このエージェントを読めませんでした"
+      title="このエージェントを読み込めませんでした"
       error={loaded.error}
       onretry={() => readAgain(loaded)}
     />
@@ -181,9 +184,9 @@
   {#if agent}
     {#if agent.status === 'deleting'}
       <Callout.Root variant="destructive">
-        <Callout.Title>削除待ちです</Callout.Title>
+        <Callout.Title>削除予定です</Callout.Title>
         <Callout.Description>
-          {formatTime(agent.purgeAfter)} 以降の毎日の処理で、設定・記憶・履歴・ファイルを消去します。
+          {formatTime(agent.purgeAfter)} 以降の定期処理で、設定・記憶・履歴・ファイルを削除します。
         </Callout.Description>
       </Callout.Root>
     {/if}
@@ -200,8 +203,8 @@
                 >
                 <AlertDialog.Description>
                   {action === 'delete'
-                    ? 'すぐにすべての実行を止め、7日後に設定・記憶・履歴・ファイルを消去します。'
-                    : '実行を止めます。履歴と記憶と設定は残り、復元できます。'}
+                    ? '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
+                    : '実行を止めます。履歴・記憶・設定は残り、あとで復元できます。'}
                 </AlertDialog.Description>
               </AlertDialog.Header>
               <AlertDialog.Footer>
@@ -245,7 +248,7 @@
                 maxlength={48}
                 readonly={renaming}
               />
-              <Field.Description>空にすると外します</Field.Description>
+              <Field.Description>空欄にするとスラッグを削除します</Field.Description>
             </Field.Root>
             <div class="sm:col-span-2">
               <Button type="submit" variant="secondary" disabled={renaming}>変更</Button>
@@ -256,17 +259,17 @@
 
       <Card.Root>
         <Card.Header>
-          <Card.Title>設定（版 {editing?.version ?? config.version}）</Card.Title>
+          <Card.Title>設定（バージョン {editing?.version ?? config.version}）</Card.Title>
           <Card.Description>
-            適用済み {agent.appliedVersion} / 要求 {agent.desiredVersion}
+            適用済み {agent.appliedVersion} / 最新 {agent.desiredVersion}
           </Card.Description>
         </Card.Header>
         <Card.Content class="flex flex-col gap-4">
           {#if stale}
             <Callout.Root>
-              <Callout.Title>ほかで新しい版 {config.version} が書かれました</Callout.Title>
+              <Callout.Title>別の場所でバージョン {config.version} が保存されました</Callout.Title>
               <Callout.Description>
-                このまま書くと衝突します。編集を捨てて読み直してください。
+                このまま保存すると競合します。編集内容を破棄して読み込み直してください。
               </Callout.Description>
             </Callout.Root>
           {/if}
@@ -290,25 +293,25 @@
           </Field.Root>
           <div class="flex gap-2">
             <Button disabled={!dirty || saving || reloading} onclick={() => void save()}
-              >新しい版を書く</Button
+              >新しいバージョンとして保存</Button
             >
             <Button
               variant="ghost"
               disabled={saving || reloading || (!dirty && !stale)}
               onclick={() => void reload()}
             >
-              読み直す
+              読み込み直す
             </Button>
           </div>
         </Card.Content>
       </Card.Root>
 
-      <Table.Root label="版の履歴">
+      <Table.Root label="バージョン履歴">
         <Table.Header>
           <Table.Row>
-            <Table.Head class="text-end">版</Table.Head>
+            <Table.Head class="text-end">バージョン</Table.Head>
             <Table.Head>日時</Table.Head>
-            <Table.Head>由来</Table.Head>
+            <Table.Head>変更元</Table.Head>
             <Table.Head>メモ</Table.Head>
             <Table.Head class="text-end">戻す</Table.Head>
           </Table.Row>
@@ -320,7 +323,7 @@
               <Table.Cell class="whitespace-nowrap tabular-nums"
                 >{formatTime(version.createdAt)}</Table.Cell
               >
-              <Table.Cell>{version.source === 'operator' ? '操作' : 'システム'}</Table.Cell>
+              <Table.Cell>{version.source === 'operator' ? '手動' : 'システム'}</Table.Cell>
               <Table.Cell>{version.comment ?? ''}</Table.Cell>
               <Table.Cell class="text-end">
                 {#if version.version !== config.version}
@@ -335,18 +338,18 @@
       </Table.Root>
       {#if olderFailed}
         <ReadFailed
-          title="古い版を読めませんでした"
+          title="古いバージョンを読み込めませんでした"
           error={olderFailed.error}
           onretry={() => readAgain(olderFailed)}
         />
       {:else if nextBefore !== undefined}
         <div class="flex items-center gap-3">
-          <p class="text-sm text-muted-foreground">これより古い版があります。</p>
+          <p class="text-sm text-muted-foreground">さらに古いバージョンがあります。</p>
           <Button
             variant="secondary"
             onclick={() => (opened = { ...opened, [agentId]: olderPages.length + 1 })}
           >
-            さらに読む
+            さらに読み込む
           </Button>
         </div>
       {/if}

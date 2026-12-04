@@ -128,7 +128,7 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   credentials (register an API key once, sign in with ChatGPT by pasting the callback address,
   log in again for a `needs_reauth` credential and move its agents to the new one, assign, revoke
   after reading who it reaches, and unassign, a revoked one too), usage with its freshness (an
-  amount nothing reported reads 「不明」, and one with partial or unknown attempts 「少なくとも」),
+  amount nothing reported reads 「不明」, and one with partial or unknown attempts ends in 「以上」),
   the audit log, and
   the consistency report. `model/admin.ts` holds their words, the moves each state allows (mirroring
   the agents' lifecycle table), and formatting. The workspace's settings button opens it. There is
