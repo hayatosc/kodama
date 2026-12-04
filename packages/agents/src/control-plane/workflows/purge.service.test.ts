@@ -42,6 +42,8 @@ import {
   updateAgentPurgeState,
   updateAgentStatus,
   updateAgentVersions,
+  getUsageIngestionByAgent,
+  upsertTestIngestionCaughtUp,
 } from '../../testing/test-db.repository.ts'
 import { defaultAgentSettings } from '../config.ts'
 import { managementDb } from '../db.ts'
@@ -612,6 +614,66 @@ describe('purge', () => {
 
     expect((await stale).held).toBe('lease')
     expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
+    // Nothing else of the step committed either: its configuration and its audit row.
+    expect(
+      (await listAllConfigVersions(management)).filter((row) => row.agentId === agentId),
+    ).not.toEqual([])
+    const actions = (await listAuditByTarget(management, { targetId: agentId })).map(
+      (row) => row.action,
+    )
+    expect(actions).not.toContain('agent.purge.management')
+  })
+
+  it('removes nothing more for a run that lost its lease before deciding the agent purged', async () => {
+    const agentId = await newAgentId()
+    await agentService().deleteAgent(agentId)
+    await updateAgentPurgeState(management, { agentId, purgeState: 'done' })
+    await upsertTestIngestionCaughtUp(management, { at: Date.now() })
+    const gate = Promise.withResolvers<void>()
+    const reached = Promise.withResolvers<void>()
+    let ending = false
+    const real = managementDb(env.MANAGEMENT_DB)
+    const stalled = new Proxy(real, {
+      get(target, key) {
+        if (key === 'prepare')
+          return (sql: string) => {
+            if (sql.includes("SET status = 'deleted'")) ending = true
+            return target.prepare(sql)
+          }
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            if (ending) {
+              ending = false
+              reached.resolve()
+              await gate.promise
+            }
+            return target.batch(statements)
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const stale = continuePurge({ ...call(later()), db: stalled }, agentId)
+    await reached.promise
+    const takeover = Date.now() + 16 * 60_000
+    expect(
+      await claimPurgeLease(management, {
+        agentId,
+        leaseId: uuidv7(),
+        now: takeover,
+        until: takeover + 15 * 60_000,
+      }),
+    ).toBe(true)
+    gate.resolve()
+
+    expect((await stale).held).toBe('lease')
+    expect((await findAgentById(management, agentId))?.status).toBe('deleting')
+    // The usage checkpoint stays, so a late usage page cannot start counting from zero again.
+    expect(await getUsageIngestionByAgent(management, { agentId })).not.toBeNull()
+    const actions = (await listAuditByTarget(management, { targetId: agentId })).map(
+      (row) => row.action,
+    )
+    expect(actions).not.toContain('agent.purge')
   })
 
   it('erases and refuses a call that wakes the object once the purge decided to remove it', async () => {
