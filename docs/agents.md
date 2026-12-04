@@ -386,17 +386,20 @@ Creation moves an agent from `provisioning` to `active`.
 [`src/control-plane/workflows/lifecycle.service.ts`](../packages/agents/src/control-plane/workflows/lifecycle.service.ts)
 carries out the moves of working agents; dedicated agents have none. Each move writes the registry
 row and its audit row (`agent.pause`, `agent.pause.complete`, `agent.resume`, `agent.archive`,
-`agent.restore`) in one batch, guarded by the state it moves from, then has the object take the
-registry's state. The object reads the registry itself, one sync at a time, so a sync or a stop
+`agent.restore`) in one batch, both guarded by the state and row version it moves from, so only the
+move that lands is audited, even when a losing move chose the same time. It then has the object
+take the registry's state. The object reads the registry itself, one sync at a time, so a sync or a stop
 that arrives after a later move still leaves the later state, and a late stop never cancels work
 admitted after a resume or a restore. The audit row's `op_id` names the row version the move left,
 so racing moves from one state are audited once. Asking for the state an agent is already in is a
-harmless repeat; any other move outside the table is refused with `lifecycle_conflict:`.
+harmless repeat, as is a pause that finds the agent paused by another request after it read the
+agent; any other move outside the table is refused with `lifecycle_conflict:`.
 
 Each move is also guarded by the row version it read (`updated_at`), so a move that read a state the
 agent has since left and come back to changes nothing and decides again from the latest row. Every
-write of an agent row, a rename or a new desired version included, moves `updated_at` past its
-previous value even when the writer's clock is behind, so no row version is used twice.
+change of an agent's lifecycle state, name, or desired version moves `updated_at` past its previous
+value even when the writer's clock is behind, so no row version is used twice. Confirming the
+object's state (`object_status`) and reporting the applied version do not move it.
 
 The registry records the state each object last confirmed taking (`agents.object_status`). Every
 status write clears it, and a confirmation counts only for the row version it came from, so a
@@ -414,15 +417,17 @@ object has stopped.
   request, and withdraws queued input, whose submissions settle `unanswered`. Then the agent moves to
   `paused`. A pause interrupted before that is finished by the daily reconciliation. While paused,
   due reservations are refused (`admission_refused`), inbox events and messages from other agents
-  are refused, and idle extraction queues no memory work; its pending activity is extracted after
-  the agent resumes. The object's copy is durable, so a restart or eviction keeps the agent paused.
+  are refused, and idle extraction queues no memory work, checked again right before its entries
+  are queued; its pending activity is extracted after the agent resumes. The object's copy is durable, so a restart or eviction keeps the agent paused.
 - **Resume** (`resumeAgent`): `paused` or `pausing` → `active`.
 - **Archive** (`archiveAgent`): `active` or `paused` → `archived`. Execution stops as with a pause.
   History, memory, configuration, notifications, and usage stay readable; nothing can be sent.
 - **Restore** (`restoreAgent`): `archived` → `active`.
 
 - **Delete** (`deleteAgent`): `provisioning`, `active`, `paused`, or `archived` → `deleting`, with
-  `purge_after` seven days later (`agent.delete`). From then on everything is refused: chat,
+  `purge_after` seven days later (`agent.delete`). Like the other moves it is guarded by the row
+  version it read, so a delete that read a state the agent has since left and come back to decides
+  again and counts the seven days from the row it moves. From then on everything is refused: chat,
   reads through `AgentService`, configuration writes and renames, reservations, inbox events,
   messages from other agents, memory jobs about the agent, credential grants and assignments
   (`credential_unavailable:`; `assignCredential(…, 'all')` skips deleted agents), and model

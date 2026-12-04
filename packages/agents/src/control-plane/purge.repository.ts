@@ -16,12 +16,18 @@ import { queries } from './queries/index.ts'
 export type PurgeState = (typeof PURGE_STATES)[number]
 
 /**
- * Prepare the move of a working agent from `expected` to `deleting`, starting its purge at the
- * management step once `purgeAfter` has passed.
+ * Prepare the move of a working agent from `expected` as of row version `expectedAt` to `deleting`,
+ * starting its purge at the management step once `purgeAfter` has passed.
  */
 export function deleteAgentStatement(
   db: ManagementDb,
-  params: { agentId: string; expected: AgentStatus; purgeAfter: number; updatedAt: number },
+  params: {
+    agentId: string
+    expected: AgentStatus
+    expectedAt: number
+    purgeAfter: number
+    updatedAt: number
+  },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateAgentDelete, params)
 }
