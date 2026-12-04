@@ -27,6 +27,7 @@ import { memoryDb } from '../../memory/store/db.ts'
 import { listMemoryAgentIds } from '../../memory/store/purge.repository.ts'
 import type { ConsistencyCheck, ConsistencyFinding, ConsistencyReport } from '../../protocol.ts'
 import { auditStatement } from '../audit.service.ts'
+import { PURGE_STATES } from '../db.ts'
 import {
   expireGrantStatements,
   listAgentStatuses,
@@ -85,6 +86,12 @@ async function credentialStatus(call: PurgeCall, cursor: string): Promise<CheckR
       agentId: row.agentId,
       credentialId: row.credentialId,
       detail: `${row.provider} credential is ${row.credentialStatus}`,
+      facts: {
+        provider: row.provider,
+        ...(row.credentialStatus === 'revoked' || row.credentialStatus === 'needs_reauth'
+          ? { credentialStatus: row.credentialStatus }
+          : {}),
+      },
       action: 'reported',
     })),
     next: nextCursor(rows.map((row) => row.cursorKey)),
@@ -98,6 +105,7 @@ async function coverage(call: PurgeCall, cursor: string): Promise<CheckResult> {
       check: 'coverage',
       agentId: row.agentId,
       detail: `no credential for ${row.provider ?? 'its model provider'}`,
+      facts: row.provider === null ? {} : { provider: row.provider },
       action: 'reported',
     })),
     next: nextCursor(rows.map((row) => row.agentId)),
@@ -146,6 +154,7 @@ async function unusedGrants(call: PurgeCall, cursor: string): Promise<CheckResul
           agentId: row.agentId,
           credentialId: row.credentialId,
           detail: `grant unused since ${new Date(row.unreferencedSince).toISOString()}`,
+          facts: { unusedSince: row.unreferencedSince },
           action: 'removed',
         },
       })
@@ -185,14 +194,17 @@ async function stuckPurges(call: PurgeCall, cursor: string): Promise<CheckResult
         detail: held
           ? `purge stuck at ${from}; now ${to}, held back by ${HOLD_REASONS[held]}`
           : `purge stuck at ${from}; now ${to}${to === from ? ', continuing within run bounds' : ''}`,
+        facts: { purgeFrom: from, purgeTo: to, ...(held ? { heldBy: held } : {}) },
         action: held && to === from ? 'reported' : 'resumed',
       })
     } catch (error) {
       // One agent's failure is reported and does not hold back the rest of the page.
+      const failure = safeFailure(error)
       findings.push({
         check: 'stuck_purge',
         agentId: row.agentId,
-        detail: `purge stuck at ${from}; resuming failed (${safeFailure(error)})`,
+        detail: `purge stuck at ${from}; resuming failed (${failure})`,
+        facts: { purgeFrom: from, failure },
         action: 'reported',
       })
     }
@@ -218,6 +230,7 @@ async function orphanMemory(call: PurgeCall, cursor: string): Promise<CheckResul
       agentId,
       detail:
         status === undefined ? 'memory of an unregistered agent' : 'memory of a deleted agent',
+      facts: { agentStatus: status === undefined ? 'unregistered' : 'deleted' },
       action: 'reported',
     })
   }
@@ -233,6 +246,7 @@ async function versionDrift(call: PurgeCall, cursor: string): Promise<CheckResul
   const findings: ConsistencyFinding[] = []
   for (const row of rows) {
     const drift = `applied ${row.appliedVersion} of ${row.currentVersion}`
+    const versions = { appliedVersion: row.appliedVersion, currentVersion: row.currentVersion }
     try {
       const apply = await pushDesired(call, row.agentId)
       const advanced = apply.appliedVersion > row.appliedVersion
@@ -242,13 +256,19 @@ async function versionDrift(call: PurgeCall, cursor: string): Promise<CheckResul
         detail: advanced
           ? `${drift}; after re-push ${apply.appliedVersion}`
           : `${drift}; re-push did not apply (${apply.state})`,
+        facts: {
+          ...versions,
+          repush: { state: apply.state, appliedVersion: apply.appliedVersion },
+        },
         action: advanced ? 'repushed' : 'reported',
       })
     } catch (error) {
+      const failure = safeFailure(error)
       findings.push({
         check: 'version_drift',
         agentId: row.agentId,
-        detail: `${drift}; re-push failed (${safeFailure(error)})`,
+        detail: `${drift}; re-push failed (${failure})`,
+        facts: { ...versions, failure },
         action: 'reported',
       })
     }
@@ -286,6 +306,26 @@ const ReportSchema = v.object({
       agentId: v.string(),
       credentialId: v.optional(v.string()),
       detail: v.string(),
+      facts: v.optional(
+        v.object({
+          provider: v.optional(v.string()),
+          credentialStatus: v.optional(v.picklist(['revoked', 'needs_reauth'])),
+          unusedSince: v.optional(v.number()),
+          purgeFrom: v.optional(v.picklist(PURGE_STATES)),
+          purgeTo: v.optional(v.picklist([...PURGE_STATES, 'deleted'])),
+          heldBy: v.optional(v.picklist(['lease', 'stop', 'usage', 'memory_job'])),
+          agentStatus: v.optional(v.picklist(['unregistered', 'deleted'])),
+          appliedVersion: v.optional(v.number()),
+          currentVersion: v.optional(v.number()),
+          repush: v.optional(
+            v.object({
+              state: v.picklist(['applied', 'pending', 'stale', 'failed']),
+              appliedVersion: v.number(),
+            }),
+          ),
+          failure: v.optional(v.string()),
+        }),
+      ),
       action: v.picklist(['reported', 'removed', 'resumed', 'repushed']),
     }),
   ),

@@ -73,8 +73,11 @@
     return ids.map((id) => names.get(id) ?? id).join('、')
   }
 
-  async function register(event: SubmitEvent): Promise<void> {
+  async function register(
+    event: SubmitEvent & { currentTarget: EventTarget & HTMLFormElement },
+  ): Promise<void> {
     event.preventDefault()
+    const form = event.currentTarget
     registering = true
     try {
       const inputs = { provider, secret }
@@ -84,7 +87,11 @@
       )
       if (done) {
         registrations.done()
-        // The key leaves the page once it is stored; it is never shown again.
+        // The key leaves the page once it is stored; it is never shown again. Only a form reset
+        // clears :user-invalid, which would otherwise outline the emptied field as an error.
+        const kept = provider
+        form.reset()
+        provider = kept
         secret = ''
       }
     } finally {
@@ -252,8 +259,12 @@
               </div>
             {/if}
           </Table.Cell>
-          <Table.Cell class="tabular-nums">{formatTime(credential.lastUsedAt)}</Table.Cell>
-          <Table.Cell class="tabular-nums">{formatTime(credential.expiresAt)}</Table.Cell>
+          <Table.Cell class="whitespace-nowrap tabular-nums"
+            >{formatTime(credential.lastUsedAt)}</Table.Cell
+          >
+          <Table.Cell class="whitespace-nowrap tabular-nums"
+            >{formatTime(credential.expiresAt)}</Table.Cell
+          >
           <Table.Cell>
             {#if actions.unassign}
               {#if targets === undefined && holders?.error}
@@ -375,4 +386,7 @@
       {/each}
     </Table.Body>
   </Table.Root>
+  {#if list.current?.length === 0}
+    <p class="text-sm text-muted-foreground">まだ登録されていません。</p>
+  {/if}
 </div>

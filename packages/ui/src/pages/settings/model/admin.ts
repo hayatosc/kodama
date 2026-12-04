@@ -11,6 +11,8 @@ import type {
   AgentStatus,
   AgentSummary,
   ConsistencyCheck,
+  ConsistencyFacts,
+  ConsistencyFinding,
   CredentialCoverage,
   CredentialMetadata,
   UsageGroup,
@@ -281,6 +283,86 @@ export const CHECKS: readonly ConsistencyCheck[] = [
   'version_drift',
 ]
 
+/** What each purge step removes (docs/agents.md — Lifecycle). */
+const PURGE_STEP_WORDS: Record<NonNullable<ConsistencyFacts['purgeFrom']>, string> = {
+  management: '設定と権限の削除',
+  memory: '記憶の削除',
+  archive: '会話履歴の削除',
+  object: '使用量の取り込み',
+  done: '本体の削除',
+}
+
+const HOLD_WORDS: Record<NonNullable<ConsistencyFacts['heldBy']>, string> = {
+  lease: '別の削除処理が実行中の',
+  stop: 'エージェントの停止を確認できていない',
+  usage: '終わっていない実行がある',
+  memory_job: '記憶の処理が実行中の',
+}
+
+/**
+ * A consistency finding in words, from its facts. A report stored before findings had facts, or a
+ * check this page does not know, keeps the server's own text.
+ */
+export function findingWords(finding: ConsistencyFinding, name: NameOf): string {
+  const facts = finding.facts
+  if (facts === undefined) return finding.detail
+  const credential =
+    (finding.credentialId === undefined ? undefined : name(finding.credentialId)) ?? '認証情報'
+  switch (finding.check) {
+    case 'credential_status':
+      if (facts.credentialStatus === 'revoked') return `${credential} が失効しています`
+      if (facts.credentialStatus === 'needs_reauth') return `${credential} は再ログインが必要です`
+      break
+    case 'coverage':
+      return facts.provider === undefined
+        ? 'モデルのプロバイダーの認証情報がありません'
+        : `${facts.provider} の認証情報がありません`
+    case 'unused_grant':
+      if (facts.unusedSince !== undefined)
+        return `${formatTime(facts.unusedSince)} から ${credential} を使っていません`
+      break
+    case 'stuck_purge': {
+      if (facts.purgeFrom === undefined) break
+      const from = PURGE_STEP_WORDS[facts.purgeFrom]
+      if (facts.failure !== undefined)
+        return `${from}で止まっていて、再開できませんでした（${facts.failure}）`
+      const to = facts.purgeTo
+      if (to === undefined) break
+      if (to === 'deleted') return `${from}から再開し、削除を終えました`
+      if (facts.heldBy !== undefined) {
+        const hold = HOLD_WORDS[facts.heldBy]
+        return to === facts.purgeFrom
+          ? `${hold}ため、${from}で止まっています`
+          : `${PURGE_STEP_WORDS[to]}まで進めました。${hold}ため、続きを待っています`
+      }
+      return to === facts.purgeFrom
+        ? `${from}を再開しました。続きは次の削除処理で進めます`
+        : `${from}から再開し、${PURGE_STEP_WORDS[to]}まで進めました`
+    }
+    case 'orphan_memory':
+      if (facts.agentStatus === 'unregistered')
+        return '登録されていないエージェントの記憶が残っています'
+      if (facts.agentStatus === 'deleted') return '削除したエージェントの記憶が残っています'
+      break
+    case 'version_drift': {
+      const { appliedVersion: applied, currentVersion: current, repush } = facts
+      if (applied === undefined || current === undefined) break
+      const behind = `適用済みはバージョン ${applied} です`
+      if (facts.failure !== undefined)
+        return `バージョン ${current} を適用し直せませんでした（${facts.failure}）。${behind}`
+      if (repush === undefined) break
+      if (repush.appliedVersion > applied)
+        return repush.appliedVersion >= current
+          ? `バージョン ${current} を適用し直しました`
+          : `バージョン ${repush.appliedVersion} まで適用しました。最新はバージョン ${current} です`
+      if (repush.state === 'pending')
+        return `バージョン ${current} は、エージェントの処理が終わってから適用されます`
+      return `バージョン ${current} を適用できませんでした。${behind}`
+    }
+  }
+  return finding.detail
+}
+
 /**
  * The HTML `pattern` of a slug: 1–48 lowercase letters, digits, or hyphens. Mirrors `SlugSchema`
  * in packages/agents/src/validation.ts, which also refuses UUID-shaped slugs ({@link isSlug}).
@@ -368,8 +450,8 @@ export function auditTarget(entry: { action: string; targetId: string }, name: N
 }
 
 /**
- * An audit row's detail as one line, with times written as times and IDs written as names; an ID
- * with no name is left out. It never holds secrets.
+ * An audit row's detail as one line, with times written as times, IDs written as names, and a key
+ * fingerprint cut to its end; an ID with no name is left out. It never holds secrets.
  */
 export function auditDetail(detail: Record<string, unknown>, name: NameOf): string {
   const named = (value: unknown): string | undefined =>
@@ -380,7 +462,9 @@ export function auditDetail(detail: Record<string, unknown>, name: NameOf): stri
         ? value.flatMap((item) => named(item) ?? []).join(', ')
         : typeof value === 'number' && TIME_KEY.test(key)
           ? formatTime(value)
-          : named(value)
+          : key === 'fingerprint' && typeof value === 'string'
+            ? `…${value.slice(-8)}`
+            : named(value)
       return text === undefined || text === '' ? [] : [`${key}: ${text}`]
     })
     .join('  ')

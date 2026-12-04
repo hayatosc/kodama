@@ -23,6 +23,7 @@ export type TurnItem =
   | { kind: 'event'; key: string; source: string; count: number }
   | { kind: 'thinking'; key: string; text: string }
   | { kind: 'assistant'; key: string; text: string }
+  | { kind: 'failed'; key: string; detail: string }
   | { kind: 'tool'; key: string; toolCallId: string; name: string; args: ToolArgs }
 
 /** How a tool call stands, from its events and its result entry. */
@@ -85,6 +86,11 @@ function textOf(content: unknown): string {
     .join('\n')
 }
 
+/** A string value, or empty for anything else. */
+function stringOf(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
 /** The first message of an entry, if it has one. */
 function firstMessage(entry: EntryRecord): Record<string, unknown> | undefined {
   const message: unknown = entry.model?.[0]
@@ -135,7 +141,12 @@ export function itemsOf(entry: EntryRecord): TurnItem[] {
     case 'pi.assistant': {
       const content: unknown = message?.['content']
       if (!Array.isArray(content)) return []
-      return content.flatMap((block, index): TurnItem[] => {
+      // The provider's error is only on the entry: the run's outcome is not in a later snapshot.
+      const failure: TurnItem[] =
+        message?.['stopReason'] === 'error'
+          ? [{ kind: 'failed', key: `${key}.failed`, detail: stringOf(message['errorMessage']) }]
+          : []
+      const blocks = content.flatMap((block, index): TurnItem[] => {
         if (!isRecord(block)) return []
         const blockKey = `${key}.${index}`
         if (block['type'] === 'thinking' && typeof block['thinking'] === 'string') {
@@ -162,6 +173,7 @@ export function itemsOf(entry: EntryRecord): TurnItem[] {
         }
         return []
       })
+      return [...blocks, ...failure]
     }
     default:
       return []
