@@ -89,19 +89,23 @@
         <Table.Body>
           {#each current.findings as finding, index (index)}
             <Table.Row>
-              <Table.Cell>{CHECK_WORDS[finding.check]}</Table.Cell>
-              <Table.Cell>{name(finding.agentId) ?? '未登録のエージェント'}</Table.Cell>
-              <Table.Cell class="mono-xs break-all">
+              <Table.Cell class="whitespace-nowrap">{CHECK_WORDS[finding.check]}</Table.Cell>
+              <Table.Cell class="whitespace-nowrap"
+                >{name(finding.agentId) ?? '未登録のエージェント'}</Table.Cell
+              >
+              <Table.Cell class="mono-xs min-w-64 break-all">
                 {#if finding.credentialId !== undefined}
                   <span class="font-sans">{name(finding.credentialId) ?? '認証情報'}</span>
                 {/if}
                 {finding.detail}
               </Table.Cell>
-              <Table.Cell>{ACTION_WORDS[finding.action]}</Table.Cell>
+              <Table.Cell class="whitespace-nowrap">{ACTION_WORDS[finding.action]}</Table.Cell>
             </Table.Row>
           {/each}
         </Table.Body>
       </Table.Root>
+    {:else}
+      <p class="text-sm text-muted-foreground">不整合は見つかりませんでした。</p>
     {/if}
   {:else}
     <Empty.Root>

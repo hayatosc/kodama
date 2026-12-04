@@ -102,7 +102,7 @@
     renaming = true
     try {
       const renamed = await report(
-        { done: '名前を変えました', failed: '名前を変えられませんでした' },
+        { done: '名前とスラッグを変更しました', failed: '名前とスラッグを変更できませんでした' },
         () => renameAgent({ agentId, displayName, slug: slug.trim() }),
       )
       if (renamed) loadName({ displayName: renamed.displayName, slug: renamed.slug ?? '' }, true)
@@ -321,8 +321,10 @@
               <Table.Cell class="whitespace-nowrap tabular-nums"
                 >{formatTime(version.createdAt)}</Table.Cell
               >
-              <Table.Cell>{version.source === 'operator' ? '手動' : 'システム'}</Table.Cell>
-              <Table.Cell>{version.comment ?? ''}</Table.Cell>
+              <Table.Cell class="whitespace-nowrap"
+                >{version.source === 'operator' ? '手動' : 'システム'}</Table.Cell
+              >
+              <Table.Cell class="min-w-48">{version.comment ?? ''}</Table.Cell>
               <Table.Cell class="text-end">
                 {#if version.version !== config.version}
                   <Button size="sm" variant="ghost" onclick={() => void rollback(version.version)}>

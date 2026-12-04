@@ -160,6 +160,8 @@
         <p class="text-sm text-muted-foreground">この期間のデータには続きがあります。</p>
         <Button variant="secondary" onclick={() => readMore(next)}>さらに読み込む</Button>
       </div>
+    {:else if last?.current && pages.every((page) => (page.current?.groups.length ?? 0) === 0)}
+      <p class="text-sm text-muted-foreground">この期間の使用量はありません。</p>
     {/if}
   {/if}
 </div>

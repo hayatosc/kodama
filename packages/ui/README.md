@@ -248,7 +248,9 @@ The mockups are built in small steps, each reviewed in Storybook before the next
    Cloudflare Access authentication, remote functions, one merged event stream, and the workspace
    at `/` driven by real registry rows, events, and commands, with an error state when the agents
    Worker cannot be reached and an empty state before the seed.
-10. **Settings** (done): a modal over the workspace with agents (create, lifecycle moves with
+10. **Settings** (done): before the seed, the empty workspace creates the first agent with the
+    newest active credential of each provider once one is registered. A modal over the workspace
+    with agents (create, lifecycle moves with
     confirmation), credentials (registration, assignment, coverage-aware revocation, the re-login
     command for `needs_reauth`), usage, audit, and consistency, and each agent's view with renaming,
     the configuration editor, and version history with rollback. The UI only offers what the server would allow;

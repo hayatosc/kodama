@@ -9,6 +9,7 @@
 import { command, getRequestEvent, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
+import { defaultCredentials } from '#entities/agent/index.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { applyEdit, isListed } from '../model/connect.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
@@ -58,6 +59,23 @@ export const workspace = query(async () => {
     ),
   )
   return { agents, unread, operator: getRequestEvent().locals.operator }
+})
+
+/** Whether the first agent can be made now: some provider has an active credential. */
+export const canCreateFirstAgent = query(
+  async () => Object.keys(defaultCredentials(await service().listCredentials())).length > 0,
+)
+
+/**
+ * Makes the installation's first agent (`seed`) with the newest active credential of each
+ * provider; seeding an installation that already has it changes nothing.
+ */
+export const createFirstAgent = command(async () => {
+  const rpc = service()
+  const primary = defaultCredentials(await rpc.listCredentials())
+  if (Object.keys(primary).length === 0) error(409, 'No active credential')
+  await rpc.seed({ primary })
+  void workspace().refresh()
 })
 
 /** The registered tools and the model catalog. */

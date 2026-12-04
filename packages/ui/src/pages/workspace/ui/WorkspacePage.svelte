@@ -16,8 +16,10 @@
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import {
     agentDetails,
+    canCreateFirstAgent,
     cancelRun,
     catalog,
+    createFirstAgent,
     resolveApproval,
     saveSettings,
     sendInput,
@@ -225,7 +227,24 @@
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
     void readAgain(registry)
     if (currentAgentId) reloads.reload(currentAgentId)
+    else void readAgain(canCreateFirstAgent())
   })
+
+  let creatingFirst = $state(false)
+
+  async function createFirst(): Promise<void> {
+    creatingFirst = true
+    try {
+      await createFirstAgent()
+    } catch (error) {
+      toast('エージェントを作成できませんでした', {
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+      })
+    } finally {
+      creatingFirst = false
+    }
+  }
 
   const reloads = createSettingsReload(
     (agentId) => agentDetails(agentId).refresh(),
@@ -459,22 +478,30 @@
     </Empty.Root>
   </main>
 {:else if registry.current && !mainAgentId}
+  {@const ready = canCreateFirstAgent().current}
   <main class="grid min-h-dvh place-items-center p-6">
     <Empty.Root class="max-w-md">
       <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントはまだいません</Empty.Title>
       <Empty.Description>
-        認証情報を登録してから
-        <code class="mono-sm">pnpm agent seed --credential &lt;id&gt;</code> を実行してください。
+        {ready
+          ? '登録済みの認証情報で最初のエージェントを作成できます。'
+          : '認証情報を登録すると、最初のエージェントを作成できます。'}
       </Empty.Description>
       <Empty.Content>
-        <Button
-          size="sm"
-          variant="secondary"
-          onclick={() => openSettings({ section: 'credentials' })}
-        >
-          設定を開く
-        </Button>
+        {#if ready}
+          <Button size="sm" disabled={creatingFirst} onclick={() => void createFirst()}>
+            最初のエージェントを作成
+          </Button>
+        {:else}
+          <Button
+            size="sm"
+            variant="secondary"
+            onclick={() => openSettings({ section: 'credentials' })}
+          >
+            認証情報を登録
+          </Button>
+        {/if}
       </Empty.Content>
     </Empty.Root>
   </main>

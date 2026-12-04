@@ -6,7 +6,6 @@ import {
   credentialActions,
   credentialTargets,
   currentChoice,
-  defaultCredentials,
   defaultUsageRange,
   formatTime,
   formatUsd,
@@ -26,7 +25,7 @@ import {
   SLUG_PATTERN,
   usageLabel,
 } from './admin.js'
-import type { CredentialMetadata, UsageTotals } from '@kodama/agents/protocol'
+import type { UsageTotals } from '@kodama/agents/protocol'
 
 describe('movesOf', () => {
   it('offers the moves each state allows, and none for dedicated or deleted agents', () => {
@@ -41,37 +40,8 @@ describe('movesOf', () => {
   })
 })
 
-function credential(change: Partial<CredentialMetadata>): CredentialMetadata {
-  return {
-    credentialId: 'c',
-    kind: 'api_key',
-    provider: 'openai',
-    status: 'active',
-    revision: 1,
-    fingerprint: 'f',
-    last4: '1234',
-    createdAt: 0,
-    lastUsedAt: null,
-    expiresAt: null,
-    lastRefreshedAt: null,
-    refreshFailures: 0,
-    lastRefreshFailureAt: null,
-    lastRefreshFailureCategory: null,
-    ...change,
-  }
-}
-
 describe('credentials', () => {
-  it('picks the newest active credential per provider', () => {
-    expect(
-      defaultCredentials([
-        credential({ credentialId: 'old', createdAt: 1 }),
-        credential({ credentialId: 'new', createdAt: 2 }),
-        credential({ credentialId: 'revoked', createdAt: 3, status: 'revoked' }),
-        credential({ credentialId: 'x', provider: 'xai' }),
-        credential({ credentialId: 'c', provider: 'constructor' }),
-      ]),
-    ).toEqual({ openai: 'new', xai: 'x', constructor: 'c' })
+  it('names the command that signs a provider in again', () => {
     expect(reauthCommand({ provider: 'openai' })).toBe(
       'pnpm agent credentials login --provider openai',
     )
@@ -246,6 +216,12 @@ describe('auditDetail', () => {
       'from: active  to: deleting  purgeAfter: 2026-12-06 23:17',
     )
     expect(auditDetail({ agents: ['a', 'b'], version: 3 }, name)).toBe('agents: a, b  version: 3')
+  })
+
+  it('shortens a key fingerprint to its end', () => {
+    expect(auditDetail({ fingerprint: 'ba56fa38402ae790b0d334a1480e4fda' }, name)).toBe(
+      'fingerprint: …480e4fda',
+    )
   })
 
   it('names known IDs and leaves out the others', () => {

@@ -163,23 +163,6 @@ export function reauthCommand(credential: Pick<CredentialMetadata, 'provider'>):
   return `pnpm agent credentials login --provider ${credential.provider}`
 }
 
-/** The newest active credential of each provider, for a new agent's default selection. */
-export function defaultCredentials(
-  credentials: readonly CredentialMetadata[],
-): Record<string, string> {
-  // A Map, because a provider is free text and a plain object would read names like `constructor`.
-  const chosen = new Map<string, CredentialMetadata>()
-  for (const credential of credentials) {
-    if (credential.status !== 'active') continue
-    const current = chosen.get(credential.provider)
-    if (!current || credential.createdAt > current.createdAt)
-      chosen.set(credential.provider, credential)
-  }
-  return Object.fromEntries(
-    [...chosen].map(([provider, credential]) => [provider, credential.credentialId]),
-  )
-}
-
 /**
  * The freshness to warn about across the usage pages read so far: each page reports its own as of
  * its read, so an incomplete later page makes the whole table a lower bound. The page with the
@@ -341,8 +324,8 @@ export function auditTarget(entry: { action: string; targetId: string }, name: N
 }
 
 /**
- * An audit row's detail as one line, with times written as times and IDs written as names; an ID
- * with no name is left out. It never holds secrets.
+ * An audit row's detail as one line, with times written as times, IDs written as names, and a key
+ * fingerprint cut to its end; an ID with no name is left out. It never holds secrets.
  */
 export function auditDetail(detail: Record<string, unknown>, name: NameOf): string {
   const named = (value: unknown): string | undefined =>
@@ -353,7 +336,9 @@ export function auditDetail(detail: Record<string, unknown>, name: NameOf): stri
         ? value.flatMap((item) => named(item) ?? []).join(', ')
         : typeof value === 'number' && TIME_KEY.test(key)
           ? formatTime(value)
-          : named(value)
+          : key === 'fingerprint' && typeof value === 'string'
+            ? `…${value.slice(-8)}`
+            : named(value)
       return text === undefined || text === '' ? [] : [`${key}: ${text}`]
     })
     .join('  ')

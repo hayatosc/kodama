@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { defaultCredentials } from '#entities/agent/index.js'
   import { readAgain } from '#shared/lib/read-again.js'
   import { settingsHash } from '#shared/lib/settings-route.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
@@ -16,7 +17,6 @@
     MOVE_WORDS,
     confirms,
     currentChoice,
-    defaultCredentials,
     formatTime,
     movesOf,
     requestIds,
@@ -97,8 +97,8 @@
   function move(agent: AgentSummary, action: LifecycleMove): Promise<unknown> {
     return report(
       {
-        done: `${agent.displayName}: ${MOVE_WORDS[action]}しました`,
-        failed: `${agent.displayName}: ${MOVE_WORDS[action]}できませんでした`,
+        done: `${agent.displayName} を${MOVE_WORDS[action]}しました`,
+        failed: `${agent.displayName} を${MOVE_WORDS[action]}できませんでした`,
       },
       () => moveAgent({ agentId: agent.agentId, action }),
     )
