@@ -11,6 +11,7 @@ import {
   listUsageGroupRows,
   updateUsageIngestionStatement,
   upsertUsageDailyStatement,
+  usageIngestionFence,
 } from './usage.repository.ts'
 import type { UsageRowFlat } from './usage.repository.ts'
 
@@ -121,7 +122,10 @@ function bucketStatement(db: ManagementDb, row: UsageRow, agentId: string, after
   })
 }
 
-/** A bounded atomic batch: additions are guarded by the old cursor, which advances last. */
+/**
+ * A bounded atomic batch: additions are guarded by the old cursor, which advances last. Refused
+ * with a constraint error once the agent's purge removes its checkpoint.
+ */
 export async function ingestUsage(
   db: ManagementDb,
   agentId: string,
@@ -141,7 +145,9 @@ export async function ingestUsage(
       throw new TypeError('Invalid terminal usage prefix')
     previous = row.seq
   }
+  const [fence, release] = usageIngestionFence(db, agentId)
   await runBatch(db, [
+    fence,
     insertUsageIngestionIgnoreStatement(db, agentId),
     ...page.rows.map((row) => bucketStatement(db, row, agentId, after)),
     ...page.rows.flatMap((row) =>
@@ -156,5 +162,6 @@ export async function ingestUsage(
       agentId,
       after,
     }),
+    release,
   ])
 }
