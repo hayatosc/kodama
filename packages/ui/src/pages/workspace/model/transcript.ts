@@ -464,17 +464,17 @@ export function activityOf(
   live: AgentLive,
   nameOf: (target: string) => string = (target) => target,
 ): string | undefined {
-  if (!live.running) return failed(live) ? '答えられませんでした' : undefined
+  if (!live.running) return failed(live) ? '応答できませんでした' : undefined
   const [tool] = runningTools(live)
   if (tool !== undefined) {
     const call = live.items.find((item) => item.kind === 'tool' && item.toolCallId === tool)
     if (call?.kind !== 'tool') return 'ツールを実行中'
     const target = call.args['target']
     if (call.name === 'contact_agent' && typeof target === 'string')
-      return `${nameOf(target)} の返事待ち`
+      return `${nameOf(target)} の返信待ち`
     return `${call.name} を実行中`
   }
-  if (live.draft?.text) return '返答を書いています'
+  if (live.draft?.text) return '返答を作成しています'
   const thinking = live.draft?.thinking.trim().split('\n').at(-1)
   return thinking || '考えています'
 }

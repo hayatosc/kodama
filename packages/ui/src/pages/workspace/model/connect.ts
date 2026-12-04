@@ -89,8 +89,8 @@ export function sidebarRows(
 
 /** Tools every working agent has through its memory extension; only their policy can change. */
 export const MEMORY_TOOLS: readonly { name: string; description: string }[] = [
-  { name: 'memory_search', description: '覚えたことを探す（記憶の拡張）' },
-  { name: 'remember', description: '覚えておくことを保存する（記憶の拡張）' },
+  { name: 'memory_search', description: '記憶を検索する（記憶の拡張）' },
+  { name: 'remember', description: '記憶を保存する（記憶の拡張）' },
 ]
 
 /** The tool rows of an agent: every registered tool, then the memory extension's. */
@@ -207,19 +207,19 @@ export function sendRefusal(
   agent: Pick<AgentSummary, 'kind' | 'status'> | undefined,
 ): string | undefined {
   if (!agent) return undefined
-  if (agent.kind === 'dedicated') return '専用エージェントにはメッセージを送れません'
+  if (agent.kind === 'dedicated') return 'このエージェントにはメッセージを送信できません'
   switch (agent.status) {
     case 'active':
       return undefined
     case 'provisioning':
-      return '準備中のため、まだ送れません'
+      return '準備中のため送信できません'
     case 'pausing':
     case 'paused':
-      return '一時停止中のため送れません'
+      return '一時停止中のため送信できません'
     case 'archived':
-      return 'アーカイブ済みのため送れません'
+      return 'アーカイブ済みのため送信できません'
     default:
-      return '削除済みのため送れません'
+      return '削除済みのため送信できません'
   }
 }
 

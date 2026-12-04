@@ -377,7 +377,7 @@
     {running}
     queue={live.queue(currentAgentId)}
     {mobile}
-    unavailable={current?.status === 'paused' ? '一時停止中のため送れません' : undefined}
+    unavailable={current?.status === 'paused' ? '一時停止中のため送信できません' : undefined}
     onsend={(text) => {
       emit(currentAgentId, event.entry(userEntry(nextEntry++, text)))
     }}

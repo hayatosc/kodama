@@ -160,7 +160,7 @@ export function createLiveWorkspace(
     queue(agentId: string): QueuedMessage[] {
       return (lives[agentId]?.inbox ?? []).map((submissionId) => ({
         submissionId,
-        text: sent[sentKey(agentId, submissionId)] ?? 'ほかの画面から送ったメッセージ',
+        text: sent[sentKey(agentId, submissionId)] ?? '別の画面から送信したメッセージ',
       }))
     },
     /** One event from an agent's stream. */

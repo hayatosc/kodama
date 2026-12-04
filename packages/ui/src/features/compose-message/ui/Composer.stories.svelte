@@ -139,14 +139,14 @@
   <div class="flex flex-col gap-8 py-4">
     <Composer
       agentName="research"
-      unavailable="一時停止中のため送れません"
+      unavailable="一時停止中のため送信できません"
       onsend={noop}
       onqueue={noop}
       oncancel={noop}
     />
     <Composer
       agentName="memory"
-      unavailable="専用エージェントにはメッセージを送れません"
+      unavailable="このエージェントにはメッセージを送信できません"
       onsend={noop}
       onqueue={noop}
       oncancel={noop}
@@ -154,7 +154,7 @@
     <Composer
       agentName="research"
       value="続きをお願いします"
-      unavailable="アーカイブ済みのため送れません"
+      unavailable="アーカイブ済みのため送信できません"
       onsend={noop}
       onqueue={noop}
       oncancel={noop}
@@ -205,7 +205,7 @@
   <div class="py-4">
     <Composer
       agentName="assistant"
-      unavailable="一時停止中のため送れません"
+      unavailable="一時停止中のため送信できません"
       failed={[
         { requestId: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false },
       ]}
@@ -225,7 +225,7 @@
     docs: {
       description: {
         story:
-          'A message stopped before it was sent, because its settings were not saved or applied, while the operator had started another draft. The agent never received it, so 送る sends it as a new message; 入力欄へ waits for an empty input so the draft is not replaced; 破棄 drops it.',
+          'A message stopped before it was sent, because its settings were not saved or applied, while the operator had started another draft. The agent never received it, so 送る sends it as a new message; 入力欄に戻す waits for an empty input so the draft is not replaced; 破棄 drops it.',
       },
     },
   }}
