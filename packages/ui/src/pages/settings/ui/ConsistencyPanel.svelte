@@ -6,7 +6,7 @@
   import * as Empty from '#shared/ui/empty/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { adminAgents, consistency, credentials, runConsistency } from '../api/settings.remote.js'
-  import { CHECKS, CHECK_WORDS, formatTime, namesOf } from '../model/admin.js'
+  import { CHECKS, CHECK_WORDS, findingWords, formatTime, namesOf } from '../model/admin.js'
   import { report } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
 
@@ -93,12 +93,7 @@
               <Table.Cell class="whitespace-nowrap"
                 >{name(finding.agentId) ?? '未登録のエージェント'}</Table.Cell
               >
-              <Table.Cell class="mono-xs min-w-64 break-all">
-                {#if finding.credentialId !== undefined}
-                  <span class="font-sans">{name(finding.credentialId) ?? '認証情報'}</span>
-                {/if}
-                {finding.detail}
-              </Table.Cell>
+              <Table.Cell class="min-w-64">{findingWords(finding, name)}</Table.Cell>
               <Table.Cell class="whitespace-nowrap">{ACTION_WORDS[finding.action]}</Table.Cell>
             </Table.Row>
           {/each}
