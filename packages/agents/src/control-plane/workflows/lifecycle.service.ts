@@ -192,15 +192,22 @@ export async function deleteAgent(call: ManagementCall, agentId: string): Promis
     const at = Math.max(call.now, row.updatedAt + 1)
     const purgeAfter = at + PURGE_GRACE_MS
     await runBatch(call.db, [
-      deleteAgentStatement(call.db, { agentId, expected: row.status, purgeAfter, updatedAt: at }),
       lifecycleAuditStatement(call.db, {
         opId: `agent.delete:${agentId}`,
         at,
         source: call.source,
         action: 'agent.delete',
         agentId,
-        status: 'deleting',
+        expected: row.status,
+        expectedAt: row.updatedAt,
         detailJson: JSON.stringify({ from: row.status, to: 'deleting', purgeAfter }),
+      }),
+      deleteAgentStatement(call.db, {
+        agentId,
+        expected: row.status,
+        expectedAt: row.updatedAt,
+        purgeAfter,
+        updatedAt: at,
       }),
     ])
     const after = await workingRow(call, agentId)

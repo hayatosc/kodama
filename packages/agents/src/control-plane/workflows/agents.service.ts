@@ -136,22 +136,23 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
   if (apply.appliedVersion < row.currentVersion) return agentRow(call.db, agentId)
   const active: AgentStatus = 'active'
   const at = Math.max(call.now, row.updatedAt + 1)
-  const [activated] = await runBatch(call.db, [
-    activateAgentStatement(call.db, {
-      status: active,
-      updatedAt: at,
-      expectedAt: row.updatedAt,
-      agentId,
-    }),
-    // Written only when the activation itself landed: a delete first leaves no activation.
+  const [, activated] = await runBatch(call.db, [
+    // Written only when the activation itself lands: a delete first leaves no activation.
     lifecycleAuditStatement(call.db, {
       opId: `agent.activate:${agentId}`,
       at,
       source: call.source,
       action: 'agent.activate',
       agentId,
-      status: active,
+      expected: 'provisioning',
+      expectedAt: row.updatedAt,
       detailJson: JSON.stringify({ from: 'provisioning', to: active }),
+    }),
+    activateAgentStatement(call.db, {
+      status: active,
+      updatedAt: at,
+      expectedAt: row.updatedAt,
+      agentId,
     }),
   ])
   const after = await agentRow(call.db, agentId)

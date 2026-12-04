@@ -425,7 +425,9 @@ object has stopped.
 - **Restore** (`restoreAgent`): `archived` → `active`.
 
 - **Delete** (`deleteAgent`): `provisioning`, `active`, `paused`, or `archived` → `deleting`, with
-  `purge_after` seven days later (`agent.delete`). From then on everything is refused: chat,
+  `purge_after` seven days later (`agent.delete`). Like the other moves it is guarded by the row
+  version it read, so a delete that read a state the agent has since left and come back to decides
+  again and counts the seven days from the row it moves. From then on everything is refused: chat,
   reads through `AgentService`, configuration writes and renames, reservations, inbox events,
   messages from other agents, memory jobs about the agent, credential grants and assignments
   (`credential_unavailable:`; `assignCredential(…, 'all')` skips deleted agents), and model
