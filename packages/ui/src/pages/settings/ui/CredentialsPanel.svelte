@@ -88,10 +88,9 @@
       if (done) {
         registrations.done()
         // The key leaves the page once it is stored; it is never shown again. Only a form reset
-        // clears :user-invalid, which would otherwise outline the emptied field as an error.
-        const kept = provider
+        // clears :user-invalid, which would otherwise outline the emptied field as an error. The
+        // provider resets to its `defaultValue`, the one just used.
         form.reset()
-        provider = kept
         secret = ''
       }
     } finally {
@@ -184,6 +183,7 @@
           <Input
             name="provider"
             bind:value={provider}
+            defaultValue={provider}
             required
             pattern={PROVIDER_PATTERN}
             readonly={registering}

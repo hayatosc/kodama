@@ -65,6 +65,7 @@
   const SAVE_DELAY_MS = 600
 
   const registry = workspace()
+  const firstAgent = canCreateFirstAgent()
   const tools = catalog()
 
   const summaries = $derived(registry.current?.agents ?? [])
@@ -227,7 +228,7 @@
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
     void readAgain(registry)
     if (currentAgentId) reloads.reload(currentAgentId)
-    else void readAgain(canCreateFirstAgent())
+    else void readAgain(firstAgent)
   })
 
   let creatingFirst = $state(false)
@@ -478,7 +479,7 @@
     </Empty.Root>
   </main>
 {:else if registry.current && !mainAgentId}
-  {@const ready = canCreateFirstAgent().current}
+  {@const ready = firstAgent.current}
   <main class="grid min-h-dvh place-items-center p-6">
     <Empty.Root class="max-w-md">
       <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
