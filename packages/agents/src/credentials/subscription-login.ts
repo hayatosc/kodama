@@ -17,6 +17,7 @@ import type { AgentEnv } from '../env.ts'
 import type { CredentialMetadata, SubscriptionLoginStart } from '../protocol.ts'
 import { putCredential, registeredCredential } from './management.service.ts'
 import {
+  abandonSubscriptionLogin,
   claimSubscriptionLogin,
   findSubscriptionLogin,
   forgetExpiredSubscriptionLogins,
@@ -235,12 +236,15 @@ function authorization(callbackUrl: string, state: string): { code: string; clie
   return { code, clientId }
 }
 
+/** How an exchange failed: `spent` unless the provider answered that it issued no tokens. */
+type ExchangeFailure = { error: Error; spent: boolean }
+
 async function exchange(
   code: string,
   clientId: string,
   pending: PendingLogin,
   now: number,
-): Promise<OAuthCredential> {
+): Promise<{ tokens: OAuthCredential } | ExchangeFailure> {
   let response: Response
   let body: unknown
   try {
@@ -263,7 +267,8 @@ async function exchange(
     })
     body = await response.json().catch(() => undefined)
   } catch {
-    throw failed('network')
+    // The request may have reached the provider before the answer was lost.
+    return { error: failed('network'), spent: true }
   }
   if (!response.ok) {
     const parsed = v.safeParse(rejectionSchema, body)
@@ -274,22 +279,28 @@ async function exchange(
       : undefined
     // Provider bodies are untrusted, so only a known OAuth error code is passed on.
     const known = ['invalid_grant', 'invalid_client', 'invalid_request', 'access_denied']
-    throw failed(
-      `token_rejected_${response.status}${reason && known.includes(reason) ? `_${reason}` : ''}`,
-    )
+    return {
+      error: failed(
+        `token_rejected_${response.status}${reason && known.includes(reason) ? `_${reason}` : ''}`,
+      ),
+      // A refusal issued no tokens; a server error may have failed after spending the code.
+      spent: response.status >= 500,
+    }
   }
   const parsed = v.safeParse(tokenSchema, body)
-  if (!parsed.success) throw failed('invalid_token_response')
+  if (!parsed.success) return { error: failed('invalid_token_response'), spent: true }
   const scopes = parsed.output.scope.trim().split(/\s+/)
-  if (!scopes.includes(DIRECT_SCOPE)) throw failed('missing_scope')
+  if (!scopes.includes(DIRECT_SCOPE)) return { error: failed('missing_scope'), spent: true }
   return {
-    type: 'oauth',
-    access: parsed.output.access_token,
-    refresh: parsed.output.refresh_token,
-    // Match Pi's login payload: keep three minutes of clock/network margin.
-    expires: now + parsed.output.expires_in * 1000 - 3 * 60_000,
-    clientId,
-    scopes,
+    tokens: {
+      type: 'oauth',
+      access: parsed.output.access_token,
+      refresh: parsed.output.refresh_token,
+      // Match Pi's login payload: keep three minutes of clock/network margin.
+      expires: now + parsed.output.expires_in * 1000 - 3 * 60_000,
+      clientId,
+      scopes,
+    },
   }
 }
 
@@ -329,28 +340,54 @@ async function finishClaimed(
   claim: { claimId: string; claimedAt: number },
 ): Promise<CredentialMetadata | undefined> {
   const { requestId } = pending
-  let tokens: OAuthCredential
+  const release = async () => {
+    try {
+      await releaseSubscriptionLogin(call.db, requestId, claim.claimId)
+    } catch {
+      // The claim lapses on its own after CLAIM_MS.
+      console.error(`Releasing subscription login ${requestId} failed`)
+    }
+  }
+  const abandon = async () => {
+    try {
+      await abandonSubscriptionLogin(call.db, { requestId, claimId: claim.claimId, at: Date.now() })
+    } catch {
+      // Later finishes still ask to sign in again once the claim lapses.
+      console.error(`Abandoning subscription login ${requestId} failed`)
+    }
+  }
+  const timeLeft = () => Date.now() + EXCHANGE_MS < claim.claimedAt + CLAIM_MS
   try {
     // A finish that registered after this one's first check has already forgotten its claim.
     const late = await registeredCredential(call, requestId)
     if (late) {
-      await releaseSubscriptionLogin(call.db, requestId, claim.claimId)
+      await release()
       return late
     }
-    if (Date.now() + EXCHANGE_MS >= claim.claimedAt + CLAIM_MS) {
-      await releaseSubscriptionLogin(call.db, requestId, claim.claimId)
+    if (!timeLeft()) {
+      await release()
       return undefined
     }
     // From here on the code may be spent, so the claim can no longer be taken over.
     if (!(await startSubscriptionExchange(call.db, { ...claim, requestId, startedAt: Date.now() })))
       return undefined
-    tokens = await exchange(code.code, code.clientId, pending, call.now)
   } catch (error) {
-    await releaseSubscriptionLogin(call.db, requestId, claim.claimId)
+    await release()
     throw error
   }
+  // Recording the start may have taken the time the exchange needed; nothing was sent yet.
+  if (!timeLeft()) {
+    await release()
+    return undefined
+  }
+  const exchanged = await exchange(code.code, code.clientId, pending, call.now)
+  if (!('tokens' in exchanged)) {
+    if (exchanged.spent) await abandon()
+    else await release()
+    throw exchanged.error
+  }
   // The code is spent: these tokens are the only result this login can have.
-  const secret = JSON.stringify(tokens)
+  const secret = JSON.stringify(exchanged.tokens)
   const sealedCredential = await seal(secret, credentialContext(requestId), env.CREDENTIAL_KEK_V1)
   let kept = false
   for (let attempt = 0; attempt < KEEP_ATTEMPTS; attempt++) {
@@ -368,9 +405,19 @@ async function finishClaimed(
   try {
     return await register(call, env, pending, secret)
   } catch (error) {
+    if (kept) throw error
+    // The registration may have committed before a later step of it failed.
+    let registered: CredentialMetadata | undefined
+    try {
+      registered = await registeredCredential(call, requestId)
+    } catch {
+      // Unknown yet; finishing again looks for the registration first.
+      throw error
+    }
+    if (registered) return registered
     // Without a kept copy a retry would exchange the spent code, which the provider refuses.
-    if (!kept) throw failed('sign_in_again')
-    throw error
+    await abandon()
+    throw failed('sign_in_again')
   }
 }
 
@@ -382,8 +429,11 @@ async function finishClaimed(
  *
  * @throws {@link Error} `credential_login: in_progress` when another finish still holds the code
  *   after waiting; finishing again later picks up its result. `credential_login: sign_in_again`
- *   when the exchange succeeded but its tokens could be neither kept nor registered, or when the
- *   finish that started the exchange has held the code past its claim without keeping any tokens.
+ *   when the exchange succeeded but its tokens could be neither kept nor registered, when an
+ *   earlier finish sent the code and could not tell whether it was spent (a lost answer, a server
+ *   error, or a token response it could not use), or when the finish that started the exchange
+ *   has held the code past its claim without keeping any tokens. The finish that sent the code
+ *   throws its own category in that case; one the provider refused can be finished again.
  */
 export async function finishSubscriptionLogin(
   call: ManagementCall,
@@ -408,8 +458,11 @@ export async function finishSubscriptionLogin(
       )
       return register(call, env, pending, secret)
     }
-    // Its holder spent the code and stopped before keeping or registering the tokens.
-    if (login?.exchangeStartedAt != null && login.claimedAt <= Date.now() - CLAIM_MS)
+    // Its holder spent the code, or may have, and stopped before keeping or registering tokens.
+    if (
+      login?.abandonedAt != null ||
+      (login?.exchangeStartedAt != null && login.claimedAt <= Date.now() - CLAIM_MS)
+    )
       throw failed('sign_in_again')
     if (pending.expiresAt <= call.now) throw failed('expired')
     const code = authorization(input.output.callbackUrl, pending.state)

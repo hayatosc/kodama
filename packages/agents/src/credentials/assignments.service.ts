@@ -11,6 +11,7 @@ import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { parseAgentId } from '../validation.ts'
 import {
+  activeGrantFence,
   deleteCredentialGrantStatement,
   findCredentialGrant,
   insertCredentialGrantIgnoreStatement,
@@ -18,6 +19,7 @@ import {
   versionWriteFence,
 } from './grants.repository.ts'
 import { credentialRow } from './management.service.ts'
+import { findCredentialById } from './vault.repository.ts'
 
 /**
  * Assign or unassign one credential, for one agent or every current agent, as one D1 transaction.
@@ -114,6 +116,7 @@ export async function assignCredential(
           ? [...references, deleteCredentialGrantStatement(call.db, credentialId, agent.agentId)]
           : [
               insertCredentialGrantIgnoreStatement(call.db, credentialId, agent.agentId),
+              ...activeGrantFence(call.db, credentialId, agent.agentId),
               ...references,
             ]),
         ...(pinned ? [pinned[1]] : []),
@@ -140,6 +143,9 @@ export async function assignCredential(
         moved = true
       }
     }
+    // So did a revocation of the credential being assigned that committed after it was read.
+    if (!remove && (await findCredentialById(call.db, credentialId))?.status !== 'active')
+      throw new Error('credential_unavailable: inactive credential')
     // A version written after the read may itself have dropped the missing grant below; the
     // caller retries from the new version instead.
     if (moved) throw error

@@ -9,7 +9,11 @@ import { versionRow } from '../control-plane/versions.service.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { credentialCall } from '../testing/credentials.ts'
 import { newAgentId } from '../testing/management.ts'
-import { listAllAgentCredentialRefs, listAllAgents } from '../testing/test-db.repository.ts'
+import {
+  listAllAgentCredentialRefs,
+  listAllAgents,
+  updateCredentialStatus,
+} from '../testing/test-db.repository.ts'
 import { assignCredential, replaceCredential } from './assignments.service.ts'
 import { findCredentialGrant } from './grants.repository.ts'
 import { putCredential } from './management.service.ts'
@@ -151,6 +155,40 @@ it('moves an agent off a replaced credential only while it still selects it at c
     credentials: { primary: { openai: chosen.credentialId } },
   })
   expect(await findCredentialGrant(call.db, renewed.credentialId, racing)).toBeUndefined()
+})
+
+it('keeps an agent on its credential when the replacement was revoked after the read', async () => {
+  const call = credentialCall()
+  const key = (name: string) =>
+    putCredential(call, env, { requestId: uuidv7(), provider: 'openai', secret: `sk-${name}-1234` })
+  const [old, renewed] = [await key('kept'), await key('revoked')]
+  const agentId = await newAgentId()
+  await assignCredential(call, old.credentialId, agentId)
+  let first = true
+  const held = new Proxy(call.db, {
+    get(target, key) {
+      if (key === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          if (first) {
+            first = false
+            await updateCredentialStatus(call.db, {
+              credentialId: renewed.credentialId,
+              status: 'revoked',
+            })
+          }
+          return target.batch(statements)
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const before = (await findAgentById(call.db, agentId))?.currentVersion
+
+  await expect(
+    replaceCredential({ ...call, db: held }, renewed.credentialId, agentId, old.credentialId),
+  ).rejects.toThrow('credential_unavailable: inactive credential')
+  expect((await findAgentById(call.db, agentId))?.currentVersion).toBe(before)
+  expect(await findCredentialGrant(call.db, renewed.credentialId, agentId)).toBeUndefined()
 })
 
 it('moves an agent off a replaced credential after another provider’s key was unassigned first', async () => {

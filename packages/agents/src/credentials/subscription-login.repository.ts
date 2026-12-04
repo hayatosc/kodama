@@ -15,6 +15,8 @@ export interface SubscriptionLoginRow {
   claimedAt: number
   /** When the holder started exchanging the code; no other finish may exchange it after. */
   exchangeStartedAt: number | null
+  /** When the holder gave the login up after an exchange whose outcome it cannot know. */
+  abandonedAt: number | null
   /** The exchanged tokens, sealed; absent until the exchange succeeds. */
   sealedCredential: string | null
 }
@@ -77,6 +79,17 @@ export async function releaseSubscriptionLogin(
   claimId: string,
 ): Promise<void> {
   await queries.deleteSubscriptionLoginClaim.run(db, { requestId, claimId })
+}
+
+/**
+ * Give the login up for good after `claimId` sent the code and cannot know whether it was spent,
+ * so every later finish asks to sign in again instead of waiting out the claim.
+ */
+export async function abandonSubscriptionLogin(
+  db: ManagementDb,
+  params: { requestId: string; claimId: string; at: number },
+): Promise<void> {
+  await queries.updateSubscriptionLoginAbandon.run(db, params)
 }
 
 /** Forget a login once its credential is registered. */

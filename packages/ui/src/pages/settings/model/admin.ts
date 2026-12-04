@@ -192,11 +192,14 @@ const LOGIN_FAILURE_WORDS: Record<string, string> = {
   state_mismatch:
     '別のログインのアドレスです。このログインで開いたページのアドレスを貼り付けてください',
   missing_client_id: 'アドレスに client_id がありません',
-  missing_scope: 'サブスクリプションを使う許可が得られませんでした',
-  invalid_token_response: 'ChatGPT の応答を読めませんでした',
-  network: 'ChatGPT に届きませんでした',
+  missing_scope:
+    'サブスクリプションを使う許可が得られませんでした。このコードは使えないため、もう一度ログインから始めてください',
+  invalid_token_response:
+    'ChatGPT の応答を読めませんでした。このコードは使えないため、もう一度ログインから始めてください',
+  network:
+    'ChatGPT からの応答を受け取れませんでした。コードが使われたか分からないため、もう一度ログインから始めてください',
   in_progress: '同じログインを別の操作で処理中です。少し待ってからもう一度押してください',
-  sign_in_again: 'ログインの結果を保存できませんでした。もう一度ログインから始めてください',
+  sign_in_again: 'このログインはもう完了できません。もう一度ログインから始めてください',
 }
 
 /** The operator's words for a failed sign-in, from the server's `credential_login:` category. */

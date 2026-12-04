@@ -75,7 +75,8 @@ data, until `putCredential` succeeds and the row is deleted.
   since registration deletes the row another finish may have been waiting on.
 - A claim older than 30 seconds is taken over only if its holder never started the exchange. The
   exchange times out after 15 seconds, and a holder starts it only while it would end within its
-  claim's 30 seconds; a holder that stalled past that gives the claim up without exchanging.
+  claim's 30 seconds, checked both before and after recording the start; a holder that stalled
+  past that gives the claim up without exchanging.
 - A holder records that it starts the exchange, matched on its claim ID, before sending the code;
   from then on the code may be spent and no other finish exchanges it. A finish that finds such a
   claim older than 30 seconds with no tokens kept and no credential registered fails with
@@ -83,10 +84,19 @@ data, until `putCredential` succeeds and the row is deleted.
   the credential.
 - Releasing a claim and keeping tokens both match the claim ID, so a holder whose claim was taken
   over neither deletes the new claim nor overwrites it.
-- A failed exchange releases the claim, so the operator can try again without waiting for it to go
-  stale. Once the exchange has succeeded the code is spent: keeping the tokens is tried three times,
-  and registration runs even when none succeeded. If registration then fails as well, the finish
-  fails with `sign_in_again` and the operator starts a new login.
+- An exchange the provider refused with a 4xx answer issued no tokens, so it releases the claim
+  and the operator can try again without waiting for it to go stale. Any other failure after the
+  code was sent (no answer, a 5xx answer, or a token response without the required fields or
+  scope) may have spent it: the finish fails with its own category and records `abandoned_at`, and
+  every later finish fails with `sign_in_again` at once instead of sending the code again.
+- Once the exchange has succeeded the code is spent: keeping the tokens is tried three times, and
+  registration runs even when none succeeded. If registration then fails, the finish looks for the
+  credential under its `requestId`, since the registration may have committed before a later read
+  failed, and returns it when found. When it is not, the login is abandoned and the finish fails
+  with `sign_in_again`; when that lookup fails too, the finish fails with the error and finishing
+  again looks for the credential first.
+- Giving up a claim that is no longer needed never hides the result: a finish that found the
+  credential another finish registered returns it even when releasing its own claim fails.
 - Rows are deleted an hour after their login expires, kept tokens included, by the next finish or
   by the daily cron, whichever comes first. A registered login whose row could not be deleted at
   once still returns its credential and is left to that sweep.
@@ -97,7 +107,9 @@ agent only if, when the new version commits, the agent still selects the old cre
 the operator moved to another credential in the meantime keeps it and is reported as skipped. A
 version written between the read and the commit fails the batch, which is retried up to three
 times from the new version, even when that version also dropped another provider's grant the old
-one kept. The old credential stays as it is until revoked.
+one kept. The batch also fails when the new credential was revoked after the read, and then the
+agent keeps the old one and the move fails with `credential_unavailable: inactive credential`. The
+old credential stays as it is until revoked.
 
 ## OAuth refresh contract
 

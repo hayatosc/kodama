@@ -35,6 +35,7 @@ import updateCredentialModifyOauth from './update_credential_modify_oauth.sql'
 import updateRefreshFailure from './update_refresh_failure.sql'
 import updateReleaseCredentialLease from './update_release_credential_lease.sql'
 import updateRevokeCredential from './update_revoke_credential.sql'
+import updateSubscriptionLoginAbandon from './update_subscription_login_abandon.sql'
 import updateSubscriptionLoginCredential from './update_subscription_login_credential.sql'
 import updateSubscriptionLoginExchange from './update_subscription_login_exchange.sql'
 
@@ -72,6 +73,7 @@ export const queries = {
   updateRefreshFailure,
   updateReleaseCredentialLease,
   updateRevokeCredential,
+  updateSubscriptionLoginAbandon,
   updateSubscriptionLoginCredential,
   updateSubscriptionLoginExchange,
 } as const

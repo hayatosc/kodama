@@ -136,6 +136,22 @@ function grantFences(
 }
 
 /**
+ * Prepare a fence that fails its batch unless `agentId` holds a grant of `credentialId` and that
+ * credential is still active, and the statement that closes it.
+ */
+export function activeGrantFence(
+  db: ManagementDb,
+  credentialId: string,
+  agentId: string,
+): [open: D1PreparedStatement, close: D1PreparedStatement] {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertActiveGrantWriteFence, { operationId, credentialId, agentId }),
+    prepareQuery(db, queries.deleteGrantWriteFence, { operationId }),
+  ]
+}
+
+/**
  * Prepare a fence that fails its batch unless the agent is still at `version`, and the statement
  * that closes it, for a change decided from that version's settings that writes no version itself.
  */
