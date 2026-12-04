@@ -304,8 +304,10 @@ async function purgeSteps(
     try {
       outcome = await STEPS[state](run, row)
     } catch (error) {
-      if (error instanceof LeaseLost) return { row, held: 'lease' }
-      throw error
+      if (!(error instanceof LeaseLost)) throw error
+      // The run that took over may have finished the purge since.
+      const now = await agentRow(call.db, agentId)
+      return { row: now, held: now.status === 'deleting' ? 'lease' : null }
     }
     if (outcome === 'advanced') continue
     return { row, held: outcome === 'more' ? null : outcome }
