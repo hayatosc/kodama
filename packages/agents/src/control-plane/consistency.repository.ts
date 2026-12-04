@@ -6,7 +6,8 @@
  *
  * @module
  */
-import { prepareQuery } from '../lib/reylo.ts'
+import { parseNullableEnum, prepareQuery } from '../lib/reylo.ts'
+import { PURGE_STATES } from './db.ts'
 import type { ManagementDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
@@ -91,7 +92,11 @@ export function expireGrantStatements(
 
 /** Deleting agents whose grace period ended before `before`. */
 export async function listStuckPurges(db: ManagementDb, page: Page & { before: number }) {
-  return queries.listConsistencyStuckPurges.run(db, page)
+  const rows = await queries.listConsistencyStuckPurges.run(db, page)
+  return rows.map((row) => ({
+    ...row,
+    purgeState: parseNullableEnum(PURGE_STATES, row.purgeState, 'purge state'),
+  }))
 }
 
 /** Agents behind a desired version written before `before`. */
