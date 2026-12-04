@@ -107,7 +107,10 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   save the model and tools). `model/connect.ts` maps registry rows, the catalog, and settings
   onto what the parts take; an edit changes only the tools the pane lists, so MCP tools selected
   elsewhere stay, and choosing a provider selects one of its models with it. `model/outbox.ts`
-  holds a message until the settings edits before it are saved (and drops it when one fails), and
+  holds a message until the settings edits before it are saved and the agent runs on the newest
+  stored version, which the registry shows, waiting a few seconds for a version stored while the
+  agent was busy (and drops it when a save fails or the version is not applied by then); keeps each
+  agent's last stored version, so a save queued before switching agents builds on it; and
   gives each message a `requestId` that a retry after a lost answer reuses, so it is admitted
   once. `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and the Composer into
   Workspace, reading the open agent's approvals again when its stream defers a call or resumes an

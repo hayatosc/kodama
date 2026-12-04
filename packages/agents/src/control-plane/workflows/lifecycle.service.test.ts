@@ -29,7 +29,13 @@ import {
   updateStatusStatement,
 } from '../registry.repository.ts'
 import { renameAgent } from './agents.service.ts'
-import { archiveAgent, pauseAgent, syncObject } from './lifecycle.service.ts'
+import {
+  archiveAgent,
+  deleteAgent,
+  pauseAgent,
+  PURGE_GRACE_MS,
+  syncObject,
+} from './lifecycle.service.ts'
 import { reconcileAgents } from './reconcile.service.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -285,6 +291,62 @@ describe('late and lost object syncs', () => {
     expect((await pause).status).toBe('paused')
     const moves = (await actions(agentId)).filter((action) => action === 'agent.pause')
     expect(moves).toHaveLength(2)
+  })
+
+  it('treats a pause another request completed after this one read the agent as done', async () => {
+    const agentId = await newAgentId()
+    const gate = Promise.withResolvers<void>()
+    let reads = 0
+    // Hold the second registry read: the first already saw the agent active.
+    const late = holding((sql) => sql.includes('FROM agents') && ++reads === 2, gate.promise)
+    const repeat = pauseAgent(call(late.db), agentId)
+    await late.reached
+    await agentService().pauseAgent(agentId)
+    expect(await registryStatus(agentId)).toBe('paused')
+    gate.resolve()
+
+    expect((await repeat).status).toBe('paused')
+  })
+
+  it('starts the grace period of a delete from the row it moves, not the one it first read', async () => {
+    const agentId = await newAgentId()
+    const before = await findAgentById(management, agentId)
+    if (!before) throw new Error('Missing agent')
+    const gate = Promise.withResolvers<void>()
+    const late = holding((sql) => sql === 'batch', gate.promise)
+    const deleting = deleteAgent({ ...call(late.db), now: before.updatedAt }, agentId)
+    await late.reached
+    await agentService().archiveAgent(agentId)
+    await agentService().restoreAgent(agentId)
+    const restored = await findAgentById(management, agentId)
+    if (!restored) throw new Error('Missing agent')
+    gate.resolve()
+
+    expect((await deleting).status).toBe('deleting')
+    const row = await findAgentById(management, agentId)
+    expect(row?.updatedAt).toBeGreaterThan(restored.updatedAt)
+    expect(row?.purgeAfter).toBe((row?.updatedAt ?? 0) + PURGE_GRACE_MS)
+    const deletes = (await actions(agentId)).filter((action) => action === 'agent.delete')
+    expect(deletes).toHaveLength(1)
+  })
+
+  it('audits only the move that landed when a losing move used the same time', async () => {
+    const agentId = await newAgentId()
+    const before = await findAgentById(management, agentId)
+    if (!before) throw new Error('Missing agent')
+    const now = Date.now() + 60_000
+    const gate = Promise.withResolvers<void>()
+    const late = holding((sql) => sql === 'batch', gate.promise)
+    const losing = archiveAgent({ ...call(late.db), now }, agentId)
+    await late.reached
+    await renameAgent({ ...call(), now: before.updatedAt }, agentId, { displayName: 'Renamed' })
+    await archiveAgent({ ...call(), now }, agentId)
+    expect((await findAgentById(management, agentId))?.updatedAt).toBe(now)
+    gate.resolve()
+
+    expect((await losing).status).toBe('archived')
+    const moves = (await actions(agentId)).filter((action) => action === 'agent.archive')
+    expect(moves).toHaveLength(1)
   })
 
   it('stops running work when a late sync delivers an archive whose stop was lost', async () => {

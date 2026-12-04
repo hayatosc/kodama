@@ -228,13 +228,10 @@
     <Table.Body>
       {#each list.current ?? [] as credential (credential.credentialId)}
         {@const actions = credentialActions(credential.status)}
-        {@const targets = credentialTargets(
-          assignable,
-          actions.assign,
-          actions.assign ? undefined : credentialCoverage(credential.credentialId).current,
-        )}
+        {@const holders = actions.assign ? undefined : credentialCoverage(credential.credentialId)}
+        {@const targets = credentialTargets(assignable, actions.assign, holders?.current)}
         {@const chosen = currentChoice(
-          targets.map((agent) => agent.agentId),
+          (targets ?? []).map((agent) => agent.agentId),
           target[credential.credentialId],
         )}
         <Table.Row>
@@ -258,42 +255,59 @@
           <Table.Cell class="tabular-nums">{formatTime(credential.lastUsedAt)}</Table.Cell>
           <Table.Cell class="tabular-nums">{formatTime(credential.expiresAt)}</Table.Cell>
           <Table.Cell>
-            {#if actions.unassign && targets.length > 0}
-              <div class="flex items-center justify-end gap-2">
-                <Select.Root
-                  size="sm"
-                  class="shrink-0"
-                  aria-label="エージェント"
-                  value={chosen ?? ''}
-                  onchange={(event) =>
-                    (target[credential.credentialId] = event.currentTarget.value)}
-                >
-                  {#if chosen === undefined}
-                    <Select.Item value="" disabled>選んでください</Select.Item>
+            {#if actions.unassign}
+              {#if targets === undefined && holders?.error}
+                <div class="flex items-center justify-end gap-2">
+                  <span class="text-xs text-destructive" title={reasonOf(holders.error)}>
+                    割り当て先を読めませんでした
+                  </span>
+                  <Button size="sm" variant="ghost" onclick={() => void holders.refresh()}>
+                    もう一度読む
+                  </Button>
+                </div>
+              {:else if targets === undefined}
+                <div class="text-end text-xs text-muted-foreground">
+                  割り当て先を確かめています…
+                </div>
+              {:else if targets.length === 0}
+                <div class="text-end text-xs text-muted-foreground">割り当て先なし</div>
+              {:else}
+                <div class="flex items-center justify-end gap-2">
+                  <Select.Root
+                    size="sm"
+                    class="shrink-0"
+                    aria-label="エージェント"
+                    value={chosen ?? ''}
+                    onchange={(event) =>
+                      (target[credential.credentialId] = event.currentTarget.value)}
+                  >
+                    {#if chosen === undefined}
+                      <Select.Item value="" disabled>選んでください</Select.Item>
+                    {/if}
+                    {#each targets as agent (agent.agentId)}
+                      <Select.Item value={agent.agentId}>{agent.displayName}</Select.Item>
+                    {/each}
+                  </Select.Root>
+                  {#if actions.assign}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={chosen === undefined}
+                      onclick={() => void assign(credential, chosen, false)}
+                    >
+                      割り当て
+                    </Button>
                   {/if}
-                  {#each targets as agent (agent.agentId)}
-                    <Select.Item value={agent.agentId}>{agent.displayName}</Select.Item>
-                  {/each}
-                </Select.Root>
-                {#if actions.assign}
                   <Button
                     size="sm"
-                    variant="secondary"
+                    variant="ghost"
                     disabled={chosen === undefined}
-                    onclick={() => void assign(credential, chosen, false)}
+                    onclick={() => void assign(credential, chosen, true)}
                   >
-                    割り当て
+                    外す
                   </Button>
-                {/if}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={chosen === undefined}
-                  onclick={() => void assign(credential, chosen, true)}
-                >
-                  外す
-                </Button>
-              </div>
+                </div>
+              {/if}
             {/if}
           </Table.Cell>
           <Table.Cell class="text-end">

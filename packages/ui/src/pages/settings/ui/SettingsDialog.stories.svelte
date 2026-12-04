@@ -163,6 +163,23 @@
   {@render screen()}
 </Story>
 
+<Story
+  name="Credential targets read failed"
+  asChild
+  beforeEach={data({ failing: ['credentialCoverage'] })}
+  parameters={{
+    ...at({ section: 'credentials' }),
+    docs: {
+      description: {
+        story:
+          'A credential that can no longer be assigned is offered only to the agents that still select it or hold its grant. When those cannot be read, its row says so with a retry, instead of looking like a credential no agent holds.',
+      },
+    },
+  }}
+>
+  {@render screen()}
+</Story>
+
 <Story name="Usage" asChild beforeEach={data()} parameters={at({ section: 'usage' })}>
   {@render screen()}
 </Story>

@@ -15,6 +15,7 @@ import {
   findCredentialGrant,
   insertCredentialGrantIgnoreStatement,
   referenceStatements,
+  versionWriteFence,
 } from './grants.repository.ts'
 import { credentialRow } from './management.service.ts'
 
@@ -100,8 +101,14 @@ export async function assignCredential(
     ...changes.flatMap(({ agent, updated, statements, versioned }) => {
       const [fence, release] = agentWriteFence(call.db, agent.agentId)
       const references = versioned ? referenceStatements(call.db, agent.agentId, updated) : []
+      // Unselected was read from this version; a version that selects the credential since keeps
+      // its grant.
+      const pinned = versioned
+        ? undefined
+        : versionWriteFence(call.db, agent.agentId, agent.currentVersion)
       return [
         fence,
+        ...(pinned ? [pinned[0]] : []),
         ...statements,
         ...(remove
           ? [...references, deleteCredentialGrantStatement(call.db, credentialId, agent.agentId)]
@@ -109,6 +116,7 @@ export async function assignCredential(
               insertCredentialGrantIgnoreStatement(call.db, credentialId, agent.agentId),
               ...references,
             ]),
+        ...(pinned ? [pinned[1]] : []),
         release,
       ]
     }),
@@ -119,11 +127,18 @@ export async function assignCredential(
     if (!isConstraintError(error)) throw error
     // An agent that started deleting after it was read stops the whole assignment.
     let moved = false
-    for (const { agent } of changes) {
+    for (const { agent, versioned } of changes) {
       const now = await findAgentById(call.db, agent.agentId)
       if (now && removed(now))
         throw new Error(`credential_unavailable: agent ${agent.agentId} is ${now.status}`)
-      if (now && now.currentVersion !== agent.currentVersion) moved = true
+      if (now && now.currentVersion !== agent.currentVersion) {
+        // A new version may select the credential this read as unselected.
+        if (!versioned)
+          throw new Error(
+            `credential_conflict: agent ${agent.agentId} changed its settings while unassigning; try again`,
+          )
+        moved = true
+      }
     }
     // A version written after the read may itself have dropped the missing grant below; the
     // caller retries from the new version instead.

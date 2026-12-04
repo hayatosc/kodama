@@ -42,7 +42,8 @@ async function workingRow(call: ManagementCall, agentId: string): Promise<AgentR
 
 /**
  * Move the registry row from its current state to `to` with an audit row, when the current state
- * is one of `from`. A row already in `to` is returned unchanged, so a repeated call is harmless.
+ * is one of `from`. A row already in `to`, or in a state of `done` that the move leads to, is
+ * returned unchanged, so a repeated or concurrent call for the same outcome is harmless.
  *
  * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is in another state.
  */
@@ -52,19 +53,13 @@ async function move(
   from: readonly AgentStatus[],
   to: AgentStatus,
   action: LifecycleAction,
+  done: readonly AgentStatus[] = [to],
 ): Promise<AgentRow> {
   const row = await workingRow(call, agentId)
-  if (row.status === to) return row
+  if (done.includes(row.status)) return row
   if (!from.includes(row.status) || !canMove(row.status, to)) throw conflict(row, action)
   const at = Math.max(call.now, row.updatedAt + 1)
-  const [update] = await runBatch(call.db, [
-    updateStatusStatement(call.db, {
-      agentId,
-      expected: row.status,
-      expectedAt: row.updatedAt,
-      status: to,
-      updatedAt: at,
-    }),
+  const [, update] = await runBatch(call.db, [
     lifecycleAuditStatement(call.db, {
       // Named by the row version it moves from, so racing moves from one version audit it once.
       opId: `agent.${action}:${agentId}:${row.updatedAt}`,
@@ -72,15 +67,23 @@ async function move(
       source: call.source,
       action: `agent.${action}`,
       agentId,
-      status: to,
+      expected: row.status,
+      expectedAt: row.updatedAt,
       detailJson: JSON.stringify({ from: row.status, to }),
+    }),
+    updateStatusStatement(call.db, {
+      agentId,
+      expected: row.status,
+      expectedAt: row.updatedAt,
+      status: to,
+      updatedAt: at,
     }),
   ])
   const after = await workingRow(call, agentId)
-  if ((update?.meta.changes ?? 0) > 0 || after.status === to) return after
+  if ((update?.meta.changes ?? 0) > 0 || done.includes(after.status)) return after
   // Another move landed first: decide again from the state it left.
   if (!from.includes(after.status)) throw conflict(after, action)
-  return move(call, agentId, from, to, action)
+  return move(call, agentId, from, to, action, done)
 }
 
 /** Record the state the object took, so reconciliation syncs it again only when it fell behind. */
@@ -133,7 +136,8 @@ export async function completePause(call: ManagementCall, agentId: string): Prom
 export async function pauseAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
   const row = await workingRow(call, agentId)
   if (row.status === 'paused') return summaryOf(await syncObject(call, agentId))
-  await move(call, agentId, ['active', 'pausing'], 'pausing', 'pause')
+  // Another pause can complete between that read and the move.
+  await move(call, agentId, ['active', 'pausing'], 'pausing', 'pause', ['pausing', 'paused'])
   return summaryOf(await completePause(call, agentId))
 }
 
@@ -189,15 +193,22 @@ export async function deleteAgent(call: ManagementCall, agentId: string): Promis
     const at = Math.max(call.now, row.updatedAt + 1)
     const purgeAfter = at + PURGE_GRACE_MS
     await runBatch(call.db, [
-      deleteAgentStatement(call.db, { agentId, expected: row.status, purgeAfter, updatedAt: at }),
       lifecycleAuditStatement(call.db, {
         opId: `agent.delete:${agentId}`,
         at,
         source: call.source,
         action: 'agent.delete',
         agentId,
-        status: 'deleting',
+        expected: row.status,
+        expectedAt: row.updatedAt,
         detailJson: JSON.stringify({ from: row.status, to: 'deleting', purgeAfter }),
+      }),
+      deleteAgentStatement(call.db, {
+        agentId,
+        expected: row.status,
+        expectedAt: row.updatedAt,
+        purgeAfter,
+        updatedAt: at,
       }),
     ])
     const after = await workingRow(call, agentId)

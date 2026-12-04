@@ -192,6 +192,34 @@
 
 <Story
   asChild
+  name="Failed sends while paused"
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'A failed send kept after the agent stopped taking messages. 再送 waits like the send button, since the agent would refuse it; 破棄 still drops it.',
+      },
+    },
+  }}
+>
+  <div class="py-4">
+    <Composer
+      agentName="assistant"
+      unavailable="一時停止中のため送れません"
+      failed={[
+        { requestId: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false },
+      ]}
+      onretry={noop}
+      ondiscard={noop}
+      onsend={noop}
+      onqueue={noop}
+      oncancel={noop}
+    />
+  </div>
+</Story>
+
+<Story
+  asChild
   name="Phone"
   parameters={{
     docs: {

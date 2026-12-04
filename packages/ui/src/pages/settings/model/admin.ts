@@ -443,14 +443,16 @@ export function latestOnly() {
 /**
  * The agents a credential is offered to: every listed one while it can be assigned, and once it
  * cannot, only those that select it or hold its grant, the ones unassigning still changes.
+ *
+ * @returns `undefined` while those agents are not read, which is not the same as none.
  */
 export function credentialTargets<T extends { agentId: string }>(
   agents: readonly T[],
   assignable: boolean,
   coverage: Pick<CredentialCoverage, 'references' | 'agents'> | undefined,
-): T[] {
+): T[] | undefined {
   if (assignable) return [...agents]
-  if (coverage === undefined) return []
+  if (coverage === undefined) return undefined
   const holders = new Set([...coverage.agents, ...coverage.references.map((ref) => ref.agentId)])
   return agents.filter((agent) => holders.has(agent.agentId))
 }
