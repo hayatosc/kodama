@@ -18,6 +18,10 @@
     failed = [],
     onretry,
     ondiscard,
+    unsent = [],
+    onsendunsent,
+    onrestoreunsent,
+    ondropunsent,
     class: className,
   }: {
     /** The text being typed; bind it to keep a draft. */
@@ -51,6 +55,14 @@
     failed?: readonly { requestId: string; text: string; sending: boolean }[]
     onretry?: (requestId: string) => void
     ondiscard?: (requestId: string) => void
+    /**
+     * Messages stopped before they were sent, kept while the input held another draft. Each is
+     * sent as a new message, moved back into the empty input, or dropped.
+     */
+    unsent?: readonly { id: string; text: string }[]
+    onsendunsent?: (id: string) => void
+    onrestoreunsent?: (id: string) => void
+    ondropunsent?: (id: string) => void
     class?: string
   } = $props()
 
@@ -92,7 +104,9 @@
     }
   }
 
-  const sheetOpen = $derived(queueOpen || failed.length > 0 || unavailable !== undefined)
+  const sheetOpen = $derived(
+    queueOpen || failed.length > 0 || unsent.length > 0 || unavailable !== undefined,
+  )
 
   const sheet = cn(
     'relative z-0 mx-5 -mb-px flex flex-col gap-2 px-1.5 pt-1.5 pb-2',
@@ -115,7 +129,8 @@
   it is empty it stays one line, so a placeholder too long for a narrow screen is cut off with an
   ellipsis rather than wrapping. The sheet also says why the agent takes no messages, which a draft
   in the input would otherwise hide, and lists the sends that failed with a retry for each, which
-  waits like the send button while the agent takes no messages.
+  waits like the send button while the agent takes no messages, and the messages stopped before
+  they were sent while another draft was in the input.
 -->
 <div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
@@ -146,6 +161,41 @@
                   class="h-7 rounded-full px-3"
                   disabled={item.sending}
                   onclick={() => ondiscard?.(item.requestId)}>破棄</Button
+                >
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if unsent.length > 0}
+        <section aria-label="送らなかったメッセージ" class="flex flex-col gap-0.5">
+          <p class="px-2 pt-0.5 pb-1 text-xs text-muted-foreground">
+            送る前に止めたメッセージ。エージェントには届いていません
+          </p>
+          <ul class="flex flex-col gap-0.5">
+            {#each unsent as item (item.id)}
+              <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
+                <span class="min-w-0 flex-1 truncate">{item.text}</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  class="h-7 rounded-full px-3 shadow-none"
+                  disabled={unavailable !== undefined}
+                  onclick={() => onsendunsent?.(item.id)}>送る</Button
+                >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 rounded-full px-3"
+                  disabled={typed !== ''}
+                  title={typed === '' ? undefined : '入力欄が空のときに戻せます'}
+                  onclick={() => onrestoreunsent?.(item.id)}>入力欄へ</Button
+                >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 rounded-full px-3"
+                  onclick={() => ondropunsent?.(item.id)}>破棄</Button
                 >
               </li>
             {/each}

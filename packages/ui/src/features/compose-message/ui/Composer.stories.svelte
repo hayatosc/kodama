@@ -220,6 +220,33 @@
 
 <Story
   asChild
+  name="Unsent while drafting"
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'A message stopped before it was sent, because its settings were not saved or applied, while the operator had started another draft. The agent never received it, so 送る sends it as a new message; 入力欄へ waits for an empty input so the draft is not replaced; 破棄 drops it.',
+      },
+    },
+  }}
+>
+  <div class="py-4">
+    <Composer
+      agentName="assistant"
+      value="次はR2のライフサイクルも"
+      unsent={[{ id: 'a', text: 'Durable Objects のアラームについてまとめて' }]}
+      onsendunsent={noop}
+      onrestoreunsent={noop}
+      ondropunsent={noop}
+      onsend={noop}
+      onqueue={noop}
+      oncancel={noop}
+    />
+  </div>
+</Story>
+
+<Story
+  asChild
   name="Phone"
   parameters={{
     docs: {

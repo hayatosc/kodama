@@ -38,8 +38,10 @@
     createOutbox,
     createSaveQueue,
     createSettingsBases,
+    shows,
     type Outgoing,
     type SaveResult,
+    type SettingsBase,
   } from '../model/outbox.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
@@ -79,7 +81,7 @@
   let model = $state('')
   let agentTools: AgentTool[] = $state([])
   /** The settings as last loaded or saved; an edit that differs from it is saved. */
-  let saved: { agentId: string; version: number; edit: SettingsEdit } | undefined = $state()
+  let saved: ({ agentId: string } & SettingsBase<SettingsEdit>) | undefined = $state()
 
   // Every working agent's events arrive on one stream; a new set of agents opens a new one.
   const streamKey = $derived(streamKeyOf(summaries))
@@ -127,20 +129,25 @@
       if (!sameEdit({ provider, modelId: model, tools: agentTools }, saved.edit)) return
     }
     const rowsNow = toolRows(catalogNow, loaded.config.settings)
+    const base = bases.loaded(
+      currentAgentId,
+      version,
+      structuredClone(editOf(loaded.config.settings, rowsNow)),
+    )
+    // Details read before a save here are read again after it; the newer read loads instead.
+    if (!base) return
     provider = loaded.config.settings.model.provider
     model = loaded.config.settings.model.modelId
     agentTools = rowsNow
-    const edit = structuredClone(editOf(loaded.config.settings, rowsNow))
-    saved = { agentId: currentAgentId, version, edit }
-    bases.loaded(currentAgentId, version, edit)
+    saved = { agentId: currentAgentId, ...base }
   })
 
   const saves = createSaveQueue()
   const bases = createSettingsBases(sameEdit)
-  const applies = createApplyGate(async (agentId, fresh) => {
-    if (fresh) await registry.refresh()
-    return registry.current?.agents.find((agent) => agent.agentId === agentId)
-  })
+  const applies = createApplyGate(
+    () => registry.refresh(),
+    (agentId) => registry.current?.agents.find((agent) => agent.agentId === agentId),
+  )
 
   // Save an edit of the model or the tools as a new version, once the operator pauses.
   $effect(() => {
@@ -150,27 +157,34 @@
     if (!scheduled || !catalogNow || scheduled.agentId !== currentAgentId) return
     if (sameEdit(edit, scheduled.edit) || !isSavable(catalogNow, edit, scheduled.edit)) return
     const agentId = scheduled.agentId
+    const typedOn = $state.snapshot(scheduled)
     const snapshot = structuredClone($state.snapshot(edit))
     return saves.schedule(async (): Promise<SaveResult> => {
+      let from = typedOn
       try {
-        // The base is read when the save starts: a save before it may have stored a newer version.
-        const result = await bases.save(agentId, snapshot, (expectedVersion) =>
-          saveSettings({
+        const result = await bases.save(agentId, typedOn, snapshot, (base) => {
+          from = { agentId, ...base }
+          return saveSettings({
             agentId,
-            expectedVersion,
+            expectedVersion: base.version,
             provider: snapshot.provider,
             modelId: snapshot.modelId,
             tools: snapshot.tools.map((tool) => ({ ...tool })),
-          }),
-        )
+          })
+        })
         if (result === undefined) return 'saved'
         // Details read before this save would show the older version when the agent is opened.
         void agentDetails(agentId).refresh()
-        if (saved?.agentId === agentId && saved.version < result.version)
-          saved = { agentId, version: result.version, edit: snapshot }
+        if (
+          saved?.agentId === agentId &&
+          saved.chain === result.base.chain &&
+          saved.version < result.base.version
+        )
+          saved = { agentId, ...result.base }
+        const stored = result.stored
         const applyFailed =
-          result.apply.state === 'failed' && result.apply.appliedVersion < result.version
-        applies.saved(agentId, result.version, applyFailed)
+          stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
+        applies.saved(agentId, stored.version, applyFailed)
         if (!applyFailed) return 'saved'
         toast('設定を反映できませんでした', {
           description:
@@ -183,7 +197,8 @@
           description: error instanceof Error ? error.message : String(error),
           variant: 'destructive',
         })
-        if (saved?.agentId === agentId) saved = undefined
+        // Only the settings this save was built on are in doubt; a newer load or edit stays.
+        if (saved?.agentId === agentId && shows(saved, from)) saved = undefined
         void agentDetails(agentId).refresh()
         return 'unsaved'
       }
@@ -250,9 +265,40 @@
       return
     }
     if (outcome.status === 'sending') return
-    // Nothing was sent, so the text goes back to the input to be sent as a new message.
-    if (currentAgentId === agentId && draft === '') draft = text
+    // Nothing was sent, so the text is kept to be sent as a new message, in the input when that
+    // is free and in the agent's unsent list otherwise, never over a newer draft.
+    if (currentAgentId === agentId && draft.trim() === '') draft = text
+    else unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy }]
     stopped(outcome.status)
+  }
+
+  /** Messages stopped before they were sent while the input held another draft. */
+  let unsent: { id: string; agentId: string; text: string; whenBusy: Outgoing['whenBusy'] }[] =
+    $state([])
+  const unsentNow = $derived(
+    unsent
+      .filter((message) => message.agentId === currentAgentId)
+      .map((message) => ({ id: message.id, text: message.text })),
+  )
+
+  /** Sends an unsent message as a new one; it returns to the list if it is stopped again. */
+  function sendUnsent(id: string): void {
+    const message = unsent.find((each) => each.id === id)
+    if (!message || message.agentId !== currentAgentId) return
+    unsent = unsent.filter((each) => each.id !== id)
+    void send(message.text, message.whenBusy)
+  }
+
+  /** Moves an unsent message into the input, which must be empty so no draft is lost. */
+  function restoreUnsent(id: string): void {
+    const message = unsent.find((each) => each.id === id)
+    if (!message || message.agentId !== currentAgentId || draft.trim() !== '') return
+    unsent = unsent.filter((each) => each.id !== id)
+    draft = message.text
+  }
+
+  function dropUnsent(id: string): void {
+    unsent = unsent.filter((each) => each.id !== id)
   }
 
   /** Sends a failed message again under its request ID, so the agent takes it at most once. */
@@ -347,6 +393,10 @@
     failed={failedNow}
     onretry={(requestId) => void retry(requestId)}
     ondiscard={discard}
+    unsent={unsentNow}
+    onsendunsent={sendUnsent}
+    onrestoreunsent={restoreUnsent}
+    ondropunsent={dropUnsent}
     onsend={(text) => void send(text, 'steer')}
     onqueue={(text) => void send(text, 'followUp')}
     oncancel={() => void cancel()}

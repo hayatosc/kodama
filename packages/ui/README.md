@@ -108,11 +108,14 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   onto what the parts take; an edit changes only the tools the pane lists, so MCP tools selected
   elsewhere stay, and choosing a provider selects one of its models with it. `model/outbox.ts`
   holds a message until the settings edits before it are saved and the agent runs on the newest
-  stored version, which the registry shows, waiting a few seconds for a version stored while the
-  agent was busy (and drops it when a save fails or the version is not applied by then); keeps each
-  agent's last stored version, so a save queued before switching agents builds on it; and
-  gives each message a `requestId` that a retry after a lost answer reuses, so it is admitted
-  once. `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and the Composer into
+  stored version, which the registry, read again before each send, shows, waiting a few seconds
+  for a version stored while the agent was busy (and stopping when a save fails, or the newest
+  version failed to apply or is not applied by then); builds each save on the version its edit was
+  typed on, advanced only by the saves before it from the same pane, so a version stored elsewhere
+  meanwhile is reported as a conflict rather than overwritten; and gives each message a
+  `requestId` that a retry after a lost answer reuses, so it is admitted once. A message stopped
+  before it was sent goes back to the input when that is empty, and otherwise to the agent's list
+  of unsent messages above it. `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and the Composer into
   Workspace, reading the open agent's approvals again when its stream defers a call or resumes an
   approval; `src/routes/+page.svelte` renders it.
 - `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
