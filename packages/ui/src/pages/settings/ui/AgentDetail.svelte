@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { readAgain } from '#shared/lib/read-again.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -28,7 +29,7 @@
     type LifecycleMove,
     SLUG_PATTERN,
   } from '../model/admin.js'
-  import { report, readAgain } from '../model/feedback.js'
+  import { report } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
 
   let { agentId }: { agentId: string } = $props()

@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { readAgain } from '#shared/lib/read-again.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { adminAgents, audit, credentials } from '../api/settings.remote.js'
   import { auditDetail, auditTarget, formatTime, namesOf } from '../model/admin.js'
-  import { readAgain } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
 
   /** The cursors of the pages shown so far; each page starts before the previous one's last row. */

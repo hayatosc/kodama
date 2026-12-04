@@ -224,7 +224,7 @@
   afterNavigate(({ from, to }) => {
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
-    void registry.refresh()
+    void readAgain(registry)
     if (currentAgentId) reloads.reload(currentAgentId)
   })
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { readAgain } from '#shared/lib/read-again.js'
   import { settingsHash } from '#shared/lib/settings-route.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -22,7 +23,7 @@
     type LifecycleMove,
     SLUG_PATTERN,
   } from '../model/admin.js'
-  import { report, readAgain } from '../model/feedback.js'
+  import { report } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 

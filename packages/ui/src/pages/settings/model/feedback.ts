@@ -37,16 +37,3 @@ export async function report<T>(
   toast(titles.done, { variant: 'success', duration: 4000 })
   return result
 }
-
-/**
- * Read a query again from a retry button. A read that fails again stays on the query's `error`,
- * which the failed-read row shows with its button, so the rejection itself is not raised.
- *
- * @returns Settles once the read ends, and never rejects.
- */
-export function readAgain(query: { refresh: () => Promise<unknown> }): Promise<void> {
-  return query.refresh().then(
-    () => undefined,
-    () => undefined,
-  )
-}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readAgain } from '#shared/lib/read-again.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -14,7 +15,6 @@
     usageFreshness,
     usageLabel,
   } from '../model/admin.js'
-  import { readAgain } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
 
   const initial = defaultUsageRange(new Date())
