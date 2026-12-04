@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reasonOf } from '#shared/lib/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -6,7 +7,6 @@
   import { toast } from '#shared/ui/toast/index.js'
   import { finishSubscriptionLogin, startSubscriptionLogin } from '../api/settings.remote.js'
   import { CALLBACK_PREFIX, isCallbackAddress, loginFailure } from '../model/admin.js'
-  import { reasonOf } from '../model/feedback.js'
   import type { CredentialMetadata, SubscriptionLoginStart } from '@kodama/agents/protocol'
 
   let { names }: { names: ReadonlyMap<string, string> } = $props()
