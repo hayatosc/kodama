@@ -128,7 +128,7 @@
           ><span class={statusTextVariants({ status: main.status }) || undefined}
             >{STATUS_WORDS[main.status]}</span
           >
-          · {main.latest}</span
+          {#if main.latest}· {main.latest}{/if}</span
         >
       </span>
     </button>

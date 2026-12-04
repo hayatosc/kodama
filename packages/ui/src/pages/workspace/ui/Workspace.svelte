@@ -179,7 +179,7 @@
               <span class={statusTextVariants({ status: current.status }) || undefined}
                 >{STATUS_WORDS[current.status]}</span
               >
-              · {current.latest}
+              {#if current.latest}· {current.latest}{/if}
             </p>
           </div>
           {@render detailsButton()}
