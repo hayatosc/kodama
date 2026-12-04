@@ -350,4 +350,10 @@ describe('credentialTargets', () => {
     expect(credentialTargets(agents, false, undefined)).toBeUndefined()
     expect(credentialTargets(agents, true, undefined)).toEqual(agents)
   })
+
+  it('names no targets until the agent list is read, even with the holders read', () => {
+    const coverage = { references: [], agents: ['a'] }
+    expect(credentialTargets(undefined, false, coverage)).toBeUndefined()
+    expect(credentialTargets(undefined, true, undefined)).toBeUndefined()
+  })
 })

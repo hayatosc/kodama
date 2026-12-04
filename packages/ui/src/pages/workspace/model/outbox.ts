@@ -80,44 +80,70 @@ export function createSaveQueue() {
 }
 
 /**
- * The version each agent's settings were last loaded or stored at, so a save queued for one agent
- * builds on that agent's version even when the pane shows another agent by the time it starts.
+ * Settings an edit was typed on top of: a version read from the agent or stored by a save, and the
+ * edit chain it belongs to. A chain starts each time settings are read into the pane and continues
+ * through the saves of the edits typed on it.
+ */
+export type SettingsBase<Edit> = { chain: number; version: number; edit: Edit }
+
+/**
+ * The bases of the details pane's edits, so a save builds on the version its edit was typed on, or
+ * on what the saves before it in the same chain stored, and never on a version stored elsewhere
+ * since.
  *
  * @param same - Whether two edits ask for the same settings.
  */
 export function createSettingsBases<Edit>(same: (a: Edit, b: Edit) => boolean) {
-  const bases = new Map<string, { version: number; edit: Edit }>()
+  let chains = 0
+  const stored = new Map<string, number>()
+  const successors = new Map<string, SettingsBase<Edit>>()
+  const key = (base: SettingsBase<Edit>) => `${base.chain}:${base.version}`
   return {
-    /** Records settings read from the agent, unless a newer version was stored here already. */
-    loaded(agentId: string, version: number, edit: Edit): void {
-      const known = bases.get(agentId)
-      if (known === undefined || known.version <= version) bases.set(agentId, { version, edit })
+    /**
+     * Starts a chain on settings read from the agent.
+     *
+     * @returns `undefined` when the read is older than a version stored here, which a read of the
+     *   agent again replaces.
+     */
+    loaded(agentId: string, version: number, edit: Edit): SettingsBase<Edit> | undefined {
+      if (version < (stored.get(agentId) ?? 0)) return undefined
+      chains += 1
+      return { chain: chains, version, edit }
     },
     /**
-     * Stores `edit` on top of the agent's last known version.
+     * Stores `edit`, typed on `base`, on top of what the saves before it in the chain stored.
      *
-     * @param write - Stores the edit, failing when the agent has moved past `expectedVersion`.
-     * @returns The stored result, or `undefined` when the edit asks for what is stored already.
-     * @throws When `write` fails; the agent's version is then unknown until it is loaded again.
+     * @param write - Stores the edit, failing when the agent has moved past `from.version`.
+     * @returns The stored result and the base it starts, or `undefined` when the edit asks for
+     *   what is stored already.
      */
     async save<Stored extends { version: number }>(
       agentId: string,
+      base: SettingsBase<Edit>,
       edit: Edit,
-      write: (expectedVersion: number) => Promise<Stored>,
-    ): Promise<Stored | undefined> {
-      const base = bases.get(agentId)
-      if (base === undefined) throw new Error('the settings were not loaded')
-      if (same(edit, base.edit)) return undefined
-      try {
-        const stored = await write(base.version)
-        bases.set(agentId, { version: stored.version, edit })
-        return stored
-      } catch (error) {
-        if (bases.get(agentId) === base) bases.delete(agentId)
-        throw error
-      }
+      write: (from: SettingsBase<Edit>) => Promise<Stored>,
+    ): Promise<{ stored: Stored; base: SettingsBase<Edit> } | undefined> {
+      let from = base
+      for (let next = successors.get(key(from)); next; next = successors.get(key(from))) from = next
+      if (same(edit, from.edit)) return undefined
+      const result = await write(from)
+      const after = { chain: from.chain, version: result.version, edit }
+      successors.set(key(from), after)
+      stored.set(agentId, Math.max(stored.get(agentId) ?? 0, result.version))
+      return { stored: result, base: after }
     },
   }
+}
+
+/**
+ * Whether the pane still shows the settings a failed save was built on, which are then no longer
+ * known to be the agent's.
+ */
+export function shows<Edit>(
+  shown: SettingsBase<Edit> | undefined,
+  from: SettingsBase<Edit>,
+): boolean {
+  return shown?.chain === from.chain && shown.version === from.version
 }
 
 /** The settings versions of one agent as the registry shows them. */
@@ -127,11 +153,13 @@ export type AppliedState = { desiredVersion: number; appliedVersion: number }
  * Whether an agent runs on every settings version stored for it, waiting a bounded time for one it
  * has not taken up yet: a version stored while the agent is busy is applied once it is idle.
  *
- * @param read - Reads the agent's versions from the registry, again rather than as cached when
- *   `fresh` is set.
+ * @param refresh - Reads the registry again; every check starts with it, since another tab may
+ *   have stored a version since the last read.
+ * @param versions - The agent's versions in the registry as last read.
  */
 export function createApplyGate(
-  read: (agentId: string, fresh: boolean) => Promise<AppliedState | undefined>,
+  refresh: () => Promise<void>,
+  versions: (agentId: string) => AppliedState | undefined,
   {
     attempts = 10,
     intervalMs = 1_000,
@@ -150,20 +178,27 @@ export function createApplyGate(
      * Waits until the agent has applied every version stored for it, including `shown`, the one
      * the pane displays.
      *
-     * @returns `false` when the agent failed to apply one, or has not caught up in time.
+     * @returns `false` when the agent failed to apply the newest of them, or has not caught up in
+     *   time.
      */
     async applied(agentId: string, shown = 0): Promise<boolean> {
       for (let attempt = 0; ; attempt++) {
-        const fresh = attempt > 0
-        if (attempt > 1) await wait(intervalMs)
-        const state = await read(agentId, fresh)
-        const applied = state?.appliedVersion ?? 0
-        const target = Math.max(shown, stored.get(agentId) ?? 0, state?.desiredVersion ?? 0)
-        if (applied >= target) {
-          if ((failed.get(agentId) ?? 0) <= applied) failed.delete(agentId)
-          return true
+        if (attempt > 0) await wait(intervalMs)
+        const state = await refresh().then(
+          () => ({ each: versions(agentId) }),
+          () => undefined,
+        )
+        if (state !== undefined) {
+          const applied = state.each?.appliedVersion ?? 0
+          const target = Math.max(shown, stored.get(agentId) ?? 0, state.each?.desiredVersion ?? 0)
+          const failedAt = failed.get(agentId) ?? 0
+          if (applied >= target) {
+            if (failedAt <= applied) failed.delete(agentId)
+            return true
+          }
+          // A newer version pending may still apply where an older one failed.
+          if (failedAt >= target) return false
         }
-        if (fresh && (failed.get(agentId) ?? 0) > applied) return false
         if (attempt >= attempts) return false
       }
     },

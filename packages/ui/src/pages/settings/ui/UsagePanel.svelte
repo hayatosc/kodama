@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readAgain } from '#shared/lib/read-again.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -149,7 +150,7 @@
       <ReadFailed
         title="使用量を読めませんでした"
         error={failed.error}
-        onretry={() => void failed.refresh()}
+        onretry={() => readAgain(failed)}
       />
     {:else if last?.current?.nextCursor}
       {@const next = last.current.nextCursor}

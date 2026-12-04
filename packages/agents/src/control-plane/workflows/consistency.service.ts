@@ -107,7 +107,7 @@ async function coverage(call: PurgeCall, cursor: string): Promise<CheckResult> {
 async function unusedGrants(call: PurgeCall, cursor: string): Promise<CheckResult> {
   const rows = await listGrantUse(call.db, { cursor, limit: CHECK_LIMIT })
   // A grant found unreferenced is unused from this read on, not from when the run started: it may
-  // have been used in between. The generation guards the time after the read.
+  // have been used in between. The generation and grant ID guard the time after the read.
   const readAt = Math.max(call.now, Date.now())
   const before = call.now - UNUSED_GRANT_AFTER_MS
   const statements: D1PreparedStatement[] = []
@@ -123,6 +123,7 @@ async function unusedGrants(call: PurgeCall, cursor: string): Promise<CheckResul
           ...grant,
           since: readAt,
           generation: row.referenceGeneration,
+          grantId: row.grantId,
         }),
       )
     } else if (row.unreferencedSince <= before) {

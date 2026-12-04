@@ -4,6 +4,7 @@ SELECT
   grant_row.agent_id AS agentId,
   grant_row.unreferenced_since AS unreferencedSince,
   grant_row.reference_generation AS referenceGeneration,
+  COALESCE(grant_row.grant_id, '') AS grantId,
   EXISTS (
     SELECT 1
     FROM agent_credential_refs AS ref

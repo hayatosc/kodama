@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { readAgain } from '#shared/lib/read-again.js'
   import { settingsHash } from '#shared/lib/settings-route.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -50,7 +51,7 @@
     <ReadFailed
       title="エージェントを読めませんでした"
       error={agents.error}
-      onretry={() => void agents.refresh()}
+      onretry={() => readAgain(agents)}
     />
   {/if}
 

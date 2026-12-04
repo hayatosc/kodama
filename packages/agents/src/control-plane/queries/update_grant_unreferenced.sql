@@ -4,6 +4,7 @@ WHERE credential_id = :credentialId
   AND agent_id = :agentId
   AND unreferenced_since IS NULL
   AND reference_generation = :generation::int
+  AND COALESCE(grant_id, '') = :grantId::text
   AND NOT EXISTS (
     SELECT 1
     FROM agent_credential_refs AS ref

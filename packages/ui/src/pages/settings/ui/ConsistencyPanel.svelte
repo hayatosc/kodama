@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readAgain } from '#shared/lib/read-again.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
@@ -41,7 +42,7 @@
     <ReadFailed
       title="確認の結果を読めませんでした"
       error={latest.error}
-      onretry={() => void latest.refresh()}
+      onretry={() => readAgain(latest)}
     />
   {:else if latest.current === undefined}
     <p class="text-sm text-muted-foreground">読み込んでいます…</p>

@@ -32,12 +32,18 @@ export async function listGrantUse(db: ManagementDb, page: Page) {
 }
 
 /**
- * Prepare marking a grant unreferenced since `since`, unless it is marked already or a reference
- * was written since the check read it at `generation`.
+ * Prepare marking a grant unreferenced since `since`, unless it is marked already, a reference was
+ * written since the check read it at `generation`, or it is no longer the grant `grantId` read.
  */
 export function markGrantUnreferencedStatement(
   db: ManagementDb,
-  params: { credentialId: string; agentId: string; since: number; generation: number },
+  params: {
+    credentialId: string
+    agentId: string
+    since: number
+    generation: number
+    grantId: string
+  },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateGrantUnreferenced, params)
 }

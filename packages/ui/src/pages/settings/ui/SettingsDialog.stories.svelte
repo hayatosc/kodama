@@ -180,6 +180,23 @@
   {@render screen()}
 </Story>
 
+<Story
+  name="Credential agents read failed"
+  asChild
+  beforeEach={data({ failing: ['adminAgents'] })}
+  parameters={{
+    ...at({ section: 'credentials' }),
+    docs: {
+      description: {
+        story:
+          'The agent list could not be read. Each row says its targets cannot be shown rather than 割り当て先なし, since the credential may still reach agents; the retry is at the top.',
+      },
+    },
+  }}
+>
+  {@render screen()}
+</Story>
+
 <Story name="Usage" asChild beforeEach={data()} parameters={at({ section: 'usage' })}>
   {@render screen()}
 </Story>
