@@ -78,6 +78,20 @@ export const credentials = () => read('credentials', () => scenario.credentials)
 export const credentialCoverage = (credentialId: string) =>
   read('credentialCoverage', () => coverageOf(credentialId))
 
+/** A command that reads: what the query of the same read answers, failing when it fails. */
+function readNow<T>(name: SettingsRead, value: () => T): Promise<T> {
+  if (scenario.failing.includes(name))
+    return Promise.reject(new Error('agents Worker に届きませんでした (503)'))
+  return answer(value())
+}
+
+export const readCoverage = (credentialId: string) =>
+  readNow('credentialCoverage', () => coverageOf(credentialId))
+
+export const readAgents = () => readNow('adminAgents', () => scenario.agents)
+
+export const readCredentials = () => readNow('credentials', () => scenario.credentials)
+
 export function registerCredential(request: {
   provider: string
   secret: string

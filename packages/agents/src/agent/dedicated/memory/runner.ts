@@ -182,6 +182,11 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
     agentId !== undefined &&
     (await isRemovedAgent(managementDb(ctx.env.MANAGEMENT_DB), agentId))
   ) {
+    // A job recovered after eviction may have work Pi resumed; once settled, the purge no longer
+    // waits for it, so it is stopped before it can write memory.
+    const harness = await ctx.harness()
+    await (await harness.root(context)).abort(context)
+    await waitForAllTasks(harness)
     settleJob(local, row.jobId, 'declined')
     return
   }
