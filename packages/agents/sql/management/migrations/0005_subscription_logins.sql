@@ -12,3 +12,11 @@ CREATE TABLE subscription_logins (
   sealed_credential TEXT,
   keep_until INTEGER NOT NULL
 );
+
+-- The ChatGPT account a subscription credential signed in as, as a keyed hash so the account
+-- identifiers themselves are never stored. Signing in again moves agents only onto a credential
+-- of the same account; a credential without a row is assigned by the operator.
+CREATE TABLE subscription_accounts (
+  credential_id TEXT PRIMARY KEY NOT NULL REFERENCES credentials (credential_id),
+  account_ref TEXT NOT NULL
+);

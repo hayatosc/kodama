@@ -132,6 +132,7 @@ export function finishSubscriptionLogin(request: {
     moved,
     skipped,
     unmoved,
+    accountUnverified: false,
   })
 }
 

@@ -33,6 +33,7 @@
       callbackUrl = ''
       card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     } catch (failure) {
+      if (run !== starts) return
       toast('ログインを開始できませんでした', {
         description: loginFailure(reasonOf(failure)),
         variant: 'destructive',
@@ -40,6 +41,14 @@
     } finally {
       if (run === starts) starting = false
     }
+  }
+
+  /** Drop the sign-in under way, and any start still answering, which would reopen it. */
+  function cancel(): void {
+    starts++
+    starting = false
+    pending = undefined
+    callbackUrl = ''
   }
 
   async function finish(event: SubmitEvent): Promise<void> {
@@ -61,7 +70,12 @@
       }
       const moved = result.moved.map((id) => names.get(id) ?? id).join('、')
       const skipped = result.skipped.map((id) => names.get(id) ?? id).join('、')
-      if (result.unmoved === undefined)
+      if (result.accountUnverified)
+        toast('ログインしましたが、エージェントの認証情報は切り替えていません', {
+          description: `以前と同じ ChatGPT アカウントか確認できませんでした。アカウントを確かめてから、${(result.unmoved ?? []).map((id) => names.get(id) ?? id).join('、')} に新しい認証情報（…${result.credential.last4}）を一覧から割り当ててください。`,
+          variant: 'destructive',
+        })
+      else if (result.unmoved === undefined)
         toast('ログインしましたが、以前の認証情報を使っていたエージェントを確認できませんでした', {
           description: `新しい認証情報（…${result.credential.last4}）を一覧から割り当ててください。`,
           variant: 'destructive',
@@ -140,16 +154,7 @@
           <Button type="submit" disabled={finishing || !isCallbackAddress(callbackUrl)}>
             ログインを完了
           </Button>
-          <Button
-            variant="ghost"
-            disabled={finishing}
-            onclick={() => {
-              pending = undefined
-              callbackUrl = ''
-            }}
-          >
-            キャンセル
-          </Button>
+          <Button variant="ghost" disabled={finishing} onclick={cancel}>キャンセル</Button>
         </div>
       </form>
     {:else}

@@ -20,6 +20,7 @@ import {
 } from './grants.repository.ts'
 import { credentialRow } from './management.service.ts'
 import { findCredentialById } from './vault.repository.ts'
+import { subscriptionAccount } from './subscription-login.repository.ts'
 
 /**
  * Assign or unassign one credential, for one agent or every current agent, as one D1 transaction.
@@ -188,9 +189,12 @@ const REPLACE_ATTEMPTS = 3
 
 /**
  * Move `agentId` from `replaces` to `credentialId` if, when the move commits, it still selects
- * `replaces` for the provider; an agent that selected another credential meanwhile keeps it.
+ * `replaces` for the provider; an agent that selected another credential meanwhile keeps it. Both
+ * must be subscriptions recorded as signed in to the same ChatGPT account.
  *
  * @returns Whether the agent was moved.
+ * @throws {@link Error} `credential_conflict: account_unverified` when either has no account
+ *   recorded or they differ; the operator assigns the new credential instead.
  */
 export async function replaceCredential(
   call: ManagementCall,
@@ -198,6 +202,12 @@ export async function replaceCredential(
   agentId: string,
   replaces: string,
 ): Promise<{ moved: boolean }> {
+  const [account, replacedAccount] = await Promise.all([
+    subscriptionAccount(call.db, credentialId),
+    subscriptionAccount(call.db, replaces),
+  ])
+  if (account === undefined || account !== replacedAccount)
+    throw new Error('credential_conflict: account_unverified')
   for (let attempt = 1; ; attempt++) {
     try {
       const result = await assignCredential(call, credentialId, agentId, false, replaces)

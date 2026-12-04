@@ -85,10 +85,17 @@ data, until `putCredential` succeeds and the row is deleted.
 - Releasing a claim and keeping tokens both match the claim ID, so a holder whose claim was taken
   over neither deletes the new claim nor overwrites it.
 - An exchange the provider refused with a 4xx answer issued no tokens, so it releases the claim
-  and the operator can try again without waiting for it to go stale. Any other failure after the
+  and the operator can try again without waiting for it to go stale. The release is tried three
+  times; when none commits, the finish fails with `sign_in_again`, since the unreleased claim
+  leaves no later finish able to send the code. `invalid_grant` is the exception: the code itself
+  can never be exchanged ([RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2)),
+  so it is treated like the failures below. Any other failure after the
   code was sent (no answer, a 5xx answer, a redirect, which the exchange does not follow, or a
   token response without the required fields or scope) may have spent it: the finish fails with its own category and records `abandoned_at`, and
   every later finish fails with `sign_in_again` at once instead of sending the code again.
+- Expiry is checked against the current time on every pass, and again after the claim is taken,
+  before and after recording the start, so a finish that waited for another holder past the
+  login's 15 minutes releases the claim without sending the code and fails with `expired`.
 - Once the exchange has succeeded the code is spent: keeping the tokens is tried three times, and
   registration runs even when none succeeded. If registration then fails, the finish looks for the
   credential under its `requestId`, since the registration may have committed before a later read
@@ -100,12 +107,26 @@ data, until `putCredential` succeeds and the row is deleted.
   looks for the credential and the kept copy first.
 - Giving up a claim that is no longer needed never hides the result: a finish that found the
   credential another finish registered returns it even when releasing its own claim fails.
+- A login whose registration ran but whose credential row is gone fails with `sign_in_again`.
 - Rows are deleted an hour after their login expires, kept tokens included, by the next finish or
   by the daily cron, whichever comes first. A registered login whose row could not be deleted at
   once still returns its credential and is left to that sweep.
 
+A registered subscription records which ChatGPT account it signed in as in
+`subscription_accounts`: an HMAC (keyed from `CREDENTIAL_KEK_V1`) of the ID token's `sub` and, when
+present, its `chatgpt_account_id` claim, so the identifiers themselves are not stored. The ID
+token comes straight from the token endpoint over TLS, so its claims are read without checking its
+signature ([OpenID Connect Core §3.1.3.7](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)).
+The account is kept with the sealed tokens, so a registration retried from them records it too;
+failing to record it is logged and leaves the credential without one. Credentials registered by
+the CLI or before this record have none.
+
 For a `needs_reauth` credential the UI starts the same flow, then calls
-`replaceCredential(newId, agentId, oldId)` for each agent that selected the old one. It moves the
+`replaceCredential(newId, agentId, oldId)` for each agent that selected the old one. `oldId` is
+required: without it the RPC refuses the call instead of assigning the new credential outright.
+Both credentials must have the same account recorded; otherwise nothing moves, the call fails with
+`credential_conflict: account_unverified`, and the UI asks the operator to check the account and
+assign the new credential themselves. It moves the
 agent only if, when the new version commits, the agent still selects the old credential; an agent
 the operator moved to another credential in the meantime keeps it and is reported as skipped. A
 version written between the read and the commit fails the batch, which is retried up to three

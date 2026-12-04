@@ -124,10 +124,18 @@ export async function putCredential(
   }
 }
 
-/** The credential the registration with `requestId` created, if it has run. */
+/**
+ * The credential the registration with `requestId` created, if it has run.
+ *
+ * @throws {@link Error} `credential_login: sign_in_again` when it ran but its credential is gone, so
+ *   nothing can be registered under `requestId` again.
+ */
 export async function registeredCredential(call: ManagementCall, requestId: string) {
   const previous = await auditByOpId(call.db, `credential.put:${requestId}`)
-  return previous ? credentialMetadata(await credentialRow(call, previous.targetId)) : undefined
+  if (!previous) return undefined
+  const row = await findCredentialById(call.db, previous.targetId)
+  if (!row || row.purpose !== 'model_provider') throw new Error('credential_login: sign_in_again')
+  return credentialMetadata(row)
 }
 
 /** List metadata only; envelopes are never part of this result. */

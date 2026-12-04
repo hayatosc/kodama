@@ -4,8 +4,11 @@ import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { managementDb } from '../control-plane/db.ts'
 import { installationId } from '../control-plane/installation.service.ts'
 import { createAgentModels } from '../control-plane/models.ts'
-import { credentialRpc, listCredentials } from './management.service.ts'
-import { findSubscriptionLogin } from './subscription-login.repository.ts'
+import { auditStatement } from '../control-plane/audit.service.ts'
+import { runBatch } from '../lib/reylo.ts'
+import { uuidv7 } from '../lib/uuid.ts'
+import { credentialRpc, listCredentials, registeredCredential } from './management.service.ts'
+import { findSubscriptionLogin, subscriptionAccount } from './subscription-login.repository.ts'
 import { finishSubscriptionLogin, startSubscriptionLogin } from './subscription-login.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
@@ -21,6 +24,17 @@ const token = {
   token_type: 'Bearer',
   expires_in: 3600,
   scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
+}
+
+/** An ID token naming `sub` and, when given, a ChatGPT workspace; its signature is never read. */
+function idToken(sub: string, workspace?: string): string {
+  const part = (value: unknown) =>
+    btoa(JSON.stringify(value)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+  const claims = {
+    sub,
+    ...(workspace ? { 'https://api.openai.com/auth': { chatgpt_account_id: workspace } } : {}),
+  }
+  return `${part({ alg: 'RS256' })}.${part(claims)}.signature`
 }
 
 async function started() {
@@ -108,12 +122,15 @@ it.each([
 
 it('refuses a login that was changed or has expired', async () => {
   const { start, callback } = await started()
-  const tampered = `${start.login.slice(0, -2)}AA`
+  // The first character is part of the IV, so changing it always changes the sealed bytes.
+  const tampered = `${start.login.startsWith('A') ? 'B' : 'A'}${start.login.slice(1)}`
   await expect(
     finishSubscriptionLogin(call(), env, { login: tampered, callbackUrl: callback.toString() }),
   ).rejects.toThrow('credential_login: invalid_login')
+  const now = Date.now.bind(Date)
+  vi.spyOn(Date, 'now').mockImplementation(() => now() + 16 * 60_000)
   await expect(
-    finishSubscriptionLogin(call(Date.now() + 16 * 60_000), env, {
+    finishSubscriptionLogin(call(), env, {
       login: start.login,
       callbackUrl: callback.toString(),
     }),
@@ -149,6 +166,10 @@ it('lets a finish try again after the provider refused its exchange', async () =
 it.each([
   ['network', () => Promise.reject(new TypeError('network down'))],
   ['token_rejected_502', async () => Response.json({}, { status: 502 })],
+  [
+    'token_rejected_400_invalid_grant',
+    async () => Response.json({ error: 'invalid_grant' }, { status: 400 }),
+  ],
   [
     'token_rejected_302',
     async () => new Response(null, { status: 302, headers: { location: 'https://auth.example/' } }),
@@ -206,15 +227,21 @@ function intercepting(
   })
 }
 
-/** `statement`, running only once `gate` settles. */
-function held(statement: D1PreparedStatement, gate: Promise<unknown>): D1PreparedStatement {
+/** `statement`, calling `reached` when it is run and running only once `gate` settles. */
+function held(
+  statement: D1PreparedStatement,
+  gate: Promise<unknown>,
+  reached: () => void = () => {},
+): D1PreparedStatement {
   return new Proxy(statement, {
     get(target, key) {
-      if (key === 'bind') return (...values: unknown[]) => held(target.bind(...values), gate)
+      if (key === 'bind')
+        return (...values: unknown[]) => held(target.bind(...values), gate, reached)
       const value: unknown = Reflect.get(target, key)
       if (typeof value !== 'function') return value
       if (key === 'first' || key === 'all' || key === 'run' || key === 'raw')
         return async (...args: unknown[]) => {
+          reached()
           await gate.catch(() => {})
           return Reflect.apply(value, target, args)
         }
@@ -233,22 +260,26 @@ it('does not exchange again when another finish registered just before its claim
   const request = { login: start.login, callbackUrl: callback.toString() }
   const first = finishSubscriptionLogin(call(), env, request)
   await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
-  const late = intercepting('INSERT INTO subscription_logins', (claim) => held(claim, first))
+  const claiming = Promise.withResolvers<void>()
+  const late = intercepting('INSERT INTO subscription_logins', (claim) =>
+    held(claim, first, claiming.resolve),
+  )
   const second = finishSubscriptionLogin({ ...call(), db: late }, env, request)
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await claiming.promise
   answer(Response.json(token))
   const [a, b] = await Promise.all([first, second])
   expect(b.credentialId).toBe(a.credentialId)
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-/** `statement`, failing when it runs. */
-function refusing(statement: D1PreparedStatement): D1PreparedStatement {
+/** `statement`, calling `ran` and failing when it runs. */
+function refusing(statement: D1PreparedStatement, ran: () => void = () => {}): D1PreparedStatement {
   return new Proxy(statement, {
     get(target, key) {
-      if (key === 'bind') return () => refusing(statement)
+      if (key === 'bind') return () => refusing(statement, ran)
       if (key === 'run' || key === 'first' || key === 'all')
         return async () => {
+          ran()
           throw new Error('D1 unavailable')
         }
       const value: unknown = Reflect.get(target, key)
@@ -268,24 +299,81 @@ it('returns the credential another finish registered even when giving up its cla
   const request = { login: start.login, callbackUrl: callback.toString() }
   const first = finishSubscriptionLogin(call(), env, request)
   await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
-  const late = intercepting('INSERT INTO subscription_logins', (claim) => held(claim, first))
+  const claiming = Promise.withResolvers<void>()
+  const late = intercepting('INSERT INTO subscription_logins', (claim) =>
+    held(claim, first, claiming.resolve),
+  )
+  let releases = 0
   const unreleased = new Proxy(late, {
     get(target, key) {
       if (key === 'prepare')
         return (sql: string) =>
           sql.includes('delete_subscription_login_claim.sql')
-            ? refusing(target.prepare(sql))
+            ? refusing(target.prepare(sql), () => releases++)
             : target.prepare(sql)
       const value: unknown = Reflect.get(target, key)
       return typeof value === 'function' ? value.bind(target) : value
     },
   })
   const second = finishSubscriptionLogin({ ...call(), db: unreleased }, env, request)
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await claiming.promise
   answer(Response.json(token))
   const [a, b] = await Promise.all([first, second])
   expect(b.credentialId).toBe(a.credentialId)
   expect(fetch).toHaveBeenCalledTimes(1)
+  expect(releases).toBeGreaterThan(0)
+})
+
+it('asks to sign in again after a refused exchange whose claim could not be released', async () => {
+  const { start, callback } = await started()
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ error: 'slow_down' }, { status: 429 }))
+    .mockResolvedValue(Response.json(token))
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  let releases = 0
+  const unreleased = new Proxy(db, {
+    get(target, key) {
+      if (key === 'prepare')
+        return (sql: string) =>
+          sql.includes('delete_subscription_login_claim.sql')
+            ? refusing(target.prepare(sql), () => releases++)
+            : target.prepare(sql)
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  await expect(
+    finishSubscriptionLogin({ ...call(), db: unreleased }, env, request),
+  ).rejects.toThrow('credential_login: sign_in_again')
+  expect(releases).toBe(3)
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('sends no code once the login expired while waiting for the claim', async () => {
+  const { start, callback } = await started()
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(token))
+  const now = Date.now.bind(Date)
+  let shift = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => now() + shift)
+  // The claim commits just before the login's 15 minutes run out, and returns just after.
+  const late = intercepting('INSERT INTO subscription_logins', (statement) =>
+    stalled(
+      statement,
+      Promise.resolve().then(() => (shift += 15 * 60_000)),
+      () => {},
+    ),
+  )
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  await expect(finishSubscriptionLogin({ ...call(), db: late }, env, request)).rejects.toThrow(
+    'credential_login: expired',
+  )
+  expect(fetch).not.toHaveBeenCalled()
+  // The released claim leaves the login expired rather than abandoned.
+  await expect(finishSubscriptionLogin(call(), env, request)).rejects.toThrow(
+    'credential_login: expired',
+  )
 })
 
 /** `db`, failing the first `times` reads of one credential by ID once a credential was written. */
@@ -659,6 +747,69 @@ it('registers nothing without the direct-use scope, an ID token, or a bearer tok
     ).rejects.toThrow(`credential_login: ${category}`)
   }
   expect(await listCredentials(call())).toHaveLength(before)
+})
+
+it('records the account a subscription signed in as, without its identifiers', async () => {
+  const accountOf = async (token_: typeof token) => {
+    const { start, callback } = await started()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(token_))
+    const registered = await finishSubscriptionLogin(call(), env, {
+      login: start.login,
+      callbackUrl: callback.toString(),
+    })
+    vi.restoreAllMocks()
+    return subscriptionAccount(db, registered.credentialId)
+  }
+  const first = await accountOf({ ...token, id_token: idToken('user-1', 'workspace-1') })
+  expect(first).toMatch(/^[0-9a-f]{64}$/)
+  expect(await accountOf({ ...token, id_token: idToken('user-1', 'workspace-1') })).toBe(first)
+  expect(await accountOf({ ...token, id_token: idToken('user-1', 'workspace-2') })).not.toBe(first)
+  expect(await accountOf({ ...token, id_token: idToken('user-2', 'workspace-1') })).not.toBe(first)
+  // An ID token that names no account records none, so signing in again moves no agent.
+  expect(await accountOf(token)).toBeUndefined()
+})
+
+it('records the account of tokens kept across a failed registration', async () => {
+  const { start, callback } = await started()
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({ ...token, id_token: idToken('user-kept') }),
+  )
+  let failed = false
+  const flaky = new Proxy(db, {
+    get(target, key) {
+      if (key === 'batch' && !failed)
+        return async () => {
+          failed = true
+          throw new Error('D1 unavailable')
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const request = { login: start.login, callbackUrl: callback.toString() }
+  await expect(finishSubscriptionLogin({ ...call(), db: flaky }, env, request)).rejects.toThrow(
+    'D1 unavailable',
+  )
+  const registered = await finishSubscriptionLogin(call(), env, request)
+  expect(await subscriptionAccount(db, registered.credentialId)).toMatch(/^[0-9a-f]{64}$/)
+})
+
+it('asks to sign in again when a registration ran but its credential is gone', async () => {
+  const requestId = `login-${crypto.randomUUID()}`
+  await runBatch(db, [
+    auditStatement(db, {
+      opId: `credential.put:${requestId}`,
+      at: Date.now(),
+      source: 'operator',
+      action: 'credential.put',
+      targetKind: 'system',
+      targetId: uuidv7(),
+      detail: {},
+    }),
+  ])
+  await expect(registeredCredential(call(), requestId)).rejects.toThrow(
+    'credential_login: sign_in_again',
+  )
 })
 
 it('keeps its failure categories through the RPC boundary', async () => {

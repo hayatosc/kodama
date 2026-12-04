@@ -17,6 +17,14 @@ import {
 import { assignCredential, replaceCredential } from './assignments.service.ts'
 import { findCredentialGrant } from './grants.repository.ts'
 import { putCredential } from './management.service.ts'
+import { recordSubscriptionAccount } from './subscription-login.repository.ts'
+
+/** Record `credentials` as signed in to one account, as signing in again needs. */
+async function sameAccount(...credentials: { credentialId: string }[]): Promise<void> {
+  const accountRef = `account-${uuidv7()}`
+  for (const { credentialId } of credentials)
+    await recordSubscriptionAccount(credentialCall().db, { credentialId, accountRef })
+}
 
 it('pushes the committed version even when credential invalidation rejects', async () => {
   const agentId = await newAgentId()
@@ -113,6 +121,7 @@ it('moves an agent off a replaced credential only while it still selects it at c
   const key = (name: string) =>
     putCredential(call, env, { requestId: uuidv7(), provider: 'openai', secret: `sk-${name}-1234` })
   const [old, renewed, chosen] = [await key('old'), await key('renewed'), await key('chosen')]
+  await sameAccount(old, renewed)
   const selection = async (agentId: string) => {
     const row = await findAgentById(call.db, agentId)
     const version = await versionRow(call.db, agentId, row?.currentVersion ?? 0)
@@ -162,6 +171,7 @@ it('keeps an agent on its credential when the replacement was revoked after the 
   const key = (name: string) =>
     putCredential(call, env, { requestId: uuidv7(), provider: 'openai', secret: `sk-${name}-1234` })
   const [old, renewed] = [await key('kept'), await key('revoked')]
+  await sameAccount(old, renewed)
   const agentId = await newAgentId()
   await assignCredential(call, old.credentialId, agentId)
   let first = true
@@ -200,6 +210,7 @@ it('moves an agent off a replaced credential after another provider’s key was 
     await key('openai', 'renewed-openai'),
     await key('xai', 'other-xai'),
   ]
+  await sameAccount(old, renewed)
   const agentId = await newAgentId()
   await assignCredential(call, old.credentialId, agentId)
   await assignCredential(call, other.credentialId, agentId)
@@ -232,6 +243,34 @@ it('moves an agent off a replaced credential after another provider’s key was 
   const settings: unknown = JSON.parse(version?.settingsJson ?? '{}')
   expect(settings).toMatchObject({ credentials: { primary: { openai: renewed.credentialId } } })
   expect(settings).not.toMatchObject({ credentials: { primary: { xai: other.credentialId } } })
+})
+
+it('moves no agent onto a credential of another or an unknown account', async () => {
+  const call = credentialCall()
+  const key = (name: string) =>
+    putCredential(call, env, { requestId: uuidv7(), provider: 'openai', secret: `sk-${name}-1234` })
+  const [old, other, unknown] = [await key('account-a'), await key('account-b'), await key('none')]
+  await sameAccount(old)
+  await sameAccount(other)
+  const agentId = await newAgentId()
+  await assignCredential(call, old.credentialId, agentId)
+  const before = (await findAgentById(call.db, agentId))?.currentVersion
+  for (const next of [other, unknown])
+    await expect(
+      replaceCredential(call, next.credentialId, agentId, old.credentialId),
+    ).rejects.toThrow('credential_conflict: account_unverified')
+  // Nor from a credential with no account recorded, such as one registered by the CLI.
+  await expect(
+    replaceCredential(call, old.credentialId, agentId, unknown.credentialId),
+  ).rejects.toThrow('credential_conflict: account_unverified')
+  expect((await findAgentById(call.db, agentId))?.currentVersion).toBe(before)
+})
+
+it('refuses a replacement without the credential it replaces at the RPC boundary', async () => {
+  const rpc: { replaceCredential(...args: unknown[]): Promise<unknown> } = exports.default
+  await expect(rpc.replaceCredential(uuidv7(), await newAgentId())).rejects.toThrow(
+    'Invalid credential operation',
+  )
 })
 
 it('writes no version when unassigning a credential the agent does not select', async () => {

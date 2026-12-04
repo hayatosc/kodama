@@ -1,6 +1,7 @@
 /**
  * Data access for ChatGPT logins being finished: the claim on a login's single-use authorization
- * code, and the sealed tokens it was exchanged for until they are registered.
+ * code, and the sealed tokens it was exchanged for until they are registered; and the account each
+ * registered subscription signed in as.
  *
  * @module
  */
@@ -103,4 +104,20 @@ export async function forgetExpiredSubscriptionLogins(
   now: number,
 ): Promise<void> {
   await queries.deleteSubscriptionLoginsExpired.run(db, { now })
+}
+
+/** Record the keyed hash of the account `credentialId` signed in as; a recorded one stays. */
+export async function recordSubscriptionAccount(
+  db: ManagementDb,
+  params: { credentialId: string; accountRef: string },
+): Promise<void> {
+  await queries.insertSubscriptionAccount.run(db, params)
+}
+
+/** The keyed hash of the account `credentialId` signed in as, if it was recorded. */
+export async function subscriptionAccount(
+  db: ManagementDb,
+  credentialId: string,
+): Promise<string | undefined> {
+  return (await queries.getSubscriptionAccount.run(db, { credentialId }))?.accountRef
 }

@@ -64,6 +64,7 @@ import { managementDb } from './control-plane/db.ts'
 import type { AgentUse } from './control-plane/lifecycle.ts'
 import { admitAgent, isRemovedAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
+import { UUID_PATTERN } from './lib/uuid.ts'
 import { agentScope, memoryDb } from './memory/store/db.ts'
 import { listScopeMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
@@ -542,9 +543,12 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
    * the move commits; after a login again, an agent that chose another credential keeps it.
    */
   async replaceCredential(credentialId: string, agentId: string, replaces: string) {
-    return credentialFlows.credentialRpc(async () =>
-      replaceCredential(this.#call(), credentialId, parseAgentId(agentId), replaces),
-    )
+    return credentialFlows.credentialRpc(async () => {
+      // Without it, the move would assign the credential whatever the agent selects.
+      if (typeof replaces !== 'string' || !UUID_PATTERN.test(replaces))
+        throw new TypeError('replaces must be a credential ID')
+      return replaceCredential(this.#call(), credentialId, parseAgentId(agentId), replaces)
+    })
   }
 
   /** Remove one agent's permission and selection without revoking other agents' access. */

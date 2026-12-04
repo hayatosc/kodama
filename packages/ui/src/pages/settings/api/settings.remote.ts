@@ -216,7 +216,8 @@ export const startSubscriptionLogin = command(
  * that selected that credential selects the new one if it still selects the old one when the move
  * commits. `moved` lists the agents moved, `skipped` those that chose another credential
  * meanwhile, and `unmoved` those whose move failed; `unmoved` is `undefined` when who selected the
- * old credential could not be read.
+ * old credential could not be read. `accountUnverified` says no agent was moved because the two
+ * credentials could not be shown to belong to the same ChatGPT account.
  */
 export const finishSubscriptionLogin = command(
   v.object({
@@ -230,15 +231,15 @@ export const finishSubscriptionLogin = command(
       const credential = await attempt(() => rpc.finishSubscriptionLogin({ login, callbackUrl }))
       const moved: string[] = []
       const skipped: string[] = []
-      if (!replaces) return { credential, moved, skipped, unmoved: [] }
+      if (!replaces) return { credential, moved, skipped, unmoved: [], accountUnverified: false }
       let references: string[]
       try {
         references = (await rpc.credentialCoverage(replaces)).references.map((r) => r.agentId)
       } catch {
-        return { credential, moved, skipped, unmoved: undefined }
+        return { credential, moved, skipped, unmoved: undefined, accountUnverified: false }
       }
       const unmoved: string[] = []
-      for (const agentId of references) {
+      for (const [index, agentId] of references.entries()) {
         try {
           const { moved: done } = await rpc.replaceCredential(
             credential.credentialId,
@@ -246,11 +247,20 @@ export const finishSubscriptionLogin = command(
             replaces,
           )
           ;(done ? moved : skipped).push(agentId)
-        } catch {
+        } catch (failure) {
+          // The accounts are compared before any agent moves, so none of them can move.
+          if (messageOf(failure).startsWith('credential_conflict: account_unverified'))
+            return {
+              credential,
+              moved,
+              skipped,
+              unmoved: references.slice(index),
+              accountUnverified: true,
+            }
           unmoved.push(agentId)
         }
       }
-      return { credential, moved, skipped, unmoved }
+      return { credential, moved, skipped, unmoved, accountUnverified: false }
     } finally {
       void credentials().refresh()
       void adminAgents().refresh()

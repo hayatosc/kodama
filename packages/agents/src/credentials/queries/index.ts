@@ -13,6 +13,7 @@ import deleteSubscriptionLoginsExpired from './delete_subscription_logins_expire
 import getCredentialById from './get_credential_by_id.sql'
 import getCredentialGrant from './get_credential_grant.sql'
 import getGrantedCredential from './get_granted_credential.sql'
+import getSubscriptionAccount from './get_subscription_account.sql'
 import getSubscriptionLogin from './get_subscription_login.sql'
 import insertActiveGrantWriteFence from './insert_active_grant_write_fence.sql'
 import insertAgentCredentialRef from './insert_agent_credential_ref.sql'
@@ -23,6 +24,7 @@ import insertGrantWriteFence from './insert_grant_write_fence.sql'
 import insertVersionWriteFence from './insert_version_write_fence.sql'
 import insertRefreshFailureAudit from './insert_refresh_failure_audit.sql'
 import insertRevokeCoverageFence from './insert_revoke_coverage_fence.sql'
+import insertSubscriptionAccount from './insert_subscription_account.sql'
 import insertSubscriptionLoginClaim from './insert_subscription_login_claim.sql'
 import listCredentialGrantsByCredential from './list_credential_grants_by_credential.sql'
 import listCredentialRefObjects from './list_credential_ref_objects.sql'
@@ -51,6 +53,7 @@ export const queries = {
   getCredentialById,
   getCredentialGrant,
   getGrantedCredential,
+  getSubscriptionAccount,
   getSubscriptionLogin,
   insertActiveGrantWriteFence,
   insertAgentCredentialRef,
@@ -61,6 +64,7 @@ export const queries = {
   insertVersionWriteFence,
   insertRefreshFailureAudit,
   insertRevokeCoverageFence,
+  insertSubscriptionAccount,
   insertSubscriptionLoginClaim,
   listCredentialGrantsByCredential,
   listCredentialRefObjects,

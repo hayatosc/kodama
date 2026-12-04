@@ -5,16 +5,19 @@
  * PKCE verifier and state travel to the UI sealed with a key derived from the KEK. Finishing claims
  * the login's single-use code in `subscription_logins`, so only one finish exchanges it, and keeps
  * the exchanged tokens sealed there until they are registered, so a failed registration is retried
- * without a second exchange.
+ * without a second exchange. The account the tokens belong to is recorded with the credential, so
+ * signing in again can tell whether it is the same account.
  * @see docs/credentials.md — Signing in from the UI
  * @module
  */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
+import { decodeJwt } from 'jose'
 import * as v from 'valibot'
 import { installationId } from '../control-plane/installation.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
 import type { CredentialMetadata, SubscriptionLoginStart } from '../protocol.ts'
+import { credentialFingerprint } from './encryption.ts'
 import { putCredential, registeredCredential } from './management.service.ts'
 import {
   abandonSubscriptionLogin,
@@ -23,6 +26,7 @@ import {
   forgetExpiredSubscriptionLogins,
   forgetSubscriptionLogin,
   keepSubscriptionCredential,
+  recordSubscriptionAccount,
   releaseSubscriptionLogin,
   startSubscriptionExchange,
 } from './subscription-login.repository.ts'
@@ -47,6 +51,8 @@ const EXCHANGE_MS = 15_000
 const CLAIM_MS = 30_000
 /** Attempts at keeping exchanged tokens before registering them without a kept copy. */
 const KEEP_ATTEMPTS = 3
+/** Attempts at releasing a claim so the same address can be finished again. */
+const RELEASE_ATTEMPTS = 3
 /** How long a finish waits for a concurrent one holding the claim. */
 const WAIT_MS = 25_000
 const POLL_MS = 500
@@ -85,6 +91,14 @@ const tokenSchema = v.object({
     v.check((value) => value.toLowerCase() === 'bearer'),
   ),
 })
+const accountClaims = v.object({
+  sub: v.pipe(v.string(), v.minLength(1)),
+  'https://api.openai.com/auth': v.optional(
+    v.object({ chatgpt_account_id: v.optional(v.string()) }),
+  ),
+})
+/** What a login keeps until registration: the tokens, and the account they belong to. */
+const keptSchema = v.strictObject({ secret: v.string(), accountRef: v.nullable(v.string()) })
 const rejectionSchema = v.object({
   error: v.union([v.string(), v.object({ code: v.string() })]),
 })
@@ -174,6 +188,27 @@ async function unsealPending(login: string, kek: string): Promise<PendingLogin> 
   }
 }
 
+/**
+ * A keyed hash of the user and workspace the ID token names, or `null` when it names none. The
+ * token came straight from the token endpoint over TLS, so its claims are read without checking
+ * its signature (OpenID Connect Core 3.1.3.7).
+ */
+async function accountRef(idToken: string, kek: string): Promise<string | null> {
+  let claims: unknown
+  try {
+    claims = decodeJwt(idToken)
+  } catch {
+    return null
+  }
+  const parsed = v.safeParse(accountClaims, claims)
+  if (!parsed.success) return null
+  const workspace = parsed.output['https://api.openai.com/auth']?.chatgpt_account_id ?? ''
+  return credentialFingerprint(
+    `chatgpt-account:${JSON.stringify([parsed.output.sub, workspace])}`,
+    kek,
+  )
+}
+
 /** Tokens kept for one login are sealed for that login only. */
 const credentialContext = (requestId: string) => `${SEAL_INFO}:credential:${requestId}`
 
@@ -245,7 +280,7 @@ async function exchange(
   clientId: string,
   pending: PendingLogin,
   now: number,
-): Promise<{ tokens: OAuthCredential } | ExchangeFailure> {
+): Promise<{ tokens: OAuthCredential; idToken: string } | ExchangeFailure> {
   let response: Response
   let body: unknown
   try {
@@ -286,7 +321,8 @@ async function exchange(
       ),
       // Only a 4xx refusal shows the provider issued no tokens. A server error may have failed
       // after spending the code, and a redirect, left unfollowed, says nothing about it.
-      spent: response.status < 400 || response.status >= 500,
+      // `invalid_grant` means the code itself can never be exchanged (RFC 6749 section 5.2).
+      spent: response.status < 400 || response.status >= 500 || reason === 'invalid_grant',
     }
   }
   const parsed = v.safeParse(tokenSchema, body)
@@ -303,6 +339,7 @@ async function exchange(
       clientId,
       scopes,
     },
+    idToken: parsed.output.id_token,
   }
 }
 
@@ -310,14 +347,24 @@ async function register(
   call: ManagementCall,
   env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
   pending: PendingLogin,
-  secret: string,
+  kept: v.InferOutput<typeof keptSchema>,
 ): Promise<CredentialMetadata> {
   const registered = await putCredential(call, env, {
     provider: pending.provider,
     requestId: pending.requestId,
     kind: 'oauth_subscription',
-    secret,
+    secret: kept.secret,
   })
+  if (kept.accountRef !== null)
+    try {
+      await recordSubscriptionAccount(call.db, {
+        credentialId: registered.credentialId,
+        accountRef: kept.accountRef,
+      })
+    } catch {
+      // Without it, signing in again leaves the agents for the operator to assign.
+      console.error(`Recording the account of credential ${registered.credentialId} failed`)
+    }
   try {
     await forgetSubscriptionLogin(call.db, pending.requestId)
   } catch {
@@ -342,13 +389,22 @@ async function finishClaimed(
   claim: { claimId: string; claimedAt: number },
 ): Promise<CredentialMetadata | undefined> {
   const { requestId } = pending
-  const release = async () => {
-    try {
-      await releaseSubscriptionLogin(call.db, requestId, claim.claimId)
-    } catch {
-      // The claim lapses on its own after CLAIM_MS.
-      console.error(`Releasing subscription login ${requestId} failed`)
+  /**
+   * @returns Whether the release committed. Before the exchange starts, the claim also lapses on
+   *   its own after CLAIM_MS; after it, an unreleased claim makes every later finish ask to sign
+   *   in again.
+   */
+  const release = async (): Promise<boolean> => {
+    for (let attempt = 0; attempt < RELEASE_ATTEMPTS; attempt++) {
+      try {
+        await releaseSubscriptionLogin(call.db, requestId, claim.claimId)
+        return true
+      } catch {
+        // Try again; the delete changes nothing once it committed.
+      }
     }
+    console.error(`Releasing subscription login ${requestId} failed`)
+    return false
   }
   const abandon = async () => {
     try {
@@ -359,12 +415,18 @@ async function finishClaimed(
     }
   }
   const timeLeft = () => Date.now() + EXCHANGE_MS < claim.claimedAt + CLAIM_MS
+  // A finish may claim the code after waiting for another past the login's expiry.
+  const expired = () => pending.expiresAt <= Date.now()
   try {
     // A finish that registered after this one's first check has already forgotten its claim.
     const late = await registeredCredential(call, requestId)
     if (late) {
       await release()
       return late
+    }
+    if (expired()) {
+      await release()
+      throw failed('expired')
     }
     if (!timeLeft()) {
       await release()
@@ -377,24 +439,37 @@ async function finishClaimed(
     await release()
     throw error
   }
-  // Recording the start may have taken the time the exchange needed; nothing was sent yet.
+  // Recording the start may have taken the time the exchange needed; nothing was sent yet, and a
+  // released claim leaves the login to expire or be finished again.
+  if (expired()) {
+    if (!(await release())) throw failed('sign_in_again')
+    throw failed('expired')
+  }
   if (!timeLeft()) {
-    await release()
+    if (!(await release())) throw failed('sign_in_again')
     return undefined
   }
-  const exchanged = await exchange(code.code, code.clientId, pending, call.now)
+  const exchanged = await exchange(code.code, code.clientId, pending, Date.now())
   if (!('tokens' in exchanged)) {
     if (exchanged.spent) await abandon()
-    else await release()
+    // Finishing again works only once the claim is released.
+    else if (!(await release())) throw failed('sign_in_again')
     throw exchanged.error
   }
   // The code is spent: these tokens are the only result this login can have.
-  const secret = JSON.stringify(exchanged.tokens)
-  const sealedCredential = await seal(secret, credentialContext(requestId), env.CREDENTIAL_KEK_V1)
-  let kept = false
+  const kept = {
+    secret: JSON.stringify(exchanged.tokens),
+    accountRef: await accountRef(exchanged.idToken, env.CREDENTIAL_KEK_V1),
+  }
+  const sealedCredential = await seal(
+    JSON.stringify(kept),
+    credentialContext(requestId),
+    env.CREDENTIAL_KEK_V1,
+  )
+  let keptCopy = false
   for (let attempt = 0; attempt < KEEP_ATTEMPTS; attempt++) {
     try {
-      kept = await keepSubscriptionCredential(call.db, {
+      keptCopy = await keepSubscriptionCredential(call.db, {
         requestId,
         claimId: claim.claimId,
         sealedCredential,
@@ -405,7 +480,7 @@ async function finishClaimed(
     }
   }
   try {
-    return await register(call, env, pending, secret)
+    return await register(call, env, pending, kept)
   } catch (error) {
     // The registration may have committed before a later step of it failed, and a keep whose
     // answer was lost may have committed too. Finishing again finds either one first, so the
@@ -414,13 +489,13 @@ async function finishClaimed(
     let copy: string | null | undefined
     try {
       registered = await registeredCredential(call, requestId)
-      if (!registered && !kept)
+      if (!registered && !keptCopy)
         copy = (await findSubscriptionLogin(call.db, requestId))?.sealedCredential
     } catch {
       throw error
     }
     if (registered) return registered
-    if (kept || copy) throw error
+    if (keptCopy || copy) throw error
     // Without a kept copy a retry would exchange the spent code, which the provider refuses.
     await abandon()
     throw failed('sign_in_again')
@@ -457,12 +532,18 @@ export async function finishSubscriptionLogin(
     if (registered) return registered
     const login = await findSubscriptionLogin(call.db, requestId)
     if (login?.sealedCredential) {
-      const secret = await unseal(
+      const text = await unseal(
         login.sealedCredential,
         credentialContext(requestId),
         env.CREDENTIAL_KEK_V1,
       )
-      return register(call, env, pending, secret)
+      let kept
+      try {
+        kept = v.parse(keptSchema, JSON.parse(text))
+      } catch {
+        throw failed('invalid_login')
+      }
+      return register(call, env, pending, kept)
     }
     // Its holder spent the code, or may have, and stopped before keeping or registering tokens.
     if (
@@ -470,7 +551,7 @@ export async function finishSubscriptionLogin(
       (login?.exchangeStartedAt != null && login.claimedAt <= Date.now() - CLAIM_MS)
     )
       throw failed('sign_in_again')
-    if (pending.expiresAt <= call.now) throw failed('expired')
+    if (pending.expiresAt <= Date.now()) throw failed('expired')
     const code = authorization(input.output.callbackUrl, pending.state)
     const claim = { claimId: crypto.randomUUID(), claimedAt: Date.now() }
     const claimed = await claimSubscriptionLogin(call.db, {
