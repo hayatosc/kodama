@@ -39,6 +39,7 @@ import {
   listAllCredentialGrants,
   listAllRevisionClaims,
   listAuditByTarget,
+  listUsageDailyByAgent,
   updateAgentStatus,
   updateAgentVersions,
 } from '../../testing/test-db.repository.ts'
@@ -52,6 +53,8 @@ import { PURGE_GRACE_MS } from './lifecycle.service.ts'
 import { finishProvisioning, pushDesired, renameAgent } from './agents.service.ts'
 import { agentR2Prefixes, purgeAgent, purgeAgents } from './purge.service.ts'
 import { aggregateUsage } from './usage.service.ts'
+import { ingestUsage, usageCheckpoint } from '../usage.service.ts'
+import { usageRecord } from '../../testing/usage.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
 
@@ -449,6 +452,22 @@ describe('purge', () => {
     // Running it again changes nothing.
     expect(await purgeLater(agentId)).toMatchObject({ status: 'deleted', purgeState: 'done' })
     expect(await storedNames(agentId)).toEqual([])
+  })
+
+  it('refuses a usage page read before the removal deleted its checkpoint', async () => {
+    const agentId = await newAgentId()
+    await agentService().deleteAgent(agentId)
+    expect(await purgeLater(agentId)).toMatchObject({ status: 'deleted', purgeState: 'done' })
+    const row = usageRecord({
+      chargedAgentId: agentId,
+      credentialId: null,
+      credentialKind: 'api_key',
+    })
+    await expect(
+      ingestUsage(management, agentId, 0, { rows: [row], through: 1, more: false }, Date.now()),
+    ).rejects.toSatisfy(isConstraintError)
+    expect(await usageCheckpoint(management, agentId)).toBeUndefined()
+    expect(await listUsageDailyByAgent(management, { chargedAgentId: agentId })).toEqual([])
   })
 
   it('finishes a removal whose outcome was lost without reading the removed storage', async () => {

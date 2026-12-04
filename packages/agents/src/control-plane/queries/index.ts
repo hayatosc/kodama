@@ -31,6 +31,7 @@ import insertLifecycleAudit from './insert_lifecycle_audit.sql'
 import insertSettingIgnore from './insert_setting_ignore.sql'
 import insertSettingUpsert from './insert_setting_upsert.sql'
 import insertUsageDailyUpsert from './insert_usage_daily_upsert.sql'
+import insertUsageIngestionFence from './insert_usage_ingestion_fence.sql'
 import insertUsageIngestionIgnore from './insert_usage_ingestion_ignore.sql'
 import listAgents from './list_agents.sql'
 import listAgentsAfterCursor from './list_agents_after_cursor.sql'
@@ -91,6 +92,7 @@ export const queries = {
   insertSettingIgnore,
   insertSettingUpsert,
   insertUsageDailyUpsert,
+  insertUsageIngestionFence,
   insertUsageIngestionIgnore,
   listAgents,
   listAgentsAfterCursor,

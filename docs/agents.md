@@ -470,7 +470,9 @@ from the step in `purge_state`, and each step is idempotent and writes its own a
 4. `object`: its remaining usage is ingested into the daily totals (`agent.purge.object`).
 5. `done`: the object's storage and alarm are removed, and the row becomes a `deleted` tombstone
    (`agent.purge`). A retry after the removal only removes the storage again, without reading the
-   usage it held. Tombstones keep their usage history but leave the freshness of usage, which
+   usage it held. The tombstone batch deletes the usage checkpoint, and from this step on an
+   ingestion batch is refused, so a page read against the old checkpoint is not counted again.
+   Tombstones keep their usage history but leave the freshness of usage, which
    counts only agents that still have an object to ingest. The object starts no new contact call once its purge starts and waits a few
    seconds for those in flight, whose results would otherwise rearm its alarm; while one is still
    pending, nothing is removed and the next run retries. The removal waits for a stop already
