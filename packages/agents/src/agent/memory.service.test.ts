@@ -133,15 +133,28 @@ describe('extraction', () => {
       const id = state.id.name
       if (id === undefined) throw new Error('Missing agent name')
       await state.storage.put('kodama:extract-pending', true)
+      let paused = false
+      // The pause lands after the alarm checked the agent, while it reads the checkpoint.
+      const pausing = new Proxy(env.MEMORY_DB, {
+        get(target, key) {
+          if (key === 'prepare')
+            return (sql: string) => {
+              paused = true
+              return target.prepare(sql)
+            }
+          const value: unknown = Reflect.get(target, key)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
       const memory: WorkingMemoryDeps = {
-        env,
+        env: { ...env, MEMORY_DB: pausing },
         serialize: (operation) => operation(),
         agentId: () => id,
         local: () => openLocalDb(state.storage),
         sharedSpaces: async () => [],
       }
-      // The pause lands after the alarm checked the agent, while it reads what to queue.
-      await runExtraction(memory, harness, state.storage, () => true)
+      await runExtraction(memory, harness, state.storage, () => paused)
+      expect(paused).toBe(true)
       expect(await state.storage.get('kodama:extract-pending')).toBe(true)
       return id
     })

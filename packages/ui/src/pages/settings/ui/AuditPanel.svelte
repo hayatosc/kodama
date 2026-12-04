@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readAgain } from '#shared/lib/read-again.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { adminAgents, audit, credentials } from '../api/settings.remote.js'
@@ -48,7 +49,7 @@
     <ReadFailed
       title="監査ログを読めませんでした"
       error={failed.error}
-      onretry={() => void failed.refresh()}
+      onretry={() => readAgain(failed)}
     />
   {:else if last?.current?.nextCursor}
     {@const next = last.current.nextCursor}

@@ -341,13 +341,13 @@ describe('fixed anomalies', () => {
     const agentId = await newAgentId()
     await agentService().grantCredential(own.credentialId, agentId)
     // Read as unreferenced, then assigned before the marker is written.
-    const generation = await readGeneration(own.credentialId, agentId)
+    const read = await readGrant(own.credentialId, agentId)
     await agentService().assignCredential(own.credentialId, agentId)
     const marked = await markGrantUnreferencedStatement(management, {
       credentialId: own.credentialId,
       agentId,
       since: Date.now(),
-      generation,
+      ...read,
     }).run()
     expect(marked.meta.changes).toBe(0)
     const findings = await checkAll(Date.now() + 31 * DAY)
@@ -378,16 +378,37 @@ describe('fixed anomalies', () => {
     const previous = (await desiredSettings(agentId)).credentials?.primary.openai
     if (previous === undefined) throw new Error('The test agent has no openai credential')
     await agentService().grantCredential(own.credentialId, agentId)
-    const read = Date.now()
-    const generation = await readGeneration(own.credentialId, agentId)
+    const readAt = Date.now()
+    const read = await readGrant(own.credentialId, agentId)
     // Used and replaced between the read and the marker, so nothing references it at the write.
     await agentService().assignCredential(own.credentialId, agentId)
     await agentService().assignCredential(previous, agentId)
     const marked = await markGrantUnreferencedStatement(management, {
       credentialId: own.credentialId,
       agentId,
-      since: read,
-      generation,
+      since: readAt,
+      ...read,
+    }).run()
+    expect(marked.meta.changes).toBe(0)
+  })
+
+  it('starts no unused period on a grant removed and granted again after the check read it', async () => {
+    const own = await credential()
+    const agentId = await newAgentId()
+    const previous = (await desiredSettings(agentId)).credentials?.primary.openai
+    if (previous === undefined) throw new Error('The test agent has no openai credential')
+    await agentService().grantCredential(own.credentialId, agentId)
+    const read = await readGrant(own.credentialId, agentId)
+    // Used, unassigned with its grant, and granted again: the new grant's generation starts over.
+    await agentService().assignCredential(own.credentialId, agentId)
+    await agentService().unassignCredential(own.credentialId, agentId)
+    await agentService().grantCredential(own.credentialId, agentId)
+    expect((await readGrant(own.credentialId, agentId)).generation).toBe(read.generation)
+    const marked = await markGrantUnreferencedStatement(management, {
+      credentialId: own.credentialId,
+      agentId,
+      since: Date.now(),
+      ...read,
     }).run()
     expect(marked.meta.changes).toBe(0)
   })
@@ -598,11 +619,14 @@ describe('bounded and resumable runs', () => {
 })
 
 /** The reference generation of one grant, as the consistency check reads it. */
-async function readGeneration(credentialId: string, agentId: string): Promise<number> {
+async function readGrant(
+  credentialId: string,
+  agentId: string,
+): Promise<{ generation: number; grantId: string }> {
   const rows = await listGrantUse(management, { cursor: `${credentialId}/`, limit: 1000 })
   const row = rows.find((grant) => grant.agentId === agentId && grant.credentialId === credentialId)
   if (row === undefined) throw new Error('The grant was not listed')
-  return row.referenceGeneration
+  return { generation: row.referenceGeneration, grantId: row.grantId }
 }
 
 describe('overlapping purge runs', () => {

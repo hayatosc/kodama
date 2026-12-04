@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { readAgain } from '#shared/lib/read-again.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -173,7 +174,7 @@
     <ReadFailed
       title="このエージェントを読めませんでした"
       error={loaded.error}
-      onretry={() => void loaded.refresh()}
+      onretry={() => readAgain(loaded)}
     />
   {/if}
 
@@ -336,7 +337,7 @@
         <ReadFailed
           title="古い版を読めませんでした"
           error={olderFailed.error}
-          onretry={() => void olderFailed.refresh()}
+          onretry={() => readAgain(olderFailed)}
         />
       {:else if nextBefore !== undefined}
         <div class="flex items-center gap-3">
