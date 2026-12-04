@@ -5,13 +5,14 @@
  * PKCE verifier and state travel to the UI sealed with a key derived from the KEK. Finishing claims
  * the login's single-use code in `subscription_logins`, so only one finish exchanges it, and keeps
  * the exchanged tokens sealed there until they are registered, so a failed registration is retried
- * without a second exchange. The account the tokens belong to is recorded with the credential, so
- * signing in again can tell whether it is the same account.
+ * without a second exchange. The issued client and the account of the verified ID token are
+ * recorded with the credential: signing in again for it reuses that client, and can tell whether
+ * it signed in as the same account.
  * @see docs/credentials.md — Signing in from the UI
  * @module
  */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
-import { decodeJwt } from 'jose'
+import { createRemoteJWKSet, jwtVerify } from 'jose'
 import * as v from 'valibot'
 import { installationId } from '../control-plane/installation.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
@@ -29,11 +30,16 @@ import {
   recordSubscriptionAccount,
   releaseSubscriptionLogin,
   startSubscriptionExchange,
+  subscriptionAccount,
 } from './subscription-login.repository.ts'
 
 const AUTHORIZE_URL = 'https://auth.openai.com/api/accounts/authorize'
 const TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token'
 const RESOURCE = 'https://api.openai.com/v1'
+const ISSUER = 'https://auth.openai.com'
+const JWKS_URL = new URL('https://auth.openai.com/.well-known/jwks.json')
+/** The entry point of a first sign-in; the callback names the client issued to this installation. */
+const DYNAMIC_CLIENT = 'dynamic_agent_client'
 // OpenAI registers only this redirect for the dynamic client; the browser never reaches it here.
 const REDIRECT_URI = 'http://127.0.0.1:1455/auth/callback'
 const DIRECT_SCOPE = 'chatgpt.tokens.use.direct'
@@ -62,6 +68,9 @@ const pendingSchema = v.strictObject({
   requestId: v.string(),
   state: v.string(),
   verifier: v.string(),
+  nonce: v.string(),
+  /** The issued client a sign-in again reuses; a first sign-in learns it from the callback. */
+  clientId: v.optional(v.string()),
   expiresAt: v.number(),
 })
 
@@ -93,12 +102,17 @@ const tokenSchema = v.object({
 })
 const accountClaims = v.object({
   sub: v.pipe(v.string(), v.minLength(1)),
-  'https://api.openai.com/auth': v.optional(
-    v.object({ chatgpt_account_id: v.optional(v.string()) }),
-  ),
+  nonce: v.string(),
+  'https://api.openai.com/auth': v.object({
+    chatgpt_account_id: v.pipe(v.string(), v.minLength(1)),
+  }),
 })
-/** What a login keeps until registration: the tokens, and the account they belong to. */
-const keptSchema = v.strictObject({ secret: v.string(), accountRef: v.nullable(v.string()) })
+/** What a login keeps until registration: the tokens, their client, and their account. */
+const keptSchema = v.strictObject({
+  secret: v.string(),
+  clientId: v.string(),
+  accountRef: v.nullable(v.string()),
+})
 const rejectionSchema = v.object({
   error: v.union([v.string(), v.object({ code: v.string() })]),
 })
@@ -189,22 +203,34 @@ async function unsealPending(login: string, kek: string): Promise<PendingLogin> 
 }
 
 /**
- * A keyed hash of the user and workspace the ID token names, or `null` when it names none. The
- * token came straight from the token endpoint over TLS, so its claims are read without checking
- * its signature (OpenID Connect Core 3.1.3.7).
+ * A keyed hash of the user and workspace the ID token names, or `null` when the token cannot be
+ * verified (signature, issuer, audience, expiry, and this login's nonce) or names no workspace.
  */
-async function accountRef(idToken: string, kek: string): Promise<string | null> {
+async function accountRef(
+  idToken: string,
+  expected: { clientId: string; nonce: string },
+  kek: string,
+): Promise<string | null> {
   let claims: unknown
   try {
-    claims = decodeJwt(idToken)
+    const verified = await jwtVerify(idToken, createRemoteJWKSet(JWKS_URL), {
+      issuer: ISSUER,
+      audience: expected.clientId,
+      algorithms: ['RS256'],
+      requiredClaims: ['exp', 'iat'],
+      clockTolerance: 5,
+    })
+    claims = verified.payload
   } catch {
     return null
   }
   const parsed = v.safeParse(accountClaims, claims)
-  if (!parsed.success) return null
-  const workspace = parsed.output['https://api.openai.com/auth']?.chatgpt_account_id ?? ''
+  if (!parsed.success || parsed.output.nonce !== expected.nonce) return null
   return credentialFingerprint(
-    `chatgpt-account:${JSON.stringify([parsed.output.sub, workspace])}`,
+    `chatgpt-account:${JSON.stringify([
+      parsed.output.sub,
+      parsed.output['https://api.openai.com/auth'].chatgpt_account_id,
+    ])}`,
     kek,
   )
 }
@@ -212,14 +238,25 @@ async function accountRef(idToken: string, kek: string): Promise<string | null> 
 /** Tokens kept for one login are sealed for that login only. */
 const credentialContext = (requestId: string) => `${SEAL_INFO}:credential:${requestId}`
 
-/** Build the ChatGPT sign-in address for this installation and seal what finishing needs. */
+/**
+ * Build the ChatGPT sign-in address for this installation and seal what finishing needs.
+ *
+ * @param reauthorizes A credential to sign in again for: the sign-in reuses the client issued to
+ *   it, so ChatGPT keeps it in the same workspace. Without a recorded client, it is a first
+ *   sign-in.
+ */
 export async function startSubscriptionLogin(
   call: ManagementCall,
   env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
   provider: string,
+  reauthorizes?: string,
 ): Promise<SubscriptionLoginStart> {
   if (provider !== 'openai') throw failed('unsupported_provider')
   const installId = await installationId(call.db, call.now)
+  const clientId =
+    reauthorizes === undefined
+      ? undefined
+      : (await subscriptionAccount(call.db, reauthorizes))?.clientId
   const verifier = randomValue()
   const challenge = base64url(
     new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))),
@@ -229,12 +266,16 @@ export async function startSubscriptionLogin(
     requestId: `login-${crypto.randomUUID()}`,
     state: randomValue(),
     verifier,
+    nonce: randomValue(),
+    ...(clientId === undefined ? {} : { clientId }),
     expiresAt: call.now + LOGIN_TTL_MS,
   }
   const authorizationUrl = new URL(AUTHORIZE_URL)
   authorizationUrl.search = new URLSearchParams({
-    client_id: 'dynamic_agent_client',
-    agent_name_hint: 'kodama',
+    // Only a first sign-in, which registers the client, sends the agent name.
+    ...(clientId === undefined
+      ? { client_id: DYNAMIC_CLIENT, agent_name_hint: 'kodama' }
+      : { client_id: clientId }),
     ext_agent_host_id: `urn:uuid:${installId.toLowerCase()}`,
     response_type: 'code',
     redirect_uri: REDIRECT_URI,
@@ -243,7 +284,7 @@ export async function startSubscriptionLogin(
     state: pending.state,
     code_challenge: challenge,
     code_challenge_method: 'S256',
-    nonce: randomValue(),
+    nonce: pending.nonce,
   }).toString()
   return {
     authorizationUrl: authorizationUrl.toString(),
@@ -252,8 +293,14 @@ export async function startSubscriptionLogin(
   }
 }
 
-/** The code and issued client from the address the browser was sent to. */
-function authorization(callbackUrl: string, state: string): { code: string; clientId: string } {
+/**
+ * The code and issued client from the address the browser was sent to. Signing in again may leave
+ * the client out, but never names another one.
+ */
+function authorization(
+  callbackUrl: string,
+  pending: PendingLogin,
+): { code: string; clientId: string } {
   let url: URL
   try {
     url = new URL(callbackUrl.trim())
@@ -266,9 +313,11 @@ function authorization(callbackUrl: string, state: string): { code: string; clie
   if (url.searchParams.has('error')) throw failed('authorization_rejected')
   const code = url.searchParams.get('code')
   if (!code) throw failed('missing_code')
-  if (url.searchParams.get('state') !== state) throw failed('state_mismatch')
-  const clientId = url.searchParams.get('client_id')?.trim()
+  if (url.searchParams.get('state') !== pending.state) throw failed('state_mismatch')
+  const clientId = url.searchParams.get('client_id')?.trim() || pending.clientId
   if (!clientId) throw failed('missing_client_id')
+  if (pending.clientId !== undefined && clientId !== pending.clientId)
+    throw failed('client_mismatch')
   return { code, clientId }
 }
 
@@ -355,16 +404,17 @@ async function register(
     kind: 'oauth_subscription',
     secret: kept.secret,
   })
-  if (kept.accountRef !== null)
-    try {
-      await recordSubscriptionAccount(call.db, {
-        credentialId: registered.credentialId,
-        accountRef: kept.accountRef,
-      })
-    } catch {
-      // Without it, signing in again leaves the agents for the operator to assign.
-      console.error(`Recording the account of credential ${registered.credentialId} failed`)
-    }
+  try {
+    await recordSubscriptionAccount(call.db, {
+      credentialId: registered.credentialId,
+      clientId: kept.clientId,
+      accountRef: kept.accountRef,
+    })
+  } catch {
+    // Without it, signing in again starts as a first sign-in and leaves the agents for the
+    // operator to assign.
+    console.error(`Recording the account of credential ${registered.credentialId} failed`)
+  }
   try {
     await forgetSubscriptionLogin(call.db, pending.requestId)
   } catch {
@@ -459,7 +509,12 @@ async function finishClaimed(
   // The code is spent: these tokens are the only result this login can have.
   const kept = {
     secret: JSON.stringify(exchanged.tokens),
-    accountRef: await accountRef(exchanged.idToken, env.CREDENTIAL_KEK_V1),
+    clientId: code.clientId,
+    accountRef: await accountRef(
+      exchanged.idToken,
+      { clientId: code.clientId, nonce: pending.nonce },
+      env.CREDENTIAL_KEK_V1,
+    ),
   }
   const sealedCredential = await seal(
     JSON.stringify(kept),
@@ -552,7 +607,7 @@ export async function finishSubscriptionLogin(
     )
       throw failed('sign_in_again')
     if (pending.expiresAt <= Date.now()) throw failed('expired')
-    const code = authorization(input.output.callbackUrl, pending.state)
+    const code = authorization(input.output.callbackUrl, pending)
     const claim = { claimId: crypto.randomUUID(), claimedAt: Date.now() }
     const claimed = await claimSubscriptionLogin(call.db, {
       requestId,

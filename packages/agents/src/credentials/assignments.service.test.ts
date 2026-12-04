@@ -23,7 +23,11 @@ import { recordSubscriptionAccount } from './subscription-login.repository.ts'
 async function sameAccount(...credentials: { credentialId: string }[]): Promise<void> {
   const accountRef = `account-${uuidv7()}`
   for (const { credentialId } of credentials)
-    await recordSubscriptionAccount(credentialCall().db, { credentialId, accountRef })
+    await recordSubscriptionAccount(credentialCall().db, {
+      credentialId,
+      clientId: 'issued-client',
+      accountRef,
+    })
 }
 
 it('pushes the committed version even when credential invalidation rejects', async () => {
@@ -263,7 +267,21 @@ it('moves no agent onto a credential of another or an unknown account', async ()
   await expect(
     replaceCredential(call, old.credentialId, agentId, unknown.credentialId),
   ).rejects.toThrow('credential_conflict: account_unverified')
-  expect((await findAgentById(call.db, agentId))?.currentVersion).toBe(before)
+  // Two sign-ins whose ID tokens could not be verified did not show the same account.
+  const [first, second] = [await key('unverified-a'), await key('unverified-b')]
+  for (const { credentialId } of [first, second])
+    await recordSubscriptionAccount(call.db, {
+      credentialId,
+      clientId: 'issued-client',
+      accountRef: null,
+    })
+  await assignCredential(call, first.credentialId, agentId)
+  const unverified = (await findAgentById(call.db, agentId))?.currentVersion
+  await expect(
+    replaceCredential(call, second.credentialId, agentId, first.credentialId),
+  ).rejects.toThrow('credential_conflict: account_unverified')
+  expect((await findAgentById(call.db, agentId))?.currentVersion).toBe(unverified)
+  expect(before).toBeLessThan(unverified ?? 0)
 })
 
 it('refuses a replacement without the credential it replaces at the RPC boundary', async () => {

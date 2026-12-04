@@ -205,10 +205,14 @@ export const registerCredential = command(
   },
 )
 
-/** Start signing in with a ChatGPT subscription: the address to open, and the sealed login. */
+/**
+ * Start signing in with a ChatGPT subscription: the address to open, and the sealed login. With
+ * `reauthorizes`, it signs in again for that credential, with the client issued to it.
+ */
 export const startSubscriptionLogin = command(
-  v.object({ provider: v.literal('openai') }),
-  ({ provider }) => attempt(() => agentService().startSubscriptionLogin(provider)),
+  v.object({ provider: v.literal('openai'), reauthorizes: v.optional(CredentialId) }),
+  ({ provider, reauthorizes }) =>
+    attempt(() => agentService().startSubscriptionLogin(provider, reauthorizes)),
 )
 
 /**

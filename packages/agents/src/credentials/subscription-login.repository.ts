@@ -106,18 +106,26 @@ export async function forgetExpiredSubscriptionLogins(
   await queries.deleteSubscriptionLoginsExpired.run(db, { now })
 }
 
-/** Record the keyed hash of the account `credentialId` signed in as; a recorded one stays. */
+/** What is recorded for a credential a sign-in registered. */
+export interface SubscriptionAccount {
+  /** The client ChatGPT issued to this installation, which signing in again reuses. */
+  clientId: string
+  /** A keyed hash of the verified user and workspace, or `null` when they could not be verified. */
+  accountRef: string | null
+}
+
+/** Record the client and account `credentialId` signed in with; a recorded one stays. */
 export async function recordSubscriptionAccount(
   db: ManagementDb,
-  params: { credentialId: string; accountRef: string },
+  params: { credentialId: string } & SubscriptionAccount,
 ): Promise<void> {
   await queries.insertSubscriptionAccount.run(db, params)
 }
 
-/** The keyed hash of the account `credentialId` signed in as, if it was recorded. */
+/** The client and account `credentialId` signed in with, if they were recorded. */
 export async function subscriptionAccount(
   db: ManagementDb,
   credentialId: string,
-): Promise<string | undefined> {
-  return (await queries.getSubscriptionAccount.run(db, { credentialId }))?.accountRef
+): Promise<SubscriptionAccount | undefined> {
+  return (await queries.getSubscriptionAccount.run(db, { credentialId })) ?? undefined
 }

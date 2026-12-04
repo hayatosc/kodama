@@ -107,7 +107,7 @@ export function registerCredential(request: {
   })
 }
 
-export const startSubscriptionLogin = (_request: { provider: 'openai' }) =>
+export const startSubscriptionLogin = (_request: { provider: 'openai'; reauthorizes?: string }) =>
   answer({
     authorizationUrl:
       'https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client',

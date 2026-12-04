@@ -49,10 +49,16 @@ can observe the first caller's update rather than refresh the same token twice.
 Pi's ChatGPT login listens on `127.0.0.1:1455` for the browser's callback, which a Worker cannot.
 `startSubscriptionLogin('openai')` follows the same public-client flow (dynamic client, PKCE S256,
 `ext_agent_host_id` from the installation ID, agent name `kodama`) and returns the authorization
-URL with a sealed `login`: the PKCE verifier, state and a fresh `requestId`, encrypted with
+URL with a sealed `login`: the PKCE verifier, state, nonce and a fresh `requestId`, encrypted with
 AES-256-GCM under a key derived from `CREDENTIAL_KEK_V1` (HKDF, info
 `kodama-subscription-login-v1`). Nothing is stored at this point. The login expires after 15
-minutes.
+minutes. `startSubscriptionLogin('openai', credentialId)` signs in again for a credential: it
+uses the client ID issued to that credential instead of `dynamic_agent_client` and leaves out the
+agent name, as [OpenAI's sign-in guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+asks, so ChatGPT keeps the client in the workspace it was registered for. The callback may then
+omit `client_id`; one naming another client fails with `credential_login: client_mismatch` before
+the code is sent. A credential with no recorded client (registered by the CLI, or whose record
+failed) signs in as a first sign-in.
 
 After signing in, the browser fails to open the `127.0.0.1:1455` callback; the operator pastes that
 address into the UI, which calls `finishSubscriptionLogin({ login, callbackUrl })`. It checks the
@@ -112,19 +118,21 @@ data, until `putCredential` succeeds and the row is deleted.
   by the daily cron, whichever comes first. A registered login whose row could not be deleted at
   once still returns its credential and is left to that sweep.
 
-A registered subscription records which ChatGPT account it signed in as in
-`subscription_accounts`: an HMAC (keyed from `CREDENTIAL_KEK_V1`) of the ID token's `sub` and, when
-present, its `chatgpt_account_id` claim, so the identifiers themselves are not stored. The ID
-token comes straight from the token endpoint over TLS, so its claims are read without checking its
-signature ([OpenID Connect Core §3.1.3.7](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)).
-The account is kept with the sealed tokens, so a registration retried from them records it too;
-failing to record it is logged and leaves the credential without one. Credentials registered by
-the CLI or before this record have none.
+A registered subscription records its issued client ID and the ChatGPT account it signed in as in
+`subscription_accounts`. The account is an HMAC (keyed from `CREDENTIAL_KEK_V1`) of the ID token's
+`sub` and `chatgpt_account_id` claims, so the identifiers themselves are not stored, and it is
+recorded only from a verified ID token: an RS256 signature by a key in
+`https://auth.openai.com/.well-known/jwks.json`, issuer `https://auth.openai.com`, the issued client
+ID as audience, `exp` and `iat` within five seconds of skew, and the nonce of this login. A token
+that fails any of these, or names no workspace, records no account (`account_ref` is null); the
+subscription is registered all the same. The client and account are kept with the sealed tokens,
+so a registration retried from them records them too; failing to record them is logged and
+leaves the credential without a record. Credentials registered by the CLI have none.
 
 For a `needs_reauth` credential the UI starts the same flow, then calls
 `replaceCredential(newId, agentId, oldId)` for each agent that selected the old one. `oldId` is
 required: without it the RPC refuses the call instead of assigning the new credential outright.
-Both credentials must have the same account recorded; otherwise nothing moves, the call fails with
+Both credentials must have the same verified account recorded; otherwise nothing moves, the call fails with
 `credential_conflict: account_unverified`, and the UI asks the operator to check the account and
 assign the new credential themselves. It moves the
 agent only if, when the new version commits, the agent still selects the old credential; an agent

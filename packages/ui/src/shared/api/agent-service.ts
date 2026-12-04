@@ -80,7 +80,7 @@ export interface AgentServiceRpc {
     secret: string
   }): Promise<CredentialMetadata>
   credentialCoverage(credentialId: string): Promise<CredentialCoverage>
-  startSubscriptionLogin(provider: 'openai'): Promise<SubscriptionLoginStart>
+  startSubscriptionLogin(provider: 'openai', reauthorizes?: string): Promise<SubscriptionLoginStart>
   finishSubscriptionLogin(request: {
     login: string
     callbackUrl: string

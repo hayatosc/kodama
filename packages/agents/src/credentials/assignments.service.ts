@@ -206,7 +206,7 @@ export async function replaceCredential(
     subscriptionAccount(call.db, credentialId),
     subscriptionAccount(call.db, replaces),
   ])
-  if (account === undefined || account !== replacedAccount)
+  if (!account?.accountRef || account.accountRef !== replacedAccount?.accountRef)
     throw new Error('credential_conflict: account_unverified')
   for (let attempt = 1; ; attempt++) {
     try {

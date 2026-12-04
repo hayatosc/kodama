@@ -497,12 +497,18 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   /**
    * Start signing in with a provider subscription (ChatGPT): the address to open, and a sealed
-   * login to pass back with the address the browser ends on.
+   * login to pass back with the address the browser ends on. With `reauthorizes`, it signs in
+   * again for that credential.
    */
-  async startSubscriptionLogin(provider: string) {
-    return credentialFlows.credentialRpc(async () =>
-      startSubscriptionLogin(this.#call(), this.env, provider),
-    )
+  async startSubscriptionLogin(provider: string, reauthorizes?: string) {
+    return credentialFlows.credentialRpc(async () => {
+      if (
+        reauthorizes !== undefined &&
+        (typeof reauthorizes !== 'string' || !UUID_PATTERN.test(reauthorizes))
+      )
+        throw new TypeError('reauthorizes must be a credential ID')
+      return startSubscriptionLogin(this.#call(), this.env, provider, reauthorizes)
+    })
   }
 
   /** Register the subscription from the pasted callback address; repeating it is a no-op. */

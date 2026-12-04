@@ -18,5 +18,6 @@ CREATE TABLE subscription_logins (
 -- of the same account; a credential without a row is assigned by the operator.
 CREATE TABLE subscription_accounts (
   credential_id TEXT PRIMARY KEY NOT NULL REFERENCES credentials (credential_id),
-  account_ref TEXT NOT NULL
+  client_id TEXT NOT NULL,
+  account_ref TEXT
 );

@@ -27,7 +27,10 @@
     const run = ++starts
     starting = true
     try {
-      const start = await startSubscriptionLogin({ provider: 'openai' })
+      const start = await startSubscriptionLogin({
+        provider: 'openai',
+        ...(replaces ? { reauthorizes: replaces.credentialId } : {}),
+      })
       if (run !== starts) return
       pending = { start, replaces }
       callbackUrl = ''
