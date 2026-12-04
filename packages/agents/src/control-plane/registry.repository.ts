@@ -155,9 +155,10 @@ export function updateStatusStatement(
 }
 
 /**
- * Prepare the audit row of a lifecycle move, written only when the agent now holds `status` as of
- * `at`, so it follows {@link updateStatusStatement} in the same batch and records only a move that
- * happened.
+ * Prepare the audit row of a lifecycle move, written only while the agent still holds `expected` as
+ * of `expectedAt`. It goes right before {@link updateStatusStatement} with the same condition in
+ * the same batch, so it records only the move that lands, even when a losing move chose the same
+ * time as the winner.
  */
 export function lifecycleAuditStatement(
   db: ManagementDb,
@@ -167,11 +168,12 @@ export function lifecycleAuditStatement(
     source: 'operator' | 'system'
     action: string
     agentId: string
-    status: AgentStatus
+    expected: AgentStatus
+    expectedAt: number
     detailJson: string
   },
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.insertLifecycleAudit, { ...params, movedAt: params.at })
+  return prepareQuery(db, queries.insertLifecycleAudit, params)
 }
 
 /**

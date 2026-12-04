@@ -287,6 +287,40 @@ describe('late and lost object syncs', () => {
     expect(moves).toHaveLength(2)
   })
 
+  it('treats a pause another request completed after this one read the agent as done', async () => {
+    const agentId = await newAgentId()
+    const gate = Promise.withResolvers<void>()
+    let reads = 0
+    // Hold the second registry read: the first already saw the agent active.
+    const late = holding((sql) => sql.includes('FROM agents') && ++reads === 2, gate.promise)
+    const repeat = pauseAgent(call(late.db), agentId)
+    await late.reached
+    await agentService().pauseAgent(agentId)
+    expect(await registryStatus(agentId)).toBe('paused')
+    gate.resolve()
+
+    expect((await repeat).status).toBe('paused')
+  })
+
+  it('audits only the move that landed when a losing move used the same time', async () => {
+    const agentId = await newAgentId()
+    const before = await findAgentById(management, agentId)
+    if (!before) throw new Error('Missing agent')
+    const now = Date.now() + 60_000
+    const gate = Promise.withResolvers<void>()
+    const late = holding((sql) => sql === 'batch', gate.promise)
+    const losing = archiveAgent({ ...call(late.db), now }, agentId)
+    await late.reached
+    await renameAgent({ ...call(), now: before.updatedAt }, agentId, { displayName: 'Renamed' })
+    await archiveAgent({ ...call(), now }, agentId)
+    expect((await findAgentById(management, agentId))?.updatedAt).toBe(now)
+    gate.resolve()
+
+    expect((await losing).status).toBe('archived')
+    const moves = (await actions(agentId)).filter((action) => action === 'agent.archive')
+    expect(moves).toHaveLength(1)
+  })
+
   it('stops running work when a late sync delivers an archive whose stop was lost', async () => {
     const agentId = await newAgentId()
     const started = Promise.withResolvers<void>()

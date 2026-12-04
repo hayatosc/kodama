@@ -64,31 +64,47 @@ export async function scheduleExtraction(storage: DurableObjectStorage): Promise
 /**
  * The extraction alarm: queue the new entries if the agent is still idle, then end the idle period.
  *
+ * @param restricted Whether the agent is paused or archived now; checked again right before the
+ *   entries are queued, since a status write can land while their range is read.
  * @remarks
  * The applied version decides at run time: one that disabled extraction after the alarm was set
- * wins, and the alarm is dropped. The pending activity stays for re-enabling.
+ * wins, and the alarm is dropped. The pending activity stays for re-enabling, as it does for an
+ * agent restricted before its entries were queued.
  */
 export async function runExtraction(
   memory: WorkingMemoryDeps,
   harness: Harness,
   storage: DurableObjectStorage,
+  restricted: () => boolean,
 ): Promise<void> {
   if (!(await extracts(storage))) {
     await setAlarm(storage, 'extract', undefined)
     return
   }
   if (!(await isIdle(harness))) return
-  await extractNewEntries(memory, harness)
-  await storage.delete(EXTRACT_PENDING_KEY)
+  if (await extractNewEntries(memory, harness, restricted))
+    await storage.delete(EXTRACT_PENDING_KEY)
   await setAlarm(storage, 'extract', undefined)
 }
 
-/** Queue extraction for entries newer than the agent's extraction checkpoint. */
-async function extractNewEntries(memory: WorkingMemoryDeps, harness: Harness): Promise<void> {
+/**
+ * Queue extraction for entries newer than the agent's extraction checkpoint.
+ *
+ * @returns Whether every job was queued; `false` when the agent became restricted first.
+ */
+async function extractNewEntries(
+  memory: WorkingMemoryDeps,
+  harness: Harness,
+  restricted: () => boolean,
+): Promise<boolean> {
   const agentId = memory.agentId()
   const latest = await latestEntryId(harness)
   const checkpoint = await extractionCheckpoint(memoryDb(memory.env.MEMORY_DB), agentId)
-  if (latest === undefined) return
+  if (latest === undefined) return true
   const queue = memory.env.AGENTS.getByName(MEMORY_AGENT_NAME)
-  for (const job of extractionJobs(agentId, checkpoint, latest)) await queue.enqueue(job)
+  for (const job of extractionJobs(agentId, checkpoint, latest)) {
+    if (restricted()) return false
+    await queue.enqueue(job)
+  }
+  return true
 }
