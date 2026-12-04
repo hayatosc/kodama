@@ -766,7 +766,12 @@ export class Agent extends DurableObject<AgentEnv> {
       await this.#serial(async () => {
         // A paused or archived agent queues no memory work; the pending activity waits for resume.
         if (this.#refusal() !== undefined) return setAlarm(this.ctx.storage, 'extract', undefined)
-        return runExtraction(this.#workingMemory(), harness, this.ctx.storage)
+        return runExtraction(
+          this.#workingMemory(),
+          harness,
+          this.ctx.storage,
+          () => this.#refusal() !== undefined,
+        )
       })
     }
     if (purpose === 'prune') await this.prune()

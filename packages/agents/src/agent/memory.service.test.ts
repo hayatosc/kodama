@@ -20,7 +20,10 @@ import {
 import { activeContents, db } from '../testing/memory.ts'
 import { waitForAnswer } from '../testing/rpc.ts'
 import { alarmAt, setAlarm } from './runtime/alarms.ts'
-import { EXTRACT_IDLE_DELAY_MS } from './memory.service.ts'
+import { EXTRACT_IDLE_DELAY_MS, runExtraction } from './memory.service.ts'
+import { withHarness } from '../testing/harness.ts'
+import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 // Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
 import '@earendil-works/pi-ai/api/openai-responses'
 import { newAgentId, updateSettings, seedOnce } from '../testing/management.ts'
@@ -119,6 +122,34 @@ describe('extraction', () => {
     expect(
       await runInDurableObject(stub, (_instance, state) => alarmAt(state.storage, 'extract')),
     ).toBeUndefined()
+  })
+
+  it('queues no entries of an agent paused while their range was read', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Noted.'))
+    const agentId = await withHarness({}, async (harness, state) => {
+      const root = await harness.root(BACKGROUND_CONTEXT)
+      const submission = await root.submit({ type: 'input', content: 'Hello' }, BACKGROUND_CONTEXT)
+      await submission.wait(BACKGROUND_CONTEXT)
+      const id = state.id.name
+      if (id === undefined) throw new Error('Missing agent name')
+      await state.storage.put('kodama:extract-pending', true)
+      const memory: WorkingMemoryDeps = {
+        env,
+        serialize: (operation) => operation(),
+        agentId: () => id,
+        local: () => openLocalDb(state.storage),
+        sharedSpaces: async () => [],
+      }
+      // The pause lands after the alarm checked the agent, while it reads what to queue.
+      await runExtraction(memory, harness, state.storage, () => true)
+      expect(await state.storage.get('kodama:extract-pending')).toBe(true)
+      return id
+    })
+    const jobs = await runInDurableObject(
+      env.AGENTS.getByName(MEMORY_AGENT_NAME),
+      async (_i, state) => listAllMemoryJobs((await openLocalDb(state.storage)).sql),
+    )
+    expect(jobs.filter((job) => job.payloadJson.includes(agentId))).toEqual([])
   })
 
   it('does not schedule extraction for an agent with no activity', async () => {
