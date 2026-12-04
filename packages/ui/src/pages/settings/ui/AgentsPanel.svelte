@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { SvelteMap } from 'svelte/reactivity'
   import { defaultCredentials } from '#entities/agent/index.js'
   import { readAgain } from '#shared/lib/read-again.js'
   import { settingsHash } from '#shared/lib/settings-route.js'
@@ -42,8 +43,11 @@
 
   let displayName = $state('')
   let slug = $state('')
-  /** The credential chosen for each provider; the newest active one unless the operator picks. */
-  let chosen: Record<string, string> = $state({})
+  /**
+   * The credential chosen for each provider; the newest active one unless the operator picks. A
+   * map, because a provider is free text and a plain object would read names like `constructor`.
+   */
+  const chosen = new SvelteMap<string, string>()
   let creating = $state(false)
 
   const creations = requestIds()
@@ -57,7 +61,7 @@
       providers.map((provider) => {
         const offered = active.filter((c) => c.provider === provider).map((c) => c.credentialId)
         const fallback = defaults[provider]
-        const chosenNow = chosen[provider]
+        const chosenNow = chosen.get(provider)
         const pick =
           chosenNow === undefined && fallback !== undefined
             ? fallback
@@ -149,7 +153,7 @@
               value={selection[provider] ?? ''}
               required
               disabled={creating}
-              onchange={(event) => (chosen[provider] = event.currentTarget.value)}
+              onchange={(event) => chosen.set(provider, event.currentTarget.value)}
             >
               {#if selection[provider] === undefined}
                 <Select.Item value="" disabled>選び直してください</Select.Item>

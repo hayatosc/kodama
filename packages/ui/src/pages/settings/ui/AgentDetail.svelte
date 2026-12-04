@@ -26,6 +26,7 @@
     movesOf,
     olderHistoryBefore,
     olderHistoryCursors,
+    requestIds,
     type LifecycleMove,
     SLUG_PATTERN,
   } from '../model/admin.js'
@@ -33,6 +34,8 @@
   import ReadFailed from './ReadFailed.svelte'
 
   let { agentId }: { agentId: string } = $props()
+  const writes = requestIds()
+  const rollbacks = requestIds()
 
   const loaded = $derived(agentConfig(agentId))
   const agent = $derived(loaded.current?.agent)
@@ -126,17 +129,18 @@
     // The editor is locked until the write ends, so nothing typed meanwhile is lost.
     saving = true
     try {
+      const inputs = {
+        agentId,
+        expectedVersion: editing.version,
+        settingsJson,
+        ...(comment.trim() ? { comment: comment.trim() } : {}),
+      }
       const saved = await report(
         { done: '新しいバージョンを保存しました', failed: '保存できませんでした' },
-        () =>
-          writeConfig({
-            agentId,
-            expectedVersion: editing?.version ?? 0,
-            settingsJson,
-            ...(comment.trim() ? { comment: comment.trim() } : {}),
-          }),
+        () => writeConfig({ requestId: writes.for(inputs), ...inputs }),
       )
       if (saved) {
+        writes.done()
         editing = undefined
         comment = ''
       }
@@ -152,12 +156,13 @@
     )
   }
 
-  function rollback(toVersion: number): Promise<unknown> {
-    const expectedVersion = config?.version ?? 0
-    return report(
+  async function rollback(toVersion: number): Promise<void> {
+    const inputs = { agentId, toVersion, expectedVersion: config?.version ?? 0 }
+    const done = await report(
       { done: `バージョン ${toVersion} の内容に戻しました`, failed: '戻せませんでした' },
-      () => rollbackConfig({ agentId, toVersion, expectedVersion }),
+      () => rollbackConfig({ requestId: rollbacks.for(inputs), ...inputs }),
     )
+    if (done) rollbacks.done()
   }
 </script>
 

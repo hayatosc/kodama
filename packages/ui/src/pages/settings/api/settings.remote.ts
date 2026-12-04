@@ -137,12 +137,13 @@ const SettingsObject = v.custom<AgentSettings>(
 /** Write edited settings as a new version on top of `expectedVersion`. */
 export const writeConfig = command(
   v.object({
+    requestId: RequestId,
     agentId: AgentId,
     expectedVersion: Version,
     settingsJson: v.pipe(v.string(), v.maxLength(200_000)),
     comment: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
   }),
-  async ({ agentId, expectedVersion, settingsJson, comment }) => {
+  async ({ requestId, agentId, expectedVersion, settingsJson, comment }) => {
     let parsed: unknown
     try {
       parsed = JSON.parse(settingsJson)
@@ -153,7 +154,7 @@ export const writeConfig = command(
     if (!settings.success) error(400, 'Settings must be a JSON object')
     const result = await attempt(() =>
       agentService().updateConfig(agentId, {
-        requestId: crypto.randomUUID(),
+        requestId,
         expectedVersion,
         settings: settings.output,
         ...(comment ? { comment } : {}),
@@ -167,11 +168,16 @@ export const writeConfig = command(
 
 /** Write an earlier version's settings as a new version. */
 export const rollbackConfig = command(
-  v.object({ agentId: AgentId, toVersion: Version, expectedVersion: Version }),
-  async ({ agentId, toVersion, expectedVersion }) => {
+  v.object({
+    requestId: RequestId,
+    agentId: AgentId,
+    toVersion: Version,
+    expectedVersion: Version,
+  }),
+  async ({ requestId, agentId, toVersion, expectedVersion }) => {
     const result = await attempt(() =>
       agentService().rollbackConfig(agentId, {
-        requestId: crypto.randomUUID(),
+        requestId,
         toVersion,
         expectedVersion,
       }),
@@ -189,6 +195,21 @@ export const credentials = query(() => attempt(() => agentService().listCredenti
 export const credentialCoverage = query(CredentialId, (credentialId) =>
   attempt(() => agentService().credentialCoverage(credentialId)),
 )
+
+/**
+ * The reads of {@link credentialCoverage}, {@link adminAgents}, and {@link credentials}, answered to
+ * their own call only. A query's refresh can settle with an update another command delivered, so
+ * what decides a revocation, or what tells whether one committed, is read this way.
+ */
+export const readCoverage = command(CredentialId, (credentialId) =>
+  attempt(() => agentService().credentialCoverage(credentialId)),
+)
+
+/** See {@link readCoverage}. */
+export const readAgents = command(() => attempt(() => agentService().listAgents()))
+
+/** See {@link readCoverage}. */
+export const readCredentials = command(() => attempt(() => agentService().listCredentials()))
 
 /** Register an API key. The key is written once and never shown again. */
 export const registerCredential = command(
