@@ -8,6 +8,11 @@ import { prepareQuery } from '../lib/reylo.ts'
 import type { MemoryDb } from '../memory/store/db.ts'
 import { queries } from './queries/index.ts'
 
+/** Execute test helper query `countAgentSkills`. */
+export async function countAgentSkills(db: MemoryDb, agentId: string): Promise<number> {
+  return (await queries.countAgentSkills.run(db, { agentId }))?.count ?? 0
+}
+
 /** Execute test helper query `deleteAllContactRequests`. */
 export function deleteAllContactRequests(sql: SqlStorage) {
   return queries.deleteAllContactRequests.runSync(sql)
@@ -246,6 +251,11 @@ export function insertMcpRequestWithStatusStatement(
   return prepareQuery(db, queries.insertMcpRequestWithStatus, params)
 }
 
+/** Execute test helper query `insertTestSkills`. */
+export function insertTestSkills(db: MemoryDb, params: { agentId: string; count: number }) {
+  return queries.insertTestSkills.run(db, params)
+}
+
 /** Execute test helper query `listActiveRecordsByScope`. */
 export function listActiveRecordsByScope(db: MemoryDb, params: { scope: string }) {
   return queries.listActiveRecordsByScope.run(db, params)
@@ -397,6 +407,11 @@ export function listMemoryLedgerByAction(db: MemoryDb, params: { action: string 
 /** Execute test helper query `listMemoryLedgerByOp`. */
 export function listMemoryLedgerByOp(db: MemoryDb, params: { opId: string }) {
   return queries.listMemoryLedgerByOp.run(db, params)
+}
+
+/** Execute test helper query `listMemoryLedgerOrphanRecords`. */
+export function listMemoryLedgerOrphanRecords(db: MemoryDb) {
+  return queries.listMemoryLedgerOrphanRecords.run(db)
 }
 
 /** Execute test helper query `listMemoryLedgerByRun`. */
@@ -774,4 +789,30 @@ export function updateSkillLastUsedAt(
   params: { lastUsedAt?: number | null; agentId: string; name: string },
 ) {
   return queries.updateSkillLastUsedAt.run(db, params)
+}
+
+/** Insert `count` ledger rows about one target. */
+export function insertTestLedgerRows(
+  db: MemoryDb,
+  params: { target: 'record' | 'skill' | 'task'; targetId: string; count: number },
+) {
+  return queries.insertTestLedgerRows.run(db, params)
+}
+
+/** Insert revision claims 1 to `count` of one target. */
+export function insertTestRevisionClaims(
+  db: MemoryDb,
+  params: { target: 'record' | 'checkpoint' | 'skill' | 'task'; targetId: string; count: number },
+) {
+  return queries.insertTestRevisionClaims.run(db, params)
+}
+
+/** Count the ledger rows about `targetId`. */
+export async function countLedgerRows(db: MemoryDb, targetId: string): Promise<number> {
+  return (await queries.countLedgerRows.run(db, { targetId }))?.count ?? 0
+}
+
+/** Count the revision claims of `targetId`. */
+export async function countRevisionClaims(db: MemoryDb, targetId: string): Promise<number> {
+  return (await queries.countRevisionClaims.run(db, { targetId }))?.count ?? 0
 }

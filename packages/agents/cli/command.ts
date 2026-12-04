@@ -50,7 +50,7 @@ export const USAGE = `Usage:
   pnpm agent notifications <agent> [--before SEQ] [--limit N] [--unread]
   pnpm agent notification-read <agent> <seq>
   pnpm agent cancel <agent>
-  pnpm agent pause|resume|archive|restore <agent>
+  pnpm agent pause|resume|archive|restore|delete <agent>
   pnpm agent artifacts upload <agent> <path> [--media-type TYPE]
   pnpm agent artifacts list <agent> [--cursor ID] [--limit N]
   pnpm agent artifacts download <agent> <artifact-id> <new-path>
@@ -70,7 +70,7 @@ explicitly with --credential (repeat once per provider). Seed without IDs only v
 already initialized installation. Login does not seed or create agents.`
 
 /** The lifecycle moves the CLI can ask for. */
-export const LIFECYCLE_ACTIONS = ['pause', 'resume', 'archive', 'restore'] as const
+export const LIFECYCLE_ACTIONS = ['pause', 'resume', 'archive', 'restore', 'delete'] as const
 
 /** One of {@link LIFECYCLE_ACTIONS}. */
 export type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number]

@@ -11,6 +11,7 @@ SELECT
   a.slug,
   a.status,
   a.purge_state AS purgeState,
+  a.purge_after AS purgeAfter,
   a.current_version AS currentVersion,
   a.applied_version AS appliedVersion,
   a.created_at AS createdAt,

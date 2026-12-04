@@ -109,6 +109,7 @@ import updateClearInboxBatchReservation from './update_clear_inbox_batch_reserva
 import updateConsumeDeferredCall from './update_consume_deferred_call.sql'
 import updateContactReceiptSubmission from './update_contact_receipt_submission.sql'
 import updateDecideDeferredCall from './update_decide_deferred_call.sql'
+import updateDeclineMemoryJobsOfAgent from './update_decline_memory_jobs_of_agent.sql'
 import updateDeferContact from './update_defer_contact.sql'
 import updateDeferOccurrence from './update_defer_occurrence.sql'
 import updateDeletingArtifact from './update_deleting_artifact.sql'
@@ -254,6 +255,7 @@ export const queries = {
   updateConsumeDeferredCall,
   updateContactReceiptSubmission,
   updateDecideDeferredCall,
+  updateDeclineMemoryJobsOfAgent,
   updateDeferContact,
   updateDeferOccurrence,
   updateDeletingArtifact,

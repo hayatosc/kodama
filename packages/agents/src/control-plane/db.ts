@@ -40,6 +40,8 @@ export interface AgentRow {
   slug: string | null
   status: (typeof AGENT_STATUSES)[number]
   purgeState: (typeof PURGE_STATES)[number] | null
+  /** When a `deleting` agent's purge may start; `null` for any other state. */
+  purgeAfter: number | null
   currentVersion: number
   appliedVersion: number
   createdAt: number
@@ -66,6 +68,7 @@ export function parseAgentRow(row: {
   slug: string | null
   status: string
   purgeState: string | null
+  purgeAfter: number | null
   currentVersion: number
   appliedVersion: number
   createdAt: number

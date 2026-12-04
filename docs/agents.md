@@ -425,7 +425,72 @@ object has stopped.
   History, memory, configuration, notifications, and usage stay readable; nothing can be sent.
 - **Restore** (`restoreAgent`): `archived` → `active`.
 
-Delete is defined here and carried out by later work.
+- **Delete** (`deleteAgent`): `provisioning`, `active`, `paused`, or `archived` → `deleting`, with
+  `purge_after` seven days later (`agent.delete`). Like the other moves it is guarded by the row
+  version it read, so a delete that read a state the agent has since left and come back to decides
+  again and counts the seven days from the row it moves. From then on everything is refused: chat,
+  reads through `AgentService`, configuration writes and renames, reservations, inbox events,
+  messages from other agents, memory jobs about the agent, credential grants and assignments
+  (`credential_unavailable:`; `assignCredential(…, 'all')` skips deleted agents), and model
+  requests with its credentials: the object's credential store reads the registry on every
+  resolution and refuses any agent whose state stops external calls, so a running turn is refused
+  its next model request even when the stop has not reached the object. Configuration reads
+  (`getConfig`, `configHistory`) are refused too; the registry row itself stays listed. The object
+  stops as with a pause. A repeated delete returns the row.
+  Writes that check the registry before their batch (renames, configuration versions, credential
+  grants and assignments) also open the batch with a fence row that fails the whole batch when the
+  agent is `deleting` or `deleted` at commit time, so a delete that lands in between wins. The
+  object's copy of its state never leaves `deleting` or `deleted`, so a late writer holding an
+  older state cannot reopen it. When stopping the object fails at delete time, the daily cron
+  retries the stop until it succeeds (`object_stopped_at`), the stops tried least recently first
+  (`stop_attempted_at`). No purge step runs before the object confirmed its stop: the due list
+  leaves unstopped agents out, and a purge started any other way tries the stop first and stops
+  when it fails, however long the grace period has passed. A configuration version the deleting agent never applied reports
+  `failed`, not `stale`.
+
+After the grace period, the daily cron's purge
+([`src/control-plane/workflows/purge.service.ts`](../packages/agents/src/control-plane/workflows/purge.service.ts))
+removes the agent's data, a few agents per run, the agents tried least recently first
+(`purge_attempted_at`), so one agent that keeps failing does not hold back the others. It resumes
+from the step in `purge_state`, and each step is idempotent and writes its own audit row:
+
+1. `management` (one batch): credential grants and references, MCP assignments, intents, requests,
+   and proposals, and configuration versions; the slug is released for reuse.
+2. `memory`: the memory agent declines queued jobs about the agent and stops the one running about
+   it; while such a job was running, the step removes nothing and the next run tries again, since
+   its writes could otherwise land after the rows are gone. Then batches of at most 500 rows per
+   table remove the revision claims and ledger rows of its own scope's records, skills, tasks, and
+   extraction checkpoint (one limit per table, shared by all of them), the search terms of its
+   records, the records left with none of these, its skills, task progress, archive segment rows,
+   extraction checkpoint, and scope revision, until a batch removes nothing.
+3. `archive`: its R2 transcript archive (`archive/<uuid>/`) and artifacts (`artifacts/<uuid>/`), a
+   bounded number of list pages per prefix per run, so both drain together. A deleted agent's
+   object archives nothing more, and its stop is confirmed only after an archive pass already
+   running has ended, so no segment lands after the drain.
+4. `object`: its remaining usage is ingested into the daily totals (`agent.purge.object`).
+5. `done`: the object's storage and alarm are removed, and the row becomes a `deleted` tombstone
+   (`agent.purge`). A retry after the removal only removes the storage again, without reading the
+   usage it held. The tombstone batch deletes the usage checkpoint, and from this step on an
+   ingestion batch is refused, so a page read against the old checkpoint is not counted again.
+   Tombstones keep their usage history but leave the freshness of usage, which
+   counts only agents that still have an object to ingest. The object starts no new contact call once its purge starts and waits a few
+   seconds for those in flight, whose results would otherwise rearm its alarm; while one is still
+   pending, nothing is removed and the next run retries. The removal waits for a stop already
+   reading the registry, and a stop that arrives once the purge has reached the object is refused
+   without writing, so a late stop cannot recreate the storage.
+
+Shared-space records (including ones the agent wrote), shared credentials, daily usage totals, and
+the audit log stay. The UUID is never reused. Because an object's constructor opens its tables,
+any call would recreate a purged object's storage, so every path that reaches an object without
+admission checks the registry first: the memory agent declines jobs whose agent is `deleting` or
+`deleted` before reading its entries or notifying it, the usage sweep skips `deleted` rows and
+rows whose purge reached the object, reconciliation skips both states, MCP registration notices
+check the registry, and a pending contact to a removed agent settles as `unanswered`
+(`target_removed`) without reaching it. A contact already settled but still waiting to
+acknowledge its result to a removed agent stops retrying: the receipt went with the receiver's
+storage. A call that reaches a purged object anyway, such as a stop delayed past the purge, finds
+the `deleted` row when the object wakes, erases what waking it created, and is refused
+(`agent_unavailable:`).
 
 ### Seed
 
@@ -472,9 +537,10 @@ rows; a disabled principal is refused with `forbidden:`. Roles and permissions a
 | `configHistory(actor, agentId, page)`                                            | versions, newest first                                                       |
 | `pauseAgent(agentId)`, `resumeAgent(agentId)`                                    | the row after the move (see [Lifecycle](#lifecycle))                         |
 | `archiveAgent(agentId)`, `restoreAgent(agentId)`                                 | the row after the move                                                       |
+| `deleteAgent(agentId)`                                                           | the `deleting` row, with `purgeAfter`                                        |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
-and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. Reusing
+and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. The activation and its `agent.activate` audit row are written only while the row is still `provisioning`, so a delete that lands first leaves no activation. Reusing
 `requestId` returns the first agent. Registry rows carry `desiredVersion`, `appliedVersion`, and
 `pending`.
 
@@ -573,7 +639,7 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
    stays applied and reported, and the held version is retried.
 4. Missed versions converge: the object compares the registry's desired version with its own when
    the harness opens, and the daily cron pushes every row where `current_version ≠ applied_version`
-   again, finishes agents stuck in `provisioning`, and syncs objects whose state fell behind
+   again, finishes agents stuck in `provisioning`, and catches up objects whose state fell behind
    ([Lifecycle](#lifecycle))
    ([`src/control-plane/workflows/reconcile.service.ts`](../packages/agents/src/control-plane/workflows/reconcile.service.ts)). Each run takes up to 100
    agents in ID order, starting after the agent the previous run stopped at
@@ -1274,6 +1340,7 @@ pnpm agent pause second
 pnpm agent resume second
 pnpm agent archive second
 pnpm agent restore second
+pnpm agent delete second
 pnpm agent send assistant "Hello!" --request-id my-test-1
 pnpm agent send assistant "Change direction." --steer
 pnpm agent send assistant "Hello!" --events
@@ -1318,8 +1385,8 @@ The CLI works like this:
   `notification-read <agent> <seq>` acknowledges exactly one sequence, idempotently, without
   deleting the result. It returns `{ found: false }` for missing or expired metadata.
 - Ctrl+C disconnects the CLI without stopping the agent; `cancel` stops it.
-- `pause`, `resume`, `archive`, and `restore` move an agent through its [lifecycle](#lifecycle)
-  and print its registry row.
+- `pause`, `resume`, `archive`, `restore`, and `delete` move an agent through its
+  [lifecycle](#lifecycle) and print its registry row.
 - `artifacts upload/list/download/delete` operates on an admitted working agent's arbitrary binary
   files. Downloads require a new local path, use private file permissions, and never print file bytes
   to the terminal or overwrite an existing file. See [Artifact operations](extensions.md#artifact-operations)

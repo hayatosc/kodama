@@ -43,6 +43,21 @@ export async function findUsageIngestion(db: ManagementDb, agentId: string) {
   return (await queries.getUsageIngestion.run(db, { agentId })) ?? undefined
 }
 
+/**
+ * Fence an ingestion batch: it fails once the agent's purge reached `done`, whose removal deletes
+ * the checkpoint, so a page read against the old checkpoint cannot count again on a recreated one.
+ */
+export function usageIngestionFence(
+  db: ManagementDb,
+  agentId: string,
+): readonly [open: D1PreparedStatement, close: D1PreparedStatement] {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertUsageIngestionFence, { operationId, agentId }),
+    prepareQuery(db, queries.deleteAgentWriteFence, { operationId }),
+  ] as const
+}
+
 /** Prepare an idempotent insert initializing a usage ingestion row for `agentId`. */
 export function insertUsageIngestionIgnoreStatement(
   db: ManagementDb,

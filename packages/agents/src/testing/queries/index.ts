@@ -3,6 +3,9 @@
  *
  * @module
  */
+import countAgentSkills from './count_agent_skills.sql'
+import countLedgerRows from './count_ledger_rows.sql'
+import countRevisionClaims from './count_revision_claims.sql'
 import deleteAllContactRequests from './delete_all_contact_requests.sql'
 import deleteAllNotifications from './delete_all_notifications.sql'
 import deleteAllUsage from './delete_all_usage.sql'
@@ -19,6 +22,9 @@ import insertFullUsage from './insert_full_usage.sql'
 import insertLeasedCredential from './insert_leased_credential.sql'
 import insertMcpOauthTransactionWithStatus from './insert_mcp_oauth_transaction_with_status.sql'
 import insertMcpRequestWithStatus from './insert_mcp_request_with_status.sql'
+import insertTestLedgerRows from './insert_test_ledger_rows.sql'
+import insertTestRevisionClaims from './insert_test_revision_claims.sql'
+import insertTestSkills from './insert_test_skills.sql'
 import listActiveRecordsByScope from './list_active_records_by_scope.sql'
 import listAllAgentCredentialRefs from './list_all_agent_credential_refs.sql'
 import listAllAgents from './list_all_agents.sql'
@@ -50,6 +56,7 @@ import listMcpRequestsBySourceAgent from './list_mcp_requests_by_source_agent.sq
 import listMemoryLedgerByAction from './list_memory_ledger_by_action.sql'
 import listMemoryLedgerByOp from './list_memory_ledger_by_op.sql'
 import listMemoryLedgerByRun from './list_memory_ledger_by_run.sql'
+import listMemoryLedgerOrphanRecords from './list_memory_ledger_orphan_records.sql'
 import listMemoryOpsByIds from './list_memory_ops_by_ids.sql'
 import listMemoryRecordsByContent from './list_memory_records_by_content.sql'
 import listMemoryRecordsByScopeUseCount from './list_memory_records_by_scope_use_count.sql'
@@ -101,6 +108,9 @@ import updateSkillLastUsedAt from './update_skill_last_used_at.sql'
 
 /** Typed SQL queries owned by `testing`. */
 export const queries = {
+  countAgentSkills,
+  countLedgerRows,
+  countRevisionClaims,
   deleteAllContactRequests,
   deleteAllNotifications,
   deleteAllUsage,
@@ -117,6 +127,9 @@ export const queries = {
   insertLeasedCredential,
   insertMcpOauthTransactionWithStatus,
   insertMcpRequestWithStatus,
+  insertTestLedgerRows,
+  insertTestRevisionClaims,
+  insertTestSkills,
   listActiveRecordsByScope,
   listAllAgentCredentialRefs,
   listAllAgents,
@@ -148,6 +161,7 @@ export const queries = {
   listMemoryLedgerByAction,
   listMemoryLedgerByOp,
   listMemoryLedgerByRun,
+  listMemoryLedgerOrphanRecords,
   listMemoryOpsByIds,
   listMemoryRecordsByContent,
   listMemoryRecordsByScopeUseCount,

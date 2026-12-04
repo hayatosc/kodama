@@ -128,10 +128,13 @@ export function insertAgentStatement(
   return prepareQuery(db, queries.insertAgent, params)
 }
 
-/** Prepare a statement transitioning a provisioning agent to active. */
+/**
+ * Prepare a statement moving a provisioning agent, as of `expectedAt`, to `status`; it changes
+ * nothing when the row was written since.
+ */
 export function activateAgentStatement(
   db: ManagementDb,
-  params: { status: AgentStatus; updatedAt: number; agentId: string },
+  params: { status: AgentStatus; updatedAt: number; expectedAt: number; agentId: string },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateActivateAgent, params)
 }
@@ -230,4 +233,19 @@ export function commitMcpFenceAgentAssignmentStatement(
   params: McpFenceAssignmentParams,
 ): D1PreparedStatement {
   return prepareQuery(db, queries.insertCommitMcpFenceAgentAssignment, params)
+}
+
+/**
+ * Statements to put first and last in a batch that writes for a working agent: the first fails
+ * the whole batch with a constraint error when the agent is deleting or deleted at commit time.
+ */
+export function agentWriteFence(
+  db: ManagementDb,
+  agentId: string,
+): readonly [open: D1PreparedStatement, close: D1PreparedStatement] {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertAgentWriteFence, { operationId, agentId }),
+    prepareQuery(db, queries.deleteAgentWriteFence, { operationId }),
+  ] as const
 }

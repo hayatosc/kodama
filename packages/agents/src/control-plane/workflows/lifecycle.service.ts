@@ -1,7 +1,8 @@
 /**
- * Lifecycle moves of working agents: pause, resume, archive, and restore. The registry's `status` is
- * the source; each move writes it with its audit row in one batch, then has the object take it
- * from the registry, which takes effect at the object's next external call.
+ * Lifecycle moves of working agents: pause, resume, archive, restore, and delete. The registry's
+ * `status` is the source; each move writes it with its audit row in one batch, then has the object
+ * take it from the registry, which takes effect at the object's next external call. The purge that
+ * follows a delete is `purge.service.ts`.
  *
  * @see docs/agents.md — Lifecycle
  *
@@ -12,6 +13,7 @@ import type { AgentStatus, AgentSummary } from '../../protocol.ts'
 import type { AgentRow } from '../db.ts'
 import { canMove } from '../lifecycle.ts'
 import type { HeldStatus } from '../lifecycle.ts'
+import { deleteAgentStatement, markObjectStopped } from '../purge.repository.ts'
 import {
   confirmObjectStatus,
   lifecycleAuditStatement,
@@ -21,7 +23,7 @@ import { agentRow, summaryOf } from '../registry.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 
 /** A lifecycle action as it appears in the audit log, `agent.<action>`. */
-type LifecycleAction = 'pause' | 'pause.complete' | 'resume' | 'archive' | 'restore'
+type LifecycleAction = 'pause' | 'pause.complete' | 'resume' | 'archive' | 'restore' | 'delete'
 
 function conflict(row: AgentRow, action: LifecycleAction): Error {
   return new Error(`lifecycle_conflict: cannot ${action} ${row.agentId} while it is ${row.status}`)
@@ -187,4 +189,61 @@ export async function archiveAgent(call: ManagementCall, agentId: string): Promi
 export async function restoreAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
   await move(call, agentId, ['archived'], 'active', 'restore')
   return summaryOf(await syncObject(call, agentId))
+}
+
+/** How long a deleted agent's data is kept before the purge removes it. */
+export const PURGE_GRACE_MS = 7 * 24 * 60 * 60_000
+
+/**
+ * Delete an agent. It moves to `deleting` at once: from then on chat, reservations, inbox events,
+ * messages from other agents, memory jobs, and model requests with its credentials are refused.
+ * After {@link PURGE_GRACE_MS} the daily purge removes its data and leaves a `deleted` row. A
+ * repeated call returns the row as it is.
+ *
+ * @throws {@link TypeError} When the agent is unknown or dedicated.
+ * @throws {@link Error} Starting `lifecycle_conflict:`, while the agent is pausing.
+ */
+export async function deleteAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
+  const row = await workingRow(call, agentId)
+  if (row.status === 'deleted') return summaryOf(row)
+  if (row.status !== 'deleting') {
+    if (!canMove(row.status, 'deleting')) throw conflict(row, 'delete')
+    const at = Math.max(call.now, row.updatedAt + 1)
+    const purgeAfter = at + PURGE_GRACE_MS
+    await runBatch(call.db, [
+      lifecycleAuditStatement(call.db, {
+        opId: `agent.delete:${agentId}`,
+        at,
+        source: call.source,
+        action: 'agent.delete',
+        agentId,
+        expected: row.status,
+        expectedAt: row.updatedAt,
+        detailJson: JSON.stringify({ from: row.status, to: 'deleting', purgeAfter }),
+      }),
+      deleteAgentStatement(call.db, {
+        agentId,
+        expected: row.status,
+        expectedAt: row.updatedAt,
+        purgeAfter,
+        updatedAt: at,
+      }),
+    ])
+    const after = await workingRow(call, agentId)
+    // Another move landed first: decide again from the state it left.
+    if (after.status !== 'deleting') return deleteAgent(call, agentId)
+    return summaryOf(await stopDeleting(call, after))
+  }
+  return summaryOf(await stopDeleting(call, row))
+}
+
+/**
+ * Stop a deleting agent's object, unless the purge has reached the object already. A stop that
+ * fails is retried by the daily purge until the object confirms it.
+ */
+export async function stopDeleting(call: ManagementCall, row: AgentRow): Promise<AgentRow> {
+  if (row.purgeState === 'object' || row.purgeState === 'done') return row
+  await stopObject(call, row)
+  await markObjectStopped(call.db, row.agentId, call.now)
+  return row
 }

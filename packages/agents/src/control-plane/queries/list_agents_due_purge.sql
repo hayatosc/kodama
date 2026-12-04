@@ -1,0 +1,17 @@
+SELECT
+  agent_id AS agentId,
+  object_name AS objectName,
+  kind,
+  display_name AS displayName,
+  slug,
+  status,
+  purge_state AS purgeState,
+  purge_after AS purgeAfter,
+  current_version AS currentVersion,
+  applied_version AS appliedVersion,
+  created_at AS createdAt,
+  updated_at AS updatedAt
+FROM agents
+WHERE status = 'deleting' AND purge_after <= :now AND object_stopped_at IS NOT NULL
+ORDER BY COALESCE(purge_attempted_at, 0) ASC, purge_after ASC, agent_id ASC
+LIMIT :limit;

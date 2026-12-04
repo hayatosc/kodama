@@ -10,7 +10,7 @@ import type { AlarmPurpose } from '../../runtime/alarms.ts'
 import { setAlarm } from '../../runtime/alarms.ts'
 import { Agent } from '../../agent.ts'
 import { coalescingRunner } from '../../../lib/serial.ts'
-import type { JobStatus } from '../../../memory/jobs.ts'
+import type { DeclinedJobs, JobStatus } from '../../../memory/jobs.ts'
 import type { EntryPage } from '../../../memory/transcript.ts'
 import type {
   AgentConfig,
@@ -21,8 +21,15 @@ import type {
 import { appliedSettings } from '../../runtime/config-apply.ts'
 import { toolGuardExtension } from '../../runtime/restrictions.ts'
 import { memoryAgentChange, memoryAgentConfig, memoryHarnessOptions } from './config.ts'
-import { jobStatus, runningJob } from '../../local-db/memory-jobs.repository.ts'
-import { consolidate, drainJobs, enqueueJob, HEARTBEAT_MS, stopOverdueJob } from './runner.ts'
+import { declineJobsOf, jobStatus, runningJob } from '../../local-db/memory-jobs.repository.ts'
+import {
+  consolidate,
+  drainJobs,
+  enqueueJob,
+  HEARTBEAT_MS,
+  stopJobAbout,
+  stopOverdueJob,
+} from './runner.ts'
 import type { MemoryAgentContext } from './runner.ts'
 
 /**
@@ -160,6 +167,15 @@ export class MemoryAgent extends Agent {
   /** A memory job's status, if the job is known. */
   protected override async onJobStatus(jobId: string): Promise<JobStatus | undefined> {
     return jobStatus(await this.local(), jobId)
+  }
+
+  /**
+   * Decline the queued jobs about a purged agent, so none of them runs for it later, and stop the
+   * one running about it, whose writes would otherwise land after its memory is removed.
+   */
+  protected override async onDeclineMemoryJobsOf(agentId: string): Promise<DeclinedJobs> {
+    const declined = declineJobsOf(await this.local(), agentId)
+    return { declined, running: await stopJobAbout(this.#context(), agentId) }
   }
 
   /**

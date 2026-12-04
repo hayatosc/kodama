@@ -29,7 +29,13 @@ import {
   updateStatusStatement,
 } from '../registry.repository.ts'
 import { renameAgent } from './agents.service.ts'
-import { archiveAgent, pauseAgent, syncObject } from './lifecycle.service.ts'
+import {
+  archiveAgent,
+  deleteAgent,
+  pauseAgent,
+  PURGE_GRACE_MS,
+  syncObject,
+} from './lifecycle.service.ts'
 import { reconcileAgents } from './reconcile.service.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -300,6 +306,28 @@ describe('late and lost object syncs', () => {
     gate.resolve()
 
     expect((await repeat).status).toBe('paused')
+  })
+
+  it('starts the grace period of a delete from the row it moves, not the one it first read', async () => {
+    const agentId = await newAgentId()
+    const before = await findAgentById(management, agentId)
+    if (!before) throw new Error('Missing agent')
+    const gate = Promise.withResolvers<void>()
+    const late = holding((sql) => sql === 'batch', gate.promise)
+    const deleting = deleteAgent({ ...call(late.db), now: before.updatedAt }, agentId)
+    await late.reached
+    await agentService().archiveAgent(agentId)
+    await agentService().restoreAgent(agentId)
+    const restored = await findAgentById(management, agentId)
+    if (!restored) throw new Error('Missing agent')
+    gate.resolve()
+
+    expect((await deleting).status).toBe('deleting')
+    const row = await findAgentById(management, agentId)
+    expect(row?.updatedAt).toBeGreaterThan(restored.updatedAt)
+    expect(row?.purgeAfter).toBe((row?.updatedAt ?? 0) + PURGE_GRACE_MS)
+    const deletes = (await actions(agentId)).filter((action) => action === 'agent.delete')
+    expect(deletes).toHaveLength(1)
   })
 
   it('stops a newer pause again before completing it from an older stop', async () => {

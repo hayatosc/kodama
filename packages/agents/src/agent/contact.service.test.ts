@@ -4,7 +4,7 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { newAgentId, management, updateSettings } from '../testing/management.ts'
+import { holdStatus, newAgentId, management, updateSettings } from '../testing/management.ts'
 import { rejectionInObject, useMockModel, waitForAnswer as wait } from '../testing/rpc.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { withHarness } from '../testing/harness.ts'
@@ -666,6 +666,79 @@ describe('durable contact recovery', () => {
       expect((await exports.default.snapshot(receiver)).snapshot.messages).toEqual([])
     },
   )
+
+  it('settles a contact to a removed agent without reaching its object', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    const row = await outbox(sender, receiver)
+    await updateAgentStatus(management, { agentId: receiver, status: 'deleting' })
+    const reached = vi.spyOn(Agent.prototype, 'acceptTrackedContact')
+    await wake(sender)
+    expect(reached).not.toHaveBeenCalled()
+    expect(await outbound(sender, row.id)).toMatchObject({
+      result: { outcome: 'unanswered', text: 'target_removed' },
+      retryAt: 0,
+    })
+    await holdStatus(receiver, 'deleting')
+    expect(
+      await rejectionInObject(env.AGENTS.getByName(receiver), (instance) =>
+        instance.trackedContactResult(sender, row.id),
+      ),
+    ).toMatch(/contact_receiver_removed/)
+  })
+
+  it('stops acknowledging a settled contact once its target was removed', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    const row = await outbox(sender, receiver)
+    const ack = vi
+      .spyOn(Agent.prototype, 'acknowledgeTrackedContact')
+      .mockRejectedValue(new Error('ack_unreachable'))
+    await wake(sender)
+    await waitForAnswer(receiver, row.requestId)
+    await wake(sender)
+    expect(ack).toHaveBeenCalled()
+    const pending = await outbound(sender, row.id)
+    expect(pending?.result?.outcome).toBe('succeeded')
+    expect(pending?.retryAt).toBeGreaterThan(0)
+    await updateAgentStatus(management, { agentId: receiver, status: 'deleting' })
+    ack.mockClear()
+    await wake(sender)
+    expect(ack).not.toHaveBeenCalled()
+    expect(await outbound(sender, row.id)).toMatchObject({
+      result: { outcome: 'succeeded' },
+      retryAt: 0,
+    })
+  })
+
+  it('purges the storage only after its contact calls settle', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    await outbox(sender, receiver)
+    const started = Promise.withResolvers<void>()
+    const held = Promise.withResolvers<void>()
+    await runInDurableObject(env.AGENTS.getByName(receiver), (instance) => {
+      const accept = instance.acceptTrackedContact.bind(instance)
+      vi.spyOn(Agent.prototype, 'acceptTrackedContact').mockImplementation(async (...args) => {
+        started.resolve()
+        await held.promise
+        return accept(...args)
+      })
+    })
+    const woken = wake(sender)
+    await started.promise
+    const object = env.AGENTS.getByName(sender)
+    expect(await rejectionInObject(object, (instance) => instance.purgeStorage())).toMatch(
+      /contact_in_flight/,
+    )
+    held.resolve()
+    await woken
+    await object.purgeStorage()
+    await runInDurableObject(object, async (_, state) => {
+      expect(await state.storage.getAlarm()).toBeNull()
+      expect((await state.storage.list()).size).toBe(0)
+    })
+  })
 
   it('retains receiver cancellation as a terminal outcome without attempting a peer cancellation itself', async () => {
     const sender = await enabled()

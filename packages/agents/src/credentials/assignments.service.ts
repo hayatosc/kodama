@@ -1,11 +1,12 @@
 /** Credential assignments update grants, configuration versions, indexes, and audit atomically. @module */
 import { auditStatement } from '../control-plane/audit.service.ts'
 import { parseSettings } from '../control-plane/config.ts'
-import { findAgentById } from '../control-plane/registry.repository.ts'
+import { agentWriteFence, findAgentById } from '../control-plane/registry.repository.ts'
 import { listAgentRows } from '../control-plane/registry.service.ts'
 import { versionRow, writeVersionStatements } from '../control-plane/versions.service.ts'
 import { pushDesired } from '../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
+import { isConstraintError } from '../lib/errors.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { parseAgentId } from '../validation.ts'
@@ -26,12 +27,16 @@ export async function assignCredential(
   const credential = await credentialRow(call, credentialId)
   if (!remove && credential.status !== 'active')
     throw new Error('credential_unavailable: inactive credential')
+  // Deleted agents take no new versions; their grants and references go with the purge.
+  const removed = (row: { status: string }) => row.status === 'deleting' || row.status === 'deleted'
   const targets =
     target === 'all'
-      ? await listAgentRows(call.db, {})
+      ? (await listAgentRows(call.db, {})).filter((row) => !removed(row))
       : await (async () => {
           const row = await findAgentById(call.db, parseAgentId(target))
           if (!row) throw new TypeError('Unknown agent')
+          if (removed(row))
+            throw new Error(`credential_unavailable: agent ${row.agentId} is ${row.status}`)
           return [row]
         })()
   const changes = await Promise.all(
@@ -60,7 +65,7 @@ export async function assignCredential(
       return { agent, updated, statements }
     }),
   )
-  await runBatch(call.db, [
+  const batch = [
     auditStatement(call.db, {
       opId: uuidv7(),
       at: call.now,
@@ -75,14 +80,31 @@ export async function assignCredential(
         agents: targets.map((row) => row.agentId),
       },
     }),
-    ...changes.flatMap(({ agent, updated, statements }) => [
-      ...statements,
-      ...referenceStatements(call.db, agent.agentId, updated),
-      remove
-        ? deleteCredentialGrantStatement(call.db, credentialId, agent.agentId)
-        : insertCredentialGrantIgnoreStatement(call.db, credentialId, agent.agentId),
-    ]),
-  ])
+    ...changes.flatMap(({ agent, updated, statements }) => {
+      const [fence, release] = agentWriteFence(call.db, agent.agentId)
+      return [
+        fence,
+        ...statements,
+        ...referenceStatements(call.db, agent.agentId, updated),
+        remove
+          ? deleteCredentialGrantStatement(call.db, credentialId, agent.agentId)
+          : insertCredentialGrantIgnoreStatement(call.db, credentialId, agent.agentId),
+        release,
+      ]
+    }),
+  ]
+  try {
+    await runBatch(call.db, batch)
+  } catch (error) {
+    if (!isConstraintError(error)) throw error
+    // An agent that started deleting after it was read stops the whole assignment.
+    for (const { agent } of changes) {
+      const now = await findAgentById(call.db, agent.agentId)
+      if (now && removed(now))
+        throw new Error(`credential_unavailable: agent ${agent.agentId} is ${now.status}`)
+    }
+    throw error
+  }
   await Promise.all(
     changes.map(async ({ agent }) => {
       try {

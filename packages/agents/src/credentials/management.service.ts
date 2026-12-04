@@ -11,7 +11,7 @@ import {
   auditStatement,
 } from '../control-plane/audit.service.ts'
 import { installationId } from '../control-plane/installation.service.ts'
-import { findAgentById } from '../control-plane/registry.repository.ts'
+import { agentWriteFence, findAgentById } from '../control-plane/registry.repository.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
 import { isConstraintError } from '../lib/errors.ts'
@@ -151,11 +151,15 @@ export async function grantCredential(call: ManagementCall, credentialId: string
   const row = await credentialRow(call, credentialId)
   const agent = await findAgentById(call.db, parseAgentId(agentId))
   if (!agent) throw new TypeError('Unknown agent')
+  if (agent.status === 'deleting' || agent.status === 'deleted')
+    throw new Error(`credential_unavailable: agent ${agentId} is ${agent.status}`)
   if (row.status !== 'active') throw new Error('credential_unavailable: inactive credential')
   const findGrant = () => findCredentialGrant(call.db, credentialId, agentId)
   if (!(await findGrant())) {
+    const [fence, release] = agentWriteFence(call.db, agentId)
     try {
       await runBatch(call.db, [
+        fence,
         insertCredentialGrantStatement(call.db, credentialId, agentId),
         auditStatement(call.db, {
           opId: uuidv7(),
@@ -171,9 +175,14 @@ export async function grantCredential(call: ManagementCall, credentialId: string
             fingerprint: row.fingerprint,
           },
         }),
+        release,
       ])
     } catch (error) {
-      if (!isConstraintError(error) || !(await findGrant())) throw error
+      if (!isConstraintError(error)) throw error
+      const now = await findAgentById(call.db, agentId)
+      if (now && (now.status === 'deleting' || now.status === 'deleted'))
+        throw new Error(`credential_unavailable: agent ${agentId} is ${now.status}`)
+      if (!(await findGrant())) throw error
     }
   }
   return { credentialId, agentId }
