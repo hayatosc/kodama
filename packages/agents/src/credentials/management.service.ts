@@ -11,28 +11,22 @@ import {
   auditStatement,
 } from '../control-plane/audit.service.ts'
 import { installationId } from '../control-plane/installation.service.ts'
-import { agentWriteFence, findAgentById } from '../control-plane/registry.repository.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
 import type { CredentialCoverage } from '../protocol.ts'
 import { isConstraintError } from '../lib/errors.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { UUID_PATTERN, uuidv7 } from '../lib/uuid.ts'
-import { AgentIdSchema, parseAgentId, parseInput, RequestIdSchema } from '../validation.ts'
+import { RequestIdSchema } from '../validation.ts'
 import { credentialFingerprint } from './encryption.ts'
-import {
-  findCredentialGrant,
-  insertCredentialGrantStatement,
-  listCredentialGrantsByCredential,
-  listCredentialReferences,
-  revokeCoverageFence,
-} from './grants.repository.ts'
-import type { ReviewedCoverage } from './grants.repository.ts'
-import { invalidateCredential } from './invalidation.service.ts'
+import { invalidateProvider } from './invalidation.service.ts'
 import {
   findCredentialById,
+  findProviderCredential,
+  listProviderAgents,
   listProviderCredentials,
   revokeCredentialStatement,
+  revokeProviderCredentialsStatement,
 } from './vault.repository.ts'
 import { credentialInsert, credentialMetadata } from './vault.service.ts'
 
@@ -80,6 +74,7 @@ export async function putCredential(
   }
   const previous = await replay()
   if (previous) return previous
+  const replaced = await findProviderCredential(call.db, input.provider)
   const credentialId = uuidv7(call.now)
   const { statement } = await credentialInsert(
     call.db,
@@ -96,7 +91,9 @@ export async function putCredential(
   await installationId(call.db, call.now)
   // The prepared insert contains ciphertext only. The audit never includes an input object.
   try {
+    // A provider has one credential: the new one replaces the old in the same transaction.
     await runBatch(call.db, [
+      revokeProviderCredentialsStatement(call.db, input.provider, call.now),
       statement,
       auditStatement(call.db, {
         opId,
@@ -109,11 +106,13 @@ export async function putCredential(
           kind: input.kind,
           provider: input.provider,
           fingerprint,
+          ...(replaced ? { replaces: replaced.credentialId } : {}),
         },
       }),
     ])
     const row = await findCredentialById(call.db, credentialId)
     if (!row) throw new Error('credential_unavailable: registration failed')
+    if (replaced) await invalidateProvider(call, input.provider)
     return credentialMetadata(row)
   } catch (error) {
     if (isConstraintError(error)) {
@@ -151,113 +150,34 @@ export async function credentialRow(call: ManagementCall, id: string) {
   return row
 }
 
-/** Show the affected agents before a caller chooses to revoke a credential. */
+/** Show the agents that use the credential's provider before a caller revokes it. */
 export async function credentialCoverage(
   call: ManagementCall,
   credentialId: string,
 ): Promise<CredentialCoverage> {
   const row = await credentialRow(call, credentialId)
-  const references = await listCredentialReferences(call.db, credentialId)
-  const grants = await listCredentialGrantsByCredential(call.db, credentialId)
-  return {
-    credential: credentialMetadata(row),
-    references,
-    agents: grants.map((grant) => grant.agentId),
-  }
+  // A revoked credential is no longer its provider's, so revoking it again affects no agent.
+  const agents = row.status === 'revoked' ? [] : await listProviderAgents(call.db, row.provider)
+  return { credential: credentialMetadata(row), agents: agents.map((agent) => agent.agentId) }
 }
 
-/** Grant permission without changing a version; assignment is a separate atomic operation. */
-export async function grantCredential(call: ManagementCall, credentialId: string, agentId: string) {
-  const row = await credentialRow(call, credentialId)
-  const agent = await findAgentById(call.db, parseAgentId(agentId))
-  if (!agent) throw new TypeError('Unknown agent')
-  if (agent.status === 'deleting' || agent.status === 'deleted')
-    throw new Error(`credential_unavailable: agent ${agentId} is ${agent.status}`)
-  if (row.status !== 'active') throw new Error('credential_unavailable: inactive credential')
-  const findGrant = () => findCredentialGrant(call.db, credentialId, agentId)
-  if (!(await findGrant())) {
-    const [fence, release] = agentWriteFence(call.db, agentId)
-    try {
-      await runBatch(call.db, [
-        fence,
-        insertCredentialGrantStatement(call.db, credentialId, agentId),
-        auditStatement(call.db, {
-          opId: uuidv7(),
-          at: call.now,
-          source: call.source,
-          action: 'credential.grant',
-          targetKind: 'agent',
-          targetId: agentId,
-          detail: {
-            credentialId,
-            kind: row.kind,
-            provider: row.provider,
-            fingerprint: row.fingerprint,
-          },
-        }),
-        release,
-      ])
-    } catch (error) {
-      if (!isConstraintError(error)) throw error
-      const now = await findAgentById(call.db, agentId)
-      if (now && (now.status === 'deleting' || now.status === 'deleted'))
-        throw new Error(`credential_unavailable: agent ${agentId} is ${now.status}`)
-      if (!(await findGrant())) throw error
-    }
-  }
-  return { credentialId, agentId }
-}
-
-const ReviewedAgentsSchema = v.pipe(v.array(AgentIdSchema), v.maxLength(10_000))
-const ReviewedCoverageSchema = v.strictObject({
-  references: ReviewedAgentsSchema,
-  grants: ReviewedAgentsSchema,
-  pending: ReviewedAgentsSchema,
-})
-
-/**
- * Revoke and clear the envelope atomically with audit; repeated calls preserve the first
- * revocation. With `reviewed`, the agents the caller saw selecting the credential, holding a grant
- * of it, and possibly still running an older version, the revocation is refused
- * (`credential_conflict:`) when, at commit, another agent references it or holds a grant, or a
- * granted agent the caller did not warn about has a version it has not applied yet.
- */
-export async function revokeCredential(
-  call: ManagementCall,
-  credentialId: string,
-  reviewedCoverage?: ReviewedCoverage,
-) {
-  const reviewed =
-    reviewedCoverage === undefined
-      ? undefined
-      : parseInput(ReviewedCoverageSchema, reviewedCoverage)
+/** Revoke and clear the envelope atomically with audit; repeated calls preserve the first revocation. */
+export async function revokeCredential(call: ManagementCall, credentialId: string) {
   const row = await credentialRow(call, credentialId)
   const coverage = await credentialCoverage(call, credentialId)
-  if (row.status !== 'revoked') {
-    const fence = reviewed === undefined ? [] : revokeCoverageFence(call.db, credentialId, reviewed)
-    try {
-      await runBatch(call.db, [
-        ...fence.slice(0, 1),
-        revokeCredentialStatement(call.db, credentialId, call.now),
-        auditIgnoreStatement(call.db, {
-          opId: `credential.revoke:${credentialId}`,
-          at: call.now,
-          source: call.source,
-          action: 'credential.revoke',
-          targetKind: 'system',
-          targetId: credentialId,
-          detail: { kind: row.kind, provider: row.provider, fingerprint: row.fingerprint },
-        }),
-        ...fence.slice(1),
-      ])
-    } catch (error) {
-      if (reviewed !== undefined && isConstraintError(error))
-        throw new Error(
-          'credential_conflict: its grants, references, or pending versions changed since the review',
-        )
-      throw error
-    }
-  }
-  await invalidateCredential(call, credentialId)
+  if (row.status !== 'revoked')
+    await runBatch(call.db, [
+      revokeCredentialStatement(call.db, credentialId, call.now),
+      auditIgnoreStatement(call.db, {
+        opId: `credential.revoke:${credentialId}`,
+        at: call.now,
+        source: call.source,
+        action: 'credential.revoke',
+        targetKind: 'system',
+        targetId: credentialId,
+        detail: { kind: row.kind, provider: row.provider, fingerprint: row.fingerprint },
+      }),
+    ])
+  if (row.status !== 'revoked') await invalidateProvider(call, row.provider)
   return { credentialId, status: 'revoked' as const, affectedAgents: coverage.agents }
 }

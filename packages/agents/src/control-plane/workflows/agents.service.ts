@@ -9,12 +9,7 @@
 import type { Models } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
-import {
-  heldActiveGrantFences,
-  initialGrantStatements,
-  referenceStatements,
-} from '../../credentials/grants.repository.ts'
-import { validateCredentialRefs } from '../../credentials/validation.ts'
+import { requireProviderCredential } from '../../credentials/validation.ts'
 import type { AgentEnv } from '../../env.ts'
 import { errorText, isConstraintError, safeFailure } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
@@ -176,10 +171,7 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
  */
 export async function createAgent(
   call: ManagementCall,
-  request: Omit<CreateAgentRequest, 'settings' | 'credentials'> & {
-    settings?: unknown
-    credentials?: unknown
-  },
+  request: Omit<CreateAgentRequest, 'settings'> & { settings?: unknown },
   seed = false,
   /** The agent whose `create_agent` call this is, recorded in the audit row. */
   createdBy?: string,
@@ -189,26 +181,16 @@ export async function createAgent(
   if (earlier !== undefined) {
     return summaryOf(await finishProvisioning(call, earlier.targetId))
   }
-  const initial =
+  const settings =
     request.settings === undefined
       ? defaultAgentSettings(call.env)
       : parseSettings(call.models, request.settings)
-  const settings =
-    request.credentials === undefined
-      ? initial
-      : parseSettings(call.models, { ...initial, credentials: request.credentials })
   if (settings.mcp?.length)
     throw new TypeError('MCP tools require explicit assignment after agent creation')
-  await validateCredentialRefs(call.db, settings)
+  await requireProviderCredential(call.db, settings.model.provider)
   const agentId = uuidv7(call.now)
-  // A creator passes on only active credentials it still holds when the creation commits.
-  const held =
-    createdBy === undefined
-      ? { open: [], close: [] }
-      : heldActiveGrantFences(call.db, createdBy, settings)
   try {
     await runBatch(call.db, [
-      ...held.open,
       insertAgentStatement(call.db, {
         agentId,
         objectName: agentId,
@@ -229,8 +211,6 @@ export async function createAgent(
         comment: 'create',
         createdAt: call.now,
       }),
-      ...initialGrantStatements(call.db, agentId, settings),
-      ...referenceStatements(call.db, agentId, settings),
       auditStatement(call.db, {
         opId,
         at: call.now,
@@ -244,7 +224,6 @@ export async function createAgent(
           ...(createdBy === undefined ? {} : { createdBy }),
         },
       }),
-      ...held.close,
     ])
   } catch (error) {
     if (!isConstraintError(error)) throw error
@@ -252,7 +231,6 @@ export async function createAgent(
     if (replay !== undefined) {
       return summaryOf(await finishProvisioning(call, replay.targetId))
     }
-    if (createdBy !== undefined) await validateCredentialRefs(call.db, settings, createdBy)
     if (/agents\.slug/.test(errorText(error))) {
       throw new TypeError(`slug is taken: ${request.slug}`)
     }
@@ -372,7 +350,9 @@ async function writeVersion(
   if (earlier !== undefined) return earlier
   const row = await agentRow(call.db, agentId)
   if (row.currentVersion !== write.expected) throw versionConflict(agentId, write.expected)
-  await validateCredentialRefs(call.db, write.settings, agentId)
+  const current = await storedSettings(call, agentId, row.currentVersion)
+  if (current.model.provider !== write.settings.model.provider)
+    await requireProviderCredential(call.db, write.settings.model.provider)
   const mcpFences = (write.settings.mcp ?? []).map((selected) => {
     if (row.kind !== 'working') throw new Error('mcp_agent_unavailable')
     return commitMcpFenceAgentAssignmentStatement(call.db, {
@@ -403,7 +383,6 @@ async function writeVersion(
         detail,
       ),
       ...mcpFences,
-      ...referenceStatements(call.db, agentId, write.settings),
       release,
     ])
   } catch (error) {
@@ -411,8 +390,6 @@ async function writeVersion(
     assertNotRemoved(await agentRow(call.db, agentId))
     const replay = await replayed()
     if (replay !== undefined) return replay
-    // A grant removed after validation fails the batch; name it rather than a version conflict.
-    await validateCredentialRefs(call.db, write.settings, agentId)
     throw versionConflict(agentId, write.expected)
   }
   const version = write.expected + 1

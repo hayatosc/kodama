@@ -8,7 +8,6 @@
  */
 import { safeFailure } from './lib/errors.ts'
 import type { ArtifactMetadata, ArtifactUpload } from './extensions.ts'
-import type { CredentialRefs } from './protocol.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
 import {
@@ -18,12 +17,12 @@ import {
 import { manageMcpOAuth, recoverMcpOAuth } from './mcp/authorization/operations.service.ts'
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import * as credentialFlows from './credentials/management.service.ts'
-import { assignCredential, replaceCredential } from './credentials/assignments.service.ts'
 import { forgetExpiredSubscriptionLogins } from './credentials/subscription-login.repository.ts'
 import {
   finishSubscriptionLogin,
   startSubscriptionLogin,
 } from './credentials/subscription-login.ts'
+import { listProviderCredentials } from './credentials/vault.repository.ts'
 import type { AgentEnv } from './env.ts'
 import type {
   AgentSnapshotResponse,
@@ -64,7 +63,6 @@ import { managementDb } from './control-plane/db.ts'
 import type { AgentUse } from './control-plane/lifecycle.ts'
 import { admitAgent, isRemovedAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
-import { UUID_PATTERN } from './lib/uuid.ts'
 import { agentScope, memoryDb } from './memory/store/db.ts'
 import { listScopeMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
@@ -72,7 +70,7 @@ import { agentTools } from './tools/index.ts'
 import { defaultToolPolicy } from './agent/permissions.service.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
-import { seed } from './control-plane/workflows/seed.service.ts'
+import { seed, seedProviders } from './control-plane/workflows/seed.service.ts'
 import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
 import { purgeAgents } from './control-plane/workflows/purge.service.ts'
 import {
@@ -284,8 +282,16 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return readUsage(call.db, parseInput(UsageQuerySchema, request), call.now)
   }
 
-  /** The registered optional tools and the installed model catalog, for settings editors. */
+  /**
+   * The registered optional tools and the installed models of the providers with an active
+   * credential, for settings editors.
+   */
   async catalog(): Promise<AgentCatalog> {
+    const usable = new Set(
+      (await listProviderCredentials(this.#call().db))
+        .filter((credential) => credential.status === 'active')
+        .map((credential) => credential.provider),
+    )
     return {
       tools: agentTools.map((tool) => ({
         name: tool.name,
@@ -294,6 +300,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       })),
       models: createAgentModels()
         .getModels()
+        .filter((model) => usable.has(model.provider))
         .map((model) => ({ provider: model.provider, modelId: model.id, name: model.name })),
     }
   }
@@ -318,8 +325,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
    * Create the installation's starting rows if missing: the installation ID, the memory agent with
    * its version 1, and the first agent. Idempotent.
    */
-  async seed(credentials?: CredentialRefs): Promise<SeedResult> {
-    return seed(this.#call(), credentials)
+  async seed(): Promise<SeedResult> {
+    return seed(this.#call())
+  }
+
+  /** The model providers `seed` needs an active credential for until the installation is seeded. */
+  async seedProviders(): Promise<string[]> {
+    return seedProviders(this.env)
   }
 
   /**
@@ -497,21 +509,18 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   /**
    * Start signing in with a provider subscription (ChatGPT): the address to open, and a sealed
-   * login to pass back with the address the browser ends on. With `reauthorizes`, it signs in
-   * again for that credential.
+   * login to pass back with the address the browser ends on.
    */
-  async startSubscriptionLogin(provider: string, reauthorizes?: string) {
-    return credentialFlows.credentialRpc(async () => {
-      if (
-        reauthorizes !== undefined &&
-        (typeof reauthorizes !== 'string' || !UUID_PATTERN.test(reauthorizes))
-      )
-        throw new TypeError('reauthorizes must be a credential ID')
-      return startSubscriptionLogin(this.#call(), this.env, provider, reauthorizes)
-    })
+  async startSubscriptionLogin(provider: string) {
+    return credentialFlows.credentialRpc(async () =>
+      startSubscriptionLogin(this.#call(), this.env, provider),
+    )
   }
 
-  /** Register the subscription from the pasted callback address; repeating it is a no-op. */
+  /**
+   * Register the subscription from the pasted callback address as its provider's credential;
+   * repeating it is a no-op.
+   */
   async finishSubscriptionLogin(request: unknown) {
     return credentialFlows.credentialRpc(async () =>
       finishSubscriptionLogin(this.#call(), this.env, request),
@@ -530,51 +539,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     )
   }
 
-  /** Grant an agent permission to use a credential without selecting it. */
-  async grantCredential(credentialId: string, agentId: string) {
+  /** Disable a credential and clear its envelope with an atomic D1 audit record. */
+  async revokeCredential(credentialId: string) {
     return credentialFlows.credentialRpc(async () =>
-      credentialFlows.grantCredential(this.#call(), credentialId, agentId),
-    )
-  }
-
-  /** Select a credential in one agent or all current agents, writing configuration versions. */
-  async assignCredential(credentialId: string, target: string) {
-    return credentialFlows.credentialRpc(async () =>
-      assignCredential(this.#call(), credentialId, target),
-    )
-  }
-
-  /**
-   * Move one agent from `replaces` to `credentialId`, only while it still selects `replaces` when
-   * the move commits; after a login again, an agent that chose another credential keeps it.
-   */
-  async replaceCredential(credentialId: string, agentId: string, replaces: string) {
-    return credentialFlows.credentialRpc(async () => {
-      // Without it, the move would assign the credential whatever the agent selects.
-      if (typeof replaces !== 'string' || !UUID_PATTERN.test(replaces))
-        throw new TypeError('replaces must be a credential ID')
-      return replaceCredential(this.#call(), credentialId, parseAgentId(agentId), replaces)
-    })
-  }
-
-  /** Remove one agent's permission and selection without revoking other agents' access. */
-  async unassignCredential(credentialId: string, agentId: string) {
-    return credentialFlows.credentialRpc(async () =>
-      assignCredential(this.#call(), credentialId, agentId, true),
-    )
-  }
-
-  /**
-   * Disable a credential and clear its envelope with an atomic D1 audit record. With `reviewed`,
-   * refused when an agent outside `references` selects it, one outside `grants` holds a grant, or a
-   * granted one outside `references` and `pending` has a version it has not applied yet.
-   */
-  async revokeCredential(
-    credentialId: string,
-    options?: { reviewed?: { references: string[]; grants: string[]; pending: string[] } },
-  ) {
-    return credentialFlows.credentialRpc(async () =>
-      credentialFlows.revokeCredential(this.#call(), credentialId, options?.reviewed),
+      credentialFlows.revokeCredential(this.#call(), credentialId),
     )
   }
 

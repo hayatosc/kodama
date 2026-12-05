@@ -275,11 +275,7 @@ export class Agent extends DurableObject<AgentEnv> {
       remove: (id) => this.deleteArtifact(id),
     })
     this.#refusal = anyRefusal(statusRefusal(ctx.storage))
-    this.#credentials = agentCredentialStore(
-      env,
-      () => this.#agentId(),
-      () => appliedSettings(ctx.storage),
-    )
+    this.#credentials = agentCredentialStore(env, () => this.#agentId())
     this.#local = openLocalDb(ctx.storage)
     this.#mcpCall = createMcpCall(
       managementDb(env.MANAGEMENT_DB),

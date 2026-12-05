@@ -97,9 +97,8 @@ Set the local encryption key `CREDENTIAL_KEK_V1` in `packages/agents/.dev.vars`,
 pnpm agent credentials add --provider openai < /secure/path/openai-key
 # Or use --key-from-env ENV_NAME with an explicitly supplied, temporary shell variable.
 # Alternatively, login first: pnpm agent credentials login --provider openai
-# Use the ID returned by registration or login:
-pnpm agent seed --credential <credential-id>
-pnpm agent create second --name "Second agent" --credential <credential-id>
+pnpm agent seed
+pnpm agent create second --name "Second agent"
 pnpm agent credentials list
 pnpm agent list
 pnpm agent send assistant "Hello!"
@@ -111,9 +110,9 @@ pnpm agent pause second    # also resume, archive, restore, delete
 ```
 
 Login and registration lazily initialize the stable installation ID without creating agents.
-`--credential` selects an existing active credential explicitly; repeat it once per provider when
-needed. A fresh seed requires references for its default models; an existing seed keeps its current
-references. Use `credentials assign` to change an existing agent's selection.
+Each provider has one credential, used by every agent whose model is on that provider; adding a key
+or logging in replaces the provider's previous one. A fresh seed requires a credential for its
+default models' providers.
 
 `seed` creates the first agent, a general-purpose assistant with the slug `assistant`.
 `send` resolves existing agents without implicitly seeding. An agent is named by its UUID,
@@ -234,8 +233,8 @@ The workspace (`/`) lists the registry, follows every working agent's `subscribe
 `EventSource` (`GET /api/events` merges them), sends with `sendMessage` (`steer` on Enter during a
 run, `followUp` on Tab), cancels, resolves deferred calls, and saves the model and tools as a new
 configuration version. Its settings modal (the sidebar's settings button, or `/#settings`) manages agents (create, rename, pause, resume, archive, restore,
-delete), configuration versions with rollback, credentials (register once, assign, revoke after
-seeing who it reaches), usage, audit, and the consistency report. Browser code imports data
+delete), configuration versions with rollback, credentials (one per provider: register or replace,
+and revoke after seeing which agents use it), usage, audit, and the consistency report. Browser code imports data
 contracts with `import type` from `@kodama/agents/protocol` only. See
 [packages/ui/README.md](packages/ui/README.md).
 
@@ -244,7 +243,7 @@ contracts with `import type` from `@kodama/agents/protocol` only. See
 From `packages/agents`, use `pnpm cf auth login`, create the D1 databases `kodama-memory` and
 `kodama-management` and apply their migrations, provision only the encryption secret
 `CREDENTIAL_KEK_V1`, and deploy with `pnpm deploy`. Register provider credentials through the
-trusted management RPC into encrypted D1, then seed and assign credentials to agents. See [docs/agents.md](docs/agents.md#deployment).
+trusted management RPC into encrypted D1, then seed. See [docs/agents.md](docs/agents.md#deployment).
 Use `pnpm cf workers secrets update --help` for the pinned CLI's input options.
 This repository uses `cf`, `cloudflare.config.ts`, and the Cloudflare Vite plugin;
 Wrangler is only a transitive dependency of Cloudflare's tooling.
@@ -296,10 +295,10 @@ CREDENTIAL_KEK_V1=...
 
 Register API keys with `pnpm agent credentials add` using piped stdin or an explicitly supplied
 shell environment variable, or use `pnpm agent credentials login --provider openai` (or
-Settings > 認証情報 in the UI) for Sign in with ChatGPT. The CLI's `--key-from-env` is an explicit registration input, not Worker environment
-authentication. Assign the returned credential ID before sending; reads return only metadata.
-The CLI writes no auth.json. See [Local agent CLI](docs/agents.md#local-agent-cli) for
-assignment, unassignment, revocation and hidden OAuth redirect input.
+Settings > 認証情報 in the UI) for Sign in with ChatGPT. The CLI's `--key-from-env` is an explicit
+registration input, not Worker environment authentication. Each provider has one credential, which
+a new registration or login replaces; reads return only metadata. The CLI writes no auth.json. See
+[Local agent CLI](docs/agents.md#local-agent-cli) for revocation and hidden OAuth redirect input.
 
 Submission checks authentication for the selected provider. Provider/model IDs come from the
 installed Pi catalog; updating Pi updates that catalog. Provider-specific reasoning levels and

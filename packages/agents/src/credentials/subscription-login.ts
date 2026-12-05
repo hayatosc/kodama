@@ -5,20 +5,18 @@
  * PKCE verifier and state travel to the UI sealed with a key derived from the KEK. Finishing claims
  * the login's single-use code in `subscription_logins`, so only one finish exchanges it, and keeps
  * the exchanged tokens sealed there until they are registered, so a failed registration is retried
- * without a second exchange. The issued client and the account of the verified ID token are
- * recorded with the credential: signing in again for it reuses that client, and can tell whether
- * it signed in as the same account.
+ * without a second exchange. The registered subscription replaces its provider's credential, and
+ * the client it was issued is recorded with it, so signing in again for the provider reuses that
+ * client.
  * @see docs/credentials.md — Signing in from the UI
  * @module
  */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
-import { createRemoteJWKSet, jwtVerify } from 'jose'
 import * as v from 'valibot'
 import { installationId } from '../control-plane/installation.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
 import type { CredentialMetadata, SubscriptionLoginStart } from '../protocol.ts'
-import { credentialFingerprint } from './encryption.ts'
 import { putCredential, registeredCredential } from './management.service.ts'
 import {
   abandonSubscriptionLogin,
@@ -27,17 +25,16 @@ import {
   forgetExpiredSubscriptionLogins,
   forgetSubscriptionLogin,
   keepSubscriptionCredential,
-  recordSubscriptionAccount,
+  recordSubscriptionClient,
   releaseSubscriptionLogin,
   startSubscriptionExchange,
-  subscriptionAccount,
+  subscriptionClient,
 } from './subscription-login.repository.ts'
+import { findProviderCredential } from './vault.repository.ts'
 
 const AUTHORIZE_URL = 'https://auth.openai.com/api/accounts/authorize'
 const TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token'
 const RESOURCE = 'https://api.openai.com/v1'
-const ISSUER = 'https://auth.openai.com'
-const JWKS_URL = new URL('https://auth.openai.com/.well-known/jwks.json')
 /** The entry point of a first sign-in; the callback names the client issued to this installation. */
 const DYNAMIC_CLIENT = 'dynamic_agent_client'
 // OpenAI registers only this redirect for the dynamic client; the browser never reaches it here.
@@ -100,18 +97,10 @@ const tokenSchema = v.object({
     v.check((value) => value.toLowerCase() === 'bearer'),
   ),
 })
-const accountClaims = v.object({
-  sub: v.pipe(v.string(), v.minLength(1)),
-  nonce: v.string(),
-  'https://api.openai.com/auth': v.object({
-    chatgpt_account_id: v.pipe(v.string(), v.minLength(1)),
-  }),
-})
-/** What a login keeps until registration: the tokens, their client, and their account. */
+/** What a login keeps until registration: the tokens and their client. */
 const keptSchema = v.strictObject({
   secret: v.string(),
   clientId: v.string(),
-  accountRef: v.nullable(v.string()),
 })
 const rejectionSchema = v.object({
   error: v.union([v.string(), v.object({ code: v.string() })]),
@@ -202,61 +191,24 @@ async function unsealPending(login: string, kek: string): Promise<PendingLogin> 
   }
 }
 
-/**
- * A keyed hash of the user and workspace the ID token names, or `null` when the token cannot be
- * verified (signature, issuer, audience, expiry, and this login's nonce) or names no workspace.
- */
-async function accountRef(
-  idToken: string,
-  expected: { clientId: string; nonce: string },
-  kek: string,
-): Promise<string | null> {
-  let claims: unknown
-  try {
-    const verified = await jwtVerify(idToken, createRemoteJWKSet(JWKS_URL), {
-      issuer: ISSUER,
-      audience: expected.clientId,
-      algorithms: ['RS256'],
-      requiredClaims: ['exp', 'iat'],
-      clockTolerance: 5,
-    })
-    claims = verified.payload
-  } catch {
-    return null
-  }
-  const parsed = v.safeParse(accountClaims, claims)
-  if (!parsed.success || parsed.output.nonce !== expected.nonce) return null
-  return credentialFingerprint(
-    `chatgpt-account:${JSON.stringify([
-      parsed.output.sub,
-      parsed.output['https://api.openai.com/auth'].chatgpt_account_id,
-    ])}`,
-    kek,
-  )
-}
-
 /** Tokens kept for one login are sealed for that login only. */
 const credentialContext = (requestId: string) => `${SEAL_INFO}:credential:${requestId}`
 
 /**
- * Build the ChatGPT sign-in address for this installation and seal what finishing needs.
- *
- * @param reauthorizes A credential to sign in again for: the sign-in reuses the client issued to
- *   it, so ChatGPT keeps it in the same workspace. Without a recorded client, it is a first
- *   sign-in.
+ * Build the ChatGPT sign-in address for this installation and seal what finishing needs. Signing
+ * in again for a provider whose credential recorded its client reuses that client, so ChatGPT
+ * keeps it in the same workspace; otherwise it is a first sign-in.
  */
 export async function startSubscriptionLogin(
   call: ManagementCall,
   env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
   provider: string,
-  reauthorizes?: string,
 ): Promise<SubscriptionLoginStart> {
   if (provider !== 'openai') throw failed('unsupported_provider')
   const installId = await installationId(call.db, call.now)
+  const current = await findProviderCredential(call.db, provider)
   const clientId =
-    reauthorizes === undefined
-      ? undefined
-      : (await subscriptionAccount(call.db, reauthorizes))?.clientId
+    current === undefined ? undefined : await subscriptionClient(call.db, current.credentialId)
   const verifier = randomValue()
   const challenge = base64url(
     new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))),
@@ -329,7 +281,7 @@ async function exchange(
   clientId: string,
   pending: PendingLogin,
   now: number,
-): Promise<{ tokens: OAuthCredential; idToken: string } | ExchangeFailure> {
+): Promise<{ tokens: OAuthCredential } | ExchangeFailure> {
   let response: Response
   let body: unknown
   try {
@@ -388,7 +340,6 @@ async function exchange(
       clientId,
       scopes,
     },
-    idToken: parsed.output.id_token,
   }
 }
 
@@ -405,15 +356,13 @@ async function register(
     secret: kept.secret,
   })
   try {
-    await recordSubscriptionAccount(call.db, {
+    await recordSubscriptionClient(call.db, {
       credentialId: registered.credentialId,
       clientId: kept.clientId,
-      accountRef: kept.accountRef,
     })
   } catch {
-    // Without it, signing in again starts as a first sign-in and leaves the agents for the
-    // operator to assign.
-    console.error(`Recording the account of credential ${registered.credentialId} failed`)
+    // Without it, signing in again starts as a first sign-in.
+    console.error(`Recording the client of credential ${registered.credentialId} failed`)
   }
   try {
     await forgetSubscriptionLogin(call.db, pending.requestId)
@@ -507,15 +456,7 @@ async function finishClaimed(
     throw exchanged.error
   }
   // The code is spent: these tokens are the only result this login can have.
-  const kept = {
-    secret: JSON.stringify(exchanged.tokens),
-    clientId: code.clientId,
-    accountRef: await accountRef(
-      exchanged.idToken,
-      { clientId: code.clientId, nonce: pending.nonce },
-      env.CREDENTIAL_KEK_V1,
-    ),
-  }
+  const kept = { secret: JSON.stringify(exchanged.tokens), clientId: code.clientId }
   const sealedCredential = await seal(
     JSON.stringify(kept),
     credentialContext(requestId),
@@ -558,7 +499,8 @@ async function finishClaimed(
 }
 
 /**
- * Exchange the code in the pasted address and register the subscription as a new credential.
+ * Exchange the code in the pasted address and register the subscription as its provider's
+ * credential, replacing the one it had.
  * Finishing the same login again returns the credential it registered, a finish that overlaps
  * another waits for it, and one after a failed registration registers the kept tokens; none of
  * them exchanges the code a second time.

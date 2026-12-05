@@ -125,12 +125,11 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   its own Toaster. `api/settings.remote.ts` holds its remote functions: the registry and lifecycle moves (pause, resume, archive, restore,
   delete), renaming agents, configuration versions (a JSON editor written on top of
   the version it was loaded from, and rollback, with older versions read a page at a time),
-  credentials (register an API key once, sign in with ChatGPT by pasting the callback address,
-  log in again for a `needs_reauth` credential and move its agents to the new one, assign, revoke
-  after reading who it reaches, and unassign, a revoked one too), usage with its freshness (an
-  amount nothing reported reads 「不明」, and one with partial or unknown attempts ends in 「以上」),
-  the audit log, and
-  the consistency report. `model/admin.ts` holds their words, the moves each state allows (mirroring
+  credentials (one per provider: register an API key once or sign in with ChatGPT by pasting the
+  callback address, either replacing the provider's credential, and revoke after reading which
+  agents use the provider), usage with its freshness (an amount nothing reported reads 「不明」,
+  and one with partial or unknown attempts ends in 「以上」), the audit log, and the consistency
+  report. `model/admin.ts` holds their words, the moves each state allows (mirroring
   the agents' lifecycle table), and formatting. The workspace's settings button opens it. There is
   no form to create an agent: the operator asks an agent in chat, and its `create_agent` call waits
   on the approval card.
@@ -251,10 +250,10 @@ The mockups are built in small steps, each reviewed in Storybook before the next
    Cloudflare Access authentication, remote functions, one merged event stream, and the workspace
    at `/` driven by real registry rows, events, and commands, with an error state when the agents
    Worker cannot be reached and an empty state before the seed.
-10. **Settings** (done): before the seed, the empty workspace creates the first agent with the
-    newest active credential of each provider once one is registered. A modal over the workspace
+10. **Settings** (done): before the seed, the empty workspace names the providers that still need
+    a credential, and creates the first agent once they have one. A modal over the workspace
     with agents (lifecycle moves with confirmation; new agents come from `create_agent` in chat),
-    credentials (API keys, Sign in with ChatGPT and re-login for `needs_reauth`, assignment,
+    credentials (one per provider: API keys, Sign in with ChatGPT and re-login for `needs_reauth`,
     coverage-aware revocation), usage, audit, and consistency, and each agent's view with renaming,
     the configuration editor, and version history with rollback. The UI only offers what the server would allow;
     `AgentService` enforces every rule.

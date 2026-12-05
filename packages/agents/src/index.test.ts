@@ -271,7 +271,7 @@ describe('memories', () => {
 })
 
 describe('catalog', () => {
-  it('lists the registered optional tools and the installed models', async () => {
+  it('lists the registered optional tools and the models of providers with a credential', async () => {
     const catalog = await exports.default.catalog()
     expect(catalog.tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(['web_search', 'web_fetch', 'contact_agent', 'schedule_task']),
@@ -283,5 +283,6 @@ describe('catalog', () => {
         modelId: env.DEFAULT_MODEL_ID,
       }),
     )
+    expect(catalog.models.some((model) => model.provider === 'google')).toBe(false)
   })
 })

@@ -169,27 +169,27 @@ export const rollbackConfig = command(
 /** Credential metadata; never secrets. */
 export const credentials = query(() => attempt(() => agentService().listCredentials()))
 
-/** The agents that select or are granted a credential, before revoking it. */
+/** The agents whose model uses a credential's provider, before revoking it. */
 export const credentialCoverage = query(CredentialId, (credentialId) =>
   attempt(() => agentService().credentialCoverage(credentialId)),
 )
 
 /**
- * The reads of {@link credentialCoverage}, {@link adminAgents}, and {@link credentials}, answered to
- * their own call only. A query's refresh can settle with an update another command delivered, so
- * what decides a revocation, or what tells whether one committed, is read this way.
+ * The reads of {@link credentialCoverage} and {@link credentials}, answered to their own call only.
+ * A query's refresh can settle with an update another command delivered, so what a revocation
+ * confirms, or what tells whether one committed, is read this way.
  */
 export const readCoverage = command(CredentialId, (credentialId) =>
   attempt(() => agentService().credentialCoverage(credentialId)),
 )
 
 /** See {@link readCoverage}. */
-export const readAgents = command(() => attempt(() => agentService().listAgents()))
-
-/** See {@link readCoverage}. */
 export const readCredentials = command(() => attempt(() => agentService().listCredentials()))
 
-/** Register an API key. The key is written once and never shown again. */
+/**
+ * Register an API key, replacing the provider's credential. The key is written once and never
+ * shown again.
+ */
 export const registerCredential = command(
   v.object({
     requestId: RequestId,
@@ -206,116 +206,45 @@ export const registerCredential = command(
 )
 
 /**
- * Start signing in with a ChatGPT subscription: the address to open, and the sealed login. With
- * `reauthorizes`, it signs in again for that credential, with the client issued to it.
+ * Start signing in with a ChatGPT subscription: the address to open, and the sealed login. Signing
+ * in again reuses the client issued to the provider's credential.
  */
 export const startSubscriptionLogin = command(
-  v.object({ provider: v.literal('openai'), reauthorizes: v.optional(CredentialId) }),
-  ({ provider, reauthorizes }) =>
-    attempt(() => agentService().startSubscriptionLogin(provider, reauthorizes)),
+  v.object({ provider: v.literal('openai') }),
+  ({ provider }) => attempt(() => agentService().startSubscriptionLogin(provider)),
 )
 
 /**
- * Register the subscription from the address the browser ended on. With `replaces`, each agent
- * that selected that credential selects the new one if it still selects the old one when the move
- * commits. `moved` lists the agents moved, `skipped` those that chose another credential
- * meanwhile, and `unmoved` those whose move failed; `unmoved` is `undefined` when who selected the
- * old credential could not be read. `accountUnverified` says no agent was moved because the two
- * credentials could not be shown to belong to the same ChatGPT account.
+ * Register the subscription from the address the browser ended on, replacing the provider's
+ * credential.
  */
 export const finishSubscriptionLogin = command(
   v.object({
     login: v.pipe(v.string(), v.maxLength(4096)),
     callbackUrl: v.pipe(v.string(), v.trim(), v.maxLength(8192)),
-    replaces: v.optional(CredentialId),
   }),
-  async ({ login, callbackUrl, replaces }) => {
-    const rpc = agentService()
+  async ({ login, callbackUrl }) => {
     try {
-      const credential = await attempt(() => rpc.finishSubscriptionLogin({ login, callbackUrl }))
-      const moved: string[] = []
-      const skipped: string[] = []
-      if (!replaces) return { credential, moved, skipped, unmoved: [], accountUnverified: false }
-      let references: string[]
-      try {
-        references = (await rpc.credentialCoverage(replaces)).references.map((r) => r.agentId)
-      } catch {
-        return { credential, moved, skipped, unmoved: undefined, accountUnverified: false }
-      }
-      const unmoved: string[] = []
-      for (const [index, agentId] of references.entries()) {
-        try {
-          const { moved: done } = await rpc.replaceCredential(
-            credential.credentialId,
-            agentId,
-            replaces,
-          )
-          ;(done ? moved : skipped).push(agentId)
-        } catch (failure) {
-          // The accounts are compared before any agent moves, so none of them can move.
-          if (messageOf(failure).startsWith('credential_conflict: account_unverified'))
-            return {
-              credential,
-              moved,
-              skipped,
-              unmoved: references.slice(index),
-              accountUnverified: true,
-            }
-          unmoved.push(agentId)
-        }
-      }
-      return { credential, moved, skipped, unmoved, accountUnverified: false }
+      return await attempt(() => agentService().finishSubscriptionLogin({ login, callbackUrl }))
     } finally {
       void credentials().refresh()
-      void adminAgents().refresh()
-      if (replaces) void credentialCoverage(replaces).refresh()
     }
-  },
-)
-
-/** Select a credential in an agent's configuration, or remove it. */
-export const assignCredential = command(
-  v.object({ credentialId: CredentialId, agentId: AgentId, unassign: v.boolean() }),
-  async ({ credentialId, agentId, unassign }) => {
-    const rpc = agentService()
-    const result = await attempt(() =>
-      unassign
-        ? rpc.unassignCredential(credentialId, agentId)
-        : rpc.assignCredential(credentialId, agentId),
-    )
-    void credentials().refresh()
-    void credentialCoverage(credentialId).refresh()
-    void adminAgents().refresh()
-    return result
   },
 )
 
 /**
- * Revoke a credential; agents that select it stop until they select another. The server refuses
- * when an agent outside `reviewed.references`, those the operator was shown selecting it, selects
- * it, one outside `reviewed.grants` holds a grant, or a granted one outside `reviewed.references`
- * and `reviewed.pending`, those shown as possibly running an older version, has a version it has
- * not applied yet. The list is read again even when the call
- * fails, because the key may already be erased when a later step fails.
+ * Revoke a credential; the agents whose model uses its provider stop until one is registered
+ * again. The list is read again even when the call fails, because the key may already be erased
+ * when a later step fails.
  */
-export const revokeCredential = command(
-  v.object({
-    credentialId: CredentialId,
-    reviewed: v.object({
-      references: v.array(AgentId),
-      grants: v.array(AgentId),
-      pending: v.array(AgentId),
-    }),
-  }),
-  async ({ credentialId, reviewed }) => {
-    try {
-      return await attempt(() => agentService().revokeCredential(credentialId, { reviewed }))
-    } finally {
-      void credentials().refresh()
-      void credentialCoverage(credentialId).refresh()
-    }
-  },
-)
+export const revokeCredential = command(CredentialId, async (credentialId) => {
+  try {
+    return await attempt(() => agentService().revokeCredential(credentialId))
+  } finally {
+    void credentials().refresh()
+    void credentialCoverage(credentialId).refresh()
+  }
+})
 
 /** Daily usage for a UTC day range, grouped one way, one page of groups after `cursor`. */
 export const usage = query(

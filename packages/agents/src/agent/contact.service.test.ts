@@ -4,6 +4,7 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { defaultAgentSettings } from '../control-plane/config.ts'
 import { holdStatus, newAgentId, management, updateSettings } from '../testing/management.ts'
 import { rejectionInObject, useMockModel, waitForAnswer as wait } from '../testing/rpc.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
@@ -247,7 +248,15 @@ describe('model contacts', () => {
     'returns a model-visible error for %s',
     async (kind) => {
       const sender = kind === 'disabled' ? await newAgentId() : await enabled()
-      let target = await newAgentId(undefined, kind !== 'missing-credentials')
+      let target = await newAgentId(
+        undefined,
+        kind === 'missing-credentials'
+          ? {
+              ...defaultAgentSettings(env),
+              model: { provider: 'anthropic', modelId: 'claude-haiku-4-5' },
+            }
+          : undefined,
+      )
       let expected = ''
       if (kind === 'unknown') {
         target = 'unknown-contact-target'

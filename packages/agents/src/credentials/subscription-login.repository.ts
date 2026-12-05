@@ -1,7 +1,7 @@
 /**
  * Data access for ChatGPT logins being finished: the claim on a login's single-use authorization
- * code, and the sealed tokens it was exchanged for until they are registered; and the account each
- * registered subscription signed in as.
+ * code, and the sealed tokens it was exchanged for until they are registered; and the client each
+ * registered subscription signed in with.
  *
  * @module
  */
@@ -106,26 +106,18 @@ export async function forgetExpiredSubscriptionLogins(
   await queries.deleteSubscriptionLoginsExpired.run(db, { now })
 }
 
-/** What is recorded for a credential a sign-in registered. */
-export interface SubscriptionAccount {
-  /** The client ChatGPT issued to this installation, which signing in again reuses. */
-  clientId: string
-  /** A keyed hash of the verified user and workspace, or `null` when they could not be verified. */
-  accountRef: string | null
-}
-
-/** Record the client and account `credentialId` signed in with; a recorded one stays. */
-export async function recordSubscriptionAccount(
+/** Record the client `credentialId` signed in with; a recorded one stays. */
+export async function recordSubscriptionClient(
   db: ManagementDb,
-  params: { credentialId: string } & SubscriptionAccount,
+  params: { credentialId: string; clientId: string },
 ): Promise<void> {
-  await queries.insertSubscriptionAccount.run(db, params)
+  await queries.insertSubscriptionClient.run(db, params)
 }
 
-/** The client and account `credentialId` signed in with, if they were recorded. */
-export async function subscriptionAccount(
+/** The client `credentialId` signed in with, which signing in again reuses, if it was recorded. */
+export async function subscriptionClient(
   db: ManagementDb,
   credentialId: string,
-): Promise<SubscriptionAccount | undefined> {
-  return (await queries.getSubscriptionAccount.run(db, { credentialId })) ?? undefined
+): Promise<string | undefined> {
+  return (await queries.getSubscriptionClient.run(db, { credentialId }))?.clientId
 }

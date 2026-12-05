@@ -88,8 +88,6 @@ function readNow<T>(name: SettingsRead, value: () => T): Promise<T> {
 export const readCoverage = (credentialId: string) =>
   readNow('credentialCoverage', () => coverageOf(credentialId))
 
-export const readAgents = () => readNow('adminAgents', () => scenario.agents)
-
 export const readCredentials = () => readNow('credentials', () => scenario.credentials)
 
 export function registerCredential(request: {
@@ -107,7 +105,7 @@ export function registerCredential(request: {
   })
 }
 
-export const startSubscriptionLogin = (_request: { provider: 'openai'; reauthorizes?: string }) =>
+export const startSubscriptionLogin = (_request: { provider: 'openai' }) =>
   answer({
     authorizationUrl:
       'https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client',
@@ -115,35 +113,18 @@ export const startSubscriptionLogin = (_request: { provider: 'openai'; reauthori
     expiresAt: now.getTime() + 15 * 60_000,
   })
 
-export function finishSubscriptionLogin(request: {
-  login: string
-  callbackUrl: string
-  replaces?: string
-}) {
+export function finishSubscriptionLogin(_request: { login: string; callbackUrl: string }) {
   const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
   if (!template) throw new Error('No mock subscription')
-  const moved = request.replaces
-    ? coverageOf(request.replaces).references.map((r) => r.agentId)
-    : []
-  const skipped: string[] = []
-  const unmoved: string[] = []
-  return answer({
-    credential: { ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() },
-    moved,
-    skipped,
-    unmoved,
-    accountUnverified: false,
-  })
+  return answer({ ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() })
 }
 
-export const assignCredential = (request: { credentialId: string; agentId: string }) =>
+export const revokeCredential = (credentialId: string) =>
   answer({
-    credentialId: request.credentialId,
-    agents: [{ agentId: request.agentId, version: 4 }],
+    credentialId,
+    status: 'revoked' as const,
+    affectedAgents: coverageOf(credentialId).agents,
   })
-
-export const revokeCredential = (request: { credentialId: string }) =>
-  answer({ credentialId: request.credentialId, status: 'revoked' as const, affectedAgents: [] })
 
 export const usage = () => read('usage', () => usagePage(scenario.usageIncomplete))
 

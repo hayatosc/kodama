@@ -3,11 +3,8 @@ import {
   auditDetail,
   auditTarget,
   confirms,
-  credentialActions,
   credentialName,
   credentialNumbers,
-  credentialTargets,
-  currentChoice,
   defaultUsageRange,
   findingWords,
   formatTime,
@@ -24,8 +21,8 @@ import {
   olderHistoryCursors,
   HISTORY_PAGE,
   PROVIDER_PATTERN,
+  reauthCommand,
   requestIds,
-  revokeImpact,
   SLUG_PATTERN,
   usageLabel,
 } from './admin.js'
@@ -62,6 +59,12 @@ describe('movesOf', () => {
 })
 
 describe('credentials', () => {
+  it('names the command that logs in again', () => {
+    expect(reauthCommand({ provider: 'anthropic' })).toBe(
+      'pnpm agent credentials login --provider anthropic',
+    )
+  })
+
   it('takes only the address ChatGPT sent the browser to', () => {
     expect(isCallbackAddress(' http://127.0.0.1:1455/auth/callback?code=a&state=b ')).toBe(true)
     expect(isCallbackAddress('http://localhost:1455/auth/callback?code=a')).toBe(false)
@@ -80,18 +83,6 @@ describe('credentials', () => {
     expect(loginFailure('credential_unavailable: operation failed')).toBe(
       'credential_unavailable: operation failed',
     )
-  })
-})
-
-describe('credentialActions', () => {
-  it('still unassigns a revoked credential, after which it can only be unassigned', () => {
-    expect(credentialActions('active')).toEqual({ assign: true, unassign: true, revoke: true })
-    expect(credentialActions('needs_reauth')).toEqual({
-      assign: false,
-      unassign: true,
-      revoke: true,
-    })
-    expect(credentialActions('revoked')).toEqual({ assign: false, unassign: true, revoke: false })
   })
 })
 
@@ -215,15 +206,6 @@ describe('slugs', () => {
   })
 })
 
-describe('currentChoice', () => {
-  it('keeps a choice still offered, defaults when none was made, and drops a vanished one', () => {
-    expect(currentChoice(['a', 'b'], 'b')).toBe('b')
-    expect(currentChoice(['a', 'b'], undefined)).toBe('a')
-    expect(currentChoice(['b'], 'a')).toBeUndefined()
-    expect(currentChoice([], undefined)).toBeUndefined()
-  })
-})
-
 describe('requestIds', () => {
   it('reuses the ID while the same inputs are retried, and not after a success', () => {
     let next = 0
@@ -258,9 +240,9 @@ describe('credentialNumbers', () => {
     })
   })
 
-  it('names a credential by its number and the end of its key', () => {
-    expect(credentialName({ provider: 'openai', last4: 'a1b2' }, 2)).toBe('openai 2（…a1b2）')
-    expect(credentialName({ provider: 'openai', last4: '' }, 1)).toBe('openai 1')
+  it('names a credential by its provider and number', () => {
+    expect(credentialName({ provider: 'openai' }, 2)).toBe('openai 2')
+    expect(credentialName({ provider: 'openai' })).toBe('openai')
   })
 })
 
@@ -270,7 +252,7 @@ describe('auditDetail', () => {
   const unknownId = '019abf00-0000-7000-8000-0000000000ff'
   const name = namesOf(
     [{ agentId, displayName: 'Kodama' }],
-    [{ credentialId, provider: 'openai', last4: 'a1b2', createdAt: 1 }],
+    [{ credentialId, provider: 'openai', createdAt: 1 }],
   )
 
   it('writes times as times and lists as lists', () => {
@@ -290,49 +272,12 @@ describe('auditDetail', () => {
   it('names known IDs and leaves out the others', () => {
     expect(
       auditDetail({ credentialId, agents: [agentId, unknownId], serverId: unknownId }, name),
-    ).toBe('credentialId: openai 1（…a1b2）  agents: Kodama')
+    ).toBe('credentialId: openai 1  agents: Kodama')
     expect(auditTarget({ action: 'agent.pause', targetId: agentId }, name)).toBe('Kodama')
     expect(auditTarget({ action: 'mcp.discover', targetId: unknownId }, name)).toBe('MCP サーバー')
     expect(auditTarget({ action: 'consistency.check', targetId: 'consistency' }, name)).toBe(
       'consistency',
     )
-  })
-})
-
-describe('revokeImpact', () => {
-  const ref = (agentId: string) => ({ agentId, credentialId: 'k', provider: 'openai', version: 2 })
-  const coverage = { references: [ref('a'), ref('a')], agents: ['a', 'b', 'c', 'd'] }
-
-  it('names the selecting agents and the granted ones that may still run an older version', () => {
-    expect(
-      revokeImpact(coverage, [
-        { agentId: 'a', pending: false },
-        { agentId: 'b', pending: true },
-        { agentId: 'c', pending: false },
-        { agentId: 'd', pending: false },
-      ]),
-    ).toEqual({
-      selecting: ['a'],
-      maybe: ['b'],
-      pendingUnknown: false,
-      reviewed: { references: ['a'], grants: ['a', 'b', 'c', 'd'], pending: ['b'] },
-    })
-  })
-
-  it('counts a granted agent missing from a stale list as possibly affected', () => {
-    expect(
-      revokeImpact(coverage, [
-        { agentId: 'a', pending: false },
-        { agentId: 'c', pending: false },
-      ]).maybe,
-    ).toEqual(['b', 'd'])
-  })
-
-  it('counts every other granted agent when the agent list could not be read', () => {
-    expect(revokeImpact(coverage, undefined)).toMatchObject({
-      maybe: ['b', 'c', 'd'],
-      pendingUnknown: true,
-    })
   })
 })
 
@@ -372,29 +317,7 @@ describe('usageFreshness', () => {
   })
 })
 
-describe('credentialTargets', () => {
-  const agents = [{ agentId: 'a' }, { agentId: 'b' }, { agentId: 'c' }]
-
-  it('offers a revoked credential only to the agents that select it or hold its grant', () => {
-    const coverage = {
-      references: [{ agentId: 'a', credentialId: 'k', provider: 'openai', version: 3 }],
-      agents: ['b'],
-    }
-    expect(credentialTargets(agents, false, coverage)).toEqual([{ agentId: 'a' }, { agentId: 'b' }])
-    expect(credentialTargets(agents, false, { references: [], agents: [] })).toEqual([])
-    expect(credentialTargets(agents, false, undefined)).toBeUndefined()
-    expect(credentialTargets(agents, true, undefined)).toEqual(agents)
-  })
-
-  it('names no targets until the agent list is read, even with the holders read', () => {
-    const coverage = { references: [], agents: ['a'] }
-    expect(credentialTargets(undefined, false, coverage)).toBeUndefined()
-    expect(credentialTargets(undefined, true, undefined)).toBeUndefined()
-  })
-})
-
 describe('findingWords', () => {
-  const name = (id: string) => (id === 'key' ? 'openai（…9f3c）' : undefined)
   const finding = (
     check: ConsistencyFinding['check'],
     facts: ConsistencyFinding['facts'],
@@ -408,32 +331,31 @@ describe('findingWords', () => {
     action: 'reported',
   })
 
-  it('words a credential that is revoked or needs logging in again by its name', () => {
-    expect(findingWords(finding('credential_status', { credentialStatus: 'revoked' }), name)).toBe(
-      'openai（…9f3c）が失効しています',
-    )
+  it('words a credential that needs logging in again by its provider', () => {
     expect(
-      findingWords(finding('credential_status', { credentialStatus: 'needs_reauth' }), name),
-    ).toBe('openai（…9f3c）は再ログインが必要です')
+      findingWords(
+        finding('credential_status', { provider: 'openai', credentialStatus: 'needs_reauth' }),
+      ),
+    ).toBe('openai の認証情報は再ログインが必要です')
+    expect(findingWords(finding('credential_status', { credentialStatus: 'needs_reauth' }))).toBe(
+      '認証情報は再ログインが必要です',
+    )
   })
 
   it('names the provider an agent has no credential for', () => {
-    expect(findingWords(finding('coverage', { provider: 'anthropic' }), name)).toBe(
+    expect(findingWords(finding('coverage', { provider: 'anthropic' }))).toBe(
       'anthropic の認証情報がありません',
     )
-    expect(findingWords(finding('coverage', {}), name)).toBe(
-      'モデルのプロバイダーの認証情報がありません',
-    )
+    expect(findingWords(finding('coverage', {}))).toBe('モデルのプロバイダーの認証情報がありません')
   })
 
   it('says how far a stuck purge got and what holds it back', () => {
     expect(
-      findingWords(finding('stuck_purge', { purgeFrom: 'management', purgeTo: 'deleted' }), name),
+      findingWords(finding('stuck_purge', { purgeFrom: 'management', purgeTo: 'deleted' })),
     ).toBe('設定と権限の削除から再開し、削除を終えました')
     expect(
       findingWords(
         finding('stuck_purge', { purgeFrom: 'object', purgeTo: 'object', heldBy: 'usage' }),
-        name,
       ),
     ).toBe('終わっていない実行があるため、使用量の取り込みで止まっています')
     expect(
@@ -443,18 +365,17 @@ describe('findingWords', () => {
           purgeTo: 'memory',
           heldBy: 'memory_job',
         }),
-        name,
       ),
     ).toBe('記憶の削除に進みました。記憶の処理が実行中のため、続きを待っています')
     expect(
-      findingWords(finding('stuck_purge', { purgeFrom: 'management', purgeTo: 'archive' }), name),
+      findingWords(finding('stuck_purge', { purgeFrom: 'management', purgeTo: 'archive' })),
     ).toBe('設定と権限の削除から再開し、履歴とファイルの削除に進みました')
-    expect(
-      findingWords(finding('stuck_purge', { purgeFrom: 'archive', purgeTo: 'archive' }), name),
-    ).toBe('履歴とファイルの削除を再開しました。続きは次の削除処理で進めます')
-    expect(
-      findingWords(finding('stuck_purge', { purgeFrom: 'memory', failure: 'Error' }), name),
-    ).toBe('記憶の削除で止まっていて、再開できませんでした（Error）')
+    expect(findingWords(finding('stuck_purge', { purgeFrom: 'archive', purgeTo: 'archive' }))).toBe(
+      '履歴とファイルの削除を再開しました。続きは次の削除処理で進めます',
+    )
+    expect(findingWords(finding('stuck_purge', { purgeFrom: 'memory', failure: 'Error' }))).toBe(
+      '記憶の削除で止まっていて、再開できませんでした（Error）',
+    )
   })
 
   it('tells a re-push that applied from one that did not', () => {
@@ -462,26 +383,23 @@ describe('findingWords', () => {
     expect(
       findingWords(
         finding('version_drift', { ...versions, repush: { state: 'applied', appliedVersion: 2 } }),
-        name,
       ),
     ).toBe('バージョン 2 を適用し直しました')
     expect(
       findingWords(
         finding('version_drift', { ...versions, repush: { state: 'pending', appliedVersion: 1 } }),
-        name,
       ),
     ).toBe('バージョン 2 は、エージェントの処理が終わってから適用されます')
     expect(
       findingWords(
         finding('version_drift', { ...versions, repush: { state: 'failed', appliedVersion: 1 } }),
-        name,
       ),
     ).toBe('バージョン 2 を適用できませんでした。適用済みはバージョン 1 です')
   })
 
   it('keeps the server text of a finding stored before findings had facts', () => {
-    expect(
-      findingWords(finding('orphan_memory', undefined, 'memory of a deleted agent'), name),
-    ).toBe('memory of a deleted agent')
+    expect(findingWords(finding('orphan_memory', undefined, 'memory of a deleted agent'))).toBe(
+      'memory of a deleted agent',
+    )
   })
 })

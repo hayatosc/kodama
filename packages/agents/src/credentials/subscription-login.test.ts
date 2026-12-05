@@ -1,15 +1,20 @@
 /** Signing in with ChatGPT from the UI: the address, the pasted callback, and registration. @module */
 import { env, exports } from 'cloudflare:workers'
-import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { managementDb } from '../control-plane/db.ts'
 import { installationId } from '../control-plane/installation.service.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { auditStatement } from '../control-plane/audit.service.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
-import { credentialRpc, listCredentials, registeredCredential } from './management.service.ts'
-import { findSubscriptionLogin, subscriptionAccount } from './subscription-login.repository.ts'
+import {
+  credentialRpc,
+  listCredentials,
+  putCredential,
+  registeredCredential,
+  revokeCredential,
+} from './management.service.ts'
+import { findSubscriptionLogin, subscriptionClient } from './subscription-login.repository.ts'
 import { finishSubscriptionLogin, startSubscriptionLogin } from './subscription-login.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
@@ -27,50 +32,13 @@ const token = {
   scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
 }
 
-/** The provider's signing key, published at its JWKS address. */
-const signing = await generateKeyPair('RS256')
-const jwks = { keys: [{ ...(await exportJWK(signing.publicKey)), kid: 'key-1', alg: 'RS256' }] }
-
-interface IdClaims {
-  sub: string
-  workspace?: string
-  nonce: string
-  audience?: string
-  issuer?: string
-  expiresIn?: string
-}
-
-/** An ID token the provider signed for `claims`, valid for the issued client unless changed. */
-function idToken(claims: IdClaims, key: CryptoKey = signing.privateKey): Promise<string> {
-  return new SignJWT({
-    nonce: claims.nonce,
-    ...(claims.workspace
-      ? { 'https://api.openai.com/auth': { chatgpt_account_id: claims.workspace } }
-      : {}),
-  })
-    .setProtectedHeader({ alg: 'RS256', kid: 'key-1' })
-    .setSubject(claims.sub)
-    .setIssuer(claims.issuer ?? 'https://auth.openai.com')
-    .setAudience(claims.audience ?? 'issued-client')
-    .setIssuedAt()
-    .setExpirationTime(claims.expiresIn ?? '1h')
-    .sign(key)
-}
-
-/** Answer the token request with `body`, and the key set request with the provider's keys. */
+/** Answer the token request with `body`. */
 function provider(body: unknown) {
-  return vi
-    .spyOn(globalThis, 'fetch')
-    .mockImplementation(async (input) =>
-      String(input instanceof Request ? input.url : input) ===
-      'https://auth.openai.com/.well-known/jwks.json'
-        ? Response.json(jwks)
-        : Response.json(body),
-    )
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(body))
 }
 
-async function started(options: { reauthorizes?: string; clientId?: string | null } = {}) {
-  const start = await startSubscriptionLogin(call(), env, 'openai', options.reauthorizes)
+async function started(options: { clientId?: string | null } = {}) {
+  const start = await startSubscriptionLogin(call(), env, 'openai')
   const url = new URL(start.authorizationUrl)
   const callback = new URL('http://127.0.0.1:1455/auth/callback')
   const clientId = options.clientId === undefined ? 'issued-client' : options.clientId
@@ -79,7 +47,7 @@ async function started(options: { reauthorizes?: string; clientId?: string | nul
     state: url.searchParams.get('state') ?? '',
     ...(clientId === null ? {} : { client_id: clientId }),
   }).toString()
-  return { start, url, callback, nonce: url.searchParams.get('nonce') ?? '' }
+  return { start, url, callback }
 }
 
 async function sha256(value: string): Promise<string> {
@@ -89,6 +57,19 @@ async function sha256(value: string): Promise<string> {
     .replaceAll('/', '_')
     .replace(/=+$/, '')
 }
+
+/** The provider's current credential, if it has one. */
+async function current() {
+  return (await listCredentials(call())).find(
+    (c) => c.provider === 'openai' && c.status !== 'revoked',
+  )
+}
+
+// Each test starts as a first sign-in: the provider has no credential whose client it reuses.
+beforeEach(async () => {
+  const credential = await current()
+  if (credential) await revokeCredential(call(), credential.credentialId)
+})
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -782,13 +763,10 @@ it('registers nothing without the direct-use scope, an ID token, or a bearer tok
   expect(await listCredentials(call())).toHaveLength(before)
 })
 
-/** Sign in with an ID token built from the login's nonce, and read what was recorded. */
-async function signIn(
-  claims: (nonce: string) => Promise<string>,
-  options: { reauthorizes?: string; clientId?: string | null } = {},
-) {
-  const { start, callback, nonce } = await started(options)
-  const fetch = provider({ ...token, id_token: await claims(nonce) })
+/** Sign in, and read the client the token request used. */
+async function signIn(options: { clientId?: string | null } = {}) {
+  const { start, callback } = await started(options)
+  const fetch = provider(token)
   const registered = await finishSubscriptionLogin(call(), env, {
     login: start.login,
     callbackUrl: callback.toString(),
@@ -797,72 +775,47 @@ async function signIn(
   if (!target) throw new Error('Missing token request')
   const exchanged = new URLSearchParams(await new Request(target, init).text())
   vi.restoreAllMocks()
-  return {
-    registered,
-    clientId: exchanged.get('client_id'),
-    account: await subscriptionAccount(db, registered.credentialId),
-  }
+  return { registered, clientId: exchanged.get('client_id') }
 }
 
-it('records the verified account a subscription signed in as, without its identifiers', async () => {
-  const accountOf = async (sub: string, workspace: string) =>
-    (await signIn((nonce) => idToken({ sub, workspace, nonce }))).account
-  const first = await accountOf('user-1', 'workspace-1')
-  expect(first).toEqual({
-    clientId: 'issued-client',
-    accountRef: expect.stringMatching(/^[0-9a-f]{64}$/),
-  })
-  expect(await accountOf('user-1', 'workspace-1')).toEqual(first)
-  expect((await accountOf('user-1', 'workspace-2'))?.accountRef).not.toBe(first?.accountRef)
-  expect((await accountOf('user-2', 'workspace-1'))?.accountRef).not.toBe(first?.accountRef)
-})
+it("replaces the provider's credential, and signs in again with the client issued to it", async () => {
+  const first = await signIn()
+  expect(await current()).toMatchObject({ credentialId: first.registered.credentialId })
+  expect(await subscriptionClient(db, first.registered.credentialId)).toBe('issued-client')
 
-it('records no account for an ID token it cannot verify or that names no workspace', async () => {
-  const other = await generateKeyPair('RS256')
-  const sub = 'user-1'
-  const workspace = 'workspace-1'
-  const unverifiable: ((nonce: string) => Promise<string>)[] = [
-    async () => token.id_token,
-    (nonce) => idToken({ sub, nonce }),
-    (nonce) => idToken({ sub, workspace, nonce }, other.privateKey),
-    () => idToken({ sub, workspace, nonce: 'another-login' }),
-    (nonce) => idToken({ sub, workspace, nonce, audience: 'another-client' }),
-    (nonce) => idToken({ sub, workspace, nonce, issuer: 'https://auth.example.com' }),
-    (nonce) => idToken({ sub, workspace, nonce, expiresIn: '-1m' }),
-  ]
-  for (const claims of unverifiable) {
-    const { registered, account } = await signIn(claims)
-    // The subscription is registered all the same; signing in again moves no agent onto it.
-    expect(registered.kind).toBe('oauth_subscription')
-    expect(account).toEqual({ clientId: 'issued-client', accountRef: null })
-  }
-})
-
-it('signs in again with the client issued to the credential', async () => {
-  const sub = 'user-again'
-  const workspace = 'workspace-again'
-  const first = await signIn((nonce) => idToken({ sub, workspace, nonce }))
-  const { url } = await started({ reauthorizes: first.registered.credentialId })
+  const { url } = await started()
   expect(url.searchParams.get('client_id')).toBe('issued-client')
   expect(url.searchParams.has('agent_name_hint')).toBe(false)
   // The callback of a sign-in again may leave the client out.
-  const again = await signIn((nonce) => idToken({ sub, workspace, nonce }), {
-    reauthorizes: first.registered.credentialId,
-    clientId: null,
-  })
+  const again = await signIn({ clientId: null })
   expect(again.clientId).toBe('issued-client')
-  expect(again.account).toEqual(first.account)
-  // A credential with no recorded client signs in for the first time.
-  const fresh = await started({ reauthorizes: uuidv7() })
-  expect(fresh.url.searchParams.get('client_id')).toBe('dynamic_agent_client')
+  expect(await current()).toMatchObject({ credentialId: again.registered.credentialId })
+  const replaced = (await listCredentials(call())).find(
+    (c) => c.credentialId === first.registered.credentialId,
+  )
+  expect(replaced?.status).toBe('revoked')
+})
+
+it('replaces an API key, signing in for the first time', async () => {
+  const key = await putCredential(call(), env, {
+    requestId: crypto.randomUUID(),
+    provider: 'openai',
+    secret: 'sk-replaced-key',
+  })
+  const { url } = await started()
+  expect(url.searchParams.get('client_id')).toBe('dynamic_agent_client')
+  const { registered } = await signIn()
+  expect(await current()).toMatchObject({
+    credentialId: registered.credentialId,
+    kind: 'oauth_subscription',
+  })
+  const replaced = (await listCredentials(call())).find((c) => c.credentialId === key.credentialId)
+  expect(replaced?.status).toBe('revoked')
 })
 
 it('refuses a sign-in again whose callback names another client', async () => {
-  const first = await signIn((nonce) => idToken({ sub: 'user-3', workspace: 'w', nonce }))
-  const { start, callback } = await started({
-    reauthorizes: first.registered.credentialId,
-    clientId: 'another-client',
-  })
+  await signIn()
+  const { start, callback } = await started({ clientId: 'another-client' })
   const fetch = provider(token)
   await expect(
     finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.toString() }),
@@ -870,9 +823,9 @@ it('refuses a sign-in again whose callback names another client', async () => {
   expect(fetch).not.toHaveBeenCalled()
 })
 
-it('records the account of tokens kept across a failed registration', async () => {
-  const { start, callback, nonce } = await started()
-  provider({ ...token, id_token: await idToken({ sub: 'user-kept', workspace: 'w', nonce }) })
+it('records the client of tokens kept across a failed registration', async () => {
+  const { start, callback } = await started()
+  provider(token)
   let failed = false
   const flaky = new Proxy(db, {
     get(target, key) {
@@ -890,9 +843,7 @@ it('records the account of tokens kept across a failed registration', async () =
     'D1 unavailable',
   )
   const registered = await finishSubscriptionLogin(call(), env, request)
-  expect((await subscriptionAccount(db, registered.credentialId))?.accountRef).toMatch(
-    /^[0-9a-f]{64}$/,
-  )
+  expect(await subscriptionClient(db, registered.credentialId)).toBe('issued-client')
 })
 
 it('asks to sign in again when a registration ran but its credential is gone', async () => {
@@ -916,9 +867,6 @@ it('asks to sign in again when a registration ran but its credential is gone', a
 it('keeps its failure categories through the RPC boundary', async () => {
   const start = await exports.default.startSubscriptionLogin('openai')
   expect(start.authorizationUrl).toMatch(/^https:\/\/auth\.openai\.com\//)
-  await expect(
-    Promise.resolve(exports.default.startSubscriptionLogin('openai', 'not-a-credential')),
-  ).rejects.toThrow('Invalid credential operation')
   await expect(credentialRpc(() => startSubscriptionLogin(call(), env, 'xai'))).rejects.toThrow(
     'credential_login: unsupported_provider',
   )

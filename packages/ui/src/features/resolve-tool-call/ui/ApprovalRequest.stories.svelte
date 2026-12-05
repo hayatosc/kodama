@@ -18,7 +18,7 @@
       extraTools: ['current_time'],
     }),
     reason:
-      "Tool create_agent requires operator approval before execution. New agent: model openai/gpt-6-luna, this agent's openai credential …a1b2, tools web_search, web_fetch, mcp_registration, send_outbox, create_agent, current_time.",
+      'Tool create_agent requires operator approval before execution. New agent: model openai/gpt-6-luna, tools web_search, web_fetch, mcp_registration, send_outbox, create_agent, current_time.',
   }
 
   const { Story } = defineMeta({
@@ -67,7 +67,7 @@
     docs: {
       description: {
         story:
-          'An agent asked to make another: the reason names the model, the credential it would share, and the tools it would start with.',
+          'An agent asked to make another: the reason names the model and the tools it would start with.',
       },
     },
   }}

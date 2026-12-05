@@ -32,7 +32,7 @@ export function createCreateAgentTool(call?: CreateAgentCall) {
   return defineTool({
     name: 'create_agent',
     description:
-      "Create a new working agent when the operator asks for one. Fill in what the operator asked for: a display name, an optional slug, and the new agent's instructions as systemPrompt. Leave model out unless the operator named one; the new agent then uses your model with your credential. It always gets the default tools; put only tools the operator asked for beyond those in extraTools. The operator approves each request before it runs; after a deferred result, tell the operator and wait.",
+      "Create a new working agent when the operator asks for one. Fill in what the operator asked for: a display name, an optional slug, and the new agent's instructions as systemPrompt. Leave model out unless the operator named one; the new agent then uses your model. It always gets the default tools; put only tools the operator asked for beyond those in extraTools. The operator approves each request before it runs; after a deferred result, tell the operator and wait.",
     replay: 'safe',
     parameters: Type.Object(
       {
