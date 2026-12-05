@@ -140,9 +140,7 @@
       {/if}
       {#if failed.length > 0}
         <section aria-label="送信に失敗したメッセージ" class="flex flex-col gap-0.5">
-          <p class="px-2 pt-0.5 pb-1 text-xs text-destructive">
-            送信に失敗しました。再送しても重複して届くことはありません
-          </p>
+          <p class="px-2 pt-0.5 pb-1 text-xs text-destructive">送信に失敗しました</p>
           <ul class="flex flex-col gap-0.5">
             {#each failed as item (item.requestId)}
               <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
@@ -218,10 +216,6 @@
             {:else if canQueue}
               <span id={hintId} class={cn(queue.length > 0 && 'ms-auto')}
                 ><KeyboardKey.Root>Tab</KeyboardKey.Root> でキューに追加</span
-              >
-            {:else}
-              <span class="ms-auto min-w-0 text-end break-keep"
-                >実行が終わると順に処理し、<wbr />停止すると取り消します</span
               >
             {/if}
           </div>
