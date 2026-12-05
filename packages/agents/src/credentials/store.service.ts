@@ -52,6 +52,8 @@ export function createCredentialStore(
   }
 
   async function selected(provider: string) {
+    // Resolving the agent on every read lets the registry refuse an agent that may no longer call.
+    await agentId()
     const credential = await findProviderCredential(db, provider)
     if (credential?.status !== 'active') invalidate()
     return modelCredential(credential)
