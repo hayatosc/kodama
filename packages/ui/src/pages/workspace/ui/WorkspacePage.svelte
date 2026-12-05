@@ -1,18 +1,26 @@
 <script lang="ts">
-  import { beforeNavigate } from '$app/navigation'
+  import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
   import { Bird, Unplug } from '@lucide/svelte'
   import { onDestroy } from 'svelte'
   import { activityOf } from '#entities/activity/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { reasonOf } from '#shared/lib/failure.js'
   import { readAgain } from '#shared/lib/read-again.js'
+  import {
+    parseSettingsHash,
+    settingsHash,
+    type SettingsRoute,
+  } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import {
     agentDetails,
+    canCreateFirstAgent,
     cancelRun,
     catalog,
+    createFirstAgent,
     resolveApproval,
     saveSettings,
     sendInput,
@@ -28,7 +36,9 @@
     providerOptions,
     reconnectDelay,
     sameEdit,
+    selectedAgentOf,
     sendRefusal,
+    shownSettings,
     sidebarRows,
     streamKeyOf,
     toolRows,
@@ -45,6 +55,7 @@
     type SaveResult,
     type SettingsBase,
   } from '../model/outbox.js'
+  import { createSettingsReload } from '../model/reload.svelte.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
@@ -55,13 +66,14 @@
   const SAVE_DELAY_MS = 600
 
   const registry = workspace()
+  const firstAgent = canCreateFirstAgent()
   const tools = catalog()
 
   const summaries = $derived(registry.current?.agents ?? [])
   const mainAgentId = $derived(mainAgentOf(summaries))
   const rows = $derived(sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId))
   let chosenAgentId: string | undefined = $state()
-  const currentAgentId = $derived(chosenAgentId ?? mainAgentId)
+  const currentAgentId = $derived(selectedAgentOf(rows, chosenAgentId, mainAgentId))
   // Approvals are read with the details, not streamed, so a deferred call shows up only when the
   // open agent's details are read again.
   const live = createLiveWorkspace(
@@ -207,6 +219,58 @@
   // dropping it.
   beforeNavigate(() => saves.flush())
 
+  // The settings dialog writes versions, names, and credentials this page does not watch, so
+  // closing it reads them again; otherwise the next edit here starts from a stale version.
+  afterNavigate(({ from, to }) => {
+    if (!from || parseSettingsHash(from.url.hash) === undefined) return
+    if (!to || parseSettingsHash(to.url.hash) !== undefined) return
+    void readAgain(registry)
+    if (currentAgentId) reloads.reload(currentAgentId)
+    else void readAgain(firstAgent)
+  })
+
+  let creatingFirst = $state(false)
+
+  async function createFirst(): Promise<void> {
+    creatingFirst = true
+    try {
+      await createFirstAgent()
+    } catch (error) {
+      toast('エージェントを作成できませんでした', {
+        description: reasonOf(error),
+        variant: 'destructive',
+      })
+      void readAgain(firstAgent)
+    } finally {
+      creatingFirst = false
+    }
+  }
+
+  const reloads = createSettingsReload(
+    (agentId) => agentDetails(agentId).refresh(),
+    () => currentAgentId,
+    (error) =>
+      toast('最新の設定を読み込めませんでした', {
+        description: reasonOf(error),
+        variant: 'destructive',
+      }),
+  )
+  onDestroy(() => reloads.dispose())
+  /** The settings loaded for the agent shown; another agent's, such as one just deleted, never. */
+  const editing = $derived(shownSettings(saved, currentAgentId))
+
+  /**
+   * Opens the settings dialog over the workspace once every save here has ended, so the dialog
+   * reads the configuration they wrote; closing it goes back to this entry.
+   */
+  async function openSettings(route: SettingsRoute = {}): Promise<void> {
+    await saves.settle()
+    await goto(resolve(`/${settingsHash(route)}`), {
+      reset: false,
+      state: { settingsOpened: true },
+    })
+  }
+
   function choose(agentId: string | undefined): void {
     saves.flush()
     chosenAgentId = agentId
@@ -343,7 +407,7 @@
     }
   }
 
-  async function resolve(approvalId: string, decision: 'approve' | 'deny'): Promise<void> {
+  async function decide(approvalId: string, decision: 'approve' | 'deny'): Promise<void> {
     if (!currentAgentId) return
     try {
       await resolveApproval({ agentId: currentAgentId, approvalId, decision })
@@ -369,10 +433,11 @@
           avatar: { color: 'system' as const, pose: 'idle' as const },
         },
     tasks: details?.current?.tasks ?? [],
-    providers: tools.current ? providerOptions(tools.current) : [],
-    models: tools.current ? modelOptions(tools.current, provider, saved?.edit) : [],
+    providers: tools.current && editing ? providerOptions(tools.current) : [],
+    models: tools.current && editing ? modelOptions(tools.current, provider, editing.edit) : [],
     activity: (details?.current?.notifications ?? []).map(activityOf),
     memories: details?.current?.memories ?? [],
+    disabled: !editing || reloads.locked(currentAgentId),
   })
 </script>
 
@@ -413,14 +478,31 @@
     </Empty.Root>
   </main>
 {:else if registry.current && !mainAgentId}
+  {@const ready = firstAgent.current}
   <main class="grid min-h-dvh place-items-center p-6">
     <Empty.Root class="max-w-md">
       <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントはまだいません</Empty.Title>
-      <Empty.Description>
-        認証情報を登録してから
-        <code class="mono-sm">pnpm agent seed --credential &lt;id&gt;</code> を実行してください。
-      </Empty.Description>
+      {#if !ready}
+        <Empty.Description
+          >認証情報を登録すると、最初のエージェントを作成できます。</Empty.Description
+        >
+      {/if}
+      <Empty.Content>
+        {#if ready}
+          <Button size="sm" disabled={creatingFirst} onclick={() => void createFirst()}>
+            最初のエージェントを作成
+          </Button>
+        {:else}
+          <Button
+            size="sm"
+            variant="secondary"
+            onclick={() => void openSettings({ section: 'credentials' })}
+          >
+            認証情報を登録
+          </Button>
+        {/if}
+      </Empty.Content>
     </Empty.Root>
   </main>
 {:else}
@@ -428,22 +510,24 @@
     agents={agentsNow}
     {mainAgentId}
     account={{ name: registry.current?.operator.email ?? '' }}
-    bind:currentAgentId={() => chosenAgentId, choose}
+    bind:currentAgentId={() => currentAgentId, choose}
     {profile}
-    bind:provider={() => provider, chooseProvider}
-    bind:model
-    bind:tools={agentTools}
+    bind:provider={() => (editing ? provider : ''), chooseProvider}
+    bind:model={() => (editing ? model : ''), (next) => (model = next)}
+    bind:tools={() => (editing ? agentTools : []), (next) => (agentTools = next)}
     {composer}
     peek={running && draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
+    onsettings={() => void openSettings()}
+    onnewagent={() => void openSettings({ section: 'agents', newAgent: true })}
   >
     {#if currentAgentId}
       <Transcript
         live={live.live(currentAgentId)}
         agents={agentsNow}
         approvals={details?.current?.approvals ?? []}
-        onresolve={(approvalId, decision) => void resolve(approvalId, decision)}
+        onresolve={(approvalId, decision) => void decide(approvalId, decision)}
       />
     {/if}
   </Workspace>

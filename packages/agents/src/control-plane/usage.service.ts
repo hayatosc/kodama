@@ -2,7 +2,7 @@
 import type { UsagePage, UsageRow } from '../agent/local-db/usage.repository.ts'
 import { lastUsedStatement } from '../credentials/health.repository.ts'
 import { runBatch } from '../lib/reylo.ts'
-import type { UsageQuery } from '../protocol.ts'
+import type { UsageQuery, UsageReport } from '../protocol.ts'
 import type { ManagementDb } from './db.ts'
 import {
   findUsageIngestion,
@@ -61,7 +61,7 @@ export async function readUsage(
   db: ManagementDb,
   query: UsageQuery & { limit: number },
   now: number,
-) {
+): Promise<UsageReport> {
   const rows = await listUsageGroupRows(db, query)
   const freshness = await getUsageFreshnessRow(db, now - 26 * 3_600_000)
   const groups = rows.slice(0, query.limit).map(toUsageGroup)
@@ -71,9 +71,8 @@ export async function readUsage(
     freshness: {
       ...freshness,
       checkedAt: now,
-      incomplete:
-        freshness.pendingSources > 0 ||
-        groups.some((row) => row.unknown > 0 || row.partial.attempts > 0),
+      // Rows carry their own unknown and partial counts; this tells only of ingestion still owed.
+      incomplete: freshness.pendingSources > 0,
     },
   }
 }

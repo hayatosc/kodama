@@ -15,10 +15,14 @@ import {
   findCredentialGrant,
   insertCredentialGrantIgnoreStatement,
   referenceStatements,
+  versionWriteFence,
 } from './grants.repository.ts'
 import { credentialRow } from './management.service.ts'
 
-/** Assign or unassign one credential, for one agent or every current agent, as one D1 transaction. */
+/**
+ * Assign or unassign one credential, for one agent or every current agent, as one D1 transaction.
+ * Unassigning it from an agent that does not select it removes only its grant, with no version.
+ */
 export async function assignCredential(
   call: ManagementCall,
   credentialId: string,
@@ -45,6 +49,9 @@ export async function assignCredential(
       const row = await versionRow(call.db, agent.agentId, agent.currentVersion)
       if (!row) throw new Error('Agent has no configuration')
       const settings = parseSettings(call.models, JSON.parse(row.settingsJson))
+      // An agent that does not select it only loses its grant; a version would change nothing.
+      if (remove && settings.credentials?.primary[credential.provider] !== credentialId)
+        return { agent, updated: settings, statements: [], versioned: false }
       const next = { primary: { ...settings.credentials?.primary } }
       if (remove) {
         if (next.primary[credential.provider] === credentialId)
@@ -63,7 +70,7 @@ export async function assignCredential(
         updated,
         { comment: remove ? 'Credential unassigned' : 'Credential assigned' },
       )
-      return { agent, updated, statements }
+      return { agent, updated, statements, versioned: true }
     }),
   )
   const batch = [
@@ -81,11 +88,17 @@ export async function assignCredential(
         agents: targets.map((row) => row.agentId),
       },
     }),
-    ...changes.flatMap(({ agent, updated, statements }) => {
+    ...changes.flatMap(({ agent, updated, statements, versioned }) => {
       const [fence, release] = agentWriteFence(call.db, agent.agentId)
-      const references = referenceStatements(call.db, agent.agentId, updated)
+      const references = versioned ? referenceStatements(call.db, agent.agentId, updated) : []
+      // Unselected was read from this version; a version that selects the credential since keeps
+      // its grant.
+      const pinned = versioned
+        ? undefined
+        : versionWriteFence(call.db, agent.agentId, agent.currentVersion)
       return [
         fence,
+        ...(pinned ? [pinned[0]] : []),
         ...statements,
         ...(remove
           ? [...references, deleteCredentialGrantStatement(call.db, credentialId, agent.agentId)]
@@ -93,6 +106,7 @@ export async function assignCredential(
               insertCredentialGrantIgnoreStatement(call.db, credentialId, agent.agentId),
               ...references,
             ]),
+        ...(pinned ? [pinned[1]] : []),
         release,
       ]
     }),
@@ -107,6 +121,14 @@ export async function assignCredential(
       if (now && removed(now))
         throw new Error(`credential_unavailable: agent ${agent.agentId} is ${now.status}`)
     }
+    // So did a new version of an agent this read as not selecting the credential.
+    for (const { agent, versioned } of changes) {
+      const now = await findAgentById(call.db, agent.agentId)
+      if (!versioned && now && now.currentVersion !== agent.currentVersion)
+        throw new Error(
+          `credential_conflict: agent ${agent.agentId} changed its settings while unassigning; try again`,
+        )
+    }
     // So did a grant of another credential an agent keeps that was removed after it was read.
     for (const { agent, updated } of changes)
       for (const kept of Object.values(updated.credentials?.primary ?? {}))
@@ -117,12 +139,13 @@ export async function assignCredential(
     throw error
   }
   await Promise.all(
-    changes.map(async ({ agent }) => {
+    changes.map(async ({ agent, versioned }) => {
       try {
         await call.env.AGENTS.getByName(agent.objectName).invalidateCredentials()
       } catch {
         console.error(`Invalidating credentials of agent ${agent.agentId} failed`)
       }
+      if (!versioned) return
       try {
         await pushDesired(call, agent.agentId)
       } catch {
@@ -133,9 +156,9 @@ export async function assignCredential(
   )
   return {
     credentialId,
-    agents: changes.map(({ agent }) => ({
+    agents: changes.map(({ agent, versioned }) => ({
       agentId: agent.agentId,
-      version: agent.currentVersion + 1,
+      version: versioned ? agent.currentVersion + 1 : agent.currentVersion,
     })),
   }
 }

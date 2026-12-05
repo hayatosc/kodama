@@ -48,7 +48,7 @@
     variants: {
       size: {
         default: 'h-9 min-w-56 rounded-lg px-2.5 base-select:pe-9',
-        sm: 'h-7 rounded-md px-2 hover:bg-accent base-select:pe-8',
+        sm: 'h-7 min-w-max rounded-md px-2 hover:bg-accent base-select:pe-8',
       },
     },
     defaultVariants: {
@@ -82,6 +82,8 @@
   Where the select is customizable, lucide's chevron-down sits over its end in place of the
   browser's arrow, turned up while the menu is open (animated-select-picker); a select cannot
   hold it, so both sit in a wrapper, which takes `class`. Elsewhere the system arrow stays.
+  A select sized in percent counts as zero wide when a table sizes its columns, so the small one
+  keeps its content's width as a minimum and never spills out of its cell.
 -->
 <span class={cn('relative inline-grid', className)}>
   <select

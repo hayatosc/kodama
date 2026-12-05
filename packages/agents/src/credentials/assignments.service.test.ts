@@ -80,3 +80,89 @@ it('assigns all agents and unassigns one without revoking the shared key', async
   expect(coverage.agents).toHaveLength(all.agents.length - 1)
   expect(coverage.references.some((ref) => ref.agentId === first.agentId)).toBe(false)
 })
+
+it('unassigns a revoked credential from the agents that still select it', async () => {
+  const db = managementDb(env.MANAGEMENT_DB)
+  await exports.default.seed()
+  const registered = (await listAllAgents(db)).find((row) => row.kind === 'working')
+  if (!registered) throw new Error('Missing working agent')
+  const credential = await exports.default.putCredential({
+    requestId: uuidv7(),
+    provider: 'openai',
+    secret: 'sk-revoked-unassign-1234',
+  })
+  await exports.default.assignCredential(credential.credentialId, registered.agentId)
+  await exports.default.revokeCredential(credential.credentialId)
+  const revoked = await exports.default.credentialCoverage(credential.credentialId)
+  expect(revoked.credential.status).toBe('revoked')
+  expect(revoked.references.some((ref) => ref.agentId === registered.agentId)).toBe(true)
+
+  await exports.default.unassignCredential(credential.credentialId, registered.agentId)
+  const after = await exports.default.credentialCoverage(credential.credentialId)
+  expect(after.references.some((ref) => ref.agentId === registered.agentId)).toBe(false)
+  expect(await findCredentialGrant(db, credential.credentialId, registered.agentId)).toBeUndefined()
+})
+
+it('writes no version when unassigning a credential the agent does not select', async () => {
+  const db = managementDb(env.MANAGEMENT_DB)
+  const agentId = await newAgentId()
+  const credential = await exports.default.putCredential({
+    requestId: uuidv7(),
+    provider: 'openai',
+    secret: 'sk-unselected-unassign-1234',
+  })
+  await exports.default.grantCredential(credential.credentialId, agentId)
+  const before = (await findAgentById(db, agentId))?.currentVersion
+
+  const result = await exports.default.unassignCredential(credential.credentialId, agentId)
+  expect(result.agents).toEqual([{ agentId, version: before }])
+  expect((await findAgentById(db, agentId))?.currentVersion).toBe(before)
+  expect(await findCredentialGrant(db, credential.credentialId, agentId)).toBeUndefined()
+})
+
+it('keeps the grant of a credential selected after an unassign read it as unselected', async () => {
+  const db = managementDb(env.MANAGEMENT_DB)
+  const agentId = await newAgentId()
+  const call = credentialCall()
+  const credential = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider: 'openai',
+    secret: 'sk-selected-meanwhile-1234',
+  })
+  await exports.default.grantCredential(credential.credentialId, agentId)
+  const gate = Promise.withResolvers<void>()
+  const reached = Promise.withResolvers<void>()
+  let stalling = true
+  const stalled = new Proxy(db, {
+    get(target, key) {
+      if (key === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          if (stalling) {
+            stalling = false
+            reached.resolve()
+            await gate.promise
+          }
+          return target.batch(statements)
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const unassign = assignCredential(
+    { ...call, db: stalled },
+    credential.credentialId,
+    agentId,
+    true,
+  )
+  await reached.promise
+  await assignCredential(call, credential.credentialId, agentId)
+  gate.resolve()
+
+  await expect(unassign).rejects.toThrow('credential_conflict')
+  expect(await findCredentialGrant(db, credential.credentialId, agentId)).toBeDefined()
+  expect(
+    (await listAllAgentCredentialRefs(db)).some(
+      (ref) => ref.agentId === agentId && ref.credentialId === credential.credentialId,
+    ),
+  ).toBe(true)
+})

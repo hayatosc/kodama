@@ -35,6 +35,18 @@ export function mainAgentOf(agents: readonly AgentSummary[]): string | undefined
   return (working.find((agent) => agent.slug === 'assistant') ?? working[0])?.agentId
 }
 
+/**
+ * The agent the screen shows and every command goes to: the one the operator chose while the
+ * registry still lists it, else the main agent. A chosen agent deleted meanwhile is not kept.
+ */
+export function selectedAgentOf(
+  rows: readonly Pick<SidebarAgent, 'agentId'>[],
+  chosen: string | undefined,
+  main: string | undefined,
+): string | undefined {
+  return chosen !== undefined && rows.some((row) => row.agentId === chosen) ? chosen : main
+}
+
 /** The line a row shows before any event arrives. */
 const RESTING_LINE: Partial<Record<AgentSummary['status'], string>> = {
   provisioning: '準備中',
@@ -247,4 +259,15 @@ export const HEALTHY_STREAM_MS = 10_000
 export function reconnectDelay(previousMs: number, openMs: number): number {
   if (openMs >= HEALTHY_STREAM_MS) return RECONNECT_MIN_MS
   return Math.min(Math.max(previousMs * 2, RECONNECT_MIN_MS), RECONNECT_MAX_MS)
+}
+
+/**
+ * The settings loaded for `agentId`, or none while another agent's are still held, such as those
+ * of an agent deleted just before `agentId` was selected in its place.
+ */
+export function shownSettings<T extends { agentId: string }>(
+  saved: T | undefined,
+  agentId: string | undefined,
+): T | undefined {
+  return saved !== undefined && saved.agentId === agentId ? saved : undefined
 }

@@ -87,6 +87,22 @@ export function insertAgentCredentialRefStatement(
 }
 
 /**
+ * Prepare a fence that fails its batch unless the agent is still at `version`, and the statement
+ * that closes it, for a change decided from that version's settings that writes no version itself.
+ */
+export function versionWriteFence(
+  db: ManagementDb,
+  agentId: string,
+  version: number,
+): [open: D1PreparedStatement, close: D1PreparedStatement] {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertVersionWriteFence, { operationId, agentId, version }),
+    prepareQuery(db, queries.deleteGrantWriteFence, { operationId }),
+  ]
+}
+
+/**
  * Prepare statements replacing an agent's credential reference reverse index. Each reference
  * clears its grant's unused marker in the same batch, so a reference made and dropped between two
  * consistency runs still counts as use. Each also opens a fence that fails the whole batch when
@@ -116,4 +132,38 @@ export function referenceStatements(
       prepareQuery(db, queries.deleteGrantWriteFence, { operationId }),
     ),
   ]
+}
+
+/**
+ * The agents an operator reviewed before revoking: those selecting the credential, those granted
+ * it, and the granted agents warned about because they may still run an unapplied older version.
+ */
+export interface ReviewedCoverage {
+  references: readonly string[]
+  grants: readonly string[]
+  pending: readonly string[]
+}
+
+/**
+ * Statements to put first and last in a revocation batch: the first fails the whole batch with a
+ * constraint error when, at commit time, an agent outside `reviewed.references` references
+ * `credentialId`, one outside `reviewed.grants` holds a grant of it, or a granted one outside
+ * `reviewed.references` and `reviewed.pending` has not applied its newest version.
+ */
+export function revokeCoverageFence(
+  db: ManagementDb,
+  credentialId: string,
+  reviewed: ReviewedCoverage,
+): readonly [open: D1PreparedStatement, close: D1PreparedStatement] {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertRevokeCoverageFence, {
+      operationId,
+      credentialId,
+      referencesJson: JSON.stringify(reviewed.references),
+      grantsJson: JSON.stringify(reviewed.grants),
+      pendingJson: JSON.stringify(reviewed.pending),
+    }),
+    prepareQuery(db, queries.deleteRevokeCoverageFence, { operationId }),
+  ] as const
 }

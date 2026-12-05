@@ -12,7 +12,9 @@ import {
   HEALTHY_STREAM_MS,
   providerOptions,
   sameEdit,
+  selectedAgentOf,
   sendRefusal,
+  shownSettings,
   sidebarRows,
   streamKeyOf,
   toolRows,
@@ -84,6 +86,20 @@ describe('registry rows', () => {
       latest: '一時停止中',
     })
     expect(rows.find((row) => row.agentId === 'm')?.avatar.color).toBe('system')
+  })
+})
+
+describe('selectedAgentOf', () => {
+  it('drops a chosen agent the registry no longer lists for the main agent', () => {
+    const rows = sidebarRows([summary('a'), summary('b', { slug: 'assistant' })], {}, 'b')
+    expect(selectedAgentOf(rows, 'a', 'b')).toBe('a')
+    expect(selectedAgentOf(rows, undefined, 'b')).toBe('b')
+    const afterDelete = sidebarRows(
+      [summary('a', { status: 'deleting' }), summary('b', { slug: 'assistant' })],
+      {},
+      'b',
+    )
+    expect(selectedAgentOf(afterDelete, 'a', 'b')).toBe('b')
   })
 })
 
@@ -218,5 +234,14 @@ describe('reconnectDelay', () => {
 
   it('starts over after a connection that stayed open', () => {
     expect(reconnectDelay(16_000, HEALTHY_STREAM_MS)).toBe(1000)
+  })
+})
+
+describe('shownSettings', () => {
+  it('shows no settings of a deleted agent once another one is selected in its place', () => {
+    const saved = { agentId: 'a', version: 3 }
+    expect(shownSettings(saved, 'a')).toBe(saved)
+    expect(shownSettings(saved, 'b')).toBeUndefined()
+    expect(shownSettings(undefined, 'b')).toBeUndefined()
   })
 })

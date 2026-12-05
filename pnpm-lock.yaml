@@ -328,6 +328,9 @@ importers:
       unist-util-visit:
         specifier: 5.2.0
         version: 5.2.0
+      uuid:
+        specifier: 14.0.3
+        version: 14.0.3
       valibot:
         specifier: 1.5.0
         version: 1.5.0(typescript@6.0.3)

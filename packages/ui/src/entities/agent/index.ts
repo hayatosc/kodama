@@ -36,3 +36,5 @@ export {
   type AgentLifecycle,
   type RunState,
 } from './model/status.js'
+/** The credentials a new agent starts with: the newest active one of each provider. */
+export { defaultCredentials } from './model/credentials.js'

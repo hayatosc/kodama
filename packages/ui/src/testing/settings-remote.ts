@@ -1,0 +1,128 @@
+/**
+ * Storybook's stand-in for `pages/settings/api/settings.remote.ts` (aliased in
+ * `.storybook/main.ts`): the same exports, answering from {@link scenario} instead of the server.
+ * Reads have the shape of a remote query (`current`, `error`, `loading`, `refresh`); commands
+ * resolve as the server would after a moment. Never imported by production code.
+ *
+ * @module
+ */
+
+import {
+  consistencyReport,
+  coverageOf,
+  credentialRows,
+  history,
+  scenario,
+  usagePage,
+  type SettingsRead,
+} from './settings.js'
+import { ids, now } from './workspace.js'
+import type { AgentSummary, CredentialMetadata } from '@kodama/agents/protocol'
+
+/** What a remote query offers the dialog. */
+interface Read<T> {
+  readonly current: T | undefined
+  readonly error: { message: string } | undefined
+  readonly loading: boolean
+  refresh(): Promise<void>
+}
+
+function read<T>(name: SettingsRead, answer: () => T): Read<T> {
+  const failed = scenario.failing.includes(name)
+  const current = failed ? undefined : answer()
+  return {
+    current,
+    error: failed ? { message: 'agents Worker に届きませんでした (503)' } : undefined,
+    loading: false,
+    refresh: () => (failed ? Promise.reject(new Error('503')) : Promise.resolve()),
+  }
+}
+
+/** A command's answer after the latency of a round trip. */
+function answer<T>(value: T): Promise<T> {
+  return new Promise((resolve) => setTimeout(() => resolve(value), 400))
+}
+
+function agentOf(agentId: string): AgentSummary {
+  const found = scenario.agents.find((agent) => agent.agentId === agentId)
+  if (!found) throw new Error(`No mock agent ${agentId}`)
+  return found
+}
+
+export const adminAgents = () => read('adminAgents', () => scenario.agents)
+
+export const agentConfig = (agentId: string) =>
+  read('agentConfig', () => {
+    const agent = agentOf(agentId)
+    const removed = agent.status === 'deleting' || agent.status === 'deleted'
+    const [config] = history
+    return { agent, config: removed ? undefined : config, history: removed ? [] : history }
+  })
+
+export const configHistoryPage = (request: { agentId: string; before: number }) =>
+  read('configHistoryPage', () => history.filter((version) => version.version < request.before))
+
+export const createAgent = (request: { displayName: string; slug?: string }) =>
+  answer({ ...agentOf(ids.kodama), ...request, agentId: crypto.randomUUID() })
+
+export const renameAgent = (request: { agentId: string; displayName: string; slug: string }) =>
+  answer({ ...agentOf(request.agentId), displayName: request.displayName, slug: request.slug })
+
+export const moveAgent = (request: { agentId: string }) => answer(agentOf(request.agentId))
+
+export const writeConfig = (request: { expectedVersion: number }) =>
+  answer({ version: request.expectedVersion + 1 })
+
+export const rollbackConfig = (request: { expectedVersion: number }) =>
+  answer({ version: request.expectedVersion + 1 })
+
+export const credentials = () => read('credentials', () => scenario.credentials)
+
+export const credentialCoverage = (credentialId: string) =>
+  read('credentialCoverage', () => coverageOf(credentialId))
+
+/** A command that reads: what the query of the same read answers, failing when it fails. */
+function readNow<T>(name: SettingsRead, value: () => T): Promise<T> {
+  if (scenario.failing.includes(name))
+    return Promise.reject(new Error('agents Worker に届きませんでした (503)'))
+  return answer(value())
+}
+
+export const readCoverage = (credentialId: string) =>
+  readNow('credentialCoverage', () => coverageOf(credentialId))
+
+export const readAgents = () => readNow('adminAgents', () => scenario.agents)
+
+export const readCredentials = () => readNow('credentials', () => scenario.credentials)
+
+export function registerCredential(request: {
+  provider: string
+  secret: string
+}): Promise<CredentialMetadata> {
+  const template = credentialRows.find((row) => row.kind === 'api_key')
+  if (!template) throw new Error('No mock API key')
+  return answer({
+    ...template,
+    credentialId: crypto.randomUUID(),
+    provider: request.provider,
+    last4: request.secret.slice(-4),
+    createdAt: now.getTime(),
+  })
+}
+
+export const assignCredential = (request: { credentialId: string; agentId: string }) =>
+  answer({
+    credentialId: request.credentialId,
+    agents: [{ agentId: request.agentId, version: 4 }],
+  })
+
+export const revokeCredential = (request: { credentialId: string }) =>
+  answer({ credentialId: request.credentialId, status: 'revoked' as const, affectedAgents: [] })
+
+export const usage = () => read('usage', () => usagePage(scenario.usageIncomplete))
+
+export const audit = () => read('audit', () => scenario.audit)
+
+export const consistency = () => read('consistency', () => scenario.consistency)
+
+export const runConsistency = () => answer(consistencyReport)

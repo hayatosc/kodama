@@ -233,8 +233,11 @@ pnpm --filter @kodama/ui deploy        # build and deploy kodama-ui (set the Acc
 The workspace (`/`) lists the registry, follows every working agent's `subscribe` events over one
 `EventSource` (`GET /api/events` merges them), sends with `sendMessage` (`steer` on Enter during a
 run, `followUp` on Tab), cancels, resolves deferred calls, and saves the model and tools as a new
-configuration version. Browser code imports data contracts with `import type` from
-`@kodama/agents/protocol` only. See [packages/ui/README.md](packages/ui/README.md).
+configuration version. Its settings modal (the sidebar's settings button, or `/#settings`) manages agents (create, rename, pause, resume, archive, restore,
+delete), configuration versions with rollback, credentials (register once, assign, revoke after
+seeing who it reaches), usage, audit, and the consistency report. Browser code imports data
+contracts with `import type` from `@kodama/agents/protocol` only. See
+[packages/ui/README.md](packages/ui/README.md).
 
 ## Deployment
 

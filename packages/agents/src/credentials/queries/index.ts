@@ -6,6 +6,7 @@
 import deleteAgentCredentialRefs from './delete_agent_credential_refs.sql'
 import deleteCredentialGrant from './delete_credential_grant.sql'
 import deleteGrantWriteFence from './delete_grant_write_fence.sql'
+import deleteRevokeCoverageFence from './delete_revoke_coverage_fence.sql'
 import getCredentialById from './get_credential_by_id.sql'
 import getCredentialGrant from './get_credential_grant.sql'
 import getGrantedCredential from './get_granted_credential.sql'
@@ -14,7 +15,9 @@ import insertCredential from './insert_credential.sql'
 import insertCredentialGrant from './insert_credential_grant.sql'
 import insertCredentialGrantIgnore from './insert_credential_grant_ignore.sql'
 import insertGrantWriteFence from './insert_grant_write_fence.sql'
+import insertVersionWriteFence from './insert_version_write_fence.sql'
 import insertRefreshFailureAudit from './insert_refresh_failure_audit.sql'
+import insertRevokeCoverageFence from './insert_revoke_coverage_fence.sql'
 import listCredentialGrantsByCredential from './list_credential_grants_by_credential.sql'
 import listCredentialRefObjects from './list_credential_ref_objects.sql'
 import listCredentialReferences from './list_credential_references.sql'
@@ -32,6 +35,7 @@ export const queries = {
   deleteAgentCredentialRefs,
   deleteCredentialGrant,
   deleteGrantWriteFence,
+  deleteRevokeCoverageFence,
   getCredentialById,
   getCredentialGrant,
   getGrantedCredential,
@@ -40,7 +44,9 @@ export const queries = {
   insertCredentialGrant,
   insertCredentialGrantIgnore,
   insertGrantWriteFence,
+  insertVersionWriteFence,
   insertRefreshFailureAudit,
+  insertRevokeCoverageFence,
   listCredentialGrantsByCredential,
   listCredentialRefObjects,
   listCredentialReferences,

@@ -118,8 +118,22 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   of unsent messages above it. `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and the Composer into
   Workspace, reading the open agent's approvals again when its stream defers a call or resumes an
   approval; `src/routes/+page.svelte` renders it.
+- `src/pages/settings/`: the settings modal over the workspace, kept in the URL fragment
+  (`#settings/<section>`, `#settings/agents/<uuid>`; `src/shared/lib/settings-route.ts` reads and
+  writes it, and `src/routes/+page.svelte` renders the modal beside the workspace). It has a
+  navigation pane and the chosen section beside it, or one of the two at a time on a phone, and
+  its own Toaster. `api/settings.remote.ts` holds its remote functions: the registry and lifecycle moves (pause, resume, archive, restore,
+  delete), creating and renaming agents, configuration versions (a JSON editor written on top of
+  the version it was loaded from, and rollback, with older versions read a page at a time),
+  credentials (register an API key once, assign, revoke after reading who it reaches, and
+  unassign, a revoked one too), usage with its freshness (an amount nothing reported reads
+  「不明」, and one with partial or unknown attempts ends in 「以上」), the audit log, and
+  the consistency report. `model/admin.ts` holds their words, the moves each state allows (mirroring
+  the agents' lifecycle table), and formatting. The workspace's settings and new-agent buttons open
+  it.
 - `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
-  and the tests; production code never imports it.
+  and the tests; production code never imports it. `settings-remote.ts` and `app-paths.ts` stand
+  in for the settings dialog's remote functions and `$app/paths` in Storybook, which has no server.
 - `src/shared/lib/streamdown/`: a port of Streamdown 2.8.1 and `@streamdown/code` 2.0.1
   (Apache-2.0, `LICENSE` there) without React: `repair.ts` completes Markdown cut off mid-stream
   (remend), `blocks.ts` splits it into blocks with marked's lexer so a growing reply redraws only
@@ -176,7 +190,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   Command) are stories in the file of the component they build on. The Foundations stories
   (colors, type, layout) sit next to `src/shared/styles/tokens.css`.
   `src/app/Introduction.mdx` is Storybook's opening page.
-- `.storybook/`: the toolbar switches `data-theme` between light and dark.
+- `.storybook/`: the toolbar switches `data-theme` between light and dark, and `main.ts` aliases
+  the stand-ins above.
 
 ## Svelte tooling (rsvelte)
 
@@ -233,3 +248,10 @@ The mockups are built in small steps, each reviewed in Storybook before the next
    Cloudflare Access authentication, remote functions, one merged event stream, and the workspace
    at `/` driven by real registry rows, events, and commands, with an error state when the agents
    Worker cannot be reached and an empty state before the seed.
+10. **Settings** (done): before the seed, the empty workspace creates the first agent with the
+    newest active credential of each provider once one is registered. A modal over the workspace
+    with agents (create, lifecycle moves with
+    confirmation), credentials (registration, assignment, coverage-aware revocation, the re-login
+    command for `needs_reauth`), usage, audit, and consistency, and each agent's view with renaming,
+    the configuration editor, and version history with rollback. The UI only offers what the server would allow;
+    `AgentService` enforces every rule.
