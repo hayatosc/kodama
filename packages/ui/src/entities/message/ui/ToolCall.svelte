@@ -195,7 +195,8 @@
             class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">{props.result}</pre>
         </div>
         {#if long}
-          <div class="flex justify-center pb-2">
+          <!-- Positioned so the button's focus ring paints above the fade it overlaps. -->
+          <div class="relative flex justify-center pb-2">
             <Button
               variant="ghost"
               size="sm"
