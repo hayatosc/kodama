@@ -38,8 +38,7 @@ it('bootstraps OAuth-only from login registration through explicit seed and send
     }),
   })
   expect(added.status).toBe(200)
-  const credential: { credentialId: string } = await added.json()
-  const seeded = await post('seed', { credentialIds: [credential.credentialId] })
+  const seeded = await post('seed')
   expect(seeded.status).toBe(200)
   const installation: { installId: string } = await identity.json()
   expect(await seeded.json()).toMatchObject(installation)
@@ -51,20 +50,19 @@ it('bootstraps OAuth-only from login registration through explicit seed and send
   expect(events).not.toContain('oauth-only-access')
 })
 
-it('creates and lists agents, registers metadata only, assigns, unassigns and revokes', async () => {
+it('creates and lists agents, replaces the provider credential with metadata only, and revokes', async () => {
   const initial = await post('credentials/add', {
     requestId: uuidv7(),
     provider: 'openai',
     secret: 'initial-cli-key',
   })
   const credential: { credentialId: string } = await initial.json()
-  expect((await post('seed', { credentialIds: [credential.credentialId] })).status).toBe(200)
+  expect((await post('seed')).status).toBe(200)
   const slug = `cli-${uuidv7()}`
   const created = await post('create', {
     requestId: uuidv7(),
     slug,
     displayName: 'CLI second agent',
-    credentialIds: [credential.credentialId],
   })
   expect(created.status).toBe(200)
   expect(await created.json()).toMatchObject({
@@ -95,8 +93,13 @@ it('creates and lists agents, registers metadata only, assigns, unassigns and re
     last4: 'rned',
     fingerprint: expect.any(String),
   })
-  expect((await post(`credentials/assign/${metadata.credentialId}/${slug}`)).status).toBe(200)
-  expect((await post(`credentials/unassign/${metadata.credentialId}/${slug}`)).status).toBe(200)
+  const replaced = await (await post('credentials/list')).text()
+  expect(JSON.parse(replaced)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ credentialId: credential.credentialId, status: 'revoked' }),
+      expect.objectContaining({ credentialId: metadata.credentialId, status: 'active' }),
+    ]),
+  )
   expect((await post(`credentials/revoke/${metadata.credentialId}`)).status).toBe(200)
   const listed = await (await post('credentials/list')).text()
   expect(listed).not.toContain(secret)

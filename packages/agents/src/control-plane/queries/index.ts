@@ -5,10 +5,8 @@
  */
 import deleteAgentWriteFence from './delete_agent_write_fence.sql'
 import deleteConsistencyCursor from './delete_consistency_cursor.sql'
-import deleteExpiredGrant from './delete_expired_grant.sql'
 import deletePurgeConfigVersions from './delete_purge_config_versions.sql'
 import deletePurgeCredentialGrants from './delete_purge_credential_grants.sql'
-import deletePurgeCredentialRefs from './delete_purge_credential_refs.sql'
 import deletePurgeMcpAssignments from './delete_purge_mcp_assignments.sql'
 import deletePurgeMcpIntents from './delete_purge_mcp_intents.sql'
 import deletePurgeMcpProposals from './delete_purge_mcp_proposals.sql'
@@ -31,7 +29,6 @@ import insertAuditIgnore from './insert_audit_ignore.sql'
 import insertCommitMcpFenceAgentAssignment from './insert_commit_mcp_fence_agent_assignment.sql'
 import insertConfigVersion from './insert_config_version.sql'
 import insertConsistencyCursor from './insert_consistency_cursor.sql'
-import insertGrantExpireAudit from './insert_grant_expire_audit.sql'
 import insertLifecycleAudit from './insert_lifecycle_audit.sql'
 import insertSettingIgnore from './insert_setting_ignore.sql'
 import insertSettingUpsert from './insert_setting_upsert.sql'
@@ -53,7 +50,6 @@ import listConsistencyCoverage from './list_consistency_coverage.sql'
 import listConsistencyCredentialStatus from './list_consistency_credential_status.sql'
 import listConsistencyCursors from './list_consistency_cursors.sql'
 import listConsistencyDrift from './list_consistency_drift.sql'
-import listConsistencyGrants from './list_consistency_grants.sql'
 import listConsistencyStuckPurges from './list_consistency_stuck_purges.sql'
 import listDiscoverAgents from './list_discover_agents.sql'
 import listUsageByAgent from './list_usage_by_agent.sql'
@@ -67,8 +63,6 @@ import updateAgentPurged from './update_agent_purged.sql'
 import updateAgentStatus from './update_agent_status.sql'
 import updateConfirmObjectStatus from './update_confirm_object_status.sql'
 import updateConsistencyCursor from './update_consistency_cursor.sql'
-import updateGrantReferenced from './update_grant_referenced.sql'
-import updateGrantUnreferenced from './update_grant_unreferenced.sql'
 import updateObjectStopped from './update_object_stopped.sql'
 import updatePurgeAttempted from './update_purge_attempted.sql'
 import updatePurgeLeaseClaim from './update_purge_lease_claim.sql'
@@ -84,10 +78,8 @@ import updateUsageIngestion from './update_usage_ingestion.sql'
 export const queries = {
   deleteAgentWriteFence,
   deleteConsistencyCursor,
-  deleteExpiredGrant,
   deletePurgeConfigVersions,
   deletePurgeCredentialGrants,
-  deletePurgeCredentialRefs,
   deletePurgeMcpAssignments,
   deletePurgeMcpIntents,
   deletePurgeMcpProposals,
@@ -110,7 +102,6 @@ export const queries = {
   insertCommitMcpFenceAgentAssignment,
   insertConfigVersion,
   insertConsistencyCursor,
-  insertGrantExpireAudit,
   insertLifecycleAudit,
   insertSettingIgnore,
   insertSettingUpsert,
@@ -132,7 +123,6 @@ export const queries = {
   listConsistencyCredentialStatus,
   listConsistencyCursors,
   listConsistencyDrift,
-  listConsistencyGrants,
   listConsistencyStuckPurges,
   listDiscoverAgents,
   listUsageByAgent,
@@ -146,8 +136,6 @@ export const queries = {
   updateAgentStatus,
   updateConfirmObjectStatus,
   updateConsistencyCursor,
-  updateGrantReferenced,
-  updateGrantUnreferenced,
   updateObjectStopped,
   updatePurgeAttempted,
   updatePurgeLeaseClaim,

@@ -419,7 +419,7 @@
       <Empty.Title>エージェントはまだいません</Empty.Title>
       <Empty.Description>
         認証情報を登録してから
-        <code class="mono-sm">pnpm agent seed --credential &lt;id&gt;</code> を実行してください。
+        <code class="mono-sm">pnpm agent seed</code> を実行してください。
       </Empty.Description>
     </Empty.Root>
   </main>

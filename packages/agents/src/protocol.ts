@@ -129,12 +129,6 @@ export interface MemoryPolicy {
   remember: boolean
 }
 
-/** One explicit credential per Pi provider, with no alternate credential resolution. */
-export interface CredentialRefs {
-  /** The credential each provider uses. */
-  primary: Record<string, string>
-}
-
 /** One immutable configuration version of an agent. */
 export interface AgentSettings extends AgentConfig {
   /** The shape of this object; 1 is the only one. */
@@ -142,7 +136,6 @@ export interface AgentSettings extends AgentConfig {
   description?: string
   labels?: string[]
   memoryPolicy: MemoryPolicy
-  credentials?: CredentialRefs
   /** Per registered tool; a tool missing here is allowed. */
   toolPolicy?: Record<string, 'allow' | 'ask' | 'auto' | 'deny'>
 }
@@ -198,8 +191,6 @@ export interface CreateAgentRequest {
   requestId: string
   displayName: string
   slug?: string
-  /** Explicit initial references, overriding the references in settings when provided. */
-  credentials?: CredentialRefs
   /** Version 1; the current defaults when left out. */
   settings?: AgentSettings
 }
@@ -395,7 +386,6 @@ export interface MemoryPage {
 export type ConsistencyCheck =
   | 'credential_status'
   | 'coverage'
-  | 'unused_grant'
   | 'stuck_purge'
   | 'orphan_memory'
   | 'version_drift'
@@ -405,14 +395,14 @@ export interface ConsistencyFinding {
   check: ConsistencyCheck
   /** The agent (or the agent ID of an orphaned memory scope) the finding is about. */
   agentId: string
-  /** The credential the finding is about, for `credential_status` and `unused_grant`. */
+  /** The credential the finding is about, for `credential_status`. */
   credentialId?: string
   /** States only, never IDs or secrets: the provider, versions, or purge step. */
   detail: string
   /** What `detail` says, as values a UI can word itself; absent in reports stored before it. */
   facts?: ConsistencyFacts
   /** `reported` needs the operator; the others were done by the run. */
-  action: 'reported' | 'removed' | 'resumed' | 'repushed'
+  action: 'reported' | 'resumed' | 'repushed'
 }
 
 /** The values behind a finding's `detail`. Each check sets only the fields it names. */
@@ -420,9 +410,7 @@ export interface ConsistencyFacts {
   /** `credential_status`, `coverage`: the model provider; absent when the model names none. */
   provider?: string
   /** `credential_status`. */
-  credentialStatus?: 'revoked' | 'needs_reauth'
-  /** `unused_grant`: when the grant was last found unreferenced. */
-  unusedSince?: number
+  credentialStatus?: 'needs_reauth'
   /** `stuck_purge`: the step the purge was stuck at. */
   purgeFrom?: 'management' | 'memory' | 'archive' | 'object' | 'done'
   /** `stuck_purge`: the step after this run; absent when resuming failed. */

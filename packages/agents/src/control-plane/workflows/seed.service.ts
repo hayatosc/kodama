@@ -7,13 +7,12 @@
  * @module
  */
 import { memoryAgentSettings } from '../../agent/dedicated/memory/config.ts'
-import { initialGrantStatements, referenceStatements } from '../../credentials/grants.repository.ts'
-import { validateCredentialRefs } from '../../credentials/validation.ts'
+import { requireProviderCredential } from '../../credentials/validation.ts'
 import { isConstraintError } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { MEMORY_AGENT_ID, MEMORY_AGENT_NAME } from '../../memory/jobs.ts'
 import type { AgentSettings, SeedResult } from '../../protocol.ts'
-import { auditByOpId, auditStatement } from '../audit.service.ts'
+import { auditStatement } from '../audit.service.ts'
 import type { DefaultModelEnv } from '../config.ts'
 import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
 import { installationId } from '../installation.service.ts'
@@ -60,23 +59,16 @@ export function firstAgentSettings(env: DefaultModelEnv): AgentSettings {
  * version 1, and the first agent. Idempotent: later calls write nothing new, and an agent renamed
  * or reconfigured since keeps its changes.
  */
-export async function seed(
-  call: ManagementCall,
-  credentials?: AgentSettings['credentials'],
-): Promise<SeedResult> {
+export async function seed(call: ManagementCall): Promise<SeedResult> {
   const { db, env, now } = call
   const existingMemory = await agentRowByObjectName(db, MEMORY_AGENT_NAME)
-  const existingFirst = await auditByOpId(db, 'agent.create:installation:seed')
-  const initialSettings = parseSettings(call.models, {
-    ...memoryAgentSettings(env),
-    ...(credentials ? { credentials } : {}),
-  })
-  const firstSettings = parseSettings(call.models, {
-    ...firstAgentSettings(env),
-    ...(credentials ? { credentials } : {}),
-  })
-  if (!existingMemory) await validateCredentialRefs(db, initialSettings)
-  if (!existingFirst) await validateCredentialRefs(db, firstSettings)
+  const initialSettings = parseSettings(call.models, memoryAgentSettings(env))
+  const firstSettings = parseSettings(call.models, firstAgentSettings(env))
+  // A fresh installation creates both agents, so it checks both providers before writing either.
+  if (!existingMemory) {
+    await requireProviderCredential(db, initialSettings.model.provider)
+    await requireProviderCredential(db, firstSettings.model.provider)
+  }
   const installId = await installationId(db, now)
 
   if (!existingMemory) {
@@ -102,8 +94,6 @@ export async function seed(
           comment: 'seed',
           createdAt: now,
         }),
-        ...initialGrantStatements(db, MEMORY_AGENT_ID, initialSettings),
-        ...referenceStatements(db, MEMORY_AGENT_ID, initialSettings),
         auditStatement(db, {
           opId: `system.seed:${installId}`,
           at: now,

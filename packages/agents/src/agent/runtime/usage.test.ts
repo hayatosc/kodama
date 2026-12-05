@@ -3,7 +3,7 @@ import { runInDurableObject, evictDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { createCredentialStore } from '../../credentials/store.service.ts'
-import { newAgentId, desiredSettings } from '../../testing/management.ts'
+import { newAgentId } from '../../testing/management.ts'
 import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
 import { listAllUsage } from '../../testing/test-db.repository.ts'
@@ -95,14 +95,12 @@ it('keeps peer attribution when a completed user request is replayed during its 
 
 it('counts completeSimple once and separate outer retries separately, preserving all events', async () => {
   const id = await newAgentId()
-  const settings = await desiredSettings(id)
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Summary', 20))
   await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
     const local = await openLocalDb(state.storage)
     const credential = createCredentialStore(
       managementDb(env.MANAGEMENT_DB),
       async () => id,
-      async () => settings,
       () => env.CREDENTIAL_KEK_V1,
     )
     const models = usageModels(

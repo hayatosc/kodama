@@ -42,7 +42,6 @@ const settings: AgentSettings = {
   tools: ['web_search'],
   sharedSpaces: ['global'],
   memoryPolicy: { extract: true, remember: true },
-  credentials: { primary: { openai: 'credential' } },
   toolPolicy: { web_search: 'ask' },
 }
 
@@ -171,7 +170,7 @@ describe('settings', () => {
       model: { provider: 'xai', modelId: 'grok-4.3' },
       tools: ['web_search', 'web_fetch'],
       systemPrompt: 'Be helpful.',
-      credentials: settings.credentials,
+      sharedSpaces: ['global'],
     })
     expect(next.toolPolicy).toMatchObject({ web_search: 'ask', remember: 'deny' })
     expect(sameEdit(edit, editOf(next, toolRows(catalog, next)))).toBe(true)

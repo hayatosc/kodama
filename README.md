@@ -97,9 +97,8 @@ Set the local encryption key `CREDENTIAL_KEK_V1` in `packages/agents/.dev.vars`,
 pnpm agent credentials add --provider openai < /secure/path/openai-key
 # Or use --key-from-env ENV_NAME with an explicitly supplied, temporary shell variable.
 # Alternatively, login first: pnpm agent credentials login --provider openai
-# Use the ID returned by registration or login:
-pnpm agent seed --credential <credential-id>
-pnpm agent create second --name "Second agent" --credential <credential-id>
+pnpm agent seed
+pnpm agent create second --name "Second agent"
 pnpm agent credentials list
 pnpm agent list
 pnpm agent send assistant "Hello!"
@@ -111,9 +110,9 @@ pnpm agent pause second    # also resume, archive, restore, delete
 ```
 
 Login and registration lazily initialize the stable installation ID without creating agents.
-`--credential` selects an existing active credential explicitly; repeat it once per provider when
-needed. A fresh seed requires references for its default models; an existing seed keeps its current
-references. Use `credentials assign` to change an existing agent's selection.
+Each provider has one credential, used by every agent whose model is on that provider; adding a key
+or logging in replaces the provider's previous one. A fresh seed requires a credential for its
+default models' providers.
 
 `seed` creates the first agent, a general-purpose assistant with the slug `assistant`.
 `send` resolves existing agents without implicitly seeding. An agent is named by its UUID,
@@ -293,9 +292,9 @@ CREDENTIAL_KEK_V1=...
 Register API keys with `pnpm agent credentials add` using piped stdin or an explicitly supplied
 shell environment variable, or use `pnpm agent credentials login --provider openai` for Sign in
 with ChatGPT. The CLI's `--key-from-env` is an explicit registration input, not Worker environment
-authentication. Assign the returned credential ID before sending; reads return only metadata.
-The CLI writes no auth.json. See [Local agent CLI](docs/agents.md#local-agent-cli) for
-assignment, unassignment, revocation and hidden OAuth redirect input.
+authentication. Each provider has one credential, which a new registration or login replaces;
+reads return only metadata. The CLI writes no auth.json. See
+[Local agent CLI](docs/agents.md#local-agent-cli) for revocation and hidden OAuth redirect input.
 
 Submission checks authentication for the selected provider. Provider/model IDs come from the
 installed Pi catalog; updating Pi updates that catalog. Provider-specific reasoning levels and

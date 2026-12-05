@@ -4,9 +4,8 @@
  *
  * | Check               | Anomaly                                                        | Action   |
  * | ------------------- | -------------------------------------------------------------- | -------- |
- * | `credential_status` | a current version references a revoked or needs_reauth credential | report |
- * | `coverage`          | an agent has no credential for its model provider              | report   |
- * | `unused_grant`      | a grant no current version or MCP assignment used for 30 days  | remove   |
+ * | `credential_status` | an agent's model provider credential needs signing in again    | report   |
+ * | `coverage`          | an agent's model provider has no credential                    | report   |
  * | `stuck_purge`       | a purge not finished 24 hours after it became due              | resume   |
  * | `orphan_memory`     | memory D1 data of an agent the registry lacks or has deleted   | report   |
  * | `version_drift`     | a desired version not applied for more than an hour            | re-push  |
@@ -29,15 +28,11 @@ import type { ConsistencyCheck, ConsistencyFinding, ConsistencyReport } from '..
 import { auditStatement } from '../audit.service.ts'
 import { PURGE_STATES } from '../db.ts'
 import {
-  expireGrantStatements,
   listAgentStatuses,
-  listBadCredentialRefs,
-  listGrantUse,
+  listReauthAgents,
   listStuckPurges,
   listUncoveredAgents,
   listVersionDrift,
-  markGrantReferencedStatement,
-  markGrantUnreferencedStatement,
   moveConsistencyCursor,
   readConsistencyCursors,
 } from '../consistency.repository.ts'
@@ -52,8 +47,6 @@ export const CHECK_LIMIT = 500
 export const DRIFT_AFTER_MS = 60 * 60_000
 /** How long a due purge may stay unfinished before it counts as stuck. */
 export const STUCK_PURGE_AFTER_MS = 24 * 60 * 60_000
-/** How long a grant may go unused before it is removed. */
-export const UNUSED_GRANT_AFTER_MS = 30 * 24 * 60 * 60_000
 /** Findings kept in the stored report. */
 const MAX_FINDINGS = 100
 
@@ -61,7 +54,6 @@ const MAX_FINDINGS = 100
 export const CONSISTENCY_CHECKS = [
   'credential_status',
   'coverage',
-  'unused_grant',
   'stuck_purge',
   'orphan_memory',
   'version_drift',
@@ -79,22 +71,17 @@ function nextCursor(keys: readonly string[]): string | undefined {
 }
 
 async function credentialStatus(call: PurgeCall, cursor: string): Promise<CheckResult> {
-  const rows = await listBadCredentialRefs(call.db, { cursor, limit: CHECK_LIMIT })
+  const rows = await listReauthAgents(call.db, { cursor, limit: CHECK_LIMIT })
   return {
     findings: rows.map((row) => ({
       check: 'credential_status',
       agentId: row.agentId,
       credentialId: row.credentialId,
-      detail: `${row.provider} credential is ${row.credentialStatus}`,
-      facts: {
-        provider: row.provider,
-        ...(row.credentialStatus === 'revoked' || row.credentialStatus === 'needs_reauth'
-          ? { credentialStatus: row.credentialStatus }
-          : {}),
-      },
+      detail: `${row.provider} credential is needs_reauth`,
+      facts: { provider: row.provider, credentialStatus: 'needs_reauth' },
       action: 'reported',
     })),
-    next: nextCursor(rows.map((row) => row.cursorKey)),
+    next: nextCursor(rows.map((row) => row.agentId)),
   }
 }
 
@@ -110,62 +97,6 @@ async function coverage(call: PurgeCall, cursor: string): Promise<CheckResult> {
     })),
     next: nextCursor(rows.map((row) => row.agentId)),
   }
-}
-
-async function unusedGrants(call: PurgeCall, cursor: string): Promise<CheckResult> {
-  const rows = await listGrantUse(call.db, { cursor, limit: CHECK_LIMIT })
-  // A grant found unreferenced is unused from this read on, not from when the run started: it may
-  // have been used in between. The generation and grant ID guard the time after the read.
-  const readAt = Math.max(call.now, Date.now())
-  const before = call.now - UNUSED_GRANT_AFTER_MS
-  const statements: D1PreparedStatement[] = []
-  const expiring: { at: number; finding: ConsistencyFinding }[] = []
-  for (const row of rows) {
-    const grant = { credentialId: row.credentialId, agentId: row.agentId }
-    if (row.referenced) {
-      if (row.unreferencedSince !== null)
-        statements.push(markGrantReferencedStatement(call.db, grant))
-    } else if (row.unreferencedSince === null) {
-      statements.push(
-        markGrantUnreferencedStatement(call.db, {
-          ...grant,
-          since: readAt,
-          generation: row.referenceGeneration,
-          grantId: row.grantId,
-        }),
-      )
-    } else if (row.unreferencedSince <= before) {
-      statements.push(
-        ...expireGrantStatements(call.db, {
-          ...grant,
-          before,
-          opId: `credential.grant.expire:${row.credentialId}:${row.agentId}:${row.unreferencedSince}`,
-          at: call.now,
-          detailJson: JSON.stringify({
-            credentialId: row.credentialId,
-            unreferencedSince: row.unreferencedSince,
-          }),
-        }),
-      )
-      expiring.push({
-        at: statements.length - 1,
-        finding: {
-          check: 'unused_grant',
-          agentId: row.agentId,
-          credentialId: row.credentialId,
-          detail: `grant unused since ${new Date(row.unreferencedSince).toISOString()}`,
-          facts: { unusedSince: row.unreferencedSince },
-          action: 'removed',
-        },
-      })
-    }
-  }
-  const results = await runBatch(call.db, statements)
-  // A grant referenced again after the read is kept, and is not a finding.
-  const findings = expiring
-    .filter(({ at }) => (results[at]?.meta.changes ?? 0) > 0)
-    .map(({ finding }) => finding)
-  return { findings, next: nextCursor(rows.map((row) => row.cursorKey)) }
 }
 
 const HOLD_REASONS: Record<PurgeHold, string> = {
@@ -280,7 +211,6 @@ const RUNNERS: Record<ConsistencyCheck, (call: PurgeCall, cursor: string) => Pro
   {
     credential_status: credentialStatus,
     coverage,
-    unused_grant: unusedGrants,
     stuck_purge: stuckPurges,
     orphan_memory: orphanMemory,
     version_drift: versionDrift,
@@ -295,7 +225,6 @@ const ReportSchema = v.object({
   counts: v.object({
     credential_status: v.number(),
     coverage: v.number(),
-    unused_grant: v.number(),
     stuck_purge: v.number(),
     orphan_memory: v.number(),
     version_drift: v.number(),
@@ -309,8 +238,7 @@ const ReportSchema = v.object({
       facts: v.optional(
         v.object({
           provider: v.optional(v.string()),
-          credentialStatus: v.optional(v.picklist(['revoked', 'needs_reauth'])),
-          unusedSince: v.optional(v.number()),
+          credentialStatus: v.optional(v.picklist(['needs_reauth'])),
           purgeFrom: v.optional(v.picklist(PURGE_STATES)),
           purgeTo: v.optional(v.picklist([...PURGE_STATES, 'deleted'])),
           heldBy: v.optional(v.picklist(['lease', 'stop', 'usage', 'memory_job'])),
@@ -326,7 +254,7 @@ const ReportSchema = v.object({
           failure: v.optional(v.string()),
         }),
       ),
-      action: v.picklist(['reported', 'removed', 'resumed', 'repushed']),
+      action: v.picklist(['reported', 'resumed', 'repushed']),
     }),
   ),
 })
@@ -365,7 +293,6 @@ export async function checkConsistency(call: PurgeCall): Promise<ConsistencyRepo
   const counts: Record<ConsistencyCheck, number> = {
     credential_status: 0,
     coverage: 0,
-    unused_grant: 0,
     stuck_purge: 0,
     orphan_memory: 0,
     version_drift: 0,
