@@ -85,15 +85,6 @@
 </Story>
 
 <Story
-  name="New agent"
-  asChild
-  beforeEach={data()}
-  parameters={at({ section: 'agents', newAgent: true })}
->
-  {@render screen()}
-</Story>
-
-<Story
   name="Agent detail"
   asChild
   beforeEach={data()}

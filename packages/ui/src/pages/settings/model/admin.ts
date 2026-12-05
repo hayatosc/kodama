@@ -44,11 +44,9 @@ export const MOVE_WORDS: Record<LifecycleMove, string> = {
   delete: '削除',
 }
 
-/**
- * The moves a working agent's state allows, in the order the page lists them. Mirrors
- * `LIFECYCLE_MOVES` in packages/agents/src/control-plane/lifecycle.ts; the server refuses any other.
- */
-export function movesOf(agent: Pick<AgentSummary, 'kind' | 'status'>): LifecycleMove[] {
+type LifecycleRow = Pick<AgentSummary, 'agentId' | 'kind' | 'status'>
+
+function stateMoves(agent: LifecycleRow): LifecycleMove[] {
   if (agent.kind !== 'working') return []
   switch (agent.status) {
     case 'active':
@@ -65,6 +63,27 @@ export function movesOf(agent: Pick<AgentSummary, 'kind' | 'status'>): Lifecycle
     case 'deleted':
       return []
   }
+}
+
+/**
+ * The moves a working agent's state allows, in the order the page lists them. Mirrors
+ * `LIFECYCLE_MOVES` in packages/agents/src/control-plane/lifecycle.ts; the server refuses any other.
+ * The last working agent that is not being deleted cannot be deleted, since only a working agent
+ * can create others; while `agents` is not loaded, delete is not offered.
+ */
+export function movesOf(
+  agent: LifecycleRow,
+  agents: readonly LifecycleRow[] | undefined,
+): LifecycleMove[] {
+  const moves = stateMoves(agent)
+  const another = agents?.some(
+    (other) =>
+      other.kind === 'working' &&
+      other.agentId !== agent.agentId &&
+      other.status !== 'deleting' &&
+      other.status !== 'deleted',
+  )
+  return another ? moves : moves.filter((move) => move !== 'delete')
 }
 
 /** Whether a move needs the operator to confirm it first. */

@@ -87,6 +87,55 @@ export function insertAgentCredentialRefStatement(
 }
 
 /**
+ * Statements to put first and last in a batch that relies on `holderId` holding a grant of every
+ * credential `settings` selects: the first fail the whole batch with a constraint error when, at
+ * commit time, one of those grants is gone.
+ */
+export function heldGrantFences(
+  db: ManagementDb,
+  holderId: string,
+  settings: AgentSettings,
+): { open: D1PreparedStatement[]; close: D1PreparedStatement[] } {
+  return grantFences(db, holderId, settings, false)
+}
+
+/**
+ * Like {@link heldGrantFences}, and also failing the batch when one of those credentials is no
+ * longer active at commit time. A revocation leaves its grants behind, so only a batch that passes
+ * credentials on to a new holder needs this; cleanup of references to a revoked key must not.
+ */
+export function heldActiveGrantFences(
+  db: ManagementDb,
+  holderId: string,
+  settings: AgentSettings,
+): { open: D1PreparedStatement[]; close: D1PreparedStatement[] } {
+  return grantFences(db, holderId, settings, true)
+}
+
+function grantFences(
+  db: ManagementDb,
+  holderId: string,
+  settings: AgentSettings,
+  active: boolean,
+): { open: D1PreparedStatement[]; close: D1PreparedStatement[] } {
+  const fences = Object.values(settings.credentials?.primary ?? {}).map((credentialId) => ({
+    operationId: crypto.randomUUID(),
+    credentialId,
+    agentId: holderId,
+  }))
+  return {
+    open: fences.map((params) =>
+      active
+        ? prepareQuery(db, queries.insertActiveGrantWriteFence, params)
+        : prepareQuery(db, queries.insertGrantWriteFence, params),
+    ),
+    close: fences.map(({ operationId }) =>
+      prepareQuery(db, queries.deleteGrantWriteFence, { operationId }),
+    ),
+  }
+}
+
+/**
  * Prepare a fence that fails its batch unless the agent is still at `version`, and the statement
  * that closes it, for a change decided from that version's settings that writes no version itself.
  */
@@ -105,10 +154,10 @@ export function versionWriteFence(
 /**
  * Prepare statements replacing an agent's credential reference reverse index. Each reference
  * clears its grant's unused marker in the same batch, so a reference made and dropped between two
- * consistency runs still counts as use. Each also opens a fence that fails the whole batch when
- * its grant is gone at commit time, so a grant removed after the references were validated cannot
- * leave a version that selects a credential the agent may not use. Grants the same batch inserts
- * must come before these statements.
+ * consistency runs still counts as use. The batch also fails as a whole when a referenced grant
+ * is gone at commit time ({@link heldGrantFences}), so a grant removed after the references were
+ * validated cannot leave a version that selects a credential the agent may not use. Grants the
+ * same batch inserts must come before these statements.
  */
 export function referenceStatements(
   db: ManagementDb,
@@ -118,19 +167,13 @@ export function referenceStatements(
   const rows = Object.entries(settings.credentials?.primary ?? {}).map(
     ([provider, credentialId]) => ({ agentId, provider, credentialId }),
   )
-  const fences = rows.map((row) => ({
-    operationId: crypto.randomUUID(),
-    credentialId: row.credentialId,
-    agentId,
-  }))
+  const fences = heldGrantFences(db, agentId, settings)
   return [
-    ...fences.map((fence) => prepareQuery(db, queries.insertGrantWriteFence, fence)),
+    ...fences.open,
     prepareQuery(db, queries.deleteAgentCredentialRefs, { agentId }),
     ...rows.map((row) => prepareQuery(db, queries.insertAgentCredentialRef, row)),
     ...rows.map((row) => markGrantReferencedStatement(db, row)),
-    ...fences.map(({ operationId }) =>
-      prepareQuery(db, queries.deleteGrantWriteFence, { operationId }),
-    ),
+    ...fences.close,
   ]
 }
 

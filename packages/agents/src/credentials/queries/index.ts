@@ -10,6 +10,7 @@ import deleteRevokeCoverageFence from './delete_revoke_coverage_fence.sql'
 import getCredentialById from './get_credential_by_id.sql'
 import getCredentialGrant from './get_credential_grant.sql'
 import getGrantedCredential from './get_granted_credential.sql'
+import insertActiveGrantWriteFence from './insert_active_grant_write_fence.sql'
 import insertAgentCredentialRef from './insert_agent_credential_ref.sql'
 import insertCredential from './insert_credential.sql'
 import insertCredentialGrant from './insert_credential_grant.sql'
@@ -39,6 +40,7 @@ export const queries = {
   getCredentialById,
   getCredentialGrant,
   getGrantedCredential,
+  insertActiveGrantWriteFence,
   insertAgentCredentialRef,
   insertCredential,
   insertCredentialGrant,

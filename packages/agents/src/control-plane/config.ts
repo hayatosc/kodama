@@ -39,7 +39,7 @@ export function defaultAgentConfig(env: DefaultModelEnv): AgentConfig {
     model: { provider: env.DEFAULT_MODEL_PROVIDER, modelId: env.DEFAULT_MODEL_ID },
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
     thinkingLevel: 'off',
-    tools: ['web_search', 'web_fetch', 'mcp_registration', 'send_outbox'],
+    tools: ['web_search', 'web_fetch', 'mcp_registration', 'send_outbox', 'create_agent'],
     sharedSpaces: [...DEFAULT_SHARED_SPACES],
   }
 }

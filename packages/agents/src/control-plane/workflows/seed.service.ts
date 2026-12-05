@@ -50,7 +50,7 @@ export function firstAgentSettings(env: DefaultModelEnv): AgentSettings {
   return {
     ...defaultAgentSettings(env),
     systemPrompt: FIRST_AGENT_PROMPT,
-    tools: ['current_time'],
+    tools: ['current_time', 'create_agent'],
     description: 'General-purpose assistant.',
   }
 }

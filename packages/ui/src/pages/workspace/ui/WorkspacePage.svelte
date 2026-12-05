@@ -520,7 +520,6 @@
     flights={live.flights}
     onland={live.land}
     onsettings={() => void openSettings()}
-    onnewagent={() => void openSettings({ section: 'agents', newAgent: true })}
   >
     {#if currentAgentId}
       <Transcript

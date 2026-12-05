@@ -10,22 +10,19 @@ describe('parseSettingsHash', () => {
     }
   })
 
-  it('reads the section, the agent, and the new-agent form', () => {
+  it('reads the section and the agent', () => {
     expect(parseSettingsHash('#settings')).toEqual({})
     expect(parseSettingsHash('#settings/usage')).toEqual({ section: 'usage' })
     expect(parseSettingsHash(`#settings/agents/${AGENT.toUpperCase()}`)).toEqual({
       section: 'agents',
       agentId: AGENT,
     })
-    expect(parseSettingsHash('#settings/agents/new')).toEqual({
-      section: 'agents',
-      newAgent: true,
-    })
   })
 
   it('falls back to the nearest place it can show for a mistyped fragment', () => {
     expect(parseSettingsHash('#settings/unknown')).toEqual({})
     expect(parseSettingsHash('#settings/usage/extra')).toEqual({})
+    expect(parseSettingsHash('#settings/agents/new')).toEqual({ section: 'agents' })
     expect(parseSettingsHash('#settings/agents/not-a-uuid')).toEqual({ section: 'agents' })
     expect(parseSettingsHash(`#settings/agents/${AGENT}/more`)).toEqual({})
   })
@@ -38,7 +35,6 @@ describe('settingsHash', () => {
       { section: 'credentials' },
       { section: 'agents' },
       { section: 'agents', agentId: AGENT },
-      { section: 'agents', newAgent: true },
     ]
     for (const route of routes) expect(parseSettingsHash(settingsHash(route))).toEqual(route)
   })

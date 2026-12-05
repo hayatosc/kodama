@@ -95,13 +95,14 @@ export const MEMORY_TOOLS: readonly { name: string; description: string }[] = [
 
 /** The tool rows of an agent: every registered tool, then the memory extension's. */
 export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentTool[] {
-  const policy = (name: string): ToolPolicy => settings.toolPolicy?.[name] ?? 'allow'
+  const policy = (name: string, fallback: ToolPolicy = 'allow'): ToolPolicy =>
+    settings.toolPolicy?.[name] ?? fallback
   return [
     ...catalog.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
       enabled: settings.tools.includes(tool.name),
-      policy: policy(tool.name),
+      policy: policy(tool.name, tool.policy),
     })),
     ...MEMORY_TOOLS.map((tool) => ({
       ...tool,

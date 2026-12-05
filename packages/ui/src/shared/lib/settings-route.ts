@@ -16,12 +16,12 @@ export type Section = (typeof SECTIONS)[number]
 
 /**
  * The open dialog's place: no section shows the navigation alone on a phone and the first section
- * beside it on wider screens; `agentId` opens one agent, and `newAgent` the new-agent form.
+ * beside it on wider screens; `agentId` opens one agent.
  */
 export type SettingsRoute =
   | { section?: undefined }
   | { section: Exclude<Section, 'agents'> }
-  | { section: 'agents'; agentId?: string; newAgent?: boolean }
+  | { section: 'agents'; agentId?: string }
 
 const PREFIX = '#settings'
 
@@ -36,7 +36,6 @@ export function parseSettingsHash(hash: string): SettingsRoute | undefined {
   if (!isSection(section) || rest.length > 0) return {}
   if (section !== 'agents') return detail === undefined ? { section } : {}
   if (detail === undefined) return { section }
-  if (detail === 'new') return { section, newAgent: true }
   return validate(detail) ? { section, agentId: detail.toLowerCase() } : { section }
 }
 
@@ -44,6 +43,5 @@ export function parseSettingsHash(hash: string): SettingsRoute | undefined {
 export function settingsHash(route: SettingsRoute): `#settings${string}` {
   if (route.section === undefined) return PREFIX
   if (route.section !== 'agents') return `${PREFIX}/${route.section}`
-  if (route.agentId !== undefined) return `${PREFIX}/agents/${route.agentId}`
-  return route.newAgent ? `${PREFIX}/agents/new` : `${PREFIX}/agents`
+  return route.agentId === undefined ? `${PREFIX}/agents` : `${PREFIX}/agents/${route.agentId}`
 }

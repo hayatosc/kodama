@@ -8,7 +8,7 @@
  */
 import type { JsonValue } from '@earendil-works/chord'
 import type { TSchema } from '@earendil-works/pi-ai'
-import type { ToolRegistration } from '@earendil-works/pi-durable'
+import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import { sha256Hex } from '../lib/hash.ts'
 import { consumeApprovedCall, createDeferredCall } from './local-db/deferred.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
@@ -26,6 +26,26 @@ export interface PermissionDeps {
   onDeferred?: () => Promise<void>
   isReadOnlyMcp?: (toolName: string) => Promise<boolean> | boolean
   toolDigest?: (toolName: string) => Promise<string | undefined> | string | undefined
+  /**
+   * Checks a call before it is deferred, so one that cannot succeed fails without asking the
+   * operator. Returns words added to the approval reason and a binding: what the call would do
+   * beyond its arguments. An approval is consumed only while the binding is unchanged, and the
+   * call reads the approved one back with {@link approvedBinding}. `committed` says this same
+   * task's call already took effect under an approval that was consumed before its result was
+   * saved; the replayed call then runs without one and returns what it did.
+   */
+  precheck?: (
+    toolName: string,
+    args: unknown,
+    api: ToolExecutionApi,
+  ) => Promise<{ detail: string; binding: string; committed?: boolean } | undefined>
+}
+
+const approvedBindings = new WeakMap<ToolExecutionApi, string>()
+
+/** The binding of the approval that let this execution run, when its precheck gave one. */
+export function approvedBinding(api: ToolExecutionApi): string | undefined {
+  return approvedBindings.get(api)
 }
 
 const LOW_RISK_TOOLS = new Set([
@@ -57,7 +77,19 @@ const HIGH_RISK_TOOLS = new Set([
   'update_scheduled_task',
   'cancel_scheduled_task',
   'mcp_registration',
+  'create_agent',
 ])
+
+/**
+ * Tools that ask for approval when `toolPolicy` leaves them out. A new agent holds credentials and
+ * runs on its own, so the operator sees each request before it is created.
+ */
+const ASK_BY_DEFAULT = new Set(['create_agent'])
+
+/** The policy of `toolName` when `toolPolicy` leaves it out. */
+export function defaultToolPolicy(toolName: string): 'allow' | 'ask' {
+  return ASK_BY_DEFAULT.has(toolName) ? 'ask' : 'allow'
+}
 
 function normalizeForJson(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalizeForJson)
@@ -105,7 +137,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
     ...tool,
     execute: async (args, api, context) => {
       const applied = await deps.settings()
-      const policy = applied?.toolPolicy?.[tool.name] ?? 'allow'
+      const policy = applied?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)
       if (policy === 'allow' || policy === 'deny') {
         return tool.execute(args, api, context)
       }
@@ -113,12 +145,17 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       if (policy === 'auto' && classifyToolRisk(tool.name, args, readOnlyMcp) === 'low') {
         return tool.execute(args, api, context)
       }
-      const reason =
+      const check = await deps.precheck?.(tool.name, args, api)
+      if (check?.committed === true) return tool.execute(args, api, context)
+      const base =
         policy === 'ask'
           ? `Tool ${tool.name} requires operator approval before execution`
           : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
+      const reason = check ? `${base}. ${check.detail}` : base
       const argumentsJson = stableArgsJson(args)
-      const digest = (deps.toolDigest ? await deps.toolDigest(tool.name) : undefined) ?? null
+      const toolDigest = deps.toolDigest ? await deps.toolDigest(tool.name) : undefined
+      const digest =
+        [toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
@@ -151,6 +188,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
         return { kind: 'deferred' as const, row }
       })
       if (outcome.kind === 'approved') {
+        if (check) approvedBindings.set(api, check.binding)
         return tool.execute(args, api, context)
       }
       await deps.onDeferred?.()

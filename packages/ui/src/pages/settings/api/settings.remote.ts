@@ -61,28 +61,6 @@ export const configHistoryPage = query(
     attempt(() => agentService().configHistory(agentId, { before, limit: HISTORY_PAGE })),
 )
 
-/** Create a working agent with one credential per provider; the server issues its UUID. */
-export const createAgent = command(
-  v.object({
-    requestId: RequestId,
-    displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)),
-    slug: v.optional(Slug),
-    credentials: v.record(v.string(), CredentialId),
-  }),
-  async ({ requestId, displayName, slug, credentials }) => {
-    const created = await attempt(() =>
-      agentService().createAgent({
-        requestId,
-        displayName,
-        ...(slug ? { slug } : {}),
-        credentials: { primary: credentials },
-      }),
-    )
-    void adminAgents().refresh()
-    return created
-  },
-)
-
 /** Rename an agent; an empty slug removes it. */
 export const renameAgent = command(
   v.object({

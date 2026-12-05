@@ -9,7 +9,11 @@
 import type { Models } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
-import { initialGrantStatements, referenceStatements } from '../../credentials/grants.repository.ts'
+import {
+  heldActiveGrantFences,
+  initialGrantStatements,
+  referenceStatements,
+} from '../../credentials/grants.repository.ts'
 import { validateCredentialRefs } from '../../credentials/validation.ts'
 import type { AgentEnv } from '../../env.ts'
 import { errorText, isConstraintError, safeFailure } from '../../lib/errors.ts'
@@ -177,6 +181,8 @@ export async function createAgent(
     credentials?: unknown
   },
   seed = false,
+  /** The agent whose `create_agent` call this is, recorded in the audit row. */
+  createdBy?: string,
 ): Promise<AgentSummary> {
   const opId = seed ? 'agent.create:installation:seed' : `agent.create:${request.requestId}`
   const earlier = await auditByOpId(call.db, opId)
@@ -195,8 +201,14 @@ export async function createAgent(
     throw new TypeError('MCP tools require explicit assignment after agent creation')
   await validateCredentialRefs(call.db, settings)
   const agentId = uuidv7(call.now)
+  // A creator passes on only active credentials it still holds when the creation commits.
+  const held =
+    createdBy === undefined
+      ? { open: [], close: [] }
+      : heldActiveGrantFences(call.db, createdBy, settings)
   try {
     await runBatch(call.db, [
+      ...held.open,
       insertAgentStatement(call.db, {
         agentId,
         objectName: agentId,
@@ -226,8 +238,13 @@ export async function createAgent(
         action: 'agent.create',
         targetKind: 'agent',
         targetId: agentId,
-        detail: { displayName: request.displayName, slug: request.slug },
+        detail: {
+          displayName: request.displayName,
+          slug: request.slug,
+          ...(createdBy === undefined ? {} : { createdBy }),
+        },
       }),
+      ...held.close,
     ])
   } catch (error) {
     if (!isConstraintError(error)) throw error
@@ -235,6 +252,7 @@ export async function createAgent(
     if (replay !== undefined) {
       return summaryOf(await finishProvisioning(call, replay.targetId))
     }
+    if (createdBy !== undefined) await validateCredentialRefs(call.db, settings, createdBy)
     if (/agents\.slug/.test(errorText(error))) {
       throw new TypeError(`slug is taken: ${request.slug}`)
     }

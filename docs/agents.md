@@ -437,6 +437,9 @@ object has stopped.
   its next model request even when the stop has not reached the object. Configuration reads
   (`getConfig`, `configHistory`) are refused too; the registry row itself stays listed. The object
   stops as with a pause. A repeated delete returns the row.
+  The last working agent that is not `deleting` or `deleted` cannot be deleted
+  (`lifecycle_conflict:`); the update itself checks that another remains, so two deletes cannot
+  both pass. Agents are created only from chat, so one must always be left to create others.
   Writes that check the registry before their batch (renames, configuration versions, credential
   grants and assignments) also open the batch with a fence row that fails the whole batch when the
   agent is `deleting` or `deleted` at commit time, so a delete that lands in between wins. The
@@ -707,13 +710,13 @@ To add a tool:
 1. Implement it in `src/tools/`, in a lowercase hyphenated file such as `current-time.ts`.
 2. Register it in [`src/tools/index.ts`](../packages/agents/src/tools/index.ts).
 
-Agents enable registered tools by name in `tools`. New working agents default to `current_time`,
-`web_search`, `web_fetch`, `mcp_registration`, and `send_outbox`; an explicit applied `tools: []`
-disables optional tools. Optional tools are `current_time`, `contact_agent`, `list_contacts`,
+Agents enable registered tools by name in `tools`. New working agents default to `web_search`,
+`web_fetch`, `mcp_registration`, `send_outbox`, and `create_agent`, and the first agent to
+`current_time` and `create_agent`; an explicit applied `tools: []` disables optional tools. Optional tools are `current_time`, `contact_agent`, `list_contacts`,
 `contact_status`, `contact_result`, `discover_agents`, `web_search`, `web_fetch`, `schedule_task`,
 `list_scheduled_tasks`, `update_scheduled_task`, `cancel_scheduled_task`, `execute_code`,
-`create_artifact`, `read_artifact`, `list_artifacts`, `delete_artifact`, `mcp_registration`, and
-`send_outbox`. The memory and task-progress tools (`memory_search`, `history_search`, `remember`,
+`create_artifact`, `read_artifact`, `list_artifacts`, `delete_artifact`, `mcp_registration`,
+`send_outbox`, and `create_agent`. The memory and task-progress tools (`memory_search`, `history_search`, `remember`,
 `skill_read`, `task_write`, `task_read`) come from the memory extension, not from this list.
 `contact_agent` is bound only in a working agent's registry; the memory agent neither registers it nor
 permits `sendTo`.
@@ -729,12 +732,14 @@ Omit tool names to disable all optional tools.
 `settings.toolPolicy` (`allow`, `ask`, `auto`, `deny`) across optional, memory, and MCP tools
 without blocking the conversation loop:
 
-- **`allow`** (default): executes directly. **`deny`**: rejected by `toolGuardExtension`.
+- **`allow`** (the default, except for `create_agent`, which is `ask` when `toolPolicy` leaves it
+  out): executes directly. **`deny`**: rejected by `toolGuardExtension`. `catalog()` reports each
+  tool's default policy, so editors show the policy that applies.
 - **`ask`**: defers execution before the tool runs.
 - **`auto`**: classifies each call via `classifyToolRisk(toolName, args, isReadOnlyMcp)`. Read-only
   informational, memory, task, and `send_outbox` calls plus read-only MCP selections classify as
-  `low` risk and run automatically; mutating artifacts, `execute_code`, `contact_agent`, schedule
-  mutations, and write-capable (`readOnly: false`) or unknown tools classify as `high` risk and
+  `low` risk and run automatically; mutating artifacts, `execute_code`, `contact_agent`,
+  `create_agent`, schedule mutations, and write-capable (`readOnly: false`) or unknown tools classify as `high` risk and
   defer for approval.
 
 When a call is deferred, Kodama persists a `pending` row in `kodama_deferred_calls` (24-hour TTL),
@@ -748,6 +753,46 @@ which updates the row to `approved` or `denied` and enqueues a `source: 'approva
 `kodama_event_inbox` (`approval-<approvalId>-<decision>`). When the tool is retried with matching
 canonicalized arguments (`stableArgsJson`), `consumeApprovedCall` consumes the single-use `approved`
 row atomically inside a transaction so one approval authorizes exactly one execution.
+
+### Creating agents from chat
+
+There is no form for new agents: the operator asks an agent in chat, and the agent calls
+`create_agent` ([`src/tools/create-agent.ts`](../packages/agents/src/tools/create-agent.ts)) with a
+display name, an optional slug, and the new agent's instructions (`systemPrompt`), plus a model only
+when the operator named one. The new agent always gets the default tools; `extraTools` adds tools
+the operator asked for beyond them. The tool asks for approval unless `toolPolicy` says otherwise,
+so the approval card shows the exact request before anything is created; the agent retries the
+approved call from its resume event.
+
+[`src/agent/create-agent.service.ts`](../packages/agents/src/agent/create-agent.service.ts) builds
+the new agent's settings from the current defaults, the requested fields, and the creator's model
+unless another was named. The new agent gets the creator's credential for that model's provider,
+granted in the creation batch; when the creator has none, the call fails with
+`credential_required:` and nothing is created. Before the call is deferred, the permission wrapper
+runs the same checks (name, slug, model, tools, that the creator still holds an active grant of the
+credential, and that the slug is free), so a request that cannot succeed fails at once instead of
+consuming an approval. The approval reason then names the model, the credential's last four
+characters, and the full tool list. The approval is bound to a digest of the new agent's settings,
+stored as the deferred call's `tool_digest` (which the MCP invalidation sweep leaves alone): a
+retry consumes it only while the creator's model, credential, and tools still produce the same
+settings, and otherwise asks for a new approval; the creation checks the digest once more and
+refuses with `create_agent_changed:` if the settings moved in between. The creation batch opens
+with a fence per passed-on credential that fails the whole batch when, at commit time, the
+creator's grant of it is gone or the credential is no longer active, so an unassignment or a
+revocation that lands after the checks leaves no new agent and no grant (`credential_unavailable:`).
+The `requestId` is derived from the creator and the tool task, so a replayed task returns the agent
+it created. When the creation committed but the approved call was interrupted before its result was
+saved, the approval is already consumed; the precheck sees the creation's audit row for that task
+and lets the replayed call run without one, returning the same agent. The audit row is looked up
+before any other check, so the replay succeeds even after the creator's model or credentials
+changed. Another task never matches that audit row, so it still needs its own approval. The
+version and audit row record `system` as their source, and the audit row's `detail.createdBy`
+names the creator.
+
+`create_agent` is one of the default tools, so agents created since have it. An agent created
+before it was (such as an `assistant` seeded earlier) does not, and seeding again leaves existing
+settings as they are. To create agents from chat on such an installation, open Settings, choose the
+agent, add `"create_agent"` to `tools` in its configuration, and save the new version.
 
 ## RPC contract
 
@@ -1602,7 +1647,8 @@ contract with `import type` from `@kodama/agents/protocol` only.
   the URL fragment (`#settings/<section>`, `#settings/agents/<uuid>`), so Back closes it and a
   link opens it in place. Its sections call the management methods above, the credential methods,
   `usage`, `audit`, and the consistency report through their own remote functions
-  (`pages/settings/api/settings.remote.ts`). Their results are typed in the protocol
+  (`pages/settings/api/settings.remote.ts`). It has no form to create agents; see
+  [Creating agents from chat](#creating-agents-from-chat). Their results are typed in the protocol
   (`CredentialMetadata`, `CredentialCoverage`, `UsageReport`, `AuditPage`), so the UI reads them
   without importing agents code. An agent's configuration history reads older pages of 50, each
   from the oldest version of the page above it as it reads now, so a version saved meanwhile

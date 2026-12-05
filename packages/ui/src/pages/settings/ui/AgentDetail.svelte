@@ -11,6 +11,7 @@
   import * as Table from '#shared/ui/table/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import {
+    adminAgents,
     agentConfig,
     configHistoryPage,
     moveAgent,
@@ -38,6 +39,7 @@
   const rollbacks = requestIds()
 
   const loaded = $derived(agentConfig(agentId))
+  const agents = adminAgents()
   const agent = $derived(loaded.current?.agent)
   const config = $derived(loaded.current?.config)
   /** How many older pages of versions were opened, by agent, so another agent starts from one. */
@@ -195,7 +197,7 @@
     {/if}
 
     <div class="flex flex-wrap gap-2">
-      {#each movesOf(agent) as action (action)}
+      {#each movesOf(agent, agents.current) as action (action)}
         {#if confirms(action)}
           <AlertDialog.Root>
             <AlertDialog.Trigger>{MOVE_WORDS[action]}</AlertDialog.Trigger>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus, Search, Settings } from '@lucide/svelte'
+  import { Search, Settings } from '@lucide/svelte'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -18,7 +18,6 @@
     account,
     onselect,
     onsettings,
-    onnewagent,
     mobile = false,
     now = new Date(),
     class: className,
@@ -38,8 +37,6 @@
     onselect?: (agentId: string) => void
     /** The settings button was pressed, as to open the settings dialog. */
     onsettings?: () => void
-    /** The new-agent button was pressed. */
-    onnewagent?: () => void
     /**
      * The phone's list screen: full width on the page surface under a 「Kodama」 heading, with
      * 40px avatars and no account row; settings move into the header.
@@ -88,15 +85,6 @@
     {/if}
     <Button variant="secondary" size="icon-sm" class="rounded-full bg-background" aria-label="検索">
       <Search aria-hidden="true" strokeWidth={1.75} />
-    </Button>
-    <Button
-      variant="secondary"
-      size="icon-sm"
-      class="rounded-full bg-background"
-      aria-label="新しいエージェント"
-      onclick={onnewagent}
-    >
-      <Plus aria-hidden="true" strokeWidth={1.75} />
     </Button>
     {#if mobile}
       <!-- The phone has no account row, so settings sit with the other header actions. -->

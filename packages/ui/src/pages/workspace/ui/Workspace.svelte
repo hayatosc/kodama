@@ -28,7 +28,6 @@
     flights = [],
     onland,
     onsettings,
-    onnewagent,
     now = new Date(),
     class: className,
   }: {
@@ -71,9 +70,8 @@
     flights?: readonly Flight[]
     /** A letter arrived, or had nowhere on screen to fly. */
     onland?: (id: number) => void
-    /** The list's settings and new-agent buttons, as to open the settings dialog. */
+    /** The list's settings button, as to open the settings dialog. */
     onsettings?: () => void
-    onnewagent?: () => void
     /** The time the list and the activity are written against; mock data passes a fixed one. */
     now?: Date
     /** Classes for the root; it fills the viewport's height (`h-dvh`) unless told otherwise. */
@@ -279,7 +277,6 @@
     currentAgentId={phone.current ? undefined : current?.agentId}
     onselect={choose}
     {onsettings}
-    {onnewagent}
     mobile={phone.current}
     {now}
     class="shrink-0"
