@@ -31,6 +31,21 @@
     if (area.firstElementChild) observer.observe(area.firstElementChild)
     return () => observer.disconnect()
   }
+
+  /**
+   * Chrome leaves a control that is already partly in view where it is when it takes focus, so a
+   * button at the area's edge would stay cut off with its focus ring.
+   */
+  function revealKeyboardFocus(event: FocusEvent): void {
+    const target = event.target
+    if (
+      target instanceof Element &&
+      target !== event.currentTarget &&
+      target.matches(':focus-visible')
+    ) {
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }
 </script>
 
 <!--
@@ -44,6 +59,7 @@
   data-slot="table-container"
   class="relative w-full overflow-x-auto rounded-lg"
   {@attach focusableWhileScrolling}
+  onfocusin={revealKeyboardFocus}
 >
   <table
     bind:this={ref}
