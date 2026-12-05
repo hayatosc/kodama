@@ -20,6 +20,7 @@ import type {
   CredentialRefs,
   RenameAgentRequest,
   RollbackConfigRequest,
+  SubscriptionLoginStart,
   UsageQuery,
   UsageReport,
   DeferredCallView,
@@ -79,10 +80,20 @@ export interface AgentServiceRpc {
     secret: string
   }): Promise<CredentialMetadata>
   credentialCoverage(credentialId: string): Promise<CredentialCoverage>
+  startSubscriptionLogin(provider: 'openai', reauthorizes?: string): Promise<SubscriptionLoginStart>
+  finishSubscriptionLogin(request: {
+    login: string
+    callbackUrl: string
+  }): Promise<CredentialMetadata>
   assignCredential(
     credentialId: string,
     target: string,
   ): Promise<{ credentialId: string; agents: { agentId: string; version: number }[] }>
+  replaceCredential(
+    credentialId: string,
+    agentId: string,
+    replaces: string,
+  ): Promise<{ moved: boolean }>
   unassignCredential(
     credentialId: string,
     agentId: string,

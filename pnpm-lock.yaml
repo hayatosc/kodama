@@ -216,6 +216,9 @@ importers:
       '@earendil-works/pi-durable':
         specifier: 1.2.0
         version: 1.2.0(@aws-sdk/credential-provider-node@3.972.86)(@smithy/signature-v4@5.7.4)(supports-color@10.2.2)(undici@7.29.1)(ws@8.22.0)(zod@4.6.5)
+      jose:
+        specifier: 6.2.19
+        version: 6.2.19
       reylo:
         specifier: ^0.7.0
         version: 0.7.0

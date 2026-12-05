@@ -31,13 +31,13 @@
     currentChoice,
     formatTime,
     PROVIDER_PATTERN,
-    reauthCommand,
     requestIds,
     type RevokeImpact,
   } from '../model/admin.js'
   import { report } from '../model/feedback.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import ReadFailed from './ReadFailed.svelte'
+  import SubscriptionLogin from './SubscriptionLogin.svelte'
   import type { CredentialMetadata } from '@kodama/agents/protocol'
 
   const list = credentials()
@@ -57,6 +57,7 @@
     agents: () => readAgents(),
   })
   let revokingNow = $state(false)
+  let login: SubscriptionLogin | undefined = $state()
   /** An unassignment waiting for the operator to confirm it despite a version not applied yet. */
   let unassigning: { credential: CredentialMetadata; agentId: string } | undefined = $state()
 
@@ -167,21 +168,25 @@
       <Callout.Title>
         {nameOf(credential)}は再ログインが必要です
       </Callout.Title>
-      <Callout.Description>
-        ローカル開発環境では <code class="mono-sm">{reauthCommand(credential)}</code>
-        でログインし直し、表示された新しい ID をこの認証情報を使っていたエージェントに割り当ててください。デプロイした環境では、この画面からログインし直すことはできません。
-      </Callout.Description>
+      {#if credential.provider === 'openai'}
+        <Callout.Description>
+          <Button
+            size="sm"
+            variant="secondary"
+            onclick={() => void login?.begin({ credential, name: nameOf(credential) })}
+          >
+            再ログイン
+          </Button>
+        </Callout.Description>
+      {/if}
     </Callout.Root>
   {/each}
+
+  <SubscriptionLogin bind:this={login} {names} />
 
   <Card.Root>
     <Card.Header>
       <Card.Title>API キーを登録</Card.Title>
-      <Card.Description>
-        ChatGPT のサブスクリプションは、ローカル開発環境で
-        <code class="mono-sm">pnpm agent credentials login --provider openai</code>
-        を実行して登録します。
-      </Card.Description>
     </Card.Header>
     <Card.Content>
       <form class="grid gap-4 sm:grid-cols-[12rem_1fr_auto] sm:items-end" onsubmit={register}>

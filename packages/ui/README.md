@@ -125,9 +125,11 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   its own Toaster. `api/settings.remote.ts` holds its remote functions: the registry and lifecycle moves (pause, resume, archive, restore,
   delete), renaming agents, configuration versions (a JSON editor written on top of
   the version it was loaded from, and rollback, with older versions read a page at a time),
-  credentials (register an API key once, assign, revoke after reading who it reaches, and
-  unassign, a revoked one too), usage with its freshness (an amount nothing reported reads
-  「不明」, and one with partial or unknown attempts ends in 「以上」), the audit log, and
+  credentials (register an API key once, sign in with ChatGPT by pasting the callback address,
+  log in again for a `needs_reauth` credential and move its agents to the new one, assign, revoke
+  after reading who it reaches, and unassign, a revoked one too), usage with its freshness (an
+  amount nothing reported reads 「不明」, and one with partial or unknown attempts ends in 「以上」),
+  the audit log, and
   the consistency report. `model/admin.ts` holds their words, the moves each state allows (mirroring
   the agents' lifecycle table), and formatting. The workspace's settings button opens it. There is
   no form to create an agent: the operator asks an agent in chat, and its `create_agent` call waits
@@ -252,7 +254,7 @@ The mockups are built in small steps, each reviewed in Storybook before the next
 10. **Settings** (done): before the seed, the empty workspace creates the first agent with the
     newest active credential of each provider once one is registered. A modal over the workspace
     with agents (lifecycle moves with confirmation; new agents come from `create_agent` in chat),
-    credentials (registration, assignment, coverage-aware revocation, the re-login
-    command for `needs_reauth`), usage, audit, and consistency, and each agent's view with renaming,
+    credentials (API keys, Sign in with ChatGPT and re-login for `needs_reauth`, assignment,
+    coverage-aware revocation), usage, audit, and consistency, and each agent's view with renaming,
     the configuration editor, and version history with rollback. The UI only offers what the server would allow;
     `AgentService` enforces every rule.

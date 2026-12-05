@@ -490,6 +490,14 @@ export interface CredentialMetadata {
   lastRefreshFailureCategory: 'rejected' | 'transient' | 'malformed' | 'failed' | null
 }
 
+/** A started ChatGPT sign-in: the address to open, and what finishing it needs back. */
+export interface SubscriptionLoginStart {
+  authorizationUrl: string
+  /** Sealed for the agents Worker; pass it back unchanged with the address the browser ended on. */
+  login: string
+  expiresAt: number
+}
+
 /** Who a credential reaches: current versions that select it, and agents granted it. */
 export interface CredentialCoverage {
   credential: CredentialMetadata

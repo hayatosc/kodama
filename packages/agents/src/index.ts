@@ -18,7 +18,12 @@ import {
 import { manageMcpOAuth, recoverMcpOAuth } from './mcp/authorization/operations.service.ts'
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import * as credentialFlows from './credentials/management.service.ts'
-import { assignCredential } from './credentials/assignments.service.ts'
+import { assignCredential, replaceCredential } from './credentials/assignments.service.ts'
+import { forgetExpiredSubscriptionLogins } from './credentials/subscription-login.repository.ts'
+import {
+  finishSubscriptionLogin,
+  startSubscriptionLogin,
+} from './credentials/subscription-login.ts'
 import type { AgentEnv } from './env.ts'
 import type {
   AgentSnapshotResponse,
@@ -59,6 +64,7 @@ import { managementDb } from './control-plane/db.ts'
 import type { AgentUse } from './control-plane/lifecycle.ts'
 import { admitAgent, isRemovedAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
+import { UUID_PATTERN } from './lib/uuid.ts'
 import { agentScope, memoryDb } from './memory/store/db.ts'
 import { listScopeMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
@@ -117,8 +123,8 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   /**
    * The daily cron trigger: push configuration versions the objects have not applied, ingest usage,
-   * purge deleted agents whose grace period has passed, check consistency, then the memory agent
-   * consolidates what changed in the last day.
+   * purge deleted agents whose grace period has passed, forget expired ChatGPT logins, check
+   * consistency, then the memory agent consolidates what changed in the last day.
    */
   override async scheduled(controller: ScheduledController): Promise<void> {
     try {
@@ -143,6 +149,15 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       if (purge.pending > 0) console.warn('Deleted agents still being purged', purge)
     } catch (error) {
       console.error('Agent purge failed', safeFailure(error))
+    }
+    try {
+      // Tokens kept for a login whose finish never came back must not wait for another finish.
+      await forgetExpiredSubscriptionLogins(
+        managementDb(this.env.MANAGEMENT_DB),
+        controller.scheduledTime,
+      )
+    } catch (error) {
+      console.error('Forgetting expired subscription logins failed', safeFailure(error))
     }
     try {
       const report = await checkConsistency({ ...this.#systemCall(), env: this.env })
@@ -480,6 +495,29 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     )
   }
 
+  /**
+   * Start signing in with a provider subscription (ChatGPT): the address to open, and a sealed
+   * login to pass back with the address the browser ends on. With `reauthorizes`, it signs in
+   * again for that credential.
+   */
+  async startSubscriptionLogin(provider: string, reauthorizes?: string) {
+    return credentialFlows.credentialRpc(async () => {
+      if (
+        reauthorizes !== undefined &&
+        (typeof reauthorizes !== 'string' || !UUID_PATTERN.test(reauthorizes))
+      )
+        throw new TypeError('reauthorizes must be a credential ID')
+      return startSubscriptionLogin(this.#call(), this.env, provider, reauthorizes)
+    })
+  }
+
+  /** Register the subscription from the pasted callback address; repeating it is a no-op. */
+  async finishSubscriptionLogin(request: unknown) {
+    return credentialFlows.credentialRpc(async () =>
+      finishSubscriptionLogin(this.#call(), this.env, request),
+    )
+  }
+
   /** List credential metadata under the common management caller contract. */
   async listCredentials() {
     return credentialFlows.credentialRpc(async () => credentialFlows.listCredentials(this.#call()))
@@ -504,6 +542,19 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return credentialFlows.credentialRpc(async () =>
       assignCredential(this.#call(), credentialId, target),
     )
+  }
+
+  /**
+   * Move one agent from `replaces` to `credentialId`, only while it still selects `replaces` when
+   * the move commits; after a login again, an agent that chose another credential keeps it.
+   */
+  async replaceCredential(credentialId: string, agentId: string, replaces: string) {
+    return credentialFlows.credentialRpc(async () => {
+      // Without it, the move would assign the credential whatever the agent selects.
+      if (typeof replaces !== 'string' || !UUID_PATTERN.test(replaces))
+        throw new TypeError('replaces must be a credential ID')
+      return replaceCredential(this.#call(), credentialId, parseAgentId(agentId), replaces)
+    })
   }
 
   /** Remove one agent's permission and selection without revoking other agents' access. */
