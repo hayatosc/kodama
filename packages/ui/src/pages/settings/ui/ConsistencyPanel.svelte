@@ -56,11 +56,11 @@
         <Callout.Title>
           {current.failed.length > 0
             ? '失敗したチェックがあります'
-            : '残りは次回のチェックで続けます'}
+            : '一部のチェックが終わっていません'}
         </Callout.Title>
         {#if current.failed.length > 0}
           <Callout.Description>
-            {current.failed.map((check) => CHECK_WORDS[check]).join('、')} は次回のチェックで再開します。
+            {current.failed.map((check) => CHECK_WORDS[check]).join('、')}
           </Callout.Description>
         {/if}
       </Callout.Root>
