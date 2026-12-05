@@ -2,7 +2,7 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createAgentModels } from '../../control-plane/models.ts'
-import { validateCredentialRefs } from '../../credentials/validation.ts'
+import { requireProviderCredential } from '../../credentials/validation.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
   desiredSettings,
@@ -128,17 +128,11 @@ describe('MCP assignments', () => {
     expect((await mcpServer(management, server.serverId)).stale).toBe(false)
   })
 
-  it('never admits an MCP envelope into provider credential references', async () => {
-    const { agentId, server, credential } = await fixture()
-    const settings = await desiredSettings(agentId)
-    await expect(
-      validateCredentialRefs(management, {
-        ...settings,
-        credentials: {
-          primary: { ...settings.credentials?.primary, [server.serverId]: credential.credentialId },
-        },
-      }),
-    ).rejects.toThrow('invalid credential reference')
+  it('never resolves an MCP envelope as a model provider credential', async () => {
+    const { server } = await fixture()
+    await expect(requireProviderCredential(management, server.serverId)).rejects.toThrow(
+      'credential_unavailable',
+    )
   })
   it('registration and inspection publish nothing; explicit assignment creates a pinned version', async () => {
     const { call, agentId, selection, tool } = await fixture()

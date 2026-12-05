@@ -129,12 +129,6 @@ export interface MemoryPolicy {
   remember: boolean
 }
 
-/** One explicit credential per Pi provider, with no alternate credential resolution. */
-export interface CredentialRefs {
-  /** The credential each provider uses. */
-  primary: Record<string, string>
-}
-
 /** One immutable configuration version of an agent. */
 export interface AgentSettings extends AgentConfig {
   /** The shape of this object; 1 is the only one. */
@@ -142,7 +136,6 @@ export interface AgentSettings extends AgentConfig {
   description?: string
   labels?: string[]
   memoryPolicy: MemoryPolicy
-  credentials?: CredentialRefs
   /** Per registered tool; a tool missing here is allowed. */
   toolPolicy?: Record<string, 'allow' | 'ask' | 'auto' | 'deny'>
 }
@@ -198,8 +191,6 @@ export interface CreateAgentRequest {
   requestId: string
   displayName: string
   slug?: string
-  /** Explicit initial references, overriding the references in settings when provided. */
-  credentials?: CredentialRefs
   /** Version 1; the current defaults when left out. */
   settings?: AgentSettings
 }

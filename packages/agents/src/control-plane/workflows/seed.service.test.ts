@@ -5,7 +5,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
-import { credentialCall, testCredentialRefs } from '../../testing/credentials.ts'
+import { revokeCredential } from '../../credentials/management.service.ts'
+import { credentialCall, registerTestCredentials } from '../../testing/credentials.ts'
 import { agentService, management, seedOnce } from '../../testing/management.ts'
 import { activeContents, memoryAgent } from '../../testing/memory.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from '../../testing/model.ts'
@@ -34,12 +35,11 @@ async function firstAgent() {
 
 describe('seed', () => {
   it.each(['openai', 'xai', 'all'])(
-    'rejects missing %s references without creating agents or changing identity',
+    'rejects a missing %s credential without creating agents or changing identity',
     async (missing) => {
       // The memory-test helper seeds in beforeAll; exercise a genuinely fresh installation.
       const tables = [
         'audit_log',
-        'agent_credential_refs',
         'credential_grants',
         'agent_config_versions',
         'agents',
@@ -49,23 +49,28 @@ describe('seed', () => {
         management,
         tables.map((table) => management.prepare(`DELETE FROM ${table}`)),
       )
-      const refs = await testCredentialRefs()
-      if (missing === 'all') refs.primary = {}
-      else delete refs.primary[missing]
       const call = credentialCall()
+      const ids = await registerTestCredentials()
+      for (const provider of missing === 'all' ? ['openai', 'xai'] : [missing]) {
+        const credentialId = ids[provider]
+        if (!credentialId) throw new Error(`Missing ${provider} test credential`)
+        await revokeCredential(call, credentialId)
+      }
       const identity = await listAllSystemSettings(management)
       await expect(
-        seed(
-          {
-            ...call,
-            env: { ...env, MEMORY_MODEL_PROVIDER: 'xai', MEMORY_MODEL_ID: 'grok-4.3' },
-          },
-          refs,
-        ),
+        seed({
+          ...call,
+          env: { ...env, MEMORY_MODEL_PROVIDER: 'xai', MEMORY_MODEL_ID: 'grok-4.3' },
+        }),
       ).rejects.toThrow('credential_unavailable')
       expect(await listAllAgents(management)).toEqual([])
       expect(await listAllSystemSettings(management)).toEqual(identity)
-      await exports.default.seed(await testCredentialRefs())
+      await runBatch(management, [
+        management.prepare('DELETE FROM audit_log'),
+        management.prepare('DELETE FROM credentials'),
+      ])
+      await registerTestCredentials()
+      await exports.default.seed()
     },
   )
 

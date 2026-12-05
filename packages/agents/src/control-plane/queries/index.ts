@@ -6,7 +6,6 @@
 import deleteAgentWriteFence from './delete_agent_write_fence.sql'
 import deletePurgeConfigVersions from './delete_purge_config_versions.sql'
 import deletePurgeCredentialGrants from './delete_purge_credential_grants.sql'
-import deletePurgeCredentialRefs from './delete_purge_credential_refs.sql'
 import deletePurgeMcpAssignments from './delete_purge_mcp_assignments.sql'
 import deletePurgeMcpIntents from './delete_purge_mcp_intents.sql'
 import deletePurgeMcpProposals from './delete_purge_mcp_proposals.sql'
@@ -67,7 +66,6 @@ export const queries = {
   deleteAgentWriteFence,
   deletePurgeConfigVersions,
   deletePurgeCredentialGrants,
-  deletePurgeCredentialRefs,
   deletePurgeMcpAssignments,
   deletePurgeMcpIntents,
   deletePurgeMcpProposals,

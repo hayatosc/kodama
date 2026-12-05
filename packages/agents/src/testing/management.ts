@@ -8,11 +8,9 @@ import { defaultAgentSettings } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { findAgentById, insertAgentStatement } from '../control-plane/registry.repository.ts'
 import { insertConfigVersionStatement } from '../control-plane/versions.repository.ts'
-import { referenceStatements } from '../credentials/grants.repository.ts'
-import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import type { AgentSettings, AgentStatus, ConfigWriteResult, SeedResult } from '../protocol.ts'
-import { grantTestCredentials, testCredentialRefs } from './credentials.ts'
+import { registerTestCredentials } from './credentials.ts'
 import { updateAgentStatus } from './test-db.repository.ts'
 
 /** The management database of the tests. */
@@ -30,7 +28,7 @@ export function forgetSeed(): void {
 
 /** The seed's result; the first call of a test file seeds. */
 export function seedOnce(): Promise<SeedResult> {
-  seeded ??= testCredentialRefs().then((refs) => agentService().seed(refs))
+  seeded ??= registerTestCredentials().then(() => agentService().seed())
   return seeded
 }
 
@@ -40,13 +38,13 @@ export async function caller(): Promise<void> {
 }
 
 /**
- * A new active working agent, written to the registry directly so RPC tests stay fast; its object
- * starts on the first call with the default configuration and no version. Use
- * `agentService().createAgent` to test creation itself.
+ * A new active working agent, written to the registry directly so RPC tests stay fast, with
+ * `version` as its version 1, or no version when it is `false`. Use `agentService().createAgent`
+ * to test creation itself.
  */
 export async function newAgentId(
   agentId: string = uuidv7(),
-  withCredentials = true,
+  version: AgentSettings | false = defaultAgentSettings(env),
 ): Promise<string> {
   await seedOnce()
   const now = Date.now()
@@ -57,27 +55,20 @@ export async function newAgentId(
     displayName: `test ${agentId.slice(0, 8)}`,
     slug: null,
     status: 'active',
-    currentVersion: withCredentials ? 1 : 0,
+    currentVersion: version ? 1 : 0,
     createdAt: now,
     updatedAt: now,
   }).run()
-  if (!withCredentials) return agentId
-  const settings = {
-    ...defaultAgentSettings(env),
-    credentials: await grantTestCredentials(agentId),
-  }
-  await runBatch(management, [
-    insertConfigVersionStatement(management, {
-      agentId,
-      version: 1,
-      settingsJson: JSON.stringify(settings),
-      schemaVersion: 1,
-      source: 'system',
-      comment: null,
-      createdAt: now,
-    }),
-    ...referenceStatements(management, agentId, settings),
-  ])
+  if (!version) return agentId
+  await insertConfigVersionStatement(management, {
+    agentId,
+    version: 1,
+    settingsJson: JSON.stringify(version),
+    schemaVersion: 1,
+    source: 'system',
+    comment: null,
+    createdAt: now,
+  }).run()
   return agentId
 }
 

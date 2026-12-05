@@ -34,7 +34,7 @@ packages/agents/
     index.ts                AgentService: the service-binding RPC entrypoint and cron handler
     control-plane/          management D1: queries/, *.repository.ts, *.service.ts, config, models
       workflows/            registry, configuration versions, seed, reconciliation, usage flows
-    credentials/            encrypted vault (queries/, *.repository.ts, *.service.ts), OAuth, grants
+    credentials/            encrypted vault (queries/, *.repository.ts, *.service.ts), OAuth, MCP grants
     artifacts/              artifact files service (files.service.ts)
     mcp/                    MCP client authorization, connection, registration, and invocation
     env.ts                  the Worker's bindings, as a type
@@ -147,23 +147,23 @@ If Pi's storage fails, the object aborts and is recreated on the next request.
 Code in `src/` is split into layers. A layer imports only itself and the layers below it, so a file's
 imports say where it sits.
 
-| Layer              | Paths                                                                                                                                                                                                | May import                                                                              |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| lib                | `src/lib/`                                                                                                                                                                                           | nothing in `src/`                                                                       |
-| contracts          | `src/env.ts`, `src/protocol.ts`, `src/validation.ts`                                                                                                                                                 | lib                                                                                     |
-| settings           | `src/control-plane/config.ts`, `src/control-plane/models.ts`                                                                                                                                         | lib, contracts, tool registry                                                           |
-| memory contracts   | `src/memory/jobs.ts`, `src/memory/skills.ts`                                                                                                                                                         | lib                                                                                     |
-| storage            | `sql/`, `src/agent/local-db/`                                                                                                                                                                        | lib, memory contracts                                                                   |
-| management         | `src/control-plane/`, except `workflows/`                                                                                                                                                            | lib, contracts, settings, storage                                                       |
-| credential storage | `src/credentials/`, except the management flows below                                                                                                                                                | lib, contracts, settings, storage, management                                           |
-| memory store       | `src/memory/store/`                                                                                                                                                                                  | lib, storage, memory contracts                                                          |
-| memory             | the rest of `src/memory/`                                                                                                                                                                            | lib, contracts, storage, memory store                                                   |
-| runtime            | `src/agent/runtime/`                                                                                                                                                                                 | lib, contracts, settings, storage, management, credential storage, memory store, memory |
-| tools              | `src/tools/`                                                                                                                                                                                         | all of the above                                                                        |
-| agent              | `src/agent/`                                                                                                                                                                                         | all of the above                                                                        |
-| system agents      | `src/agent/dedicated/`                                                                                                                                                                               | all of the above, including Agent                                                       |
-| management service | `src/control-plane/workflows/`, `src/credentials/management.service.ts`, `src/credentials/assignments.service.ts`, `src/credentials/invalidation.service.ts`, `src/credentials/bootstrap.service.ts` | all of the above                                                                        |
-| entrypoint         | `src/index.ts`, `src/agent-object.ts`                                                                                                                                                                | all of the above                                                                        |
+| Layer              | Paths                                                                                                                                                      | May import                                                                              |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| lib                | `src/lib/`                                                                                                                                                 | nothing in `src/`                                                                       |
+| contracts          | `src/env.ts`, `src/protocol.ts`, `src/validation.ts`                                                                                                       | lib                                                                                     |
+| settings           | `src/control-plane/config.ts`, `src/control-plane/models.ts`                                                                                               | lib, contracts, tool registry                                                           |
+| memory contracts   | `src/memory/jobs.ts`, `src/memory/skills.ts`                                                                                                               | lib                                                                                     |
+| storage            | `sql/`, `src/agent/local-db/`                                                                                                                              | lib, memory contracts                                                                   |
+| management         | `src/control-plane/`, except `workflows/`                                                                                                                  | lib, contracts, settings, storage                                                       |
+| credential storage | `src/credentials/`, except the management flows below                                                                                                      | lib, contracts, settings, storage, management                                           |
+| memory store       | `src/memory/store/`                                                                                                                                        | lib, storage, memory contracts                                                          |
+| memory             | the rest of `src/memory/`                                                                                                                                  | lib, contracts, storage, memory store                                                   |
+| runtime            | `src/agent/runtime/`                                                                                                                                       | lib, contracts, settings, storage, management, credential storage, memory store, memory |
+| tools              | `src/tools/`                                                                                                                                               | all of the above                                                                        |
+| agent              | `src/agent/`                                                                                                                                               | all of the above                                                                        |
+| system agents      | `src/agent/dedicated/`                                                                                                                                     | all of the above, including Agent                                                       |
+| management service | `src/control-plane/workflows/`, `src/credentials/management.service.ts`, `src/credentials/invalidation.service.ts`, `src/credentials/bootstrap.service.ts` | all of the above                                                                        |
+| entrypoint         | `src/index.ts`, `src/agent-object.ts`                                                                                                                      | all of the above                                                                        |
 
 Some consequences:
 
@@ -430,15 +430,13 @@ object has stopped.
   version it read, so a delete that read a state the agent has since left and come back to decides
   again and counts the seven days from the row it moves. From then on everything is refused: chat,
   reads through `AgentService`, configuration writes and renames, reservations, inbox events,
-  messages from other agents, memory jobs about the agent, credential grants and assignments
-  (`credential_unavailable:`; `assignCredential(…, 'all')` skips deleted agents), and model
-  requests with its credentials: the object's credential store reads the registry on every
+  messages from other agents, memory jobs about the agent, and model requests with its provider's
+  credential: the object's credential store reads the registry on every
   resolution and refuses any agent whose state stops external calls, so a running turn is refused
   its next model request even when the stop has not reached the object. Configuration reads
   (`getConfig`, `configHistory`) are refused too; the registry row itself stays listed. The object
   stops as with a pause. A repeated delete returns the row.
-  Writes that check the registry before their batch (renames, configuration versions, credential
-  grants and assignments) also open the batch with a fence row that fails the whole batch when the
+  Writes that check the registry before their batch (renames and configuration versions) also open the batch with a fence row that fails the whole batch when the
   agent is `deleting` or `deleted` at commit time, so a delete that lands in between wins. The
   object's copy of its state never leaves `deleting` or `deleted`, so a late writer holding an
   older state cannot reopen it. When stopping the object fails at delete time, the daily cron
@@ -494,8 +492,9 @@ the `deleted` row when the object wakes, erases what waking it created, and is r
 
 ### Seed
 
-`AgentService.seed(credentials?)` ([`src/control-plane/workflows/seed.service.ts`](../packages/agents/src/control-plane/workflows/seed.service.ts))
-creates the initial agents idempotently. Fresh agents require explicit credential references.
+`AgentService.seed()` ([`src/control-plane/workflows/seed.service.ts`](../packages/agents/src/control-plane/workflows/seed.service.ts))
+creates the initial agents idempotently. A fresh seed requires a credential for each default model's
+provider.
 The stable `install_id` UUID v7 is initialized lazily on first use by registration, login or seed;
 it does not imply any agents exist. Seed ensures these rows:
 
@@ -522,22 +521,22 @@ limited for being that kind. An actor becomes a `principals` row on its first ca
 is recorded as the author of versions, the owner of agents it creates, and the actor of audit
 rows; a disabled principal is refused with `forbidden:`. Roles and permissions are issue #7.
 
-| Method                                                                           | Result                                                                       |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `getInstallationId(actor)`                                                       | lazily initialized stable installation UUID, without creating agents         |
-| `seed(credentials?)`                                                             | the starting rows; `{ installId, memoryAgentId }`                            |
-| `createAgent(actor, { requestId, displayName, slug?, settings?, credentials? })` | a new working agent with a server-issued UUID v7                             |
-| `listAgents(actor, { kind?, status? })`                                          | registry rows, newest first                                                  |
-| `getAgent(actor, agentId)`                                                       | one registry row                                                             |
-| `resolveAgent(actor, ref)`                                                       | the agent a UUID, slug, or unique prefix names                               |
-| `renameAgent(actor, agentId, { displayName?, slug? })`                           | the row after the change; `slug: null` removes the slug                      |
-| `getConfig(actor, agentId)`                                                      | the desired version                                                          |
-| `updateConfig(actor, agentId, request)`                                          | `{ version, apply }` (see [Configuration versions](#configuration-versions)) |
-| `rollbackConfig(actor, agentId, request)`                                        | `{ version, apply }`                                                         |
-| `configHistory(actor, agentId, page)`                                            | versions, newest first                                                       |
-| `pauseAgent(agentId)`, `resumeAgent(agentId)`                                    | the row after the move (see [Lifecycle](#lifecycle))                         |
-| `archiveAgent(agentId)`, `restoreAgent(agentId)`                                 | the row after the move                                                       |
-| `deleteAgent(agentId)`                                                           | the `deleting` row, with `purgeAfter`                                        |
+| Method                                                             | Result                                                                       |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `getInstallationId(actor)`                                         | lazily initialized stable installation UUID, without creating agents         |
+| `seed()`                                                           | the starting rows; `{ installId, memoryAgentId }`                            |
+| `createAgent(actor, { requestId, displayName, slug?, settings? })` | a new working agent with a server-issued UUID v7                             |
+| `listAgents(actor, { kind?, status? })`                            | registry rows, newest first                                                  |
+| `getAgent(actor, agentId)`                                         | one registry row                                                             |
+| `resolveAgent(actor, ref)`                                         | the agent a UUID, slug, or unique prefix names                               |
+| `renameAgent(actor, agentId, { displayName?, slug? })`             | the row after the change; `slug: null` removes the slug                      |
+| `getConfig(actor, agentId)`                                        | the desired version                                                          |
+| `updateConfig(actor, agentId, request)`                            | `{ version, apply }` (see [Configuration versions](#configuration-versions)) |
+| `rollbackConfig(actor, agentId, request)`                          | `{ version, apply }`                                                         |
+| `configHistory(actor, agentId, page)`                              | versions, newest first                                                       |
+| `pauseAgent(agentId)`, `resumeAgent(agentId)`                      | the row after the move (see [Lifecycle](#lifecycle))                         |
+| `archiveAgent(agentId)`, `restoreAgent(agentId)`                   | the row after the move                                                       |
+| `deleteAgent(agentId)`                                             | the `deleting` row, with `purgeAfter`                                        |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
 and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. The activation and its `agent.activate` audit row are written only while the row is still `provisioning`, so a delete that lands first leaves no activation. Reusing
@@ -584,8 +583,8 @@ interface AgentSettings {
   `memoryPolicy.remember: false` blocks the `remember` tool.
 - `toolPolicy` sets per-tool permissions (`allow`, `ask`, `auto`, or `deny`); a tool not listed is
   allowed (`allow`). See [Tool approvals](#tool-approvals).
-- `credentials` explicitly selects credential UUIDs by Pi provider ID; grants and revocation
-  are checked at use. No spend-budget configuration or cost-based enforcement exists.
+- Settings hold no credentials: the agent uses the one credential of its model's provider, checked
+  at use. No spend-budget configuration or cost-based enforcement exists.
 - The status, display name, and slug are registry columns, not version fields.
 
 A new agent's version 1 holds the defaults of its creation: the model `DEFAULT_MODEL_PROVIDER` and
@@ -672,18 +671,20 @@ and model catalogs. Provider and model IDs come from the installed Pi catalog, s
 updates the catalog.
 
 Provider credentials live only in the management D1 vault, envelope-encrypted with a per-row
-DEK wrapped by the single `CREDENTIAL_KEK_V1`. Configuration carries credential UUIDs,
-never values. `AgentService` methods register, assign, revoke and replace both credential kinds;
+DEK wrapped by the single `CREDENTIAL_KEK_V1`. Each provider has one credential; configuration
+names only the provider. `AgentService` methods register (replacing the provider's previous
+credential) and revoke both credential kinds;
 any registered agent may call them, with its identity recorded in audit. See
 [credentials.md](credentials.md) for authorization, auditing, cache bounds and the KEK runbook.
 
-Working agents and the memory agent use the same D1 `CredentialStore`. Resolution uses the
-version's sole provider reference and requires a usable grant. Missing, revoked, unassigned, or
-`needs_reauth` credentials stop the request with `credential_unavailable`. OAuth credentials inside
+Working agents and the memory agent use the same D1 `CredentialStore`. Resolution looks up the
+current credential of the model's provider. A provider without a credential, or with a revoked or
+`needs_reauth` one, stops the request with `credential_unavailable`. OAuth credentials inside
 Pi's five-minute preemptive window refresh under the D1 row lease; the holder rechecks the current
 row so concurrent resolutions refresh only once. Terminal refresh errors persist `needs_reauth`
 with an audit row; transient failures stop the request without invalidating the credential. Creation
-and configuration updates validate assignments; `sendMessage` checks authentication before admitting
+and configuration updates that move an agent to another provider require that provider to have a
+credential; `sendMessage` checks authentication before admitting
 input. No environment variable, local credential file, shared default, or implicit provider fallback
 is consulted.
 
@@ -714,7 +715,7 @@ disables optional tools. Optional tools are `current_time`, `contact_agent`, `li
 permits `sendTo`.
 
 Locally, `pnpm agent tools assistant current_time contact_agent` replaces the optional tool selection
-through the versioned configuration API, preserving the other settings and credential references.
+through the versioned configuration API, preserving the other settings.
 Omit tool names to disable all optional tools.
 
 ### Tool approvals
@@ -895,7 +896,7 @@ terminal `failed`/`cancelled`/`unanswered`, or
 `pending`. Timeout, transport uncertainty, or sender cancellation does not cancel accepted receiver
 work. Pending is not a reason to resend. The `contact` alarm retries dispatch and result collection;
 current sender permissions and target admission are rechecked before a new admission. The receiver's
-`sendMessage` also checks assigned credential availability before admission; this is not a guarantee
+`sendMessage` also checks that its provider has a usable credential before admission; this is not a guarantee
 of provider-side authentication. A later provider failure can produce a terminal `unanswered` receipt.
 The first sender terminal result and `recordNotification` commit in one SQLite transaction before
 the receiver acknowledges collection. The shared schedule alarm is armed for notification retention
@@ -1314,22 +1315,14 @@ pnpm agent credentials add --provider openai --key-from-env OPENAI_API_KEY
 pnpm agent credentials add --provider openai < /secure/path/openai-key
 pnpm agent credentials list
 # Alternatively, run credentials login --provider openai before seed.
-# Use the credentialId returned by registration or login:
-pnpm agent seed --credential <credential-id>
-pnpm agent create second --name "Second agent" --credential <credential-id>
+pnpm agent seed
+pnpm agent create second --name "Second agent"
 pnpm agent list
 pnpm agent send assistant "Hello!"
 pnpm agent send second "Hello from the second agent!"
 pnpm agent snapshot second
-# Alternative authentication: complete Sign in with ChatGPT in your browser.
+# Sign in with ChatGPT instead; this replaces the openai API key for every agent on openai.
 pnpm agent credentials login --provider openai
-# Switch existing agents explicitly to the newly returned OAuth credentialId:
-pnpm agent credentials assign <oauth-credential-id> assistant
-pnpm agent credentials assign <oauth-credential-id> second
-# For memory, use its UUID from `pnpm agent list`:
-pnpm agent credentials assign <oauth-credential-id> <memory-agent-uuid>
-# Revoke the previous credential only after replacing every reference:
-pnpm agent credentials revoke <old-credential-id>
 pnpm agent send assistant "Continue the conversation."
 pnpm agent snapshot assistant
 pnpm agent notifications assistant --unread --limit 20
@@ -1351,14 +1344,13 @@ The CLI works like this:
 
 - `<agent>` is a UUID, a slug, or a unique UUID prefix. `seed` creates the first agent, slug
   `assistant`. `create` uses current server defaults; its display name defaults to its slug.
-  Fresh agents require explicit `--credential ID` references for their model providers; repeat the
-  option once per provider when defaults differ. No credential is automatically selected. Repeated
-  seed preserves existing agents and can omit the references when nothing needs creating.
+  Each provider has one credential, which every agent on that provider uses; a fresh agent's
+  provider must have one. Repeated seed preserves existing agents.
   `list` includes every registered working and dedicated agent, with its UUID, optional slug,
   display name, status, and desired/applied configuration versions. Results are JSON.
 - Credential registration is write-only. Listing returns only metadata (ID, kind, provider, status,
-  fingerprint, last4 and timestamps), never key or token values. Assign/unassign update configuration
-  through the existing management RPCs; revoke immediately prevents further resolution. Configure
+  fingerprint, last4 and timestamps), never key or token values. Adding a key or logging in for a
+  provider replaces its previous credential; revoke immediately prevents further resolution. Configure
   `CREDENTIAL_KEK_V1` in the local Worker before registration; the CLI never manages Worker Secrets.
   `.dev.vars` must contain only the KEK and non-secret local settings, never provider API keys.
   The CLI does not load credentials from `.dev.vars`: supply a temporary key variable in your
@@ -1369,14 +1361,13 @@ The CLI works like this:
   is occupied, cancel the other login first. A remote browser can paste the full redirect URL back
   into the CLI. Login validates the issued client ID and `chatgpt.tokens.use.direct` scope, then
   registers an `oauth_subscription` through the same write-only endpoint. No `auth.json` is written.
-  Login never seeds agents: pass the returned ID to `seed --credential ID` or `create --credential ID`,
-  or assign it to an existing agent. Registration itself also lazily initializes identity, without
+  Login never seeds agents; it replaces the openai credential, which existing agents on openai use
+  from their next model call. Registration itself also lazily initializes identity, without
   creating agents. Browser completion requires the owner; automated tests
   exercise Pi's real authorization/manual-redirect flow with a mocked token endpoint.
 - `dev seed-credentials < /secure/path/provider-keys.json` remains a bootstrap shortcut: the JSON
-  maps provider IDs to keys, which are encrypted into local D1 and assigned to working and memory
-  agents. To assign memory separately, use its UUID from `list`. Keep input files outside the
-  repository with mode 0600.
+  maps provider IDs to keys, which are encrypted into local D1, each replacing its provider's
+  credential, before seeding. Keep input files outside the repository with mode 0600.
 - The same agent keeps its conversation in local Durable Object storage.
 - `send` prints assistant text as it arrives, prints request IDs on stderr, and exits nonzero on a
   model failure or an interrupted stream. `--events` prints the JSON events instead.

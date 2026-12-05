@@ -9,12 +9,17 @@ import {
   updateLeasedCredentialFields,
 } from '../testing/test-db.repository.ts'
 import { recordRefreshFailure } from './health.service.ts'
-import { findCredentialById, parseCredentialRow } from './vault.repository.ts'
+import {
+  findCredentialById,
+  parseCredentialRow,
+  revokeProviderCredentialsStatement,
+} from './vault.repository.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
 
 async function lease() {
   const leaseId = uuidv7()
+  await revokeProviderCredentialsStatement(db, 'openai', 1).run()
   const raw = await insertLeasedCredential(db, {
     credentialId: uuidv7(),
     kind: 'oauth_subscription',

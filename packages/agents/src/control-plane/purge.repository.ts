@@ -78,7 +78,7 @@ export async function listDuePurges(
 
 /**
  * Prepare the removal of everything management D1 holds for one agent except its registry row and
- * its usage and audit history: grants, credential references, MCP assignments and requests, and
+ * its usage and audit history: MCP credential grants, MCP assignments and requests, and
  * configuration versions.
  */
 export function purgeManagementStatements(
@@ -87,7 +87,6 @@ export function purgeManagementStatements(
 ): D1PreparedStatement[] {
   return [
     prepareQuery(db, queries.deletePurgeCredentialGrants, { agentId }),
-    prepareQuery(db, queries.deletePurgeCredentialRefs, { agentId }),
     prepareQuery(db, queries.deletePurgeMcpAssignments, { agentId }),
     prepareQuery(db, queries.deletePurgeMcpIntents, { agentId }),
     prepareQuery(db, queries.deletePurgeMcpProposals, { agentId }),

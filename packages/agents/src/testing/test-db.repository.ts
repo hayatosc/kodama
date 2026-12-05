@@ -33,19 +33,6 @@ export function deleteAlwaysLoaded(sql: SqlStorage) {
   return queries.deleteAlwaysLoaded.runSync(sql)
 }
 
-/** Execute test helper query `deleteCredentialGrantsByAgent`. */
-export function deleteCredentialGrantsByAgent(db: ManagementDb, params: { agentId: string }) {
-  return queries.deleteCredentialGrantsByAgent.run(db, params)
-}
-
-/** Execute test helper query `deleteCredentialGrantsReturning`. */
-export function deleteCredentialGrantsReturning(
-  db: ManagementDb,
-  params: { credentialId: string },
-) {
-  return queries.deleteCredentialGrantsReturning.run(db, params)
-}
-
 /** Execute test helper query `deleteMemoryLedgerByRun`. */
 export function deleteMemoryLedgerByRun(db: MemoryDb, params: { runId: string }) {
   return queries.deleteMemoryLedgerByRun.run(db, params)
@@ -261,11 +248,6 @@ export function listActiveRecordsByScope(db: MemoryDb, params: { scope: string }
   return queries.listActiveRecordsByScope.run(db, params)
 }
 
-/** Execute test helper query `listAllAgentCredentialRefs`. */
-export function listAllAgentCredentialRefs(db: ManagementDb) {
-  return queries.listAllAgentCredentialRefs.run(db)
-}
-
 /** Execute test helper query `listAllAgents`. */
 export function listAllAgents(db: ManagementDb) {
   return queries.listAllAgents.run(db)
@@ -294,11 +276,6 @@ export function listAllContactReceipts(sql: SqlStorage) {
 /** Execute test helper query `listAllContactRequests`. */
 export function listAllContactRequests(sql: SqlStorage) {
   return queries.listAllContactRequests.runSync(sql)
-}
-
-/** Execute test helper query `listAllCredentialGrants`. */
-export function listAllCredentialGrants(db: ManagementDb) {
-  return queries.listAllCredentialGrants.run(db)
 }
 
 /** Execute test helper query `listAllCredentials`. */
@@ -536,14 +513,6 @@ export function updateClearCredentialEnvelope(
   params: { status: string; credentialId: string },
 ) {
   return queries.updateClearCredentialEnvelope.run(db, params)
-}
-
-/** Execute test helper query `updateConfigVersionSettings`. */
-export function updateConfigVersionSettings(
-  db: ManagementDb,
-  params: { settingsJson: string; agentId: string },
-) {
-  return queries.updateConfigVersionSettings.run(db, params)
 }
 
 /** Execute test helper query `updateContactRequestFailed`. */

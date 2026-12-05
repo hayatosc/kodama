@@ -3,14 +3,12 @@ import { evictDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { Agent } from '../agent/agent.ts'
-import { defaultAgentSettings } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { findAgentById } from '../control-plane/registry.repository.ts'
-import { credentialCall, grantTestCredentials } from '../testing/credentials.ts'
+import { credentialCall } from '../testing/credentials.ts'
 import { agentService, newAgentId } from '../testing/management.ts'
 import { rpcRejection } from '../testing/rpc.ts'
 import { modelResponse, waitForAnswer } from '../testing/rpc.ts'
-import { assignCredential } from './assignments.service.ts'
 import { putCredential } from './management.service.ts'
 import { agentCredentialStore } from './runtime.service.ts'
 import { findCredentialById } from './vault.repository.ts'
@@ -20,6 +18,7 @@ const db = managementDb(env.MANAGEMENT_DB)
 afterEach(() => vi.restoreAllMocks())
 
 it('sends with an expired subscription after one refresh, including after eviction', async () => {
+  const agentId = await newAgentId()
   const call = credentialCall()
   const credential = await putCredential(call, env, {
     requestId: 'runtime-refresh',
@@ -34,8 +33,6 @@ it('sends with an expired subscription after one refresh, including after evicti
       scopes: ['chatgpt.tokens.use.direct'],
     }),
   })
-  const agentId = await newAgentId()
-  await assignCredential(call, credential.credentialId, agentId)
   let refreshes = 0
   let modelRequests = 0
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -83,6 +80,7 @@ it('sends with an expired subscription after one refresh, including after evicti
 })
 
 it('refuses admission with structured reauthentication facts after refresh rejection', async () => {
+  const agentId = await newAgentId()
   const call = credentialCall()
   const credential = await putCredential(call, env, {
     requestId: 'runtime-rejection',
@@ -97,8 +95,6 @@ it('refuses admission with structured reauthentication facts after refresh rejec
       scopes: ['chatgpt.tokens.use.direct'],
     }),
   })
-  const agentId = await newAgentId()
-  await assignCredential(call, credential.credentialId, agentId)
   const fetch = vi
     .spyOn(globalThis, 'fetch')
     .mockImplementation(async () => Response.json({ error: 'invalid_grant' }, { status: 400 }))
@@ -128,14 +124,9 @@ it('refuses admission with structured reauthentication facts after refresh rejec
 
 it('refuses a deleting agent its credentials even when the stop never reached its object', async () => {
   const agentId = await newAgentId()
-  const refs = await grantTestCredentials(agentId)
   const row = await findAgentById(db, agentId)
   if (!row) throw new Error('Missing agent')
-  const store = agentCredentialStore(
-    { ...env, CLI_TOKEN: '' },
-    () => row.objectName,
-    async () => ({ ...defaultAgentSettings(env), credentials: refs }),
-  ).store
+  const store = agentCredentialStore({ ...env, CLI_TOKEN: '' }, () => row.objectName).store
   expect(await store.read('openai')).toBeDefined()
 
   vi.spyOn(Agent.prototype, 'stop').mockRejectedValue(new Error('unreachable'))
