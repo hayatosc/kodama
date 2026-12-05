@@ -136,10 +136,7 @@
       toast('失効させました', { variant: 'success', duration: 4000 })
     } catch (error) {
       if (reasonOf(error).startsWith('credential_conflict:')) {
-        toast('割り当てか設定が変更されたため、失効を中止しました', {
-          description: 'もう一度「失効」を開き、影響するエージェントを確認してください。',
-          variant: 'destructive',
-        })
+        toast('割り当てか設定が変更されたため、失効を中止しました', { variant: 'destructive' })
         return
       }
       // A later step can fail after the key is erased; a fresh read of the list tells which.
@@ -149,7 +146,7 @@
       )
       if (now === undefined)
         toast('失効したか確認できませんでした', {
-          description: `${reasonOf(error)}。一覧を再読み込みして状態を確認してください。`,
+          description: reasonOf(error),
           variant: 'destructive',
         })
       else if (now.status === 'revoked')

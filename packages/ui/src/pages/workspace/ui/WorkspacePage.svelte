@@ -200,10 +200,7 @@
           stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
         applies.saved(agentId, stored.version, applyFailed)
         if (!applyFailed) return 'saved'
-        toast('設定を反映できませんでした', {
-          description: '設定が反映されるまでメッセージは送信されません',
-          variant: 'destructive',
-        })
+        toast('設定を反映できませんでした', { variant: 'destructive' })
         return 'unapplied'
       } catch (error) {
         toast('設定を保存できませんでした', {
@@ -324,7 +321,7 @@
     if (outcome.status === 'failed') {
       failed = [...failed, outcome.message]
       toast('送信に失敗しました', {
-        description: `${reasonOf(outcome.error)}。入力欄の上から再送できます`,
+        description: reasonOf(outcome.error),
         variant: 'destructive',
       })
       return
@@ -392,7 +389,7 @@
     toast('送信を中止しました', {
       description:
         status === 'unsaved'
-          ? '設定を保存できませんでした。設定を確認してから送信し直してください'
+          ? '設定を保存できませんでした'
           : '設定がまだエージェントに反映されていません',
       variant: 'destructive',
     })
@@ -486,11 +483,11 @@
     <Empty.Root class="max-w-md">
       <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントはまだいません</Empty.Title>
-      <Empty.Description>
-        {ready
-          ? '登録済みの認証情報で最初のエージェントを作成できます。'
-          : '認証情報を登録すると、最初のエージェントを作成できます。'}
-      </Empty.Description>
+      {#if !ready}
+        <Empty.Description
+          >認証情報を登録すると、最初のエージェントを作成できます。</Empty.Description
+        >
+      {/if}
       <Empty.Content>
         {#if ready}
           <Button size="sm" disabled={creatingFirst} onclick={() => void createFirst()}>
