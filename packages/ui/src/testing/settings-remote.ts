@@ -91,8 +91,6 @@ function readNow<T>(name: SettingsRead, value: () => T): Promise<T> {
 export const readCoverage = (credentialId: string) =>
   readNow('credentialCoverage', () => coverageOf(credentialId))
 
-export const readAgents = () => readNow('adminAgents', () => scenario.agents)
-
 export const readCredentials = () => readNow('credentials', () => scenario.credentials)
 
 export function registerCredential(request: {
@@ -110,14 +108,12 @@ export function registerCredential(request: {
   })
 }
 
-export const assignCredential = (request: { credentialId: string; agentId: string }) =>
+export const revokeCredential = (credentialId: string) =>
   answer({
-    credentialId: request.credentialId,
-    agents: [{ agentId: request.agentId, version: 4 }],
+    credentialId,
+    status: 'revoked' as const,
+    affectedAgents: coverageOf(credentialId).agents,
   })
-
-export const revokeCredential = (request: { credentialId: string }) =>
-  answer({ credentialId: request.credentialId, status: 'revoked' as const, affectedAgents: [] })
 
 export const usage = () => read('usage', () => usagePage(scenario.usageIncomplete))
 

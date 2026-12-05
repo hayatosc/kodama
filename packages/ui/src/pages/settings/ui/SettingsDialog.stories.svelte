@@ -1,14 +1,19 @@
 <script module lang="ts">
   import { page } from '$app/state'
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import { userEvent, within } from 'storybook/test'
+  import { userEvent } from 'storybook/test'
   import {
     parseSettingsHash,
     settingsHash,
     type SettingsRoute,
   } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
-  import { agentRows, useSettings, type SettingsScenario } from '#testing/settings.js'
+  import {
+    agentRows,
+    reauthCredentialRows,
+    useSettings,
+    type SettingsScenario,
+  } from '#testing/settings.js'
   import { ids } from '#testing/workspace.js'
   import SettingsDialog from './SettingsDialog.svelte'
 
@@ -144,7 +149,7 @@
     docs: {
       description: {
         story:
-          'Each credential with its kind, state, and the agents it reaches; a subscription that failed to refresh asks for a new login.',
+          'One credential per provider, with its state, last use, and expiry. Registering a key for a provider replaces its credential; the one it replaced is not listed.',
       },
     },
   }}
@@ -153,7 +158,23 @@
 </Story>
 
 <Story
-  name="Unassign from a pending agent"
+  name="Credential needs login"
+  asChild
+  beforeEach={data({ credentials: reauthCredentialRows })}
+  parameters={{
+    ...at({ section: 'credentials' }),
+    docs: {
+      description: {
+        story: 'The openai login stopped refreshing, so the panel asks for a new login.',
+      },
+    },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Revoke a credential"
   asChild
   beforeEach={data()}
   parameters={{
@@ -161,25 +182,21 @@
     docs: {
       description: {
         story:
-          'research has a version it has not applied, so its older version may still use the key. Unassigning the key from it asks first, since the agent would lose the key at once.',
+          'Revoking asks first and names the agents whose model uses the provider, read when the dialog opens.',
       },
     },
   }}
   play={async ({ canvas }) => {
-    // The revoked key's only target is research, which its select shows.
-    await canvas.findAllByRole('button', { name: '解除' })
-    const row = (await canvas.findAllByRole('row')).find(
-      (each) => each.querySelector('select')?.value === ids.research,
-    )
-    if (row === undefined) throw new Error('No row targeting research')
-    await userEvent.click(within(row).getByRole('button', { name: '解除' }))
+    const [first] = await canvas.findAllByRole('button', { name: '失効' })
+    if (first === undefined) throw new Error('No revoke button')
+    await userEvent.click(first)
   }}
 >
   {@render screen()}
 </Story>
 
 <Story
-  name="Credential targets read failed"
+  name="Revoke impact read failed"
   asChild
   beforeEach={data({ failing: ['credentialCoverage'] })}
   parameters={{
@@ -187,26 +204,14 @@
     docs: {
       description: {
         story:
-          'A credential that can no longer be assigned is offered only to the agents that still select it or hold its grant. When those cannot be read, its row says so with a retry, instead of looking like a credential no agent holds.',
+          'The agents a revocation reaches could not be read, so the dialog shows the failure with a retry and cannot be confirmed.',
       },
     },
   }}
->
-  {@render screen()}
-</Story>
-
-<Story
-  name="Credential agents read failed"
-  asChild
-  beforeEach={data({ failing: ['adminAgents'] })}
-  parameters={{
-    ...at({ section: 'credentials' }),
-    docs: {
-      description: {
-        story:
-          'The agent list could not be read. Each row says its targets cannot be shown rather than 割り当て先なし, since the credential may still reach agents; the retry is at the top.',
-      },
-    },
+  play={async ({ canvas }) => {
+    const [first] = await canvas.findAllByRole('button', { name: '失効' })
+    if (first === undefined) throw new Error('No revoke button')
+    await userEvent.click(first)
   }}
 >
   {@render screen()}

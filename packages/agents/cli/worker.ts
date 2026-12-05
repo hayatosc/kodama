@@ -20,9 +20,7 @@ export default class CliService extends AgentService {
         return new Response('Unauthorized', { status: 401 })
       if (request.method !== 'POST') return new Response('Use POST', { status: 405 })
       try {
-        return Response.json(
-          await seedLocalCredentials(this.env, request, (refs) => this.seed(refs)),
-        )
+        return Response.json(await seedLocalCredentials(this.env, request, () => this.seed()))
       } catch {
         return Response.json(
           {

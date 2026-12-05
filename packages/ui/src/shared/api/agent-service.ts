@@ -18,7 +18,6 @@ import type {
   CreateAgentRequest,
   CredentialCoverage,
   CredentialMetadata,
-  CredentialRefs,
   RenameAgentRequest,
   RollbackConfigRequest,
   UsageQuery,
@@ -61,7 +60,8 @@ export interface AgentServiceRpc {
   ): Promise<ResolveDeferredCallResponse>
 
   // Management (docs/agents.md — Management RPC, Lifecycle; docs/credentials.md)
-  seed(credentials?: CredentialRefs): Promise<SeedResult>
+  seed(): Promise<SeedResult>
+  seedProviders(): Promise<string[]>
   createAgent(request: CreateAgentRequest): Promise<AgentSummary>
   renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary>
   configHistory(
@@ -81,17 +81,8 @@ export interface AgentServiceRpc {
     secret: string
   }): Promise<CredentialMetadata>
   credentialCoverage(credentialId: string): Promise<CredentialCoverage>
-  assignCredential(
-    credentialId: string,
-    target: string,
-  ): Promise<{ credentialId: string; agents: { agentId: string; version: number }[] }>
-  unassignCredential(
-    credentialId: string,
-    agentId: string,
-  ): Promise<{ credentialId: string; agents: { agentId: string; version: number }[] }>
   revokeCredential(
     credentialId: string,
-    options?: { reviewed?: { references: string[]; grants: string[]; pending: string[] } },
   ): Promise<{ credentialId: string; status: 'revoked'; affectedAgents: string[] }>
   usage(query: UsageQuery): Promise<UsageReport>
   audit(query: AuditQuery): Promise<AuditPage>

@@ -1,4 +1,4 @@
-/** Registered callers, write-only registration, and atomic D1 revocation. @module */
+/** Registered callers, write-only registration that replaces a provider's credential, and atomic D1 revocation. @module */
 import { env, exports } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { findAuditByOpId } from '../control-plane/audit.repository.ts'
@@ -11,17 +11,13 @@ import {
   listAllCredentials,
   listAuditByAction,
   listAuditByTarget,
-  updateAgentVersions,
   updateCredentialHealthFields,
   updateCredentialLease,
 } from '../testing/test-db.repository.ts'
 import { credentialFingerprint } from './encryption.ts'
-import { assignCredential } from './assignments.service.ts'
-import { listCredentialGrantsByCredential } from './grants.repository.ts'
 import {
   credentialCoverage,
   credentialRow,
-  grantCredential,
   putCredential,
   revokeCredential,
 } from './management.service.ts'
@@ -154,36 +150,42 @@ it('names credential IDs in validation errors', async () => {
   await expect(credentialRow(call, uuidv7())).rejects.toThrow('Unknown credential')
 })
 
-it('replays concurrent duplicate grants with a single audit', async () => {
+it('replaces the provider credential and leaves other providers alone', async () => {
   const { call } = caller()
-  const credential = await putCredential(call, env, {
-    requestId: uuidv7(),
-    provider: 'openai',
-    secret: 'concurrent-grant-secret',
-  })
+  // Seeding registers the test credentials, so it must not run after this test's own.
   const agentId = await newAgentId()
-  const results = await Promise.all([
-    grantCredential(call, credential.credentialId, agentId),
-    grantCredential(call, credential.credentialId, agentId),
-  ])
-  expect(results[0]).toEqual(results[1])
-  expect(await listCredentialGrantsByCredential(db, credential.credentialId)).toHaveLength(1)
-  const audits = await listAuditByAction(db, { action: 'credential.grant' })
-  expect(audits.filter((row) => row.detailJson.includes(credential.credentialId))).toHaveLength(1)
-})
-
-it('rejects a grant to an unknown agent without writing a grant or audit', async () => {
-  const { call } = caller()
-  const credential = await putCredential(call, env, {
+  const other = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider: 'xai',
+    secret: 'xai-untouched-test-key',
+  })
+  const first = await putCredential(call, env, {
     requestId: uuidv7(),
     provider: 'openai',
-    secret: 'sk-grant-test-1234',
+    secret: 'sk-replaced-test-key',
   })
-  await expect(grantCredential(call, credential.credentialId, uuidv7())).rejects.toThrow(
-    new TypeError('Unknown agent'),
-  )
-  expect(await listCredentialGrantsByCredential(db, credential.credentialId)).toEqual([])
-  expect(await listAuditByTarget(db, { targetId: credential.credentialId })).toHaveLength(1)
+  const requestId = uuidv7()
+  const second = await putCredential(call, env, {
+    requestId,
+    provider: 'openai',
+    kind: 'oauth_subscription',
+    secret: JSON.stringify({
+      type: 'oauth',
+      access: 'replacing-access',
+      refresh: 'replacing-refresh',
+      expires: Date.now() + 60_000,
+    }),
+  })
+  expect(await findCredentialById(db, first.credentialId)).toMatchObject({
+    status: 'revoked',
+    ciphertext: null,
+  })
+  expect(await findCredentialById(db, second.credentialId)).toMatchObject({ status: 'active' })
+  expect(await findCredentialById(db, other.credentialId)).toMatchObject({ status: 'active' })
+  const audit = await findAuditByOpId(db, `credential.put:${requestId}`)
+  expect(audit?.detailJson ?? '').toContain(first.credentialId)
+  expect((await credentialCoverage(call, second.credentialId)).agents).toContain(agentId)
+  expect((await credentialCoverage(call, first.credentialId)).agents).toEqual([])
 })
 
 it('uses the private operator boundary and does not echo invalid secret inputs', async () => {
@@ -242,7 +244,7 @@ it.each(['api_key', 'oauth_subscription'] as const)(
     const { call } = caller()
     const credential = await putCredential(call, env, {
       requestId: uuidv7(),
-      provider: 'openai',
+      provider: 'anthropic',
       kind,
       secret:
         kind === 'api_key'
@@ -280,74 +282,3 @@ it.each(['api_key', 'oauth_subscription'] as const)(
     expect(await listAuditByTarget(db, { targetId: credential.credentialId })).toHaveLength(2)
   },
 )
-
-it('refuses a reviewed revocation when another agent gained a grant', async () => {
-  const { call } = caller()
-  const credential = await putCredential(call, env, {
-    requestId: uuidv7(),
-    provider: 'openai',
-    secret: 'sk-reviewed-test-1234',
-  })
-  const reviewed = await newAgentId()
-  const late = await newAgentId()
-  await grantCredential(call, credential.credentialId, reviewed)
-  // Both settled, so the refusal comes from the late grant alone.
-  for (const agentId of [reviewed, late])
-    await updateAgentVersions(db, { agentId, currentVersion: 1, appliedVersion: 1 })
-  // The operator reviewed only the first grant; a second lands before the revocation commits.
-  await grantCredential(call, credential.credentialId, late)
-  const seen = { references: [], grants: [reviewed], pending: [] }
-  await expect(revokeCredential(call, credential.credentialId, seen)).rejects.toThrow(
-    /^credential_conflict:/,
-  )
-  expect((await findCredentialById(db, credential.credentialId))?.status).toBe('active')
-  expect(await findAuditByOpId(db, `credential.revoke:${credential.credentialId}`)).toBeUndefined()
-  expect(
-    await revokeCredential(call, credential.credentialId, {
-      references: [],
-      grants: [reviewed, late],
-      pending: [],
-    }),
-  ).toMatchObject({ status: 'revoked' })
-})
-
-it('refuses a reviewed revocation when a granted agent started selecting the credential', async () => {
-  const { call } = caller()
-  const credential = await putCredential(call, env, {
-    requestId: uuidv7(),
-    provider: 'openai',
-    secret: 'sk-reviewed-ref-1234',
-  })
-  const agentId = await newAgentId()
-  await grantCredential(call, credential.credentialId, agentId)
-  // Reviewed while only granted; the agent selects the key before the revocation commits. It is
-  // in `pending`, so only the references can refuse the revocation.
-  const seen = { references: [], grants: [agentId], pending: [agentId] }
-  await assignCredential(call, credential.credentialId, agentId)
-  await expect(revokeCredential(call, credential.credentialId, seen)).rejects.toThrow(
-    /^credential_conflict:/,
-  )
-  expect((await findCredentialById(db, credential.credentialId))?.status).toBe('active')
-})
-
-it('refuses a reviewed revocation when a granted agent it did not warn about holds a new version', async () => {
-  const { call } = caller()
-  const credential = await putCredential(call, env, {
-    requestId: uuidv7(),
-    provider: 'openai',
-    secret: 'sk-reviewed-pending-1234',
-  })
-  const agentId = await newAgentId()
-  await grantCredential(call, credential.credentialId, agentId)
-  await updateAgentVersions(db, { agentId, currentVersion: 1, appliedVersion: 1 })
-  // Reviewed while settled; a newer version is written but held, so the older one still runs.
-  const seen = { references: [], grants: [agentId], pending: [] }
-  await updateAgentVersions(db, { agentId, currentVersion: 2, appliedVersion: 1 })
-  await expect(revokeCredential(call, credential.credentialId, seen)).rejects.toThrow(
-    /^credential_conflict:/,
-  )
-  expect((await findCredentialById(db, credential.credentialId))?.status).toBe('active')
-  expect(
-    await revokeCredential(call, credential.credentialId, { ...seen, pending: [agentId] }),
-  ).toMatchObject({ status: 'revoked' })
-})

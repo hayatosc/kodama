@@ -61,22 +61,16 @@ export const configHistoryPage = query(
     attempt(() => agentService().configHistory(agentId, { before, limit: HISTORY_PAGE })),
 )
 
-/** Create a working agent with one credential per provider; the server issues its UUID. */
+/** Create a working agent with the default model; the server issues its UUID. */
 export const createAgent = command(
   v.object({
     requestId: RequestId,
     displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)),
     slug: v.optional(Slug),
-    credentials: v.record(v.string(), CredentialId),
   }),
-  async ({ requestId, displayName, slug, credentials }) => {
+  async ({ requestId, displayName, slug }) => {
     const created = await attempt(() =>
-      agentService().createAgent({
-        requestId,
-        displayName,
-        ...(slug ? { slug } : {}),
-        credentials: { primary: credentials },
-      }),
+      agentService().createAgent({ requestId, displayName, ...(slug ? { slug } : {}) }),
     )
     void adminAgents().refresh()
     return created
@@ -191,27 +185,27 @@ export const rollbackConfig = command(
 /** Credential metadata; never secrets. */
 export const credentials = query(() => attempt(() => agentService().listCredentials()))
 
-/** The agents that select or are granted a credential, before revoking it. */
+/** The agents whose model uses a credential's provider, before revoking it. */
 export const credentialCoverage = query(CredentialId, (credentialId) =>
   attempt(() => agentService().credentialCoverage(credentialId)),
 )
 
 /**
- * The reads of {@link credentialCoverage}, {@link adminAgents}, and {@link credentials}, answered to
- * their own call only. A query's refresh can settle with an update another command delivered, so
- * what decides a revocation, or what tells whether one committed, is read this way.
+ * The reads of {@link credentialCoverage} and {@link credentials}, answered to their own call only.
+ * A query's refresh can settle with an update another command delivered, so what a revocation
+ * confirms, or what tells whether one committed, is read this way.
  */
 export const readCoverage = command(CredentialId, (credentialId) =>
   attempt(() => agentService().credentialCoverage(credentialId)),
 )
 
 /** See {@link readCoverage}. */
-export const readAgents = command(() => attempt(() => agentService().listAgents()))
-
-/** See {@link readCoverage}. */
 export const readCredentials = command(() => attempt(() => agentService().listCredentials()))
 
-/** Register an API key. The key is written once and never shown again. */
+/**
+ * Register an API key, replacing the provider's credential. The key is written once and never
+ * shown again.
+ */
 export const registerCredential = command(
   v.object({
     requestId: RequestId,
@@ -227,49 +221,19 @@ export const registerCredential = command(
   },
 )
 
-/** Select a credential in an agent's configuration, or remove it. */
-export const assignCredential = command(
-  v.object({ credentialId: CredentialId, agentId: AgentId, unassign: v.boolean() }),
-  async ({ credentialId, agentId, unassign }) => {
-    const rpc = agentService()
-    const result = await attempt(() =>
-      unassign
-        ? rpc.unassignCredential(credentialId, agentId)
-        : rpc.assignCredential(credentialId, agentId),
-    )
+/**
+ * Revoke a credential; the agents whose model uses its provider stop until one is registered
+ * again. The list is read again even when the call fails, because the key may already be erased
+ * when a later step fails.
+ */
+export const revokeCredential = command(CredentialId, async (credentialId) => {
+  try {
+    return await attempt(() => agentService().revokeCredential(credentialId))
+  } finally {
     void credentials().refresh()
     void credentialCoverage(credentialId).refresh()
-    void adminAgents().refresh()
-    return result
-  },
-)
-
-/**
- * Revoke a credential; agents that select it stop until they select another. The server refuses
- * when an agent outside `reviewed.references`, those the operator was shown selecting it, selects
- * it, one outside `reviewed.grants` holds a grant, or a granted one outside `reviewed.references`
- * and `reviewed.pending`, those shown as possibly running an older version, has a version it has
- * not applied yet. The list is read again even when the call
- * fails, because the key may already be erased when a later step fails.
- */
-export const revokeCredential = command(
-  v.object({
-    credentialId: CredentialId,
-    reviewed: v.object({
-      references: v.array(AgentId),
-      grants: v.array(AgentId),
-      pending: v.array(AgentId),
-    }),
-  }),
-  async ({ credentialId, reviewed }) => {
-    try {
-      return await attempt(() => agentService().revokeCredential(credentialId, { reviewed }))
-    } finally {
-      void credentials().refresh()
-      void credentialCoverage(credentialId).refresh()
-    }
-  },
-)
+  }
+})
 
 /** Daily usage for a UTC day range, grouped one way, one page of groups after `cursor`. */
 export const usage = query(

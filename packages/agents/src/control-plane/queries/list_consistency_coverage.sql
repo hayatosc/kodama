@@ -8,9 +8,10 @@ WHERE agent.status NOT IN ('provisioning', 'pausing', 'deleting', 'deleted')
   AND agent.agent_id > :cursor
   AND NOT EXISTS (
     SELECT 1
-    FROM agent_credential_refs AS ref
-    WHERE ref.agent_id = agent.agent_id
-      AND ref.provider = json_extract(version.settings_json, '$.model.provider')
+    FROM credentials AS credential
+    WHERE credential.purpose = 'model_provider'
+      AND credential.status != 'revoked'
+      AND credential.provider = json_extract(version.settings_json, '$.model.provider')
   )
 ORDER BY agent.agent_id ASC
 LIMIT :limit;

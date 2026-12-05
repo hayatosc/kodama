@@ -17,7 +17,7 @@
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import {
     agentDetails,
-    canCreateFirstAgent,
+    missingSeedProviders,
     cancelRun,
     catalog,
     createFirstAgent,
@@ -66,7 +66,7 @@
   const SAVE_DELAY_MS = 600
 
   const registry = workspace()
-  const firstAgent = canCreateFirstAgent()
+  const firstAgent = missingSeedProviders()
   const tools = catalog()
 
   const summaries = $derived(registry.current?.agents ?? [])
@@ -478,15 +478,18 @@
     </Empty.Root>
   </main>
 {:else if registry.current && !mainAgentId}
-  {@const ready = firstAgent.current}
+  {@const missing = firstAgent.current}
+  {@const ready = missing?.length === 0}
   <main class="grid min-h-dvh place-items-center p-6">
     <Empty.Root class="max-w-md">
       <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントはまだいません</Empty.Title>
       {#if !ready}
-        <Empty.Description
-          >認証情報を登録すると、最初のエージェントを作成できます。</Empty.Description
-        >
+        <Empty.Description>
+          {missing === undefined
+            ? ''
+            : `${missing.join('、')} の`}認証情報を登録すると、最初のエージェントを作成できます。
+        </Empty.Description>
       {/if}
       <Empty.Content>
         {#if ready}

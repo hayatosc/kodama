@@ -13,7 +13,6 @@ import type {
   ConsistencyCheck,
   ConsistencyFacts,
   ConsistencyFinding,
-  CredentialCoverage,
   CredentialMetadata,
   UsageGroup,
   UsageQuery,
@@ -102,18 +101,6 @@ export function usageAmount(
   return group.partial.attempts > 0 || group.unknown > 0 ? `${value} 以上` : value
 }
 
-/**
- * What a credential's row offers: assigning only while the key works, revoking until it is
- * revoked, and unassigning always, so the agents of a revoked key can be moved off it.
- */
-export function credentialActions(status: CredentialMetadata['status']): {
-  assign: boolean
-  unassign: boolean
-  revoke: boolean
-} {
-  return { assign: status === 'active', unassign: true, revoke: status !== 'revoked' }
-}
-
 /** Configuration versions read per page of the history. */
 export const HISTORY_PAGE = 50
 
@@ -158,8 +145,8 @@ export const CREDENTIAL_STATUS_WORDS: Record<CredentialMetadata['status'], strin
 }
 
 /**
- * The command that replaces a credential which needs re-authentication: log in again, then assign
- * the new credential to the agents that used the old one (docs/agents.md — Local agent CLI).
+ * The command that replaces a credential which needs re-authentication by logging in again
+ * (docs/agents.md — Local agent CLI).
  */
 export function reauthCommand(credential: Pick<CredentialMetadata, 'provider'>): string {
   return `pnpm agent credentials login --provider ${credential.provider}`
@@ -221,9 +208,8 @@ export function usageLabel(
 
 /** Each consistency check's name on the page (docs/agents.md — Consistency check). */
 export const CHECK_WORDS: Record<ConsistencyCheck, string> = {
-  credential_status: '失効した認証情報',
+  credential_status: '再ログインが必要な認証情報',
   coverage: '認証情報のないモデル',
-  unused_grant: '未使用の権限',
   stuck_purge: '停止した削除処理',
   orphan_memory: '所有者のいない記憶',
   version_drift: '未適用の設定',
@@ -233,7 +219,6 @@ export const CHECK_WORDS: Record<ConsistencyCheck, string> = {
 export const CHECKS: readonly ConsistencyCheck[] = [
   'credential_status',
   'coverage',
-  'unused_grant',
   'stuck_purge',
   'orphan_memory',
   'version_drift',
@@ -259,24 +244,20 @@ const HOLD_WORDS: Record<NonNullable<ConsistencyFacts['heldBy']>, string> = {
  * A consistency finding in words, from its facts. A report stored before findings had facts, or a
  * check this page does not know, keeps the server's own text.
  */
-export function findingWords(finding: ConsistencyFinding, name: NameOf): string {
+export function findingWords(finding: ConsistencyFinding): string {
   const facts = finding.facts
   if (facts === undefined) return finding.detail
-  const credential =
-    (finding.credentialId === undefined ? undefined : name(finding.credentialId)) ?? '認証情報'
   switch (finding.check) {
     case 'credential_status':
-      if (facts.credentialStatus === 'revoked') return `${credential}が失効しています`
-      if (facts.credentialStatus === 'needs_reauth') return `${credential}は再ログインが必要です`
+      if (facts.credentialStatus === 'needs_reauth')
+        return facts.provider === undefined
+          ? '認証情報は再ログインが必要です'
+          : `${facts.provider} の認証情報は再ログインが必要です`
       break
     case 'coverage':
       return facts.provider === undefined
         ? 'モデルのプロバイダーの認証情報がありません'
         : `${facts.provider} の認証情報がありません`
-    case 'unused_grant':
-      if (facts.unusedSince !== undefined)
-        return `${formatTime(facts.unusedSince)}から${credential}を使っていません`
-      break
     case 'stuck_purge': {
       if (facts.purgeFrom === undefined) break
       const from = PURGE_STEP_WORDS[facts.purgeFrom]
@@ -334,19 +315,6 @@ export function isSlug(value: string): boolean {
 export const PROVIDER_PATTERN = '[a-z][a-z0-9\\-]{0,63}'
 
 /**
- * What a select shows and submits: the operator's choice while it is still offered, the first
- * option while nothing was chosen, and nothing once the choice is gone, so the operator chooses
- * again instead of acting on another option unawares.
- */
-export function currentChoice(
-  options: readonly string[],
-  chosen: string | undefined,
-): string | undefined {
-  if (chosen === undefined) return options[0]
-  return options.includes(chosen) ? chosen : undefined
-}
-
-/**
  * Request IDs per submission: retrying the same inputs reuses the ID, so `AgentService` replays a
  * write that committed before its answer was lost; other inputs, or the next submission after a
  * success, get a new one.
@@ -376,10 +344,7 @@ export type NameOf = (id: string) => string | undefined
 /** Names agents by display name and credentials by {@link credentialName}. */
 export function namesOf(
   agents: readonly Pick<AgentSummary, 'agentId' | 'displayName'>[],
-  credentials: readonly Pick<
-    CredentialMetadata,
-    'credentialId' | 'provider' | 'last4' | 'createdAt'
-  >[],
+  credentials: readonly Pick<CredentialMetadata, 'credentialId' | 'provider' | 'createdAt'>[],
 ): NameOf {
   const numbers = credentialNumbers(credentials)
   const names = new Map<string, string>([
@@ -412,16 +377,11 @@ export function credentialNumbers(
 }
 
 /**
- * A credential as the settings pages name it: its provider, its number from
- * {@link credentialNumbers} when known, and the last characters of the key, as in
- * `openai 2（…a1b2）`.
+ * A credential as the settings pages name it: its provider, with its number from
+ * {@link credentialNumbers} when known, as in `openai 2`.
  */
-export function credentialName(
-  row: Pick<CredentialMetadata, 'provider' | 'last4'>,
-  number?: number,
-): string {
-  const name = number === undefined ? row.provider : `${row.provider} ${number}`
-  return row.last4 === '' ? name : `${name}（…${row.last4}）`
+export function credentialName(row: Pick<CredentialMetadata, 'provider'>, number?: number): string {
+  return number === undefined ? row.provider : `${row.provider} ${number}`
 }
 
 /** What an audit target is called when it has no name: its kind, read from the action. */
@@ -460,45 +420,6 @@ export function auditDetail(detail: Record<string, unknown>, name: NameOf): stri
     .join('  ')
 }
 
-/** What the revocation dialog shows and the revocation is checked against. */
-export interface RevokeImpact {
-  /** Agents whose newest version selects the credential. */
-  selecting: string[]
-  /** Granted agents that may still run an older version that selects it. */
-  maybe: string[]
-  /** Whether `maybe` is every other granted agent because the agent list could not be read. */
-  pendingUnknown: boolean
-  /**
-   * What the server compares at revocation: the agents selecting it, those granted it, and those
-   * warned about as possibly running an older version; a granted agent left out of the warning
-   * that has an unapplied version by then refuses the revocation.
-   */
-  reviewed: { references: string[]; grants: string[]; pending: string[] }
-}
-
-/**
- * Who revoking a credential stops: the agents whose newest version selects it, and the granted
- * agents that have not applied their newest version yet and so may still run an older one that
- * selects it. Without a fresh agent list, every other granted agent is counted as possibly
- * affected, as is a granted agent the list does not have.
- */
-export function revokeImpact(
-  coverage: Pick<CredentialCoverage, 'references' | 'agents'>,
-  agents: readonly Pick<AgentSummary, 'agentId' | 'pending'>[] | undefined,
-): RevokeImpact {
-  const selecting = [...new Set(coverage.references.map((ref) => ref.agentId))]
-  const settled = new Set(
-    (agents ?? []).filter((agent) => !agent.pending).map((agent) => agent.agentId),
-  )
-  const maybe = coverage.agents.filter((id) => !selecting.includes(id) && !settled.has(id))
-  return {
-    selecting,
-    maybe,
-    pendingUnknown: agents === undefined,
-    reviewed: { references: selecting, grants: [...coverage.agents], pending: maybe },
-  }
-}
-
 /**
  * Numbers successive starts of the same asynchronous read, so only the latest may apply its
  * result, whatever order the reads finish in.
@@ -511,24 +432,4 @@ export function latestOnly() {
     /** Whether `run` is still the latest read started. */
     isLatest: (run: number): boolean => run === last,
   }
-}
-
-/**
- * The agents a credential is offered to: every listed one while it can be assigned, and once it
- * cannot, only those that select it or hold its grant, the ones unassigning still changes.
- *
- * @param agents - The listed agents, `undefined` until the list is read.
- * @returns `undefined` until both the list and, once the credential cannot be assigned, its
- *   holders are read, which is not the same as none.
- */
-export function credentialTargets<T extends { agentId: string }>(
-  agents: readonly T[] | undefined,
-  assignable: boolean,
-  coverage: Pick<CredentialCoverage, 'references' | 'agents'> | undefined,
-): T[] | undefined {
-  if (agents === undefined) return undefined
-  if (assignable) return [...agents]
-  if (coverage === undefined) return undefined
-  const holders = new Set([...coverage.agents, ...coverage.references.map((ref) => ref.agentId)])
-  return agents.filter((agent) => holders.has(agent.agentId))
 }
