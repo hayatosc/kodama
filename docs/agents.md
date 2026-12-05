@@ -452,7 +452,7 @@ removes the agent's data, a few agents per run, the agents tried least recently 
 (`purge_attempted_at`), so one agent that keeps failing does not hold back the others. It resumes
 from the step in `purge_state`, and each step is idempotent and writes its own audit row:
 
-1. `management` (one batch): credential grants and references, MCP assignments, intents, requests,
+1. `management` (one batch): MCP credential grants, MCP assignments, intents, requests,
    and proposals, and configuration versions; the slug is released for reuse.
 2. `memory`: the memory agent declines queued jobs about the agent and stops the one running about
    it; while such a job was running, the step removes nothing and the next run tries again, since
