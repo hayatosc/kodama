@@ -104,7 +104,7 @@
       )}
     >
       <Dialog.Title class="px-3 pt-1 pb-3 font-semibold">設定</Dialog.Title>
-      <ul class="flex flex-col gap-0.5">
+      <ul class="flex flex-col gap-1">
         {#each SECTIONS as item (item)}
           {@const Icon = ICONS[item]}
           <li>
@@ -112,6 +112,7 @@
               variant="ghost"
               class={navItem}
               aria-current={item === section ? 'true' : undefined}
+              autofocus={item === section}
               onclick={() => show({ section: item })}
             >
               <Icon class="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
