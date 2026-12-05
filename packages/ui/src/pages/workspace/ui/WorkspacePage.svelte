@@ -483,11 +483,11 @@
     <Empty.Root class="max-w-md">
       <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントはまだいません</Empty.Title>
-      <Empty.Description>
-        {ready
-          ? '登録済みの認証情報で最初のエージェントを作成できます。'
-          : '認証情報を登録すると、最初のエージェントを作成できます。'}
-      </Empty.Description>
+      {#if !ready}
+        <Empty.Description
+          >認証情報を登録すると、最初のエージェントを作成できます。</Empty.Description
+        >
+      {/if}
       <Empty.Content>
         {#if ready}
           <Button size="sm" disabled={creatingFirst} onclick={() => void createFirst()}>
