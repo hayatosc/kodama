@@ -240,16 +240,12 @@
     pointer-events: none;
   }
 
-  :where(
-    a[href],
-    button,
-    input,
-    select,
-    textarea,
-    summary,
-    [tabindex]:not([tabindex='-1'])
-  ):focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
+  /* The margin matches the ring's reach, so focusing a control near a scroll container's edge scrolls the whole ring into view. */
+  :where(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex='-1'])) {
+    scroll-margin: 4px;
+    &:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: 2px;
+    }
   }
 }
