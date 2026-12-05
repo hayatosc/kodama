@@ -2,7 +2,7 @@
  * The purge of deleted agents, run by the daily cron once an agent's grace period has passed. It
  * resumes from the step the registry holds in `purge_state`, and every step can run again safely:
  *
- * 1. `management`: credential grants and references, MCP assignments and requests, and
+ * 1. `management`: MCP credential grants, MCP assignments and requests, and
  *    configuration versions, in one batch that also releases the slug;
  * 2. `memory`: the memory agent declines queued jobs about the agent, then its own memory scope,
  *    skills, task progress, extraction checkpoint, and archive segment rows are deleted in bounded

@@ -24,13 +24,12 @@ const H = 3_600_000
 const DAY = 24 * H
 const at = (ago: number) => now.getTime() - ago
 
-/** Credential IDs. */
+/** Credential IDs: each provider's credential, and an earlier openai one it replaced. */
 export const credentialIds = {
-  subscription: '019abf00-0000-7000-8000-0000000000c1',
-  apiKey: '019abf00-0000-7000-8000-0000000000c2',
-  expired: '019abf00-0000-7000-8000-0000000000c3',
+  openai: '019abf00-0000-7000-8000-0000000000c1',
+  anthropic: '019abf00-0000-7000-8000-0000000000c2',
   xai: '019abf00-0000-7000-8000-0000000000c4',
-  revoked: '019abf00-0000-7000-8000-0000000000c5',
+  replaced: '019abf00-0000-7000-8000-0000000000c5',
 } as const
 
 function agent(
@@ -84,7 +83,6 @@ const settings: AgentSettings = {
   tools: ['web_search', 'web_fetch', 'contact_agent', 'create_agent'],
   sharedSpaces: ['global'],
   memoryPolicy: { extract: true, remember: true },
-  credentials: { primary: { openai: credentialIds.subscription } },
   toolPolicy: { web_fetch: 'ask' },
 }
 
@@ -135,43 +133,45 @@ function credential(
 
 /** Every registered credential, as `listCredentials` returns them. */
 export const credentialRows: CredentialMetadata[] = [
-  credential(credentialIds.subscription, 'oauth_subscription', 'active', 'a1b2', 20 * DAY, {
+  credential(credentialIds.openai, 'oauth_subscription', 'active', '', 20 * DAY, {
     lastRefreshedAt: at(2 * H),
     expiresAt: at(-6 * H),
   }),
-  credential(credentialIds.apiKey, 'api_key', 'active', '9f3c', 12 * DAY),
-  credential(credentialIds.xai, 'api_key', 'active', '77d0', 5 * DAY, { provider: 'xai' }),
-  credential(credentialIds.expired, 'oauth_subscription', 'needs_reauth', 'e4d1', 60 * DAY, {
-    refreshFailures: 3,
-    lastRefreshFailureAt: at(6 * H),
-    lastRefreshFailureCategory: 'rejected',
+  credential(credentialIds.anthropic, 'api_key', 'active', '9f3c', 12 * DAY, {
+    provider: 'anthropic',
+    lastUsedAt: null,
   }),
-  credential(credentialIds.revoked, 'api_key', 'revoked', '0b6e', 90 * DAY),
+  credential(credentialIds.xai, 'api_key', 'active', '77d0', 5 * DAY, { provider: 'xai' }),
+  credential(credentialIds.replaced, 'api_key', 'revoked', '0b6e', 90 * DAY),
 ]
 
-/** Who each credential reaches, as `credentialCoverage` returns it. */
+/** The credentials after the openai login stopped refreshing. */
+export const reauthCredentialRows: CredentialMetadata[] = credentialRows.map((row) =>
+  row.credentialId === credentialIds.openai
+    ? {
+        ...row,
+        status: 'needs_reauth',
+        lastUsedAt: at(2 * DAY),
+        refreshFailures: 3,
+        lastRefreshFailureAt: at(6 * H),
+        lastRefreshFailureCategory: 'rejected',
+      }
+    : row,
+)
+
+/** The agents whose model uses each credential's provider, as `credentialCoverage` returns it. */
 export function coverageOf(credentialId: string): CredentialCoverage {
   const found = credentialRows.find((row) => row.credentialId === credentialId)
   if (!found) throw new Error(`No mock credential ${credentialId}`)
-  // The revoked key is still selected by one agent, which can only be unassigned from it.
-  const selecting =
-    credentialId === credentialIds.subscription
-      ? [ids.kodama]
-      : credentialId === credentialIds.revoked
-        ? [ids.research]
-        : []
-  const granted =
-    credentialId === credentialIds.subscription ? [ids.kodama, ids.research] : selecting
-  return {
-    credential: found,
-    references: selecting.map((agentId) => ({
-      agentId,
-      credentialId,
-      provider: found.provider,
-      version: 3,
-    })),
-    agents: granted,
-  }
+  const agents =
+    found.status === 'revoked'
+      ? []
+      : found.provider === 'openai'
+        ? [ids.kodama, ids.research, ids.writer]
+        : found.provider === 'xai'
+          ? [ids.clipper]
+          : []
+  return { credential: found, agents }
 }
 
 function totals(attempts: number, tokens: number, payAsYouGo: number): UsageTotals {
@@ -257,13 +257,13 @@ export const auditPage: AuditPage = {
     },
     {
       seq: 38,
-      opId: `credential.put:${credentialIds.apiKey}`,
+      opId: `credential.put:${credentialIds.anthropic}`,
       at: at(12 * DAY),
       source: 'operator',
       action: 'credential.put',
       targetKind: 'system',
-      targetId: credentialIds.apiKey,
-      detail: { provider: 'openai', kind: 'api_key', fingerprint: '…9f3c' },
+      targetId: credentialIds.anthropic,
+      detail: { provider: 'anthropic', kind: 'api_key', fingerprint: '…9f3c' },
     },
   ],
   nextCursor: 38,
@@ -278,7 +278,6 @@ export const consistencyReport: ConsistencyReport = {
   counts: {
     credential_status: 1,
     coverage: 0,
-    unused_grant: 1,
     stuck_purge: 0,
     orphan_memory: 0,
     version_drift: 1,
@@ -287,18 +286,10 @@ export const consistencyReport: ConsistencyReport = {
     {
       check: 'credential_status',
       agentId: ids.writer,
-      credentialId: credentialIds.expired,
+      credentialId: credentialIds.openai,
       detail: 'openai credential is needs_reauth',
       facts: { provider: 'openai', credentialStatus: 'needs_reauth' },
       action: 'reported',
-    },
-    {
-      check: 'unused_grant',
-      agentId: ids.clipper,
-      credentialId: credentialIds.apiKey,
-      detail: 'grant unused since 2026-10-24T02:30:00.000Z',
-      facts: { unusedSince: Date.parse('2026-10-24T02:30:00.000Z') },
-      action: 'removed',
     },
     {
       check: 'version_drift',

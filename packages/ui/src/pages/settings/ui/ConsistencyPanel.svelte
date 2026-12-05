@@ -5,20 +5,18 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, consistency, credentials, runConsistency } from '../api/settings.remote.js'
+  import { adminAgents, consistency, runConsistency } from '../api/settings.remote.js'
   import { CHECKS, CHECK_WORDS, findingWords, formatTime, namesOf } from '../model/admin.js'
   import { report } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
 
   const latest = consistency()
   const agents = adminAgents()
-  const keys = credentials()
-  const name = $derived(namesOf(agents.current ?? [], keys.current ?? []))
+  const name = $derived(namesOf(agents.current ?? [], []))
   let running = $state(false)
 
   const ACTION_WORDS = {
     reported: '要対応',
-    removed: '削除済み',
     resumed: '再開済み',
     repushed: '再適用済み',
   } as const
@@ -93,7 +91,7 @@
               <Table.Cell class="whitespace-nowrap"
                 >{name(finding.agentId) ?? '未登録のエージェント'}</Table.Cell
               >
-              <Table.Cell class="min-w-64">{findingWords(finding, name)}</Table.Cell>
+              <Table.Cell class="min-w-64">{findingWords(finding)}</Table.Cell>
               <Table.Cell class="whitespace-nowrap">{ACTION_WORDS[finding.action]}</Table.Cell>
             </Table.Row>
           {/each}

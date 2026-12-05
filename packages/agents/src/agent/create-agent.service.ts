@@ -1,6 +1,6 @@
 /**
  * Carries out a `create_agent` call: the new agent starts from the current defaults, with the
- * creator's model and credential unless the request names another model, and with any extra tools
+ * creator's model unless the request names another, and with any extra tools
  * added to the default ones. The same checks run before the approval card is shown, so a request
  * that cannot succeed fails at once instead of after the operator approves it.
  *
@@ -14,8 +14,7 @@ import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { findAgentBySlug } from '../control-plane/registry.repository.ts'
 import { createAgent } from '../control-plane/workflows/agents.service.ts'
-import { validateCredentialRefs } from '../credentials/validation.ts'
-import { findCredentialById } from '../credentials/vault.repository.ts'
+import { findProviderCredential } from '../credentials/vault.repository.ts'
 import type { AgentEnv } from '../env.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import type { AgentSettings } from '../protocol.ts'
@@ -38,7 +37,7 @@ type ChatAgentPlan =
       displayName: string
       slug?: string
       settings: AgentSettings
-      /** The model, credential, and tools the new agent gets, for the approval card. */
+      /** The model and tools the new agent gets, for the approval card. */
       summary: string
       /** A digest of `settings`, which an approval of this request is bound to. */
       binding: string
@@ -53,12 +52,11 @@ type ChatAgentPlan =
 
 /**
  * Check `input` the way creation will, without creating anything. A task that already created its
- * agent is checked for nothing else: the creator's model and credentials may have changed since,
- * and the replay only returns that agent.
+ * agent is checked for nothing else: the creator's model may have changed since, and the replay
+ * only returns that agent.
  *
- * @throws {@link Error} `credential_required:` when the creator has no credential for the model's
- *   provider; {@link TypeError} when the name, slug, model, tools, or credential is invalid, the
- *   creator no longer holds the credential, or the slug is taken.
+ * @throws {@link Error} `credential_required:` when the model's provider has no active credential;
+ *   {@link TypeError} when the name, slug, model, or tools are invalid, or the slug is taken.
  */
 async function planAgentFromChat(
   env: AgentEnv,
@@ -73,10 +71,9 @@ async function planAgentFromChat(
   if ((await auditByOpId(db, `agent.create:${requestId}`)) !== undefined)
     return { committed: true, requestId, displayName: input.displayName }
   const model = input.model ?? creator.model
-  const credentialId = creator.credentials?.primary[model.provider]
-  if (credentialId === undefined)
+  if ((await findProviderCredential(db, model.provider))?.status !== 'active')
     throw new Error(
-      `credential_required: this agent has no ${model.provider} credential to give the new agent; ask the operator to assign one in Settings or to choose another model`,
+      `credential_required: no ${model.provider} credential is registered; ask the operator to register one in Settings or choose another model`,
     )
   const defaults = defaultAgentSettings(env)
   const settings = parseSettings(createAgentModels(), {
@@ -84,13 +81,9 @@ async function planAgentFromChat(
     model,
     ...(input.systemPrompt === undefined ? {} : { systemPrompt: input.systemPrompt }),
     tools: [...new Set([...defaults.tools, ...(input.extraTools ?? [])])],
-    credentials: { primary: { [model.provider]: credentialId } },
   })
-  // Only a credential the creator still holds may be passed on.
-  await validateCredentialRefs(db, settings, creatorId)
   if (input.slug !== undefined && (await findAgentBySlug(db, input.slug)))
     throw new TypeError(`slug ${input.slug} is taken`)
-  const last4 = (await findCredentialById(db, credentialId))?.last4
   return {
     requestId,
     displayName: input.displayName,
@@ -98,7 +91,7 @@ async function planAgentFromChat(
     settings,
     binding: await sha256Hex(stableArgsJson(settings)),
     committed: false,
-    summary: `New agent: model ${model.provider}/${model.modelId}, this agent's ${model.provider} credential${last4 ? ` …${last4}` : ''}, tools ${settings.tools.join(', ')}.`,
+    summary: `New agent: model ${model.provider}/${model.modelId}, tools ${settings.tools.join(', ')}.`,
   }
 }
 
@@ -128,10 +121,9 @@ export async function checkAgentFromChat(
  *
  * @param approved The binding of the approval this call runs under, if it ran under one.
  * @returns The new registry row as JSON for the model.
- * @throws {@link Error} `credential_required:` when the creator has no credential for the model's
- *   provider; {@link TypeError} when the name, slug, model, tools, or credential is invalid, the
- *   creator no longer holds the credential, the slug is taken, or the settings differ from the
- *   approved ones.
+ * @throws {@link Error} `credential_required:` when the model's provider has no active credential;
+ *   {@link TypeError} when the name, slug, model, or tools are invalid, the slug is taken, or the
+ *   settings differ from the approved ones.
  */
 export async function createAgentFromChat(
   env: AgentEnv,
@@ -144,7 +136,7 @@ export async function createAgentFromChat(
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
   if (!plan.committed && approved !== undefined && approved !== plan.binding)
     throw new TypeError(
-      "create_agent_changed: this agent's model, credential, or tools changed after the operator approved; call create_agent again to ask for a new approval",
+      "create_agent_changed: this agent's model or tools changed after the operator approved; call create_agent again to ask for a new approval",
     )
   const created = await createAgent(
     {
