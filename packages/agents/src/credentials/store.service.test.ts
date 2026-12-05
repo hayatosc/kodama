@@ -1,15 +1,12 @@
-/** Explicit resolution, live revocation, and lease-protected modifications. @module */
+/** Provider resolution, live revocation and replacement, and lease-protected modifications. @module */
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { defaultAgentSettings } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
-import type { AgentSettings } from '../protocol.ts'
 import { credentialCall } from '../testing/credentials.ts'
 import { newAgentId } from '../testing/management.ts'
 import {
-  deleteCredentialGrantsReturning,
   listAuditByTarget,
   updateClearCredentialEnvelope,
   updateCredentialCiphertext,
@@ -17,10 +14,9 @@ import {
   updateCredentialStatus,
 } from '../testing/test-db.repository.ts'
 import { credentialFingerprint } from './encryption.ts'
-import { insertCredentialGrantStatement } from './grants.repository.ts'
-import { revokeCredential } from './management.service.ts'
+import { putCredential, revokeCredential } from './management.service.ts'
 import { createCredentialStore } from './store.service.ts'
-import { findCredentialById } from './vault.repository.ts'
+import { findCredentialById, revokeProviderCredentialsStatement } from './vault.repository.ts'
 import { credentialInsert } from './vault.service.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
@@ -31,54 +27,34 @@ afterEach(() => vi.restoreAllMocks())
 async function fixture(kind: 'api_key' | 'oauth_subscription' = 'api_key') {
   const agentId = await newAgentId()
   const primary = uuidv7()
-  const alternative = uuidv7()
-  for (const [credentialId, secret] of [
-    [
-      primary,
-      kind === 'api_key'
-        ? 'sk-primary-test-key'
-        : JSON.stringify({
-            type: 'oauth',
-            access: 'access-token',
-            refresh: 'refresh-token',
-            expires: 600_000,
-            clientId: 'issued-client',
-            scopes: ['chatgpt.tokens.use.direct'],
-          }),
-    ],
-    [alternative, 'sk-alternative-test-key'],
-  ] as const) {
-    const { statement } = await credentialInsert(
-      db,
-      {
-        credentialId,
-        kind: credentialId === primary ? kind : 'api_key',
-        provider: 'openai',
-        revision: 1,
-      },
-      secret,
-      kek(),
-      Date.now(),
-    )
-    await runBatch(db, [statement, insertCredentialGrantStatement(db, credentialId, agentId)])
-  }
-  const settings: AgentSettings = {
-    ...defaultAgentSettings(env),
-    credentials: { primary: { openai: primary } },
-  }
+  const { statement } = await credentialInsert(
+    db,
+    { credentialId: primary, kind, provider: 'openai', revision: 1 },
+    kind === 'api_key'
+      ? 'sk-primary-test-key'
+      : JSON.stringify({
+          type: 'oauth',
+          access: 'access-token',
+          refresh: 'refresh-token',
+          expires: 600_000,
+          clientId: 'issued-client',
+          scopes: ['chatgpt.tokens.use.direct'],
+        }),
+    kek(),
+    Date.now(),
+  )
+  await runBatch(db, [revokeProviderCredentialsStatement(db, 'openai', Date.now()), statement])
   let now = 1000
   const open = () =>
     createCredentialStore(
       db,
       async () => agentId,
-      async () => settings,
       kek,
       () => now,
     )
   return {
     ...open(),
     open,
-    settings,
     primary,
     agentId,
     advance: (milliseconds: number) => {
@@ -95,19 +71,16 @@ it('rejects a warm cached credential immediately after D1 revocation without a j
   await expect(store.read('openai')).rejects.toThrow('credential_unavailable')
 })
 
-it('uses only explicit references and checks status even with a warm cache and no invalidation push', async () => {
-  const { store, primary, settings } = await fixture()
+it('resolves only the provider credential and checks status even with a warm cache and no invalidation push', async () => {
+  const { store, primary } = await fixture()
   expect(await store.read('openai')).toEqual({ type: 'api_key', key: 'sk-primary-test-key' })
   await expect(store.read('anthropic')).rejects.toThrow('credential_unavailable')
   await updateCredentialStatus(db, { credentialId: primary, status: 'needs_reauth' })
   await expect(store.read('openai')).rejects.toThrow('credential_unavailable')
+  expect(await store.list()).not.toContainEqual(expect.objectContaining({ providerId: 'openai' }))
   await updateCredentialStatus(db, { credentialId: primary, status: 'active' })
-  await deleteCredentialGrantsReturning(db, { credentialId: primary })
-  await expect(store.read('openai')).rejects.toThrow('credential_unavailable')
-  expect(await store.list()).toEqual([])
+  expect(await store.list()).toContainEqual({ providerId: 'openai', type: 'api_key' })
   await updateClearCredentialEnvelope(db, { credentialId: primary, status: 'revoked' })
-  await expect(store.read('openai')).rejects.toThrow('credential_unavailable')
-  if (settings.credentials) delete settings.credentials.primary.openai
   await expect(store.read('openai')).rejects.toThrow('credential_unavailable')
 })
 
@@ -244,7 +217,9 @@ describe('OAuth resolution', () => {
       await expect(open().store.read('openai')).rejects.toMatchObject(failure)
       await expect(store.read('openai')).rejects.toMatchObject(failure)
       expect(fetch).toHaveBeenCalledTimes(1)
-      expect(await store.list()).toEqual([])
+      expect(await store.list()).not.toContainEqual(
+        expect.objectContaining({ providerId: 'openai' }),
+      )
       expect(await findCredentialById(db, primary)).toMatchObject({
         status: 'needs_reauth',
         revision: 1,
@@ -385,17 +360,16 @@ it('retains decrypted values until invalidation or a fresh object instance', asy
   await expect(store.read('openai')).rejects.toThrow('credential_unavailable')
 })
 
-it('drops an unassigned cached value rather than reviving it when its grant returns', async () => {
+it('reads a replacing credential while the replaced one is still cached', async () => {
   const { store, primary } = await fixture()
   await store.read('openai')
-  const grants = await deleteCredentialGrantsReturning(db, { credentialId: primary })
-  await expect(store.read('openai')).rejects.toThrow('credential_unavailable')
+  await putCredential(credentialCall(), env, {
+    requestId: uuidv7(),
+    provider: 'openai',
+    secret: 'sk-replacing-test-key',
+  })
   await updateCredentialCiphertext(db, { credentialId: primary, ciphertext: btoa('broken') })
-  await runBatch(
-    db,
-    grants.map((grant) => insertCredentialGrantStatement(db, grant.credentialId, grant.agentId)),
-  )
-  await expect(store.read('openai')).rejects.toThrow('credential_unavailable')
+  expect(await store.read('openai')).toEqual({ type: 'api_key', key: 'sk-replacing-test-key' })
 })
 
 it('serializes refresh across independent stores and reads the freshly committed value', async () => {

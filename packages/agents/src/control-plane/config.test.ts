@@ -43,7 +43,6 @@ describe('agent settings schema', () => {
       description: 'Research assistant',
       labels: ['research', 'team-a'],
       memoryPolicy: { extract: false, remember: true },
-      credentials: { primary: { openai: credentialId } },
       toolPolicy: {
         current_time: 'allow',
         remember: 'deny',
@@ -65,13 +64,8 @@ describe('agent settings schema', () => {
       [{ ...valid, tools: ['current_time', 'current_time'] }, 'unique'],
       [{ ...valid, memoryPolicy: { extract: true } }, 'memoryPolicy'],
       [{ ...valid, budget: { dailyUsd: 5, onExceed: 'refuse' } }, 'schemaVersion'],
-      // One accepted shape: a flat provider map is not translated.
-      [{ ...valid, credentials: { openai: credentialId } }, 'only primary references'],
-      [{ ...valid, credentials: { primary: { openai: 'key' } } }, 'UUIDs'],
-      [
-        { ...valid, credentials: { primary: {}, fallback: { openai: credentialId } } },
-        'only primary references',
-      ],
+      // Agents name a provider only; the provider's credential is not part of the settings.
+      [{ ...valid, credentials: { primary: { openai: credentialId } } }, 'schemaVersion'],
       [{ ...valid, toolPolicy: { current_time: 'maybe' } }, 'allow, ask, auto, or deny'],
       [{ ...valid, labels: ['Team A'] }, 'Labels'],
       [

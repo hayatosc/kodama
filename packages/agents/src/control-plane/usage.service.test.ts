@@ -2,7 +2,7 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { findCredentialById } from '../credentials/vault.repository.ts'
-import { testCredentialRefs } from '../testing/credentials.ts'
+import { registerTestCredentials } from '../testing/credentials.ts'
 import { agentService, newAgentId } from '../testing/management.ts'
 import { getUsageIngestionByAgent, listUsageDailyByAgent } from '../testing/test-db.repository.ts'
 import { usageRecord } from '../testing/usage.ts'
@@ -13,7 +13,7 @@ const db = managementDb(env.MANAGEMENT_DB)
 
 it('atomically ingests duplicate concurrent pages once, keeping late-day usage and last-used monotonic', async () => {
   const agentId = await newAgentId()
-  const credentialId = (await testCredentialRefs()).primary['openai']
+  const credentialId = (await registerTestCredentials())['openai']
   if (!credentialId) throw new Error('Missing test credential')
   const row = usageRecord({ chargedAgentId: agentId, credentialId, credentialKind: 'api_key' })
   const page = { rows: [row], through: 1, more: false }

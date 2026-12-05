@@ -6,7 +6,6 @@ import { managementDb } from '../control-plane/db.ts'
 import { credentialCall } from '../testing/credentials.ts'
 import { newAgentId } from '../testing/management.ts'
 import { modelResponse, waitForAnswer } from '../testing/rpc.ts'
-import { assignCredential } from './assignments.service.ts'
 import { putCredential } from './management.service.ts'
 import { findCredentialById } from './vault.repository.ts'
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -15,6 +14,7 @@ const db = managementDb(env.MANAGEMENT_DB)
 afterEach(() => vi.restoreAllMocks())
 
 it('sends with an expired subscription after one refresh, including after eviction', async () => {
+  const agentId = await newAgentId()
   const call = credentialCall()
   const credential = await putCredential(call, env, {
     requestId: 'runtime-refresh',
@@ -29,8 +29,6 @@ it('sends with an expired subscription after one refresh, including after evicti
       scopes: ['chatgpt.tokens.use.direct'],
     }),
   })
-  const agentId = await newAgentId()
-  await assignCredential(call, credential.credentialId, agentId)
   let refreshes = 0
   let modelRequests = 0
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -78,6 +76,7 @@ it('sends with an expired subscription after one refresh, including after evicti
 })
 
 it('refuses admission with structured reauthentication facts after refresh rejection', async () => {
+  const agentId = await newAgentId()
   const call = credentialCall()
   const credential = await putCredential(call, env, {
     requestId: 'runtime-rejection',
@@ -92,8 +91,6 @@ it('refuses admission with structured reauthentication facts after refresh rejec
       scopes: ['chatgpt.tokens.use.direct'],
     }),
   })
-  const agentId = await newAgentId()
-  await assignCredential(call, credential.credentialId, agentId)
   const fetch = vi
     .spyOn(globalThis, 'fetch')
     .mockImplementation(async () => Response.json({ error: 'invalid_grant' }, { status: 400 }))

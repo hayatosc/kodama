@@ -137,11 +137,7 @@ describe('toCommand', () => {
     })
     expect(command(['credentials', 'list'])).toEqual({ action: 'credentials/list' })
     for (const action of ['assign', 'unassign'])
-      expect(command(['credentials', action, agentId, 'second'])).toEqual({
-        action: `credentials/${action}`,
-        credentialId: agentId,
-        agentRef: 'second',
-      })
+      expect(() => command(['credentials', action, agentId, 'second'])).toThrow()
     expect(command(['credentials', 'revoke', agentId])).toEqual({
       action: 'credentials/revoke',
       credentialId: agentId,

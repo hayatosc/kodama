@@ -1,10 +1,10 @@
 /** Best-effort DO invalidation after a committed credential restriction. @module */
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
-import { listCredentialRefObjects } from './grants.repository.ts'
+import { listProviderAgents } from './vault.repository.ts'
 
-/** Await each notification before acknowledging revocation; live store checks also protect failed pushes. */
-export async function invalidateCredential(call: ManagementCall, credentialId: string) {
-  const rows = await listCredentialRefObjects(call.db, credentialId)
+/** Await each notification before acknowledging the change; live store checks also protect failed pushes. */
+export async function invalidateProvider(call: ManagementCall, provider: string) {
+  const rows = await listProviderAgents(call.db, provider)
   return Promise.all(
     rows.map(async ({ objectName }) => {
       try {

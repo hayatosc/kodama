@@ -22,7 +22,6 @@ import { setAlarm } from './runtime/alarms.ts'
 import { createScheduleTools } from '../tools/scheduled-tasks.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import {
-  deleteCredentialGrantsByAgent,
   listAllNotifications,
   listAllScheduledOccurrences,
   listAllUsage,
@@ -316,8 +315,18 @@ describe('scheduled dispatch and receipts', () => {
     'immediately refuses a never-admitted occurrence after %s access is removed',
     async (reason) => {
       const id = await enabled()
+      const credential =
+        reason === 'credentials'
+          ? await exports.default.putCredential({
+              requestId: uuidv7(),
+              provider: 'anthropic',
+              secret: 'sk-ant-scheduling-test',
+            })
+          : undefined
+      if (credential)
+        await updateSettings(id, { model: { provider: 'anthropic', modelId: 'claude-haiku-4-5' } })
       await due(id)
-      if (reason === 'credentials') await deleteCredentialGrantsByAgent(management, { agentId: id })
+      if (credential) await exports.default.revokeCredential(credential.credentialId)
       else await updateAgentStatus(management, { agentId: id, status: 'archived' })
       await wake(id)
       expect((await rows(id)).tasks[0]).toMatchObject({
