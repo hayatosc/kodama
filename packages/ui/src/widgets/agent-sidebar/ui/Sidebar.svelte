@@ -109,7 +109,7 @@
           ><span class={statusTextVariants({ status: main.status }) || undefined}
             >{STATUS_WORDS[main.status]}</span
           >
-          · {main.latest}</span
+          {#if main.latest}· {main.latest}{/if}</span
         >
       </span>
     </button>
@@ -117,7 +117,7 @@
 
   {#snippet section(heading: string, list: readonly SidebarAgent[], dedicated: boolean)}
     <h2 class="px-3 pt-3 pb-1 text-xs font-normal text-muted-foreground">{heading}</h2>
-    <ul class="flex flex-col gap-0.5">
+    <ul class="flex flex-col gap-1">
       {#each list as agent (agent.agentId)}
         <li>
           <button

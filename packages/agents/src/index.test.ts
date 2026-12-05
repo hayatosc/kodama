@@ -245,3 +245,19 @@ describe('memories', () => {
       )
   })
 })
+
+describe('catalog', () => {
+  it('lists the registered optional tools and the installed models', async () => {
+    const catalog = await exports.default.catalog()
+    expect(catalog.tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(['web_search', 'web_fetch', 'contact_agent', 'schedule_task']),
+    )
+    expect(catalog.tools.every((tool) => tool.description.length > 0)).toBe(true)
+    expect(catalog.models).toContainEqual(
+      expect.objectContaining({
+        provider: env.DEFAULT_MODEL_PROVIDER,
+        modelId: env.DEFAULT_MODEL_ID,
+      }),
+    )
+  })
+})

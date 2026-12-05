@@ -11,7 +11,7 @@
   "scripts": {
     "cli": "node --experimental-strip-types cli/index.ts",
     "db:prepare": "node --experimental-strip-types cli/prepare-reylo.ts",
-    "dev": "pnpm db:prepare && node --experimental-strip-types cli/migrate.ts && cf dev",
+    "dev": "pnpm db:prepare && node --experimental-strip-types cli/migrate.ts && vp dev",
     "deploy": "cf deploy",
     "build": "pnpm db:prepare && cf build",
     "cf": "cf",

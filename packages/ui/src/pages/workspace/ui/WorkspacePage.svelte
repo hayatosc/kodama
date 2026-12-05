@@ -1,0 +1,451 @@
+<script lang="ts">
+  import { beforeNavigate } from '$app/navigation'
+  import { Bird, Unplug } from '@lucide/svelte'
+  import { onDestroy } from 'svelte'
+  import { activityOf } from '#entities/activity/index.js'
+  import { Composer } from '#features/compose-message/index.js'
+  import { reasonOf } from '#shared/lib/failure.js'
+  import { readAgain } from '#shared/lib/read-again.js'
+  import { Button } from '#shared/ui/button/index.js'
+  import * as Empty from '#shared/ui/empty/index.js'
+  import { toast, Toaster } from '#shared/ui/toast/index.js'
+  import {
+    agentDetails,
+    cancelRun,
+    catalog,
+    resolveApproval,
+    saveSettings,
+    sendInput,
+    workspace,
+  } from '../api/workspace.remote.js'
+  import {
+    editOf,
+    isSavable,
+    mainAgentOf,
+    modelFor,
+    modelOptions,
+    parseAgentFrame,
+    providerOptions,
+    reconnectDelay,
+    sameEdit,
+    sendRefusal,
+    sidebarRows,
+    streamKeyOf,
+    toolRows,
+    type SettingsEdit,
+  } from '../model/connect.js'
+  import { createLiveWorkspace } from '../model/live.svelte.js'
+  import {
+    createApplyGate,
+    createOutbox,
+    createSaveQueue,
+    createSettingsBases,
+    shows,
+    type Outgoing,
+    type SaveResult,
+    type SettingsBase,
+  } from '../model/outbox.js'
+  import Transcript from './Transcript.svelte'
+  import Workspace from './Workspace.svelte'
+  import type { AgentTool } from '#widgets/profile-panel/index.js'
+
+  /** How often the registry rows and unread counts are read again. */
+  const REGISTRY_REFRESH_MS = 30_000
+  /** How long the details wait after the last edit before saving it as a version. */
+  const SAVE_DELAY_MS = 600
+
+  const registry = workspace()
+  const tools = catalog()
+
+  const summaries = $derived(registry.current?.agents ?? [])
+  const mainAgentId = $derived(mainAgentOf(summaries))
+  const rows = $derived(sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId))
+  let chosenAgentId: string | undefined = $state()
+  const currentAgentId = $derived(chosenAgentId ?? mainAgentId)
+  // Approvals are read with the details, not streamed, so a deferred call shows up only when the
+  // open agent's details are read again.
+  const live = createLiveWorkspace(
+    () => rows,
+    Date.now,
+    (agentId) => {
+      if (agentId === currentAgentId) void readAgain(agentDetails(agentId))
+    },
+  )
+  onDestroy(() => live.dispose())
+  const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)
+  const agentsNow = $derived(live.agents)
+  const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
+  const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
+  const refusal = $derived(sendRefusal(summaries.find((agent) => agent.agentId === currentAgentId)))
+
+  let draft = $state('')
+  let provider = $state('')
+  let model = $state('')
+  let agentTools: AgentTool[] = $state([])
+  /** The settings as last loaded or saved; an edit that differs from it is saved. */
+  let saved: ({ agentId: string } & SettingsBase<SettingsEdit>) | undefined = $state()
+
+  // Every working agent's events arrive on one stream; a new set of agents opens a new one.
+  const streamKey = $derived(streamKeyOf(summaries))
+  $effect(() => {
+    if (!streamKey) return
+    let source: EventSource | undefined
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let wait = 0
+    const open = () => {
+      const openedAt = Date.now()
+      const opened = new EventSource('/api/events')
+      source = opened
+      opened.addEventListener('agent', (message) => {
+        const frame = parseAgentFrame(message.data)
+        if (frame) live.dispatch(frame.agentId, frame.event)
+      })
+      // The browser would reconnect at a fixed pace; a stream that keeps failing backs off.
+      opened.addEventListener('error', () => {
+        opened.close()
+        wait = reconnectDelay(wait, Date.now() - openedAt)
+        retry = setTimeout(open, wait)
+      })
+    }
+    open()
+    return () => {
+      clearTimeout(retry)
+      source?.close()
+    }
+  })
+
+  $effect(() => {
+    const timer = setInterval(() => void readAgain(registry), REGISTRY_REFRESH_MS)
+    return () => clearInterval(timer)
+  })
+
+  // Load the editable settings when another agent or a newer version arrives.
+  $effect(() => {
+    const loaded = details?.current
+    const catalogNow = tools.current
+    if (!loaded || !catalogNow || !currentAgentId) return
+    const version = loaded.config.version
+    if (saved?.agentId === currentAgentId) {
+      if (saved.version >= version) return
+      // An edit not saved yet stays; its save meets the newer version and reports the conflict.
+      if (!sameEdit({ provider, modelId: model, tools: agentTools }, saved.edit)) return
+    }
+    const rowsNow = toolRows(catalogNow, loaded.config.settings)
+    const base = bases.loaded(
+      currentAgentId,
+      version,
+      structuredClone(editOf(loaded.config.settings, rowsNow)),
+    )
+    // Details read before a save here are read again after it; the newer read loads instead.
+    if (!base) return
+    provider = loaded.config.settings.model.provider
+    model = loaded.config.settings.model.modelId
+    agentTools = rowsNow
+    saved = { agentId: currentAgentId, ...base }
+  })
+
+  const saves = createSaveQueue()
+  const bases = createSettingsBases(sameEdit)
+  const applies = createApplyGate(
+    () => registry.refresh(),
+    (agentId) => registry.current?.agents.find((agent) => agent.agentId === agentId),
+  )
+
+  // Save an edit of the model or the tools as a new version, once the operator pauses.
+  $effect(() => {
+    const scheduled = saved
+    const catalogNow = tools.current
+    const edit: SettingsEdit = { provider, modelId: model, tools: agentTools }
+    if (!scheduled || !catalogNow || scheduled.agentId !== currentAgentId) return
+    if (sameEdit(edit, scheduled.edit) || !isSavable(catalogNow, edit, scheduled.edit)) return
+    const agentId = scheduled.agentId
+    const typedOn = $state.snapshot(scheduled)
+    const snapshot = structuredClone($state.snapshot(edit))
+    return saves.schedule(async (): Promise<SaveResult> => {
+      let from = typedOn
+      try {
+        const result = await bases.save(agentId, typedOn, snapshot, (base) => {
+          from = { agentId, ...base }
+          return saveSettings({
+            agentId,
+            expectedVersion: base.version,
+            provider: snapshot.provider,
+            modelId: snapshot.modelId,
+            tools: snapshot.tools.map((tool) => ({ ...tool })),
+          })
+        })
+        if (result === undefined) return 'saved'
+        // Details read before this save would show the older version when the agent is opened.
+        void readAgain(agentDetails(agentId))
+        if (
+          saved?.agentId === agentId &&
+          saved.chain === result.base.chain &&
+          saved.version < result.base.version
+        )
+          saved = { agentId, ...result.base }
+        const stored = result.stored
+        const applyFailed =
+          stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
+        applies.saved(agentId, stored.version, applyFailed)
+        if (!applyFailed) return 'saved'
+        toast('設定を反映できませんでした', { variant: 'destructive' })
+        return 'unapplied'
+      } catch (error) {
+        toast('設定を保存できませんでした', {
+          description: reasonOf(error),
+          variant: 'destructive',
+        })
+        // Only the settings this save was built on are in doubt; a newer load or edit stays.
+        if (saved?.agentId === agentId && shows(saved, from)) saved = undefined
+        void readAgain(agentDetails(agentId))
+        return 'unsaved'
+      }
+    }, SAVE_DELAY_MS)
+  })
+
+  // Leaving the workspace or the agent saves an edit still waiting for its delay instead of
+  // dropping it.
+  beforeNavigate(() => saves.flush())
+
+  function choose(agentId: string | undefined): void {
+    saves.flush()
+    chosenAgentId = agentId
+  }
+
+  /** A provider is chosen together with one of its models, never with another provider's. */
+  function chooseProvider(next: string): void {
+    provider = next
+    if (tools.current) model = modelFor(tools.current, next, model, saved?.edit)
+  }
+
+  // A message runs under the settings the pane shows, so it waits for their saves to be applied.
+  const outbox = createOutbox(
+    async (agentId) => {
+      const settled = await saves.settle()
+      if (settled !== 'saved') return settled
+      const shown = saved?.agentId === agentId ? saved.version : undefined
+      return (await applies.applied(agentId, shown)) ? 'saved' : 'unapplied'
+    },
+    (message) => sendInput(message),
+  )
+
+  /**
+   * Sends whose acceptance is unknown, kept to be retried as the same message or dropped; typing
+   * the text again would send a second message.
+   */
+  let failed: Outgoing[] = $state([])
+  let retrying: string[] = $state([])
+  const failedNow = $derived(
+    failed
+      .filter((message) => message.agentId === currentAgentId)
+      .map((message) => ({
+        requestId: message.requestId,
+        text: message.content,
+        sending: retrying.includes(message.requestId),
+      })),
+  )
+
+  /** Sends the operator's message and remembers its text for the queue. */
+  async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
+    const agentId = currentAgentId
+    if (!agentId) return
+    const outcome = await outbox.send(agentId, text, whenBusy)
+    if (outcome.status === 'accepted') {
+      live.remember(agentId, outcome.submissionId, text)
+      return
+    }
+    if (outcome.status === 'failed') {
+      failed = [...failed, outcome.message]
+      toast('送信に失敗しました', {
+        description: reasonOf(outcome.error),
+        variant: 'destructive',
+      })
+      return
+    }
+    if (outcome.status === 'sending') return
+    // Nothing was sent, so the text is kept to be sent as a new message, in the input when that
+    // is free and in the agent's unsent list otherwise, never over a newer draft.
+    if (currentAgentId === agentId && draft.trim() === '') draft = text
+    else unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy }]
+    stopped(outcome.status)
+  }
+
+  /** Messages stopped before they were sent while the input held another draft. */
+  let unsent: { id: string; agentId: string; text: string; whenBusy: Outgoing['whenBusy'] }[] =
+    $state([])
+  const unsentNow = $derived(
+    unsent
+      .filter((message) => message.agentId === currentAgentId)
+      .map((message) => ({ id: message.id, text: message.text })),
+  )
+
+  /** Sends an unsent message as a new one; it returns to the list if it is stopped again. */
+  function sendUnsent(id: string): void {
+    const message = unsent.find((each) => each.id === id)
+    if (!message || message.agentId !== currentAgentId) return
+    unsent = unsent.filter((each) => each.id !== id)
+    void send(message.text, message.whenBusy)
+  }
+
+  /** Moves an unsent message into the input, which must be empty so no draft is lost. */
+  function restoreUnsent(id: string): void {
+    const message = unsent.find((each) => each.id === id)
+    if (!message || message.agentId !== currentAgentId || draft.trim() !== '') return
+    unsent = unsent.filter((each) => each.id !== id)
+    draft = message.text
+  }
+
+  function dropUnsent(id: string): void {
+    unsent = unsent.filter((each) => each.id !== id)
+  }
+
+  /** Sends a failed message again under its request ID, so the agent takes it at most once. */
+  async function retry(requestId: string): Promise<void> {
+    const message = failed.find((each) => each.requestId === requestId)
+    if (!message) return
+    retrying = [...retrying, requestId]
+    const outcome = await outbox.retry(message)
+    retrying = retrying.filter((each) => each !== requestId)
+    if (outcome.status === 'accepted') {
+      failed = failed.filter((each) => each.requestId !== requestId)
+      live.remember(message.agentId, outcome.submissionId, message.content)
+    } else if (outcome.status === 'failed') {
+      toast('再送に失敗しました', {
+        description: reasonOf(outcome.error),
+        variant: 'destructive',
+      })
+    } else if (outcome.status !== 'sending') stopped(outcome.status)
+  }
+
+  function discard(requestId: string): void {
+    failed = failed.filter((each) => each.requestId !== requestId)
+  }
+
+  function stopped(status: 'unsaved' | 'unapplied'): void {
+    toast('送信を中止しました', {
+      description:
+        status === 'unsaved'
+          ? '設定を保存できませんでした'
+          : '設定がまだエージェントに反映されていません',
+      variant: 'destructive',
+    })
+  }
+
+  async function cancel(): Promise<void> {
+    if (!currentAgentId) return
+    try {
+      await cancelRun(currentAgentId)
+    } catch (error) {
+      toast('停止できませんでした', {
+        description: reasonOf(error),
+        variant: 'destructive',
+      })
+    }
+  }
+
+  async function resolve(approvalId: string, decision: 'approve' | 'deny'): Promise<void> {
+    if (!currentAgentId) return
+    try {
+      await resolveApproval({ agentId: currentAgentId, approvalId, decision })
+    } catch (error) {
+      toast('承認・拒否を反映できませんでした', {
+        description: reasonOf(error),
+        variant: 'destructive',
+      })
+    }
+  }
+
+  const profile = $derived({
+    agent: current
+      ? {
+          displayName: current.displayName,
+          ...(current.slug === undefined ? {} : { slug: current.slug }),
+          status: current.status,
+          avatar: current.avatar,
+        }
+      : {
+          displayName: '',
+          status: 'live' as const,
+          avatar: { color: 'system' as const, pose: 'idle' as const },
+        },
+    tasks: details?.current?.tasks ?? [],
+    providers: tools.current ? providerOptions(tools.current) : [],
+    models: tools.current ? modelOptions(tools.current, provider, saved?.edit) : [],
+    activity: (details?.current?.notifications ?? []).map(activityOf),
+    memories: details?.current?.memories ?? [],
+  })
+</script>
+
+{#snippet composer(mobile: boolean)}
+  <Composer
+    bind:value={draft}
+    agentName={current?.displayName ?? ''}
+    {running}
+    queue={currentAgentId ? live.queue(currentAgentId) : []}
+    {mobile}
+    unavailable={refusal}
+    failed={failedNow}
+    onretry={(requestId) => void retry(requestId)}
+    ondiscard={discard}
+    unsent={unsentNow}
+    onsendunsent={sendUnsent}
+    onrestoreunsent={restoreUnsent}
+    ondropunsent={dropUnsent}
+    onsend={(text) => void send(text, 'steer')}
+    onqueue={(text) => void send(text, 'followUp')}
+    oncancel={() => void cancel()}
+  />
+{/snippet}
+
+{#if registry.error}
+  <main class="grid min-h-dvh place-items-center p-6">
+    <Empty.Root class="max-w-md">
+      <Empty.Media><Unplug strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
+      <Empty.Title>エージェントに接続できません</Empty.Title>
+      <Empty.Description>
+        サービスバインディング AGENT_SERVICE と agents Worker が動作しているか確認してください。
+      </Empty.Description>
+      <Empty.Content>
+        <Button size="sm" variant="secondary" onclick={() => void readAgain(registry)}>
+          再試行
+        </Button>
+      </Empty.Content>
+    </Empty.Root>
+  </main>
+{:else if registry.current && !mainAgentId}
+  <main class="grid min-h-dvh place-items-center p-6">
+    <Empty.Root class="max-w-md">
+      <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
+      <Empty.Title>エージェントはまだいません</Empty.Title>
+      <Empty.Description>
+        認証情報を登録してから
+        <code class="mono-sm">pnpm agent seed --credential &lt;id&gt;</code> を実行してください。
+      </Empty.Description>
+    </Empty.Root>
+  </main>
+{:else}
+  <Workspace
+    agents={agentsNow}
+    {mainAgentId}
+    account={{ name: registry.current?.operator.email ?? '' }}
+    bind:currentAgentId={() => chosenAgentId, choose}
+    {profile}
+    bind:provider={() => provider, chooseProvider}
+    bind:model
+    bind:tools={agentTools}
+    {composer}
+    peek={running && draft.trim() !== ''}
+    flights={live.flights}
+    onland={live.land}
+  >
+    {#if currentAgentId}
+      <Transcript
+        live={live.live(currentAgentId)}
+        agents={agentsNow}
+        approvals={details?.current?.approvals ?? []}
+        onresolve={(approvalId, decision) => void resolve(approvalId, decision)}
+      />
+    {/if}
+  </Workspace>
+{/if}
+<Toaster />

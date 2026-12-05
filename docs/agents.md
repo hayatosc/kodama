@@ -17,8 +17,8 @@ pruning, and skills are described in [memory.md](memory.md).
 
 ## Layout
 
-The pnpm workspace contains `packages/agents` (`@kodama/agents`). A web UI (`packages/ui`) is
-planned and not implemented.
+The pnpm workspace contains `packages/agents` (`@kodama/agents`) and the web UI `packages/ui`
+(`@kodama/ui`), which reaches agents only through `AgentService` (see [Connecting a UI](#connecting-a-ui)).
 
 ```text
 packages/agents/
@@ -542,6 +542,7 @@ rows; a disabled principal is refused with `forbidden:`. Roles and permissions a
 | `archiveAgent(agentId)`, `restoreAgent(agentId)`                                 | the row after the move                                                       |
 | `deleteAgent(agentId)`                                                           | the `deleting` row, with `purgeAfter`                                        |
 | `consistencyReport()`, `checkConsistency()`                                      | the latest (or a new) [consistency](#consistency-check) report               |
+| `catalog()`                                                                      | the registered optional tools and the installed model catalog                |
 
 `createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
 and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. The activation and its `agent.activate` audit row are written only while the row is still `provisioning`, so a delete that lands first leaves no activation. Reusing
@@ -1286,8 +1287,10 @@ pnpm dev:agents
 ```
 
 `pnpm dev:agents` first prepares Reylo SQL types and applies both D1 databases' SQL migrations
-locally, then runs `cf dev`, which starts the Vite-powered Worker with local D1, R2, and Durable
-Objects. It exposes RPC, not a browser page. `cli/migrate.ts` uses Vite's `.wrangler/state/v3`
+locally, then runs `vp dev`, which starts the Worker through the Cloudflare Vite plugin (it reads
+`cloudflare.config.ts` in the `development` mode) with local D1, R2, and Durable Objects. It does
+not use `cf dev`: the workspace provides Vite only as Vite+ (`vp`), so `cf dev`, which delegates to
+a `vite` binary, would fetch an unrelated Vite with npx and fail. It exposes RPC, not a browser page. `cli/migrate.ts` uses Vite's `.wrangler/state/v3`
 persistence root and the binding names as local D1 IDs. It requires no Cloudflare account or remote
 database ID; `cf d1 list --local` uses a different local resource catalog and is not needed.
 Repeated starts preserve existing data, and migration failure prevents the Worker from starting.
@@ -1572,35 +1575,32 @@ commitment, and reports the rest:
 
 ## Connecting a UI
 
-A future `packages/ui` server Worker binds to the exported config, which keeps the RPC types:
+`packages/ui` is the UI Worker (`kodama-ui`, `packages/ui/wrangler.jsonc`). Its service binding
+`AGENT_SERVICE` points at `kodama-agents`, and it binds no D1 and no secret. Server code reads the
+binding from `cloudflare:workers` (the adapter's platform proxy in `vite dev`), typed by the
+`AgentServiceRpc` interface in `packages/ui/src/shared/api/agent-service.ts`, which mirrors the RPC
+contract with `import type` from `@kodama/agents/protocol` only.
 
-```ts
-// packages/ui/cloudflare.config.ts
-import agents from '@kodama/agents/config'
-import { bindings } from 'cf/config'
-
-const agentBinding = bindings.worker({ worker: agents.worker })
-// env: { AGENT_SERVICE: agentBinding } — conversation and management, with no D1 binding
-// await env.AGENT_SERVICE.listAgents(actor)
-```
-
-```ts
-import { v7 as uuidv7 } from 'uuid'
-
-// A server-side chat route, after authenticating the user and checking access to the agent:
-const stream = await env.AGENT_SERVICE.send(agentId, {
-  requestId: uuidv7(),
-  content: 'Hello',
-})
-return new Response(stream, {
-  headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
-})
-```
-
-The browser posts chat input with `fetch()` and reads the SSE response body. For continuous
-observation, it uses `EventSource` on a separate route backed by `subscribe()`, because
-`EventSource` cannot send a POST body. Browser code imports data contracts with `import type` from
-`@kodama/agents/protocol`.
+- **Authentication**: `hooks.server.ts` verifies the Cloudflare Access JWT of every request
+  (`Cf-Access-Jwt-Assertion` or the `CF_Authorization` cookie) with `jose`: its RS256 signature
+  against the team's certs, the issuer `https://<ACCESS_TEAM_DOMAIN>`, the audience `ACCESS_AUD`,
+  and its lifetime. Missing settings refuse every request except in `vite dev`. The installation has one
+  operator, so whoever Access admits operates it.
+- **Reads and commands** are SvelteKit remote functions (`pages/workspace/api/workspace.remote.ts`):
+  the registry with unread counts, an agent's configuration, reservations, notifications,
+  memories, and deferred calls, `catalog()`, `sendMessage`, `cancel`, `resolveDeferredCall`, and a
+  model-and-tools edit written with `updateConfig` on top of the version it was made from. Edits
+  save one at a time, each on the version the one before it stored. The browser issues a new
+  `requestId` for every message it sends. A send that fails is listed above the input, where
+  再送 sends it again under its own ID and 破棄 drops it; typing the text again sends a new message.
+  A message waits for the settings edits made before it, and is not sent while a save failed or
+  the agent has not applied a saved version (`apply.state: 'failed'`); the registry is read again
+  to see when it has. The input's sheet shows why an agent takes no messages, also over a draft.
+- **Events**: `GET /api/events` opens `subscribe()` for every readable working agent and merges them
+  into one SSE stream of `agent` events, `{"agentId": …, "event": <AgentEvent>}`. When any upstream
+  ends the merged stream closes, `EventSource` reconnects, and every agent starts again from a fresh
+  `snapshot`. Chat uses `sendMessage` rather than `send`, since the open subscription already
+  carries the run's events.
 
 ## Security
 

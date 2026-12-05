@@ -36,12 +36,14 @@ Each Durable Object can have one alarm set at a time.`
         '10/28 アラームの再試行について\n10/21 朝のまとめの時刻\n10/12 Durable Objects の料金\n10/02 スケジューラーの設計',
       resultSize: '4 件',
       open: false,
+      class: 'mx-auto max-w-message',
     },
     argTypes: {
       state: { control: 'inline-radio', options: ['running', 'done', 'error'] },
       open: { control: 'boolean' },
     },
     parameters: {
+      layout: 'padded',
       docs: {
         description: {
           component:
@@ -66,7 +68,7 @@ Each Durable Object can have one alarm set at a time.`
     },
   }}
 >
-  <div class="flex max-w-message flex-col gap-3">
+  <div class="mx-auto flex max-w-message flex-col gap-3">
     <ToolCall
       name="web_search"
       summary="&quot;Durable Objects alarms&quot;"

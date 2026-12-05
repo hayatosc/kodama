@@ -14,6 +14,8 @@
   },
   "scripts": {
     "dev": "vp dev",
+    "build": "vp build",
+    "deploy": "vp build && wrangler deploy",
     "prepare": "svelte-kit sync || echo ''",
     "typecheck": "svelte-kit sync && rsvelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",
     "typecheck:compat": "pnpm run typecheck",
@@ -30,6 +32,7 @@
     "decode-named-character-reference": "1.3.0",
     "gen-interface-jp": "0.8.0",
     "interestfor": "1.0.10",
+    "jose": "6.2.19",
     "kiso.css": "1.2.4",
     "marked": "18.4.0",
     "property-information": "7.2.0",
@@ -43,7 +46,8 @@
     "shiki": "4.6.0",
     "space-separated-tokens": "2.0.2",
     "unified": "11.0.5",
-    "unist-util-visit": "5.2.0"
+    "unist-util-visit": "5.2.0",
+    "valibot": "1.5.0"
   },
   "devDependencies": {
     "@kodama/agents": "workspace:*",
@@ -53,6 +57,7 @@
     "@storybook/addon-svelte-csf": "5.1.6",
     "@storybook/addon-themes": "10.6.5",
     "@storybook/sveltekit": "10.6.5",
+    "@sveltejs/adapter-cloudflare": "8.0.4",
     "@sveltejs/kit": "3.1.1",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@tailwindcss/vite": "4.3.3",
@@ -67,6 +72,7 @@
     "typescript": "6.0.3",
     "vite": "catalog:",
     "vite-plus": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "wrangler": "4.152.0"
   }
 }

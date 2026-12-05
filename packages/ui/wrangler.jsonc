@@ -1,0 +1,18 @@
+// The UI Worker, built by @sveltejs/adapter-cloudflare. It holds no D1 database and no secret:
+// everything goes through the agents Worker's AgentService over a service binding.
+{
+  "name": "kodama-ui",
+  "compatibility_date": "2026-10-01",
+  // The adapter writes the Worker and its assets here at build time.
+  "main": ".svelte-kit/cloudflare/_worker.js",
+  "assets": { "binding": "ASSETS", "directory": ".svelte-kit/cloudflare" },
+  "services": [{ "binding": "AGENT_SERVICE", "service": "kodama-agents" }],
+  "vars": {
+    // Cloudflare Access protects the UI; both values come from the Access application.
+    // Requests are refused while they are empty, except in `vite dev`.
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+  },
+  "workers_dev": false,
+  "observability": { "enabled": true },
+}
