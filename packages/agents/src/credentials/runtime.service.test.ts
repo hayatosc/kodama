@@ -124,6 +124,12 @@ it('refuses admission with structured reauthentication facts after refresh rejec
 
 it('refuses a deleting agent its credentials even when the stop never reached its object', async () => {
   const agentId = await newAgentId()
+  // The test before leaves openai needing reauthentication.
+  await putCredential(credentialCall(), env, {
+    requestId: 'runtime-deleting',
+    provider: 'openai',
+    secret: 'sk-deleting-agent-test',
+  })
   const row = await findAgentById(db, agentId)
   if (!row) throw new Error('Missing agent')
   const store = agentCredentialStore({ ...env, CLI_TOKEN: '' }, () => row.objectName).store
