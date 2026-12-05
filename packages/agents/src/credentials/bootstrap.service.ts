@@ -4,7 +4,7 @@ import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import type { ManagementEnv } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
-import type { CredentialRefs, SeedResult } from '../protocol.ts'
+import type { SeedResult } from '../protocol.ts'
 import { credentialFingerprint } from './encryption.ts'
 import { putCredential } from './management.service.ts'
 
@@ -13,11 +13,11 @@ const schema = v.record(
   v.pipe(v.string(), v.minLength(8), v.maxLength(16384)),
 )
 
-/** Read keys from an authenticated local request, register them, then seed/assign both agent kinds. */
+/** Read keys from an authenticated local request, register them, then seed. */
 export async function seedLocalCredentials(
   env: ManagementEnv & Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
   request: Request,
-  seed: (refs: CredentialRefs) => Promise<SeedResult>,
+  seed: () => Promise<SeedResult>,
 ) {
   let input: unknown
   try {
@@ -37,7 +37,7 @@ export async function seedLocalCredentials(
     models: createAgentModels(),
     source: 'operator' as const,
   }
-  const primary: Record<string, string> = {}
+  const credentials: Record<string, string> = {}
   for (const [provider, secret] of Object.entries(parsed.output)) {
     if (!secret) continue
     const row = await putCredential(call, env, {
@@ -45,8 +45,8 @@ export async function seedLocalCredentials(
       provider,
       secret,
     })
-    primary[provider] = row.credentialId
+    credentials[provider] = row.credentialId
   }
-  const seeded = await seed({ primary })
-  return { seeded, credentials: primary }
+  const seeded = await seed()
+  return { seeded, credentials }
 }

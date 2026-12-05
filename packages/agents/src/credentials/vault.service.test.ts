@@ -6,7 +6,7 @@ import { sha256Hex } from '../lib/hash.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { updateClearCredentialEnvelope } from '../testing/test-db.repository.ts'
-import { findCredentialById } from './vault.repository.ts'
+import { findCredentialById, revokeProviderCredentialsStatement } from './vault.repository.ts'
 import { credentialInsert, credentialMetadata, parseCredential } from './vault.service.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
@@ -24,7 +24,7 @@ async function insertAndRead(
   now: number,
 ) {
   const { statement } = await credentialInsert(db, identity, secret, key, now)
-  await runBatch(db, [statement])
+  await runBatch(db, [revokeProviderCredentialsStatement(db, identity.provider, now), statement])
   const row = await findCredentialById(db, identity.credentialId)
   if (!row) throw new Error('Missing inserted credential')
   return row

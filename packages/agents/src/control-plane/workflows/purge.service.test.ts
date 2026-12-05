@@ -16,7 +16,6 @@ import { agentScope } from '../../memory/store/db.ts'
 import { purgeAgentMemoryBatch } from '../../memory/store/purge.repository.ts'
 import { listActiveRecordContents } from '../../memory/store/records.repository.ts'
 import { claimRevision } from '../../memory/store/statements.repository.ts'
-import { testCredentialRefs } from '../../testing/credentials.ts'
 import {
   agentService,
   holdStatus,
@@ -34,9 +33,7 @@ import {
   insertTestLedgerRows,
   insertTestRevisionClaims,
   insertTestSkills,
-  listAllAgentCredentialRefs,
   listAllConfigVersions,
-  listAllCredentialGrants,
   listAllRevisionClaims,
   listAuditByTarget,
   listUsageDailyByAgent,
@@ -104,7 +101,7 @@ async function storedNames(agentId: string): Promise<string[]> {
   ])
 }
 
-/** A working agent with a slug, version, grants, a conversation, memory, and R2 data. */
+/** A working agent with a slug, version, a conversation, memory, and R2 data. */
 async function populatedAgent() {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
   const slug = `doomed-${uuidv7().slice(-12)}`
@@ -112,7 +109,7 @@ async function populatedAgent() {
     requestId: uuidv7(),
     displayName: 'Doomed',
     slug,
-    settings: { ...defaultAgentSettings(env), credentials: await testCredentialRefs() },
+    settings: defaultAgentSettings(env),
   })
   const { agentId } = created
   await agentService().sendMessage(agentId, { requestId: 'hello', content: 'Hello' })
@@ -190,13 +187,6 @@ describe('delete', () => {
     ]
     for (const attempt of refused)
       expect(await rpcRejection(attempt())).toMatch(/agent_unavailable/)
-    const [credentialId = ''] = Object.values((await testCredentialRefs()).primary)
-    expect(await rpcRejection(agentService().assignCredential(credentialId, agentId))).toMatch(
-      /credential_unavailable: agent .* is deleting/,
-    )
-    expect(await rpcRejection(agentService().grantCredential(credentialId, agentId))).toMatch(
-      /credential_unavailable: agent .* is deleting/,
-    )
     expect(await rpcRejection(agentService().resumeAgent(agentId))).toMatch(/lifecycle_conflict/)
     expect((await agentService().deleteAgent(agentId)).status).toBe('deleting')
 
@@ -427,12 +417,6 @@ describe('purge', () => {
     expect(
       (await listAllConfigVersions(management)).filter((version) => version.agentId === agentId),
     ).toEqual([])
-    expect(
-      (await listAllCredentialGrants(management)).filter((grant) => grant.agentId === agentId),
-    ).toEqual([])
-    expect(
-      (await listAllAgentCredentialRefs(management)).filter((ref) => ref.agentId === agentId),
-    ).toEqual([])
     expect(await listActiveRecordContents(db, agentScope(agentId))).toEqual([])
     expect(await listActiveRecordContents(db, 'shared:team')).toContain(`Shared from ${agentId}`)
     expect(await r2Keys(agentId)).toEqual([])
@@ -454,7 +438,7 @@ describe('purge', () => {
       requestId: uuidv7(),
       displayName: 'Reuses the slug',
       slug,
-      settings: { ...defaultAgentSettings(env), credentials: await testCredentialRefs() },
+      settings: defaultAgentSettings(env),
     })
     expect(again.agentId).not.toBe(agentId)
     // Running it again changes nothing.

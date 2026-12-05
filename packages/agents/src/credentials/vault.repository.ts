@@ -101,6 +101,20 @@ export async function findCredentialById(
   return row === null ? undefined : parseCredentialRow(row)
 }
 
+/** The one credential a model provider has, unless it was revoked. */
+export async function findProviderCredential(
+  db: ManagementDb,
+  provider: string,
+): Promise<CredentialRow | undefined> {
+  const row = await queries.getProviderCredential.run(db, { provider })
+  return row === null ? undefined : parseCredentialRow(row)
+}
+
+/** Agents whose current version uses `provider`, other than those being deleted. */
+export async function listProviderAgents(db: ManagementDb, provider: string) {
+  return queries.listProviderAgents.run(db, { provider })
+}
+
 /** List all model-provider credential rows. */
 export async function listProviderCredentials(db: ManagementDb): Promise<CredentialRow[]> {
   return (await queries.listProviderCredentials.run(db)).map(parseCredentialRow)
@@ -196,4 +210,13 @@ export function revokeCredentialStatement(
   revokedAt: number,
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateRevokeCredential, { credentialId, revokedAt })
+}
+
+/** Prepare a statement revoking whatever credential `provider` has, so a new one can replace it. */
+export function revokeProviderCredentialsStatement(
+  db: ManagementDb,
+  provider: string,
+  revokedAt: number,
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateRevokeProviderCredentials, { provider, revokedAt })
 }

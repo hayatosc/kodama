@@ -3,18 +3,13 @@ import { managementDb } from '../control-plane/db.ts'
 import { CALLING_STATUSES } from '../control-plane/lifecycle.ts'
 import { agentRowByObjectName } from '../control-plane/registry.service.ts'
 import type { AgentEnv } from '../env.ts'
-import type { AgentSettings } from '../protocol.ts'
 import { createCredentialStore } from './store.service.ts'
 
 /**
  * Working and dedicated agents resolve the registry ID through the same store, and only while the
  * registry lets the agent make external calls.
  */
-export function agentCredentialStore(
-  env: AgentEnv,
-  objectName: () => string,
-  settings: () => Promise<AgentSettings | undefined>,
-) {
+export function agentCredentialStore(env: AgentEnv, objectName: () => string) {
   const db = managementDb(env.MANAGEMENT_DB)
   return createCredentialStore(
     db,
@@ -27,7 +22,6 @@ export function agentCredentialStore(
         throw new Error(`credential_unavailable: agent is ${row.status}`)
       return row.agentId
     },
-    settings,
     () => env.CREDENTIAL_KEK_V1,
   )
 }
