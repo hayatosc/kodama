@@ -1,6 +1,6 @@
 /**
- * Each anomaly of the daily consistency check is created and found, fixed only where the check
- * narrows access or repeats a commitment, and a run over many rows or a failing check resumes.
+ * Each anomaly of the daily consistency check is created and found, fixed only where the fix
+ * repeats a commitment, and a run over many rows or a failing check resumes.
  *
  * @module
  */
@@ -155,6 +155,24 @@ describe('reported anomalies', () => {
         facts: { provider: 'google' },
       }),
     ])
+  })
+
+  it('reports a revoked provider credential as missing coverage, not as its status', async () => {
+    const credential = await agentService().putCredential({
+      requestId: uuidv7(),
+      provider: 'xai',
+      secret: `xai-consistency-${uuidv7()}`,
+    })
+    const agentId = await newAgentId(undefined, {
+      ...defaultAgentSettings(env),
+      model: { provider: 'xai', modelId: 'grok-4.3' },
+    })
+    await agentService().revokeCredential(credential.credentialId)
+    const findings = await checkAll()
+    expect(findingsOf(findings, 'coverage', agentId)).toEqual([
+      expect.objectContaining({ action: 'reported', facts: { provider: 'xai' } }),
+    ])
+    expect(findingsOf(findings, 'credential_status', agentId)).toEqual([])
   })
 
   it.each(['provisioning', 'pausing'] as const)(

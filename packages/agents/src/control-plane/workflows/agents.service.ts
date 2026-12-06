@@ -78,6 +78,18 @@ async function storedSettings(call: ManagementCall, agentId: string, version: nu
   return configVersionOf(call.models, row).settings
 }
 
+const StoredProviderSchema = v.object({ model: v.object({ provider: v.string() }) })
+
+/**
+ * The provider a stored version names, read without checking its model against the current catalog,
+ * so a catalog that no longer has that model does not block writing a replacement.
+ */
+async function storedProvider(call: ManagementCall, agentId: string, version: number) {
+  const row = await versionRow(call.db, agentId, version)
+  if (row === undefined) throw new TypeError(`Unknown version ${version} of agent ${agentId}`)
+  return v.parse(StoredProviderSchema, JSON.parse(row.settingsJson)).model.provider
+}
+
 /**
  * Push one version to the agent's object and record what it applied. The registry write is the
  * commitment; a lost or failed push is applied later, when the object opens or at reconciliation.
@@ -350,8 +362,7 @@ async function writeVersion(
   if (earlier !== undefined) return earlier
   const row = await agentRow(call.db, agentId)
   if (row.currentVersion !== write.expected) throw versionConflict(agentId, write.expected)
-  const current = await storedSettings(call, agentId, row.currentVersion)
-  if (current.model.provider !== write.settings.model.provider)
+  if ((await storedProvider(call, agentId, row.currentVersion)) !== write.settings.model.provider)
     await requireProviderCredential(call.db, write.settings.model.provider)
   const mcpFences = (write.settings.mcp ?? []).map((selected) => {
     if (row.kind !== 'working') throw new Error('mcp_agent_unavailable')

@@ -1415,7 +1415,7 @@ The CLI works like this:
   exercise Pi's real authorization/manual-redirect flow with a mocked token endpoint.
 - `dev seed-credentials < /secure/path/provider-keys.json` remains a bootstrap shortcut: the JSON
   maps provider IDs to keys, which are encrypted into local D1, each replacing its provider's
-  credential, before seeding. Keep input files outside the repository with mode 0600.
+  credential unless the provider already uses that key, before seeding. Keep input files outside the repository with mode 0600.
 - The same agent keeps its conversation in local Durable Object storage.
 - `send` prints assistant text as it arrives, prints request IDs on stderr, and exits nonzero on a
   model failure or an interrupted stream. `--events` prints the JSON events instead.
@@ -1535,8 +1535,8 @@ in D1 indefinitely; acknowledged local usage detail expires after 30 days. No au
 The daily cron runs a bounded, resumable consistency check after the purge
 ([`src/control-plane/workflows/consistency.service.ts`](../packages/agents/src/control-plane/workflows/consistency.service.ts)).
 It finds what slipped past the immediate paths (credential replacement and revocation, pause, and
-delete take effect at once and are not replaced by it), fixes only what narrows access or repeats a
-commitment, and reports the rest:
+delete take effect at once and are not replaced by it), fixes only what repeats a commitment, and
+reports the rest:
 
 | Check               | Anomaly                                                                   | Action  |
 | ------------------- | ------------------------------------------------------------------------- | ------- |
