@@ -208,8 +208,8 @@ describe('createLiveWorkspace', () => {
       () => agents,
       () => 1000,
     )
-    live.remember(ids.kodama, 3, '出典のURLも添えて')
-    live.remember(ids.research, 3, 'research への別の依頼')
+    live.labelOnAck(ids.kodama, '出典のURLも添えて')(3)
+    live.labelOnAck(ids.research, 'research への別の依頼')(3)
     live.dispatch(ids.kodama, {
       type: 'inbox_update',
       items: [event.queued(3, 'followUp'), event.queued(4, 'steer'), event.queued(5, 'write')],
@@ -222,6 +222,53 @@ describe('createLiveWorkspace', () => {
     live.dispatch(ids.kodama, { type: 'inbox_update', items: [event.queued(5, 'write')] })
     expect(live.queue(ids.kodama)).toEqual([])
     expect(live.agents[0]?.status).not.toBe('queued')
+    live.dispose()
+  })
+
+  test('binds text to queued IDs in either order and forgets removals and settlements', () => {
+    const live = createLiveWorkspace(() => agents)
+    const agent = ids.kodama
+    const first = live.labelOnAck(agent, 'ack first')
+    first(5)
+    live.dispatch(agent, event.inbox(4)) // Older stream delivery does not lose the pending label.
+    live.dispatch(agent, event.inbox(5))
+    expect(live.queue(agent)[0]?.text).toBe('ack first')
+    const late = live.labelOnAck(agent, 'event first')
+    live.dispatch(agent, event.inbox(5, 6))
+    late(6)
+    expect(live.queue(agent).map((m) => m.text)).toEqual(['ack first', 'event first'])
+    live.dispatch(agent, event.inbox(6))
+    live.dispatch(agent, event.done(6, 3, 4))
+    const terminal = live.labelOnAck(agent, 'terminal before ack')
+    live.dispatch(agent, event.inbox(7))
+    live.dispatch(agent, event.unanswered(7, 'aborted'))
+    terminal(7)
+    expect(live.queue(agent)).toEqual([])
+    const removed = live.labelOnAck(agent, 'removed before ack')
+    live.dispatch(agent, event.inbox(8))
+    live.dispatch(agent, event.inbox())
+    removed(8)
+    // Reintroduce IDs to probe the cache: no private text should be recoverable.
+    live.dispatch(agent, event.inbox(5, 6, 7, 8))
+    expect(live.queue(agent).map((m) => m.text)).toEqual(Array(4).fill('メッセージ（本文なし）'))
+    live.dispose()
+  })
+
+  test('a replacing snapshot retains only exact queued IDs, even when it crosses dispatch', () => {
+    const live = createLiveWorkspace(() => agents)
+    const agent = ids.kodama
+    const included = live.labelOnAck(agent, 'still queued')
+    const missed = live.labelOnAck(agent, 'uncertain')
+    live.labelOnAck(agent, 'pruned')(3)
+    live.dispatch(agent, event.snapshot([], { inbox: [5] }))
+    included(5)
+    missed(6)
+    live.dispatch(agent, event.inbox(3, 5, 6))
+    expect(live.queue(agent).map((m) => m.text)).toEqual([
+      'メッセージ（本文なし）',
+      'still queued',
+      'メッセージ（本文なし）',
+    ])
     live.dispose()
   })
 

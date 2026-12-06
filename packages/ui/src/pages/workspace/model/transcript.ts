@@ -513,6 +513,9 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
       return { ...live, inbox: event.items }
     case 'submission': {
       const record = event.record
+      // placed/terminal receipts can reach the UI before the corresponding inbox_update.
+      if (record.status !== 'queued' && live.inbox.some(({ id }) => id === record.id))
+        live = { ...live, inbox: live.inbox.filter(({ id }) => id !== record.id) }
       if (record.type !== 'input') return live
       if (record.status === 'done') {
         return {

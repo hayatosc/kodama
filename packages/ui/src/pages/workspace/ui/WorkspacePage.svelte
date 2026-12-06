@@ -321,6 +321,10 @@
       })
   }
 
+  // If the acknowledgement is lost, a retry gets the same receipt. Keep its original stream
+  // boundary with the retryable draft; a reconnect may have skipped the terminal event.
+  const unknownLabels = new SvelteMap<string, (submissionId: number) => void>()
+
   // A message runs under the settings the pane shows, so it waits for their saves to be applied.
   const outbox = createOutbox(
     async (agentId) => {
@@ -331,7 +335,21 @@
       if (settled !== 'saved') return settled
       return applies.applied(agentId, shown)
     },
-    (message) => sendInput(message),
+    async (message) => {
+      const label =
+        unknownLabels.get(message.requestId) ?? live.labelOnAck(message.agentId, message.content)
+      try {
+        const ack = await sendInput(message)
+        if (ack !== 'stale') {
+          label(ack.submissionId)
+          unknownLabels.delete(message.requestId)
+        }
+        return ack
+      } catch (error) {
+        unknownLabels.set(message.requestId, label)
+        throw error
+      }
+    },
   )
 
   /**
@@ -356,7 +374,6 @@
     if (!agentId) return
     const outcome = await outbox.send(agentId, text, whenBusy)
     if (outcome.status === 'accepted') {
-      live.remember(agentId, outcome.submissionId, text)
       if (whenBusy === 'followUp') announce('メッセージが受け付けられました')
       return
     }
@@ -414,7 +431,6 @@
     retrying = retrying.filter((each) => each !== requestId)
     if (outcome.status === 'accepted') {
       failed = failed.filter((each) => each.requestId !== requestId)
-      live.remember(message.agentId, outcome.submissionId, message.content)
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {
       toast('再送に失敗しました', {
@@ -426,6 +442,7 @@
   }
 
   function discard(requestId: string): void {
+    unknownLabels.delete(requestId)
     failed = failed.filter((each) => each.requestId !== requestId)
   }
 

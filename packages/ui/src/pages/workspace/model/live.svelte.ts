@@ -76,9 +76,34 @@ export function createLiveWorkspace(
 ) {
   const lives: Record<string, AgentLive> = $state({})
   const lastAt: Record<string, number> = $state({})
-  /** Follow-ups this screen sent, by agent and submission ID, so the queue can show their text. */
-  const sent: Record<string, string> = $state({})
-  const sentKey = (agentId: string, submissionId: number) => `${agentId}/${submissionId}`
+  const labels: Record<string, Record<number, string>> = $state({})
+  // Pi assigns submission IDs in admission order within one agent. A later ID in the
+  // stream rules out retaining an earlier, absent ID, without keeping a tombstone per send.
+  const lastObserved = new Map<string, number>()
+  const snapshots = new Map<string, number>()
+
+  function reconcileLabels(agentId: string, item: AgentEvent): void {
+    const before = lastObserved.get(agentId) ?? -1
+    const texts = labels[agentId]
+    if (item.type === 'submission') {
+      if (item.record.status === 'queued') return // Its inbox_update follows.
+      lastObserved.set(agentId, Math.max(before, item.record.id))
+      if (texts) delete texts[item.record.id]
+    } else if (item.type === 'snapshot' || item.type === 'inbox_update') {
+      const snapshot = item.type === 'snapshot'
+      const inbox = snapshot ? item.inbox : item.items
+      const queued = new Set<number>(inbox.map(({ id }) => id))
+      let seen = before
+      for (const id of queued) seen = Math.max(seen, id)
+      if (snapshot) {
+        snapshots.set(agentId, (snapshots.get(agentId) ?? 0) + 1)
+        for (const id of item.run?.inputs ?? []) seen = Math.max(seen, id)
+      }
+      lastObserved.set(agentId, seen)
+      for (const id of Object.keys(texts ?? {}).map(Number))
+        if (texts && !queued.has(id) && (snapshot || id <= seen)) delete texts[id]
+    }
+  }
   let flights: Flight[] = $state([])
   let now = $state(clock())
   let nextFlight = 0
@@ -173,7 +198,7 @@ export function createLiveWorkspace(
               {
                 submissionId,
                 mode,
-                text: sent[sentKey(agentId, submissionId)] ?? 'メッセージ（本文なし）',
+                text: labels[agentId]?.[submissionId] ?? 'メッセージ（本文なし）',
               },
             ],
       )
@@ -182,6 +207,7 @@ export function createLiveWorkspace(
     dispatch(agentId: string, item: AgentEvent): void {
       now = clock()
       fly(agentId, item)
+      reconcileLabels(agentId, item)
       lives[agentId] = applyEvent(lives[agentId] ?? emptyLive(), item, now)
       if (item.type === 'snapshot') {
         for (const entry of item.entries) {
@@ -193,9 +219,21 @@ export function createLiveWorkspace(
       wake()
       if (changesApprovals(item)) onapprovals(agentId)
     },
-    /** Remembers the text of a follow-up this screen sent; submission IDs are per agent. */
-    remember(agentId: string, submissionId: number, text: string): void {
-      sent[sentKey(agentId, submissionId)] = text
+    /** Bind one actual dispatch to its eventual ack, never by matching text or send order. */
+    labelOnAck(agentId: string, text: string): (submissionId: number) => void {
+      const snapshot = snapshots.get(agentId)
+      return (id) => {
+        const queued = lives[agentId]?.inbox.some((item) => item.id === id && item.mode !== 'write')
+        // An ack can beat its stream event. After a replacement snapshot, though, the
+        // stream may already have skipped removal/settlement: only an exact queued ID is safe.
+        if (
+          !queued &&
+          (snapshot !== snapshots.get(agentId) || id <= (lastObserved.get(agentId) ?? -1))
+        )
+          return
+        labels[agentId] ??= {}
+        labels[agentId][id] = text
+      }
     },
     /** A letter arrived. */
     land(id: number): void {

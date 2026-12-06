@@ -124,8 +124,8 @@
     live.dispatch(ids.kodama, event.runStart(1))
     live.dispatch(ids.kodama, event.messageStart())
     live.dispatch(ids.kodama, event.thinking('公式の変更履歴と突き合わせ中'))
-    live.remember(ids.kodama, 3, '出典のURLも添えて')
-    live.remember(ids.kodama, 4, '最後に3行で要約して')
+    live.labelOnAck(ids.kodama, '出典のURLも添えて')(3)
+    live.labelOnAck(ids.kodama, '最後に3行で要約して')(4)
     live.dispatch(ids.kodama, event.inbox(3, 4))
   }
   seed()
@@ -149,7 +149,7 @@
       }
       await wait(600)
       const submission = nextSubmission++
-      live.remember(ids.kodama, submission, draft)
+      live.labelOnAck(ids.kodama, draft)(submission)
       draft = ''
       emit(
         ids.kodama,
@@ -383,7 +383,7 @@
     }}
     onqueue={(text) => {
       const submission = nextSubmission++
-      live.remember(currentAgentId, submission, text)
+      live.labelOnAck(currentAgentId, text)(submission)
       emit(
         currentAgentId,
         event.inbox(...live.queue(currentAgentId).map((item) => item.submissionId), submission),
