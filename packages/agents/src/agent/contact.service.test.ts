@@ -15,6 +15,7 @@ import {
   contactRequest,
   reserveContact,
   reserveReceipt,
+  updateReceipt,
   settleContact,
 } from './local-db/contacts.repository.ts'
 import { setAlarm } from './runtime/alarms.ts'
@@ -620,6 +621,60 @@ describe('durable provenance', () => {
 })
 
 describe('durable contact recovery', () => {
+  it.each(['owner', 'inbox', 'matching-peer'] as const)(
+    'separates tracked delivery from a legacy %s receipt',
+    async (kind) => {
+      const sender = await enabled()
+      const receiver = await newAgentId()
+      const row = await outbox(sender, receiver)
+      const peer = env.AGENTS.getByName(receiver)
+      await runInDurableObject(peer, async (_, state) =>
+        reserveReceipt(await openLocalDb(state.storage), sender, row.requestId, Date.now()),
+      )
+      if (kind === 'inbox') {
+        await peer.ingestEvent({
+          requestId: row.requestId,
+          content: 'Independent event',
+          source: 'webhook',
+        })
+        await runInDurableObject(peer, async (instance, state) => {
+          await setAlarm(state.storage, 'inbox', Date.now() - 1)
+          await instance.alarm()
+        })
+      } else if (kind === 'owner') {
+        await peer.sendMessage({ requestId: row.requestId, content: 'Independent message' })
+      } else {
+        await peer.sendMessage(
+          { requestId: row.requestId, content: row.content },
+          { senderAgentId: sender, hop: row.hop },
+        )
+      }
+      await waitForAnswer(receiver, row.requestId)
+      using prior = await peer.submission(row.requestId)
+      vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Tracked contact only'))
+      if (kind === 'inbox' && prior) {
+        const unrelatedId = prior.id
+        await runInDurableObject(peer, async (_, state) => {
+          const db = await openLocalDb(state.storage)
+          updateReceipt(db, reserveReceipt(db, sender, row.requestId, Date.now()), unrelatedId)
+        })
+        // Pre-upgrade senders already marked submitted poll only the result, not admission.
+        using repaired = await peer.trackedContactResult(sender, row.id)
+        expect(repaired?.submissionId).not.toBe(unrelatedId)
+      }
+      const accepted = await peer.acceptTrackedContact(sender, row.id)
+      if (kind === 'matching-peer') expect(accepted).toBe(prior?.id)
+      else expect(accepted).not.toBe(prior?.id)
+      await expect
+        .poll(async () => {
+          using receipt = await peer.trackedContactResult(sender, row.id)
+          return receipt?.result?.text
+        })
+        .toBe(kind === 'matching-peer' ? 'Hello from Kodama' : 'Tracked contact only')
+      expect(await peer.acceptTrackedContact(sender, row.id)).toBe(accepted)
+    },
+  )
+
   it.each(['outbox', 'receiver-admitted', 'receiver-terminal', 'sender-committed', 'acknowledged'])(
     'recovers a stop at %s without duplicate delivery or notification',
     async (window) => {

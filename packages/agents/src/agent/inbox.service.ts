@@ -43,8 +43,8 @@ export function isBusyForNewSessionError(error: unknown): boolean {
 export interface AdmitOptions {
   interrupt?: boolean
   sessionMode?: 'resume' | 'new'
-  /** Direct sends reuse inbox receipts and preflight only when a new submission is needed. */
-  directMessage?: boolean
+  /** Only public sends may use an inbox alias; both paths preflight new submissions. */
+  directMessage?: 'public' | 'tracked'
 }
 
 /** Arm the `inbox` alarm before admitting work so a crash before dispatch still recovers. */

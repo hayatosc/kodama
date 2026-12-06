@@ -136,6 +136,26 @@ export function getDeferredCall(
   return row === null ? undefined : parseDeferredCallRow(row)
 }
 
+/** Find a matching, unexpired authorization without consuming it before authority is checked. */
+export function approvedCall(
+  db: LocalDb,
+  toolName: string,
+  argumentsJson: string,
+  now: number,
+  toolDigest: string | null,
+) {
+  const match =
+    toolDigest !== null
+      ? queries.getApprovedCallWithDigest.runSync(db.sql, {
+          toolName,
+          toolDigest,
+          argumentsJson,
+          now,
+        })
+      : queries.getApprovedCallNullDigest.runSync(db.sql, { toolName, argumentsJson, now })
+  return match === null ? undefined : parseDeferredCallRow(match)
+}
+
 /**
  * Consume an approved deferred call matching `(toolName, toolDigest, argumentsJson)` atomically so
  * one approval authorizes exactly one execution against the reviewed tool definition.
@@ -148,20 +168,8 @@ export function consumeApprovedCall(
   toolDigest: string | null = null,
 ): DeferredCallRow | undefined {
   return db.transactionSync(() => {
-    const match =
-      toolDigest !== null
-        ? queries.getApprovedCallWithDigest.runSync(db.sql, {
-            toolName,
-            toolDigest,
-            argumentsJson,
-            now,
-          })
-        : queries.getApprovedCallNullDigest.runSync(db.sql, {
-            toolName,
-            argumentsJson,
-            now,
-          })
-    if (match === null) return undefined
+    const match = approvedCall(db, toolName, argumentsJson, now, toolDigest)
+    if (!match) return undefined
     const updated = queries.updateConsumeDeferredCall.runSync(db.sql, {
       approvalId: match.approvalId,
     })

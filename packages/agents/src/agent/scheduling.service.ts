@@ -81,6 +81,7 @@ export async function mutateSchedule(
   api: Pick<ToolExecutionApi, 'taskId' | 'conversationId'>,
   invocation: Context,
   checkAllowed: () => void,
+  consumeApproval?: () => void,
 ): Promise<unknown> {
   invocation.abortSignal?.throwIfAborted()
   if (api.conversationId !== ROOT_CONVERSATION_ID) throw new Error('schedule_owner_required')
@@ -129,6 +130,7 @@ export async function mutateSchedule(
           throw new Error('schedule_owner_required: only follow-up timers can be cancelled here')
         }
       }
+      consumeApproval?.()
       return cancelReservation(local, call.task_id)
     }
     if (call.operation === 'update') {
@@ -163,6 +165,7 @@ export async function mutateSchedule(
         if (resumed === undefined) throw new TypeError('schedule_empty')
         nextDue = resumed
       }
+      consumeApproval?.()
       return updateReservation(local, input.task_id, {
         ...(input.action === undefined ? {} : { action: input.action }),
         ...(input.instruction === undefined ? {} : { instruction: input.instruction }),
@@ -189,6 +192,7 @@ export async function mutateSchedule(
     const rule = normalizeSchedule(input.schedule, now)
     const first = nextAfter(rule, rule.start - 1)
     if (first === undefined) throw new TypeError('schedule_empty')
+    consumeApproval?.()
     return insertReservation(
       local,
       {

@@ -10,7 +10,11 @@ import type { JsonValue } from '@earendil-works/chord'
 import type { TSchema } from '@earendil-works/pi-ai'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import { sha256Hex } from '../lib/hash.ts'
-import { consumeApprovedCall, createDeferredCall } from './local-db/deferred.repository.ts'
+import {
+  approvedCall,
+  consumeApprovedCall,
+  createDeferredCall,
+} from './local-db/deferred.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { AppliedSettings } from './runtime/restrictions.ts'
@@ -42,6 +46,22 @@ export interface PermissionDeps {
 }
 
 const approvedBindings = new WeakMap<ToolExecutionApi, string>()
+const mutationApprovals = new WeakMap<ToolExecutionApi, () => void>()
+
+/** These tools derive authority from the adopted input, not an approval notification. */
+export function requiresEligibleRetry(tool: string): boolean {
+  return [
+    'contact_agent',
+    'schedule_task',
+    'update_scheduled_task',
+    'cancel_scheduled_task',
+  ].includes(tool)
+}
+
+/** Consume a gated mutation's approval only after its own execution authority checks. */
+export function consumeMutationApproval(api: ToolExecutionApi): void {
+  mutationApprovals.get(api)?.()
+}
 
 /** The binding of the approval that let this execution run, when its precheck gave one. */
 export function approvedBinding(api: ToolExecutionApi): string | undefined {
@@ -159,8 +179,17 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
         const now = Date.now()
-        const consumed = consumeApprovedCall(local, tool.name, argumentsJson, now, digest)
-        if (consumed) return { kind: 'approved' as const }
+        if (requiresEligibleRetry(tool.name)) {
+          if (approvedCall(local, tool.name, argumentsJson, now, digest)) {
+            mutationApprovals.set(api, () => {
+              if (!consumeApprovedCall(local, tool.name, argumentsJson, Date.now(), digest))
+                throw new Error('approval_unavailable')
+            })
+            return { kind: 'approved' as const }
+          }
+        } else if (consumeApprovedCall(local, tool.name, argumentsJson, now, digest)) {
+          return { kind: 'approved' as const }
+        }
         const row = createDeferredCall(
           local,
           {

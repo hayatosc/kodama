@@ -227,6 +227,42 @@ describe('tool permissions and deferred approvals', () => {
     expect(await exports.default.deferredCalls(id)).toHaveLength(2)
   })
 
+  it('retains a schedule approval through the ineligible resume until an owner retries', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, {
+      tools: ['schedule_task'],
+      toolPolicy: { schedule_task: 'ask' },
+    })
+    const call = {
+      name: 'schedule_task',
+      arguments: { instruction: 'Poll', schedule: { kind: 'interval', every_seconds: 3600 } },
+    }
+    const turn = () =>
+      vi
+        .mocked(fetch)
+        .mockImplementationOnce(async () => toolCallResponse(call))
+        .mockImplementationOnce(async () => textResponse('Finished'))
+    turn()
+    await exports.default.sendMessage(id, { requestId: 'ask', content: 'Set a timer' })
+    await waitForAnswer(id, 'ask')
+    const [row] = await exports.default.deferredCalls(id)
+    if (!row) throw new Error('Expected deferred schedule')
+    turn()
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: row.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(id)
+    await waitForAnswer(id, `approval-${row.approvalId}-approve`)
+    expect((await exports.default.deferredCalls(id))[0]?.state).toBe('approved')
+    expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(0)
+    turn()
+    await exports.default.sendMessage(id, { requestId: 'retry', content: 'Retry that schedule' })
+    await waitForAnswer(id, 'retry')
+    expect((await exports.default.deferredCalls(id))[0]?.state).toBe('consumed')
+    expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(1)
+  })
+
   it('handles operator denial and expired approvals without executing the gated tool', async () => {
     const id = await newAgentId()
     await updateSettings(id, {

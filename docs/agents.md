@@ -744,7 +744,10 @@ The operator calls `AgentService.resolveDeferredCall(agentId, { approvalId, deci
 which updates the row to `approved` or `denied` and enqueues a `source: 'approval'` resume event into
 `kodama_event_inbox` (`approval-<approvalId>-<decision>`). When the tool is retried with matching
 canonicalized arguments (`stableArgsJson`), `consumeApprovedCall` consumes the single-use `approved`
-row atomically inside a transaction so one approval authorizes exactly one execution.
+row atomically inside a transaction so one approval authorizes exactly one execution. For schedule
+mutations and `contact_agent`, the resume notice carries no execution authority. The operator can
+send a new owner message requesting the same operation before approval expires. Only an eligible
+run can consume that approval; a contact approval is also bound to the resolved target agent.
 
 ### Creating agents from chat
 
@@ -924,7 +927,9 @@ turn. Self-contact is refused.
 The opt-in `contact_agent` tool accepts `target` (UUID, slug, or unique UUID prefix) and `message`.
 It reserves an object-local outbox using the actual adopted Pi tool task and full input provenance
 before dispatch. A stable `contactId` and receiver request identity make retries replay-safe. The
-receiver verifies the sender's persisted outbox through the registered sender object, then fences
+receiver verifies the sender's persisted outbox through the registered sender object and uses a
+private Pi submission key, independent of public message IDs and inbox aliases. A pending legacy
+receipt is recovered only from matching peer provenance and content. The receiver fences
 pruning before admission. It reconciles the exact submission answer into a durable receipt before
 history may be deleted. Acceptance alone is never successful completion.
 
