@@ -86,12 +86,13 @@ export async function writeShared(
   const previous = await appliedResult(db, context.opId)
   if (previous?.status === 'applied') return { ...previous, replayed: true }
   const write = { ...input, content: input.content.trim() }
-  const reason = await rejection(db, scope, jobScope, write)
-  if (reason !== undefined) {
+  const reject = async (reason: string) => {
     const result = await recordSharedRejection(db, context, scope, write.content, reason)
     if (result.status === 'applied') return result
-    return { status: 'rejected', reason }
+    return { status: 'rejected' as const, reason }
   }
+  const reason = await rejection(db, scope, jobScope, write)
+  if (reason !== undefined) return reject(reason)
   const record: NewRecord = {
     scope,
     kind: write.kind,
@@ -104,11 +105,7 @@ export async function writeShared(
   }
   if (write.replaces === undefined) return applyOperation(db, context, { type: 'write', record })
   const old = await activeRecordRevision(db, write.replaces)
-  if (old?.scope !== scope) {
-    const concurrent = await appliedResult(db, context.opId)
-    if (concurrent?.status === 'applied') return { ...concurrent, replayed: true }
-    return { status: 'rejected', reason: `no active record ${write.replaces} in ${scope}` }
-  }
+  if (old?.scope !== scope) return reject(`no active record ${write.replaces} in ${scope}`)
   return applyOperation(db, context, {
     type: 'supersede',
     oldId: write.replaces,

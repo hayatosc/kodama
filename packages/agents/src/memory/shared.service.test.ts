@@ -2,8 +2,15 @@ import { evictDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../lib/uuid.ts'
-import { context, db, record, renderedAlwaysLoaded, write } from '../testing/memory.ts'
-import { listActiveRecordsByScope } from '../testing/test-db.repository.ts'
+import {
+  afterNextMemoryRecordsRead,
+  context,
+  db,
+  record,
+  renderedAlwaysLoaded,
+  write,
+} from '../testing/memory.ts'
+import { listActiveRecordsByScope, listMemoryLedgerByOp } from '../testing/test-db.repository.ts'
 import { writeShared } from './shared.service.ts'
 import type { Scope } from './store/db.ts'
 import { invalidateOverridesOfRequired } from './store/maintenance.service.ts'
@@ -182,8 +189,18 @@ describe('shared writes', () => {
       replaces: target,
       sourceIds: [target],
     }
+    // The same operation wins after the source read but before the replacement target read.
+    afterNextMemoryRecordsRead(db, async () => {
+      expect(await writeShared(db, ctx, input, `shared:${space}`)).toMatchObject({
+        status: 'applied',
+        replayed: false,
+      })
+    })
     const result = await writeShared(db, ctx, input, `shared:${space}`)
-    expect(result.status).toBe('applied')
+    expect(result).toMatchObject({ status: 'applied', replayed: true })
+    expect(await listMemoryLedgerByOp(db, { opId: ctx.opId })).toMatchObject([
+      { action: 'supersede' },
+    ])
     expect(await writeShared(db, ctx, input, `shared:${space}`)).toEqual({
       ...result,
       replayed: true,
@@ -193,6 +210,33 @@ describe('shared writes', () => {
     })
     expect((await record(target))?.status).toBe('superseded')
     expect((await activeIn(space)).map((row) => row.content)).toEqual(['Builds take 10 minutes'])
+  })
+
+  it('audits a missing replacement once even with valid shared source evidence', async () => {
+    const space = newSpace()
+    const content = 'Updated shared record'
+    const scope: Scope = `shared:${space}`
+    const source = await write({
+      scope,
+      kind: 'fact',
+      content: 'Active source',
+      sourceAgentId: 'memory',
+    })
+    const ctx = context()
+    const replaces = uuidv7()
+    const reason = `no active record ${replaces} in ${scope}`
+    const input = { space, kind: 'fact' as const, content, sourceIds: [source], replaces }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await writeShared(db, ctx, input, scope)).toEqual({ status: 'rejected', reason })
+    }
+    expect(await listMemoryLedgerByOp(db, { opId: ctx.opId })).toMatchObject([
+      {
+        action: 'shared_rejected',
+        targetId: scope,
+        detailJson: JSON.stringify({ content, reason }),
+      },
+    ])
+    expect((await activeIn(space)).map((row) => row.id)).toEqual([source])
   })
 
   it('refuses to reorganize a space from the consolidation of one agent', async () => {
