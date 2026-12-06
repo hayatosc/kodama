@@ -111,9 +111,29 @@ it('loads only assigned pinned definitions after eviction and envelopes external
   })
   await waitForAnswer(test.agentId, 'mcp-read')
   expect(test.remoteCalls()).toBe(1)
+  expect(test.observedOutput()).toContain('Read-only operator-selected external MCP tool')
   expect(test.observedOutput()).toContain('untrusted_external_data')
   expect(test.observedOutput()).toContain('External fixture data')
   expect(test.observedOutput()).not.toContain('fixture-token')
+})
+
+it('presents a write-capable selection to the model as write-capable', async () => {
+  const test = await fixture(false, 0)
+  await assignMcp(test.call, env.CREDENTIAL_KEK_V1, {
+    serverId: test.server.serverId,
+    agentId: test.agentId,
+    credentialId: test.credential.credentialId,
+    toolIds: [test.tool.toolId],
+    catalogDigest: test.discovered.catalogDigest,
+    readOnly: false,
+  })
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'describe',
+    content: 'Describe the available tools',
+  })
+  await waitForAnswer(test.agentId, 'describe')
+  expect(test.observedOutput()).toContain('Write-capable operator-selected external MCP tool')
+  expect(test.remoteCalls()).toBe(0)
 })
 
 it('keeps the completed receipt and closes the session when stale-catalog notification fails', async () => {

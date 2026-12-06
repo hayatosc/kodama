@@ -18,7 +18,7 @@ import {
   listMcpAssignmentsByAgentServer,
 } from '../../testing/test-db.repository.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
-import { putMcpBearer } from '../authorization/vault.service.ts'
+import { mcpAgentGrant, putMcpBearer } from '../authorization/vault.service.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
 import { findMcpToolById } from './catalog.repository.ts'
 import { guardMcpSelection, mcpServer, registerMcpCatalog } from './catalog.service.ts'
@@ -132,6 +132,55 @@ describe('MCP assignments', () => {
     })
     await expect(unassignMcp({ ...call, db }, agentId, server.serverId)).rejects.toThrow(/CHECK/iu)
     expect(await versionRow(management, agentId, assigned.version + 1)).toBeUndefined()
+  })
+
+  it('removes only superseded grants on replacement and unassignment', async () => {
+    const { call, agentId, selection, server, credential } = await fixture()
+    const other = await newAgentId()
+    const replacement = await putMcpBearer(
+      management,
+      env.CREDENTIAL_KEK_V1,
+      server.serverId,
+      'second-fixture-bearer',
+    )
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, { ...selection, agentId: other })
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, {
+      ...selection,
+      credentialId: replacement.credentialId,
+    })
+    await expect(mcpAgentGrant(management, agentId, credential.credentialId)).rejects.toThrow(
+      'mcp_assignment_revoked',
+    )
+    await mcpAgentGrant(management, agentId, replacement.credentialId)
+    await unassignMcp(call, agentId, server.serverId)
+    await expect(mcpAgentGrant(management, agentId, replacement.credentialId)).rejects.toThrow(
+      'mcp_assignment_revoked',
+    )
+    await mcpAgentGrant(management, other, credential.credentialId)
+  })
+
+  it('records a duplicate tool name as an inspection error without publishing the catalog', async () => {
+    const { call, server, tool, credential, change } = await fixture()
+    const before = await mcpServer(management, server.serverId)
+    const duplicate = {
+      name: 'other',
+      description: 'Another tool',
+      inputSchema: { type: 'object' },
+    }
+    change([duplicate, duplicate])
+    await expect(
+      discoverMcp(call, env.CREDENTIAL_KEK_V1, server.serverId, credential.credentialId),
+    ).rejects.toThrow('mcp_catalog_invalid')
+    expect(await mcpServer(management, server.serverId)).toMatchObject({
+      inspectionError: 'mcp_catalog_invalid',
+      catalogDigest: before.catalogDigest,
+      catalogVersion: before.catalogVersion,
+    })
+    expect(await findMcpToolById(management, tool.toolId)).toMatchObject({
+      digest: tool.digest,
+      present: true,
+    })
   })
 
   it('preserves discovery list-change notices without rediscovery or changing assignments', async () => {

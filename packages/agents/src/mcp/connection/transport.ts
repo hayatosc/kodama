@@ -44,24 +44,36 @@ export async function openMcpSession(
 ): Promise<McpSession> {
   const session: McpSession = { endpoint: mcpEndpoint(endpoint), nextId: 1, stale: false, bytes: 0 }
   const initialization = AbortSignal.any([signal, AbortSignal.timeout(5_000)])
-  const result = record(
+  try {
+    const result = record(
+      await mcpRequest(
+        session,
+        'initialize',
+        {
+          protocolVersion: MCP_PROTOCOL,
+          capabilities: {},
+          clientInfo: { name: 'kodama', version: '1' },
+        },
+        authorize,
+        initialization,
+      ),
+    )
+    if (result.protocolVersion !== MCP_PROTOCOL || !record(result.capabilities).tools)
+      throw new Error('mcp_protocol_unsupported')
+    // Server instructions are deliberately not adopted as instructions or permissions.
     await mcpRequest(
       session,
-      'initialize',
-      {
-        protocolVersion: MCP_PROTOCOL,
-        capabilities: {},
-        clientInfo: { name: 'kodama', version: '1' },
-      },
+      'notifications/initialized',
+      undefined,
       authorize,
       initialization,
-    ),
-  )
-  if (result.protocolVersion !== MCP_PROTOCOL || !record(result.capabilities).tools)
-    throw new Error('mcp_protocol_unsupported')
-  // Server instructions are deliberately not adopted as instructions or permissions.
-  await mcpRequest(session, 'notifications/initialized', undefined, authorize, initialization, true)
-  return session
+      true,
+    )
+    return session
+  } catch (error) {
+    await closeMcpSession(session, authorize)
+    throw error
+  }
 }
 
 /** Execute exactly one HTTP request; errors never contain remote bodies or session identifiers. */
@@ -209,7 +221,7 @@ async function readMcpEvents(
         if (line !== '') event += `${line}\n`
         else {
           for (const data of event === '' ? [] : sseData(`${event}\n`))
-            if (consume(parseJson(data))) return
+            if (data !== '' && consume(parseJson(data))) return
           event = ''
         }
       }

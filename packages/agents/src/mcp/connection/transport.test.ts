@@ -75,6 +75,26 @@ describe('MCP Streamable HTTP', () => {
     expect(connection.stale).toBe(true)
   })
 
+  it.each([
+    { data: '', valid: true },
+    { data: '  ', valid: false },
+  ])('accepts only empty priming data before a result: $valid', async ({ data, valid }) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            `id: first\ndata:${data}\n\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":true}}\n\n`,
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          ),
+        ),
+    )
+    const result = mcpRequest(session(), 'tools/call', {}, authorize, signal())
+    if (valid) await expect(result).resolves.toEqual({ ok: true })
+    else await expect(result).rejects.toThrow('mcp_result_invalid')
+  })
+
   it('finishes an SSE result without waiting for the server to close its stream', async () => {
     const cancel = vi.fn()
     const stream = new ReadableStream<Uint8Array>({
@@ -170,6 +190,31 @@ describe('MCP Streamable HTTP', () => {
     )
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
+
+  it.each([true, false])(
+    'closes an allocated session when initialization fails (bad revision: %s)',
+    async (badRevision) => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        reply(
+          1,
+          {
+            protocolVersion: badRevision ? 'future' : MCP_PROTOCOL,
+            capabilities: { tools: {} },
+          },
+          { 'MCP-Session-Id': 'fixture-session' },
+        ),
+      )
+      if (!badRevision) fetcher.mockResolvedValueOnce(new Response(null, { status: 500 }))
+      fetcher.mockRejectedValueOnce(new Error('cleanup failed'))
+      vi.stubGlobal('fetch', fetcher)
+      await expect(openMcpSession(endpoint, authorize, signal())).rejects.toThrow(
+        badRevision ? 'mcp_protocol_unsupported' : 'mcp_unavailable',
+      )
+      const cleanup = fetcher.mock.calls.at(-1)?.[1]
+      expect(cleanup?.method).toBe('DELETE')
+      expect(new Headers(cleanup?.headers).get('MCP-Session-Id')).toBe('fixture-session')
+    },
+  )
 
   it('rejects unsupported revisions before sending initialized', async () => {
     const fetcher = vi

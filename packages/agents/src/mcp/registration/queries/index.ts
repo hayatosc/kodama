@@ -4,6 +4,7 @@
  * @module
  */
 import deleteMcpAssignmentsByServer from './delete_mcp_assignments_by_server.sql'
+import deleteUnassignedMcpGrants from './delete_unassigned_mcp_grants.sql'
 import getActiveWorkingAgent from './get_active_working_agent.sql'
 import getMcpAssignment from './get_mcp_assignment.sql'
 import getMcpCompletedOauthForRequest from './get_mcp_completed_oauth_for_request.sql'
@@ -62,6 +63,7 @@ import updateRecordMcpInspectionError from './update_record_mcp_inspection_error
 /** Typed SQL queries owned by `mcp/registration`. */
 export const queries = {
   deleteMcpAssignmentsByServer,
+  deleteUnassignedMcpGrants,
   getActiveWorkingAgent,
   getMcpAssignment,
   getMcpCompletedOauthForRequest,

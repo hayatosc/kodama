@@ -20,6 +20,7 @@ import {
   commitMcpServerRevisionStatement,
   commitMcpServerStateStatement,
   deleteMcpAssignmentsByServerStatement,
+  deleteUnassignedMcpGrantsStatement,
   disableMcpServerStatement,
   findWorkingAgent,
   insertMcpAssignmentStatement,
@@ -82,6 +83,8 @@ export async function discoverMcp(
       inspected = await Promise.all(
         (await listMcpTools(session, authorize, signal)).map(inspectMcpTool),
       )
+      if (new Set(inspected.map((tool) => tool.name)).size !== inspected.length)
+        throw new Error('mcp_catalog_invalid')
     } finally {
       await closeMcpSession(session, authorize)
       stale = session.stale
@@ -99,8 +102,6 @@ export async function discoverMcp(
     })
     throw new Error(code)
   }
-  if (new Set(inspected.map((tool) => tool.name)).size !== inspected.length)
-    throw new Error('mcp_catalog_invalid')
   const current = await mcpServer(call.db, serverId)
   if (current.revision !== server.revision) throw new Error('mcp_server_changed')
   const previous = await listMcpToolsByServer(call.db, serverId)
@@ -305,6 +306,7 @@ export async function assignMcp(
     ...selected.map(({ modelName: _name, readOnly: _readOnly, ...selection }) =>
       insertMcpAssignmentStatement(call.db, { agentId: agent.agentId, ...selection }),
     ),
+    deleteUnassignedMcpGrantsStatement(call.db, agent.agentId, server.serverId),
     insertCredentialGrantIgnoreStatement(call.db, input.credentialId, agent.agentId),
     auditStatement(call.db, {
       opId: uuidv7(),

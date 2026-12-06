@@ -62,7 +62,8 @@ export async function authorizeMcp(
     await waitForRefresh(signal)
     return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, agentId)
   }
-  if (value.expiresAt === null || value.expiresAt > now + 30_000)
+  const refreshWindow = value.kind === 'mcp_oauth' && value.refresh ? 30_000 : 0
+  if (value.expiresAt === null || value.expiresAt > now + refreshWindow)
     return { access: value.access, revision: row.revision }
   if (value.kind !== 'mcp_oauth' || !value.refresh) throw new Error('mcp_reauth_required')
   const leaseId = crypto.randomUUID()

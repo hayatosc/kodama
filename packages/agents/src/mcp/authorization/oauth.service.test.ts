@@ -205,6 +205,36 @@ describe('MCP OAuth transactions', () => {
   ])('rejects noncanonical native redirect %s', (redirect) => {
     expect(() => mcpLoopbackRedirect(redirect)).toThrow()
   })
+  it('uses a short-lived non-refreshable token until actual expiry without refreshing', async () => {
+    const { server, fetcher } = await setup()
+    const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    fetcher.mockResolvedValueOnce(
+      Response.json({ access_token: 'short-lived', token_type: 'Bearer', expires_in: 30 }),
+    )
+    const completed = await completeMcpOAuth(management, kek, origin, {
+      state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
+      browserNonce,
+      code: 'code',
+    })
+    if (completed.status !== 'completed') throw new Error('Expected completion')
+    const { value } = await mcpToken(management, kek, server.serverId, completed.credentialId)
+    if (value.expiresAt === null) throw new Error('Expected expiry')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(value.expiresAt - 1)
+    const authorize = () =>
+      authorizeMcp(
+        management,
+        kek,
+        server.serverId,
+        completed.credentialId,
+        server.endpoint,
+        new AbortController().signal,
+      )
+    await expect(authorize()).resolves.toMatchObject({ access: 'short-lived' })
+    clock.mockReturnValue(value.expiresAt)
+    await expect(authorize()).rejects.toThrow('mcp_reauth_required')
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
   it('serializes refresh across callers and rotates the encrypted refresh token once', async () => {
     const { server, fetcher } = await setup()
     const original = fetcher.getMockImplementation()

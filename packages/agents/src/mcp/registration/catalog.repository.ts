@@ -197,6 +197,15 @@ export function deleteMcpAssignmentsByServerStatement(
   return prepareQuery(db, queries.deleteMcpAssignmentsByServer, { agentId, serverId })
 }
 
+/** Drop this server's agent grants not referenced by the resulting live assignments. */
+export function deleteUnassignedMcpGrantsStatement(
+  db: ManagementDb,
+  agentId: string,
+  serverId: string,
+): D1PreparedStatement {
+  return prepareQuery(db, queries.deleteUnassignedMcpGrants, { agentId, serverId })
+}
+
 /** Prepare a statement inserting an active MCP tool assignment. */
 export function insertMcpAssignmentStatement(
   db: ManagementDb,
