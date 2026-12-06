@@ -95,6 +95,11 @@ export async function findPendingMcpOAuthTransaction(
   )
 }
 
+/** Read the committed callback result after an uncertain completion acknowledgement. */
+export async function findCompletedMcpOAuthResult(db: ManagementDb, transactionId: string) {
+  return (await queries.getCompletedMcpOauthResult.run(db, { transactionId })) ?? undefined
+}
+
 /** Atomically claim a pending OAuth callback transaction once. */
 export async function claimMcpOAuthTransaction(
   db: ManagementDb,

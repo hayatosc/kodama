@@ -318,6 +318,22 @@ describe('createAgent', () => {
     expect(rows).toHaveLength(1)
   })
 
+  it('rejects obsolete credential selection before creating an agent', async () => {
+    await caller()
+    const request = {
+      requestId: uuidv7(),
+      displayName: 'Obsolete selection',
+      slug: uniqueSlug(),
+      settings: defaultAgentSettings(env),
+      credentials: { credentialId: uuidv7() },
+    }
+    expect(await rejection(agentService().createAgent(request))).toMatch(
+      /requestId and displayName/,
+    )
+    expect((await listAllAgents(management)).some((row) => row.slug === request.slug)).toBe(false)
+    expect(await auditByOpId(management, `agent.create:${request.requestId}`)).toBeUndefined()
+  })
+
   it('never accepts an ID from the caller', async () => {
     await caller()
     const request = {

@@ -160,7 +160,8 @@ export async function discoverMcp(
       serverId,
       revision: server.revision,
       catalogVersion: server.catalogVersion,
-      createdAt: Date.now(),
+      credentialId,
+      createdAt: transition.now,
     }),
     markMcpToolsAbsentStatement(call.db, serverId),
     ...tools.flatMap((tool) => [

@@ -9,4 +9,4 @@ SET
   lease_expires_at = NULL,
   revoked_at = :now
 WHERE credential_id = :credentialId
-  AND purpose = 'mcp_server';
+  AND purpose = 'mcp_server' AND status != 'revoked';

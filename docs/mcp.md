@@ -123,7 +123,7 @@ maintain a Secure, HttpOnly, SameSite=Lax browser-binding cookie. It calls
   or `denied: true`. A transaction can be claimed only once.
 - `attach`: bind an existing server-bound `credentialId` to its original chat `requestId`, then resume only
   initial discovery. This is also the secure Bearer-input path for chat registration.
-- `status`: supply `serverId`; receive only credential and transaction metadata for that server, never secrets.
+- `status`: supply `serverId`; receive only credential metadata and the 100 most recent transactions for that server, newest first. No secrets are returned.
 
 The CLI-only counterparts `client-loopback`, `begin-loopback`, and `complete-loopback` retain these
 private-host and vault boundaries. Begin/complete require an exact validated `loopbackRedirectUri`

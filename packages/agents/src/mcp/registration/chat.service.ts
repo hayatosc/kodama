@@ -124,8 +124,14 @@ export async function resumeAuthenticatedMcpDiscovery(
     await deliverMcpRegistrationNotice(call, request)
     return 'discovered' as const
   } catch {
-    await failInvalidMcpAttachment(call.db, requestId)
-    const request = await findMcpRequestById(call.db, requestId)
+    let request: McpRequestRow | undefined
+    try {
+      await failInvalidMcpAttachment(call.db, requestId)
+      request = await findMcpRequestById(call.db, requestId)
+    } catch {
+      // Discovery can be reconciled later; the authentication has already committed.
+      return 'pending' as const
+    }
     if (request?.status === 'failed') await deliverMcpRegistrationNotice(call, request)
     if (request?.credentialId === credentialId && request.status === 'discovered')
       return 'discovered' as const

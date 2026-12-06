@@ -1,12 +1,16 @@
 /** Local OAuth fixtures exercise PKCE, single-use callbacks and purpose isolation, not real servers. @module */
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { findAuditByOpId } from '../../control-plane/audit.repository.ts'
 import { findCredentialById } from '../../credentials/vault.repository.ts'
 import { parseCredential } from '../../credentials/vault.service.ts'
+import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management } from '../../testing/management.ts'
 import {
   getMcpOauthTransactionById,
+  insertMcpOauthTransactionWithStatusStatement,
   updateCredentialLease,
+  updateMcpServerRevision,
 } from '../../testing/test-db.repository.ts'
 import { closeMcpSession, mcpRequest } from '../connection/transport.ts'
 import { registerMcpCatalog } from '../registration/catalog.service.ts'
@@ -519,6 +523,82 @@ describe('MCP OAuth transactions', () => {
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
   })
 
+  it('rolls back credential issuance if the server revision changes at the completion batch', async () => {
+    const { server, fetcher } = await setup()
+    const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const batch = management.batch.bind(management)
+    vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
+      await updateMcpServerRevision(management, {
+        serverId: server.serverId,
+        revision: server.revision + 1,
+      })
+      return batch(statements)
+    })
+    const callback = {
+      state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
+      browserNonce,
+      code: 'code',
+    }
+    await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
+      'mcp_reauth_required',
+    )
+    const tx = await getMcpOauthTransactionById(management, {
+      transactionId: started.transactionId,
+    })
+    if (!tx) throw new Error('Missing transaction')
+    expect(tx).toMatchObject({ status: 'reauth_required', credentialId: null })
+    expect(await findCredentialById(management, tx.verifierId)).toMatchObject({
+      status: 'revoked',
+      ciphertext: null,
+    })
+    expect(await listMcpServerCredentials(management, server.serverId)).toEqual([])
+    expect(
+      await findAuditByOpId(management, `mcp.oauth.complete:${tx.transactionId}`),
+    ).toBeUndefined()
+    await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
+      'mcp_auth_callback_invalid',
+    )
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
+  it('returns the committed credential after a lost completion acknowledgement without replay', async () => {
+    const { server, fetcher } = await setup()
+    const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const batch = management.batch.bind(management)
+    vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
+      await batch(statements)
+      throw new Error('lost completion acknowledgement')
+    })
+    const callback = {
+      state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
+      browserNonce,
+      code: 'code',
+    }
+    const result = await completeMcpOAuth(management, kek, origin, callback)
+    const tx = await getMcpOauthTransactionById(management, {
+      transactionId: started.transactionId,
+    })
+    if (!tx?.credentialId) throw new Error('Missing issued credential')
+    expect(tx.status).toBe('completed')
+    expect(result).toEqual({
+      status: 'completed',
+      credentialId: tx.credentialId,
+      requestId: null,
+      expiryKnown: true,
+    })
+    expect(await listMcpServerCredentials(management, server.serverId)).toMatchObject([
+      { credentialId: tx.credentialId, status: 'active' },
+    ])
+    expect(await findCredentialById(management, tx.verifierId)).toMatchObject({
+      status: 'revoked',
+      ciphertext: null,
+    })
+    await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
+      'mcp_auth_callback_invalid',
+    )
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
   it('makes a failed exchange terminal rather than replaying a code', async () => {
     const { server, fetcher } = await setup()
     const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
@@ -531,6 +611,67 @@ describe('MCP OAuth transactions', () => {
       completeMcpOAuth(management, kek, origin, { state, browserNonce, code: 'code' }),
     ).rejects.toThrow('mcp_auth_callback_invalid')
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
+  it('preserves the terminal verifier when two expiry sweeps select the same transaction', async () => {
+    const { server } = await setup()
+    const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const first = started.expiresAt + 1
+    const second = first + 1
+    const batch = management.batch.bind(management)
+    vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
+      await recoverMcpOAuth(management, second)
+      return batch(statements)
+    })
+    await recoverMcpOAuth(management, first)
+    const tx = await getMcpOauthTransactionById(management, {
+      transactionId: started.transactionId,
+    })
+    if (!tx) throw new Error('Missing transaction')
+    expect(tx).toMatchObject({ status: 'reauth_required', credentialId: null })
+    expect(await findCredentialById(management, tx.verifierId)).toMatchObject({
+      status: 'revoked',
+      ciphertext: null,
+      revokedAt: second,
+    })
+  })
+
+  it('returns the newest 100 OAuth transactions in status', async () => {
+    const { server } = await setup()
+    const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const tx = await getMcpOauthTransactionById(management, {
+      transactionId: started.transactionId,
+    })
+    if (!tx) throw new Error('Missing transaction')
+    const older = Array.from({ length: 100 }, () => ({
+      ...tx,
+      transactionId: uuidv7(),
+      stateDigest: uuidv7(),
+      status: 'denied',
+      createdAt: tx.createdAt - 1,
+      verifierId: uuidv7(),
+    }))
+    await runBatch(
+      management,
+      older.map((row) => insertMcpOauthTransactionWithStatusStatement(management, row)),
+    )
+    const expected = [
+      tx,
+      ...older.toSorted((a, b) => b.transactionId.localeCompare(a.transactionId)).slice(0, 99),
+    ]
+    expect(
+      await manageMcpOAuth(management, kek, origin, {
+        operation: 'status',
+        serverId: server.serverId,
+      }),
+    ).toEqual({
+      transactions: expected.map(({ transactionId, status, expiresAt }) => ({
+        transactionId,
+        status,
+        expiresAt,
+      })),
+      credentials: [],
+    })
   })
 
   it('recovers a verifier left active after denial without changing the denial', async () => {

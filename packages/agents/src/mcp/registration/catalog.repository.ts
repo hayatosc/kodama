@@ -91,6 +91,7 @@ export function commitMcpServerStateStatement(
     serverId: string
     revision: number
     catalogVersion: number
+    credentialId?: string
     createdAt: number
   },
 ): D1PreparedStatement {

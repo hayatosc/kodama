@@ -6,7 +6,7 @@ import { createAgentModels } from '../../control-plane/models.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'
-import { stopAgentObject } from '../../testing/rpc.ts'
+import { rpcRejection, stopAgentObject } from '../../testing/rpc.ts'
 import {
   insertMcpOauthTransactionWithStatus,
   insertMcpOauthTransactionWithStatusStatement,
@@ -374,6 +374,47 @@ async function attachedRegistration() {
   return { ...test, attach, credentialId }
 }
 
+it.each(['update', 'select'])(
+  'returns completed attachment when discovery status %s is unavailable',
+  async (operation) => {
+    const { call, request, fetcher, attach, credentialId, serverId } = await attachedRegistration()
+    let failed = false
+    fetcher.mockImplementationOnce(async () => {
+      const prepare = management.prepare.bind(management)
+      const spy = vi.spyOn(management, 'prepare').mockImplementation((sql) => {
+        if (sql.trimStart().toLowerCase().startsWith(operation) && /\bmcp_requests\b/iu.test(sql)) {
+          spy.mockRestore()
+          failed = true
+          throw new Error('discovery status unavailable')
+        }
+        return prepare(sql)
+      })
+      return new Response(null, { status: 503 })
+    })
+    await expect(exports.default.mcpAuth(attach)).resolves.toEqual({
+      status: 'completed',
+      requestId: request.requestId,
+      credentialId,
+      discovery: 'pending',
+    })
+    expect(failed).toBe(true)
+    expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+      status: 'ready_for_discovery',
+      credentialId,
+    })
+    expect(await listMcpServerCredentials(management, serverId)).toMatchObject([
+      { status: 'active', credentialId },
+    ])
+    vi.spyOn(Agent.prototype, 'mcpRegistrationNotice').mockResolvedValue(undefined)
+    await recoverMcpRegistrations(call, env.CREDENTIAL_KEK_V1)
+    expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+      status: 'discovered',
+      credentialId,
+      notifiedAt: expect.any(Number),
+    })
+  },
+)
+
 it.each([401, 403, 503])(
   'settles rejected discovery but retries transient HTTP %i',
   async (status) => {
@@ -402,41 +443,41 @@ it.each([401, 403, 503])(
   },
 )
 
-it.each([false, true])(
-  'preserves the catalog when in-flight discovery loses the credential (failed request: %s)',
-  async (failRequest) => {
+it.each(['registration', 'failed registration', 'private RPC'])(
+  'preserves the catalog when in-flight discovery loses the credential (%s)',
+  async (path) => {
     const { call, request, fetcher, attach, credentialId, serverId } = await attachedRegistration()
-    await manageMcpOAuth(management, env.CREDENTIAL_KEK_V1, '', attach)
+    if (path !== 'private RPC') await manageMcpOAuth(management, env.CREDENTIAL_KEK_V1, '', attach)
     const before = await findMcpServerById(management, serverId)
     const tools = await listMcpToolsByServer(management, serverId)
     expect(tools).toHaveLength(1)
     const original = fetcher.getMockImplementation()
     if (!original) throw new Error('Missing discovery fixture')
-    const listed = Promise.withResolvers<void>()
-    const resume = Promise.withResolvers<void>()
     fetcher.mockImplementation(async (input, options) => {
       if (typeof options?.body === 'string' && options.body.includes('tools/list')) {
-        listed.resolve()
-        await resume.promise
+        await updateCredentialStatus(management, { credentialId, status: 'revoked' })
+        if (path === 'failed registration')
+          await failInvalidMcpAttachment(management, request.requestId)
         const rpc: { id: number } = JSON.parse(options.body)
         return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { tools: [] } })
       }
       return original(input, options)
     })
-    const discovering = completeMcpRegistration(
-      call,
-      env.CREDENTIAL_KEK_V1,
-      request.requestId,
-      credentialId,
+    const rejection = rpcRejection(
+      path === 'private RPC'
+        ? exports.default.mcpManage({ operation: 'discover', serverId, credentialId })
+        : completeMcpRegistration(call, env.CREDENTIAL_KEK_V1, request.requestId, credentialId),
     )
-    await listed.promise
-    await updateCredentialStatus(management, { credentialId, status: 'revoked' })
-    if (failRequest)
-      expect(await failInvalidMcpAttachment(management, request.requestId)).toBe(true)
-    resume.resolve()
-    await expect(discovering).rejects.toThrow('mcp_registration_changed')
+    expect(await rejection).toContain(
+      path === 'private RPC' ? 'mcp_commit_authorized' : 'mcp_registration_changed',
+    )
     expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
-      status: failRequest ? 'failed' : 'ready_for_discovery',
+      status:
+        path === 'private RPC'
+          ? 'awaiting_owner_auth'
+          : path === 'failed registration'
+            ? 'failed'
+            : 'ready_for_discovery',
     })
     expect(await findMcpServerById(management, serverId)).toEqual(before)
     expect(await listMcpToolsByServer(management, serverId)).toEqual(tools)

@@ -353,7 +353,6 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       displayName: input.displayName,
       ...(input.slug === undefined ? {} : { slug: input.slug }),
       ...(input.settings === undefined ? {} : { settings: input.settings }),
-      ...(input.credentials === undefined ? {} : { credentials: input.credentials }),
     })
   }
 

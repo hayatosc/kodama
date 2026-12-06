@@ -45,14 +45,11 @@ credential persistence, assignment, recovery and invocation remain in workerd.
 
 ## MCP recovery fixture
 
-The 101-request OAuth recovery regression deliberately crosses the recovery batch limit of 100. Keep all 101 real D1 requests, completed transactions, credential checks, expiry checks
-and two recovery passes. It also asserts all 101 discovery invocations and notice IDs, no
-code exchange, and no assignment.
-
-This batch-volume test uses one real discovery result for its shared server and mocks the
-completion-notice RPC, instead of repeating catalog writes and launching 101 model runs.
-Adjacent single-request recovery tests still use real discovery and durable notices. The
-batch test's timeout was reduced from 120 seconds to 30 seconds, not increased.
+The 101-request OAuth recovery regression crosses the recovery batch limit of 100. It runs two
+real recovery passes with D1 requests, completed transactions, credential and expiry checks, and
+catalog publication. It verifies all 101 discovered requests and their notice IDs, with no code
+exchange or assignment. Only the completion-notice RPC is mocked to avoid launching model runs;
+adjacent single-request tests exercise durable notice delivery. The batch test has a 30-second timeout.
 
 ## Measured full-stack result
 

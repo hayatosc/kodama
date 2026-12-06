@@ -24,6 +24,7 @@ import {
   claimMcpOAuthTransaction,
   completeMcpOAuthTransactionStatement,
   failMcpOAuthTransactionStatement,
+  findCompletedMcpOAuthResult,
   findMcpOAuthClient,
   findPendingMcpOAuthTransaction,
   insertMcpOAuthClientRegistering,
@@ -462,8 +463,16 @@ export async function completeMcpOAuth(
         eraseMcpSecretStatement(db, transaction.verifierId, failedAt),
       ])
     } catch (error) {
-      // Recovery already settled this exchange and owns its verifier cleanup.
       if (!/mcp_commit_authorized/u.test(errorText(error))) throw error
+      // A missed transition can also mean our completion committed but its acknowledgement was lost.
+      const completed = await findCompletedMcpOAuthResult(db, transaction.transactionId)
+      if (completed)
+        return {
+          status: 'completed' as const,
+          requestId: completed.requestId,
+          credentialId: completed.credentialId,
+          expiryKnown: completed.expiresAt !== null,
+        }
     }
     throw new Error('mcp_reauth_required')
   }
