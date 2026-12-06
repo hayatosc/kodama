@@ -42,18 +42,16 @@ export async function nextArchivedSegment(
   return row ?? undefined
 }
 
-/** Newest segments first, including a segment overlapping the time bound or cursor. */
+/** Newest segments first, including the segment at the cursor. */
 export function historySegments(
   db: MemoryDb,
   agentId: string,
   limit: number,
-  before: number | undefined,
   cursor: { lastAt: number; lastEntry: number } | undefined,
 ): Promise<ArchiveSegment[]> {
   return queries.listHistorySegments.run(db, {
     agentId,
     limit,
-    before: before ?? null,
     cursorLastAt: cursor?.lastAt ?? null,
     cursorLastEntry: cursor?.lastEntry ?? null,
   })

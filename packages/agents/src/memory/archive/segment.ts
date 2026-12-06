@@ -114,8 +114,9 @@ export async function buildSegment(
   const chunks: Chunk[] = []
   const words = new Map<string, number[]>()
   let offset = 0
-  let firstAt: number | undefined
-  let lastAt: number | undefined
+  let previousAt = now
+  let firstAt = Infinity
+  let lastAt = -Infinity
   let pending:
     | { first: number; last: number; start: number; end: number; at: number; text: string[] }
     | undefined
@@ -123,6 +124,8 @@ export async function buildSegment(
   const flush = () => {
     if (pending === undefined) return
     const index = chunks.length
+    firstAt = Math.min(firstAt, pending.at)
+    lastAt = Math.max(lastAt, pending.at)
     chunks.push({
       first: pending.first,
       last: pending.last,
@@ -145,9 +148,8 @@ export async function buildSegment(
     offset += encoder.encode(line).byteLength
     lines.push(line)
     const entry = parseEntry(row.record)
-    const at = entryTime(entry) ?? lastAt ?? now
-    firstAt ??= at
-    lastAt = at
+    const at = entryTime(entry) ?? previousAt
+    previousAt = at
     const text = entry === undefined ? undefined : entryText(entry)
     if (text === undefined) continue
     pending ??= { first: row.id, last: row.id, start, end: offset, at, text: [] }
@@ -166,8 +168,8 @@ export async function buildSegment(
     firstEntry: first.id,
     lastEntry: last.id,
     entryCount: rows.length,
-    firstAt: firstAt ?? now,
-    lastAt: lastAt ?? now,
+    firstAt: chunks.length ? firstAt : previousAt,
+    lastAt: chunks.length ? lastAt : previousAt,
     sha256: await sha256Hex(bytes),
     bytes: bytes.byteLength,
     piDurable: PI_DURABLE_VERSION,

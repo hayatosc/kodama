@@ -50,6 +50,42 @@ async function archiveChunks(agentId: string, first: number, times: number[]) {
 }
 
 describe('archive pagination', () => {
+  it('finds old text after an untimed reset even in a legacy catalog row', async () => {
+    const agentId = await newAgentId()
+    const rows = [
+      { id: 1, record: JSON.stringify({ id: 1, kind: 'pi.reset' }) },
+      {
+        id: 2,
+        record: JSON.stringify({
+          id: 2,
+          kind: 'pi.user',
+          model: [{ role: 'user', content: 'needle', timestamp: 100 }],
+        }),
+      },
+    ]
+    const files = await buildSegment(agentId, rows, 1000)
+    const prefix = segmentPrefix(agentId, 1, 2)
+    await exportSegment(env.ARCHIVE, prefix, files)
+    await catalogSegment(db, {
+      id: segmentId(agentId, 1, 2),
+      agentId,
+      firstEntry: 1,
+      lastEntry: 2,
+      entryCount: 2,
+      r2Prefix: prefix,
+      sha256: files.manifest.sha256,
+      bytes: files.manifest.bytes,
+      firstAt: 1000,
+      lastAt: 100,
+      createdAt: 1001,
+    })
+    expect(await searchHistory(db, env.ARCHIVE, agentId, 'needle', { before: 500 })).toMatchObject({
+      complete: true,
+      searchedBefore: 100,
+      hits: [{ at: 100, firstEntry: 2 }],
+    })
+    expect(files.manifest).toMatchObject({ firstAt: 100, lastAt: 100 })
+  })
   it('continues inside a segment after five hits', async () => {
     const agentId = await newAgentId()
     await archiveChunks(agentId, 1, [1_000, 2_000, 3_000, 4_000, 5_000, 6_000])

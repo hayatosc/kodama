@@ -1,6 +1,5 @@
 WITH input AS (
   SELECT
-    :before::nullable(int) AS before_at,
     :cursorLastAt::nullable(int) AS cursor_last_at,
     :cursorLastEntry::nullable(int) AS cursor_last_entry
 )
@@ -19,7 +18,6 @@ SELECT
 FROM archive_segments AS a
 CROSS JOIN input
 WHERE a.agent_id = :agentId
-  AND (input.before_at IS NULL OR a.first_at < input.before_at)
   AND (
     input.cursor_last_at IS NULL
     OR a.last_at < input.cursor_last_at

@@ -98,13 +98,16 @@ export async function searchHistory(
     throw new TypeError('A history search cursor keeps its original before bound')
   }
   const before = cursor === undefined ? options.before : cursor.before
-  // Include overlapping segments; one lookahead row distinguishes exhaustion from a full page.
-  const segments = await historySegments(db, agentId, SEGMENTS_PER_SEARCH + 1, before, cursor)
+  // Legacy catalog bounds can exclude their own chunks. Apply the time bound to the index instead.
+  const segments = await historySegments(db, agentId, SEGMENTS_PER_SEARCH + 1, cursor)
   const result: HistoryResult = {
     hits: [],
     searchedBefore: undefined,
     nextCursor: undefined,
     complete: true,
+  }
+  const visited = (at: number) => {
+    result.searchedBefore = Math.min(result.searchedBefore ?? at, at)
   }
   const pause = (segment: (typeof segments)[number], nextEntry?: number): HistoryResult => ({
     ...result,
@@ -127,7 +130,7 @@ export async function searchHistory(
     }
     const index = await readJson(bucket, `${segment.r2Prefix}.index.json`, indexSchema)
     if (index === undefined) {
-      result.searchedBefore = segment.firstAt
+      visited(segment.firstAt)
       continue
     }
     read += index.bytes
@@ -148,9 +151,10 @@ export async function searchHistory(
         .join('\n')
         .slice(0, HIT_TEXT_LIMIT)
       result.hits.push({ firstEntry: chunk.first, lastEntry: chunk.last, at: chunk.at, text })
-      result.searchedBefore = chunk.at
+      visited(chunk.at)
     }
-    result.searchedBefore = segment.firstAt
+    if (index.value.chunks.length === 0) visited(segment.firstAt)
+    for (const chunk of index.value.chunks) visited(chunk.at)
   }
   return result
 }
