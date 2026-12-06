@@ -4,6 +4,7 @@
   import { Bird, Unplug } from '@lucide/svelte'
   import { onDestroy } from 'svelte'
   import { activityOf } from '#entities/activity/index.js'
+  import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { reasonOf } from '#shared/lib/failure.js'
   import { readAgain } from '#shared/lib/read-again.js'
@@ -17,6 +18,7 @@
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import {
     agentDetails,
+    agentApprovals,
     missingSeedProviders,
     cancelRun,
     catalog,
@@ -74,13 +76,19 @@
   const rows = $derived(sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId))
   let chosenAgentId: string | undefined = $state()
   const currentAgentId = $derived(selectedAgentOf(rows, chosenAgentId, mainAgentId))
-  // Approvals are read with the details, not streamed, so a deferred call shows up only when the
-  // open agent's details are read again.
+  const selected = $derived(summaries.find((agent) => agent.agentId === currentAgentId))
+  const approvals = $derived(
+    selected?.kind === 'working' && isReadable(selected.status)
+      ? agentApprovals(selected.agentId)
+      : undefined,
+  )
   const live = createLiveWorkspace(
     () => rows,
     Date.now,
     (agentId) => {
-      if (agentId === currentAgentId) void readAgain(agentDetails(agentId))
+      if (agentId !== currentAgentId) return
+      void readAgain(agentDetails(agentId))
+      if (approvals) void readAgain(approvals)
     },
   )
   onDestroy(() => live.dispose())
@@ -88,9 +96,13 @@
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
   const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
-  const refusal = $derived(sendRefusal(summaries.find((agent) => agent.agentId === currentAgentId)))
+  const refusal = $derived(sendRefusal(selected))
 
-  let draft = $state('')
+  let drafts: Record<string, string> = $state({})
+  const draft = $derived(currentAgentId ? (drafts[currentAgentId] ?? '') : '')
+  function setDraft(text: string): void {
+    if (currentAgentId) drafts[currentAgentId] = text
+  }
   let provider = $state('')
   let model = $state('')
   let agentTools: AgentTool[] = $state([])
@@ -142,7 +154,7 @@
       // An edit not saved yet stays; its save meets the newer version and reports the conflict.
       if (!sameEdit({ provider, modelId: model, tools: agentTools }, saved.edit)) return
     }
-    const rowsNow = toolRows(catalogNow, loaded.config.settings)
+    const rowsNow = selected?.kind === 'working' ? toolRows(catalogNow, loaded.config.settings) : []
     const base = bases.loaded(
       currentAgentId,
       version,
@@ -225,6 +237,7 @@
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
     void readAgain(registry)
+    void readAgain(tools)
     if (currentAgentId) reloads.reload(currentAgentId)
     else void readAgain(firstAgent)
   })
@@ -329,7 +342,7 @@
     if (outcome.status === 'sending') return
     // Nothing was sent, so the text is kept to be sent as a new message, in the input when that
     // is free and in the agent's unsent list otherwise, never over a newer draft.
-    if (currentAgentId === agentId && draft.trim() === '') draft = text
+    if (!(drafts[agentId] ?? '').trim()) drafts[agentId] = text
     else unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy }]
     stopped(outcome.status)
   }
@@ -356,7 +369,7 @@
     const message = unsent.find((each) => each.id === id)
     if (!message || message.agentId !== currentAgentId || draft.trim() !== '') return
     unsent = unsent.filter((each) => each.id !== id)
-    draft = message.text
+    setDraft(message.text)
   }
 
   function dropUnsent(id: string): void {
@@ -410,7 +423,10 @@
   async function decide(approvalId: string, decision: 'approve' | 'deny'): Promise<void> {
     if (!currentAgentId) return
     try {
-      await resolveApproval({ agentId: currentAgentId, approvalId, decision })
+      const result = await resolveApproval({ agentId: currentAgentId, approvalId, decision })
+      if (result.state === 'expired') toast('期限切れのため操作は反映されませんでした')
+      else if (result.state !== (decision === 'approve' ? 'approved' : 'denied'))
+        toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
     } catch (error) {
       toast('承認・拒否を反映できませんでした', {
         description: reasonOf(error),
@@ -443,7 +459,7 @@
 
 {#snippet composer(mobile: boolean)}
   <Composer
-    bind:value={draft}
+    bind:value={() => draft, setDraft}
     agentName={current?.displayName ?? ''}
     {running}
     queue={currentAgentId ? live.queue(currentAgentId) : []}
@@ -525,10 +541,22 @@
     onsettings={() => void openSettings()}
   >
     {#if currentAgentId}
+      {#if approvals?.error}
+        <p role="status">
+          承認待ちの操作を読み込めませんでした。
+          <Button
+            size="sm"
+            variant="secondary"
+            onclick={() => {
+              if (approvals) void readAgain(approvals)
+            }}>再試行</Button
+          >
+        </p>
+      {/if}
       <Transcript
         live={live.live(currentAgentId)}
         agents={agentsNow}
-        approvals={details?.current?.approvals ?? []}
+        approvals={approvals?.current ?? []}
         onresolve={(approvalId, decision) => void decide(approvalId, decision)}
       />
     {/if}

@@ -9,6 +9,7 @@
 import { command, getRequestEvent, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
+import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { applyEdit, isListed } from '../model/connect.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
@@ -87,21 +88,22 @@ export const catalog = query(async () => service().catalog())
 /** What the details pane and the conversation show about one agent. */
 export const agentDetails = query(AgentId, async (agentId) => {
   const rpc = service()
-  const [config, tasks, notifications, memories, approvals] = await Promise.all([
+  const [config, tasks, notifications, memories] = await Promise.all([
     rpc.getConfig(agentId),
     orElse(rpc.scheduledTasks(agentId), { tasks: [] }),
     orElse(rpc.notifications(agentId, { limit: 30 }), { notifications: [] }),
     orElse(rpc.memories(agentId, { limit: 50 }), { memories: [] }),
-    orElse(rpc.deferredCalls(agentId), []),
   ])
   return {
     config,
     tasks: tasks.tasks,
     notifications: notifications.notifications,
     memories: memories.memories,
-    approvals,
   }
 })
+
+/** Deferred approvals for a readable working agent. Failures are not an empty list. */
+export const agentApprovals = query(AgentId, async (agentId) => service().deferredCalls(agentId))
 
 /**
  * Send the operator's message. `steer` joins the running turn after its current tool round;
@@ -112,7 +114,7 @@ export const sendInput = command(
   v.object({
     agentId: AgentId,
     requestId: v.pipe(v.string(), v.uuid()),
-    content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(16_000)),
+    content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(MESSAGE_CONTENT_MAX_LENGTH)),
     whenBusy: v.picklist(['steer', 'followUp']),
   }),
   async ({ agentId, requestId, content, whenBusy }) =>
@@ -133,7 +135,7 @@ export const resolveApproval = command(
   }),
   async ({ agentId, approvalId, decision }) => {
     const result = await service().resolveDeferredCall(agentId, { approvalId, decision })
-    void agentDetails(agentId).refresh()
+    void agentApprovals(agentId).refresh()
     return result
   },
 )

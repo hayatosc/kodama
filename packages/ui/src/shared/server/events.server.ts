@@ -71,12 +71,18 @@ export function mergeAgentEvents(
   const abort = new AbortController()
   let heartbeat: ReturnType<typeof setInterval> | undefined
   let closed = false
+  let demand: ReturnType<typeof Promise.withResolvers<void>> | undefined
+  const wake = () => {
+    demand?.resolve()
+    demand = undefined
+  }
 
   const stop = () => {
     if (closed) return
     closed = true
     clearInterval(heartbeat)
     abort.abort()
+    wake()
   }
 
   return new ReadableStream<Uint8Array>({
@@ -87,7 +93,8 @@ export function mergeAgentEvents(
         controller.close()
       }
       heartbeat = setInterval(() => {
-        if (!closed) controller.enqueue(encoder.encode(': ping\n\n'))
+        if (!closed && (controller.desiredSize ?? 0) > 0)
+          controller.enqueue(encoder.encode(': ping\n\n'))
       }, options.heartbeatMs ?? HEARTBEAT_MS)
       if (sources.length === 0) {
         controller.enqueue(encoder.encode(': no agents\n\n'))
@@ -102,6 +109,10 @@ export function mergeAgentEvents(
               return
             }
             for await (const frame of sseFrames(stream, abort.signal)) {
+              while (!closed && (controller.desiredSize ?? 0) <= 0) {
+                demand ??= Promise.withResolvers<void>()
+                await demand.promise
+              }
               if (closed) return
               controller.enqueue(encoder.encode(agentFrame(source.agentId, frame.data)))
             }
@@ -113,6 +124,7 @@ export function mergeAgentEvents(
         })()
       }
     },
+    pull: wake,
     cancel: stop,
   })
 }

@@ -61,6 +61,24 @@ describe('mergeAgentEvents', () => {
     expect(lasting.cancelled()).toBe(true)
   })
 
+  it('stops pulling a busy upstream until the browser consumes frames', async () => {
+    let pulls = 0
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new TextEncoder().encode(`data: ${++pulls}\n\n`))
+        if (pulls === 100) controller.close()
+      },
+    })
+    const reader = mergeAgentEvents([{ agentId: 'a', open: async () => stream }]).getReader()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(pulls).toBeLessThan(5)
+    for (let i = 1; i <= 10; i++) {
+      const next = await reader.read()
+      expect(new TextDecoder().decode(next.value)).toBe(agentFrame('a', String(i)))
+    }
+    await reader.cancel()
+  })
+
   it('closes when an upstream cannot be opened, and cancels the others with the client', async () => {
     const failed = mergeAgentEvents([
       {

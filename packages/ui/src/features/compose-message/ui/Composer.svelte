@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowUp, Plus, Square } from '@lucide/svelte'
   import { announce } from '#shared/lib/announce.js'
+  import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
@@ -71,12 +72,13 @@
   const hintId = `${id}-hint`
 
   const typed = $derived(value.trim())
-  const canQueue = $derived(running && typed !== '' && unavailable === undefined)
+  const tooLong = $derived(typed.length > MESSAGE_CONTENT_MAX_LENGTH)
+  const canQueue = $derived(running && typed !== '' && !tooLong && unavailable === undefined)
   const queueOpen = $derived(queue.length > 0 || canQueue)
   const placeholder = $derived(unavailable ?? `${agentName}にメッセージ`)
 
   function send(): void {
-    if (!typed || unavailable !== undefined) return
+    if (!typed || tooLong || unavailable !== undefined) return
     onsend(typed)
     value = ''
   }
@@ -106,7 +108,7 @@
   }
 
   const sheetOpen = $derived(
-    queueOpen || failed.length > 0 || unsent.length > 0 || unavailable !== undefined,
+    tooLong || queueOpen || failed.length > 0 || unsent.length > 0 || unavailable !== undefined,
   )
 
   const sheet = cn(
@@ -136,6 +138,11 @@
 <div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
     <div class={sheet}>
+      {#if tooLong}
+        <p id={`${id}-length`} role="status" class="px-2 pt-0.5 text-xs text-destructive">
+          送信するにはメッセージを16,000文字以内に短くしてください。
+        </p>
+      {/if}
       {#if unavailable !== undefined}
         <p role="status" class="px-2 pt-0.5 text-xs text-muted-foreground">{unavailable}</p>
       {/if}
@@ -260,7 +267,8 @@
       rows="1"
       {placeholder}
       aria-label={placeholder}
-      aria-describedby={canQueue && !mobile ? hintId : undefined}
+      aria-invalid={tooLong}
+      aria-describedby={tooLong ? `${id}-length` : canQueue && !mobile ? hintId : undefined}
       disabled={unavailable !== undefined}
       class={promptInput}
       {onkeydown}></textarea>
@@ -274,7 +282,7 @@
         size="icon-sm"
         class="rounded-full"
         aria-label="送信"
-        disabled={!typed || unavailable !== undefined}
+        disabled={!typed || tooLong || unavailable !== undefined}
       >
         <ArrowUp aria-hidden="true" />
       </Button>
