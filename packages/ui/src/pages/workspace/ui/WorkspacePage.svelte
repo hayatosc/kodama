@@ -2,7 +2,8 @@
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { Bird, Unplug } from '@lucide/svelte'
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
+  import { SvelteMap } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
@@ -19,6 +20,7 @@
   import {
     agentDetails,
     agentApprovals,
+    agentOperations,
     missingSeedProviders,
     cancelRun,
     catalog,
@@ -29,7 +31,6 @@
     workspace,
   } from '../api/workspace.remote.js'
   import {
-    editOf,
     isSavable,
     mainAgentOf,
     modelFor,
@@ -40,24 +41,14 @@
     sameEdit,
     selectedAgentOf,
     sendRefusal,
-    shownSettings,
     sidebarRows,
     streamKeyOf,
     toolRows,
-    type SettingsEdit,
   } from '../model/connect.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
-  import {
-    createApplyGate,
-    createOutbox,
-    createSaveQueue,
-    createSettingsBases,
-    shows,
-    type Outgoing,
-    type SaveResult,
-    type SettingsBase,
-  } from '../model/outbox.js'
+  import { createApplyGate, createOutbox, type Outgoing } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
+  import { createSettingsEditor } from '../model/settings-editor.svelte.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
@@ -77,11 +68,15 @@
   let chosenAgentId: string | undefined = $state()
   const currentAgentId = $derived(selectedAgentOf(rows, chosenAgentId, mainAgentId))
   const selected = $derived(summaries.find((agent) => agent.agentId === currentAgentId))
-  const approvals = $derived(
-    selected?.kind === 'working' && isReadable(selected.status)
-      ? agentApprovals(selected.agentId)
-      : undefined,
+  const readable = $derived(
+    selected?.kind === 'working' && isReadable(selected.status) ? selected.agentId : undefined,
   )
+  const cursors = new SvelteMap<string, string>()
+  const cursor = $derived(readable ? cursors.get(readable) : undefined)
+  const approvals = $derived(
+    readable ? agentApprovals({ agentId: readable, ...(cursor ? { cursor } : {}) }) : undefined,
+  )
+  const operations = $derived(readable ? agentOperations(readable) : undefined)
   const live = createLiveWorkspace(
     () => rows,
     Date.now,
@@ -89,6 +84,7 @@
       if (agentId !== currentAgentId) return
       void readAgain(agentDetails(agentId))
       if (approvals) void readAgain(approvals)
+      if (operations) void readAgain(operations)
     },
   )
   onDestroy(() => live.dispose())
@@ -103,11 +99,9 @@
   function setDraft(text: string): void {
     if (currentAgentId) drafts[currentAgentId] = text
   }
-  let provider = $state('')
-  let model = $state('')
-  let agentTools: AgentTool[] = $state([])
-  /** The settings as last loaded or saved; an edit that differs from it is saved. */
-  let saved: ({ agentId: string } & SettingsBase<SettingsEdit>) | undefined = $state()
+  type Edit = { provider: string; modelId: string; tools: AgentTool[] }
+  const editors = new SvelteMap<string, ReturnType<typeof createSettingsEditor<Edit>>>()
+  const editing = $derived(currentAgentId ? editors.get(currentAgentId) : undefined)
 
   // Every working agent's events arrive on one stream; a new set of agents opens a new one.
   const streamKey = $derived(streamKeyOf(summaries))
@@ -143,93 +137,65 @@
     return () => clearInterval(timer)
   })
 
-  // Load the editable settings when another agent or a newer version arrives.
   $effect(() => {
     const loaded = details?.current
     const catalogNow = tools.current
-    if (!loaded || !catalogNow || !currentAgentId) return
-    const version = loaded.config.version
-    if (saved?.agentId === currentAgentId) {
-      if (saved.version >= version) return
-      // An edit not saved yet stays; its save meets the newer version and reports the conflict.
-      if (!sameEdit({ provider, modelId: model, tools: agentTools }, saved.edit)) return
-    }
-    const rowsNow = selected?.kind === 'working' ? toolRows(catalogNow, loaded.config.settings) : []
-    const base = bases.loaded(
-      currentAgentId,
-      version,
-      structuredClone(editOf(loaded.config.settings, rowsNow)),
-    )
-    // Details read before a save here are read again after it; the newer read loads instead.
-    if (!base) return
-    provider = loaded.config.settings.model.provider
-    model = loaded.config.settings.model.modelId
-    agentTools = rowsNow
-    saved = { agentId: currentAgentId, ...base }
+    const agentId = currentAgentId
+    const working = selected?.kind === 'working'
+    if (!loaded || !catalogNow || !agentId) return
+    const versionOf = ({ config }: typeof loaded) => ({
+      version: config.version,
+      edit: {
+        provider: config.settings.model.provider,
+        modelId: config.settings.model.modelId,
+        tools: working ? toolRows(catalogNow, config.settings) : [],
+      },
+    })
+    untrack(() => {
+      const initial = versionOf(loaded)
+      const existing = editors.get(agentId)
+      if (existing) return existing.loaded(initial)
+      editors.set(
+        agentId,
+        createSettingsEditor<Edit>(
+          initial,
+          sameEdit,
+          async (expectedVersion, edit) => {
+            const stored = await saveSettings({ agentId, expectedVersion, ...edit })
+            const applyFailed =
+              stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
+            applies.saved(agentId, stored.version, applyFailed)
+            if (applyFailed) toast('設定を反映できませんでした', { variant: 'destructive' })
+            void readAgain(agentDetails(agentId))
+            return { version: stored.version, result: applyFailed ? 'unapplied' : 'saved' }
+          },
+          async () => {
+            const query = agentDetails(agentId)
+            await query.refresh()
+            return versionOf(await query)
+          },
+          (error) =>
+            toast('設定を保存できませんでした', {
+              description: reasonOf(error),
+              variant: 'destructive',
+            }),
+          SAVE_DELAY_MS,
+        ),
+      )
+    })
   })
 
-  const saves = createSaveQueue()
-  const bases = createSettingsBases(sameEdit)
   const applies = createApplyGate(
     () => registry.refresh(),
     (agentId) => registry.current?.agents.find((agent) => agent.agentId === agentId),
   )
 
-  // Save an edit of the model or the tools as a new version, once the operator pauses.
-  $effect(() => {
-    const scheduled = saved
-    const catalogNow = tools.current
-    const edit: SettingsEdit = { provider, modelId: model, tools: agentTools }
-    if (!scheduled || !catalogNow || scheduled.agentId !== currentAgentId) return
-    if (sameEdit(edit, scheduled.edit) || !isSavable(catalogNow, edit, scheduled.edit)) return
-    const agentId = scheduled.agentId
-    const typedOn = $state.snapshot(scheduled)
-    const snapshot = structuredClone($state.snapshot(edit))
-    return saves.schedule(async (): Promise<SaveResult> => {
-      let from = typedOn
-      try {
-        const result = await bases.save(agentId, typedOn, snapshot, (base) => {
-          from = { agentId, ...base }
-          return saveSettings({
-            agentId,
-            expectedVersion: base.version,
-            provider: snapshot.provider,
-            modelId: snapshot.modelId,
-            tools: snapshot.tools.map((tool) => ({ ...tool })),
-          })
-        })
-        if (result === undefined) return 'saved'
-        // Details read before this save would show the older version when the agent is opened.
-        void readAgain(agentDetails(agentId))
-        if (
-          saved?.agentId === agentId &&
-          saved.chain === result.base.chain &&
-          saved.version < result.base.version
-        )
-          saved = { agentId, ...result.base }
-        const stored = result.stored
-        const applyFailed =
-          stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
-        applies.saved(agentId, stored.version, applyFailed)
-        if (!applyFailed) return 'saved'
-        toast('設定を反映できませんでした', { variant: 'destructive' })
-        return 'unapplied'
-      } catch (error) {
-        toast('設定を保存できませんでした', {
-          description: reasonOf(error),
-          variant: 'destructive',
-        })
-        // Only the settings this save was built on are in doubt; a newer load or edit stays.
-        if (saved?.agentId === agentId && shows(saved, from)) saved = undefined
-        void readAgain(agentDetails(agentId))
-        return 'unsaved'
-      }
-    }, SAVE_DELAY_MS)
-  })
+  function change(edit: Edit): void {
+    if (editing && tools.current && isSavable(tools.current, edit, editing.base.edit))
+      editing.change(edit)
+  }
 
-  // Leaving the workspace or the agent saves an edit still waiting for its delay instead of
-  // dropping it.
-  beforeNavigate(() => saves.flush())
+  beforeNavigate(() => editing?.flush())
 
   // The settings dialog writes versions, names, and credentials this page does not watch, so
   // closing it reads them again; otherwise the next edit here starts from a stale version.
@@ -269,15 +235,13 @@
       }),
   )
   onDestroy(() => reloads.dispose())
-  /** The settings loaded for the agent shown; another agent's, such as one just deleted, never. */
-  const editing = $derived(shownSettings(saved, currentAgentId))
 
   /**
    * Opens the settings dialog over the workspace once every save here has ended, so the dialog
    * reads the configuration they wrote; closing it goes back to this entry.
    */
   async function openSettings(route: SettingsRoute = {}): Promise<void> {
-    await saves.settle()
+    await Promise.all(Array.from(editors.values(), (editor) => editor.settle()))
     await goto(resolve(`/${settingsHash(route)}`), {
       reset: false,
       state: { settingsOpened: true },
@@ -285,22 +249,27 @@
   }
 
   function choose(agentId: string | undefined): void {
-    saves.flush()
+    editing?.flush()
     chosenAgentId = agentId
   }
 
   /** A provider is chosen together with one of its models, never with another provider's. */
   function chooseProvider(next: string): void {
-    provider = next
-    if (tools.current) model = modelFor(tools.current, next, model, saved?.edit)
+    if (tools.current && editing)
+      change({
+        ...editing.draft,
+        provider: next,
+        modelId: modelFor(tools.current, next, editing.draft.modelId, editing.base.edit),
+      })
   }
 
   // A message runs under the settings the pane shows, so it waits for their saves to be applied.
   const outbox = createOutbox(
     async (agentId) => {
-      const settled = await saves.settle()
-      if (settled !== 'saved') return settled
-      const shown = saved?.agentId === agentId ? saved.version : undefined
+      const editor = editors.get(agentId)
+      const settled = await editor?.settle()
+      if (settled && settled !== 'saved') return settled
+      const shown = editor?.base.version
       return (await applies.applied(agentId, shown)) ? 'saved' : 'unapplied'
     },
     (message) => sendInput(message),
@@ -423,7 +392,9 @@
   async function decide(approvalId: string, decision: 'approve' | 'deny'): Promise<void> {
     if (!currentAgentId) return
     try {
+      const page = approvals
       const result = await resolveApproval({ agentId: currentAgentId, approvalId, decision })
+      if (page) void readAgain(page)
       if (result.state === 'expired') toast('期限切れのため操作は反映されませんでした')
       else if (result.state !== (decision === 'approve' ? 'approved' : 'denied'))
         toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
@@ -448,12 +419,29 @@
           status: 'live' as const,
           avatar: { color: 'system' as const, pose: 'idle' as const },
         },
-    tasks: details?.current?.tasks ?? [],
+    tasks: operations?.current?.tasks ?? [],
+    operationsState: !readable
+      ? ('unsupported' as const)
+      : operations?.error
+        ? ('error' as const)
+        : operations?.current
+          ? ('ready' as const)
+          : ('loading' as const),
+    retryOperations: () => {
+      if (operations) void readAgain(operations)
+    },
+    moreMemories: operations?.current?.moreMemories ?? false,
     providers: tools.current && editing ? providerOptions(tools.current) : [],
-    models: tools.current && editing ? modelOptions(tools.current, provider, editing.edit) : [],
-    activity: (details?.current?.notifications ?? []).map(activityOf),
-    memories: details?.current?.memories ?? [],
+    models:
+      tools.current && editing
+        ? modelOptions(tools.current, editing.draft.provider, editing.base.edit)
+        : [],
+    activity: (operations?.current?.notifications ?? []).map(activityOf),
+    memories: operations?.current?.memories ?? [],
     disabled: !editing || reloads.locked(currentAgentId),
+    saveConflict: editing?.conflict ?? false,
+    retrySave: editing?.retryNeeded ? () => editing?.retry() : undefined,
+    onresolveconflict: (keep: boolean) => editing?.resolve(keep),
   })
 </script>
 
@@ -531,9 +519,19 @@
     account={{ name: registry.current?.operator.email ?? '' }}
     bind:currentAgentId={() => currentAgentId, choose}
     {profile}
-    bind:provider={() => (editing ? provider : ''), chooseProvider}
-    bind:model={() => (editing ? model : ''), (next) => (model = next)}
-    bind:tools={() => (editing ? agentTools : []), (next) => (agentTools = next)}
+    bind:provider={() => editing?.draft.provider ?? '', chooseProvider}
+    bind:model={
+      () => editing?.draft.modelId ?? '',
+      (modelId) => {
+        if (editing) change({ ...editing.draft, modelId })
+      }
+    }
+    bind:tools={
+      () => editing?.draft.tools ?? [],
+      (next) => {
+        if (editing) change({ ...editing.draft, tools: next })
+      }
+    }
     {composer}
     peek={running && draft.trim() !== ''}
     flights={live.flights}
@@ -541,6 +539,14 @@
     onsettings={() => void openSettings()}
   >
     {#if currentAgentId}
+      {#if Object.values(registry.current?.unread ?? {}).includes(null)}
+        <p role="status">
+          未読件数を取得できないエージェントがあります。
+          <Button size="sm" variant="secondary" onclick={() => void readAgain(registry)}
+            >再試行</Button
+          >
+        </p>
+      {/if}
       {#if approvals?.error}
         <p role="status">
           承認待ちの操作を読み込めませんでした。
@@ -556,9 +562,28 @@
       <Transcript
         live={live.live(currentAgentId)}
         agents={agentsNow}
-        approvals={approvals?.current ?? []}
+        approvals={approvals?.current?.calls ?? []}
         onresolve={(approvalId, decision) => void decide(approvalId, decision)}
       />
+      {#if readable && cursor}
+        <Button
+          size="sm"
+          variant="secondary"
+          onclick={() => {
+            if (readable) cursors.delete(readable)
+          }}>承認待ちの先頭に戻る</Button
+        >
+      {/if}
+      {#if approvals?.current?.nextCursor}
+        <Button
+          size="sm"
+          variant="secondary"
+          onclick={() => {
+            if (readable && approvals?.current?.nextCursor)
+              cursors.set(readable, approvals.current.nextCursor)
+          }}>次の承認待ちを表示</Button
+        >
+      {/if}
     {/if}
   </Workspace>
 {/if}

@@ -9,9 +9,11 @@
 import { command, getRequestEvent, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
+import { isReadable } from '#entities/agent/index.js'
 import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
 import { agentService } from '#shared/server/agent-service.server.js'
-import { applyEdit, isListed } from '../model/connect.js'
+import { applyEdit } from '../model/connect.js'
+import { openReservations } from './open-reservations.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
 const service = (): AgentServiceRpc => agentService()
@@ -22,15 +24,6 @@ const UNREAD_COUNTED = 100
 /** An agent UUID, as `AgentService` takes it. */
 const AgentId = v.pipe(v.string(), v.uuid())
 
-/** The value of a read, or `fallback` when the agent's state does not admit it. */
-async function orElse<T>(read: Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await read
-  } catch {
-    return fallback
-  }
-}
-
 /** The registry rows, the unread notifications of each working agent, and who is signed in. */
 export const workspace = query(async () => {
   const rpc = service()
@@ -38,24 +31,18 @@ export const workspace = query(async () => {
   const unread = Object.fromEntries(
     await Promise.all(
       agents
-        .filter((agent) => agent.kind === 'working' && isListed(agent))
-        .map(
-          async (agent) =>
-            [
-              agent.agentId,
-              (
-                await orElse(
-                  rpc.notifications(agent.agentId, {
-                    unreadOnly: true,
-                    limit: UNREAD_COUNTED,
-                  }),
-                  {
-                    notifications: [],
-                  },
-                )
-              ).notifications.length,
-            ] as const,
-        ),
+        .filter((agent) => agent.kind === 'working' && isReadable(agent.status))
+        .map(async (agent) => {
+          try {
+            const page = await rpc.notifications(agent.agentId, {
+              unreadOnly: true,
+              limit: UNREAD_COUNTED,
+            })
+            return [agent.agentId, page.notifications.length] as const
+          } catch {
+            return [agent.agentId, null] as const
+          }
+        }),
     ),
   )
   return { agents, unread, operator: getRequestEvent().locals.operator }
@@ -85,25 +72,32 @@ export const createFirstAgent = command(async () => {
 /** The registered tools and the model catalog. */
 export const catalog = query(async () => service().catalog())
 
-/** What the details pane and the conversation show about one agent. */
-export const agentDetails = query(AgentId, async (agentId) => {
+/** Configuration is also available for dedicated and provisioning agents. */
+export const agentDetails = query(AgentId, async (agentId) => ({
+  config: await service().getConfig(agentId),
+}))
+
+/** Operational reads require a readable working agent. A failure is not an empty list. */
+export const agentOperations = query(AgentId, async (agentId) => {
   const rpc = service()
-  const [config, tasks, notifications, memories] = await Promise.all([
-    rpc.getConfig(agentId),
-    orElse(rpc.scheduledTasks(agentId), { tasks: [] }),
-    orElse(rpc.notifications(agentId, { limit: 30 }), { notifications: [] }),
-    orElse(rpc.memories(agentId, { limit: 50 }), { memories: [] }),
+  const [tasks, notifications, memories] = await Promise.all([
+    openReservations(rpc, agentId),
+    rpc.notifications(agentId, { limit: 30 }),
+    rpc.memories(agentId, { limit: 50 }),
   ])
   return {
-    config,
-    tasks: tasks.tasks,
+    tasks,
     notifications: notifications.notifications,
     memories: memories.memories,
+    moreMemories: Boolean(memories.nextBefore),
   }
 })
 
-/** Deferred approvals for a readable working agent. Failures are not an empty list. */
-export const agentApprovals = query(AgentId, async (agentId) => service().deferredCalls(agentId))
+/** Pending approvals are paged independently from decision history. */
+export const agentApprovals = query(
+  v.object({ agentId: AgentId, cursor: v.optional(v.pipe(v.string(), v.uuid())) }),
+  async ({ agentId, cursor }) => service().pendingApprovals(agentId, cursor ? { cursor } : {}),
+)
 
 /**
  * Send the operator's message. `steer` joins the running turn after its current tool round;
@@ -135,7 +129,7 @@ export const resolveApproval = command(
   }),
   async ({ agentId, approvalId, decision }) => {
     const result = await service().resolveDeferredCall(agentId, { approvalId, decision })
-    void agentApprovals(agentId).refresh()
+    void agentApprovals({ agentId }).refresh()
     return result
   },
 )

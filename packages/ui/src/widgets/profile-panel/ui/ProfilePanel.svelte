@@ -37,8 +37,14 @@
     models,
     activity,
     memories,
+    moreMemories = false,
+    operationsState = 'ready',
+    retryOperations,
     tools = $bindable([]),
     disabled = false,
+    saveConflict = false,
+    onresolveconflict,
+    retrySave,
     tab = $bindable('details'),
     sheet = false,
     close,
@@ -58,10 +64,16 @@
     activity: readonly ActivityItem[]
     /** `AgentService.memories`: the agent's own memories, newest first. They can only be read. */
     memories: readonly MemoryView[]
+    moreMemories?: boolean
+    operationsState?: 'ready' | 'loading' | 'error' | 'unsupported'
+    retryOperations?: () => void
     /** Each tool's switch writes back to its `enabled`, and its select to its `policy`. */
     tools?: AgentTool[]
     /** The provider, model, and tools cannot be changed, as while they are read again. */
     disabled?: boolean
+    saveConflict?: boolean
+    onresolveconflict?: (keep: boolean) => void
+    retrySave?: (() => void) | undefined
     tab?: 'details' | 'memory' | 'tools'
     /**
      * The phone's bottom sheet: the avatar and name sit in a row with
@@ -129,6 +141,28 @@
     </div>
   {/if}
 
+  {#if saveConflict}
+    <div class="flex flex-col items-start gap-2">
+      <p role="status">
+        設定が別の場所で更新されたため、自動保存を停止しました。編集中の内容は残っています。
+      </p>
+      <Button size="sm" variant="secondary" onclick={() => onresolveconflict?.(false)}
+        >最新の設定を読み直す</Button
+      >
+      <Button size="sm" onclick={() => onresolveconflict?.(true)}>自分の編集を再適用する</Button>
+    </div>
+  {:else if retrySave}
+    <Button size="sm" variant="secondary" onclick={retrySave}>設定の保存を再試行</Button>
+  {/if}
+
+  {#if operationsState === 'error'}
+    <p role="status">
+      予約・アクティビティ・記憶を読み込めませんでした。
+      <Button size="sm" variant="secondary" onclick={retryOperations}>再試行</Button>
+    </p>
+  {:else if operationsState === 'unsupported'}
+    <p>このエージェントの予約・アクティビティ・記憶は表示できません。</p>
+  {/if}
   <Tabs.Root bind:value={tab}>
     <Tabs.List aria-label="表示する内容">
       <Tabs.Trigger value="details">詳細</Tabs.Trigger>
@@ -137,7 +171,7 @@
     </Tabs.List>
 
     <Tabs.Content value="details" class="gap-4">
-      {#if !sheet}
+      {#if !sheet && operationsState === 'ready'}
         {@render routineList()}
       {/if}
       <SettingsList.Root heading="設定">
@@ -161,48 +195,55 @@
           />
         </SettingsList.Row>
       </SettingsList.Root>
-      {#if sheet}
+      {#if sheet && operationsState === 'ready'}
         {@render routineList()}
       {/if}
-      <section aria-labelledby={`${id}-activity`} class="flex flex-col gap-2">
-        <h3 id={`${id}-activity`} class="px-1 text-xs font-normal text-muted-foreground">
-          アクティビティ
-        </h3>
-        <ActivityFeed items={activity} compact {now} />
-      </section>
+      {#if operationsState === 'ready'}
+        <section aria-labelledby={`${id}-activity`} class="flex flex-col gap-2">
+          <h3 id={`${id}-activity`} class="px-1 text-xs font-normal text-muted-foreground">
+            アクティビティ
+          </h3>
+          <ActivityFeed items={activity} compact {now} />
+        </section>
+      {/if}
     </Tabs.Content>
 
     <Tabs.Content value="memory">
-      <InputGroup.Root>
-        <InputGroup.Addon><Search strokeWidth={1.75} aria-hidden="true" /></InputGroup.Addon>
-        <InputGroup.Input
-          bind:value={query}
-          type="search"
-          placeholder="記憶を検索"
-          aria-label="記憶を検索"
-        />
-      </InputGroup.Root>
-      {#if shownMemories.length > 0}
-        <ul class="flex flex-col">
-          {#each shownMemories as memory (memory.memoryId)}
-            <li class="flex flex-col gap-0.5 px-2.5 py-2">
-              <span class="type-xs flex items-center gap-2 text-muted-foreground">
-                <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
-                <span
-                  >{MEMORY_ORIGIN_WORDS[memory.origin]} ·
-                  <time datetime={new Date(memory.createdAt).toISOString()}
-                    >{formatMemoryDate(memory.createdAt)}</time
-                  ></span
-                >
-              </span>
-              <span class="text-sm">{memory.content}</span>
-            </li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="px-2.5 py-2 text-sm text-muted-foreground" role="status">
-          {memories.length === 0 ? 'まだ何も覚えていません' : '一致する記憶がありません'}
-        </p>
+      {#if operationsState === 'ready'}
+        {#if moreMemories}<p>最新の {memories.length} 件を表示・検索しています。</p>{/if}
+        <InputGroup.Root>
+          <InputGroup.Addon><Search strokeWidth={1.75} aria-hidden="true" /></InputGroup.Addon>
+          <InputGroup.Input
+            bind:value={query}
+            type="search"
+            placeholder="記憶を検索"
+            aria-label="記憶を検索"
+          />
+        </InputGroup.Root>
+        {#if shownMemories.length > 0}
+          <ul class="flex flex-col">
+            {#each shownMemories as memory (memory.memoryId)}
+              <li class="flex flex-col gap-0.5 px-2.5 py-2">
+                <span class="type-xs flex items-center gap-2 text-muted-foreground">
+                  <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
+                  <span
+                    >{MEMORY_ORIGIN_WORDS[memory.origin]} ·
+                    <time datetime={new Date(memory.createdAt).toISOString()}
+                      >{formatMemoryDate(memory.createdAt)}</time
+                    ></span
+                  >
+                </span>
+                <span class="text-sm">{memory.content}</span>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="px-2.5 py-2 text-sm text-muted-foreground" role="status">
+            {memories.length === 0
+              ? 'まだ何も覚えていません'
+              : '表示中の記憶に一致するものがありません'}
+          </p>
+        {/if}
       {/if}
     </Tabs.Content>
 
@@ -221,7 +262,14 @@
             </span>
             <Select.Root
               size="sm"
-              bind:value={tool.policy}
+              bind:value={
+                () => tool.policy,
+                (policy) => {
+                  tools = tools.map((item) =>
+                    item.name === tool.name ? { ...item, policy } : item,
+                  )
+                }
+              }
               disabled={disabled || !tool.enabled}
               aria-label={`${tool.name} の方針`}
               class="w-auto shrink-0"
@@ -231,7 +279,14 @@
               {/each}
             </Select.Root>
             <Switch
-              bind:checked={tool.enabled}
+              bind:checked={
+                () => tool.enabled,
+                (enabled) => {
+                  tools = tools.map((item) =>
+                    item.name === tool.name ? { ...item, enabled } : item,
+                  )
+                }
+              }
               disabled={disabled || tool.locked}
               aria-labelledby={`${id}-${tool.name}`}
               aria-describedby={`${id}-${tool.name}-description`}

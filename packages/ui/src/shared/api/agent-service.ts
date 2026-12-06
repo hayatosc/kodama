@@ -53,7 +53,10 @@ export interface AgentServiceRpc {
   notifications(agentId: string, query?: NotificationQuery): Promise<NotificationPage>
   scheduledTasks(agentId: string, query?: ScheduledTaskQuery): Promise<ScheduledTaskPage>
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>
-  deferredCalls(agentId: string): Promise<DeferredCallView[]>
+  pendingApprovals(
+    agentId: string,
+    page?: { cursor?: string; limit?: number },
+  ): Promise<{ calls: DeferredCallView[]; nextCursor?: string }>
   resolveDeferredCall(
     agentId: string,
     request: ResolveDeferredCallRequest,

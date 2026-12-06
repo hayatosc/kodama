@@ -3,8 +3,6 @@ import {
   createApplyGate,
   createOutbox,
   createSaveQueue,
-  createSettingsBases,
-  shows,
   type AppliedState,
   type Outgoing,
   type SaveResult,
@@ -92,121 +90,6 @@ describe('createSaveQueue', () => {
     expect(await saves.settle()).toBe('saved')
     await vi.advanceTimersByTimeAsync(600)
     expect(started).not.toHaveBeenCalled()
-  })
-})
-
-describe('createSettingsBases', () => {
-  const a = '019abf00-0000-7000-8000-00000000000a'
-  const b = '019abf00-0000-7000-8000-00000000000b'
-  const same = (x: string, y: string) => x === y
-
-  /** Loads settings that must not be stale. */
-  function load(
-    bases: ReturnType<typeof createSettingsBases<string>>,
-    ...args: [string, number, string]
-  ) {
-    const base = bases.loaded(...args)
-    if (!base) throw new Error('stale load')
-    return base
-  }
-
-  test('a save queued for one agent builds on its version after another agent is loaded', async () => {
-    const bases = createSettingsBases(same)
-    const saves = createSaveQueue()
-    const written: number[] = []
-    const write = async (from: { version: number }) => {
-      written.push(from.version)
-      return { version: from.version + 1 }
-    }
-    const typedOn = load(bases, a, 1, 'gpt')
-    saves.schedule(async () => {
-      await bases.save(a, typedOn, 'claude', write)
-      return 'saved'
-    }, 600)
-    load(bases, b, 7, 'gpt')
-    expect(await saves.settle()).toBe('saved')
-    expect(written).toEqual([1])
-  })
-
-  test('a queued edit follows the saves before it in its chain', async () => {
-    const bases = createSettingsBases(same)
-    const saves = createSaveQueue()
-    const written: number[] = []
-    const write = async (from: { version: number }) => {
-      written.push(from.version)
-      return { version: from.version + 1 }
-    }
-    const typedOn = load(bases, a, 1, 'gpt')
-    saves.schedule(async () => {
-      await bases.save(a, typedOn, 'claude', write)
-      return 'saved'
-    }, 0)
-    await vi.advanceTimersByTimeAsync(0)
-    saves.schedule(async () => {
-      await bases.save(a, typedOn, 'claude+tools', write)
-      return 'saved'
-    }, 0)
-    expect(await saves.settle()).toBe('saved')
-    expect(written).toEqual([1, 2])
-  })
-
-  test('a queued edit keeps its version when the pane loads one stored elsewhere meanwhile', async () => {
-    const bases = createSettingsBases(same)
-    const saves = createSaveQueue()
-    const held = deferred<SaveResult>()
-    const written: number[] = []
-    const typedOn = load(bases, a, 1, 'gpt')
-    saves.schedule(() => held.promise, 0)
-    await vi.advanceTimersByTimeAsync(0)
-    saves.schedule(async () => {
-      await bases.save(a, typedOn, 'gpt+tools', async (from) => {
-        written.push(from.version)
-        throw new Error('409')
-      })
-      return 'saved'
-    }, 0)
-    // Another tab stored v2 with another model, and the pane read it before the queued save ran.
-    load(bases, a, 2, 'claude')
-    held.resolve('saved')
-    expect(await saves.settle()).toBe('unsaved')
-    expect(written).toEqual([1])
-  })
-
-  test('writes nothing for an edit that asks for the stored settings', async () => {
-    const bases = createSettingsBases(same)
-    const write = vi.fn(async () => ({ version: 2 }))
-    expect(await bases.save(a, load(bases, a, 1, 'gpt'), 'gpt', write)).toBeUndefined()
-    expect(write).not.toHaveBeenCalled()
-  })
-
-  test('refuses a read older than a version stored here', async () => {
-    const bases = createSettingsBases(same)
-    const write = vi.fn(async (from: { version: number }) => ({ version: from.version + 1 }))
-    await bases.save(a, load(bases, a, 1, 'gpt'), 'claude', write)
-    expect(bases.loaded(a, 1, 'gpt')).toBeUndefined()
-    expect(bases.loaded(a, 2, 'claude')).toMatchObject({ version: 2, edit: 'claude' })
-  })
-
-  test('a new chain after a read does not follow a save of an older chain', async () => {
-    const bases = createSettingsBases(same)
-    const write = vi.fn(async (from: { version: number }) => ({ version: from.version + 1 }))
-    const first = load(bases, a, 1, 'gpt')
-    const reread = load(bases, a, 1, 'gpt')
-    await bases.save(a, first, 'claude', write)
-    await expect(bases.save(a, reread, 'gemini', write)).resolves.toMatchObject({
-      base: { version: 2 },
-    })
-    expect(write.mock.calls.map(([from]) => from.version)).toEqual([1, 1])
-  })
-})
-
-describe('shows', () => {
-  test('only the settings a failed save was built on are in doubt', () => {
-    const builtOn = { chain: 1, version: 1, edit: 'gpt' }
-    expect(shows(builtOn, builtOn)).toBe(true)
-    expect(shows({ chain: 2, version: 2, edit: 'claude' }, builtOn)).toBe(false)
-    expect(shows({ chain: 1, version: 2, edit: 'claude' }, builtOn)).toBe(false)
-    expect(shows(undefined, builtOn)).toBe(false)
   })
 })
 

@@ -65,7 +65,7 @@ function restingPose(status: AgentSummary['status']): AgentPose {
 /** The sidebar rows of the listed registry rows, before any event decorates them. */
 export function sidebarRows(
   agents: readonly AgentSummary[],
-  unread: Readonly<Record<string, number>>,
+  unread: Readonly<Record<string, number | null>>,
   mainAgentId: string | undefined,
 ): SidebarAgent[] {
   return agents.filter(isListed).map((agent) => ({
@@ -83,7 +83,7 @@ export function sidebarRows(
     },
     latest: RESTING_LINE[agent.status] ?? '',
     latestAt: new Date(agent.updatedAt).toISOString(),
-    unread: unread[agent.agentId] ?? 0,
+    unread: unread[agent.agentId] === null ? null : (unread[agent.agentId] ?? 0),
   }))
 }
 
