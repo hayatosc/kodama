@@ -727,6 +727,13 @@ daily consolidation in code, logged in `memory_ledger`.
   consolidation archives skills that were neither used nor written for 30 days. An archived skill
   can be restored with `skill_archive`.
 
+Skill conflicts are ledger entries with target `skill`, including a failed revision claim after
+its write batch rolls back. Older versions labeled some precondition conflicts `record`.
+[Migration 0002](../packages/agents/sql/memory/migrations/0002_skill_conflict_targets.sql)
+repairs rows identified by a skill-only reason, a matching applied skill operation, or a daily
+skill-curation operation ID. A `target_changed` row with only a skill-shaped key is ambiguous:
+a record tool can be called with that same string. The migration leaves those rows unchanged.
+
 ## Shared memory
 
 - Agents read the shared spaces listed in their `sharedSpaces` configuration: at most eight unique

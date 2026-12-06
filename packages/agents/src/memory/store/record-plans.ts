@@ -216,7 +216,7 @@ export async function planSupersede(
   if (affectsAlwaysLoaded(record.kind) || affectsAlwaysLoaded(old.kind)) {
     statements.push(bumpScope(db, context, record.scope))
   }
-  return { result, statements, claimedRecordId: op.oldId }
+  return { result, statements, claim: { target: 'record', id: op.oldId } }
 }
 
 /** Plan marking an active record as no longer true, at the revision the writer read. */
@@ -250,5 +250,5 @@ export async function planInvalidate(
     recordLedger(db, context, 'invalidate', op.id, { reason: op.reason }),
   ]
   if (affectsAlwaysLoaded(old.kind)) statements.push(bumpScope(db, context, old.scope))
-  return { result, statements, claimedRecordId: op.id }
+  return { result, statements, claim: { target: 'record', id: op.id } }
 }

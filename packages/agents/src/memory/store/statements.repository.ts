@@ -126,8 +126,8 @@ export async function appliedResult(
 export type Plan = {
   result: OperationResult
   statements: Statements
-  /** Record whose revision claim can lose a race, not the replacement being inserted. */
-  claimedRecordId?: string
+  /** Target whose revision is claimed, not the replacement record being inserted. */
+  claim?: { target: 'record' | 'skill'; id: string }
 }
 
 /** A ledger row for an operation. */

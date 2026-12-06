@@ -103,7 +103,13 @@ export function writeSkill(
   return applyPlan(db, context, async (): Promise<Plan> => {
     const current = await readSkill(db, write.agentId, write.name)
     if ((current?.revision ?? undefined) !== write.revision) {
-      return conflict(db, context, key, current === undefined ? 'no_skill' : 'target_changed')
+      return conflict(
+        db,
+        context,
+        key,
+        current === undefined ? 'no_skill' : 'target_changed',
+        'skill',
+      )
     }
     const result: OperationResult = { status: 'applied', recordId: key }
     const change =
@@ -136,7 +142,7 @@ export function writeSkill(
       recordLedger(db, context, 'skill_write', key, { before: current?.body ?? null }, 'skill'),
       bumpScope(db, context, agentScope(write.agentId)),
     ]
-    return { result, statements }
+    return { result, statements, claim: { target: 'skill', id: key } }
   })
 }
 
@@ -154,7 +160,7 @@ export function setSkillStatus(
   return applyPlan(db, context, async (): Promise<Plan> => {
     const current = await readSkill(db, target.agentId, target.name)
     if (current === undefined || current.revision !== target.revision) {
-      return conflict(db, context, key, 'target_changed')
+      return conflict(db, context, key, 'target_changed', 'skill')
     }
     const result: OperationResult = { status: 'applied', recordId: key }
     const statements: Statements = [
@@ -171,7 +177,7 @@ export function setSkillStatus(
       recordLedger(db, context, `skill_${target.status}`, key, {}, 'skill'),
       bumpScope(db, context, agentScope(target.agentId)),
     ]
-    return { result, statements }
+    return { result, statements, claim: { target: 'skill', id: key } }
   })
 }
 

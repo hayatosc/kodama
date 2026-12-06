@@ -120,7 +120,7 @@ export async function applyPlan(
   const earlier = await appliedResult(db, context.opId)
   if (earlier !== undefined) return { ...earlier, replayed: true }
 
-  const { result, statements, claimedRecordId } = await makePlan()
+  const { result, statements, claim } = await makePlan()
   await context.beforeBatch?.()
   try {
     await runBatch(db, statements)
@@ -134,20 +134,25 @@ export async function applyPlan(
     const revisionClaim =
       key === 'revision_claims.target, revision_claims.target_id, revision_claims.revision'
     const duplicate = key === 'memory_records.id'
-    const targetId = duplicate ? result.recordId : revisionClaim ? claimedRecordId : undefined
-    if (targetId !== undefined) {
+    const skillCollision = key === 'skills.agent_id, skills.name'
+    const target = duplicate
+      ? { target: 'record' as const, id: result.recordId }
+      : revisionClaim || skillCollision
+        ? claim
+        : undefined
+    if (target !== undefined) {
       const audit = conflict(
         db,
         context,
-        targetId,
+        target.id,
         duplicate ? 'duplicate' : 'changed_during_write',
+        target.target,
       )
       await runBatch(db, audit.statements)
       return { ...audit.result, replayed: false }
     }
     if (
       revisionClaim ||
-      key === 'skills.agent_id, skills.name' ||
       key === 'task_progress.agent_id, task_progress.slug' ||
       key === 'extraction_checkpoints.agent_id'
     )

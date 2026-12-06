@@ -7,7 +7,7 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { MEMORY_AGENT_NAME } from '../jobs.ts'
-import { updateSkillLastUsedAt } from '../../testing/test-db.repository.ts'
+import { listMemoryLedgerByOp, updateSkillLastUsedAt } from '../../testing/test-db.repository.ts'
 import {
   curateSkills,
   readSkill,
@@ -25,6 +25,9 @@ import {
   toolResults,
 } from '../../testing/model.ts'
 import { context, db } from '../../testing/memory.ts'
+import { purgeAgentMemoryBatch } from './purge.repository.ts'
+import { jobOutcome } from './job-results.repository.ts'
+import { appliedResult } from './statements.repository.ts'
 // Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
 import '@earendil-works/pi-ai/api/openai-responses'
 import { newAgentId, seedOnce } from '../../testing/management.ts'
@@ -66,6 +69,70 @@ describe('writing skills', () => {
     const row = await readSkill(db, agentId, 'deploy')
     expect(row).toMatchObject({ body: 'Run deploy --env production.', revision: 2 })
   })
+
+  it('purges stale skill write and status audits, including a missing skill', async () => {
+    const agentId = uuidv7()
+    const name = 'deploy'
+    const key = `${agentId}/${name}`
+    const missing = context()
+    const stale = context()
+    expect(
+      await writeSkill(db, missing, { ...skill(agentId, name, 'Run it.'), revision: 1 }),
+    ).toMatchObject({ status: 'conflict', reason: 'no_skill' })
+    await create(agentId, name, 'Run it.')
+    expect(
+      await setSkillStatus(db, stale, { agentId, name, revision: 99, status: 'archived' }),
+    ).toMatchObject({ status: 'conflict', reason: 'target_changed' })
+    for (const { opId } of [missing, stale]) {
+      expect(await listMemoryLedgerByOp(db, { opId })).toMatchObject([
+        { action: 'conflict', target: 'skill', targetId: key },
+      ])
+    }
+    while ((await purgeAgentMemoryBatch(db, agentId, 1)) > 0) {
+      /* drain bounded batches */
+    }
+    for (const { opId } of [missing, stale])
+      expect(await listMemoryLedgerByOp(db, { opId })).toEqual([])
+  })
+
+  it.each(['write', 'archive'])(
+    'audits a rolled-back %s revision claim as a job conflict',
+    async (operation) => {
+      const agentId = uuidv7()
+      const name = 'deploy'
+      await create(agentId, name, 'Original')
+      const loser = {
+        ...context(),
+        beforeBatch: async () => {
+          await writeSkill(db, context(), { ...skill(agentId, name, 'Winner'), revision: 1 })
+        },
+      }
+      const result =
+        operation === 'write'
+          ? await writeSkill(db, loser, { ...skill(agentId, name, 'Loser'), revision: 1 })
+          : await setSkillStatus(db, loser, { agentId, name, revision: 1, status: 'archived' })
+      expect(result).toEqual({
+        status: 'conflict',
+        reason: 'changed_during_write',
+        replayed: false,
+      })
+      expect(await readSkill(db, agentId, name)).toMatchObject({
+        body: 'Winner',
+        revision: 2,
+        status: 'active',
+      })
+      expect(await appliedResult(db, loser.opId)).toBeUndefined()
+      expect(await jobOutcome(db, loser.jobId)).toBe('conflict')
+      expect(await listMemoryLedgerByOp(db, { opId: loser.opId })).toMatchObject([
+        {
+          action: 'conflict',
+          target: 'skill',
+          targetId: `${agentId}/${name}`,
+          detailJson: '{"reason":"changed_during_write"}',
+        },
+      ])
+    },
+  )
 })
 
 describe('skills in a working agent', () => {
