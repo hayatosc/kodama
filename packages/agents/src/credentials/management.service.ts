@@ -26,7 +26,6 @@ import {
   listProviderAgents,
   listProviderCredentials,
   revokeCredentialStatement,
-  revokeProviderCredentialsStatement,
 } from './vault.repository.ts'
 import { credentialInsert, credentialMetadata } from './vault.service.ts'
 
@@ -74,7 +73,6 @@ export async function putCredential(
   }
   const previous = await replay()
   if (previous) return previous
-  const replaced = await findProviderCredential(call.db, input.provider)
   const credentialId = uuidv7(call.now)
   const { statement } = await credentialInsert(
     call.db,
@@ -89,37 +87,40 @@ export async function putCredential(
     call.now,
   )
   await installationId(call.db, call.now)
-  // The prepared insert contains ciphertext only. The audit never includes an input object.
-  try {
-    // A provider has one credential: the new one replaces the old in the same transaction.
-    await runBatch(call.db, [
-      revokeProviderCredentialsStatement(call.db, input.provider, call.now),
-      statement,
-      auditStatement(call.db, {
-        opId,
-        at: call.now,
-        source: call.source,
-        action: 'credential.put',
-        targetKind: 'system',
-        targetId: credentialId,
-        detail: {
-          kind: input.kind,
-          provider: input.provider,
-          fingerprint,
-          ...(replaced ? { replaces: replaced.credentialId } : {}),
-        },
-      }),
-    ])
-    const row = await findCredentialById(call.db, credentialId)
-    if (!row) throw new Error('credential_unavailable: registration failed')
-    if (replaced) await invalidateProvider(call, input.provider)
-    return credentialMetadata(row)
-  } catch (error) {
-    if (isConstraintError(error)) {
+  for (let attempt = 1; ; attempt++) {
+    const replaced = await findProviderCredential(call.db, input.provider)
+    // The prepared insert contains ciphertext only. The audit never includes an input object.
+    try {
+      // The new credential replaces exactly the one read above: if another registration replaced
+      // it first, the provider's unique index refuses the insert and the read is taken again.
+      await runBatch(call.db, [
+        ...(replaced ? [revokeCredentialStatement(call.db, replaced.credentialId, call.now)] : []),
+        statement,
+        auditStatement(call.db, {
+          opId,
+          at: call.now,
+          source: call.source,
+          action: 'credential.put',
+          targetKind: 'system',
+          targetId: credentialId,
+          detail: {
+            kind: input.kind,
+            provider: input.provider,
+            fingerprint,
+            ...(replaced ? { replaces: replaced.credentialId } : {}),
+          },
+        }),
+      ])
+      const row = await findCredentialById(call.db, credentialId)
+      if (!row) throw new Error('credential_unavailable: registration failed')
+      if (replaced) await invalidateProvider(call, input.provider)
+      return credentialMetadata(row)
+    } catch (error) {
+      if (!isConstraintError(error)) throw error
       const previous = await replay()
       if (previous) return previous
+      if (attempt === 3) throw new Error('credential_conflict: concurrent registrations')
     }
-    throw error
   }
 }
 

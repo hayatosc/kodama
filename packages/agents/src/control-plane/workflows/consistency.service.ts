@@ -1,6 +1,6 @@
 /**
  * The daily consistency check: a bounded, resumable sweep that finds drift the immediate paths
- * let slip, fixes what only narrows access or repeats a commitment, and reports the rest.
+ * let slip, fixes what only repeats a commitment, and reports the rest.
  *
  * | Check               | Anomaly                                                        | Action   |
  * | ------------------- | -------------------------------------------------------------- | -------- |

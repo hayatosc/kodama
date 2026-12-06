@@ -52,7 +52,7 @@ export async function rearmInbox(local: LocalDb, storage: DurableObjectStorage):
 function permanentInboxRefusal(error: unknown): boolean {
   return (
     error instanceof Error &&
-    /^(agent_restricted|agent_unavailable:|Unknown agent:|credential_unavailable:.*(?:needs_reauth|no credential|missing|not granted|revoked|disabled))/.test(
+    /^(agent_restricted|agent_unavailable:|Unknown agent:|credential_unavailable:.*(?:needs_reauth|no credential|not registered|missing|not granted|revoked|disabled))/.test(
       error.message,
     )
   )

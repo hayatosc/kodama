@@ -53,6 +53,30 @@ it('replaces the provider key without writing configuration versions', async () 
   expect(replaced.credentials.openai).not.toBe(initial.credentials.openai)
 })
 
+it('makes a key the provider used before its credential again', async () => {
+  const bootstrap = async (key: string) =>
+    (
+      await seedLocalCredentials(
+        env,
+        new Request('http://localhost', {
+          method: 'POST',
+          body: JSON.stringify({ openai: key }),
+        }),
+        () => exports.default.seed(),
+      )
+    ).credentials.openai
+  await bootstrap('returning-local-provider-key')
+  await bootstrap('intervening-local-provider-key')
+  const returned = await bootstrap('returning-local-provider-key')
+  const openai = (await listAllCredentials(management)).filter(
+    (row) => row.provider === 'openai' && row.status !== 'revoked',
+  )
+  expect(openai.map((row) => row.credentialId)).toEqual([returned])
+  expect(openai[0]?.fingerprint).toBe(
+    await credentialFingerprint('returning-local-provider-key', env.CREDENTIAL_KEK_V1),
+  )
+})
+
 it('does not echo malformed secret input', async () => {
   await expect(
     seedLocalCredentials(

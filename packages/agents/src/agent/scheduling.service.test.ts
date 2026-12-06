@@ -399,6 +399,36 @@ describe('scheduled dispatch and receipts', () => {
     })
   })
 
+  it('refuses an occurrence whose agent the registry no longer has', async () => {
+    await withHarness({}, async (harness, state) => {
+      const local = await openLocalDb(state.storage)
+      const start = Date.now() - 1000
+      insertReservation(
+        local,
+        {
+          sourceTask: 'unregistered-prepare',
+          sourceEntry: 1,
+          arguments: '{}',
+          instruction: 'Never runs',
+          rule: { kind: 'once', start },
+          nextDue: start,
+        },
+        start - 1,
+      )
+      await dispatchSchedules(
+        local,
+        harness,
+        state.storage,
+        (operation) => operation(),
+        async () => {
+          throw new Error('credential_unavailable: agent is not registered')
+        },
+        vi.fn(async () => {}),
+      )
+      expect(listReservations(local).tasks[0]?.latest?.outcome).toBe('admission_refused')
+    })
+  })
+
   it('keeps uncertain admission recoverable after a later permanent refusal', async () => {
     const id = await enabled()
     const task = await due(id)

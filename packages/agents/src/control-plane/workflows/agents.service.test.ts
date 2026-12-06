@@ -13,6 +13,7 @@ import {
   listAllAuditLog,
   listAllConfigVersions,
   listAuditByTarget,
+  updateConfigVersionModelId,
 } from '../../testing/test-db.repository.ts'
 import { defaultAgentSettings } from '../config.ts'
 import { findAgentById } from '../registry.repository.ts'
@@ -68,6 +69,23 @@ it('counts an agent in its provider credential coverage by the current version',
     toVersion: 1,
   })
   expect(await covered()).toBe(true)
+})
+
+it('saves a replacement model after the catalog drops the stored one', async () => {
+  await caller()
+  const created = await create()
+  const configuration = await agentService().getConfig(created.agentId)
+  await updateConfigVersionModelId(management, {
+    agentId: created.agentId,
+    version: 1,
+    modelId: 'model-the-catalog-dropped',
+  })
+  const saved = await agentService().updateConfig(created.agentId, {
+    requestId: uuidv7(),
+    expectedVersion: 1,
+    settings: configuration.settings,
+  })
+  expect(saved.version).toBe(2)
 })
 
 it('rejects a provider without a credential before create or version writes', async () => {
