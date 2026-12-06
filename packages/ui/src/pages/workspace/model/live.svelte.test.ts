@@ -67,6 +67,28 @@ describe('createLiveWorkspace', () => {
     live.dispose()
   })
 
+  test('a reconnect after a missed reply uses its committed time, not the reconnect time', () => {
+    let time = 1000
+    const live = createLiveWorkspace(
+      () => agents,
+      () => time,
+    )
+    live.dispatch(ids.kodama, event.runStart(1))
+    time = 9000
+    const entry = assistantEntry(2, [block.text('Missed reply')])
+    live.dispatch(
+      ids.kodama,
+      event.snapshot([
+        { ...entry, model: entry.model?.map((message) => ({ ...message, timestamp: 5000 })) ?? [] },
+      ]),
+    )
+    expect(live.agents[0]).toMatchObject({
+      latest: 'Missed reply',
+      latestAt: new Date(5000).toISOString(),
+    })
+    live.dispose()
+  })
+
   test('sends a letter to the contacted agent and back when the call returns', () => {
     const live = createLiveWorkspace(
       () => agents,

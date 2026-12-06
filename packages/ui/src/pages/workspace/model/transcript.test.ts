@@ -17,6 +17,7 @@ import {
 } from '#testing/events.js'
 import {
   activityOf,
+  contactOutcome,
   applyEvent,
   emptyLive,
   FLASH_MS,
@@ -29,6 +30,16 @@ import type { AgentEvent } from '@kodama/agents/protocol'
 function play(events: AgentEvent[], start = 1000, from: AgentLive = emptyLive()): AgentLive {
   return events.reduce((live, item, index) => applyEvent(live, item, start + index), from)
 }
+
+describe('contactOutcome', () => {
+  test('uses the persisted peer outcome, not merely a nonempty result', () => {
+    expect(contactOutcome('{"status":"answered","answer":"yes"}')).toBe('返信あり')
+    expect(contactOutcome('{"status":"pending"}')).toBe('返信待ち')
+    expect(contactOutcome('{"status":"failed"}')).toBe('連絡失敗')
+    expect(contactOutcome('{"status":"unanswered"}')).toBe('返信なし')
+    expect(contactOutcome('other tool output')).toBeUndefined()
+  })
+})
 
 describe('applyEvent', () => {
   test('a snapshot replaces the state with its entries, run, and inbox', () => {

@@ -3,6 +3,7 @@ import {
   auditDetail,
   auditTarget,
   confirms,
+  changedName,
   credentialName,
   credentialNumbers,
   defaultUsageRange,
@@ -27,6 +28,25 @@ import {
   usageLabel,
 } from './admin.js'
 import type { AgentSummary, ConsistencyFinding, UsageTotals } from '@kodama/agents/protocol'
+
+describe('changedName', () => {
+  it('merges independent name and slug edits from two tabs and preserves explicit removal', () => {
+    const base = { displayName: 'Research', slug: 'research' }
+    const rename = changedName(base, { ...base, displayName: 'Notes' })
+    const reslug = changedName(base, { ...base, slug: 'research-v2' })
+    for (const edits of [
+      [rename, reslug],
+      [reslug, rename],
+    ]) {
+      expect(Object.assign({}, base, ...edits)).toEqual({
+        displayName: 'Notes',
+        slug: 'research-v2',
+      })
+    }
+    expect(changedName(base, { ...base, slug: '' })).toEqual({ slug: '' })
+    expect(changedName(base, base)).toEqual({})
+  })
+})
 
 describe('movesOf', () => {
   const other = { agentId: 'other', kind: 'working', status: 'active' } as const

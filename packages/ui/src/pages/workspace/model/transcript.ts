@@ -298,13 +298,32 @@ function changeDraft(
   return draft
 }
 
-/** Whether a tool result is the permission wrapper's `{ status: 'deferred' }` payload. */
-function isDeferredResult(text: string): boolean {
+function resultStatus(text: string): unknown {
   try {
     const value: unknown = JSON.parse(text)
-    return isRecord(value) && value['status'] === 'deferred'
+    return isRecord(value) ? value['status'] : undefined
   } catch {
-    return false
+    return undefined
+  }
+}
+
+/** A contact result's recorded outcome, not the success of the tool invocation itself. */
+export function contactOutcome(text: string): string | undefined {
+  switch (resultStatus(text)) {
+    case 'answered':
+      return '返信あり'
+    case 'pending':
+      return '返信待ち'
+    case 'unanswered':
+      return '返信なし'
+    case 'cancelled':
+      return '取り消し'
+    case 'expired':
+      return '期限切れ'
+    case 'failed':
+      return '連絡失敗'
+    default:
+      return undefined
   }
 }
 
@@ -324,7 +343,7 @@ export function changesApprovals(event: AgentEvent): boolean {
   if (!entry) return false
   if (entry.kind === 'kodama.event-message') return dataString(entry, 'source') === 'approval'
   const result = toolResultOf(entry)
-  return result !== undefined && isDeferredResult(result.result)
+  return result !== undefined && resultStatus(result.result) === 'deferred'
 }
 
 /** How long a passing pose such as `happy` stays, in milliseconds. */

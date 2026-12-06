@@ -22,6 +22,7 @@
   import {
     LIFECYCLE_WORDS,
     MOVE_WORDS,
+    changedName,
     confirms,
     formatTime,
     movesOf,
@@ -69,7 +70,9 @@
   /** The version the editor holds, so a newer one replaces it only when nothing was edited. */
   let editing: { version: number; json: string } | undefined = $state()
   /** The name and slug as last loaded, so a refresh replaces only a field left unedited. */
-  let named: { displayName: string; slug: string } | undefined
+  let named: { displayName: string; slug: string } | undefined = $state.raw()
+  const renameFields = $derived(named ? changedName(named, { displayName, slug }) : {})
+  const canRename = $derived(Object.keys(renameFields).length > 0)
   let saving = $state(false)
   let renaming = $state(false)
   let reloading = $state(false)
@@ -103,12 +106,13 @@
 
   async function rename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
+    if (!canRename) return
     // The fields are locked until the rename ends, so its reply replaces nothing typed meanwhile.
     renaming = true
     try {
       const renamed = await report(
         { done: '名前とスラッグを変更しました', failed: '名前とスラッグを変更できませんでした' },
-        () => renameAgent({ agentId, displayName, slug: slug.trim() }),
+        () => renameAgent({ agentId, ...renameFields }),
       )
       if (renamed) loadName({ displayName: renamed.displayName, slug: renamed.slug ?? '' }, true)
     } finally {
@@ -256,7 +260,9 @@
               <Field.Description>空欄にするとスラッグを削除します</Field.Description>
             </Field.Root>
             <div class="sm:col-span-2">
-              <Button type="submit" variant="secondary" disabled={renaming}>変更</Button>
+              <Button type="submit" variant="secondary" disabled={renaming || !canRename}
+                >変更</Button
+              >
             </div>
           </form>
         </Card.Content>

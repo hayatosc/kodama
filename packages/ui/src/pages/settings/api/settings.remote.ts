@@ -65,12 +65,15 @@ export const configHistoryPage = query(
 export const renameAgent = command(
   v.object({
     agentId: AgentId,
-    displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)),
-    slug: v.union([Slug, v.literal('')]),
+    displayName: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100))),
+    slug: v.optional(v.union([Slug, v.literal('')])),
   }),
   async ({ agentId, displayName, slug }) => {
     const renamed = await attempt(() =>
-      agentService().renameAgent(agentId, { displayName, slug: slug === '' ? null : slug }),
+      agentService().renameAgent(agentId, {
+        ...(displayName === undefined ? {} : { displayName }),
+        ...(slug === undefined ? {} : { slug: slug === '' ? null : slug }),
+      }),
     )
     void adminAgents().refresh()
     void agentConfig(agentId).refresh()

@@ -4,8 +4,8 @@
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { resolveTarget } from '../model/live.svelte.js'
+  import { contactOutcome, type AgentLive, type TurnItem } from '../model/transcript.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
-  import type { AgentLive, TurnItem } from '../model/transcript.js'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
@@ -55,7 +55,8 @@
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
       const row = resolveTarget(agents, target)
-      return `${row?.displayName ?? target}${result ? ' · 返信あり' : ''}`
+      const outcome = contactOutcome(result)
+      return [row?.displayName ?? target, outcome].filter(Boolean).join(' · ')
     }
     const line = result.trim().split('\n')[0] ?? ''
     return Array.from(line).length > 40 ? `${Array.from(line).slice(0, 39).join('')}…` : line

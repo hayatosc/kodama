@@ -28,7 +28,7 @@
     flights = [],
     onland,
     onsettings,
-    now = new Date(),
+    now: fixedNow,
     class: className,
   }: {
     /** Every agent `AgentService.listAgents` returns, with what the screen shows about it now. */
@@ -81,6 +81,21 @@
   /** Tailwind's `lg` and `xl`: below 1024px is a phone, from 1280px the details are a pane. */
   const phone = new MediaQuery('(width < 64rem)', false)
   const wide = new MediaQuery('(width >= 80rem)', true)
+
+  let clock = $state(Date.now())
+  const now = $derived(fixedNow ?? new Date(clock))
+  $effect(() => {
+    if (fixedNow !== undefined) return
+    const minute = 60_000
+    let timer: ReturnType<typeof setTimeout>
+    function tick(): void {
+      const time = Date.now()
+      clock = time
+      timer = setTimeout(tick, minute - (time % minute))
+    }
+    tick()
+    return () => clearTimeout(timer)
+  })
 
   let tab: 'details' | 'memory' | 'tools' = $state('details')
 

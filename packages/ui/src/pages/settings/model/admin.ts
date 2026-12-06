@@ -20,6 +20,18 @@ import type {
   UsageTotals,
 } from '@kodama/agents/protocol'
 
+type EditableName = { displayName: string; slug: string }
+
+/** Only changed fields belong in a rename; an omitted field may have changed in another tab. */
+export function changedName(base: EditableName, draft: EditableName): Partial<EditableName> {
+  const displayName = draft.displayName.trim()
+  const slug = draft.slug.trim()
+  return {
+    ...(displayName === base.displayName ? {} : { displayName }),
+    ...(slug === base.slug ? {} : { slug }),
+  }
+}
+
 /** Each lifecycle state's word (docs/agents.md — Lifecycle). */
 export const LIFECYCLE_WORDS: Record<AgentStatus, string> = {
   provisioning: '準備中',
