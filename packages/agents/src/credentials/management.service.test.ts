@@ -188,6 +188,37 @@ it('replaces the provider credential and leaves other providers alone', async ()
   expect((await credentialCoverage(call, first.credentialId)).agents).toEqual([])
 })
 
+it('records the credential each concurrent registration actually replaced', async () => {
+  const { call } = caller()
+  const provider = `race-${uuidv7().slice(-12)}`
+  const registrations = ['a', 'b', 'c'].map((name) => ({
+    requestId: uuidv7(),
+    provider,
+    secret: `race-test-key-${name}`,
+  }))
+  const rows = await Promise.all(registrations.map((input) => putCredential(call, env, input)))
+  const stored = (await listAllCredentials(db)).filter((row) => row.provider === provider)
+  expect(stored.filter((row) => row.status !== 'revoked')).toHaveLength(1)
+  const replaced = await Promise.all(
+    registrations.map(async ({ requestId }) => {
+      const audit = await findAuditByOpId(db, `credential.put:${requestId}`)
+      const detail: unknown = JSON.parse(audit?.detailJson ?? '{}')
+      return typeof detail === 'object' && detail !== null && 'replaces' in detail
+        ? detail.replaces
+        : undefined
+    }),
+  )
+  // The registrations form one chain: each replaced credential was replaced exactly once, and only
+  // the first registration replaced nothing.
+  expect(replaced.filter((id) => id === undefined)).toHaveLength(1)
+  const ids = rows.map((row) => row.credentialId)
+  const replacedIds = replaced.filter((id) => id !== undefined)
+  expect(new Set(replacedIds).size).toBe(replacedIds.length)
+  for (const id of replacedIds) expect(ids).toContain(id)
+  const active = stored.find((row) => row.status !== 'revoked')
+  expect(replacedIds).not.toContain(active?.credentialId)
+})
+
 it('uses the private operator boundary and does not echo invalid secret inputs', async () => {
   const { call } = caller()
   expect(await exports.default.listCredentials()).toBeInstanceOf(Array)
