@@ -966,7 +966,7 @@ export class Agent extends DurableObject<AgentEnv> {
       extracts: () => extracts(this.ctx.storage),
       enqueueIfExtracting: async (job) => {
         const delivery = await this.#serial(async () => {
-          if (!(await extracts(this.ctx.storage))) return undefined
+          if (!(await extracts(this.ctx.storage)) || this.#refusal() !== undefined) return undefined
           // Start the handoff under the configuration fence, but wait for the other object outside it.
           return { pending: this.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue(job) }
         })

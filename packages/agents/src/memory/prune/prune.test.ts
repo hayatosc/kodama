@@ -29,18 +29,25 @@ import {
   listAllMemoryJobs,
   listAllPruneRuns,
   listArchiveSegmentsByAgent,
+  updateAgentStatus,
   updateScheduledOccurrencesRetryAt,
   updateScheduledOccurrencesState,
 } from '../../testing/test-db.repository.ts'
 import { searchHistory } from '../archive/history.ts'
 import { MEMORY_AGENT_NAME } from '../jobs.ts'
+import { extractionCheckpoint } from '../store/checkpoint.repository.ts'
 import { memoryDb } from '../store/db.ts'
 import type { NewRecord } from '../store/records.service.ts'
 import { applyOperation } from '../store/records.service.ts'
 import { PRUNE_LIMITS_KEY } from './runs.ts'
 // Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
 import '@earendil-works/pi-ai/api/openai-responses'
-import { desiredSettings, newAgentId, updateSettings } from '../../testing/management.ts'
+import {
+  desiredSettings,
+  management,
+  newAgentId,
+  updateSettings,
+} from '../../testing/management.ts'
 
 const db = memoryDb(env.MEMORY_DB)
 afterEach(() => vi.restoreAllMocks())
@@ -163,48 +170,61 @@ describe('pruning', () => {
     expect(await jobsOf(private_)).toEqual([])
   })
 
-  it('does not hand off entries when configuration disables extraction during the checkpoint read', async () => {
-    const agentId = await newAgentId()
-    const settings = await desiredSettings(agentId)
-    mockModel({ usage: COMPACT_AFTER_TURN_7 })
-    await compactedAgent(agentId, 'checkpoint-race')
-    await runInDurableObject(env.AGENTS.getByName(agentId), async (instance) => {
-      let disabledDuringRead = false
-      const prepare = env.MEMORY_DB.prepare.bind(env.MEMORY_DB)
-      const spy = vi.spyOn(env.MEMORY_DB, 'prepare').mockImplementation((sql) => {
-        const statement = prepare(sql)
-        if (!sql.includes('FROM extraction_checkpoints')) return statement
-        spy.mockRestore()
-        const bind = statement.bind.bind(statement)
-        vi.spyOn(statement, 'bind').mockImplementation((...values) => {
-          const bound = bind(...values)
-          const all = bound.all.bind(bound)
-          vi.spyOn(bound, 'all').mockImplementation(async <T = Record<string, unknown>>() => {
-            const rows = await all<T>()
-            const applied = await instance.applyConfig({
-              agentId,
-              version: 2,
-              settings: { ...settings, memoryPolicy: { ...settings.memoryPolicy, extract: false } },
+  it.each(['disabled', 'paused', 'archived'] as const)(
+    'does not hand off entries when %s during the checkpoint read',
+    async (restriction) => {
+      const agentId = await newAgentId()
+      const settings = await desiredSettings(agentId)
+      mockModel({ usage: COMPACT_AFTER_TURN_7 })
+      await compactedAgent(agentId, 'checkpoint-race')
+      await runInDurableObject(env.AGENTS.getByName(agentId), async (instance) => {
+        let restrictedDuringRead = false
+        const prepare = env.MEMORY_DB.prepare.bind(env.MEMORY_DB)
+        const spy = vi.spyOn(env.MEMORY_DB, 'prepare').mockImplementation((sql) => {
+          const statement = prepare(sql)
+          if (!sql.includes('FROM extraction_checkpoints')) return statement
+          spy.mockRestore()
+          const bind = statement.bind.bind(statement)
+          vi.spyOn(statement, 'bind').mockImplementation((...values) => {
+            const bound = bind(...values)
+            const all = bound.all.bind(bound)
+            vi.spyOn(bound, 'all').mockImplementation(async <T = Record<string, unknown>>() => {
+              const rows = await all<T>()
+              if (restriction === 'disabled') {
+                const applied = await instance.applyConfig({
+                  agentId,
+                  version: 2,
+                  settings: {
+                    ...settings,
+                    memoryPolicy: { ...settings.memoryPolicy, extract: false },
+                  },
+                })
+                restrictedDuringRead = applied.state === 'applied'
+              } else {
+                await updateAgentStatus(management, { agentId, status: restriction })
+                restrictedDuringRead = (await instance.stop()).status === restriction
+              }
+              return rows
             })
-            disabledDuringRead = applied.state === 'applied'
-            return rows
+            return bound
           })
-          return bound
+          return statement
         })
-        return statement
+        expect(await instance.prune({ force: true })).toBe('pruned')
+        expect(restrictedDuringRead).toBe(true)
       })
-      expect(await instance.prune({ force: true })).toBe('pruned')
-      expect(disabledDuringRead).toBe(true)
-    })
-    const jobs = await runInDurableObject(
-      env.AGENTS.getByName(MEMORY_AGENT_NAME),
-      async (_, state) =>
-        listAllMemoryJobs((await openLocalDb(state.storage)).sql).filter((j) =>
-          j.payloadJson.includes(agentId),
-        ),
-    )
-    expect(jobs).toEqual([])
-  })
+      const jobs = await runInDurableObject(
+        env.AGENTS.getByName(MEMORY_AGENT_NAME),
+        async (_, state) =>
+          listAllMemoryJobs((await openLocalDb(state.storage)).sql).filter((j) =>
+            j.payloadJson.includes(agentId),
+          ),
+      )
+      expect(jobs).toEqual([])
+      expect(await extractionCheckpoint(db, agentId)).toBe(0)
+      expect(await listArchiveSegmentsByAgent(db, { agentId })).toHaveLength(1)
+    },
+  )
 
   it('defers the delete while a background compaction runs, then finishes it', async () => {
     const agentId = await newAgentId()
