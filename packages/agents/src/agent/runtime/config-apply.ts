@@ -123,24 +123,28 @@ async function applyHeld(deps: ApplyDeps): Promise<ApplyResult> {
 async function applyAll(deps: ApplyDeps, { agentId, version, settings }: PushedConfig) {
   const rollback = await deps.prepareSettings(settings)
   try {
-    await deps.invalidateApprovals?.(settings)
-    await deps.harness.commit(
-      (tx) => configure(tx, ROOT_CONVERSATION_ID, deps.change(settings)),
-      BACKGROUND_CONTEXT,
-    )
-    // One multi-key put is atomic: the version is written together with the copy it describes.
-    await deps.storage.put({
-      [SHARED_SPACES_KEY]: [...settings.sharedSpaces],
-      [APPLIED_SETTINGS_KEY]: settings,
-      [AGENT_ID_KEY]: agentId,
-      [CONFIG_VERSION_KEY]: version,
+    // Pi, approval rows and version keys share this object's SQLite. Commit the Pi change last
+    // so its in-memory configuration is published only after the other writes can succeed.
+    await deps.storage.transaction(async (transaction) => {
+      await deps.invalidateApprovals?.(settings)
+      await transaction.put({
+        [SHARED_SPACES_KEY]: [...settings.sharedSpaces],
+        [APPLIED_SETTINGS_KEY]: settings,
+        [AGENT_ID_KEY]: agentId,
+        [CONFIG_VERSION_KEY]: version,
+      })
+      const held = await transaction.get<PushedConfig>(PENDING_CONFIG_KEY)
+      if (held !== undefined && held.version <= version)
+        await transaction.delete(PENDING_CONFIG_KEY)
+      await deps.harness.commit(
+        (tx) => configure(tx, ROOT_CONVERSATION_ID, deps.change(settings)),
+        BACKGROUND_CONTEXT,
+      )
     })
   } catch (error) {
     rollback?.()
     throw error
   }
-  const held = await deps.storage.get<PushedConfig>(PENDING_CONFIG_KEY)
-  if (held !== undefined && held.version <= version) await deps.storage.delete(PENDING_CONFIG_KEY)
 }
 
 /** What catching up with the registry needs, besides applying. */

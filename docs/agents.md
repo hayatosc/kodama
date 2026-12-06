@@ -632,8 +632,8 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
    next turn, without a restart or a deploy. The idle path already runs in the object's serial
    queue and does not enter it again.
 3. Applying covers every part of the version: the always-loaded memory rebuilt for its shared
-   spaces, then Pi's model, prompt, thinking level, and tools, then one atomic write of the shared
-   spaces, the settings (memory policy, tool policy, credentials), and the version number.
+   spaces, then one object-local transaction that expires superseded MCP approvals, records the
+   shared spaces, settings and version, and applies Pi's model, prompt, thinking level and tools.
    Only then is `applied_version` reported to the registry. If any part fails, the previous version
    stays applied and reported, and the held version is retried.
 4. Missed versions converge: the object compares the registry's desired version with its own when

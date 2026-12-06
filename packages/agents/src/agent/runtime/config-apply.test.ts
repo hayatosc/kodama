@@ -17,6 +17,11 @@ import { modelResponse, rejectionInObject, waitForAnswer } from '../../testing/r
 import { createAgentModels } from '../../control-plane/models.ts'
 import { currentTimeTool } from '../../tools/current-time.ts'
 import { Agent } from '../agent.ts'
+import {
+  createDeferredCall,
+  getDeferredCall,
+  invalidateMcpDeferredCalls,
+} from '../local-db/deferred.repository.ts'
 import { STATUS_KEY } from './restrictions.ts'
 import { applyOrHold, applyPending, appliedVersion } from './config-apply.ts'
 import { withHarness } from '../../testing/harness.ts'
@@ -121,6 +126,51 @@ describe('convergence', () => {
       expect(await applyPending(deps)).toEqual({ state: 'applied', appliedVersion: version })
       expect(invalidateApprovals).toHaveBeenCalledTimes(2)
       expect(report).toHaveBeenCalledWith(agentId, version)
+    })
+  })
+  it('preserves a pending approval if configuration fails after invalidation', async () => {
+    const agentId = await newAgentId()
+    const settings = await desiredSettings(agentId)
+    await withHarness(undefined, async (harness, { storage }) => {
+      const oldVersion = await appliedVersion(storage)
+      const version = oldVersion + 1
+      const now = Date.now()
+      const { approvalId } = createDeferredCall(
+        storage,
+        {
+          toolName: 'mcp_tool',
+          toolDigest: 'old-binding',
+          argumentsJson: '{}',
+          reason: 'ask',
+          sourceTask: 'source',
+        },
+        now,
+      )
+      const change = vi
+        .fn(() => ({}))
+        .mockImplementationOnce(() => {
+          throw new Error('configure failed')
+        })
+      const rollbackRegistry = vi.fn()
+      const deps = {
+        harness,
+        storage,
+        change,
+        prepareSettings: async () => rollbackRegistry,
+        invalidateApprovals: async () => {
+          expect(invalidateMcpDeferredCalls(storage, new Map(), now)).toBe(1)
+        },
+        report: async () => {},
+      }
+      expect(await applyOrHold(deps, { agentId, version, settings })).toEqual({
+        state: 'failed',
+        appliedVersion: oldVersion,
+      })
+      expect(await appliedVersion(storage)).toBe(oldVersion)
+      expect(rollbackRegistry).toHaveBeenCalledOnce()
+      expect(getDeferredCall(storage, approvalId, now)?.state).toBe('pending')
+      expect(await applyPending(deps)).toEqual({ state: 'applied', appliedVersion: version })
+      expect(getDeferredCall(storage, approvalId, now)?.state).toBe('expired')
     })
   })
   it('applies a version whose push was lost when the object next opens', async () => {
