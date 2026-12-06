@@ -13,8 +13,6 @@ import type { AgentColor, AgentPose } from '#entities/agent/@x/message.js'
 export type PeerSender = {
   /** The sender's display name. */
   name: string
-  /** The sender's agent UUID; the header shows its first 8 characters. */
-  agentId: string
   /** How many agents the request passed through before this one. */
   hop: number
   color: AgentColor

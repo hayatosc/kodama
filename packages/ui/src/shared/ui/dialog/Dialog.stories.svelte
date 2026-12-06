@@ -175,3 +175,35 @@
     </Dialog.Content>
   </Dialog.Root>
 </Story>
+
+<Story
+  name="Large with panes"
+  asChild
+  parameters={{
+    docs: {
+      description: {
+        story:
+          '`presentation="large"` drops the padding and the 400px width for a window with its own panes, like the settings: a 1152 × 720px window from `md` (never closer than 2rem to the viewport), and the whole screen on a phone. Each pane scrolls by itself.',
+      },
+    },
+  }}
+>
+  <Dialog.Root>
+    <Dialog.Trigger>設定を開く</Dialog.Trigger>
+    <Dialog.Content presentation="large" class="open:flex-row">
+      <nav
+        aria-label="設定の項目"
+        class="flex w-56 shrink-0 flex-col gap-1 border-e bg-sidebar p-3"
+      >
+        <Dialog.Title class="px-3 pt-1 pb-3 font-semibold">設定</Dialog.Title>
+        <Button variant="ghost" class="justify-start" aria-current="true">一般</Button>
+        <Button variant="ghost" class="justify-start">通知</Button>
+      </nav>
+      <div class="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-6 text-sm/6">
+        {#each terms as term (term)}
+          <p>{term}</p>
+        {/each}
+      </div>
+    </Dialog.Content>
+  </Dialog.Root>
+</Story>

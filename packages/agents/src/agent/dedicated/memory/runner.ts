@@ -8,6 +8,8 @@
  *
  * @module
  */
+import { managementDb } from '../../../control-plane/db.ts'
+import { isRemovedAgent } from '../../../control-plane/registry.service.ts'
 import { safeFailure } from '../../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -33,6 +35,7 @@ import {
   nextDueAt,
   nextJob,
   retryJob,
+  runningJob,
   settleJob,
   startJob,
   storeJob,
@@ -144,8 +147,28 @@ export async function stopOverdueJob(ctx: MemoryAgentContext, now: number): Prom
   return true
 }
 
+/**
+ * Stop the running job when it is about `agentId`. A stopped job retries later, and is declined
+ * when it starts again, since its agent is removed by then.
+ *
+ * @returns Whether a job about the agent was running.
+ */
+export async function stopJobAbout(ctx: MemoryAgentContext, agentId: string): Promise<boolean> {
+  const running = runningJob(await ctx.local())
+  if (running === undefined || jobAgentId(running.job) !== agentId) return false
+  const harness = await ctx.harness()
+  await (await harness.root(context)).abort(context)
+  return true
+}
+
 async function pruneIfNeeded(ctx: MemoryAgentContext): Promise<void> {
   if (await needsPrune(ctx.storage, await ctx.local())) await ctx.prune()
+}
+
+/** The working agent a job is about, if any: its source, or the owner of the scope it consolidates. */
+function jobAgentId(job: MemoryJob): string | undefined {
+  if ('sourceAgentId' in job) return job.sourceAgentId
+  return job.scope.startsWith('agent:') ? job.scope.slice('agent:'.length) : undefined
 }
 
 async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
@@ -153,6 +176,20 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   const started = startJob(local, queued)
   if (started === undefined) return
   const { row, job } = started
+  // A deleted agent's object must not be reached again, and its memory is being purged.
+  const agentId = jobAgentId(job)
+  if (
+    agentId !== undefined &&
+    (await isRemovedAgent(managementDb(ctx.env.MANAGEMENT_DB), agentId))
+  ) {
+    // A job recovered after eviction may have work Pi resumed; once settled, the purge no longer
+    // waits for it, so it is stopped before it can write memory.
+    const harness = await ctx.harness()
+    await (await harness.root(context)).abort(context)
+    await waitForAllTasks(harness)
+    settleJob(local, row.jobId, 'declined')
+    return
+  }
   // This survives eviction before Pi resumes. Every stream freezes its own copy.
   ctx.storage.kv.put(USAGE_CONTEXT_KEY, {
     jobId: row.jobId,
@@ -190,6 +227,8 @@ async function settle(ctx: MemoryAgentContext, row: JobRow, outcome: JobOutcome)
 async function notifySource(ctx: MemoryAgentContext, job: MemoryJob): Promise<void> {
   if (!('sourceAgentId' in job)) return
   try {
+    // A job can outlast its agent's purge; reaching the object would recreate its storage.
+    if (await isRemovedAgent(managementDb(ctx.env.MANAGEMENT_DB), job.sourceAgentId)) return
     await ctx.env.AGENTS.getByName(job.sourceAgentId).memoryChanged()
   } catch (error) {
     console.error('Memory change notice failed', job.sourceAgentId, safeFailure(error))

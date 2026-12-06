@@ -31,6 +31,16 @@ export async function agentRow(db: ManagementDb, agentId: string): Promise<Agent
   return row
 }
 
+/**
+ * Whether the registry holds `agentId` as `deleting` or `deleted`. Paths that reach an agent's
+ * object without admission check this first, so a removed agent's storage is never recreated.
+ * An agent the registry does not know is not reported as removed.
+ */
+export async function isRemovedAgent(db: ManagementDb, agentId: string): Promise<boolean> {
+  const row = await findAgentById(db, agentId)
+  return row !== undefined && (row.status === 'deleting' || row.status === 'deleted')
+}
+
 /** The registry row of the object named `objectName`, if it has one. */
 export async function agentRowByObjectName(
   db: ManagementDb,
@@ -50,6 +60,7 @@ export function summaryOf(row: AgentRow): AgentSummary {
     desiredVersion: row.currentVersion,
     appliedVersion: row.appliedVersion,
     pending: row.appliedVersion < row.currentVersion,
+    ...(row.status === 'deleting' && row.purgeAfter !== null ? { purgeAfter: row.purgeAfter } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }

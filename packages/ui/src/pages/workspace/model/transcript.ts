@@ -23,6 +23,7 @@ export type TurnItem =
   | { kind: 'event'; key: string; source: string; count: number }
   | { kind: 'thinking'; key: string; text: string }
   | { kind: 'assistant'; key: string; text: string }
+  | { kind: 'failed'; key: string; detail: string }
   | { kind: 'tool'; key: string; toolCallId: string; name: string; args: ToolArgs }
 
 /** How a tool call stands, from its events and its result entry. */
@@ -85,6 +86,11 @@ function textOf(content: unknown): string {
     .join('\n')
 }
 
+/** A string value, or empty for anything else. */
+function stringOf(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
 /** The first message of an entry, if it has one. */
 function firstMessage(entry: EntryRecord): Record<string, unknown> | undefined {
   const message: unknown = entry.model?.[0]
@@ -135,7 +141,12 @@ export function itemsOf(entry: EntryRecord): TurnItem[] {
     case 'pi.assistant': {
       const content: unknown = message?.['content']
       if (!Array.isArray(content)) return []
-      return content.flatMap((block, index): TurnItem[] => {
+      // The provider's error is only on the entry: the run's outcome is not in a later snapshot.
+      const failure: TurnItem[] =
+        message?.['stopReason'] === 'error'
+          ? [{ kind: 'failed', key: `${key}.failed`, detail: stringOf(message['errorMessage']) }]
+          : []
+      const blocks = content.flatMap((block, index): TurnItem[] => {
         if (!isRecord(block)) return []
         const blockKey = `${key}.${index}`
         if (block['type'] === 'thinking' && typeof block['thinking'] === 'string') {
@@ -162,6 +173,7 @@ export function itemsOf(entry: EntryRecord): TurnItem[] {
         }
         return []
       })
+      return [...blocks, ...failure]
     }
     default:
       return []
@@ -284,6 +296,35 @@ function changeDraft(
     }
   }
   return draft
+}
+
+/** Whether a tool result is the permission wrapper's `{ status: 'deferred' }` payload. */
+function isDeferredResult(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text)
+    return isRecord(value) && value['status'] === 'deferred'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether an event may change the agent's pending approvals: a tool call deferred for approval,
+ * a resumed approval's message, or a snapshot that may stand for events this screen missed.
+ */
+export function changesApprovals(event: AgentEvent): boolean {
+  if (event.type === 'snapshot') return true
+  if (
+    event.type !== 'message_end' &&
+    event.type !== 'entry_appended' &&
+    event.type !== 'tool_execution_end'
+  )
+    return false
+  const entry = event.entry
+  if (!entry) return false
+  if (entry.kind === 'kodama.event-message') return dataString(entry, 'source') === 'approval'
+  const result = toolResultOf(entry)
+  return result !== undefined && isDeferredResult(result.result)
 }
 
 /** How long a passing pose such as `happy` stays, in milliseconds. */
@@ -435,17 +476,17 @@ export function activityOf(
   live: AgentLive,
   nameOf: (target: string) => string = (target) => target,
 ): string | undefined {
-  if (!live.running) return failed(live) ? '答えられませんでした' : undefined
+  if (!live.running) return failed(live) ? '応答できませんでした' : undefined
   const [tool] = runningTools(live)
   if (tool !== undefined) {
     const call = live.items.find((item) => item.kind === 'tool' && item.toolCallId === tool)
     if (call?.kind !== 'tool') return 'ツールを実行中'
     const target = call.args['target']
     if (call.name === 'contact_agent' && typeof target === 'string')
-      return `${nameOf(target)} の返事待ち`
+      return `${nameOf(target)} の返信待ち`
     return `${call.name} を実行中`
   }
-  if (live.draft?.text) return '返答を書いています'
+  if (live.draft?.text) return '返答を作成しています'
   const thinking = live.draft?.thinking.trim().split('\n').at(-1)
   return thinking || '考えています'
 }

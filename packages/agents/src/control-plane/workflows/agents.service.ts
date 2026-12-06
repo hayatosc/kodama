@@ -9,8 +9,7 @@
 import type { Models } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
-import { initialGrantStatements, referenceStatements } from '../../credentials/grants.repository.ts'
-import { validateCredentialRefs } from '../../credentials/validation.ts'
+import { requireProviderCredential } from '../../credentials/validation.ts'
 import type { AgentEnv } from '../../env.ts'
 import { errorText, isConstraintError, safeFailure } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
@@ -28,17 +27,20 @@ import type {
   UpdateConfigRequest,
 } from '../../protocol.ts'
 import { VersionSchema } from '../../validation.ts'
-import { auditByOpId, auditIgnoreStatement, auditStatement } from '../audit.service.ts'
+import { auditByOpId, auditStatement } from '../audit.service.ts'
 import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
 import type { AgentRow, ManagementDb, VersionRow } from '../db.ts'
 import {
   activateAgentStatement,
+  agentWriteFence,
   commitMcpFenceAgentAssignmentStatement,
   insertAgentStatement,
+  lifecycleAuditStatement,
   renameAgentStatement,
 } from '../registry.repository.ts'
 import { agentRow, listAgentRows, resolveAgentRef, summaryOf } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
+import { syncObject } from './lifecycle.service.ts'
 import {
   reportApplied,
   versionRow,
@@ -74,6 +76,18 @@ async function storedSettings(call: ManagementCall, agentId: string, version: nu
   const row = await versionRow(call.db, agentId, version)
   if (row === undefined) throw new TypeError(`Unknown version ${version} of agent ${agentId}`)
   return configVersionOf(call.models, row).settings
+}
+
+const StoredProviderSchema = v.object({ model: v.object({ provider: v.string() }) })
+
+/**
+ * The provider a stored version names, read without checking its model against the current catalog,
+ * so a catalog that no longer has that model does not block writing a replacement.
+ */
+async function storedProvider(call: ManagementCall, agentId: string, version: number) {
+  const row = await versionRow(call.db, agentId, version)
+  if (row === undefined) throw new TypeError(`Unknown version ${version} of agent ${agentId}`)
+  return v.parse(StoredProviderSchema, JSON.parse(row.settingsJson)).model.provider
 }
 
 /**
@@ -114,6 +128,8 @@ export async function pushDesired(call: ManagementCall, agentId: string): Promis
   if (row.appliedVersion >= row.currentVersion) {
     return { state: 'stale', appliedVersion: row.appliedVersion }
   }
+  // A removed agent never applies its desired version.
+  if (isRemoved(row)) return { state: 'failed', appliedVersion: row.appliedVersion }
   const settings = await storedSettings(call, agentId, row.currentVersion)
   return pushVersion(call.env, call.db, row, row.currentVersion, settings)
 }
@@ -130,23 +146,32 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
   const apply = await pushVersion(call.env, call.db, row, row.currentVersion, settings)
   if (apply.appliedVersion < row.currentVersion) return agentRow(call.db, agentId)
   const active: AgentStatus = 'active'
-  await call.env.AGENTS.getByName(row.objectName).setStatus(active)
-  await runBatch(call.db, [
-    activateAgentStatement(call.db, {
-      status: active,
-      updatedAt: call.now,
-      agentId,
-    }),
-    auditIgnoreStatement(call.db, {
+  const at = Math.max(call.now, row.updatedAt + 1)
+  const [, activated] = await runBatch(call.db, [
+    // Written only when the activation itself lands: a delete first leaves no activation.
+    lifecycleAuditStatement(call.db, {
       opId: `agent.activate:${agentId}`,
-      at: call.now,
+      at,
       source: call.source,
       action: 'agent.activate',
-      targetKind: 'agent',
-      targetId: agentId,
+      agentId,
+      expected: 'provisioning',
+      expectedAt: row.updatedAt,
+      detailJson: JSON.stringify({ from: 'provisioning', to: active }),
+    }),
+    activateAgentStatement(call.db, {
+      status: active,
+      updatedAt: at,
+      expectedAt: row.updatedAt,
+      agentId,
     }),
   ])
-  return agentRow(call.db, agentId)
+  const after = await agentRow(call.db, agentId)
+  if (after.status === active) return syncObject(call, agentId)
+  // Another write, such as a rename, landed first: activate again from the latest row.
+  if ((activated?.meta.changes ?? 0) === 0 && after.status === 'provisioning')
+    return finishProvisioning(call, agentId)
+  return after
 }
 
 /**
@@ -158,28 +183,23 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
  */
 export async function createAgent(
   call: ManagementCall,
-  request: Omit<CreateAgentRequest, 'settings' | 'credentials'> & {
-    settings?: unknown
-    credentials?: unknown
-  },
+  request: Omit<CreateAgentRequest, 'settings'> & { settings?: unknown },
   seed = false,
+  /** The agent whose `create_agent` call this is, recorded in the audit row. */
+  createdBy?: string,
 ): Promise<AgentSummary> {
   const opId = seed ? 'agent.create:installation:seed' : `agent.create:${request.requestId}`
   const earlier = await auditByOpId(call.db, opId)
   if (earlier !== undefined) {
     return summaryOf(await finishProvisioning(call, earlier.targetId))
   }
-  const initial =
+  const settings =
     request.settings === undefined
       ? defaultAgentSettings(call.env)
       : parseSettings(call.models, request.settings)
-  const settings =
-    request.credentials === undefined
-      ? initial
-      : parseSettings(call.models, { ...initial, credentials: request.credentials })
   if (settings.mcp?.length)
     throw new TypeError('MCP tools require explicit assignment after agent creation')
-  await validateCredentialRefs(call.db, settings)
+  await requireProviderCredential(call.db, settings.model.provider)
   const agentId = uuidv7(call.now)
   try {
     await runBatch(call.db, [
@@ -203,8 +223,6 @@ export async function createAgent(
         comment: 'create',
         createdAt: call.now,
       }),
-      ...initialGrantStatements(call.db, agentId, settings),
-      ...referenceStatements(call.db, agentId, settings),
       auditStatement(call.db, {
         opId,
         at: call.now,
@@ -212,7 +230,11 @@ export async function createAgent(
         action: 'agent.create',
         targetKind: 'agent',
         targetId: agentId,
-        detail: { displayName: request.displayName, slug: request.slug },
+        detail: {
+          displayName: request.displayName,
+          slug: request.slug,
+          ...(createdBy === undefined ? {} : { createdBy }),
+        },
       }),
     ])
   } catch (error) {
@@ -266,9 +288,11 @@ export async function renameAgent(
   agentId: string,
   change: RenameAgentRequest,
 ): Promise<AgentSummary> {
-  await agentRow(call.db, agentId)
+  assertNotRemoved(await agentRow(call.db, agentId))
+  const [fence, release] = agentWriteFence(call.db, agentId)
   try {
     await runBatch(call.db, [
+      fence,
       renameAgentStatement(call.db, {
         displayName: change.displayName ?? null,
         updateSlug: change.slug === undefined ? 0 : 1,
@@ -285,14 +309,28 @@ export async function renameAgent(
         targetId: agentId,
         detail: { ...change },
       }),
+      release,
     ])
   } catch (error) {
     if (isConstraintError(error) && /agents\.slug/.test(errorText(error))) {
       throw new TypeError(`slug is taken: ${change.slug}`)
     }
+    if (isConstraintError(error)) assertNotRemoved(await agentRow(call.db, agentId))
     throw error
   }
   return getAgent(call, agentId)
+}
+
+/** Whether a deleted agent's row; it takes no more versions, names, or pushes. */
+function isRemoved(row: Pick<AgentRow, 'status'>): boolean {
+  return row.status === 'deleting' || row.status === 'deleted'
+}
+
+/**
+ * @throws {@link Error} Starting `agent_unavailable:`, when the agent is deleting or deleted.
+ */
+function assertNotRemoved(row: Pick<AgentRow, 'agentId' | 'status'>): void {
+  if (isRemoved(row)) throw new Error(`agent_unavailable: ${row.agentId} is ${row.status}`)
 }
 
 function versionConflict(agentId: string, expected: number): Error {
@@ -319,11 +357,13 @@ async function writeVersion(
     const settings = await storedSettings(call, agentId, version)
     return { version, apply: await pushVersion(call.env, call.db, row, version, settings) }
   }
+  assertNotRemoved(await agentRow(call.db, agentId))
   const earlier = await replayed()
   if (earlier !== undefined) return earlier
   const row = await agentRow(call.db, agentId)
   if (row.currentVersion !== write.expected) throw versionConflict(agentId, write.expected)
-  await validateCredentialRefs(call.db, write.settings, agentId)
+  if ((await storedProvider(call, agentId, row.currentVersion)) !== write.settings.model.provider)
+    await requireProviderCredential(call.db, write.settings.model.provider)
   const mcpFences = (write.settings.mcp ?? []).map((selected) => {
     if (row.kind !== 'working') throw new Error('mcp_agent_unavailable')
     return commitMcpFenceAgentAssignmentStatement(call.db, {
@@ -341,8 +381,10 @@ async function writeVersion(
     ...(write.comment === undefined ? {} : { comment: write.comment }),
     ...(write.rollbackOf === undefined ? {} : { rollbackOf: write.rollbackOf }),
   }
+  const [fence, release] = agentWriteFence(call.db, agentId)
   try {
     await runBatch(call.db, [
+      fence,
       ...writeVersionStatements(
         call.db,
         { source: call.source, now: call.now, opId: write.opId },
@@ -352,16 +394,21 @@ async function writeVersion(
         detail,
       ),
       ...mcpFences,
-      ...referenceStatements(call.db, agentId, write.settings),
+      release,
     ])
   } catch (error) {
     if (!isConstraintError(error)) throw error
+    assertNotRemoved(await agentRow(call.db, agentId))
     const replay = await replayed()
     if (replay !== undefined) return replay
     throw versionConflict(agentId, write.expected)
   }
   const version = write.expected + 1
-  return { version, apply: await pushVersion(call.env, call.db, row, version, write.settings) }
+  // Read again: a deletion committed after the batch must not be overwritten by the push.
+  const written = await agentRow(call.db, agentId)
+  if (isRemoved(written))
+    return { version, apply: { state: 'failed', appliedVersion: written.appliedVersion } }
+  return { version, apply: await pushVersion(call.env, call.db, written, version, write.settings) }
 }
 
 /**
@@ -407,9 +454,11 @@ export async function rollbackConfig(
  * The desired version of an agent.
  *
  * @throws {@link TypeError} When the agent is unknown or has no version yet.
+ * @throws {@link Error} Starting `agent_unavailable:`, when the agent is deleting or deleted.
  */
 export async function getConfig(call: ManagementCall, agentId: string): Promise<ConfigVersion> {
   const row = await agentRow(call.db, agentId)
+  assertNotRemoved(row)
   const stored = await versionRow(call.db, agentId, row.currentVersion)
   if (stored === undefined) throw new TypeError(`Agent ${agentId} has no configuration version`)
   return configVersionOf(call.models, stored)
@@ -417,13 +466,17 @@ export async function getConfig(call: ManagementCall, agentId: string): Promise<
 
 const HISTORY_PAGE = { default: 20, max: 100 }
 
-/** An agent's versions, newest first: who wrote what, and when. */
+/**
+ * An agent's versions, newest first: who wrote what, and when.
+ *
+ * @throws {@link Error} Starting `agent_unavailable:`, when the agent is deleting or deleted.
+ */
 export async function configHistory(
   call: ManagementCall,
   agentId: string,
   page: { before?: number; limit?: number },
 ): Promise<ConfigVersion[]> {
-  await agentRow(call.db, agentId)
+  assertNotRemoved(await agentRow(call.db, agentId))
   const limit = Math.min(page.limit ?? HISTORY_PAGE.default, HISTORY_PAGE.max)
   const rows = await versionRows(call.db, agentId, {
     limit,

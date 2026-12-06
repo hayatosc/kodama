@@ -26,19 +26,20 @@ it('uses ordinary sends for replies without a UI delivery ledger', async () => {
       exports.default,
       exports.default,
     )
-  const credential = await (
-    await post('credentials/add', {
-      requestId: 'round-trip-key',
-      provider: 'openai',
-      secret: 'round-trip-test-key',
-    })
-  ).json<{ credentialId: string }>()
+  expect(
+    (
+      await post('credentials/add', {
+        requestId: 'round-trip-key',
+        provider: 'openai',
+        secret: 'round-trip-test-key',
+      })
+    ).status,
+  ).toBe(200)
   const agent = await (
     await post('create', {
       requestId: 'round-trip-create',
       slug: 'round-trip',
       displayName: 'Round trip',
-      credentialIds: [credential.credentialId],
     })
   ).json<{ agentId: string }>()
   const input = {
@@ -95,12 +96,11 @@ it('creates and addresses an agent by slug before seed', async () => {
     provider: 'openai',
     secret: 'create-first-test-key',
   })
-  const credential: { credentialId: string } = await added.json()
+  expect(added.status).toBe(200)
   const created = await post('create', {
     requestId: 'create-first',
     slug: 'before-seed',
     displayName: 'Before seed',
-    credentialIds: [credential.credentialId],
   })
   expect(created.status).toBe(200)
   expect((await post('snapshot/before-seed')).status).toBe(200)
@@ -228,7 +228,7 @@ it('enables and disables optional tools through versioned configuration without 
     expect(response.status).toBe(200)
     const current = await exports.default.getConfig(id)
     expect(current.settings.tools).toEqual(tools)
-    expect(current.settings.credentials).toEqual(before.settings.credentials)
+    expect(current.settings.model).toEqual(before.settings.model)
   }
 })
 
@@ -279,6 +279,18 @@ it('authenticates the CLI adapter and sends through real Durable Object RPC', as
     exports.default,
   )
   expect(await cancelled.json()).toEqual({ cancelled: true })
+  const move = (action: string) =>
+    handleCli(
+      new Request(`http://localhost/cli/${action}/${agentId}`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-token' },
+      }),
+      'test-token',
+      exports.default,
+      exports.default,
+    )
+  expect(await (await move('pause')).json()).toMatchObject({ agentId, status: 'paused' })
+  expect(await (await move('resume')).json()).toMatchObject({ agentId, status: 'active' })
 })
 
 it('rejects malformed CLI input before RPC admission', async () => {

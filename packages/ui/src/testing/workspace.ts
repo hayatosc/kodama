@@ -240,14 +240,14 @@ export const tools: AgentTool[] = [
   { name: 'schedule_task', description: '自分の作業を予約する', enabled: false, policy: 'allow' },
   {
     name: 'memory_search',
-    description: '覚えたことを探す（記憶の拡張）',
+    description: '記憶を検索する（記憶の拡張）',
     enabled: true,
     policy: 'allow',
     locked: true,
   },
   {
     name: 'remember',
-    description: '覚えておくことを保存する（記憶の拡張）',
+    description: '記憶を保存する（記憶の拡張）',
     enabled: true,
     policy: 'allow',
     locked: true,

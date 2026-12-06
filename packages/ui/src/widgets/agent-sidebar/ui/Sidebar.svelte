@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus, Search, Settings } from '@lucide/svelte'
+  import { Search, Settings } from '@lucide/svelte'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -17,6 +17,7 @@
     currentAgentId,
     account,
     onselect,
+    onsettings,
     mobile = false,
     now = new Date(),
     class: className,
@@ -34,9 +35,11 @@
     account: { name: string }
     /** Called with the agent's ID when its row is chosen. */
     onselect?: (agentId: string) => void
+    /** The settings button was pressed, as to open the settings dialog. */
+    onsettings?: () => void
     /**
      * The phone's list screen: full width on the page surface under a 「Kodama」 heading, with
-     * 40px avatars and no account row.
+     * 40px avatars and no account row; settings move into the header.
      */
     mobile?: boolean
     /** The time rows write their times against; mock data passes a fixed one. */
@@ -83,14 +86,18 @@
     <Button variant="secondary" size="icon-sm" class="rounded-full bg-background" aria-label="検索">
       <Search aria-hidden="true" strokeWidth={1.75} />
     </Button>
-    <Button
-      variant="secondary"
-      size="icon-sm"
-      class="rounded-full bg-background"
-      aria-label="新しいエージェント"
-    >
-      <Plus aria-hidden="true" strokeWidth={1.75} />
-    </Button>
+    {#if mobile}
+      <!-- The phone has no account row, so settings sit with the other header actions. -->
+      <Button
+        variant="secondary"
+        size="icon-sm"
+        class="rounded-full bg-background"
+        aria-label="設定"
+        onclick={onsettings}
+      >
+        <Settings aria-hidden="true" strokeWidth={1.75} />
+      </Button>
+    {/if}
   </div>
 
   {#if main}
@@ -109,7 +116,7 @@
           ><span class={statusTextVariants({ status: main.status }) || undefined}
             >{STATUS_WORDS[main.status]}</span
           >
-          · {main.latest}</span
+          {#if main.latest}· {main.latest}{/if}</span
         >
       </span>
     </button>
@@ -117,7 +124,7 @@
 
   {#snippet section(heading: string, list: readonly SidebarAgent[], dedicated: boolean)}
     <h2 class="px-3 pt-3 pb-1 text-xs font-normal text-muted-foreground">{heading}</h2>
-    <ul class="flex flex-col gap-0.5">
+    <ul class="flex flex-col gap-1">
       {#each list as agent (agent.agentId)}
         <li>
           <button
@@ -171,7 +178,7 @@
         aria-hidden="true">{account.name.slice(0, 1).toUpperCase()}</span
       >
       <span class="min-w-0 flex-1 truncate font-semibold">{account.name}</span>
-      <Button variant="ghost" size="icon" aria-label="設定">
+      <Button variant="ghost" size="icon" aria-label="設定" onclick={onsettings}>
         <Settings aria-hidden="true" strokeWidth={1.75} />
       </Button>
     </div>

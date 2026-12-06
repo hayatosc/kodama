@@ -6,6 +6,15 @@
 import deleteMemoryTermsByRecord from './delete_memory_terms_by_record.sql'
 import deleteOldMemoryLedger from './delete_old_memory_ledger.sql'
 import deleteOldRevisionClaims from './delete_old_revision_claims.sql'
+import deletePurgeArchiveSegments from './delete_purge_archive_segments.sql'
+import deletePurgeExtractionCheckpoint from './delete_purge_extraction_checkpoint.sql'
+import deletePurgeMemoryLedger from './delete_purge_memory_ledger.sql'
+import deletePurgeMemoryRecords from './delete_purge_memory_records.sql'
+import deletePurgeMemoryTerms from './delete_purge_memory_terms.sql'
+import deletePurgeRevisionClaims from './delete_purge_revision_claims.sql'
+import deletePurgeScopeRevision from './delete_purge_scope_revision.sql'
+import deletePurgeSkills from './delete_purge_skills.sql'
+import deletePurgeTaskProgress from './delete_purge_task_progress.sql'
 import getActiveRecordRevision from './get_active_record_revision.sql'
 import getArchiveSegmentById from './get_archive_segment_by_id.sql'
 import getExtractionCheckpoint from './get_extraction_checkpoint.sql'
@@ -37,6 +46,7 @@ import listConsolidationRecords from './list_consolidation_records.sql'
 import listCountActiveRecordsByScope from './list_count_active_records_by_scope.sql'
 import listHistorySegments from './list_history_segments.sql'
 import listJobOpsResults from './list_job_ops_results.sql'
+import listMemoryAgentIds from './list_memory_agent_ids.sql'
 import listMemoryRecordsByIds from './list_memory_records_by_ids.sql'
 import listOverridesOfRequired from './list_overrides_of_required.sql'
 import listPromptRecords from './list_prompt_records.sql'
@@ -66,6 +76,15 @@ export const queries = {
   deleteMemoryTermsByRecord,
   deleteOldMemoryLedger,
   deleteOldRevisionClaims,
+  deletePurgeArchiveSegments,
+  deletePurgeExtractionCheckpoint,
+  deletePurgeMemoryLedger,
+  deletePurgeMemoryRecords,
+  deletePurgeMemoryTerms,
+  deletePurgeRevisionClaims,
+  deletePurgeScopeRevision,
+  deletePurgeSkills,
+  deletePurgeTaskProgress,
   getActiveRecordRevision,
   getArchiveSegmentById,
   getExtractionCheckpoint,
@@ -97,6 +116,7 @@ export const queries = {
   listCountActiveRecordsByScope,
   listHistorySegments,
   listJobOpsResults,
+  listMemoryAgentIds,
   listMemoryRecordsByIds,
   listOverridesOfRequired,
   listPromptRecords,

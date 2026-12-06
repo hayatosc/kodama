@@ -30,19 +30,17 @@ export const LOCAL_WORKER_URL = 'http://127.0.0.1:5173'
 /** The help text. */
 export const USAGE = `Usage:
   pnpm agent dev seed-credentials < /secure/path/provider-keys.json
-  pnpm agent seed [--credential ID ...]
+  pnpm agent seed
   pnpm agent list
   pnpm agent mcp login <server-id> [--callback-port PORT] [--issuer URL] [--scope SCOPES]
   pnpm agent mcp list
   pnpm agent mcp connect|status|auth-status <server-id>
   pnpm agent mcp add|update|discover|assign|unassign|bearer|client|initial-token|attach|disconnect < request.json
-  pnpm agent create <slug> --credential ID [--credential ID ...] [--name NAME]
+  pnpm agent create <slug> [--name NAME]
   pnpm agent tools <agent> [tool ...]   Replace enabled optional tools; omit names to disable all
   pnpm agent credentials add --provider openai [--key-from-env ENV_NAME]
   pnpm agent credentials login --provider openai
   pnpm agent credentials list
-  pnpm agent credentials assign <credential-id> <agent>
-  pnpm agent credentials unassign <credential-id> <agent>
   pnpm agent credentials revoke <credential-id>
   pnpm agent send <agent> "message" [--request-id ID] [--steer] [--events]
   pnpm agent attention <agent>
@@ -50,6 +48,8 @@ export const USAGE = `Usage:
   pnpm agent notifications <agent> [--before SEQ] [--limit N] [--unread]
   pnpm agent notification-read <agent> <seq>
   pnpm agent cancel <agent>
+  pnpm agent pause|resume|archive|restore|delete <agent>
+  pnpm agent consistency [check]   Show the latest consistency report, or run a check now
   pnpm agent artifacts upload <agent> <path> [--media-type TYPE]
   pnpm agent artifacts list <agent> [--cursor ID] [--limit N]
   pnpm agent artifacts download <agent> <artifact-id> <new-path>
@@ -57,16 +57,26 @@ export const USAGE = `Usage:
 
 Start pnpm dev:agents in another terminal first (localhost:5173).
 <agent> is a UUID, a slug, or a unique UUID prefix; the seed creates the
-first agent, slug assistant. Register/login, then seed --credential ID before sending.
+first agent, slug assistant. Register a key or log in, then seed before sending.
 The same agent continues its conversation. --events prints JSON events.
 Retry with the same request ID and content to avoid duplicate input.
 Ctrl+C disconnects; use cancel to stop the agent's work.
 Credentials add reads the key from stdin when --key-from-env is absent.
 Never pass a key as an argument. Login prints the ChatGPT authorization URL
 and accepts a pasted redirect URL without echoing it. Credentials stay in memory
-until write-only registration; reads return metadata only. Seed/create select registered IDs
-explicitly with --credential (repeat once per provider). Seed without IDs only verifies an
-already initialized installation. Login does not seed or create agents.`
+until write-only registration; reads return metadata only. Each provider has one
+credential: adding a key or logging in replaces the provider's previous one, and every
+agent on that provider uses it. Login does not seed or create agents.`
+
+/** The lifecycle moves the CLI can ask for. */
+export const LIFECYCLE_ACTIONS = ['pause', 'resume', 'archive', 'restore', 'delete'] as const
+
+/** One of {@link LIFECYCLE_ACTIONS}. */
+export type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number]
+
+function isLifecycleAction(action: string | undefined): action is LifecycleAction {
+  return LIFECYCLE_ACTIONS.some((candidate) => candidate === action)
+}
 
 /** One CLI invocation. */
 export type Command =
@@ -87,19 +97,16 @@ export type Command =
   | { action: 'artifact-download'; agentRef: string; artifactId: string; path: string }
   | { action: 'artifact-delete'; agentRef: string; artifactId: string }
   | { action: 'list' | 'credentials/list' | 'credentials/installation' }
-  | { action: 'seed'; credentialIds?: string[] }
-  | { action: 'create'; request: CreateAgentRequest & { credentialIds?: string[] } }
+  | { action: 'consistency' | 'consistency/check' }
+  | { action: 'seed' }
+  | { action: 'create'; request: CreateAgentRequest }
   | { action: 'tools'; agentRef: string; tools: string[]; requestId: string }
   | { action: 'credentials/add'; provider: string; keyFromEnv?: string; requestId: string }
   | { action: 'credentials/login'; provider: 'openai'; requestId: string }
-  | {
-      action: 'credentials/assign' | 'credentials/unassign'
-      credentialId: string
-      agentRef: string
-    }
   | { action: 'credentials/revoke'; credentialId: string }
   | { action: 'dev/seed-credentials' }
   | { action: 'snapshot' | 'cancel' | 'attention'; agentRef: string }
+  | { action: LifecycleAction; agentRef: string }
   | { action: 'notifications'; agentRef: string; query: NotificationQuery }
   | { action: 'notification-read'; agentRef: string; request: NotificationRead }
   | { action: 'send'; agentRef: string; message: SendMessageRequest; events: boolean }
@@ -118,7 +125,6 @@ export const CLI_OPTIONS = {
   limit: { type: 'string' },
   unread: { type: 'boolean' },
   name: { type: 'string' },
-  credential: { type: 'string', multiple: true },
   provider: { type: 'string' },
   'key-from-env': { type: 'string' },
   'media-type': { type: 'string' },
@@ -140,7 +146,6 @@ export interface ParsedArgs {
     limit?: string
     unread?: boolean
     name?: string
-    credential?: string[]
     provider?: string
     'key-from-env'?: string
     'media-type'?: string
@@ -221,6 +226,9 @@ export function toCommand(
   if (action === 'dev' && rawAgentRef === 'seed-credentials' && positionals.length === 2)
     return { action: 'dev/seed-credentials' }
   if (action === 'list' && positionals.length === 1) return { action }
+  if (action === 'consistency' && positionals.length === 1) return { action }
+  if (action === 'consistency' && rawAgentRef === 'check' && positionals.length === 2)
+    return { action: 'consistency/check' }
   if (action === 'tools' && rawAgentRef)
     return {
       action,
@@ -235,7 +243,6 @@ export function toCommand(
         requestId: values['request-id'] ?? newRequestId(),
         slug: rawAgentRef,
         displayName: values.name ?? rawAgentRef,
-        ...(values.credential ? { credentialIds: values.credential.map(parseAgentId) } : {}),
       },
     }
   if (action === 'artifacts') {
@@ -296,12 +303,6 @@ export function toCommand(
     }
     if (rawAgentRef === 'revoke' && positionals.length === 3)
       return { action: 'credentials/revoke', credentialId: parseAgentId(content) }
-    if ((rawAgentRef === 'assign' || rawAgentRef === 'unassign') && positionals.length === 4)
-      return {
-        action: `credentials/${rawAgentRef}`,
-        credentialId: parseAgentId(content),
-        agentRef: parseAgentRef(positionals[3]),
-      }
     throw new Error('Invalid credential command; see pnpm agent --help')
   }
   if (action === 'notifications' && positionals.length === 2)
@@ -320,6 +321,8 @@ export function toCommand(
       agentRef: parseAgentRef(rawAgentRef),
       request: parseInput(NotificationReadSchema, { seq: Number(content) }),
     }
+  if (isLifecycleAction(action) && positionals.length === 2)
+    return { action, agentRef: parseAgentRef(rawAgentRef) }
   if (action !== 'seed' && action !== 'send' && action !== 'snapshot' && action !== 'cancel') {
     throw new Error('Invalid command or arguments; see pnpm agent --help')
   }
@@ -327,11 +330,7 @@ export function toCommand(
   if (positionals.length !== expected) {
     throw new Error('Unexpected arguments; quote the message and see pnpm agent --help')
   }
-  if (action === 'seed')
-    return {
-      action,
-      ...(values.credential ? { credentialIds: values.credential.map(parseAgentId) } : {}),
-    }
+  if (action === 'seed') return { action }
   const agentRef = parseAgentRef(rawAgentRef)
   if (action !== 'send') return { action, agentRef }
   const message = parseMessage({
@@ -385,7 +384,7 @@ export function commandRequest(
   }
   const path =
     'credentialId' in command
-      ? `${command.action}/${command.credentialId}${'agentRef' in command ? `/${command.agentRef}` : ''}`
+      ? `${command.action}/${command.credentialId}`
       : 'agentRef' in command
         ? `${command.action}/${command.agentRef}`
         : command.action === 'credentials/login'
@@ -412,11 +411,9 @@ export function commandRequest(
                   ? JSON.stringify(command.request)
                   : command.action === 'create'
                     ? JSON.stringify(command.request)
-                    : command.action === 'seed' && command.credentialIds
-                      ? JSON.stringify({ credentialIds: command.credentialIds })
-                      : command.action === 'tools'
-                        ? JSON.stringify({ tools: command.tools, requestId: command.requestId })
-                        : credentialJson,
+                    : command.action === 'tools'
+                      ? JSON.stringify({ tools: command.tools, requestId: command.requestId })
+                      : credentialJson,
       redirect: 'error',
     },
   }

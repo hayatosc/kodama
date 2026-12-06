@@ -18,6 +18,7 @@ import type { McpRegistrationCall } from '../mcp/registration/chat-tool.ts'
 import type { ArtifactCall } from '../tools/artifacts.ts'
 import type { ContactAgent } from '../tools/contact.ts'
 import type { OutboxSend } from '../tools/outbox.ts'
+import type { CreateAgentCall } from '../tools/create-agent.ts'
 import type { ScheduleTools } from '../tools/scheduled-tasks.ts'
 import { harnessSettings } from './runtime/harness.ts'
 import { guardedModels } from './runtime/restrictions.ts'
@@ -45,6 +46,7 @@ export function createAgentOptions(
   mcpRegistration?: McpRegistrationCall,
   outbox?: OutboxSend,
   permissions?: PermissionDeps,
+  createAgent?: CreateAgentCall,
 ): HarnessOptions {
   const rawTools = createAgentTools(
     contact,
@@ -54,6 +56,7 @@ export function createAgentOptions(
     artifacts,
     mcpRegistration,
     outbox,
+    createAgent,
   )
   const extension = defineExtension({
     name: 'kodama',

@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from 'vite-plus/test'
-import { assistantEntry, block, event, toolResultEntry } from '#testing/events.js'
+import { assistantEntry, block, event, eventEntry, toolResultEntry } from '#testing/events.js'
 import { agents, ids } from '#testing/workspace.js'
 import { createLiveWorkspace, resolveTarget } from './live.svelte.js'
 import { FLASH_MS } from './transcript.js'
@@ -34,7 +34,7 @@ describe('createLiveWorkspace', () => {
     expect(kodama).toMatchObject({
       status: 'running',
       avatar: { color: 'ink', pose: 'write' },
-      latest: '返答を書いています',
+      latest: '返答を作成しています',
     })
     expect(research).toEqual(agents[1])
 
@@ -63,7 +63,7 @@ describe('createLiveWorkspace', () => {
     live.dispatch(ids.kodama, event.toolStart('t1', 'contact_agent', { target: 'research' }))
     expect(live.flights).toEqual([{ id: 0, from: ids.kodama, to: ids.research }])
     expect(live.agents[0]?.avatar).toMatchObject({ pose: 'idle', prop: 'letter' })
-    expect(live.agents[0]?.latest).toBe('research の返事待ち')
+    expect(live.agents[0]?.latest).toBe('research の返信待ち')
     live.land(0)
     live.dispatch(
       ids.kodama,
@@ -89,7 +89,7 @@ describe('createLiveWorkspace', () => {
       event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'contact_agent', args)])),
     )
     live.dispatch(ids.kodama, event.toolStart('t1', 'contact_agent', args))
-    expect(live.agents[0]?.latest).toBe('research の返事待ち')
+    expect(live.agents[0]?.latest).toBe('research の返信待ち')
     live.dispose()
   })
 
@@ -121,9 +121,33 @@ describe('createLiveWorkspace', () => {
     live.dispatch(ids.kodama, event.inbox(3, 4))
     expect(live.queue(ids.kodama)).toEqual([
       { submissionId: 3, text: '出典のURLも添えて' },
-      { submissionId: 4, text: 'ほかの画面から送ったメッセージ' },
+      { submissionId: 4, text: '別の画面から送信したメッセージ' },
     ])
     expect(live.agents[0]?.status).toBe('queued')
+    live.dispose()
+  })
+
+  test('asks for the approvals again when a call is deferred or an approval resumes', () => {
+    const asked: string[] = []
+    const live = createLiveWorkspace(
+      () => agents,
+      () => 1000,
+      (agentId) => asked.push(agentId),
+    )
+    const deferred = JSON.stringify({ status: 'deferred', approvalId: 'a1', toolName: 'web_fetch' })
+    live.dispatch(ids.kodama, event.toolStart('t1', 'web_fetch', { url: 'https://example.com' }))
+    live.dispatch(
+      ids.kodama,
+      event.toolEnd('t2', 'web_search', toolResultEntry(3, 't2', 'web_search', '5 件')),
+    )
+    expect(asked).toEqual([])
+    live.dispatch(
+      ids.kodama,
+      event.toolEnd('t1', 'web_fetch', toolResultEntry(4, 't1', 'web_fetch', deferred)),
+    )
+    live.dispatch(ids.research, event.entry(eventEntry(5, 'approval')))
+    live.dispatch(ids.research, event.entry(eventEntry(6, 'webhook')))
+    expect(asked).toEqual([ids.kodama, ids.research])
     live.dispose()
   })
 })

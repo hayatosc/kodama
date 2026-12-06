@@ -30,6 +30,7 @@ export { default as StatusBadge } from './ui/StatusBadge.svelte'
 export {
   RUN_STATES,
   STATUS_WORDS,
+  isReadable,
   runStateOf,
   statusTextVariants,
   type AgentLifecycle,

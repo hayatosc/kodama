@@ -24,7 +24,12 @@ export const AGENT_STATUSES = [
 /** The last step a purge finished; a stopped purge resumes after it. */
 export const PURGE_STATES = ['management', 'memory', 'archive', 'object', 'done'] as const
 /** Keys of `system_settings`. */
-export const SYSTEM_SETTING_KEYS = ['install_id', 'reconcile_cursor', 'usage_sweep_cursor'] as const
+export const SYSTEM_SETTING_KEYS = [
+  'install_id',
+  'reconcile_cursor',
+  'usage_sweep_cursor',
+  'consistency_report',
+] as const
 /** What an audit row is about. */
 export const AUDIT_TARGETS = ['agent', 'system'] as const
 
@@ -40,6 +45,8 @@ export interface AgentRow {
   slug: string | null
   status: (typeof AGENT_STATUSES)[number]
   purgeState: (typeof PURGE_STATES)[number] | null
+  /** When a `deleting` agent's purge may start; `null` for any other state. */
+  purgeAfter: number | null
   currentVersion: number
   appliedVersion: number
   createdAt: number
@@ -66,6 +73,7 @@ export function parseAgentRow(row: {
   slug: string | null
   status: string
   purgeState: string | null
+  purgeAfter: number | null
   currentVersion: number
   appliedVersion: number
   createdAt: number

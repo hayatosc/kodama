@@ -8,7 +8,6 @@
  */
 import { safeFailure } from './lib/errors.ts'
 import type { ArtifactMetadata, ArtifactUpload } from './extensions.ts'
-import type { CredentialRefs } from './protocol.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
 import {
@@ -18,7 +17,12 @@ import {
 import { manageMcpOAuth, recoverMcpOAuth } from './mcp/authorization/operations.service.ts'
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import * as credentialFlows from './credentials/management.service.ts'
-import { assignCredential } from './credentials/assignments.service.ts'
+import { forgetExpiredSubscriptionLogins } from './credentials/subscription-login.repository.ts'
+import {
+  finishSubscriptionLogin,
+  startSubscriptionLogin,
+} from './credentials/subscription-login.ts'
+import { listProviderCredentials } from './credentials/vault.repository.ts'
 import type { AgentEnv } from './env.ts'
 import type {
   AgentSnapshotResponse,
@@ -46,6 +50,8 @@ import type {
   RollbackConfigRequest,
   SeedResult,
   UpdateConfigRequest,
+  ConsistencyReport,
+  AgentCatalog,
 } from './protocol.ts'
 import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
 import { aggregateUsage } from './control-plane/workflows/usage.service.ts'
@@ -55,14 +61,22 @@ import type { UsageQuery, AuditQuery } from './protocol.ts'
 import { readAudit } from './control-plane/audit.service.ts'
 import { managementDb } from './control-plane/db.ts'
 import type { AgentUse } from './control-plane/lifecycle.ts'
-import { admitAgent } from './control-plane/registry.service.ts'
+import { admitAgent, isRemovedAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { agentScope, memoryDb } from './memory/store/db.ts'
 import { listScopeMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
+import { agentTools } from './tools/index.ts'
+import { defaultToolPolicy } from './agent/permissions.service.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
-import { seed } from './control-plane/workflows/seed.service.ts'
+import { seed, seedProviders } from './control-plane/workflows/seed.service.ts'
+import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
+import { purgeAgents } from './control-plane/workflows/purge.service.ts'
+import {
+  checkConsistency,
+  consistencyReport,
+} from './control-plane/workflows/consistency.service.ts'
 import { installationId } from './control-plane/installation.service.ts'
 import {
   CreateAgentSchema,
@@ -106,8 +120,9 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   /**
-   * The daily cron trigger: push configuration versions the objects have not applied, then the
-   * memory agent consolidates what changed in the last day.
+   * The daily cron trigger: push configuration versions the objects have not applied, ingest usage,
+   * purge deleted agents whose grace period has passed, forget expired ChatGPT logins, check
+   * consistency, then the memory agent consolidates what changed in the last day.
    */
   override async scheduled(controller: ScheduledController): Promise<void> {
     try {
@@ -126,6 +141,27 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       await aggregateUsage({ ...this.#systemCall(), now: controller.scheduledTime })
     } catch (error) {
       console.error('Usage sweep failed', safeFailure(error))
+    }
+    try {
+      const purge = await purgeAgents({ ...this.#systemCall(), env: this.env })
+      if (purge.pending > 0) console.warn('Deleted agents still being purged', purge)
+    } catch (error) {
+      console.error('Agent purge failed', safeFailure(error))
+    }
+    try {
+      // Tokens kept for a login whose finish never came back must not wait for another finish.
+      await forgetExpiredSubscriptionLogins(
+        managementDb(this.env.MANAGEMENT_DB),
+        controller.scheduledTime,
+      )
+    } catch (error) {
+      console.error('Forgetting expired subscription logins failed', safeFailure(error))
+    }
+    try {
+      const report = await checkConsistency({ ...this.#systemCall(), env: this.env })
+      if (!report.complete) console.warn('Consistency check incomplete', report.failed)
+    } catch (error) {
+      console.error('Consistency check failed', safeFailure(error))
     }
     try {
       await recoverMcpOAuth(managementDb(this.env.MANAGEMENT_DB))
@@ -181,9 +217,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
         result.requestId,
         result.credentialId,
       )
-      await this.env.AGENTS.getByName(request.sourceAgentId).mcpRegistrationNotice(
-        request.requestId,
-      )
+      if (!(await isRemovedAgent(call.db, request.sourceAgentId)))
+        await this.env.AGENTS.getByName(request.sourceAgentId).mcpRegistrationNotice(
+          request.requestId,
+        )
     }
     return result
   }
@@ -245,6 +282,39 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return readUsage(call.db, parseInput(UsageQuerySchema, request), call.now)
   }
 
+  /**
+   * The registered optional tools and the installed models of the providers with an active
+   * credential, for settings editors.
+   */
+  async catalog(): Promise<AgentCatalog> {
+    const usable = new Set(
+      (await listProviderCredentials(this.#call().db))
+        .filter((credential) => credential.status === 'active')
+        .map((credential) => credential.provider),
+    )
+    return {
+      tools: agentTools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        policy: defaultToolPolicy(tool.name),
+      })),
+      models: createAgentModels()
+        .getModels()
+        .filter((model) => usable.has(model.provider))
+        .map((model) => ({ provider: model.provider, modelId: model.id, name: model.name })),
+    }
+  }
+
+  /** The latest daily consistency run: counts, findings, and whether it was complete. */
+  async consistencyReport(): Promise<ConsistencyReport | undefined> {
+    return consistencyReport(this.#call())
+  }
+
+  /** Run the consistency check now, as the daily cron does, and return its report. */
+  async checkConsistency(): Promise<ConsistencyReport> {
+    return checkConsistency({ ...this.#call(), env: this.env })
+  }
+
   /** Lazily obtain the installation identity for authentication without creating agents. */
   async getInstallationId(): Promise<string> {
     const call = this.#call()
@@ -255,8 +325,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
    * Create the installation's starting rows if missing: the installation ID, the memory agent with
    * its version 1, and the first agent. Idempotent.
    */
-  async seed(credentials?: CredentialRefs): Promise<SeedResult> {
-    return seed(this.#call(), credentials)
+  async seed(): Promise<SeedResult> {
+    return seed(this.#call())
+  }
+
+  /** The model providers `seed` needs an active credential for until the installation is seeded. */
+  async seedProviders(): Promise<string[]> {
+    return seedProviders(this.env)
   }
 
   /**
@@ -312,6 +387,58 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       parseAgentId(agentId),
       parseInput(RenameAgentSchema, change),
     )
+  }
+
+  /**
+   * Pause an active agent. It refuses new input at once, stops its current run before the next
+   * model request or tool call, withdraws queued input, and stays paused across restarts.
+   *
+   * @throws {@link TypeError} When the agent is unknown or dedicated.
+   * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is archived or deleting.
+   */
+  async pauseAgent(agentId: string): Promise<AgentSummary> {
+    return lifecycle.pauseAgent(this.#call(), parseAgentId(agentId))
+  }
+
+  /**
+   * Resume a paused agent.
+   *
+   * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is not paused.
+   */
+  async resumeAgent(agentId: string): Promise<AgentSummary> {
+    return lifecycle.resumeAgent(this.#call(), parseAgentId(agentId))
+  }
+
+  /**
+   * Archive an active or paused agent: it stops like a pause, keeps its history, memory, and
+   * configuration readable, and accepts nothing until it is restored.
+   *
+   * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent cannot be archived now.
+   */
+  async archiveAgent(agentId: string): Promise<AgentSummary> {
+    return lifecycle.archiveAgent(this.#call(), parseAgentId(agentId))
+  }
+
+  /**
+   * Restore an archived agent to `active`.
+   *
+   * @throws {@link Error} Starting `lifecycle_conflict:`, when the agent is not archived.
+   */
+  async restoreAgent(agentId: string): Promise<AgentSummary> {
+    return lifecycle.restoreAgent(this.#call(), parseAgentId(agentId))
+  }
+
+  /**
+   * Delete a working agent. It refuses all execution at once; after a seven-day grace period the
+   * daily purge removes its configuration, grants, memory, archive, artifacts, and object, and
+   * keeps its row as a `deleted` tombstone so its UUID is never reused. Its slug is freed.
+   *
+   * @throws {@link TypeError} When the agent is unknown or dedicated.
+   * @throws {@link Error} Starting `lifecycle_conflict:`, while the agent is pausing, or when it is
+   *   the last working agent that is not being deleted.
+   */
+  async deleteAgent(agentId: string): Promise<AgentSummary> {
+    return lifecycle.deleteAgent(this.#call(), parseAgentId(agentId))
   }
 
   /**
@@ -380,6 +507,26 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     )
   }
 
+  /**
+   * Start signing in with a provider subscription (ChatGPT): the address to open, and a sealed
+   * login to pass back with the address the browser ends on.
+   */
+  async startSubscriptionLogin(provider: string) {
+    return credentialFlows.credentialRpc(async () =>
+      startSubscriptionLogin(this.#call(), this.env, provider),
+    )
+  }
+
+  /**
+   * Register the subscription from the pasted callback address as its provider's credential;
+   * repeating it is a no-op.
+   */
+  async finishSubscriptionLogin(request: unknown) {
+    return credentialFlows.credentialRpc(async () =>
+      finishSubscriptionLogin(this.#call(), this.env, request),
+    )
+  }
+
   /** List credential metadata under the common management caller contract. */
   async listCredentials() {
     return credentialFlows.credentialRpc(async () => credentialFlows.listCredentials(this.#call()))
@@ -389,27 +536,6 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   async credentialCoverage(credentialId: string) {
     return credentialFlows.credentialRpc(async () =>
       credentialFlows.credentialCoverage(this.#call(), credentialId),
-    )
-  }
-
-  /** Grant an agent permission to use a credential without selecting it. */
-  async grantCredential(credentialId: string, agentId: string) {
-    return credentialFlows.credentialRpc(async () =>
-      credentialFlows.grantCredential(this.#call(), credentialId, agentId),
-    )
-  }
-
-  /** Select a credential in one agent or all current agents, writing configuration versions. */
-  async assignCredential(credentialId: string, target: string) {
-    return credentialFlows.credentialRpc(async () =>
-      assignCredential(this.#call(), credentialId, target),
-    )
-  }
-
-  /** Remove one agent's permission and selection without revoking other agents' access. */
-  async unassignCredential(credentialId: string, agentId: string) {
-    return credentialFlows.credentialRpc(async () =>
-      assignCredential(this.#call(), credentialId, agentId, true),
     )
   }
 

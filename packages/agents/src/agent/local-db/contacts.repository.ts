@@ -228,7 +228,10 @@ export function settleContact(
   })
 }
 
-/** Stop acknowledgement retries only after the receiver durably confirms them. */
+/**
+ * Stop acknowledgement retries only after the receiver durably confirms them, or once the receiver
+ * is removed and its receipt went with its storage.
+ */
 export function finishContactAcknowledgement(db: LocalDb, id: string): void {
   queries.updateFinishContactAck.runSync(db.sql, { id })
 }

@@ -1,13 +1,11 @@
 /** Management D1 constraints and atomic batches for a single-operator installation. @module */
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
-import { insertAgentCredentialRefStatement } from '../credentials/grants.repository.ts'
 import { insertCredentialStatement } from '../credentials/vault.repository.ts'
 import { errorText } from '../lib/errors.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import {
-  listAllAgentCredentialRefs,
   listAllAgents,
   updateAgentStatusReturning,
   updateAgentVersionsStatement,
@@ -58,34 +56,28 @@ describe('D1 behavior the management database relies on', () => {
     expect(errorText(error)).toMatch(/FOREIGN KEY constraint failed/)
   })
 
-  it('rejects credential references labeled as a different provider', async () => {
-    const agentId = uuidv7()
-    const credentialId = uuidv7()
-    await insertAgentStatement(db, registryRow(agentId)).run()
-    await insertCredentialStatement(db, {
-      credentialId,
-      kind: 'api_key',
-      purpose: 'model_provider',
-      provider: 'openai',
-      status: 'active',
-      revision: 1,
-      ciphertext: '',
-      iv: '',
-      wrappedDek: '',
-      wrapIv: '',
-      fingerprint: 'test',
-      last4: '',
-      createdAt: 1,
-      expiresAt: null,
-    }).run()
-
-    await expect(
-      insertAgentCredentialRefStatement(db, { agentId, credentialId, provider: 'anthropic' }).run(),
-    ).rejects.toThrow()
-    expect(await listAllAgentCredentialRefs(db)).toEqual([])
-
-    await insertAgentCredentialRefStatement(db, { agentId, credentialId, provider: 'openai' }).run()
-    expect(await listAllAgentCredentialRefs(db)).toHaveLength(1)
+  it('keeps one unrevoked credential per model provider', async () => {
+    const credential = (credentialId: string, status: string) =>
+      insertCredentialStatement(db, {
+        credentialId,
+        kind: 'api_key',
+        purpose: 'model_provider',
+        provider: 'db-test-provider',
+        status,
+        revision: 1,
+        ciphertext: '',
+        iv: '',
+        wrappedDek: '',
+        wrapIv: '',
+        fingerprint: 'test',
+        last4: '',
+        createdAt: 1,
+        expiresAt: null,
+      }).run()
+    await credential(uuidv7(), 'revoked')
+    await credential(uuidv7(), 'active')
+    const error = await credential(uuidv7(), 'needs_reauth').catch((caught: unknown) => caught)
+    expect(errorText(error)).toMatch(/UNIQUE constraint failed/)
   })
 
   it('rolls back the whole batch when a later statement breaks a foreign key', async () => {

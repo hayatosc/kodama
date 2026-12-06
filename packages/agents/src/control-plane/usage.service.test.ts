@@ -2,9 +2,13 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { findCredentialById } from '../credentials/vault.repository.ts'
-import { testCredentialRefs } from '../testing/credentials.ts'
+import { registerTestCredentials } from '../testing/credentials.ts'
 import { agentService, newAgentId } from '../testing/management.ts'
-import { getUsageIngestionByAgent, listUsageDailyByAgent } from '../testing/test-db.repository.ts'
+import {
+  getUsageIngestionByAgent,
+  listUsageDailyByAgent,
+  upsertTestIngestionCaughtUp,
+} from '../testing/test-db.repository.ts'
 import { usageRecord } from '../testing/usage.ts'
 import { managementDb } from './db.ts'
 import { ingestUsage, readUsage, usageCheckpoint } from './usage.service.ts'
@@ -13,7 +17,7 @@ const db = managementDb(env.MANAGEMENT_DB)
 
 it('atomically ingests duplicate concurrent pages once, keeping late-day usage and last-used monotonic', async () => {
   const agentId = await newAgentId()
-  const credentialId = (await testCredentialRefs()).primary['openai']
+  const credentialId = (await registerTestCredentials())['openai']
   if (!credentialId) throw new Error('Missing test credential')
   const row = usageRecord({ chargedAgentId: agentId, credentialId, credentialKind: 'api_key' })
   const page = { rows: [row], through: 1, more: false }
@@ -133,4 +137,24 @@ it('rejects a nonterminal or out-of-order page before writing any checkpoint', a
   ).rejects.toThrow()
   expect(await usageCheckpoint(db, agentId)).toBeUndefined()
   expect(await getUsageIngestionByAgent(db, { agentId })).toBeNull()
+})
+
+it('reports usage as fresh once every source is ingested, however its rows were measured', async () => {
+  const agentId = await newAgentId()
+  const startedAt = Date.parse('2026-10-27T00:00:00Z')
+  const rows = [
+    usageRecord({ seq: 1, chargedAgentId: agentId, startedAt }),
+    usageRecord({ seq: 2, chargedAgentId: agentId, startedAt, usageState: 'partial' }),
+    usageRecord({ seq: 3, chargedAgentId: agentId, startedAt, usageState: 'unknown' }),
+  ]
+  await ingestUsage(db, agentId, 0, { rows, through: 3, more: false }, Date.now())
+  const now = Date.now()
+  await upsertTestIngestionCaughtUp(db, { at: now })
+  const report = await readUsage(
+    db,
+    { agentId, from: '2026-10-27', to: '2026-10-28', groupBy: 'agent', limit: 50 },
+    now,
+  )
+  expect(report.groups[0]).toMatchObject({ unknown: 1, partial: { attempts: 1 } })
+  expect(report.freshness).toMatchObject({ pendingSources: 0, incomplete: false })
 })

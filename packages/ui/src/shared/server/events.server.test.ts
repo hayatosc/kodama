@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vite-plus/test'
+import { agentFrame, mergeAgentEvents, sseFrames } from './events.server.js'
+
+function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder()
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
+      controller.close()
+    },
+  })
+}
+
+/** A stream that stays open until cancelled, recording the cancel. */
+function openStream(text: string) {
+  let cancelled = false
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(text))
+    },
+    cancel() {
+      cancelled = true
+    },
+  })
+  return { stream, cancelled: () => cancelled }
+}
+
+async function text(stream: ReadableStream<Uint8Array>): Promise<string> {
+  return new Response(stream).text()
+}
+
+describe('sseFrames', () => {
+  it('reads named events across chunk boundaries and CRLF', async () => {
+    const frames = []
+    for await (const frame of sseFrames(
+      streamOf('event: snapshot\r\ndata: {"type":"snap', 'shot"}\r\n\r\n: comment\n\ndata: x\n\n'),
+    ))
+      frames.push(frame)
+    expect(frames).toEqual([
+      { event: 'snapshot', data: '{"type":"snapshot"}' },
+      { event: 'message', data: 'x' },
+    ])
+  })
+})
+
+describe('mergeAgentEvents', () => {
+  it('tags each upstream event with its agent and closes when an upstream ends', async () => {
+    const lasting = openStream('event: snapshot\ndata: {"type":"snapshot"}\n\n')
+    const merged = mergeAgentEvents(
+      [
+        { agentId: 'a', open: async () => lasting.stream },
+        {
+          agentId: 'b',
+          open: async () => streamOf('event: run_end\ndata: {"type":"run_end"}\n\n'),
+        },
+      ],
+      { heartbeatMs: 60_000 },
+    )
+    const output = await text(merged)
+    expect(output).toContain(agentFrame('b', '{"type":"run_end"}'))
+    expect(lasting.cancelled()).toBe(true)
+  })
+
+  it('closes when an upstream cannot be opened, and cancels the others with the client', async () => {
+    const failed = mergeAgentEvents([
+      {
+        agentId: 'a',
+        open: async () => {
+          throw new Error('agent_unavailable')
+        },
+      },
+    ])
+    expect(await text(failed)).toBe('')
+
+    const lasting = openStream('event: snapshot\ndata: {}\n\n')
+    const merged = mergeAgentEvents([{ agentId: 'a', open: async () => lasting.stream }])
+    const reader = merged.getReader()
+    const first = await reader.read()
+    expect(new TextDecoder().decode(first.value)).toBe(agentFrame('a', '{}'))
+    await reader.cancel()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(lasting.cancelled()).toBe(true)
+  })
+})

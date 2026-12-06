@@ -39,7 +39,7 @@ export function defaultAgentConfig(env: DefaultModelEnv): AgentConfig {
     model: { provider: env.DEFAULT_MODEL_PROVIDER, modelId: env.DEFAULT_MODEL_ID },
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
     thinkingLevel: 'off',
-    tools: ['web_search', 'web_fetch', 'mcp_registration', 'send_outbox'],
+    tools: ['web_search', 'web_fetch', 'mcp_registration', 'send_outbox', 'create_agent'],
     sharedSpaces: [...DEFAULT_SHARED_SPACES],
   }
 }
@@ -59,7 +59,6 @@ export const sharedSpacesSchema = v.pipe(
 
 const modelMessage = 'Expected a model with a provider and modelId'
 const settingsMessage = 'Expected agent settings with schemaVersion 1'
-const PROVIDER_ID = /^[a-z0-9][a-z0-9:._-]{0,63}$/
 const TOOL_NAME = /^[a-z0-9_]{1,64}$/
 const LABEL = /^[a-z0-9-]{1,32}$/
 const MAX_LABELS = 16
@@ -68,7 +67,6 @@ const DESCRIPTION_MAX_LENGTH = 1_000
 /** Every field of one configuration version, validated strictly; unknown fields are rejected. */
 export function agentSettingsSchema(models: Models) {
   const credentialId = v.pipe(v.string(), v.regex(UUID_PATTERN, 'Credential IDs must be UUIDs'))
-  const providerKey = v.pipe(v.string(), v.regex(PROVIDER_ID, 'Invalid provider ID'))
   return v.pipe(
     v.strictObject(
       {
@@ -137,12 +135,6 @@ export function agentSettingsSchema(models: Models) {
         memoryPolicy: v.strictObject(
           { extract: v.boolean(), remember: v.boolean() },
           'memoryPolicy must have extract and remember',
-        ),
-        credentials: v.optional(
-          v.strictObject(
-            { primary: v.record(providerKey, credentialId) },
-            'credentials must contain only primary references',
-          ),
         ),
         toolPolicy: v.optional(
           v.record(

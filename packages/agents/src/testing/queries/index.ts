@@ -3,12 +3,13 @@
  *
  * @module
  */
+import countAgentSkills from './count_agent_skills.sql'
+import countLedgerRows from './count_ledger_rows.sql'
+import countRevisionClaims from './count_revision_claims.sql'
 import deleteAllContactRequests from './delete_all_contact_requests.sql'
 import deleteAllNotifications from './delete_all_notifications.sql'
 import deleteAllUsage from './delete_all_usage.sql'
 import deleteAlwaysLoaded from './delete_always_loaded.sql'
-import deleteCredentialGrantsByAgent from './delete_credential_grants_by_agent.sql'
-import deleteCredentialGrantsReturning from './delete_credential_grants_returning.sql'
 import deleteMemoryLedgerByRun from './delete_memory_ledger_by_run.sql'
 import deleteNotificationBySeq from './delete_notification_by_seq.sql'
 import getMcpOauthTransactionById from './get_mcp_oauth_transaction_by_id.sql'
@@ -19,15 +20,16 @@ import insertFullUsage from './insert_full_usage.sql'
 import insertLeasedCredential from './insert_leased_credential.sql'
 import insertMcpOauthTransactionWithStatus from './insert_mcp_oauth_transaction_with_status.sql'
 import insertMcpRequestWithStatus from './insert_mcp_request_with_status.sql'
+import insertTestLedgerRows from './insert_test_ledger_rows.sql'
+import insertTestRevisionClaims from './insert_test_revision_claims.sql'
+import insertTestSkills from './insert_test_skills.sql'
 import listActiveRecordsByScope from './list_active_records_by_scope.sql'
-import listAllAgentCredentialRefs from './list_all_agent_credential_refs.sql'
 import listAllAgents from './list_all_agents.sql'
 import listAllArtifacts from './list_all_artifacts.sql'
 import listAllAuditLog from './list_all_audit_log.sql'
 import listAllConfigVersions from './list_all_config_versions.sql'
 import listAllContactReceipts from './list_all_contact_receipts.sql'
 import listAllContactRequests from './list_all_contact_requests.sql'
-import listAllCredentialGrants from './list_all_credential_grants.sql'
 import listAllCredentials from './list_all_credentials.sql'
 import listAllDeferredCalls from './list_all_deferred_calls.sql'
 import listAllEventInbox from './list_all_event_inbox.sql'
@@ -50,6 +52,7 @@ import listMcpRequestsBySourceAgent from './list_mcp_requests_by_source_agent.sq
 import listMemoryLedgerByAction from './list_memory_ledger_by_action.sql'
 import listMemoryLedgerByOp from './list_memory_ledger_by_op.sql'
 import listMemoryLedgerByRun from './list_memory_ledger_by_run.sql'
+import listMemoryLedgerOrphanRecords from './list_memory_ledger_orphan_records.sql'
 import listMemoryOpsByIds from './list_memory_ops_by_ids.sql'
 import listMemoryRecordsByContent from './list_memory_records_by_content.sql'
 import listMemoryRecordsByScopeUseCount from './list_memory_records_by_scope_use_count.sql'
@@ -60,6 +63,7 @@ import listPiEntryRecords from './list_pi_entry_records.sql'
 import listScheduledOccurrencesByTask from './list_scheduled_occurrences_by_task.sql'
 import listUsageDailyByAgent from './list_usage_daily_by_agent.sql'
 import updateAgentSlug from './update_agent_slug.sql'
+import updateAgentPurgeState from './update_agent_purge_state.sql'
 import updateAgentStatus from './update_agent_status.sql'
 import updateAgentStatusReturning from './update_agent_status_returning.sql'
 import updateAgentVersions from './update_agent_versions.sql'
@@ -68,7 +72,7 @@ import updateAllScheduledTasksState from './update_all_scheduled_tasks_state.sql
 import updateArtifactExpiresAt from './update_artifact_expires_at.sql'
 import updateArtifactStorageKey from './update_artifact_storage_key.sql'
 import updateClearCredentialEnvelope from './update_clear_credential_envelope.sql'
-import updateConfigVersionSettings from './update_config_version_settings.sql'
+import updateConfigVersionModelId from './update_config_version_model_id.sql'
 import updateContactRequestFailed from './update_contact_request_failed.sql'
 import updateContactRequestsRetryAtDue from './update_contact_requests_retry_at_due.sql'
 import updateCredentialCiphertext from './update_credential_ciphertext.sql'
@@ -98,15 +102,17 @@ import updateScheduledTaskHop from './update_scheduled_task_hop.sql'
 import updateScheduledTaskHopAndRule from './update_scheduled_task_hop_and_rule.sql'
 import updateScheduledTaskRule from './update_scheduled_task_rule.sql'
 import updateSkillLastUsedAt from './update_skill_last_used_at.sql'
+import upsertTestIngestionCaughtUp from './upsert_test_ingestion_caught_up.sql'
 
 /** Typed SQL queries owned by `testing`. */
 export const queries = {
+  countAgentSkills,
+  countLedgerRows,
+  countRevisionClaims,
   deleteAllContactRequests,
   deleteAllNotifications,
   deleteAllUsage,
   deleteAlwaysLoaded,
-  deleteCredentialGrantsByAgent,
-  deleteCredentialGrantsReturning,
   deleteMemoryLedgerByRun,
   deleteNotificationBySeq,
   getMcpOauthTransactionById,
@@ -117,15 +123,16 @@ export const queries = {
   insertLeasedCredential,
   insertMcpOauthTransactionWithStatus,
   insertMcpRequestWithStatus,
+  insertTestLedgerRows,
+  insertTestRevisionClaims,
+  insertTestSkills,
   listActiveRecordsByScope,
-  listAllAgentCredentialRefs,
   listAllAgents,
   listAllArtifacts,
   listAllAuditLog,
   listAllConfigVersions,
   listAllContactReceipts,
   listAllContactRequests,
-  listAllCredentialGrants,
   listAllCredentials,
   listAllDeferredCalls,
   listAllEventInbox,
@@ -148,6 +155,7 @@ export const queries = {
   listMemoryLedgerByAction,
   listMemoryLedgerByOp,
   listMemoryLedgerByRun,
+  listMemoryLedgerOrphanRecords,
   listMemoryOpsByIds,
   listMemoryRecordsByContent,
   listMemoryRecordsByScopeUseCount,
@@ -158,6 +166,7 @@ export const queries = {
   listScheduledOccurrencesByTask,
   listUsageDailyByAgent,
   updateAgentSlug,
+  updateAgentPurgeState,
   updateAgentStatus,
   updateAgentStatusReturning,
   updateAgentVersions,
@@ -166,7 +175,7 @@ export const queries = {
   updateArtifactExpiresAt,
   updateArtifactStorageKey,
   updateClearCredentialEnvelope,
-  updateConfigVersionSettings,
+  updateConfigVersionModelId,
   updateContactRequestFailed,
   updateContactRequestsRetryAtDue,
   updateCredentialCiphertext,
@@ -196,4 +205,5 @@ export const queries = {
   updateScheduledTaskHopAndRule,
   updateScheduledTaskRule,
   updateSkillLastUsedAt,
+  upsertTestIngestionCaughtUp,
 } as const

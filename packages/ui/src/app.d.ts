@@ -1,11 +1,23 @@
 /**
- * App-wide SvelteKit types. The mockup stage has no server, so every interface stays empty.
+ * App-wide SvelteKit types: the operator Access admitted. The UI Worker's bindings are typed in
+ * `cloudflare-workers.d.ts`.
  *
  * @module
  */
 
+import type { Operator } from '#shared/lib/access.js'
+
 declare global {
-  namespace App {}
+  namespace App {
+    interface Locals {
+      /** Set by `hooks.server.ts` for every request it lets through. */
+      operator: Operator
+    }
+    interface PageState {
+      /** Set on the history entry that opened settings, so closing them goes back to the entry before. */
+      settingsOpened?: boolean
+    }
+  }
 }
 
 export {}

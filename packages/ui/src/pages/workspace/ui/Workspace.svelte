@@ -27,6 +27,7 @@
     peek = false,
     flights = [],
     onland,
+    onsettings,
     now = new Date(),
     class: className,
   }: {
@@ -69,6 +70,8 @@
     flights?: readonly Flight[]
     /** A letter arrived, or had nowhere on screen to fly. */
     onland?: (id: number) => void
+    /** The list's settings button, as to open the settings dialog. */
+    onsettings?: () => void
     /** The time the list and the activity are written against; mock data passes a fixed one. */
     now?: Date
     /** Classes for the root; it fills the viewport's height (`h-dvh`) unless told otherwise. */
@@ -174,7 +177,7 @@
               <span class={statusTextVariants({ status: current.status }) || undefined}
                 >{STATUS_WORDS[current.status]}</span
               >
-              · {current.latest}
+              {#if current.latest}· {current.latest}{/if}
             </p>
           </div>
           {@render detailsButton()}
@@ -273,6 +276,7 @@
     {account}
     currentAgentId={phone.current ? undefined : current?.agentId}
     onselect={choose}
+    {onsettings}
     mobile={phone.current}
     {now}
     class="shrink-0"

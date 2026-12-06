@@ -187,3 +187,17 @@ export function forgetSettledJobs(local: LocalDb, before: number): number {
   queries.deleteMemoryJobsByIds.runSync(local.sql, { idsJson: JSON.stringify(batch) })
   return batch.length
 }
+
+/**
+ * Settle every queued job about `agentId` as `declined`: its extract and remember jobs and the
+ * consolidation of its own scope. A running job finishes or is declined when it next starts.
+ *
+ * @returns How many jobs were declined.
+ */
+export function declineJobsOf(local: LocalDb, agentId: string): number {
+  return queries.updateDeclineMemoryJobsOfAgent.runSync(local.sql, {
+    agentId,
+    scope: `agent:${agentId}`,
+    settledAt: Date.now(),
+  }).length
+}

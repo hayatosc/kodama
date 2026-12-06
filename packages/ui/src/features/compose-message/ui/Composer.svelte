@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowUp, Plus, Square } from '@lucide/svelte'
+  import { announce } from '#shared/lib/announce.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
@@ -14,6 +15,14 @@
     onqueue,
     oncancel,
     mobile = false,
+    unavailable,
+    failed = [],
+    onretry,
+    ondiscard,
+    unsent = [],
+    onsendunsent,
+    onrestoreunsent,
+    ondropunsent,
     class: className,
   }: {
     /** The text being typed; bind it to keep a draft. */
@@ -35,6 +44,26 @@
     oncancel: () => void
     /** Phones have no Tab key, so the sheet offers a 「キューに追加」 button instead. */
     mobile?: boolean
+    /**
+     * Why the agent takes no messages now, such as 「一時停止中のため送信できません」. The input then
+     * shows it instead of taking text; the conversation above stays readable.
+     */
+    unavailable?: string | undefined
+    /**
+     * Messages whose send failed, so whether the agent took them is unknown. Each is retried as the
+     * same message or dropped; typing it again would send a second one.
+     */
+    failed?: readonly { requestId: string; text: string; sending: boolean }[]
+    onretry?: (requestId: string) => void
+    ondiscard?: (requestId: string) => void
+    /**
+     * Messages stopped before they were sent, kept while the input held another draft. Each is
+     * sent as a new message, moved back into the empty input, or dropped.
+     */
+    unsent?: readonly { id: string; text: string }[]
+    onsendunsent?: (id: string) => void
+    onrestoreunsent?: (id: string) => void
+    ondropunsent?: (id: string) => void
     class?: string
   } = $props()
 
@@ -42,12 +71,12 @@
   const hintId = `${id}-hint`
 
   const typed = $derived(value.trim())
-  const canQueue = $derived(running && typed !== '')
-  const sheetOpen = $derived(queue.length > 0 || canQueue)
-  const placeholder = $derived(`${agentName}にメッセージ`)
+  const canQueue = $derived(running && typed !== '' && unavailable === undefined)
+  const queueOpen = $derived(queue.length > 0 || canQueue)
+  const placeholder = $derived(unavailable ?? `${agentName}にメッセージ`)
 
   function send(): void {
-    if (!typed) return
+    if (!typed || unavailable !== undefined) return
     onsend(typed)
     value = ''
   }
@@ -56,7 +85,7 @@
     if (!canQueue) return
     onqueue(typed)
     value = ''
-    document.ariaNotify('キューに追加しました')
+    announce('キューに追加しました')
   }
 
   /**
@@ -76,8 +105,12 @@
     }
   }
 
-  const queueSheet = cn(
-    'relative z-0 mx-5 -mb-px flex flex-col gap-0.5 px-1.5 pt-1.5 pb-2',
+  const sheetOpen = $derived(
+    queueOpen || failed.length > 0 || unsent.length > 0 || unavailable !== undefined,
+  )
+
+  const sheet = cn(
+    'relative z-0 mx-5 -mb-px flex flex-col gap-2 px-1.5 pt-1.5 pb-2',
     'rounded-t-xl border border-b-0 bg-card',
   )
 
@@ -95,43 +128,111 @@
   withdraws with the run. The input grows with its lines (field-sizing; where that
   is missing it keeps one line and scrolls), and its 24px corners make a pill at one line. While
   it is empty it stays one line, so a placeholder too long for a narrow screen is cut off with an
-  ellipsis rather than wrapping.
+  ellipsis rather than wrapping. The sheet also says why the agent takes no messages, which a draft
+  in the input would otherwise hide, and lists the sends that failed with a retry for each, which
+  waits like the send button while the agent takes no messages, and the messages stopped before
+  they were sent while another draft was in the input.
 -->
 <div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
-    <div role="group" aria-label="キュー" class={queueSheet}>
-      <div class="flex min-h-6 items-center gap-3 px-2 pt-0.5 pb-1 text-xs text-muted-foreground">
-        {#if queue.length > 0}
-          <span class="shrink-0 whitespace-nowrap">キュー {queue.length}</span>
-        {/if}
-        {#if canQueue && mobile}
-          <Button
-            variant="secondary"
-            size="sm"
-            class={cn('h-7 rounded-full px-3 shadow-none', queue.length > 0 && 'ms-auto')}
-            onclick={addToQueue}>キューに追加</Button
+    <div class={sheet}>
+      {#if unavailable !== undefined}
+        <p role="status" class="px-2 pt-0.5 text-xs text-muted-foreground">{unavailable}</p>
+      {/if}
+      {#if failed.length > 0}
+        <section aria-label="送信に失敗したメッセージ" class="flex flex-col gap-0.5">
+          <p class="px-2 pt-0.5 pb-1 text-xs text-destructive">送信に失敗しました</p>
+          <ul class="flex flex-col gap-0.5">
+            {#each failed as item (item.requestId)}
+              <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
+                <span class="min-w-0 flex-1 truncate">{item.text}</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  class="h-7 rounded-full px-3 shadow-none"
+                  disabled={item.sending || unavailable !== undefined}
+                  onclick={() => onretry?.(item.requestId)}
+                  >{item.sending ? '再送中' : '再送'}</Button
+                >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 rounded-full px-3"
+                  disabled={item.sending}
+                  onclick={() => ondiscard?.(item.requestId)}>破棄</Button
+                >
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if unsent.length > 0}
+        <section aria-label="未送信のメッセージ" class="flex flex-col gap-0.5">
+          <p class="px-2 pt-0.5 pb-1 text-xs text-muted-foreground">未送信のメッセージ</p>
+          <ul class="flex flex-col gap-0.5">
+            {#each unsent as item (item.id)}
+              <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
+                <span class="min-w-0 flex-1 truncate">{item.text}</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  class="h-7 rounded-full px-3 shadow-none"
+                  disabled={unavailable !== undefined}
+                  onclick={() => onsendunsent?.(item.id)}>送る</Button
+                >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 rounded-full px-3"
+                  disabled={typed !== ''}
+                  title={typed === '' ? undefined : '入力欄を空にすると戻せます'}
+                  onclick={() => onrestoreunsent?.(item.id)}>入力欄に戻す</Button
+                >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 rounded-full px-3"
+                  onclick={() => ondropunsent?.(item.id)}>破棄</Button
+                >
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if queueOpen}
+        <div role="group" aria-label="キュー" class="flex flex-col gap-0.5">
+          <div
+            class="flex min-h-6 items-center gap-3 px-2 pt-0.5 pb-1 text-xs text-muted-foreground"
           >
-        {:else if canQueue}
-          <span id={hintId} class={cn(queue.length > 0 && 'ms-auto')}
-            ><KeyboardKey.Root>Tab</KeyboardKey.Root> でキューに追加</span
-          >
-        {:else}
-          <span class="ms-auto min-w-0 text-end break-keep"
-            >実行が終わると順に処理、<wbr />止めると取り下げ</span
-          >
-        {/if}
-      </div>
-      {#if queue.length > 0}
-        <ol class="flex flex-col gap-0.5">
-          {#each queue as item, index (item.submissionId)}
-            <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
-              <span class="w-3.5 font-mono text-xs text-muted-foreground" aria-hidden="true"
-                >{index + 1}</span
+            {#if queue.length > 0}
+              <span class="shrink-0 whitespace-nowrap">キュー {queue.length}</span>
+            {/if}
+            {#if canQueue && mobile}
+              <Button
+                variant="secondary"
+                size="sm"
+                class={cn('h-7 rounded-full px-3 shadow-none', queue.length > 0 && 'ms-auto')}
+                onclick={addToQueue}>キューに追加</Button
               >
-              <span class="min-w-0 flex-1 truncate">{item.text}</span>
-            </li>
-          {/each}
-        </ol>
+            {:else if canQueue}
+              <span id={hintId} class={cn(queue.length > 0 && 'ms-auto')}
+                ><KeyboardKey.Root>Tab</KeyboardKey.Root> でキューに追加</span
+              >
+            {/if}
+          </div>
+          {#if queue.length > 0}
+            <ol class="flex flex-col gap-0.5">
+              {#each queue as item, index (item.submissionId)}
+                <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
+                  <span class="w-3.5 font-mono text-xs text-muted-foreground" aria-hidden="true"
+                    >{index + 1}</span
+                  >
+                  <span class="min-w-0 flex-1 truncate">{item.text}</span>
+                </li>
+              {/each}
+            </ol>
+          {/if}
+        </div>
       {/if}
     </div>
   {/if}
@@ -145,7 +246,13 @@
       send()
     }}
   >
-    <Button variant="ghost" size="icon-sm" class="rounded-full" aria-label="添付">
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="rounded-full"
+      aria-label="添付"
+      disabled={unavailable !== undefined}
+    >
       <Plus aria-hidden="true" />
     </Button>
     <textarea
@@ -154,6 +261,7 @@
       {placeholder}
       aria-label={placeholder}
       aria-describedby={canQueue && !mobile ? hintId : undefined}
+      disabled={unavailable !== undefined}
       class={promptInput}
       {onkeydown}></textarea>
     {#if running && !typed}
@@ -161,7 +269,13 @@
         <Square class="fill-current" aria-hidden="true" />
       </Button>
     {:else}
-      <Button type="submit" size="icon-sm" class="rounded-full" aria-label="送信" disabled={!typed}>
+      <Button
+        type="submit"
+        size="icon-sm"
+        class="rounded-full"
+        aria-label="送信"
+        disabled={!typed || unavailable !== undefined}
+      >
         <ArrowUp aria-hidden="true" />
       </Button>
     {/if}

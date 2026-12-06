@@ -129,12 +129,6 @@ export interface MemoryPolicy {
   remember: boolean
 }
 
-/** One explicit credential per Pi provider, with no alternate credential resolution. */
-export interface CredentialRefs {
-  /** The credential each provider uses. */
-  primary: Record<string, string>
-}
-
 /** One immutable configuration version of an agent. */
 export interface AgentSettings extends AgentConfig {
   /** The shape of this object; 1 is the only one. */
@@ -142,7 +136,6 @@ export interface AgentSettings extends AgentConfig {
   description?: string
   labels?: string[]
   memoryPolicy: MemoryPolicy
-  credentials?: CredentialRefs
   /** Per registered tool; a tool missing here is allowed. */
   toolPolicy?: Record<string, 'allow' | 'ask' | 'auto' | 'deny'>
 }
@@ -187,6 +180,8 @@ export interface AgentSummary {
   appliedVersion: number
   /** Whether the desired version is not applied yet. */
   pending: boolean
+  /** When a `deleting` agent's data is purged; set only while it is deleting. */
+  purgeAfter?: number
   createdAt: number
   updatedAt: number
 }
@@ -196,8 +191,6 @@ export interface CreateAgentRequest {
   requestId: string
   displayName: string
   slug?: string
-  /** Explicit initial references, overriding the references in settings when provided. */
-  credentials?: CredentialRefs
   /** Version 1; the current defaults when left out. */
   settings?: AgentSettings
 }
@@ -387,4 +380,174 @@ export interface MemoryQuery {
 export interface MemoryPage {
   memories: MemoryView[]
   nextBefore?: string
+}
+
+/** A check of the daily consistency run. */
+export type ConsistencyCheck =
+  | 'credential_status'
+  | 'coverage'
+  | 'stuck_purge'
+  | 'orphan_memory'
+  | 'version_drift'
+
+/** One anomaly a consistency run found, and what it did about it. */
+export interface ConsistencyFinding {
+  check: ConsistencyCheck
+  /** The agent (or the agent ID of an orphaned memory scope) the finding is about. */
+  agentId: string
+  /** The credential the finding is about, for `credential_status`. */
+  credentialId?: string
+  /** States only, never IDs or secrets: the provider, versions, or purge step. */
+  detail: string
+  /** What `detail` says, as values a UI can word itself; absent in reports stored before it. */
+  facts?: ConsistencyFacts
+  /** `reported` needs the operator; the others were done by the run. */
+  action: 'reported' | 'resumed' | 'repushed'
+}
+
+/** The values behind a finding's `detail`. Each check sets only the fields it names. */
+export interface ConsistencyFacts {
+  /** `credential_status`, `coverage`: the model provider; absent when the model names none. */
+  provider?: string
+  /** `credential_status`. */
+  credentialStatus?: 'needs_reauth'
+  /** `stuck_purge`: the step the purge was stuck at. */
+  purgeFrom?: 'management' | 'memory' | 'archive' | 'object' | 'done'
+  /** `stuck_purge`: the step after this run; absent when resuming failed. */
+  purgeTo?: 'management' | 'memory' | 'archive' | 'object' | 'done' | 'deleted'
+  /** `stuck_purge`: what kept the purge from its next step. */
+  heldBy?: 'lease' | 'stop' | 'usage' | 'memory_job'
+  /** `orphan_memory`: whether the registry lacks the agent or has deleted it. */
+  agentStatus?: 'unregistered' | 'deleted'
+  /** `version_drift`: the version the object had applied, and the agent's current one. */
+  appliedVersion?: number
+  currentVersion?: number
+  /** `version_drift`: what the object did with the re-push; absent when it failed. */
+  repush?: { state: 'applied' | 'pending' | 'stale' | 'failed'; appliedVersion: number }
+  /** `stuck_purge`, `version_drift`: why resuming or re-pushing failed. */
+  failure?: string
+}
+
+/** The latest daily consistency run, for the admin UI. */
+export interface ConsistencyReport {
+  startedAt: number
+  finishedAt: number
+  /** Whether every check reached the end of its rows; an incomplete run continues next time. */
+  complete: boolean
+  /** Checks that failed in this run; they resume from their last committed cursor. */
+  failed: ConsistencyCheck[]
+  /** Findings per check in this run. */
+  counts: Record<ConsistencyCheck, number>
+  /** The first findings of this run, at most 100. */
+  findings: ConsistencyFinding[]
+}
+
+/** What an agent's settings can name: the registered tools and the models it can use. */
+export interface AgentCatalog {
+  /**
+   * Optional tools agents enable by name in `AgentSettings.tools`, with the policy that applies
+   * when `toolPolicy` leaves the tool out.
+   */
+  tools: { name: string; description: string; policy: 'allow' | 'ask' }[]
+  /** The installed Pi catalog's models whose provider has an active credential. */
+  models: { provider: string; modelId: string; name: string }[]
+}
+
+/** A registered provider credential, without any secret material (docs/credentials.md). */
+export interface CredentialMetadata {
+  credentialId: string
+  kind:
+    | 'api_key'
+    | 'oauth_subscription'
+    | 'mcp_bearer'
+    | 'mcp_oauth'
+    | 'mcp_client'
+    | 'mcp_transaction'
+  provider: string
+  status: 'active' | 'revoked' | 'needs_reauth'
+  revision: number
+  fingerprint: string
+  last4: string
+  createdAt: number
+  /** Latest observed selection start from daily ingestion, not proof of a billed call. */
+  lastUsedAt: number | null
+  expiresAt: number | null
+  lastRefreshedAt: number | null
+  refreshFailures: number
+  lastRefreshFailureAt: number | null
+  lastRefreshFailureCategory: 'rejected' | 'transient' | 'malformed' | 'failed' | null
+}
+
+/** A started ChatGPT sign-in: the address to open, and what finishing it needs back. */
+export interface SubscriptionLoginStart {
+  authorizationUrl: string
+  /** Sealed for the agents Worker; pass it back unchanged with the address the browser ended on. */
+  login: string
+  expiresAt: number
+}
+
+/** The agents a credential reaches: those whose model uses its provider, while it is not revoked. */
+export interface CredentialCoverage {
+  credential: CredentialMetadata
+  agents: string[]
+}
+
+/** Token counters and catalog amounts of one usage bucket. */
+export interface UsageTotals {
+  attempts: number
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  totalTokens: number
+  reasoning: number
+  cacheWrite1h: number
+  reasoningReported: number
+  cacheWrite1hReported: number
+  payAsYouGoCatalogCostUsd: number
+  subscriptionApiEquivalentUsd: number
+  unattributedCatalogCostUsd: number
+}
+
+/** One group of `AgentService.usage`, keyed by its JSON array group key. */
+export interface UsageGroup {
+  key: string
+  attempts: number
+  failed: number
+  rateLimited: number
+  unknown: number
+  notApplicable: number
+  reported: UsageTotals
+  partial: UsageTotals
+}
+
+/** A page of `AgentService.usage` with its freshness (docs/usage.md — Daily usage reads). */
+export interface UsageReport {
+  groups: UsageGroup[]
+  nextCursor: string | null
+  freshness: {
+    sources: number
+    pendingSources: number
+    oldestCheckedAt: number | null
+    checkedAt: number
+    incomplete: boolean
+  }
+}
+
+/** One retained management audit row; `detail` holds IDs, versions, and names, never secrets. */
+export interface AuditView {
+  seq: number
+  opId: string
+  at: number
+  source: 'operator' | 'system'
+  action: string
+  targetKind: 'agent' | 'system'
+  targetId: string
+  detail: Record<string, string | number | boolean | null | string[]>
+}
+
+/** A page of `AgentService.audit`, newest first. */
+export interface AuditPage {
+  entries: AuditView[]
+  nextCursor: number | null
 }

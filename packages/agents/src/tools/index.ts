@@ -13,6 +13,8 @@ import { createArtifactTools } from './artifacts.ts'
 import type { ArtifactCall } from './artifacts.ts'
 import { createContactAgentTool, createContactReadTools } from './contact.ts'
 import type { ContactAgent } from './contact.ts'
+import { createCreateAgentTool } from './create-agent.ts'
+import type { CreateAgentCall } from './create-agent.ts'
 import { createWebSearchTool } from './web/search.ts'
 import type { WebCall } from './web/search.ts'
 import { createWebFetchTool } from './web/fetch.ts'
@@ -34,6 +36,7 @@ export function createAgentTools(
   artifacts?: ArtifactCall,
   mcpRegistration?: McpRegistrationCall,
   outbox?: OutboxSend,
+  createAgent?: CreateAgentCall,
 ): ToolRegistration[] {
   return [
     currentTimeTool,
@@ -46,6 +49,7 @@ export function createAgentTools(
     createWebFetchTool(web),
     ...createScheduleTools(schedule),
     createOutboxTool(outbox),
+    createCreateAgentTool(createAgent),
   ]
 }
 

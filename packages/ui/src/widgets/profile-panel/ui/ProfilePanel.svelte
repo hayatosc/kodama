@@ -38,6 +38,7 @@
     activity,
     memories,
     tools = $bindable([]),
+    disabled = false,
     tab = $bindable('details'),
     sheet = false,
     close,
@@ -59,6 +60,8 @@
     memories: readonly MemoryView[]
     /** Each tool's switch writes back to its `enabled`, and its select to its `policy`. */
     tools?: AgentTool[]
+    /** The provider, model, and tools cannot be changed, as while they are read again. */
+    disabled?: boolean
     tab?: 'details' | 'memory' | 'tools'
     /**
      * The phone's bottom sheet: the avatar and name sit in a row with
@@ -143,11 +146,19 @@
             label="プロバイダー"
             options={providers}
             variant="inline"
+            {disabled}
             bind:value={provider}
           />
         </SettingsList.Row>
         <SettingsList.Row label="モデル">
-          <Combobox label="モデル" options={models} variant="inline" mono bind:value={model} />
+          <Combobox
+            label="モデル"
+            options={models}
+            variant="inline"
+            mono
+            {disabled}
+            bind:value={model}
+          />
         </SettingsList.Row>
       </SettingsList.Root>
       {#if sheet}
@@ -211,7 +222,7 @@
             <Select.Root
               size="sm"
               bind:value={tool.policy}
-              disabled={!tool.enabled}
+              disabled={disabled || !tool.enabled}
               aria-label={`${tool.name} の方針`}
               class="w-auto shrink-0"
             >
@@ -221,7 +232,7 @@
             </Select.Root>
             <Switch
               bind:checked={tool.enabled}
-              disabled={tool.locked}
+              disabled={disabled || tool.locked}
               aria-labelledby={`${id}-${tool.name}`}
               aria-describedby={`${id}-${tool.name}-description`}
             />
@@ -246,7 +257,11 @@
       <SettingsList.Value label="予約はありません" value="" />
     {/each}
     {#if next !== undefined}
-      <SettingsList.Value label="次の起動" value={formatNextRun(next, now)} valueClass="text-xs" />
+      <SettingsList.Value
+        label="次回の実行"
+        value={formatNextRun(next, now)}
+        valueClass="text-xs"
+      />
     {/if}
   </SettingsList.Root>
 {/snippet}

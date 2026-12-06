@@ -2,7 +2,7 @@
 import type { UsagePage, UsageRow } from '../agent/local-db/usage.repository.ts'
 import { lastUsedStatement } from '../credentials/health.repository.ts'
 import { runBatch } from '../lib/reylo.ts'
-import type { UsageQuery } from '../protocol.ts'
+import type { UsageQuery, UsageReport } from '../protocol.ts'
 import type { ManagementDb } from './db.ts'
 import {
   findUsageIngestion,
@@ -11,6 +11,7 @@ import {
   listUsageGroupRows,
   updateUsageIngestionStatement,
   upsertUsageDailyStatement,
+  usageIngestionFence,
 } from './usage.repository.ts'
 import type { UsageRowFlat } from './usage.repository.ts'
 
@@ -60,7 +61,7 @@ export async function readUsage(
   db: ManagementDb,
   query: UsageQuery & { limit: number },
   now: number,
-) {
+): Promise<UsageReport> {
   const rows = await listUsageGroupRows(db, query)
   const freshness = await getUsageFreshnessRow(db, now - 26 * 3_600_000)
   const groups = rows.slice(0, query.limit).map(toUsageGroup)
@@ -70,9 +71,8 @@ export async function readUsage(
     freshness: {
       ...freshness,
       checkedAt: now,
-      incomplete:
-        freshness.pendingSources > 0 ||
-        groups.some((row) => row.unknown > 0 || row.partial.attempts > 0),
+      // Rows carry their own unknown and partial counts; this tells only of ingestion still owed.
+      incomplete: freshness.pendingSources > 0,
     },
   }
 }
@@ -122,7 +122,10 @@ function bucketStatement(db: ManagementDb, row: UsageRow, agentId: string, after
   })
 }
 
-/** A bounded atomic batch: additions are guarded by the old cursor, which advances last. */
+/**
+ * A bounded atomic batch: additions are guarded by the old cursor, which advances last. Refused
+ * with a constraint error once the agent's purge removes its checkpoint.
+ */
 export async function ingestUsage(
   db: ManagementDb,
   agentId: string,
@@ -142,7 +145,9 @@ export async function ingestUsage(
       throw new TypeError('Invalid terminal usage prefix')
     previous = row.seq
   }
+  const [fence, release] = usageIngestionFence(db, agentId)
   await runBatch(db, [
+    fence,
     insertUsageIngestionIgnoreStatement(db, agentId),
     ...page.rows.map((row) => bucketStatement(db, row, agentId, after)),
     ...page.rows.flatMap((row) =>
@@ -157,5 +162,6 @@ export async function ingestUsage(
       agentId,
       after,
     }),
+    release,
   ])
 }

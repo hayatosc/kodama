@@ -1,6 +1,7 @@
 /**
- * Pi credential storage service: explicit version references, live grants, instance-local decrypted
- * cache, and D1 leases for cross-object read-modify-write. No ambient credentials are consulted.
+ * Pi credential storage service: the single credential of each model provider, an instance-local
+ * decrypted cache, and D1 leases for cross-object read-modify-write. No ambient credentials are
+ * consulted.
  *
  * @module
  */
@@ -9,13 +10,13 @@ import { auditStatement } from '../control-plane/audit.service.ts'
 import type { ManagementDb } from '../control-plane/db.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
-import type { AgentSettings } from '../protocol.ts'
 import { credentialFingerprint, decryptCredential, encryptCredential } from './encryption.ts'
-import { findGrantedCredential } from './grants.repository.ts'
 import { recordRefreshFailure } from './health.service.ts'
 import { refreshChatGPT, refreshDue } from './refresh.ts'
 import {
   claimCredentialLease,
+  findProviderCredential,
+  listProviderCredentials,
   releaseCredentialLease,
   updateCredentialApiKeyStatement,
   updateCredentialOAuthStatement,
@@ -31,11 +32,10 @@ export type CredentialSelection = { credentialId: string; kind: 'api_key' | 'oau
 /** Persist selection before a secret is released to model authentication. */
 export type ObserveCredential = (selection: CredentialSelection) => void
 
-/** Build one object-local store. The settings getter must return the applied version, not desired. */
+/** Build one object-local store. */
 export function createCredentialStore(
   db: ManagementDb,
   agentId: () => Promise<string>,
-  settings: () => Promise<AgentSettings | undefined>,
   kek: () => string,
   now: () => number = Date.now,
 ) {
@@ -46,25 +46,18 @@ export function createCredentialStore(
     cache.clear()
   }
 
+  function modelCredential(row: CredentialRow | undefined) {
+    if (!row || (row.kind !== 'api_key' && row.kind !== 'oauth_subscription')) return undefined
+    return { ...row, kind: row.kind }
+  }
+
   async function selected(provider: string) {
-    const refs = (await settings())?.credentials
-    const assigned = Object.values(refs?.primary ?? {})
-    if ([...cache.keys()].some((id) => !assigned.includes(id))) invalidate()
-    const id = refs?.primary[provider]
-    if (!id) return undefined
-    const credential = await findGrantedCredential(db, {
-      agentId: await agentId(),
-      credentialId: id,
-      provider,
-    })
+    // Resolving the agent on every read refuses an agent the registry no longer has or no longer
+    // lets make external calls.
+    await agentId()
+    const credential = await findProviderCredential(db, provider)
     if (credential?.status !== 'active') invalidate()
-    if (
-      !credential ||
-      credential.purpose !== 'model_provider' ||
-      (credential.kind !== 'api_key' && credential.kind !== 'oauth_subscription')
-    )
-      return undefined
-    return { ...credential, kind: credential.kind }
+    return modelCredential(credential)
   }
 
   async function unavailable(provider: string, row?: CredentialRow) {
@@ -79,7 +72,9 @@ export function createCredentialStore(
         },
       })
     }
-    return new Error(`credential_unavailable: ${provider}: no usable assigned credential`)
+    // An agent cannot start on, or move to, a provider without a credential, so its provider has
+    // none only once the credential it used is revoked; queued work is refused as on a revocation.
+    return new Error(`credential_unavailable: ${provider}: no credential`)
   }
 
   async function plaintext(row: CredentialRow): Promise<Credential> {
@@ -108,11 +103,11 @@ export function createCredentialStore(
     const deadline = Date.now() + LEASE_MS
     for (;;) {
       signal?.throwIfAborted()
-      // A waiter must recheck live permission and the applied reference, not just lease expiry.
+      // A waiter must recheck that the credential is still the provider's, not just lease expiry.
       const row = await selected(provider)
       if (row?.status !== 'active') throw await unavailable(provider, row)
       if (row.credentialId !== id)
-        throw new Error('credential_unavailable: assigned credential changed')
+        throw new Error('credential_unavailable: credential was replaced')
       const current = now()
       const leased = await claimCredentialLease(db, {
         leaseId,
@@ -120,12 +115,8 @@ export function createCredentialStore(
         credentialId: id,
         now: current,
       })
-      if (
-        leased &&
-        leased.purpose === 'model_provider' &&
-        (leased.kind === 'api_key' || leased.kind === 'oauth_subscription')
-      )
-        return { ...leased, kind: leased.kind }
+      const credential = leased?.purpose === 'model_provider' ? modelCredential(leased) : undefined
+      if (credential) return credential
       const delay = Math.min(100, deadline - Date.now())
       if (delay <= 0) throw new Error('credential_unavailable: credential is busy')
       await scheduler.wait(delay, { signal })
@@ -162,21 +153,16 @@ export function createCredentialStore(
         return structuredClone(value)
       },
       async list() {
-        const providers = Object.keys((await settings())?.credentials?.primary ?? {})
-        const entries = await Promise.all(
-          providers.map(async (providerId) => {
-            const row = await selected(providerId)
-            return row?.status === 'active'
-              ? [
-                  {
-                    providerId,
-                    type: row.kind === 'api_key' ? ('api_key' as const) : ('oauth' as const),
-                  },
-                ]
-              : []
-          }),
+        return (await listProviderCredentials(db)).flatMap((row) =>
+          row.status === 'active'
+            ? [
+                {
+                  providerId: row.provider,
+                  type: row.kind === 'api_key' ? ('api_key' as const) : ('oauth' as const),
+                },
+              ]
+            : [],
         )
-        return entries.flat()
       },
       async modify(provider, fn, options) {
         options?.signal?.throwIfAborted()

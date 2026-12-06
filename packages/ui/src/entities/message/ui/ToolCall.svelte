@@ -170,9 +170,9 @@
         >{/each}</pre>
     {#if props.state === 'running'}
       <div class="border-t bg-muted text-muted-foreground">
-        <p class="px-3 pt-1.5 text-xs">返事を待っています · {time}</p>
+        <p class="px-3 pt-1.5 text-xs">返信を待っています · {time}</p>
         <Progress
-          aria-label="返事を待っています"
+          aria-label="返信を待っています"
           class="mt-2.5 block h-0.5 rounded-none bg-border text-muted-foreground"
         />
       </div>
@@ -195,7 +195,8 @@
             class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">{props.result}</pre>
         </div>
         {#if long}
-          <div class="flex justify-center pb-2">
+          <!-- Positioned so the button's focus ring paints above the fade it overlaps. -->
+          <div class="relative flex justify-center pb-2">
             <Button
               variant="ghost"
               size="sm"

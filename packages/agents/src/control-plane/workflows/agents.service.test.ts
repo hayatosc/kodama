@@ -1,21 +1,19 @@
-/** Agent management commits registry, configuration and credential references together. @module */
+/** Agent management commits registry and configuration together, on providers with a credential. @module */
 import { env, exports } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
 import { agentScope } from '../../memory/store/db.ts'
 import { listActiveRecordContents } from '../../memory/store/records.repository.ts'
-import { grantTestCredentials, testCredentialRefs } from '../../testing/credentials.ts'
 import { agentService, caller, management, newAgentId, seedOnce } from '../../testing/management.ts'
 import { db, write } from '../../testing/memory.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import {
-  listAllAgentCredentialRefs,
   listAllAgents,
   listAllAuditLog,
   listAllConfigVersions,
   listAuditByTarget,
-  updateConfigVersionSettings,
+  updateConfigVersionModelId,
 } from '../../testing/test-db.repository.ts'
 import { defaultAgentSettings } from '../config.ts'
 import { findAgentById } from '../registry.repository.ts'
@@ -41,80 +39,74 @@ async function create(displayName = 'Researcher', slug?: string) {
   return agentService().createAgent({
     requestId: uuidv7(),
     displayName,
-    settings: { ...defaultAgentSettings(env), credentials: await testCredentialRefs() },
+    settings: defaultAgentSettings(env),
     ...(slug === undefined ? {} : { slug }),
   })
 }
 
 const uniqueSlug = () => `agent-${uuidv7().slice(-12)}`
 
-it('keeps credential coverage aligned with create, update and rollback versions', async () => {
+it('counts an agent in its provider credential coverage by the current version', async () => {
   await caller()
-  const credential = await exports.default.putCredential({
-    requestId: uuidv7(),
-    provider: 'openai',
-    secret: 'sk-config-reference-1234',
-  })
-  const source = await create()
-  const configuration = await agentService().getConfig(source.agentId)
-  const created = await agentService().createAgent({
-    requestId: uuidv7(),
-    displayName: 'With credentials',
-    settings: {
-      ...configuration.settings,
-      credentials: { primary: { openai: credential.credentialId } },
-    },
-  })
-  const references = async () =>
-    (await listAllAgentCredentialRefs(management)).filter(
-      (row) => row.agentId === created.agentId && row.credentialId === credential.credentialId,
-    )
-  expect(await references()).toEqual([
-    { agentId: created.agentId, provider: 'openai', credentialId: credential.credentialId },
-  ])
-  await grantTestCredentials(created.agentId)
+  const created = await create()
+  const configuration = await agentService().getConfig(created.agentId)
+  const openai = (await exports.default.listCredentials()).find(
+    (row) => row.provider === 'openai' && row.status === 'active',
+  )
+  if (!openai) throw new Error('Missing openai test credential')
+  const covered = async () =>
+    (await exports.default.credentialCoverage(openai.credentialId)).agents.includes(created.agentId)
+  expect(await covered()).toBe(true)
   await agentService().updateConfig(created.agentId, {
     requestId: uuidv7(),
     expectedVersion: 1,
-    settings: configuration.settings,
+    settings: { ...configuration.settings, model: { provider: 'xai', modelId: 'grok-4.3' } },
   })
-  expect(await references()).toEqual([])
+  expect(await covered()).toBe(false)
   await agentService().rollbackConfig(created.agentId, {
     requestId: uuidv7(),
     expectedVersion: 2,
     toVersion: 1,
   })
-  expect(await references()).toHaveLength(1)
-  const coverage = await exports.default.credentialCoverage(credential.credentialId)
-  expect(coverage.references).toContainEqual({
-    agentId: created.agentId,
-    provider: 'openai',
-    credentialId: credential.credentialId,
-    version: 3,
-  })
+  expect(await covered()).toBe(true)
 })
 
-it('rejects unknown credential references before create or version writes', async () => {
+it('saves a replacement model after the catalog drops the stored one', async () => {
+  await caller()
+  const created = await create()
+  const configuration = await agentService().getConfig(created.agentId)
+  await updateConfigVersionModelId(management, {
+    agentId: created.agentId,
+    version: 1,
+    modelId: 'model-the-catalog-dropped',
+  })
+  const saved = await agentService().updateConfig(created.agentId, {
+    requestId: uuidv7(),
+    expectedVersion: 1,
+    settings: configuration.settings,
+  })
+  expect(saved.version).toBe(2)
+})
+
+it('rejects a provider without a credential before create or version writes', async () => {
   await caller()
   const source = await create()
   const configuration = await agentService().getConfig(source.agentId)
-  const settings = { ...configuration.settings, credentials: { primary: { openai: uuidv7() } } }
+  const settings = {
+    ...configuration.settings,
+    model: { provider: 'anthropic', modelId: 'claude-haiku-4-5' },
+  }
   const state = async () => ({
     agents: await listAllAgents(management),
     versions: await listAllConfigVersions(management),
-    refs: await listAllAgentCredentialRefs(management),
     audit: await listAllAuditLog(management),
   })
   const before = await state()
   expect(
     await rejection(
-      agentService().createAgent({
-        requestId: uuidv7(),
-        displayName: 'Invalid refs',
-        settings,
-      }),
+      agentService().createAgent({ requestId: uuidv7(), displayName: 'No credential', settings }),
     ),
-  ).toContain('Unknown credential')
+  ).toContain('credential_unavailable')
   expect(await state()).toEqual(before)
   expect(
     await rejection(
@@ -124,23 +116,34 @@ it('rejects unknown credential references before create or version writes', asyn
         settings,
       }),
     ),
-  ).toContain('Unknown credential')
+  ).toContain('credential_unavailable')
   expect(await state()).toEqual(before)
-  // Simulate an old configuration whose referenced credential no longer exists.
-  await updateConfigVersionSettings(management, {
-    agentId: source.agentId,
-    settingsJson: JSON.stringify(settings),
+  const anthropic = await exports.default.putCredential({
+    requestId: uuidv7(),
+    provider: 'anthropic',
+    secret: 'sk-ant-revoked-later-1234',
   })
+  await agentService().updateConfig(source.agentId, {
+    requestId: uuidv7(),
+    expectedVersion: 1,
+    settings,
+  })
+  await agentService().updateConfig(source.agentId, {
+    requestId: uuidv7(),
+    expectedVersion: 2,
+    settings: configuration.settings,
+  })
+  await exports.default.revokeCredential(anthropic.credentialId)
   const historical = await state()
   expect(
     await rejection(
       agentService().rollbackConfig(source.agentId, {
         requestId: uuidv7(),
-        expectedVersion: 1,
-        toVersion: 1,
+        expectedVersion: 3,
+        toVersion: 2,
       }),
     ),
-  ).toContain('Unknown credential')
+  ).toContain('credential_unavailable')
   expect(await state()).toEqual(historical)
 })
 
@@ -180,7 +183,7 @@ describe('createAgent', () => {
       requestId: uuidv7(),
       displayName: 'Once',
       slug: uniqueSlug(),
-      settings: { ...defaultAgentSettings(env), credentials: await testCredentialRefs() },
+      settings: defaultAgentSettings(env),
     }
     const first = await agentService().createAgent(request)
     const again = await agentService().createAgent(request)
@@ -198,7 +201,7 @@ describe('createAgent', () => {
       requestId: uuidv7(),
       displayName: 'Twice',
       slug: uniqueSlug(),
-      settings: { ...defaultAgentSettings(env), credentials: await testCredentialRefs() },
+      settings: defaultAgentSettings(env),
     }
 
     const [first, second] = await Promise.all([

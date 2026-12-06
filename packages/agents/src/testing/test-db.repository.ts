@@ -8,6 +8,11 @@ import { prepareQuery } from '../lib/reylo.ts'
 import type { MemoryDb } from '../memory/store/db.ts'
 import { queries } from './queries/index.ts'
 
+/** Execute test helper query `countAgentSkills`. */
+export async function countAgentSkills(db: MemoryDb, agentId: string): Promise<number> {
+  return (await queries.countAgentSkills.run(db, { agentId }))?.count ?? 0
+}
+
 /** Execute test helper query `deleteAllContactRequests`. */
 export function deleteAllContactRequests(sql: SqlStorage) {
   return queries.deleteAllContactRequests.runSync(sql)
@@ -26,19 +31,6 @@ export function deleteAllUsage(sql: SqlStorage) {
 /** Execute test helper query `deleteAlwaysLoaded`. */
 export function deleteAlwaysLoaded(sql: SqlStorage) {
   return queries.deleteAlwaysLoaded.runSync(sql)
-}
-
-/** Execute test helper query `deleteCredentialGrantsByAgent`. */
-export function deleteCredentialGrantsByAgent(db: ManagementDb, params: { agentId: string }) {
-  return queries.deleteCredentialGrantsByAgent.run(db, params)
-}
-
-/** Execute test helper query `deleteCredentialGrantsReturning`. */
-export function deleteCredentialGrantsReturning(
-  db: ManagementDb,
-  params: { credentialId: string },
-) {
-  return queries.deleteCredentialGrantsReturning.run(db, params)
 }
 
 /** Execute test helper query `deleteMemoryLedgerByRun`. */
@@ -246,14 +238,14 @@ export function insertMcpRequestWithStatusStatement(
   return prepareQuery(db, queries.insertMcpRequestWithStatus, params)
 }
 
+/** Execute test helper query `insertTestSkills`. */
+export function insertTestSkills(db: MemoryDb, params: { agentId: string; count: number }) {
+  return queries.insertTestSkills.run(db, params)
+}
+
 /** Execute test helper query `listActiveRecordsByScope`. */
 export function listActiveRecordsByScope(db: MemoryDb, params: { scope: string }) {
   return queries.listActiveRecordsByScope.run(db, params)
-}
-
-/** Execute test helper query `listAllAgentCredentialRefs`. */
-export function listAllAgentCredentialRefs(db: ManagementDb) {
-  return queries.listAllAgentCredentialRefs.run(db)
 }
 
 /** Execute test helper query `listAllAgents`. */
@@ -284,11 +276,6 @@ export function listAllContactReceipts(sql: SqlStorage) {
 /** Execute test helper query `listAllContactRequests`. */
 export function listAllContactRequests(sql: SqlStorage) {
   return queries.listAllContactRequests.runSync(sql)
-}
-
-/** Execute test helper query `listAllCredentialGrants`. */
-export function listAllCredentialGrants(db: ManagementDb) {
-  return queries.listAllCredentialGrants.run(db)
 }
 
 /** Execute test helper query `listAllCredentials`. */
@@ -399,6 +386,11 @@ export function listMemoryLedgerByOp(db: MemoryDb, params: { opId: string }) {
   return queries.listMemoryLedgerByOp.run(db, params)
 }
 
+/** Execute test helper query `listMemoryLedgerOrphanRecords`. */
+export function listMemoryLedgerOrphanRecords(db: MemoryDb) {
+  return queries.listMemoryLedgerOrphanRecords.run(db)
+}
+
 /** Execute test helper query `listMemoryLedgerByRun`. */
 export function listMemoryLedgerByRun(db: MemoryDb, params: { runId: string }) {
   return queries.listMemoryLedgerByRun.run(db, params)
@@ -458,6 +450,14 @@ export function updateAgentSlug(
   params: { slug?: string | null; agentId: string },
 ) {
   return queries.updateAgentSlug.run(db, params)
+}
+
+/** Execute test helper query `updateAgentPurgeState`. */
+export function updateAgentPurgeState(
+  db: ManagementDb,
+  params: { purgeState: string; agentId: string },
+) {
+  return queries.updateAgentPurgeState.run(db, params)
 }
 
 /** Execute test helper query `updateAgentStatus`. */
@@ -523,12 +523,12 @@ export function updateClearCredentialEnvelope(
   return queries.updateClearCredentialEnvelope.run(db, params)
 }
 
-/** Execute test helper query `updateConfigVersionSettings`. */
-export function updateConfigVersionSettings(
+/** Execute test helper query `updateConfigVersionModelId`. */
+export function updateConfigVersionModelId(
   db: ManagementDb,
-  params: { settingsJson: string; agentId: string },
+  params: { modelId: string; agentId: string; version: number },
 ) {
-  return queries.updateConfigVersionSettings.run(db, params)
+  return queries.updateConfigVersionModelId.run(db, params)
 }
 
 /** Execute test helper query `updateContactRequestFailed`. */
@@ -774,4 +774,35 @@ export function updateSkillLastUsedAt(
   params: { lastUsedAt?: number | null; agentId: string; name: string },
 ) {
   return queries.updateSkillLastUsedAt.run(db, params)
+}
+
+/** Insert `count` ledger rows about one target. */
+export function insertTestLedgerRows(
+  db: MemoryDb,
+  params: { target: 'record' | 'skill' | 'task'; targetId: string; count: number },
+) {
+  return queries.insertTestLedgerRows.run(db, params)
+}
+
+/** Insert revision claims 1 to `count` of one target. */
+export function insertTestRevisionClaims(
+  db: MemoryDb,
+  params: { target: 'record' | 'checkpoint' | 'skill' | 'task'; targetId: string; count: number },
+) {
+  return queries.insertTestRevisionClaims.run(db, params)
+}
+
+/** Count the ledger rows about `targetId`. */
+export async function countLedgerRows(db: MemoryDb, targetId: string): Promise<number> {
+  return (await queries.countLedgerRows.run(db, { targetId }))?.count ?? 0
+}
+
+/** Count the revision claims of `targetId`. */
+export async function countRevisionClaims(db: MemoryDb, targetId: string): Promise<number> {
+  return (await queries.countRevisionClaims.run(db, { targetId }))?.count ?? 0
+}
+
+/** Mark the usage ingestion of every agent not deleted as caught up at `at`. */
+export function upsertTestIngestionCaughtUp(db: ManagementDb, params: { at: number }) {
+  return queries.upsertTestIngestionCaughtUp.run(db, params)
 }

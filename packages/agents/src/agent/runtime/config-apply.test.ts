@@ -1,4 +1,4 @@
-import { evictDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { reconcileAgents } from '../../control-plane/workflows/reconcile.service.ts'
@@ -6,6 +6,7 @@ import { managementDb } from '../../control-plane/db.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import {
   agentService,
+  holdStatus,
   management,
   newAgentId,
   desiredSettings,
@@ -16,6 +17,7 @@ import { modelResponse, rejectionInObject, waitForAnswer } from '../../testing/r
 import { createAgentModels } from '../../control-plane/models.ts'
 import { currentTimeTool } from '../../tools/current-time.ts'
 import { Agent } from '../agent.ts'
+import { STATUS_KEY } from './restrictions.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
 
@@ -190,7 +192,8 @@ describe('restrictions', () => {
     await exports.default.sendMessage(agentId, { requestId: 'restricted', content: 'Time?' })
     // Restricted while the first model request is in flight: the turn is still running.
     await started.promise
-    await stub().setStatus('paused')
+    // Only the object's copy changes, so the turn keeps running into the restriction itself.
+    await runInDurableObject(stub(), (_, state) => state.storage.kv.put(STATUS_KEY, 'paused'))
     response.resolve(toolCallResponse({ name: 'current_time', arguments: {} }))
     const submission = await settled(agentId, 'restricted')
     expect(submission).toMatchObject({ status: 'unanswered', reason: 'model_error' })
@@ -205,7 +208,7 @@ describe('restrictions', () => {
     )
     expect(sent).toMatch(/agent_restricted/)
 
-    await stub().setStatus('active')
+    await holdStatus(agentId, 'active')
     vi.mocked(globalThis.fetch).mockImplementation(async () => modelResponse())
     await exports.default.sendMessage(agentId, { requestId: 'again', content: 'Hello' })
     await waitForAnswer(agentId, 'again')

@@ -11,23 +11,19 @@ import {
   auditStatement,
 } from '../control-plane/audit.service.ts'
 import { installationId } from '../control-plane/installation.service.ts'
-import { findAgentById } from '../control-plane/registry.repository.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
+import type { CredentialCoverage } from '../protocol.ts'
 import { isConstraintError } from '../lib/errors.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { UUID_PATTERN, uuidv7 } from '../lib/uuid.ts'
-import { parseAgentId, RequestIdSchema } from '../validation.ts'
+import { RequestIdSchema } from '../validation.ts'
 import { credentialFingerprint } from './encryption.ts'
-import {
-  findCredentialGrant,
-  insertCredentialGrantStatement,
-  listCredentialGrantsByCredential,
-  listCredentialReferences,
-} from './grants.repository.ts'
-import { invalidateCredential } from './invalidation.service.ts'
+import { invalidateProvider } from './invalidation.service.ts'
 import {
   findCredentialById,
+  findProviderCredential,
+  listProviderAgents,
   listProviderCredentials,
   revokeCredentialStatement,
 } from './vault.repository.ts'
@@ -91,34 +87,55 @@ export async function putCredential(
     call.now,
   )
   await installationId(call.db, call.now)
-  // The prepared insert contains ciphertext only. The audit never includes an input object.
-  try {
-    await runBatch(call.db, [
-      statement,
-      auditStatement(call.db, {
-        opId,
-        at: call.now,
-        source: call.source,
-        action: 'credential.put',
-        targetKind: 'system',
-        targetId: credentialId,
-        detail: {
-          kind: input.kind,
-          provider: input.provider,
-          fingerprint,
-        },
-      }),
-    ])
-    const row = await findCredentialById(call.db, credentialId)
-    if (!row) throw new Error('credential_unavailable: registration failed')
-    return credentialMetadata(row)
-  } catch (error) {
-    if (isConstraintError(error)) {
+  for (let attempt = 1; ; attempt++) {
+    const replaced = await findProviderCredential(call.db, input.provider)
+    // The prepared insert contains ciphertext only. The audit never includes an input object.
+    try {
+      // The new credential replaces exactly the one read above: if another registration replaced
+      // it first, the provider's unique index refuses the insert and the read is taken again.
+      await runBatch(call.db, [
+        ...(replaced ? [revokeCredentialStatement(call.db, replaced.credentialId, call.now)] : []),
+        statement,
+        auditStatement(call.db, {
+          opId,
+          at: call.now,
+          source: call.source,
+          action: 'credential.put',
+          targetKind: 'system',
+          targetId: credentialId,
+          detail: {
+            kind: input.kind,
+            provider: input.provider,
+            fingerprint,
+            ...(replaced ? { replaces: replaced.credentialId } : {}),
+          },
+        }),
+      ])
+      const row = await findCredentialById(call.db, credentialId)
+      if (!row) throw new Error('credential_unavailable: registration failed')
+      if (replaced) await invalidateProvider(call, input.provider)
+      return credentialMetadata(row)
+    } catch (error) {
+      if (!isConstraintError(error)) throw error
       const previous = await replay()
       if (previous) return previous
+      if (attempt === 3) throw new Error('credential_conflict: concurrent registrations')
     }
-    throw error
   }
+}
+
+/**
+ * The credential the registration with `requestId` created, if it has run.
+ *
+ * @throws {@link Error} `credential_login: sign_in_again` when it ran but its credential is gone, so
+ *   nothing can be registered under `requestId` again.
+ */
+export async function registeredCredential(call: ManagementCall, requestId: string) {
+  const previous = await auditByOpId(call.db, `credential.put:${requestId}`)
+  if (!previous) return undefined
+  const row = await findCredentialById(call.db, previous.targetId)
+  if (!row || row.purpose !== 'model_provider') throw new Error('credential_login: sign_in_again')
+  return credentialMetadata(row)
 }
 
 /** List metadata only; envelopes are never part of this result. */
@@ -134,49 +151,15 @@ export async function credentialRow(call: ManagementCall, id: string) {
   return row
 }
 
-/** Show the affected agents before a caller chooses to revoke a credential. */
-export async function credentialCoverage(call: ManagementCall, credentialId: string) {
+/** Show the agents that use the credential's provider before a caller revokes it. */
+export async function credentialCoverage(
+  call: ManagementCall,
+  credentialId: string,
+): Promise<CredentialCoverage> {
   const row = await credentialRow(call, credentialId)
-  const references = await listCredentialReferences(call.db, credentialId)
-  const grants = await listCredentialGrantsByCredential(call.db, credentialId)
-  return {
-    credential: credentialMetadata(row),
-    references,
-    agents: grants.map((grant) => grant.agentId),
-  }
-}
-
-/** Grant permission without changing a version; assignment is a separate atomic operation. */
-export async function grantCredential(call: ManagementCall, credentialId: string, agentId: string) {
-  const row = await credentialRow(call, credentialId)
-  const agent = await findAgentById(call.db, parseAgentId(agentId))
-  if (!agent) throw new TypeError('Unknown agent')
-  if (row.status !== 'active') throw new Error('credential_unavailable: inactive credential')
-  const findGrant = () => findCredentialGrant(call.db, credentialId, agentId)
-  if (!(await findGrant())) {
-    try {
-      await runBatch(call.db, [
-        insertCredentialGrantStatement(call.db, credentialId, agentId),
-        auditStatement(call.db, {
-          opId: uuidv7(),
-          at: call.now,
-          source: call.source,
-          action: 'credential.grant',
-          targetKind: 'agent',
-          targetId: agentId,
-          detail: {
-            credentialId,
-            kind: row.kind,
-            provider: row.provider,
-            fingerprint: row.fingerprint,
-          },
-        }),
-      ])
-    } catch (error) {
-      if (!isConstraintError(error) || !(await findGrant())) throw error
-    }
-  }
-  return { credentialId, agentId }
+  // A revoked credential is no longer its provider's, so revoking it again affects no agent.
+  const agents = row.status === 'revoked' ? [] : await listProviderAgents(call.db, row.provider)
+  return { credential: credentialMetadata(row), agents: agents.map((agent) => agent.agentId) }
 }
 
 /** Revoke and clear the envelope atomically with audit; repeated calls preserve the first revocation. */
@@ -196,6 +179,6 @@ export async function revokeCredential(call: ManagementCall, credentialId: strin
         detail: { kind: row.kind, provider: row.provider, fingerprint: row.fingerprint },
       }),
     ])
-  await invalidateCredential(call, credentialId)
+  if (row.status !== 'revoked') await invalidateProvider(call, row.provider)
   return { credentialId, status: 'revoked' as const, affectedAgents: coverage.agents }
 }

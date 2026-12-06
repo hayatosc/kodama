@@ -3,13 +3,20 @@
 The Kodama web UI: SvelteKit 3 (Svelte 5 runes), Tailwind CSS v4, and shadcn-svelte, whose Storybook
 is also its design system: the tokens, every part, and the screens they make.
 
-For now the UI exists only as Storybook mockups with fixed mock data. It makes no network requests
-and has no routes beyond a placeholder page.
+It runs as the `kodama-ui` Cloudflare Worker (`@sveltejs/adapter-cloudflare`, `wrangler.jsonc`)
+behind Cloudflare Access, and reaches the agents only through `AgentService` over its service
+binding `AGENT_SERVICE`. The Storybook mockups keep their fixed mock data.
 
 ## Commands
 
 Run these from `packages/ui`:
 
+- `pnpm dev`: the app in `vite dev`. Start the agents Worker first (`pnpm dev:agents` at the root);
+  the `AGENT_SERVICE` binding finds it through the local dev registry. Without Access settings the
+  operator is `dev`; without the agents Worker the page says it cannot connect.
+- `pnpm build` / `pnpm deploy`: build the Worker into `.svelte-kit/cloudflare`, and deploy it with
+  Wrangler. Set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc` (or as Worker variables)
+  to the Access application first: with either empty, the deployed Worker refuses every request.
 - `pnpm storybook`: start Storybook on port 6006.
 - `pnpm build-storybook`: build the static Storybook into `storybook-static/`.
 - `pnpm typecheck`: run `svelte-kit sync` and `rsvelte-check --tsgo`.
@@ -61,7 +68,9 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
 - `src/features/compose-message/`: `ui/Composer.svelte`, the input at the bottom of a
   conversation. Enter sends, and while the agent runs it steers the run (`whenBusy: 'steer'`);
   Tab sends it to wait behind the run (`followUp`). The queue it shows is the agent's inbox, so
-  a message cannot be taken back alone: stop (`cancel`) withdraws them all.
+  a message cannot be taken back alone: stop (`cancel`) withdraws them all. With `unavailable` it
+  says why the agent takes no messages now (paused, archived, provisioning, or dedicated) instead
+  of taking text.
 - `src/features/resolve-tool-call/`: `ui/ApprovalRequest.svelte`, a tool call the agent deferred
   for approval (`deferredCalls`), with 承認 and 拒否 for `resolveDeferredCall`.
 - `src/widgets/agent-sidebar/`: `ui/Sidebar.svelte`, the agent list in the left pane, from the
@@ -84,8 +93,49 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   `ui/Transcript.svelte` draws one agent's conversation. `model/transcript.ts` folds an agent's
   `subscribe` events (Pi's `AgentEvent`) into its conversation, pose, and current activity, and
   `model/live.svelte.ts` keeps every agent's state and the letters in the air.
+- `src/hooks.server.ts` and `src/shared/lib/access.ts`: Cloudflare Access authentication. Every
+  request needs an Access JWT (`Cf-Access-Jwt-Assertion` or the `CF_Authorization` cookie) whose
+  RS256 signature, issuer, audience, and lifetime check out against the team's certs (verified
+  with `jose`); the operator it names is `locals.operator`.
+- `src/shared/api/agent-service.ts`: `AgentServiceRpc`, the methods the UI calls, typed with the
+  protocol (`import type` only), and `UiEnv`, the Worker's bindings (`src/cloudflare-workers.d.ts`
+  types them for `cloudflare:workers`). `src/shared/server/`: server-only modules
+  (`*.server.ts`): the binding, and `events.server.ts`, which merges every agent's `subscribe`
+  stream into one SSE stream of `agent` events for `src/routes/api/events/+server.ts`.
+- `src/pages/workspace/api/workspace.remote.ts`: the workspace's remote functions (queries for the
+  registry, an agent's details, and the catalog; commands to send, cancel, resolve an approval, and
+  save the model and tools). `model/connect.ts` maps registry rows, the catalog, and settings
+  onto what the parts take; an edit changes only the tools the pane lists, so MCP tools selected
+  elsewhere stay, and choosing a provider selects one of its models with it. `model/outbox.ts`
+  holds a message until the settings edits before it are saved and the agent runs on the newest
+  stored version, which the registry, read again before each send, shows, waiting a few seconds
+  for a version stored while the agent was busy (and stopping when a save fails, or the newest
+  version failed to apply or is not applied by then); builds each save on the version its edit was
+  typed on, advanced only by the saves before it from the same pane, so a version stored elsewhere
+  meanwhile is reported as a conflict rather than overwritten; and gives each message a
+  `requestId` that a retry after a lost answer reuses, so it is admitted once. A message stopped
+  before it was sent goes back to the input when that is empty, and otherwise to the agent's list
+  of unsent messages above it. `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and the Composer into
+  Workspace, reading the open agent's approvals again when its stream defers a call or resumes an
+  approval; `src/routes/+page.svelte` renders it.
+- `src/pages/settings/`: the settings modal over the workspace, kept in the URL fragment
+  (`#settings/<section>`, `#settings/agents/<uuid>`; `src/shared/lib/settings-route.ts` reads and
+  writes it, and `src/routes/+page.svelte` renders the modal beside the workspace). It has a
+  navigation pane and the chosen section beside it, or one of the two at a time on a phone, and
+  its own Toaster. `api/settings.remote.ts` holds its remote functions: the registry and lifecycle moves (pause, resume, archive, restore,
+  delete), renaming agents, configuration versions (a JSON editor written on top of
+  the version it was loaded from, and rollback, with older versions read a page at a time),
+  credentials (one per provider: register an API key once or sign in with ChatGPT by pasting the
+  callback address, either replacing the provider's credential, and revoke after reading which
+  agents use the provider), usage with its freshness (an amount nothing reported reads 「不明」,
+  and one with partial or unknown attempts ends in 「以上」), the audit log, and the consistency
+  report. `model/admin.ts` holds their words, the moves each state allows (mirroring
+  the agents' lifecycle table), and formatting. The workspace's settings button opens it. There is
+  no form to create an agent: the operator asks an agent in chat, and its `create_agent` call waits
+  on the approval card.
 - `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
-  and the tests; production code never imports it.
+  and the tests; production code never imports it. `settings-remote.ts` and `app-paths.ts` stand
+  in for the settings dialog's remote functions and `$app/paths` in Storybook, which has no server.
 - `src/shared/lib/streamdown/`: a port of Streamdown 2.8.1 and `@streamdown/code` 2.0.1
   (Apache-2.0, `LICENSE` there) without React: `repair.ts` completes Markdown cut off mid-stream
   (remend), `blocks.ts` splits it into blocks with marked's lexer so a growing reply redraws only
@@ -142,7 +192,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   Command) are stories in the file of the component they build on. The Foundations stories
   (colors, type, layout) sit next to `src/shared/styles/tokens.css`.
   `src/app/Introduction.mdx` is Storybook's opening page.
-- `.storybook/`: the toolbar switches `data-theme` between light and dark.
+- `.storybook/`: the toolbar switches `data-theme` between light and dark, and `main.ts` aliases
+  the stand-ins above.
 
 ## Svelte tooling (rsvelte)
 
@@ -195,5 +246,14 @@ The mockups are built in small steps, each reviewed in Storybook before the next
 8. **Streaming Markdown** (done): Streamdown ported to Svelte. Replies and peer requests in the
    Transcript render as Markdown while they stream, with Shiki highlighting.
 
-The connection to `AgentService` comes after the mockups:
-routes, Remote Functions, authentication, and `adapter-cloudflare`.
+9. **Connection** (done): `adapter-cloudflare` and the `kodama-ui` Worker with its service binding,
+   Cloudflare Access authentication, remote functions, one merged event stream, and the workspace
+   at `/` driven by real registry rows, events, and commands, with an error state when the agents
+   Worker cannot be reached and an empty state before the seed.
+10. **Settings** (done): before the seed, the empty workspace names the providers that still need
+    a credential, and creates the first agent once they have one. A modal over the workspace
+    with agents (lifecycle moves with confirmation; new agents come from `create_agent` in chat),
+    credentials (one per provider: API keys, Sign in with ChatGPT and re-login for `needs_reauth`,
+    coverage-aware revocation), usage, audit, and consistency, and each agent's view with renaming,
+    the configuration editor, and version history with rollback. The UI only offers what the server would allow;
+    `AgentService` enforces every rule.

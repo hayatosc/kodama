@@ -3,19 +3,20 @@
  *
  * @module
  */
-import deleteAgentCredentialRefs from './delete_agent_credential_refs.sql'
 import deleteCredentialGrant from './delete_credential_grant.sql'
+import deleteSubscriptionLogin from './delete_subscription_login.sql'
+import deleteSubscriptionLoginClaim from './delete_subscription_login_claim.sql'
+import deleteSubscriptionLoginsExpired from './delete_subscription_logins_expired.sql'
 import getCredentialById from './get_credential_by_id.sql'
-import getCredentialGrant from './get_credential_grant.sql'
-import getGrantedCredential from './get_granted_credential.sql'
-import insertAgentCredentialRef from './insert_agent_credential_ref.sql'
+import getProviderCredential from './get_provider_credential.sql'
+import getSubscriptionClient from './get_subscription_client.sql'
+import getSubscriptionLogin from './get_subscription_login.sql'
 import insertCredential from './insert_credential.sql'
-import insertCredentialGrant from './insert_credential_grant.sql'
 import insertCredentialGrantIgnore from './insert_credential_grant_ignore.sql'
 import insertRefreshFailureAudit from './insert_refresh_failure_audit.sql'
-import listCredentialGrantsByCredential from './list_credential_grants_by_credential.sql'
-import listCredentialRefObjects from './list_credential_ref_objects.sql'
-import listCredentialReferences from './list_credential_references.sql'
+import insertSubscriptionClient from './insert_subscription_client.sql'
+import insertSubscriptionLoginClaim from './insert_subscription_login_claim.sql'
+import listProviderAgents from './list_provider_agents.sql'
 import listProviderCredentials from './list_provider_credentials.sql'
 import updateClaimCredentialLease from './update_claim_credential_lease.sql'
 import updateCredentialLastUsed from './update_credential_last_used.sql'
@@ -24,22 +25,27 @@ import updateCredentialModifyOauth from './update_credential_modify_oauth.sql'
 import updateRefreshFailure from './update_refresh_failure.sql'
 import updateReleaseCredentialLease from './update_release_credential_lease.sql'
 import updateRevokeCredential from './update_revoke_credential.sql'
+import updateRevokeProviderCredentials from './update_revoke_provider_credentials.sql'
+import updateSubscriptionLoginAbandon from './update_subscription_login_abandon.sql'
+import updateSubscriptionLoginCredential from './update_subscription_login_credential.sql'
+import updateSubscriptionLoginExchange from './update_subscription_login_exchange.sql'
 
 /** Typed SQL queries owned by `credentials`. */
 export const queries = {
-  deleteAgentCredentialRefs,
   deleteCredentialGrant,
+  deleteSubscriptionLogin,
+  deleteSubscriptionLoginClaim,
+  deleteSubscriptionLoginsExpired,
   getCredentialById,
-  getCredentialGrant,
-  getGrantedCredential,
-  insertAgentCredentialRef,
+  getProviderCredential,
+  getSubscriptionClient,
+  getSubscriptionLogin,
   insertCredential,
-  insertCredentialGrant,
   insertCredentialGrantIgnore,
   insertRefreshFailureAudit,
-  listCredentialGrantsByCredential,
-  listCredentialRefObjects,
-  listCredentialReferences,
+  insertSubscriptionClient,
+  insertSubscriptionLoginClaim,
+  listProviderAgents,
   listProviderCredentials,
   updateClaimCredentialLease,
   updateCredentialLastUsed,
@@ -48,4 +54,8 @@ export const queries = {
   updateRefreshFailure,
   updateReleaseCredentialLease,
   updateRevokeCredential,
+  updateRevokeProviderCredentials,
+  updateSubscriptionLoginAbandon,
+  updateSubscriptionLoginCredential,
+  updateSubscriptionLoginExchange,
 } as const

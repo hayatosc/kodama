@@ -16,7 +16,6 @@ import { MAX_ARTIFACT_BYTES } from '../src/extensions.ts'
 import type AgentService from '../src/index.ts'
 import { isUuid } from '../src/lib/uuid.ts'
 import { parseAgentRef, parseInput, parseMessage, CreateAgentSchema } from '../src/validation.ts'
-import { selectedCredentialRefs } from '../src/credentials/validation.ts'
 import { credentialResponse } from './credentials.ts'
 
 type Service = Pick<
@@ -62,9 +61,14 @@ type Management = Pick<
   | 'updateConfig'
   | 'putCredential'
   | 'listCredentials'
-  | 'assignCredential'
-  | 'unassignCredential'
   | 'revokeCredential'
+  | 'pauseAgent'
+  | 'resumeAgent'
+  | 'archiveAgent'
+  | 'restoreAgent'
+  | 'deleteAgent'
+  | 'consistencyReport'
+  | 'checkConsistency'
 >
 
 /** Resolve an existing agent without provisioning unrelated initial agents. */
@@ -84,9 +88,7 @@ export async function handleCli(
     return new Response('Unauthorized', { status: 401 })
   }
   if (request.method !== 'POST') return new Response('Use POST', { status: 405 })
-  const [, prefix, action, rawAgentRef, credentialId, target] = new URL(request.url).pathname.split(
-    '/',
-  )
+  const [, prefix, action, rawAgentRef, credentialId] = new URL(request.url).pathname.split('/')
   if (prefix !== 'cli') return new Response('Not found', { status: 404 })
   try {
     if (action === 'mcp') {
@@ -104,32 +106,24 @@ export async function handleCli(
       }
     }
     if (action === 'credentials')
-      return credentialResponse(request, management, rawAgentRef, credentialId, target)
-    if (action === 'seed') {
-      const input: unknown = await request.text().then((text) => (text ? JSON.parse(text) : {}))
-      return Response.json(
-        await management.seed(selectedCredentialRefs(input, await management.listCredentials())),
-      )
-    }
+      return credentialResponse(request, management, rawAgentRef, credentialId)
+    if (action === 'seed') return Response.json(await management.seed())
     if (action === 'list') return Response.json(await management.listAgents())
-    if (action === 'create') {
-      const body = parseInput(
-        v.strictObject({
-          ...v.pick(CreateAgentSchema, ['requestId', 'displayName', 'slug']).entries,
-          credentialIds: v.optional(v.unknown()),
-        }),
-        await request.json(),
+    if (action === 'consistency')
+      return Response.json(
+        rawAgentRef === 'check'
+          ? await management.checkConsistency()
+          : ((await management.consistencyReport()) ?? null),
       )
-      const { credentialIds, ...input } = body
-      const credentials = selectedCredentialRefs(
-        { credentialIds },
-        await management.listCredentials(),
+    if (action === 'create') {
+      const input = parseInput(
+        v.strictObject(v.pick(CreateAgentSchema, ['requestId', 'displayName', 'slug']).entries),
+        await request.json(),
       )
       return Response.json(
         await management.createAgent({
           requestId: input.requestId,
           displayName: input.displayName,
-          ...(credentials ? { credentials } : {}),
           ...(input.slug === undefined ? {} : { slug: input.slug }),
         }),
       )
@@ -199,6 +193,11 @@ export async function handleCli(
           parseInput(NotificationReadSchema, await request.json()),
         ),
       })
+    if (action === 'pause') return Response.json(await management.pauseAgent(agentId))
+    if (action === 'resume') return Response.json(await management.resumeAgent(agentId))
+    if (action === 'archive') return Response.json(await management.archiveAgent(agentId))
+    if (action === 'restore') return Response.json(await management.restoreAgent(agentId))
+    if (action === 'delete') return Response.json(await management.deleteAgent(agentId))
     if (action === 'snapshot') return Response.json(await service.snapshot(agentId))
     if (action === 'cancel') {
       await service.cancel(agentId)

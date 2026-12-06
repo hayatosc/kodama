@@ -9,6 +9,11 @@ import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { defaultAgentSettings } from './control-plane/config.ts'
 import { findAgentById } from './control-plane/registry.repository.ts'
+import {
+  claimSubscriptionLogin,
+  findSubscriptionLogin,
+  keepSubscriptionCredential,
+} from './credentials/subscription-login.repository.ts'
 import { insertConfigVersionStatement } from './control-plane/versions.repository.ts'
 import AgentService, * as entrypoint from './index.ts'
 import { runBatch } from './lib/reylo.ts'
@@ -172,6 +177,25 @@ describe('AgentService', () => {
     }
     expect(await memoryAgent().jobStatus(await jobId(job))).toMatchObject({ kind: 'consolidate' })
   })
+
+  it('forgets the tokens of an expired login no finish came back for', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Done.'))
+    const now = Date.now()
+    const requestId = `login-${crypto.randomUUID()}`
+    const claimId = crypto.randomUUID()
+    await claimSubscriptionLogin(management, {
+      requestId,
+      claimId,
+      claimedAt: now - 2 * 60 * 60_000,
+      staleBefore: 0,
+      keepUntil: now - 60_000,
+    })
+    await keepSubscriptionCredential(management, { requestId, claimId, sealedCredential: 'sealed' })
+
+    await runCron(now)
+
+    expect(await findSubscriptionLogin(management, requestId)).toBeUndefined()
+  })
 })
 
 describe('memories', () => {
@@ -243,5 +267,22 @@ describe('memories', () => {
       await expect(Promise.resolve(exports.default.memories(agentId, query))).rejects.toThrow(
         TypeError,
       )
+  })
+})
+
+describe('catalog', () => {
+  it('lists the registered optional tools and the models of providers with a credential', async () => {
+    const catalog = await exports.default.catalog()
+    expect(catalog.tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(['web_search', 'web_fetch', 'contact_agent', 'schedule_task']),
+    )
+    expect(catalog.tools.every((tool) => tool.description.length > 0)).toBe(true)
+    expect(catalog.models).toContainEqual(
+      expect.objectContaining({
+        provider: env.DEFAULT_MODEL_PROVIDER,
+        modelId: env.DEFAULT_MODEL_ID,
+      }),
+    )
+    expect(catalog.models.some((model) => model.provider === 'google')).toBe(false)
   })
 })

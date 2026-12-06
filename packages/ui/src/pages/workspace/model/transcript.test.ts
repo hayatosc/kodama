@@ -9,6 +9,7 @@ import {
   assistantEntry,
   block,
   event,
+  failedEntry,
   peerEntry,
   scheduledEntry,
   toolResultEntry,
@@ -157,6 +158,26 @@ describe('tool_execution_end without a result', () => {
   })
 })
 
+describe('a reply the provider failed to give', () => {
+  test('shows the provider error after the blocks, from a snapshot as well as live', () => {
+    const entry = failedEntry(2, 'OpenAI API error (401): invalid_api_key')
+    const expected = [
+      { kind: 'user', key: 'e1', text: 'こんにちは' },
+      { kind: 'failed', key: 'e2.failed', detail: 'OpenAI API error (401): invalid_api_key' },
+    ]
+    expect(play([event.snapshot([userEntry(1, 'こんにちは'), entry])]).items).toEqual(expected)
+    expect(
+      play([event.entry(userEntry(1, 'こんにちは')), event.runStart(1), event.messageEnd(entry)])
+        .items,
+    ).toEqual(expected)
+  })
+
+  test('a reply that ended normally adds no failure', () => {
+    const live = play([event.snapshot([assistantEntry(2, [block.text('了解')])])])
+    expect(live.items.map((item) => item.kind)).toEqual(['assistant'])
+  })
+})
+
 describe('lookOf', () => {
   test('works through a tool, holds a letter for contact_agent, and writes while replying', () => {
     const search = play([
@@ -195,7 +216,7 @@ describe('lookOf', () => {
     expect(lookOf(unanswered, 5000)).toEqual({ pose: 'tilt', mark: '?' })
     const broken = play([event.runStart(1), event.unanswered(1, 'model_error'), event.runEnd(1)])
     expect(lookOf(broken, 5000)).toEqual({ pose: 'error' })
-    expect(activityOf(broken)).toBe('答えられませんでした')
+    expect(activityOf(broken)).toBe('応答できませんでした')
   })
 
   test('stretches when a reservation wakes it, and a new run ends a passing pose', () => {
@@ -222,10 +243,10 @@ describe('activityOf', () => {
       ),
       event.toolStart('t2', 'contact_agent', { target: 'research' }),
     ])
-    expect(activityOf(contact)).toBe('research の返事待ち')
-    expect(activityOf(contact, () => 'Research')).toBe('Research の返事待ち')
+    expect(activityOf(contact)).toBe('research の返信待ち')
+    expect(activityOf(contact, () => 'Research')).toBe('Research の返信待ち')
     expect(activityOf(play([event.runStart(1), event.messageStart(), event.text('骨')]))).toBe(
-      '返答を書いています',
+      '返答を作成しています',
     )
     expect(
       activityOf(play([event.runStart(1), event.thinking('一行目\n公式と突き合わせ中')])),

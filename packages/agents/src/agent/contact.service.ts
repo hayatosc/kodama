@@ -19,6 +19,7 @@ import {
 import { agentRow } from '../control-plane/registry.service.ts'
 import { managementDb } from '../control-plane/db.ts'
 import type { AgentEnv } from '../env.ts'
+import { isRemovedStatus } from './runtime/restrictions.ts'
 import { submissionOf } from './runtime/views.ts'
 import { MAX_CONTACT_RESULT_BYTES } from '../extensions.ts'
 import type { ContactResult } from '../extensions.ts'
@@ -33,6 +34,9 @@ export const CONTACT_ATTEMPT_MS = 30_000
 
 /** Bound the entire contact alarm purpose so later due purposes can make progress. */
 export const CONTACT_ALARM_BUDGET_MS = 5_000
+
+/** Bound how long a storage purge waits for contact calls, so a hung peer cannot stall a purge run. */
+export const PURGE_CONTACT_WAIT_MS = 5_000
 
 /** Bound unresolved RPC lifetimes, including terminal contacts awaiting acknowledgement. */
 export const MAX_CONTACT_FLIGHTS = 10
@@ -222,6 +226,21 @@ export async function collectContact(
   try {
     const target = await agentRow(managementDb(env.MANAGEMENT_DB), row.targetAgentId)
     if (target.kind !== 'working') throw new Error('contact_target_invalid')
+    if (isRemovedStatus(target.status)) {
+      // Reaching a removed peer would recreate its storage, and it can never answer or ack.
+      // Its receipt goes with its storage, so a pending acknowledgement has nothing left to confirm.
+      if (row.settledAt !== null) finishContactAcknowledgement(local, id)
+      else
+        settleContact(
+          local,
+          id,
+          boundedContactResult('unanswered', 'target_removed'),
+          Date.now(),
+          false,
+        )
+      await rearmNotifications()
+      return
+    }
     const peer = env.AGENTS.getByName(target.objectName)
     if (row.state === 'dispatching') {
       const submissionId = await peer.acceptTrackedContact(senderAgentId, id)
