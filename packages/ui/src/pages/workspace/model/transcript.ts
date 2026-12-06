@@ -265,6 +265,12 @@ function fromSnapshot(event: SnapshotEvent, at: number): AgentLive {
       },
     }
   }
+  for (const item of live.items) {
+    if (item.kind === 'tool' && !live.tools[item.toolCallId])
+      live.tools[item.toolCallId] = { state: 'error', result: '', durationMs: 0 }
+  }
+  if (!live.running && live.items.at(-1)?.kind === 'failed')
+    live.outcome = { status: 'unanswered', reason: 'model_error' }
   const partial = event.generation?.message
   if (partial) {
     live = {
@@ -298,18 +304,24 @@ function changeDraft(
   return draft
 }
 
-function resultStatus(text: string): unknown {
+function resultField(text: string, key: string): unknown {
   try {
     const value: unknown = JSON.parse(text)
-    return isRecord(value) ? value['status'] : undefined
+    return isRecord(value) ? value[key] : undefined
   } catch {
     return undefined
   }
 }
 
+/** The recipient recorded at admission, independent of later slug changes. */
+export function contactRecipient(text: string): string | undefined {
+  const id = resultField(text, 'agentId')
+  return typeof id === 'string' && id.length > 0 ? id : undefined
+}
+
 /** A contact result's recorded outcome, not the success of the tool invocation itself. */
 export function contactOutcome(text: string): string | undefined {
-  switch (resultStatus(text)) {
+  switch (resultField(text, 'status')) {
     case 'answered':
       return '返信あり'
     case 'pending':
@@ -343,7 +355,7 @@ export function changesApprovals(event: AgentEvent): boolean {
   if (!entry) return false
   if (entry.kind === 'kodama.event-message') return dataString(entry, 'source') === 'approval'
   const result = toolResultOf(entry)
-  return result !== undefined && resultStatus(result.result) === 'deferred'
+  return result !== undefined && resultField(result.result, 'status') === 'deferred'
 }
 
 /** How long a passing pose such as `happy` stays, in milliseconds. */

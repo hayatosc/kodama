@@ -131,7 +131,22 @@ describe('settings', () => {
       { name: 'create_agent', description: 'Create an agent', enabled: false, policy: 'ask' },
       expect.objectContaining({ name: 'memory_search', enabled: true, locked: true }),
       expect.objectContaining({ name: 'remember', enabled: true, locked: true }),
+      ...['history_search', 'skill_read', 'task_write', 'task_read'].map((name) =>
+        expect.objectContaining({ name, enabled: true, locked: true }),
+      ),
     ])
+  })
+
+  it('keeps extension membership independent of the remember gate and each tool policy', () => {
+    const base = {
+      ...settings,
+      memoryPolicy: { ...settings.memoryPolicy, remember: false },
+      toolPolicy: { ...settings.toolPolicy, task_write: 'ask' as const },
+    }
+    const tools = toolRows(catalog, base)
+    expect(tools.find((tool) => tool.name === 'remember')).toMatchObject({ enabled: false })
+    expect(tools.find((tool) => tool.name === 'task_write')).toMatchObject({ policy: 'ask' })
+    expect(applyEdit(base, editOf(base, tools)).tools).toEqual(base.tools)
   })
 
   it('offers each provider once and keeps a saved model the catalog no longer lists', () => {

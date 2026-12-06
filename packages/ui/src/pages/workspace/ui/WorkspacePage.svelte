@@ -77,6 +77,23 @@
   const approvals = $derived(
     readable ? agentApprovals({ agentId: readable, ...(cursor ? { cursor } : {}) }) : undefined,
   )
+  let approvalsCheckedAt = $state(Date.now())
+  const pendingApprovals = $derived(
+    approvals?.current?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
+  )
+  $effect(() => {
+    const page = approvals
+    const next = Math.min(...pendingApprovals.map((call) => call.expiresAt))
+    if (!page || !Number.isFinite(next)) return
+    const timer = setTimeout(
+      () => {
+        approvalsCheckedAt = Date.now()
+        void readAgain(page)
+      },
+      Math.max(0, next - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  })
   const operations = $derived(readable ? agentOperations(readable) : undefined)
   const live = createLiveWorkspace(
     () => rows,
@@ -635,7 +652,7 @@
       <Transcript
         live={live.live(currentAgentId)}
         agents={agentsNow}
-        approvals={approvals?.current?.calls ?? []}
+        approvals={pendingApprovals}
         readOnly={selected?.status !== 'active'}
         onresolve={(approvalId, decision) => void decide(approvalId, decision)}
       />

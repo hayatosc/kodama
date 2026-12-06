@@ -18,6 +18,8 @@ import {
 import {
   activityOf,
   contactOutcome,
+  contactRecipient,
+  failed,
   applyEvent,
   emptyLive,
   FLASH_MS,
@@ -38,6 +40,7 @@ describe('contactOutcome', () => {
     expect(contactOutcome('{"status":"failed"}')).toBe('連絡失敗')
     expect(contactOutcome('{"status":"unanswered"}')).toBe('返信なし')
     expect(contactOutcome('other tool output')).toBeUndefined()
+    expect(contactRecipient('{"status":"answered","agentId":"original"}')).toBe('original')
   })
 })
 
@@ -117,6 +120,12 @@ describe('applyEvent', () => {
 })
 
 describe('applyEvent on a snapshot mid-tool', () => {
+  test('keeps a historical call without a result failed during another run', () => {
+    const call = assistantEntry(2, [block.toolCall('old', 'web_search', {})])
+    const live = play([event.snapshot([call, userEntry(3, 'Next')], { running: true })])
+    expect(live.tools['old']?.state).toBe('error')
+  })
+
   test('keeps the calls still running, so the agent is not shown thinking', () => {
     const call = assistantEntry(2, [
       block.toolCall('t1', 'web_fetch', { url: 'https://example.org' }),
@@ -176,7 +185,13 @@ describe('a reply the provider failed to give', () => {
       { kind: 'user', key: 'e1', text: 'こんにちは' },
       { kind: 'failed', key: 'e2.failed', detail: 'OpenAI API error (401): invalid_api_key' },
     ]
-    expect(play([event.snapshot([userEntry(1, 'こんにちは'), entry])]).items).toEqual(expected)
+    const snapshot = play([event.snapshot([userEntry(1, 'こんにちは'), entry])])
+    expect(snapshot.items).toEqual(expected)
+    expect(failed(snapshot)).toBe(true)
+    expect(activityOf(snapshot)).toBe('応答できませんでした')
+    expect(failed(play([event.snapshot([entry, assistantEntry(3, [block.text('復旧')])])]))).toBe(
+      false,
+    )
     expect(
       play([event.entry(userEntry(1, 'こんにちは')), event.runStart(1), event.messageEnd(entry)])
         .items,

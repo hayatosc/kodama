@@ -88,6 +88,14 @@
 <Story name="Default" />
 
 <Story
+  name="Long queue"
+  args={{
+    running: true,
+    queue: Array.from({ length: 32 }, (_, i) => ({ submissionId: i + 1, text: `待機中 ${i + 1}` })),
+  }}
+/>
+
+<Story
   asChild
   name="States"
   parameters={{

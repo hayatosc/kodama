@@ -4,7 +4,12 @@
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { resolveTarget } from '../model/live.svelte.js'
-  import { contactOutcome, type AgentLive, type TurnItem } from '../model/transcript.js'
+  import {
+    contactOutcome,
+    contactRecipient,
+    type AgentLive,
+    type TurnItem,
+  } from '../model/transcript.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
@@ -54,9 +59,13 @@
   function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
-      const row = resolveTarget(agents, target)
-      const outcome = contactOutcome(result)
-      return [row?.displayName ?? target, outcome].filter(Boolean).join(' · ')
+      const recipient = contactRecipient(result)
+      const row = recipient
+        ? agents.find((agent) => agent.agentId === recipient)
+        : resolveTarget(agents, target)
+      return [row?.displayName ?? recipient ?? target, contactOutcome(result)]
+        .filter(Boolean)
+        .join(' · ')
     }
     const line = result.trim().split('\n')[0] ?? ''
     return Array.from(line).length > 40 ? `${Array.from(line).slice(0, 39).join('')}…` : line
@@ -128,7 +137,7 @@
           args={item.args}
           result={progress.result}
         />
-      {:else if progress?.state === 'error' || !live.running}
+      {:else if progress?.state !== 'running' || !live.running}
         <ToolCall
           class="w-full max-w-message"
           name={item.name}

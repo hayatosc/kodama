@@ -91,6 +91,10 @@ export function sidebarRows(
 export const MEMORY_TOOLS: readonly { name: string; description: string }[] = [
   { name: 'memory_search', description: '記憶を検索する（記憶の拡張）' },
   { name: 'remember', description: '記憶を保存する（記憶の拡張）' },
+  { name: 'history_search', description: '会話履歴を検索する' },
+  { name: 'skill_read', description: 'スキルを読む' },
+  { name: 'task_write', description: 'タスクを更新する' },
+  { name: 'task_read', description: 'タスクを読む' },
 ]
 
 /** The tool rows of an agent: every registered tool, then the memory extension's. */
@@ -106,7 +110,7 @@ export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentT
     })),
     ...MEMORY_TOOLS.map((tool) => ({
       ...tool,
-      enabled: true,
+      enabled: tool.name !== 'remember' || settings.memoryPolicy.remember,
       policy: policy(tool.name),
       locked: true,
     })),

@@ -110,7 +110,7 @@
   )
 
   const sheet = cn(
-    'relative z-0 mx-5 -mb-px flex flex-col gap-2 px-1.5 pt-1.5 pb-2',
+    'relative z-0 mx-5 -mb-px flex max-h-[35dvh] flex-col gap-2 overflow-y-auto overscroll-contain px-1.5 pt-1.5 pb-2',
     'rounded-t-xl border border-b-0 bg-card',
   )
 
