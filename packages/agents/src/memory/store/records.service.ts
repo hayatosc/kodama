@@ -10,7 +10,7 @@ import { runBatch } from '../../lib/reylo.ts'
 import type { MemoryDb, RecordKind, RecordOrigin, Scope } from './db.ts'
 import { planCheckpoint, planDecline } from './progress-plans.ts'
 import { planInvalidate, planSupersede, planWrite } from './record-plans.ts'
-import { appliedResult, insertOp, recordLedger } from './statements.repository.ts'
+import { appliedResult, conflict, insertOp, recordLedger } from './statements.repository.ts'
 import type { OperationContext, OperationResult, Plan } from './statements.repository.ts'
 
 /** A record to write. The code that builds it from a job sets the scope, origin, and evidence. */
@@ -70,7 +70,7 @@ async function plan(db: MemoryDb, context: OperationContext, op: Operation): Pro
  * Apply one operation at most once.
  *
  * @returns The operation's result, with `replayed` when an earlier attempt with the same `opId`
- * already applied it. A broken precondition returns `conflict` and changes nothing.
+ * already applied it. A broken precondition returns `conflict` and writes only to the ledger.
  * @throws {@link TypeError} When the record breaks a rule the columns cannot express.
  */
 export function applyOperation(
@@ -120,18 +120,39 @@ export async function applyPlan(
   const earlier = await appliedResult(db, context.opId)
   if (earlier !== undefined) return { ...earlier, replayed: true }
 
-  const { result, statements } = await makePlan()
+  const { result, statements, claimedRecordId } = await makePlan()
   await context.beforeBatch?.()
   try {
     await runBatch(db, statements)
   } catch (error) {
-    const text = errorText(error)
-    if (!/constraint/i.test(text)) throw error
-    // Another attempt applied the same operation first, or a target changed after the read.
-    const applied = await appliedResult(db, context.opId)
-    if (applied !== undefined) return { ...applied, replayed: true }
-    const reason = /memory_records\.id/.test(text) ? 'duplicate' : 'changed_during_write'
-    return { status: 'conflict', reason, replayed: false }
+    const key = /UNIQUE constraint failed: ([\w., ]+)/.exec(errorText(error))?.[1]?.trim()
+    if (key === 'memory_ops.op_id') {
+      const applied = await appliedResult(db, context.opId)
+      if (applied !== undefined) return { ...applied, replayed: true }
+    }
+    if (result.status !== 'applied') throw error
+    const revisionClaim =
+      key === 'revision_claims.target, revision_claims.target_id, revision_claims.revision'
+    const duplicate = key === 'memory_records.id'
+    const targetId = duplicate ? result.recordId : revisionClaim ? claimedRecordId : undefined
+    if (targetId !== undefined) {
+      const audit = conflict(
+        db,
+        context,
+        targetId,
+        duplicate ? 'duplicate' : 'changed_during_write',
+      )
+      await runBatch(db, audit.statements)
+      return { ...audit.result, replayed: false }
+    }
+    if (
+      revisionClaim ||
+      key === 'skills.agent_id, skills.name' ||
+      key === 'task_progress.agent_id, task_progress.slug' ||
+      key === 'extraction_checkpoints.agent_id'
+    )
+      return { status: 'conflict', reason: 'changed_during_write', replayed: false }
+    throw error
   }
   return { ...result, replayed: false }
 }

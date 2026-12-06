@@ -123,7 +123,12 @@ export async function appliedResult(
 }
 
 /** The result an operation will have, and the statements of its batch. */
-export type Plan = { result: OperationResult; statements: Statements }
+export type Plan = {
+  result: OperationResult
+  statements: Statements
+  /** Record whose revision claim can lose a race, not the replacement being inserted. */
+  claimedRecordId?: string
+}
 
 /** A ledger row for an operation. */
 export function recordLedger(
@@ -159,6 +164,16 @@ export function conflict(
 ): Plan {
   return {
     result: { status: 'conflict', reason },
-    statements: [recordLedger(db, context, 'conflict', targetId, { reason }, target)],
+    statements: [
+      prepareQuery(db, queries.insertMemoryConflict, {
+        at: context.now,
+        runId: context.runId,
+        opId: context.opId,
+        actor: context.actor,
+        target,
+        targetId,
+        detailJson: JSON.stringify({ reason }),
+      }),
+    ],
   }
 }

@@ -29,6 +29,7 @@ import getTaskProgress from './get_task_progress.sql'
 import insertArchiveSegment from './insert_archive_segment.sql'
 import insertExtractionCheckpoint from './insert_extraction_checkpoint.sql'
 import insertJobFailure from './insert_job_failure.sql'
+import insertMemoryConflict from './insert_memory_conflict.sql'
 import insertMemoryLedger from './insert_memory_ledger.sql'
 import insertMemoryOp from './insert_memory_op.sql'
 import insertMemoryRecord from './insert_memory_record.sql'
@@ -100,6 +101,7 @@ export const queries = {
   insertArchiveSegment,
   insertExtractionCheckpoint,
   insertJobFailure,
+  insertMemoryConflict,
   insertMemoryLedger,
   insertMemoryOp,
   insertMemoryRecord,

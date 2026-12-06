@@ -1,6 +1,9 @@
 import { uuidv7 } from '../../lib/uuid.ts'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { listMemoryLedgerByOp } from '../../testing/test-db.repository.ts'
+import { jobOutcome } from './job-results.repository.ts'
+import { appliedResult } from './statements.repository.ts'
 import { applyOperation } from './records.service.ts'
 import type { NewRecord } from './records.service.ts'
 import { memoryDb } from './db.ts'
@@ -104,9 +107,13 @@ describe('applying operations', () => {
     const { scope, agentId } = agentScope()
     const oldId = await written(scope, agentId, 'uses npm', 100)
 
+    const jobId = uuidv7()
+    const opId = uuidv7()
     const result = await applyOperation(
       db,
-      context(uuidv7(), {
+      context(opId, {
+        jobId,
+        runId: jobId,
         // Another writer supersedes the record between the read and the batch.
         beforeBatch: async () => {
           await applyOperation(db, context(uuidv7()), {
@@ -121,6 +128,11 @@ describe('applying operations', () => {
     )
 
     expect(result).toEqual({ status: 'conflict', reason: 'changed_during_write', replayed: false })
+    expect(await jobOutcome(db, jobId)).toBe('conflict')
+    expect(await appliedResult(db, opId)).toBeUndefined()
+    expect(await listMemoryLedgerByOp(db, { opId })).toMatchObject([
+      { action: 'conflict', targetId: oldId, detailJson: '{"reason":"changed_during_write"}' },
+    ])
     expect(await activeContents(scope)).toEqual(['uses yarn'])
     expect(await revision(oldId)).toBe(2)
   })
@@ -157,14 +169,43 @@ describe('applying operations', () => {
 
   it('reports a second write of the same content from the same source as a duplicate', async () => {
     const { scope, agentId } = agentScope()
-    await written(scope, agentId, 'uses pnpm', 150)
+    const id = await written(scope, agentId, 'uses pnpm', 150)
+    const jobId = uuidv7()
+    const loser = context(uuidv7(), { jobId, runId: jobId })
+    const duplicate = () =>
+      applyOperation(db, loser, {
+        type: 'write',
+        record: fact(scope, agentId, 'uses pnpm', 150),
+      })
 
-    const again = await applyOperation(db, context(uuidv7()), {
-      type: 'write',
-      record: fact(scope, agentId, 'uses pnpm', 150),
-    })
+    expect(await duplicate()).toEqual({ status: 'conflict', reason: 'duplicate', replayed: false })
+    expect(await jobOutcome(db, jobId)).toBe('conflict')
+    expect(await duplicate()).toMatchObject({ status: 'conflict' })
+    expect(await appliedResult(db, loser.opId)).toBeUndefined()
+    expect(await listMemoryLedgerByOp(db, { opId: loser.opId })).toMatchObject([
+      { action: 'conflict', targetId: id, detailJson: '{"reason":"duplicate"}' },
+    ])
+    expect(await activeContents(scope)).toEqual(['uses pnpm'])
+    expect(await revision(id)).toBe(1)
+  })
 
-    expect(again).toEqual({ status: 'conflict', reason: 'duplicate', replayed: false })
+  it('propagates a batch failure that is not a write collision', async () => {
+    const { scope, agentId } = agentScope()
+    const opId = uuidv7()
+    const error = new Error('D1 unavailable during constraint validation')
+    const batch = vi.spyOn(db, 'batch').mockRejectedValueOnce(error)
+    try {
+      await expect(
+        applyOperation(db, context(opId), {
+          type: 'write',
+          record: fact(scope, agentId, 'uses pnpm', 150),
+        }),
+      ).rejects.toBe(error)
+    } finally {
+      batch.mockRestore()
+    }
+    expect(await listMemoryLedgerByOp(db, { opId })).toEqual([])
+    expect(await activeContents(scope)).toEqual([])
   })
 
   it('changes the scope revision for facts but not for events', async () => {
