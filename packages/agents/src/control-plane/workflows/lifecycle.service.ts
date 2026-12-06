@@ -212,16 +212,6 @@ export async function deleteAgent(call: ManagementCall, agentId: string): Promis
     const at = Math.max(call.now, row.updatedAt + 1)
     const purgeAfter = at + PURGE_GRACE_MS
     await runBatch(call.db, [
-      lifecycleAuditStatement(call.db, {
-        opId: `agent.delete:${agentId}`,
-        at,
-        source: call.source,
-        action: 'agent.delete',
-        agentId,
-        expected: row.status,
-        expectedAt: row.updatedAt,
-        detailJson: JSON.stringify({ from: row.status, to: 'deleting', purgeAfter }),
-      }),
       deleteAgentStatement(call.db, {
         agentId,
         expected: row.status,
@@ -229,12 +219,22 @@ export async function deleteAgent(call: ManagementCall, agentId: string): Promis
         purgeAfter,
         updatedAt: at,
       }),
+      lifecycleAuditStatement(call.db, {
+        opId: `agent.delete:${agentId}`,
+        at,
+        source: call.source,
+        action: 'agent.delete',
+        agentId,
+        expected: 'deleting',
+        expectedAt: at,
+        detailJson: JSON.stringify({ from: row.status, to: 'deleting', purgeAfter }),
+      }),
     ])
     const after = await workingRow(call, agentId)
     if (after.status !== 'deleting') {
       if (after.status === row.status && after.updatedAt === row.updatedAt)
         throw new Error(
-          `lifecycle_conflict: cannot delete ${agentId}: it is the last working agent, and only a working agent can create others`,
+          `lifecycle_conflict: cannot delete ${agentId}: it is the last working agent`,
         )
       // Another move landed first: decide again from the state it left.
       return deleteAgent(call, agentId)

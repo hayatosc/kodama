@@ -17,7 +17,7 @@ import { auditStatement } from '../audit.service.ts'
 import type { DefaultModelEnv } from '../config.ts'
 import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
 import { installationId } from '../installation.service.ts'
-import { insertAgentStatement } from '../registry.repository.ts'
+import { insertAgentStatement, providerWriteFence } from '../registry.repository.ts'
 import { agentRowByObjectName } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
 import { createAgent, pushDesired } from './agents.service.ts'
@@ -80,6 +80,7 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
   if (!existingMemory) {
     try {
       await runBatch(db, [
+        ...seedProviders(env).flatMap((provider) => providerWriteFence(db, provider)),
         insertAgentStatement(db, {
           agentId: MEMORY_AGENT_ID,
           objectName: MEMORY_AGENT_NAME,
@@ -111,8 +112,11 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
         }),
       ])
     } catch (error) {
-      if (!isConstraintError(error) || !(await agentRowByObjectName(db, MEMORY_AGENT_NAME)))
+      if (!isConstraintError(error)) throw error
+      if (!(await agentRowByObjectName(db, MEMORY_AGENT_NAME))) {
+        for (const provider of seedProviders(env)) await requireProviderCredential(db, provider)
         throw error
+      }
     }
   }
   await createAgent(

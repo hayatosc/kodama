@@ -438,7 +438,7 @@ object has stopped.
   stops as with a pause. A repeated delete returns the row.
   The last working agent that is not `deleting` or `deleted` cannot be deleted
   (`lifecycle_conflict:`); the update itself checks that another remains, so two deletes cannot
-  both pass. Agents are created only from chat, so one must always be left to create others.
+  both pass. New working agents can be created through chat or the management RPC.
   Writes that check the registry before their batch (renames and configuration versions) also open the batch with a fence row that fails the whole batch when the
   agent is `deleting` or `deleted` at commit time, so a delete that lands in between wins. The
   object's copy of its state never leaves `deleting` or `deleted`, so a late writer holding an
@@ -1507,9 +1507,9 @@ From `packages/agents`:
    reads it only; it cannot manage Worker Secrets. See the operational policy in
    [credentials.md](credentials.md); provider keys are never Worker secrets.
 5. Deploy with `pnpm deploy`.
-6. Through the trusted RPC boundary, register the credential with `putCredential`, then call
-   `AgentService.seed({ primary: { openai: credentialId } })`; it is idempotent.
-   Supply references for each configured default/memory provider. No owner role is required;
+6. Through the trusted RPC boundary, register an active credential with `putCredential` for each
+   configured default/memory provider, then call `AgentService.seed()`; it is idempotent.
+   No owner role is required;
    the local registration adapter is not deployed.
 
 The Worker exports one Durable Object class, `Agent`, with SQLite storage, bound as `AGENTS`; the

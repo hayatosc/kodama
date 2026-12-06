@@ -14,7 +14,7 @@ Use `sendMessage` / `send` with `whenBusy: 'followUp' | 'steer'`, or the existin
 
 ## Persistence and credentials
 
-Configuration versions and audit entries record `operator` or `system` as provenance, not an identity or permission. Provider credentials remain encrypted, write-only, and explicitly selected and granted per agent. Revocation and refresh fencing remain in force. Envelope authentication binds the credential ID, kind, provider, and revision without a user ID.
+Configuration versions and audit entries record `operator` or `system` as provenance, not an identity or permission. Model-provider credentials are encrypted and write-only; agents using the same provider share its installation-wide credential. MCP credentials still require per-agent grants. Revocation and refresh fencing remain in force. Envelope authentication binds the credential ID, kind, provider, and revision without a user ID.
 
 Existing multi-user data and old encrypted envelopes are not supported by this redesign. Migrations are generated from the schema; use a fresh local installation when validating it.
 

@@ -21,6 +21,7 @@ import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { modelResponse, rpcRejection, waitForAnswer } from '../../testing/rpc.ts'
 import { listAuditByTarget, updateAgentStatus } from '../../testing/test-db.repository.ts'
 import { currentTimeTool } from '../../tools/current-time.ts'
+import { auditByOpId } from '../audit.service.ts'
 import { managementDb } from '../db.ts'
 import { createAgentModels } from '../models.ts'
 import {
@@ -511,7 +512,7 @@ describe('refused moves', () => {
     expect(await registryStatus(MEMORY_AGENT_ID)).toBe('active')
   })
 
-  it('keeps the last working agent, so one remains to create others', async () => {
+  it('keeps the last working agent and audits only its later successful deletion', async () => {
     const agentId = await newAgentId()
     const others = (await agentService().listAgents()).filter(
       (agent) =>
@@ -527,10 +528,15 @@ describe('refused moves', () => {
         /lifecycle_conflict: cannot delete .*: it is the last working agent/,
       )
       expect(await registryStatus(agentId)).toBe('active')
+      expect(await auditByOpId(management, `agent.delete:${agentId}`)).toBeUndefined()
     } finally {
       for (const other of others)
         await updateAgentStatus(management, { agentId: other.agentId, status: other.status })
     }
-    expect((await agentService().deleteAgent(agentId)).status).toBe('deleting')
+    const deleted = await agentService().deleteAgent(agentId)
+    expect(deleted.status).toBe('deleting')
+    const audit = await auditByOpId(management, `agent.delete:${agentId}`)
+    expect(JSON.parse(audit?.detailJson ?? '{}')).toMatchObject({ purgeAfter: deleted.purgeAfter })
+    expect((await actions(agentId)).filter((action) => action === 'agent.delete')).toHaveLength(1)
   })
 })

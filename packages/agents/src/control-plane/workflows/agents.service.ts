@@ -30,12 +30,14 @@ import { VersionSchema } from '../../validation.ts'
 import { auditByOpId, auditStatement } from '../audit.service.ts'
 import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
 import type { AgentRow, ManagementDb, VersionRow } from '../db.ts'
+import { CALLING_STATUSES } from '../lifecycle.ts'
 import {
   activateAgentStatement,
   agentWriteFence,
   commitMcpFenceAgentAssignmentStatement,
   insertAgentStatement,
   lifecycleAuditStatement,
+  providerWriteFence,
   renameAgentStatement,
 } from '../registry.repository.ts'
 import { agentRow, listAgentRows, resolveAgentRef, summaryOf } from '../registry.service.ts'
@@ -199,10 +201,10 @@ export async function createAgent(
       : parseSettings(call.models, request.settings)
   if (settings.mcp?.length)
     throw new TypeError('MCP tools require explicit assignment after agent creation')
-  await requireProviderCredential(call.db, settings.model.provider)
   const agentId = uuidv7(call.now)
   try {
     await runBatch(call.db, [
+      ...providerWriteFence(call.db, settings.model.provider, createdBy),
       insertAgentStatement(call.db, {
         agentId,
         objectName: agentId,
@@ -242,6 +244,14 @@ export async function createAgent(
     const replay = await auditByOpId(call.db, opId)
     if (replay !== undefined) {
       return summaryOf(await finishProvisioning(call, replay.targetId))
+    }
+    await requireProviderCredential(call.db, settings.model.provider)
+    if (createdBy !== undefined) {
+      const creator = await agentRow(call.db, createdBy)
+      if (creator.kind !== 'working' || !CALLING_STATUSES.includes(creator.status))
+        throw new Error(
+          `agent_restricted: cannot create agents while ${createdBy} is ${creator.status}`,
+        )
     }
     if (/agents\.slug/.test(errorText(error))) {
       throw new TypeError(`slug is taken: ${request.slug}`)
@@ -362,8 +372,8 @@ async function writeVersion(
   if (earlier !== undefined) return earlier
   const row = await agentRow(call.db, agentId)
   if (row.currentVersion !== write.expected) throw versionConflict(agentId, write.expected)
-  if ((await storedProvider(call, agentId, row.currentVersion)) !== write.settings.model.provider)
-    await requireProviderCredential(call.db, write.settings.model.provider)
+  const changesProvider =
+    (await storedProvider(call, agentId, row.currentVersion)) !== write.settings.model.provider
   const mcpFences = (write.settings.mcp ?? []).map((selected) => {
     if (row.kind !== 'working') throw new Error('mcp_agent_unavailable')
     return commitMcpFenceAgentAssignmentStatement(call.db, {
@@ -385,6 +395,7 @@ async function writeVersion(
   try {
     await runBatch(call.db, [
       fence,
+      ...(changesProvider ? providerWriteFence(call.db, write.settings.model.provider) : []),
       ...writeVersionStatements(
         call.db,
         { source: call.source, now: call.now, opId: write.opId },
@@ -401,6 +412,7 @@ async function writeVersion(
     assertNotRemoved(await agentRow(call.db, agentId))
     const replay = await replayed()
     if (replay !== undefined) return replay
+    if (changesProvider) await requireProviderCredential(call.db, write.settings.model.provider)
     throw versionConflict(agentId, write.expected)
   }
   const version = write.expected + 1

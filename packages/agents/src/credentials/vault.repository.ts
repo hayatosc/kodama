@@ -110,7 +110,7 @@ export async function findProviderCredential(
   return row === null ? undefined : parseCredentialRow(row)
 }
 
-/** Agents whose current version uses `provider`, other than those being deleted. */
+/** Agents whose desired or applied version uses `provider`, other than those being deleted. */
 export async function listProviderAgents(db: ManagementDb, provider: string) {
   return queries.listProviderAgents.run(db, { provider })
 }

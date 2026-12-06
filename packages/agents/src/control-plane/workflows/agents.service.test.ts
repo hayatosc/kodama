@@ -15,6 +15,11 @@ import {
   listAuditByTarget,
   updateConfigVersionModelId,
 } from '../../testing/test-db.repository.ts'
+import { runBatch } from '../../lib/reylo.ts'
+import { auditByOpId } from '../audit.service.ts'
+import { createAgentModels } from '../models.ts'
+import { writeVersionStatements, reportApplied } from '../versions.service.ts'
+import { createAgent as createFromWorkflow } from './agents.service.ts'
 import { defaultAgentSettings } from '../config.ts'
 import { findAgentById } from '../registry.repository.ts'
 import { listConfigVersionRows } from '../versions.repository.ts'
@@ -69,6 +74,86 @@ it('counts an agent in its provider credential coverage by the current version',
     toVersion: 1,
   })
   expect(await covered()).toBe(true)
+})
+
+it('includes an agent still running the old provider until the new version is applied', async () => {
+  const created = await create()
+  const before = await agentService().getConfig(created.agentId)
+  const credential = (await exports.default.listCredentials()).find(
+    (c) => c.provider === before.settings.model.provider && c.status === 'active',
+  )
+  if (!credential) throw new Error('Missing active provider')
+  const covered = async () =>
+    (await exports.default.credentialCoverage(credential.credentialId)).agents.filter(
+      (id) => id === created.agentId,
+    )
+  await runBatch(
+    management,
+    writeVersionStatements(
+      management,
+      { source: 'operator', now: Date.now(), opId: uuidv7() },
+      created.agentId,
+      1,
+      { ...before.settings, model: { provider: 'xai', modelId: 'grok-4.3' } },
+      {},
+    ),
+  )
+  expect(await covered()).toEqual([created.agentId])
+  await reportApplied(management, created.agentId, 2)
+  expect(await covered()).toEqual([])
+})
+
+it('rejects a provider revoked between preparation and the creation batch', async () => {
+  const credential = await exports.default.putCredential({
+    requestId: uuidv7(),
+    provider: 'anthropic',
+    secret: 'sk-test-revoked-at-commit',
+  })
+  const db = new Proxy(management, {
+    get(target, key) {
+      if (key === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          await exports.default.revokeCredential(credential.credentialId)
+          return target.batch(statements)
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const requestId = uuidv7()
+  const before = await listAllAgents(management)
+  await expect(
+    createFromWorkflow(
+      { db, env, models: createAgentModels(), source: 'operator', now: Date.now() },
+      {
+        requestId,
+        displayName: 'Race',
+        settings: {
+          ...defaultAgentSettings(env),
+          model: { provider: 'anthropic', modelId: 'claude-haiku-4-5' },
+        },
+      },
+    ),
+  ).rejects.toThrow('credential_unavailable')
+  expect(await listAllAgents(management)).toEqual(before)
+  expect(await auditByOpId(management, `agent.create:${requestId}`)).toBeUndefined()
+})
+
+it('refuses a chat-originated create if deletion won before the write', async () => {
+  const creator = await newAgentId()
+  await agentService().deleteAgent(creator)
+  const requestId = uuidv7()
+  const before = await listAllAgents(management)
+  await expect(
+    createFromWorkflow(
+      { db: management, env, models: createAgentModels(), source: 'operator', now: Date.now() },
+      { requestId, displayName: 'Child' },
+      false,
+      creator,
+    ),
+  ).rejects.toThrow('agent_restricted')
+  expect(await listAllAgents(management)).toEqual(before)
+  expect(await auditByOpId(management, `agent.create:${requestId}`)).toBeUndefined()
 })
 
 it('saves a replacement model after the catalog drops the stored one', async () => {
