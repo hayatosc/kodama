@@ -160,8 +160,13 @@
         createSettingsEditor<Edit>(
           initial,
           sameEdit,
-          async (expectedVersion, edit) => {
-            const stored = await saveSettings({ agentId, expectedVersion, ...edit })
+          async (expectedVersion, edit, requestId) => {
+            const stored = await saveSettings({ agentId, requestId, expectedVersion, ...edit })
+            if (stored === 'conflict') return stored
+            if (stored === 'rejected') {
+              toast('設定を保存できませんでした', { variant: 'destructive' })
+              return stored
+            }
             const applyFailed =
               stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
             applies.saved(agentId, stored.version, applyFailed)

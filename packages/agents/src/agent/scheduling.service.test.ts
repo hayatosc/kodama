@@ -867,6 +867,7 @@ describe('scheduledTasks', () => {
         },
       ],
     })
+    expect(await exports.default.scheduledTasks(id, { state: 'open' })).toEqual(page)
     expect((await exports.default.scheduledTasks(id, { state: 'paused' })).tasks).toEqual([])
   })
 

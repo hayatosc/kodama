@@ -220,7 +220,11 @@ import {
   rearmScheduling,
   reconcileSchedules,
 } from './scheduling.service.ts'
-import { deferOccurrence, pendingOccurrences } from './local-db/scheduled-tasks.repository.ts'
+import {
+  deferOccurrence,
+  listReservations,
+  pendingOccurrences,
+} from './local-db/scheduled-tasks.repository.ts'
 
 const context = BACKGROUND_CONTEXT
 
@@ -1630,14 +1634,10 @@ export class Agent extends DurableObject<AgentEnv> {
     acknowledgeUsage(await this.#local, through)
   }
 
-  /** This agent's reservations with their next nominal times and newest execution, 50 per page. */
+  /** This agent's reservations with their next nominal times and newest execution. */
   async scheduledTasks(query: ScheduledTaskQuery = {}): Promise<ScheduledTaskPage> {
     const input = parseInput(ScheduledTaskQuerySchema, query)
-    const page = readSchedules(await this.#local, {
-      operation: 'list',
-      ...(input.state === undefined ? {} : { filter: input.state }),
-      ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
-    })
+    const page = listReservations(await this.#local, input.state, input.cursor)
     return {
       tasks: page.tasks.map((task) => ({
         taskId: task.taskId,

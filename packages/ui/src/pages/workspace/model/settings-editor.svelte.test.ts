@@ -7,11 +7,19 @@ afterEach(() => vi.useRealTimers())
 
 function setup() {
   let remote = { version: 1, edit: 'initial' }
-  const write = vi.fn(async (version: number, edit: string) => {
-    if (remote.version !== version) throw new Error('version_conflict')
+  const committed = new Map<string, number>()
+  const store = (version: number, edit: string, requestId: string) => {
+    const replay = committed.get(requestId)
+    if (replay === version + 1) return { version: replay, result: 'saved' as const }
+    if (remote.version !== version) return 'conflict' as const
     remote = { version: version + 1, edit }
+    committed.set(requestId, remote.version)
     return { version: remote.version, result: 'saved' as const }
-  })
+  }
+  const write = vi.fn(
+    async (...args: Parameters<typeof store>): Promise<ReturnType<typeof store> | 'rejected'> =>
+      store(...args),
+  )
   const editor = createSettingsEditor(
     remote,
     (a, b) => a === b,
@@ -23,24 +31,65 @@ function setup() {
   return {
     editor,
     write,
+    store,
     remoteEdit: (edit: string) => {
       remote = { version: remote.version + 1, edit }
     },
   }
 }
 
+test.each(['initial', 'newer'])(
+  'a committed save with a lost response preserves %s',
+  async (later) => {
+    const { editor, write, store } = setup()
+    const lost = Promise.withResolvers<never>()
+    write.mockImplementationOnce((...args) => {
+      store(...args)
+      return lost.promise
+    })
+    editor.change('submitted')
+    await vi.advanceTimersByTimeAsync(600)
+    editor.change(later)
+    editor.loaded({ version: 2, edit: 'submitted' })
+    lost.reject(new Error('connection lost after commit'))
+    await vi.advanceTimersByTimeAsync(1800)
+    expect(editor.conflict).toBe(false)
+    expect(editor.draft).toBe(later)
+    expect(editor.base).toEqual({ version: 3, edit: later })
+    expect(write.mock.calls[1]).toEqual(write.mock.calls[0])
+    expect(write.mock.calls[2]?.[2]).not.toBe(write.mock.calls[0]?.[2])
+  },
+)
+
+test('editing or refreshing cannot dismiss a conflict before the operator decides', async () => {
+  const { editor, write, remoteEdit } = setup()
+  editor.change('mine')
+  remoteEdit('theirs')
+  await vi.advanceTimersByTimeAsync(600)
+  expect(editor.conflict).toBe(true)
+  editor.change('initial')
+  editor.loaded({ version: 2, edit: 'theirs' })
+  expect(editor.draft).toBe('initial')
+  expect(editor.conflict).toBe(true)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(write).toHaveBeenCalledTimes(1)
+  await editor.resolve(true)
+  expect(await editor.settle()).toBe('saved')
+  expect(editor.base).toEqual({ version: 3, edit: 'initial' })
+})
+
 test('a newer draft survives a failed in-flight write and saves on its unchanged base', async () => {
   const { editor, write } = setup()
-  const first = Promise.withResolvers<{ version: number; result: 'saved' }>()
+  const first = Promise.withResolvers<'rejected'>()
   write.mockImplementationOnce(() => first.promise)
   editor.change('first')
   await vi.advanceTimersByTimeAsync(600)
   editor.change('newer')
-  first.reject(new Error('temporary'))
+  first.resolve('rejected')
   await vi.advanceTimersByTimeAsync(601)
   expect(editor.draft).toBe('newer')
   expect(editor.base).toEqual({ version: 2, edit: 'newer' })
-  expect(write.mock.calls).toEqual([
+  expect(write.mock.calls.map(([base, edit]) => [base, edit])).toEqual([
     [1, 'first'],
     [1, 'newer'],
   ])
@@ -62,7 +111,7 @@ test('own in-flight version is not an external conflict and stale reads cannot r
   editor.change('second')
   expect(await editor.settle()).toBe('saved')
   expect(editor.draft).toBe('second')
-  expect(write.mock.calls).toEqual([
+  expect(write.mock.calls.map(([base, edit]) => [base, edit])).toEqual([
     [1, 'first'],
     [2, 'second'],
   ])
@@ -83,7 +132,7 @@ test('another version stops writes until an explicit decision, including a secon
   remoteEdit('theirs again')
   await vi.advanceTimersByTimeAsync(600)
   expect(editor.conflict).toBe(true)
-  expect(write.mock.calls).toEqual([
+  expect(write.mock.calls.map(([base, edit]) => [base, edit])).toEqual([
     [1, 'mine'],
     [2, 'mine again'],
   ])
@@ -104,11 +153,11 @@ test('reapplying stores the draft on the latest base, independently of a second 
   expect(b.editor.conflict).toBe(false)
   await a.editor.resolve(true)
   expect(await a.editor.settle()).toBe('saved')
-  expect(a.write.mock.calls).toEqual([
+  expect(a.write.mock.calls.map(([base, edit]) => [base, edit])).toEqual([
     [1, 'draft A'],
     [2, 'draft A'],
   ])
-  expect(b.write.mock.calls).toEqual([[1, 'draft B']])
+  expect(b.write.mock.calls.map(([base, edit]) => [base, edit])).toEqual([[1, 'draft B']])
 })
 
 test('a persistently failing request is bounded and retryable without losing the draft', async () => {

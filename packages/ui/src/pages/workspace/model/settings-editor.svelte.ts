@@ -7,7 +7,11 @@ type Version<Edit> = { version: number; edit: Edit }
 export function createSettingsEditor<Edit>(
   initial: Version<Edit>,
   same: (left: Edit, right: Edit) => boolean,
-  write: (version: number, edit: Edit) => Promise<{ version: number; result: SaveResult }>,
+  write: (
+    version: number,
+    edit: Edit,
+    requestId: string,
+  ) => Promise<{ version: number; result: SaveResult } | 'conflict' | 'rejected'>,
   read: () => Promise<Version<Edit>>,
   failed: (error: unknown) => void,
   delay: number,
@@ -18,13 +22,14 @@ export function createSettingsEditor<Edit>(
   let conflict = $state(false)
   let retryNeeded = $state(false)
   let writing = false
+  let pending: { base: number; edit: Edit; requestId: string } | undefined
   let retries = 0
   let decision = 0
   const queue = createSaveQueue()
   const dirty = () => !same(base.edit, draft)
 
   function reconcile() {
-    if (writing || latest.version <= base.version) return
+    if (writing || pending || conflict || latest.version <= base.version) return
     if (dirty() && !same(draft, latest.edit)) {
       conflict = true
       return
@@ -40,29 +45,36 @@ export function createSettingsEditor<Edit>(
   }
 
   function schedule() {
-    if (writing || conflict || retryNeeded || !dirty()) return
+    if (writing || conflict || retryNeeded || (!pending && !dirty())) return
     queue.schedule(save, delay)
   }
 
   async function save(): Promise<SaveResult> {
     if (conflict || retryNeeded) return 'unsaved'
-    if (!dirty()) return 'saved'
+    if (!pending && !dirty()) return 'saved'
     writing = true
-    const submitted = draft
+    const attempt = pending ?? { base: base.version, edit: draft, requestId: crypto.randomUUID() }
+    pending = attempt
     try {
-      const stored = await write(base.version, submitted)
-      base = { version: stored.version, edit: submitted }
+      const stored = await write(attempt.base, attempt.edit, attempt.requestId)
+      pending = undefined
+      if (stored === 'conflict') {
+        conflict = true
+        loaded(await read())
+        return 'unsaved'
+      }
+      if (stored === 'rejected') {
+        if (same(draft, attempt.edit) && ++retries > 1) retryNeeded = true
+        return 'unsaved'
+      }
+      base = { version: stored.version, edit: attempt.edit }
       if (latest.version < base.version) latest = base
       retries = 0
       return stored.result
     } catch (error) {
       failed(error)
-      try {
-        loaded(await read())
-      } catch (readError) {
-        failed(readError)
-      }
-      if (same(draft, submitted) && ++retries > 1) retryNeeded = true
+      // A lost response is not a rejection. Replay the same operation before reconciling reads.
+      if (++retries > 1) retryNeeded = true
       return 'unsaved'
     } finally {
       writing = false
@@ -74,11 +86,12 @@ export function createSettingsEditor<Edit>(
   async function resolve(keep: boolean) {
     if (!conflict) return
     const sequence = ++decision
-    if (!keep) {
+    if (!keep || latest.version <= base.version) {
       try {
         const current = await read()
         if (decision !== sequence || !conflict) return
         if (current.version > latest.version) latest = current
+        if (latest.version <= base.version) return
       } catch (error) {
         failed(error)
         return
@@ -122,7 +135,7 @@ export function createSettingsEditor<Edit>(
     flush: queue.flush,
     async settle(): Promise<SaveResult> {
       const outcome = await queue.settle()
-      return conflict || dirty() ? 'unsaved' : outcome
+      return pending || conflict || dirty() ? 'unsaved' : outcome
     },
   }
 }

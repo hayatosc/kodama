@@ -263,7 +263,15 @@ describe('reservation store', () => {
       expect(second.nextCursor).toBeUndefined()
       expect(new Set([...page.tasks, ...second.tasks].map((task) => task.taskId)).size).toBe(100)
       settleOccurrence(local, occurrence, 'done', 2000)
-      expect(insert(local).state).toBe('active')
+      const paused = insert(local)
+      updateReservation(local, paused.id, { action: 'pause' })
+      const open = listReservations(local, 'open')
+      expect(open.nextCursor).toBeUndefined()
+      expect(open.tasks).toHaveLength(100)
+      expect(open.tasks.filter((row) => row.state === 'paused').map((row) => row.taskId)).toEqual([
+        paused.id,
+      ])
+      expect(open.tasks.some((row) => row.taskId === first.id)).toBe(false)
     })
   })
 })

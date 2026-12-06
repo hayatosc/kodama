@@ -142,6 +142,8 @@ export function getReservation(db: LocalDb, id: string): ScheduledTask | undefin
   return row === null ? undefined : parseScheduledTask(row)
 }
 
+const MAX_OPEN_RESERVATIONS = 100
+
 /** Insert under the caller's serialized mutation guard; stopped-but-unsettled definitions count. */
 export function insertReservation(
   db: LocalDb,
@@ -160,7 +162,10 @@ export function insertReservation(
 ): ScheduledTask {
   return db.transactionSync(() => {
     const open = queries.getOpenScheduledTasksCount.runSync(db.sql).value
-    if (open >= 100) throw new Error('schedule_quota: maximum 100 active or unsettled reservations')
+    if (open >= MAX_OPEN_RESERVATIONS)
+      throw new Error(
+        `schedule_quota: maximum ${MAX_OPEN_RESERVATIONS} active or unsettled reservations`,
+      )
     if (input.category === 'followup') {
       const followups = queries.getActiveFollowupTasksCount.runSync(db.sql).value
       if (followups >= MAX_ACTIVE_FOLLOWUPS) {
@@ -251,15 +256,21 @@ export function updateReservation(
 }
 
 /** Page stable UUID ordering, including the latest retained execution receipt. */
-export function listReservations(db: LocalDb, filter?: ScheduledTask['state'], cursor?: string) {
+export function listReservations(
+  db: LocalDb,
+  filter?: ScheduledTask['state'] | 'open',
+  cursor?: string,
+) {
+  const limit = filter === 'open' ? MAX_OPEN_RESERVATIONS : 50
   const rows = queries.listScheduledTasks
     .runSync(db.sql, {
       state: filter ?? null,
       cursor: cursor ?? null,
+      limit: limit + 1,
     })
     .map(parseScheduledTask)
   return {
-    tasks: rows.slice(0, 50).map((row) => {
+    tasks: rows.slice(0, limit).map((row) => {
       const latestRaw = queries.getLatestOccurrenceByTask.runSync(db.sql, { taskId: row.id })
       return {
         taskId: row.id,
@@ -273,7 +284,7 @@ export function listReservations(db: LocalDb, filter?: ScheduledTask['state'], c
         latest: latestRaw === null ? undefined : parseScheduledOccurrence(latestRaw),
       }
     }),
-    nextCursor: rows.length > 50 ? rows[49]?.id : undefined,
+    nextCursor: rows.length > limit ? rows[limit - 1]?.id : undefined,
   }
 }
 

@@ -339,11 +339,12 @@ export interface ScheduledTaskView {
 
 /** Filter by state; continue a listing with the previous page's `nextCursor`. */
 export interface ScheduledTaskQuery {
-  state?: ScheduledTaskState
+  /** `open` reads active and paused reservations together, bounded by their shared quota. */
+  state?: ScheduledTaskState | 'open'
   cursor?: string
 }
 
-/** At most 50 reservations in ID order. */
+/** Reservations in ID order, up to 50 per page or the 100 open reservations. */
 export interface ScheduledTaskPage {
   tasks: ScheduledTaskView[]
   nextCursor?: string

@@ -7,13 +7,11 @@
  */
 
 import { command, getRequestEvent, query } from '$app/server'
-import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { isReadable } from '#entities/agent/index.js'
 import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { applyEdit } from '../model/connect.js'
-import { openReservations } from './open-reservations.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
 const service = (): AgentServiceRpc => agentService()
@@ -80,13 +78,13 @@ export const agentDetails = query(AgentId, async (agentId) => ({
 /** Operational reads require a readable working agent. A failure is not an empty list. */
 export const agentOperations = query(AgentId, async (agentId) => {
   const rpc = service()
-  const [tasks, notifications, memories] = await Promise.all([
-    openReservations(rpc, agentId),
+  const [reservations, notifications, memories] = await Promise.all([
+    rpc.scheduledTasks(agentId, { state: 'open' }),
     rpc.notifications(agentId, { limit: 30 }),
     rpc.memories(agentId, { limit: 50 }),
   ])
   return {
-    tasks,
+    tasks: reservations.tasks,
     notifications: notifications.notifications,
     memories: memories.memories,
     moreMemories: Boolean(memories.nextBefore),
@@ -143,7 +141,8 @@ const ToolPolicySchema = v.picklist(['allow', 'ask', 'auto', 'deny'])
 export const saveSettings = command(
   v.object({
     agentId: AgentId,
-    expectedVersion: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    requestId: v.pipe(v.string(), v.uuid()),
+    expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     provider: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
     modelId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
     tools: v.pipe(
@@ -158,18 +157,26 @@ export const saveSettings = command(
       v.maxLength(256),
     ),
   }),
-  async ({ agentId, expectedVersion, ...edit }) => {
+  async ({ agentId, requestId, expectedVersion, ...edit }) => {
     const rpc = service()
-    const current = await rpc.getConfig(agentId)
-    if (current.version !== expectedVersion)
-      error(409, 'The settings changed elsewhere; reload them before saving')
-    const result = await rpc.updateConfig(agentId, {
-      requestId: crypto.randomUUID(),
-      expectedVersion,
-      settings: applyEdit(current.settings, edit),
-      comment: 'UI: model and tools',
-    })
-    void agentDetails(agentId).refresh()
-    return result
+    // Replays must reach updateConfig even when the original write already advanced the version.
+    const [base] = await rpc.configHistory(agentId, { before: expectedVersion + 1, limit: 1 })
+    if (base?.version !== expectedVersion) return 'conflict' as const
+    try {
+      const result = await rpc.updateConfig(agentId, {
+        requestId,
+        expectedVersion,
+        settings: applyEdit(base.settings, edit),
+        comment: 'UI: model and tools',
+      })
+      void agentDetails(agentId).refresh()
+      return result
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('version_conflict:'))
+        return 'conflict' as const
+      if (error instanceof TypeError && (await rpc.getConfig(agentId)).version === expectedVersion)
+        return 'rejected' as const
+      throw error
+    }
   },
 )

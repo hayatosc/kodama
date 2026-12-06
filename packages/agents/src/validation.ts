@@ -84,7 +84,7 @@ export const NotificationQuerySchema = v.strictObject({
 
 /** Filter an agent's reservations by state and continue after a task ID. */
 export const ScheduledTaskQuerySchema = v.strictObject({
-  state: v.optional(v.picklist(['active', 'paused', 'completed', 'cancelled', 'failed'])),
+  state: v.optional(v.picklist(['open', 'active', 'paused', 'completed', 'cancelled', 'failed'])),
   cursor: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
 })
 
