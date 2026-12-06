@@ -663,7 +663,8 @@ them.
 
 1. List this agent's catalog rows newest first, with entry IDs breaking equal-time ties. A numeric
    `before` is an exclusive timestamp bound on chunks; overlapping segments remain eligible.
-2. Read their `.index.json` objects in that order, until 4 MiB have been read.
+2. Read their `.index.json` objects in that order. Once the cumulative size reaches 4 MiB, do not
+   start another index. The last index is read in full, so a call can exceed 4 MiB.
 3. Match the query against the chunks. A chunk matches when it contains every query word, tried
    in the same order as in [Search text](#search-text): the merged words, then the original
    segments, then each merged word as a prefix. At most five matches are returned, newest first.
@@ -775,7 +776,7 @@ tool tells the memory agent why. Shared records are never rewritten in place.
 | entries per pruning run            | at most 16 MiB                                                                         | `prune/runs.ts`                                 |
 | pruning retry after a failed check | 10 minutes                                                                             | `prune/runs.ts`                                 |
 | archive chunk / tool result text   | 2,000 / 2,000 characters                                                               | `archive/segment.ts`, `transcript.ts`           |
-| `history_search` index read        | 4 MiB per call, 5 matches                                                              | `archive/history.ts`                            |
+| `history_search` index read        | 4 MiB threshold before starting another index, 5 matches                               | `archive/history.ts`                            |
 | skill body / description           | 50,000 / 1,024 characters                                                              | `skills.ts`                                     |
 | skills listed per agent            | 50                                                                                     | `skills.ts`                                     |
 | skill archived when unused         | 30 days                                                                                | `skills.ts`                                     |
