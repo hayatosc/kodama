@@ -1,7 +1,9 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { expect } from 'storybook/test'
   import {
     assistantEntry,
+    assistantMessage,
     block,
     event,
     failedEntry,
@@ -89,5 +91,55 @@
           'A reply the model failed to give: 応答できませんでした with the provider’s error, kept after a reload because it comes from the entry.',
       },
     },
+  }}
+/>
+
+<Story
+  name="Bound and legacy contacts"
+  args={{
+    live: applyEvent(
+      emptyLive(),
+      event.snapshot([
+        assistantEntry(1, [block.toolCall('bound', 'contact_agent', { target: 'assistant' })]),
+        toolResultEntry(
+          2,
+          'bound',
+          'contact_agent',
+          JSON.stringify({ status: 'deferred', agentId: ids.mailer }),
+        ),
+        assistantEntry(3, [block.toolCall('legacy', 'contact_agent', { target: 'assistant' })]),
+        toolResultEntry(4, 'legacy', 'contact_agent', JSON.stringify({ status: 'deferred' })),
+      ]),
+      0,
+    ),
+  }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('mailer · 承認待ち')).toBeVisible()
+    await expect(canvas.getByText('assistant · 承認待ち')).toBeVisible()
+    await expect(canvas.queryByText('Kodama · 承認待ち')).not.toBeInTheDocument()
+  }}
+/>
+
+<Story
+  name="Pending call and partial reply"
+  args={{
+    live: [
+      event.runStart(1),
+      event.messageEnd(assistantEntry(2, [block.toolCall('pending', 'web_fetch', {})])),
+      {
+        type: 'message_start' as const,
+        message: assistantMessage([
+          block.text('Opening'),
+          block.thinking('Thinking'),
+          block.text('Ending'),
+        ]),
+      },
+    ].reduce((state, item) => applyEvent(state, item, 0), emptyLive()),
+  }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('実行待ち')).toBeVisible()
+    await expect(canvas.getByText('Opening')).toBeVisible()
+    await expect(canvas.getByText('Thinking')).toBeVisible()
+    await expect(canvas.getByText('Ending')).toBeVisible()
   }}
 />

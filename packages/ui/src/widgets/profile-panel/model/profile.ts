@@ -59,7 +59,9 @@ export type AgentTool = {
   enabled: boolean
   /** `toolPolicy[name]`; a tool missing there is allowed. */
   policy: ToolPolicy
-  /** From the memory extension: always on, so only its policy can change. */
+  /** Assigned MCP tools are displayed, not managed, in this pane. */
+  external?: boolean
+  /** Membership cannot be changed here. */
   locked?: boolean
 }
 

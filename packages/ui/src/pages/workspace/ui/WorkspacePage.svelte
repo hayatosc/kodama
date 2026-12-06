@@ -54,7 +54,7 @@
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
 
-  /** How often the registry rows and unread counts are read again. */
+  /** How often the registry, visible approvals, and operations are read again. */
   const REGISTRY_REFRESH_MS = 30_000
   /** How long the details wait after the last edit before saving it as a version. */
   const SAVE_DELAY_MS = 600
@@ -164,6 +164,7 @@
   $effect(() => {
     const timer = setInterval(() => {
       void readAgain(registry)
+      if (approvals) void readAgain(approvals)
       if (operations) void readAgain(operations)
     }, REGISTRY_REFRESH_MS)
     return () => clearInterval(timer)

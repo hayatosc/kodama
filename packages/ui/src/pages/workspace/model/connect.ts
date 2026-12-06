@@ -97,7 +97,7 @@ export const MEMORY_TOOLS: readonly { name: string; description: string }[] = [
   { name: 'task_read', description: 'タスクを読む' },
 ]
 
-/** The tool rows of an agent: every registered tool, then the memory extension's. */
+/** The tool rows of an agent: registered tools, memory extension tools, and assigned remote tools. */
 export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentTool[] {
   const policy = (name: string, fallback: ToolPolicy = 'allow'): ToolPolicy =>
     settings.toolPolicy?.[name] ?? fallback
@@ -112,6 +112,14 @@ export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentT
       ...tool,
       enabled: tool.name !== 'remember' || settings.memoryPolicy.remember,
       policy: policy(tool.name),
+      locked: true,
+    })),
+    ...(settings.mcp ?? []).map((selection) => ({
+      name: selection.modelName,
+      description: `MCP · ${selection.toolId}`,
+      enabled: settings.tools.includes(selection.modelName),
+      policy: policy(selection.modelName),
+      external: true,
       locked: true,
     })),
   ]
@@ -190,11 +198,12 @@ export function sameEdit(a: SettingsEdit, b: SettingsEdit): boolean {
 
 /**
  * The settings with an edit applied: the model, which of the listed registered tools are enabled,
- * and every listed tool's policy. Selected tools the pane does not list, such as MCP tools, and
- * everything else in the version stay as they were.
+ * and the listed local tools' policies. External selections and their policies stay as they were.
  */
 export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSettings {
-  const registered = edit.tools.filter((tool) => tool.locked !== true)
+  const external = new Set(settings.mcp?.map((selection) => selection.modelName))
+  const editable = edit.tools.filter((tool) => !external.has(tool.name))
+  const registered = editable.filter((tool) => tool.locked !== true)
   const listed = new Set(registered.map((tool) => tool.name))
   return {
     ...settings,
@@ -205,7 +214,7 @@ export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSet
     ],
     toolPolicy: {
       ...settings.toolPolicy,
-      ...Object.fromEntries(edit.tools.map((tool) => [tool.name, tool.policy])),
+      ...Object.fromEntries(editable.map((tool) => [tool.name, tool.policy])),
     },
   }
 }

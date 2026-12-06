@@ -186,6 +186,31 @@ describe('model contacts', () => {
     },
   )
 
+  it('records the bound UUID when contact by slug is deferred', async () => {
+    const sender = await newAgentId()
+    const receiver = await newAgentId()
+    const slug = `peer-${receiver}`
+    await updateAgentSlug(management, { agentId: receiver, slug })
+    await updateSettings(sender, { tools: ['contact_agent'], toolPolicy: { contact_agent: 'ask' } })
+    let output = ''
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'contact_agent',
+          arguments: { target: slug, message: 'Question' },
+        }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        output = requestBody(init)
+        return textResponse('Waiting for approval.')
+      })
+    await exports.default.sendMessage(sender, { requestId: 'ask', content: 'Contact the peer' })
+    await waitForAnswer(sender, 'ask')
+    expect(output).toContain('\\"status\\":\\"deferred\\"')
+    expect(output).toContain(`\\"agentId\\":\\"${receiver}\\"`)
+    expect((await exports.default.snapshot(receiver)).snapshot.messages).toHaveLength(0)
+  })
+
   it('returns the exact retained answer even when a newer unrelated answer exists', async () => {
     const sender = await enabled()
     const receiver = await newAgentId()

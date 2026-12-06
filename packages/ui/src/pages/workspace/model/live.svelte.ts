@@ -8,6 +8,7 @@
 
 import {
   activityOf,
+  answeringRecipient,
   applyEvent,
   changesApprovals,
   emptyLive,
@@ -101,13 +102,10 @@ export function createLiveWorkspace(
       const target = resolveTarget(registry(), targetOf(item.args) ?? '')
       if (target) flights.push({ id: nextFlight++, from: agentId, to: target.agentId })
     }
-    if (item.type === 'tool_execution_end' && item.toolName === 'contact_agent') {
-      const call = lives[agentId]?.items.find(
-        (entry) => entry.kind === 'tool' && entry.toolCallId === item.toolCallId,
-      )
-      const target =
-        call?.kind === 'tool' ? resolveTarget(registry(), targetOf(call.args) ?? '') : undefined
-      if (target) flights.push({ id: nextFlight++, from: target.agentId, to: agentId })
+    if (item.type === 'tool_execution_end' && item.toolName === 'contact_agent' && item.entry) {
+      const from = answeringRecipient(item.entry)
+      if (from && registry().some((agent) => agent.agentId === from))
+        flights.push({ id: nextFlight++, from, to: agentId })
     }
   }
 
@@ -154,12 +152,13 @@ export function createLiveWorkspace(
       return lives[agentId] ?? emptyLive()
     },
     /**
-     * The follow-ups waiting behind an agent's run, with the text this screen sent. The inbox
-     * lists only submission IDs, so one sent from elsewhere is named as such.
+     * The admitted inputs and their boundary modes. The inbox omits message text, so only
+     * messages this screen sent have text to show.
      */
     queue(agentId: string): QueuedMessage[] {
-      return (lives[agentId]?.inbox ?? []).map((submissionId) => ({
+      return (lives[agentId]?.inbox ?? []).map(({ id: submissionId, mode }) => ({
         submissionId,
+        mode,
         text: sent[sentKey(agentId, submissionId)] ?? '別の画面から送信したメッセージ',
       }))
     },

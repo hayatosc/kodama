@@ -267,7 +267,7 @@
                   )
                 }
               }
-              disabled={disabled || !tool.enabled}
+              disabled={disabled || !tool.enabled || tool.external}
               aria-label={`${tool.name} の方針`}
               class="w-auto shrink-0"
             >

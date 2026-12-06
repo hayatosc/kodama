@@ -258,6 +258,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
             type: 'text',
             text: JSON.stringify({
               status: 'deferred',
+              ...(tool.name === 'contact_agent' && check ? { agentId: check.binding } : {}),
               approvalId: outcome.row.approvalId,
               toolName: tool.name,
               reason,

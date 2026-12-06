@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { expect } from 'storybook/test'
   import {
     activity,
     agents,
@@ -98,3 +99,30 @@
 />
 
 <Story name="Tools disabled" args={{ tab: 'tools', disabled: true }} {template} />
+
+<Story
+  name="Assigned external tool"
+  args={{
+    tab: 'tools',
+    tools: [
+      ...tools,
+      {
+        name: 'mcp_calendar_write',
+        description: 'calendar / write',
+        enabled: true,
+        policy: 'ask',
+        external: true,
+        locked: true,
+      },
+    ],
+  }}
+  {template}
+  play={async ({ canvas }) => {
+    const toggle = canvas.getByRole('switch', { name: 'mcp_calendar_write' })
+    const policy = canvas.getByRole('combobox', { name: 'mcp_calendar_write の方針' })
+    await expect(toggle).toBeChecked()
+    await expect(toggle).toBeDisabled()
+    await expect(policy).toHaveValue('ask')
+    await expect(policy).toBeDisabled()
+  }}
+/>

@@ -190,6 +190,42 @@ describe('settings', () => {
     expect(applyEdit(withMcp, { ...edit, tools: off }).tools).toEqual(['mcp_linear_search'])
   })
 
+  it('displays assigned MCP selections without changing their membership or policy on save', () => {
+    const selected = {
+      serverId: 's',
+      serverRevision: 1,
+      toolId: 'search',
+      modelName: 'mcp_search',
+      credentialId: 'c',
+      digest: 'd',
+    }
+    const base = {
+      ...settings,
+      mcp: [selected, { ...selected, toolId: 'off', modelName: 'mcp_off' }],
+      tools: [...settings.tools, 'mcp_search'],
+      toolPolicy: { ...settings.toolPolicy, mcp_search: 'ask' as const },
+    }
+    const rows = toolRows(catalog, base)
+    expect(rows.slice(-2)).toMatchObject([
+      { name: 'mcp_search', enabled: true, policy: 'ask', external: true, locked: true },
+      { name: 'mcp_off', enabled: false, policy: 'allow', external: true, locked: true },
+    ])
+    const next = applyEdit(
+      base,
+      editOf(
+        base,
+        rows.map((tool) =>
+          tool.external ? { ...tool, enabled: !tool.enabled, locked: false, policy: 'deny' } : tool,
+        ),
+      ),
+    )
+    expect(next.mcp).toEqual(base.mcp)
+    expect(next.tools).toContain('mcp_search')
+    expect(next.tools).not.toContain('mcp_off')
+    expect(next.toolPolicy?.['mcp_search']).toBe('ask')
+    expect(next.toolPolicy?.['mcp_off']).toBeUndefined()
+  })
+
   it('applies an edit to the model, enabled tools, and policies, and keeps the rest', () => {
     const tools = toolRows(catalog, settings).map((tool) =>
       tool.name === 'web_fetch'

@@ -107,12 +107,48 @@ describe('createLiveWorkspace', () => {
       event.toolEnd(
         't1',
         'contact_agent',
-        toolResultEntry(3, 't1', 'contact_agent', '3件見つけた'),
+        toolResultEntry(
+          3,
+          't1',
+          'contact_agent',
+          JSON.stringify({ status: 'answered', agentId: ids.mailer }),
+        ),
       ),
     )
-    expect(live.flights).toEqual([{ id: 1, from: ids.research, to: ids.kodama }])
+    expect(live.flights).toEqual([{ id: 1, from: ids.mailer, to: ids.kodama }])
     live.dispose()
   })
+
+  test.each(['pending', 'deferred', 'failed', 'cancelled', 'unanswered', 'expired'])(
+    'no return letter for a %s contact',
+    (status) => {
+      const live = createLiveWorkspace(
+        () => agents,
+        () => 1000,
+      )
+      live.dispatch(
+        ids.kodama,
+        event.messageEnd(
+          assistantEntry(2, [block.toolCall('t1', 'contact_agent', { target: 'research' })]),
+        ),
+      )
+      live.dispatch(
+        ids.kodama,
+        event.toolEnd(
+          't1',
+          'contact_agent',
+          toolResultEntry(
+            3,
+            't1',
+            'contact_agent',
+            JSON.stringify({ status, agentId: ids.research }),
+          ),
+        ),
+      )
+      expect(live.flights).toEqual([])
+      live.dispose()
+    },
+  )
 
   test('names a contact target given by UUID with its display name', () => {
     const live = createLiveWorkspace(
@@ -155,10 +191,13 @@ describe('createLiveWorkspace', () => {
     )
     live.remember(ids.kodama, 3, '出典のURLも添えて')
     live.remember(ids.research, 3, 'research への別の依頼')
-    live.dispatch(ids.kodama, event.inbox(3, 4))
+    live.dispatch(ids.kodama, {
+      type: 'inbox_update',
+      items: [event.queued(3, 'followUp'), event.queued(4, 'steer')],
+    })
     expect(live.queue(ids.kodama)).toEqual([
-      { submissionId: 3, text: '出典のURLも添えて' },
-      { submissionId: 4, text: '別の画面から送信したメッセージ' },
+      { submissionId: 3, mode: 'followUp', text: '出典のURLも添えて' },
+      { submissionId: 4, mode: 'steer', text: '別の画面から送信したメッセージ' },
     ])
     expect(live.agents[0]?.status).toBe('queued')
     live.dispose()

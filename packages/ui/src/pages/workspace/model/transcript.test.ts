@@ -7,6 +7,7 @@
 import { describe, expect, test } from 'vite-plus/test'
 import {
   assistantEntry,
+  assistantMessage,
   block,
   event,
   failedEntry,
@@ -56,10 +57,10 @@ describe('applyEvent', () => {
     )
     expect(live.running).toBe(false)
     expect(live.draft).toBeUndefined()
-    expect(live.inbox).toEqual([4])
+    expect(live.inbox).toEqual([{ id: 4, mode: 'followUp' }])
     expect(live.items).toEqual([
-      { kind: 'user', key: 'e1', text: 'まとめて' },
-      { kind: 'assistant', key: 'e2.0', text: '了解' },
+      { kind: 'user', key: 'e1', entryId: 1, text: 'まとめて' },
+      { kind: 'assistant', key: 'e2.0', entryId: 2, text: '了解' },
     ])
   })
 
@@ -73,10 +74,65 @@ describe('applyEvent', () => {
       event.thinking('る'),
       event.text('骨組み'),
     ])
-    expect(streaming.draft).toEqual({ thinking: '調べる', text: '骨組み' })
+    expect(streaming.draft).toEqual([
+      { type: 'thinking', text: '調べる' },
+      { type: 'text', text: '骨組み' },
+    ])
     const done = play([event.messageEnd(reply), event.entry(reply)], 2000, streaming)
     expect(done.draft).toBeUndefined()
     expect(done.items.map((item) => item.kind)).toEqual(['user', 'thinking', 'assistant'])
+  })
+
+  test('folds a nonempty start and positional edits exactly like the equivalent partial snapshot', () => {
+    const start = assistantMessage([block.text('Hello'), block.text('end')])
+    const partial = assistantMessage([
+      block.text('Hello world'),
+      block.thinking('why?'),
+      block.text('updated!'),
+    ])
+    const live = play([
+      { type: 'message_start', message: start },
+      {
+        type: 'message_update',
+        usage: start.usage,
+        changes: [
+          { type: 'thinking_start', contentIndex: 1, block: block.thinking('why') },
+          { type: 'thinking_delta', contentIndex: 1, delta: '?' },
+          { type: 'block', contentIndex: 2, block: block.text('updated') },
+          { type: 'text_delta', contentIndex: 2, delta: '!' },
+          { type: 'text_delta', contentIndex: 0, delta: ' world' },
+        ],
+      },
+    ])
+    expect(live.draft).toEqual(play([event.snapshot([], { partial })]).draft)
+    const replacement = assistantMessage([block.text('replaced')])
+    expect(
+      applyEvent(
+        live,
+        {
+          type: 'message_update',
+          usage: start.usage,
+          changes: [{ type: 'message', message: replacement }],
+        },
+        2000,
+      ).draft,
+    ).toEqual([{ type: 'text', text: 'replaced' }])
+  })
+
+  test('a head keeps only its suffix and a self-reset removes the old tools and transcript', () => {
+    const old = assistantEntry(1, [block.toolCall('old', 'web_fetch', {})])
+    const oldResult = toolResultEntry(2, 'old', 'web_fetch', 'discard')
+    const kept = assistantEntry(3, [block.toolCall('kept', 'web_fetch', {})])
+    const result = toolResultEntry(4, 'kept', 'web_fetch', 'retain')
+    const marker = { ...userEntry(5, 'summary'), head: kept.id }
+    const live = play([event.snapshot([old, oldResult, kept, result]), event.messageEnd(marker)])
+    expect(live).toEqual(play([event.snapshot([marker, kept, result])]))
+    const reset = userEntry(6, '')
+    const boundary = { ...reset, kind: 'pi.reset', head: reset.id }
+    const next = userEntry(7, 'new session')
+    expect(play([event.entry(boundary), event.messageEnd(next)], 2000, live)).toEqual(
+      play([event.snapshot([boundary, next])]),
+    )
   })
 
   test('tracks a tool call from its start to its result', () => {
@@ -96,9 +152,21 @@ describe('applyEvent', () => {
       ),
       4000,
     )
-    expect(done.tools['t1']).toEqual({ state: 'done', result: '5 件', durationMs: 2600 })
+    expect(done.tools['t1']).toEqual({
+      state: 'done',
+      result: '5 件',
+      resultEntryId: 3,
+      durationMs: 2600,
+    })
     expect(done.items).toEqual([
-      { kind: 'tool', key: 'e2.0', toolCallId: 't1', name: 'web_search', args: { query: 'alarm' } },
+      {
+        kind: 'tool',
+        key: 'e2.0',
+        entryId: 2,
+        toolCallId: 't1',
+        name: 'web_search',
+        args: { query: 'alarm' },
+      },
     ])
   })
 
@@ -108,18 +176,42 @@ describe('applyEvent', () => {
       event.entry(scheduledEntry(2, 'task-1', 5000)),
     ])
     expect(live.items).toEqual([
-      { kind: 'peer', key: 'e1', senderAgentId: 'kodama-id', hop: 1, text: '論文側をお願い' },
-      { kind: 'scheduled', key: 'e2', nominalAt: 5000 },
+      {
+        kind: 'peer',
+        key: 'e1',
+        entryId: 1,
+        senderAgentId: 'kodama-id',
+        hop: 1,
+        text: '論文側をお願い',
+      },
+      { kind: 'scheduled', key: 'e2', entryId: 2, nominalAt: 5000 },
     ])
   })
 
   test('follows the inbox of queued follow-ups', () => {
-    expect(play([event.inbox(3, 4)]).inbox).toEqual([3, 4])
+    expect(play([event.inbox(3, 4)]).inbox).toEqual([
+      { id: 3, mode: 'followUp' },
+      { id: 4, mode: 'followUp' },
+    ])
     expect(play([event.inbox(3, 4), event.inbox()]).inbox).toEqual([])
   })
 })
 
 describe('applyEvent on a snapshot mid-tool', () => {
+  test('committed calls wait for execution, including when a snapshot replaces the stream', () => {
+    const call = assistantEntry(2, [block.toolCall('t1', 'web_fetch', {})])
+    const live = play([event.runStart(1), event.messageEnd(call)])
+    const snapshot = play([
+      event.snapshot([call], { running: true, tools: [['t1', 'web_fetch', 'pending']] }),
+    ])
+    expect(live.tools['t1']).toMatchObject({ state: 'pending' })
+    expect(snapshot.tools).toEqual(live.tools)
+    expect(play([event.toolStart('t1', 'web_fetch', {})], 2000, live).tools['t1']?.state).toBe(
+      'running',
+    )
+    expect(play([event.runEnd(1)], 2000, live).tools['t1']?.state).toBe('error')
+  })
+
   test('keeps a historical call without a result failed during another run', () => {
     const call = assistantEntry(2, [block.toolCall('old', 'web_search', {})])
     const live = play([event.snapshot([call, userEntry(3, 'Next')], { running: true })])
@@ -148,7 +240,9 @@ describe('tool calls', () => {
   test('keep nulls and nested arrays in their arguments', () => {
     const args = { values: [null, [1, 2]], flag: null }
     const live = play([event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'x', args)]))])
-    expect(live.items).toEqual([{ kind: 'tool', key: 'e2.0', toolCallId: 't1', name: 'x', args }])
+    expect(live.items).toEqual([
+      { kind: 'tool', key: 'e2.0', entryId: 2, toolCallId: 't1', name: 'x', args },
+    ])
   })
 
   test('keep their duration when the result arrives again without one', () => {
@@ -182,8 +276,13 @@ describe('a reply the provider failed to give', () => {
   test('shows the provider error after the blocks, from a snapshot as well as live', () => {
     const entry = failedEntry(2, 'OpenAI API error (401): invalid_api_key')
     const expected = [
-      { kind: 'user', key: 'e1', text: 'こんにちは' },
-      { kind: 'failed', key: 'e2.failed', detail: 'OpenAI API error (401): invalid_api_key' },
+      { kind: 'user', key: 'e1', entryId: 1, text: 'こんにちは' },
+      {
+        kind: 'failed',
+        key: 'e2.failed',
+        entryId: 2,
+        detail: 'OpenAI API error (401): invalid_api_key',
+      },
     ]
     const snapshot = play([event.snapshot([userEntry(1, 'こんにちは'), entry])])
     expect(snapshot.items).toEqual(expected)

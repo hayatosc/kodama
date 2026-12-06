@@ -3,7 +3,6 @@
   import { Message, Streamdown, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
-  import { resolveTarget } from '../model/live.svelte.js'
   import {
     contactOutcome,
     contactRecipient,
@@ -60,9 +59,7 @@
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
       const recipient = contactRecipient(result)
-      const row = recipient
-        ? agents.find((agent) => agent.agentId === recipient)
-        : resolveTarget(agents, target)
+      const row = agents.find((agent) => agent.agentId === recipient)
       return [row?.displayName ?? recipient ?? target, contactOutcome(result)]
         .filter(Boolean)
         .join(' · ')
@@ -137,7 +134,7 @@
           args={item.args}
           result={progress.result}
         />
-      {:else if progress?.state !== 'running' || !live.running}
+      {:else if !progress || progress.state === 'error' || !live.running}
         <ToolCall
           class="w-full max-w-message"
           name={item.name}
@@ -152,7 +149,7 @@
           class="w-full max-w-message"
           name={item.name}
           summary={summaryOf(item, '')}
-          state="running"
+          state={progress.state}
           durationMs={0}
           args={item.args}
         />
@@ -166,12 +163,11 @@
       onresolve={(decision) => onresolve?.(call.approvalId, decision)}
     />
   {/each}
-  {#if live.draft?.thinking && !live.draft.text}
-    <Message role="thinking" typing>{lastLine(live.draft.thinking)}</Message>
-  {/if}
-  {#if live.draft?.text}
-    <Message role="assistant" streaming>
-      <Streamdown content={live.draft.text} streaming />
-    </Message>
-  {/if}
+  {#each live.draft ?? [] as block, index (index)}
+    {#if block?.type === 'thinking' && block.text}
+      <Message role="thinking" typing>{lastLine(block.text)}</Message>
+    {:else if block?.type === 'text' && block.text}
+      <Message role="assistant" streaming><Streamdown content={block.text} streaming /></Message>
+    {/if}
+  {/each}
 </div>

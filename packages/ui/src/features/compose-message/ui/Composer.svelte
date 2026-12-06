@@ -32,8 +32,7 @@
     /** Whether the agent is running now. */
     running?: boolean
     /**
-     * Messages the agent admitted behind the current run, oldest first. The agent runs them in
-     * order when the run ends; one cannot be taken back alone, only all of them by stopping.
+     * Inputs awaiting a boundary, in admission order; mode determines when they can run.
      */
     queue?: readonly QueuedMessage[]
     /** Enter: send now. While running, this steers the run (`whenBusy: 'steer'`). */
@@ -226,16 +225,20 @@
             {/if}
           </div>
           {#if queue.length > 0}
-            <ol class="flex flex-col gap-0.5">
-              {#each queue as item, index (item.submissionId)}
+            <ul class="flex flex-col gap-0.5">
+              {#each queue as item (item.submissionId)}
                 <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
-                  <span class="w-3.5 font-mono text-xs text-muted-foreground" aria-hidden="true"
-                    >{index + 1}</span
+                  <span class="shrink-0 text-xs text-muted-foreground"
+                    >{item.mode === 'steer'
+                      ? '割り込み'
+                      : item.mode === 'followUp'
+                        ? 'フォローアップ'
+                        : '書き込み'}</span
                   >
                   <span class="min-w-0 flex-1 truncate">{item.text}</span>
                 </li>
               {/each}
-            </ol>
+            </ul>
           {/if}
         </div>
       {/if}
@@ -251,6 +254,17 @@
       send()
     }}
   >
+    {#if running}
+      <Button
+        type="button"
+        size="icon-sm"
+        class="rounded-full"
+        aria-label="停止"
+        onclick={oncancel}
+      >
+        <Square class="fill-current" aria-hidden="true" />
+      </Button>
+    {/if}
     <textarea
       bind:value
       rows="1"
@@ -261,11 +275,7 @@
       disabled={unavailable !== undefined}
       class={promptInput}
       {onkeydown}></textarea>
-    {#if running && !typed}
-      <Button size="icon-sm" class="rounded-full" aria-label="停止" onclick={oncancel}>
-        <Square class="fill-current" aria-hidden="true" />
-      </Button>
-    {:else}
+    {#if !running || typed}
       <Button
         type="submit"
         size="icon-sm"
