@@ -114,8 +114,11 @@ export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentT
 }
 
 /** The providers of the catalog, in its order. */
-export function providerOptions(catalog: AgentCatalog): ComboboxOption[] {
-  return [...new Set(catalog.models.map((model) => model.provider))].map((value) => ({ value }))
+export function providerOptions(catalog: AgentCatalog, saved?: string): ComboboxOption[] {
+  const providers = new Set(catalog.models.map((model) => model.provider))
+  const options: ComboboxOption[] = [...providers].map((value) => ({ value }))
+  if (saved && !providers.has(saved)) options.unshift({ value: saved, disabled: true })
+  return options
 }
 
 /** A model the agent's saved settings name, which stays selectable even if the catalog dropped it. */

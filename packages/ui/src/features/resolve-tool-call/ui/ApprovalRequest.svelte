@@ -7,11 +7,13 @@
 
   let {
     call,
+    readOnly = false,
     onresolve,
     class: className,
   }: {
     /** One of `AgentService.deferredCalls`. */
     call: DeferredCallView
+    readOnly?: boolean
     /** 承認 or 拒否: the caller passes it to `resolveDeferredCall` with the request's ID. */
     onresolve: (decision: ResolveDeferredCallRequest['decision']) => void
     class?: string
@@ -42,14 +44,21 @@
       call.argumentsJson,
     )}</pre>
   {#if call.state === 'pending'}
+    {#if readOnly}
+      <p class="text-sm text-muted-foreground">
+        承認・拒否するにはエージェントを再開してください。
+      </p>
+    {/if}
     <div class="flex flex-wrap items-center justify-end gap-2">
       <span class="me-auto text-xs text-muted-foreground"
         >期限 <time datetime={new Date(call.expiresAt).toISOString()}
           >{formatDeadline(call.expiresAt)}</time
         ></span
       >
-      <Button variant="secondary" size="sm" onclick={() => onresolve('deny')}>拒否</Button>
-      <Button size="sm" onclick={() => onresolve('approve')}>承認</Button>
+      <Button variant="secondary" size="sm" disabled={readOnly} onclick={() => onresolve('deny')}
+        >拒否</Button
+      >
+      <Button size="sm" disabled={readOnly} onclick={() => onresolve('approve')}>承認</Button>
     </div>
   {:else}
     <p class="text-xs text-muted-foreground" role="status">

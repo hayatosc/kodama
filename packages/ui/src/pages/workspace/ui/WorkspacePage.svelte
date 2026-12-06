@@ -7,6 +7,7 @@
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
+  import { announce } from '#shared/lib/announce.js'
   import { reasonOf } from '#shared/lib/failure.js'
   import { readAgain } from '#shared/lib/read-again.js'
   import {
@@ -133,7 +134,10 @@
   })
 
   $effect(() => {
-    const timer = setInterval(() => void readAgain(registry), REGISTRY_REFRESH_MS)
+    const timer = setInterval(() => {
+      void readAgain(registry)
+      if (operations) void readAgain(operations)
+    }, REGISTRY_REFRESH_MS)
     return () => clearInterval(timer)
   })
 
@@ -272,10 +276,16 @@
   const outbox = createOutbox(
     async (agentId) => {
       const editor = editors.get(agentId)
-      const settled = await editor?.settle()
-      if (settled && settled !== 'saved') return settled
-      const shown = editor?.base.version
-      return (await applies.applied(agentId, shown)) ? 'saved' : 'unapplied'
+      if (!editor) return 'unsaved'
+      const shown = editor.base.version
+      const settled = await editor.settle()
+      if (settled !== 'saved') return settled
+      const state = await applies.applied(agentId, shown)
+      if (state === 'stale') {
+        reloads.reload(agentId)
+        void readAgain(tools)
+      }
+      return state
     },
     (message) => sendInput(message),
   )
@@ -303,6 +313,7 @@
     const outcome = await outbox.send(agentId, text, whenBusy)
     if (outcome.status === 'accepted') {
       live.remember(agentId, outcome.submissionId, text)
+      if (whenBusy === 'followUp') announce('メッセージが受け付けられました')
       return
     }
     if (outcome.status === 'failed') {
@@ -360,6 +371,7 @@
     if (outcome.status === 'accepted') {
       failed = failed.filter((each) => each.requestId !== requestId)
       live.remember(message.agentId, outcome.submissionId, message.content)
+      if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {
       toast('再送に失敗しました', {
         description: reasonOf(outcome.error),
@@ -372,12 +384,14 @@
     failed = failed.filter((each) => each.requestId !== requestId)
   }
 
-  function stopped(status: 'unsaved' | 'unapplied'): void {
+  function stopped(status: 'unsaved' | 'unapplied' | 'stale'): void {
     toast('送信を中止しました', {
       description:
         status === 'unsaved'
           ? '設定を保存できませんでした'
-          : '設定がまだエージェントに反映されていません',
+          : status === 'stale'
+            ? '設定が更新されました。最新の設定を確認してから再送してください'
+            : '設定がまだエージェントに反映されていません',
       variant: 'destructive',
     })
   }
@@ -395,7 +409,7 @@
   }
 
   async function decide(approvalId: string, decision: 'approve' | 'deny'): Promise<void> {
-    if (!currentAgentId) return
+    if (!currentAgentId || selected?.status !== 'active') return
     try {
       const page = approvals
       const result = await resolveApproval({ agentId: currentAgentId, approvalId, decision })
@@ -436,7 +450,8 @@
       if (operations) void readAgain(operations)
     },
     moreMemories: operations?.current?.moreMemories ?? false,
-    providers: tools.current && editing ? providerOptions(tools.current) : [],
+    providers:
+      tools.current && editing ? providerOptions(tools.current, editing.base.edit.provider) : [],
     models:
       tools.current && editing
         ? modelOptions(tools.current, editing.draft.provider, editing.base.edit)
@@ -493,19 +508,25 @@
     <Empty.Root class="max-w-md">
       <Empty.Media><Bird strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントはまだいません</Empty.Title>
-      {#if !ready}
+      {#if firstAgent.error}
+        <Empty.Description>作成に必要な認証情報を確認できませんでした。</Empty.Description>
+      {:else if !missing}
+        <Empty.Description>作成に必要な認証情報を確認しています。</Empty.Description>
+      {:else if !ready}
         <Empty.Description>
-          {missing === undefined
-            ? ''
-            : `${missing.join('、')} の`}認証情報を登録すると、最初のエージェントを作成できます。
+          {missing.join('、')} の認証情報を登録すると、最初のエージェントを作成できます。
         </Empty.Description>
       {/if}
       <Empty.Content>
-        {#if ready}
+        {#if firstAgent.error}
+          <Button size="sm" variant="secondary" onclick={() => void readAgain(firstAgent)}
+            >再試行</Button
+          >
+        {:else if ready}
           <Button size="sm" disabled={creatingFirst} onclick={() => void createFirst()}>
             最初のエージェントを作成
           </Button>
-        {:else}
+        {:else if missing}
           <Button
             size="sm"
             variant="secondary"
@@ -544,6 +565,19 @@
     onsettings={() => void openSettings()}
   >
     {#if currentAgentId}
+      {#if details?.error || tools.error}
+        <p role="status">
+          エージェントの設定またはモデル・ツール一覧を読み込めませんでした。
+          <Button
+            size="sm"
+            variant="secondary"
+            onclick={() => {
+              if (details?.error) void readAgain(details)
+              if (tools.error) void readAgain(tools)
+            }}>再試行</Button
+          >
+        </p>
+      {/if}
       {#if Object.values(registry.current?.unread ?? {}).includes(null)}
         <p role="status">
           未読件数を取得できないエージェントがあります。
@@ -568,6 +602,7 @@
         live={live.live(currentAgentId)}
         agents={agentsNow}
         approvals={approvals?.current?.calls ?? []}
+        readOnly={selected?.status !== 'active'}
         onresolve={(approvalId, decision) => void decide(approvalId, decision)}
       />
       {#if readable && cursor}

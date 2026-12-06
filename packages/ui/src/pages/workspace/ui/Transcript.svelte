@@ -12,6 +12,7 @@
     live,
     agents,
     approvals = [],
+    readOnly = false,
     onresolve,
   }: {
     /** The agent's conversation and run, from its events. */
@@ -20,6 +21,7 @@
     agents: readonly SidebarAgent[]
     /** `AgentService.deferredCalls`; pending ones wait at the end of the conversation. */
     approvals?: readonly DeferredCallView[]
+    readOnly?: boolean
     /** 承認 or 拒否 on a pending call. */
     onresolve?: (approvalId: string, decision: ResolveDeferredCallRequest['decision']) => void
   } = $props()
@@ -148,7 +150,11 @@
     {/if}
   {/each}
   {#each pending as call (call.approvalId)}
-    <ApprovalRequest {call} onresolve={(decision) => onresolve?.(call.approvalId, decision)} />
+    <ApprovalRequest
+      {call}
+      {readOnly}
+      onresolve={(decision) => onresolve?.(call.approvalId, decision)}
+    />
   {/each}
   {#if live.draft?.thinking && !live.draft.text}
     <Message role="thinking" typing>{lastLine(live.draft.thinking)}</Message>

@@ -117,7 +117,7 @@ describe('createApplyGate', () => {
     )
     const gate = createApplyGate(refresh, versions, options)
     gate.saved(agentId, 2, false)
-    expect(await gate.applied(agentId)).toBe(true)
+    expect(await gate.applied(agentId, 1)).toBe('saved')
     expect(reads()).toBe(3)
   })
 
@@ -131,26 +131,40 @@ describe('createApplyGate', () => {
       () => cached,
       options,
     )
-    expect(await gate.applied(agentId, 1)).toBe(false)
+    expect(await gate.applied(agentId, 1)).toBe('stale')
+  })
+
+  test('a newly applied external version stops sends, queues and retries until a deliberate resend', async () => {
+    const { refresh, versions } = registry({ desiredVersion: 2, appliedVersion: 2 })
+    const gate = createApplyGate(refresh, versions, options)
+    let shown = 1
+    const submit = vi.fn<Submit>(async () => ({ submissionId: 1 }))
+    const outbox = createOutbox(() => gate.applied(agentId, shown), submit)
+    await outbox.send(agentId, 'private', 'steer')
+    await outbox.send(agentId, 'queued', 'followUp')
+    await outbox.retry({ agentId, content: 'retry', requestId: 'kept', whenBusy: 'steer' })
+    expect(submit).not.toHaveBeenCalled()
+    shown = 2
+    expect((await outbox.send(agentId, 'private', 'steer')).status).toBe('accepted')
   })
 
   test('holds back a version the registry shows unapplied though nothing was saved here', async () => {
     const { refresh, versions } = registry({ desiredVersion: 2, appliedVersion: 1 })
-    expect(await createApplyGate(refresh, versions, options).applied(agentId)).toBe(false)
+    expect(await createApplyGate(refresh, versions, options).applied(agentId, 2)).toBe('unapplied')
   })
 
   test('holds back the version the pane shows when the registry has not caught up to it', async () => {
     const { refresh, versions } = registry({ desiredVersion: 1, appliedVersion: 1 })
     const gate = createApplyGate(refresh, versions, options)
-    expect(await gate.applied(agentId, 2)).toBe(false)
-    expect(await gate.applied(agentId, 1)).toBe(true)
+    expect(await gate.applied(agentId, 2)).toBe('unapplied')
+    expect(await gate.applied(agentId, 1)).toBe('saved')
   })
 
   test('stops waiting at once for a version the agent failed to apply', async () => {
     const { refresh, versions, reads } = registry({ desiredVersion: 2, appliedVersion: 1 })
     const gate = createApplyGate(refresh, versions, options)
     gate.saved(agentId, 2, true)
-    expect(await gate.applied(agentId)).toBe(false)
+    expect(await gate.applied(agentId, 2)).toBe('unapplied')
     expect(reads()).toBe(1)
   })
 
@@ -162,7 +176,7 @@ describe('createApplyGate', () => {
     )
     const gate = createApplyGate(refresh, versions, options)
     gate.saved(agentId, 2, true)
-    expect(await gate.applied(agentId)).toBe(true)
+    expect(await gate.applied(agentId, 3)).toBe('saved')
     expect(reads()).toBe(3)
   })
 
@@ -176,7 +190,7 @@ describe('createApplyGate', () => {
       () => ({ desiredVersion: 2, appliedVersion: 2 }),
       options,
     )
-    expect(await gate.applied(agentId, 2)).toBe(true)
+    expect(await gate.applied(agentId, 2)).toBe('saved')
     expect(reads).toBe(2)
   })
 
@@ -185,7 +199,7 @@ describe('createApplyGate', () => {
     const gate = createApplyGate(refresh, versions, options)
     gate.saved(agentId, 4, true)
     gate.saved(agentId, 5, false)
-    expect(await gate.applied(agentId)).toBe(true)
+    expect(await gate.applied(agentId, 5)).toBe('saved')
   })
 })
 

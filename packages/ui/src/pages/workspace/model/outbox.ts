@@ -108,31 +108,29 @@ export function createApplyGate(
       if (applyFailed) failed.set(agentId, Math.max(failed.get(agentId) ?? 0, version))
     },
     /**
-     * Waits until the agent has applied every version stored for it, including `shown`, the one
-     * the pane displays.
-     *
-     * @returns `false` when the agent failed to apply the newest of them, or has not caught up in
-     *   time.
+     * Waits for the settings shown at send time, including any edit saved here while settling.
+     * A newer external version needs a fresh operator decision, even when it already applied.
      */
-    async applied(agentId: string, shown = 0): Promise<boolean> {
+    async applied(agentId: string, shown: number): Promise<'saved' | 'stale' | 'unapplied'> {
+      const target = Math.max(shown, stored.get(agentId) ?? 0)
       for (let attempt = 0; ; attempt++) {
         if (attempt > 0) await wait(intervalMs)
         const state = await refresh().then(
           () => ({ each: versions(agentId) }),
           () => undefined,
         )
-        if (state !== undefined) {
-          const applied = state.each?.appliedVersion ?? 0
-          const target = Math.max(shown, stored.get(agentId) ?? 0, state.each?.desiredVersion ?? 0)
+        if (state?.each) {
+          const applied = state.each.appliedVersion
+          if (state.each.desiredVersion > target || applied > target) return 'stale'
           const failedAt = failed.get(agentId) ?? 0
-          if (applied >= target) {
+          if (applied === target) {
             if (failedAt <= applied) failed.delete(agentId)
-            return true
+            return 'saved'
           }
           // A newer version pending may still apply where an older one failed.
-          if (failedAt >= target) return false
+          if (failedAt >= target) return 'unapplied'
         }
-        if (attempt >= attempts) return false
+        if (attempt >= attempts) return 'unapplied'
       }
     },
   }
@@ -150,7 +148,7 @@ export type Outgoing = {
 export type SendOutcome =
   | { status: 'accepted'; submissionId: number }
   /** A settings save it waited for failed, or the agent has not applied it; nothing was sent. */
-  | { status: 'unsaved' | 'unapplied' }
+  | { status: 'unsaved' | 'unapplied' | 'stale' }
   /** The send failed, so whether the agent took it is unknown; retry it as the same message. */
   | { status: 'failed'; message: Outgoing; error: unknown }
   /** The same message is being sent already. */
@@ -164,7 +162,7 @@ export type SendOutcome =
  * @param submit - Sends one message.
  */
 export function createOutbox(
-  ready: (agentId: string) => Promise<SaveResult>,
+  ready: (agentId: string) => Promise<SaveResult | 'stale'>,
   submit: (message: Outgoing) => Promise<{ submissionId: number }>,
   newId: () => string = () => crypto.randomUUID(),
 ) {

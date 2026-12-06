@@ -1,6 +1,5 @@
 <script lang="ts">
   import { ArrowUp, Plus, Square } from '@lucide/svelte'
-  import { announce } from '#shared/lib/announce.js'
   import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -87,7 +86,6 @@
     if (!canQueue) return
     onqueue(typed)
     value = ''
-    announce('キューに追加しました')
   }
 
   /**

@@ -136,6 +136,7 @@ describe('settings', () => {
 
   it('offers each provider once and keeps a saved model the catalog no longer lists', () => {
     expect(providerOptions(catalog)).toEqual([{ value: 'openai' }, { value: 'xai' }])
+    expect(providerOptions(catalog, 'anthropic')[0]).toEqual({ value: 'anthropic', disabled: true })
     expect(modelOptions(catalog, 'openai')).toEqual([
       { value: 'gpt-6-luna', label: 'GPT-6 Luna' },
       { value: 'gpt-6-sol' },
