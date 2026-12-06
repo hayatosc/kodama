@@ -17,6 +17,8 @@ import type { McpEvidence, McpIntent } from './intents.service.ts'
 import { mcpConnectLink } from './operations.service.ts'
 import {
   failExpiredMcpRequests,
+  failInvalidMcpAttachment,
+  markMcpDeliveryAttempt,
   findMcpCompletedOauthForRequest,
   findMcpProposal,
   findMcpRequestById,
@@ -102,9 +104,12 @@ export async function recoverMcpRegistrations(call: ManagementCall, kek: string)
   await failExpiredMcpRequests(call.db, Date.now())
   const rows = await listUnnotifiedMcpRequests(call.db)
   for (const request of rows) {
+    await markMcpDeliveryAttempt(call.db, request.requestId, Date.now())
     try {
-      if (request.status === 'ready_for_discovery' && request.credentialId)
-        await completeMcpRegistration(call, kek, request.requestId, request.credentialId)
+      if (request.status === 'ready_for_discovery' && request.credentialId) {
+        if (!(await failInvalidMcpAttachment(call.db, request.requestId)))
+          await completeMcpRegistration(call, kek, request.requestId, request.credentialId)
+      }
       await call.env.AGENTS.getByName(request.sourceAgentId).mcpRegistrationNotice(
         request.requestId,
       )

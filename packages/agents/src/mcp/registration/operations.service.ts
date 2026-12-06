@@ -123,6 +123,7 @@ export async function manageMcp(
           name: input.name ?? server.name,
           endpoint: input.endpoint ?? server.endpoint,
           enabled: moved ? false : (input.enabled ?? server.enabled),
+          explicitlyDisabled: input.enabled === undefined ? null : Number(!input.enabled),
           revision: server.revision + (moved ? 1 : 0),
           catalogDigest: moved ? null : server.catalogDigest,
           catalogVersion: server.catalogVersion + 1,

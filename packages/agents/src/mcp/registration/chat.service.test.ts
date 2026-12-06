@@ -32,7 +32,12 @@ import {
   recoverMcpRegistrations,
 } from './chat.service.ts'
 import { rememberMcpIntent } from './intents.service.ts'
-import { findMcpRequestById } from './requests.repository.ts'
+import {
+  findMcpRequestById,
+  listUnnotifiedMcpRequests,
+  markMcpDeliveryAttempt,
+  markMcpRequestNotified,
+} from './requests.repository.ts'
 import * as serverWorkflows from './servers.service.ts'
 
 /** Agents of the running test; a completion notice starts a model turn that outlives the test. */
@@ -373,6 +378,11 @@ it.each(['server', 'credential'])(
       completeMcpRegistration(call, env.CREDENTIAL_KEK_V1, request.requestId, credentialId),
     ).rejects.toThrow()
     expect(fetcher).not.toHaveBeenCalled()
+    await recoverMcpRegistrations(call, env.CREDENTIAL_KEK_V1)
+    expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+      status: 'failed',
+      notifiedAt: expect.any(Number),
+    })
   },
 )
 
@@ -403,6 +413,27 @@ function completedTransaction(
     createdAt: request.createdAt,
   }
 }
+
+it('reaches new notices even when an entire earlier batch keeps failing delivery', async () => {
+  const { request } = await pendingRegistration()
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    ...request,
+    requestId: uuidv7(),
+    entryId: index + 2,
+    status: 'failed',
+  }))
+  await runBatch(
+    management,
+    rows.map((row) => insertMcpRequestWithStatusStatement(management, row)),
+  )
+  const before = await listUnnotifiedMcpRequests(management)
+  expect(before).toHaveLength(100)
+  for (const row of before) await markMcpDeliveryAttempt(management, row.requestId, Date.now())
+  const next = (await listUnnotifiedMcpRequests(management))[0]
+  expect(next).toBeDefined()
+  expect(before.some((row) => row.requestId === next?.requestId)).toBe(false)
+  for (const row of rows) await markMcpRequestNotified(management, row.requestId, Date.now())
+}, 30_000)
 
 it('recovers all 101 expired completed OAuth requests across bounded batches without exchange or assignment', async () => {
   const { call, evidence, request, serverId, fetcher } = await pendingRegistration()

@@ -15,4 +15,5 @@ SELECT
 FROM mcp_requests
 WHERE notified_at IS NULL
   AND status IN ('ready_for_discovery', 'discovered', 'failed')
+ORDER BY last_attempt_at, request_id
 LIMIT 100;

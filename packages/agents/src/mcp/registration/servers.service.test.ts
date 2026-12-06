@@ -20,7 +20,11 @@ import {
 import { disconnectMcp } from '../authorization/refresh.service.ts'
 import { mcpAgentGrant, putMcpBearer } from '../authorization/vault.service.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
-import { findMcpToolById } from './catalog.repository.ts'
+import {
+  findMcpToolById,
+  listMcpRevocationRecipients,
+  moveMcpRevocationCursor,
+} from './catalog.repository.ts'
 import { guardMcpSelection, mcpServer, registerMcpCatalog } from './catalog.service.ts'
 import { mcpCatalogNotices } from './notifications.service.ts'
 import { manageMcp, unassignMcp } from './operations.service.ts'
@@ -132,6 +136,48 @@ describe('MCP assignments', () => {
     })
     await expect(unassignMcp({ ...call, db }, agentId, server.serverId)).rejects.toThrow(/CHECK/iu)
     expect(await versionRow(management, agentId, assigned.version + 1)).toBeUndefined()
+  })
+
+  it('does not re-enable an explicitly disabled server when discovery publishes again', async () => {
+    const { call, agentId, server, selection } = await fixture()
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    const selected = (await desiredSettings(agentId)).mcp?.[0]
+    if (!selected) throw new Error('Missing selection')
+    const update = (enabled: boolean) =>
+      manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+        operation: 'update',
+        serverId: server.serverId,
+        enabled,
+      })
+    await update(false)
+    await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+      operation: 'discover',
+      serverId: server.serverId,
+    })
+    await expect(guardMcpSelection(management, agentId, selected)).rejects.toThrow()
+    await update(true)
+    expect(await guardMcpSelection(management, agentId, selected)).toMatchObject({
+      remoteName: 'read',
+    })
+  })
+
+  it('pages only desired selections that still reference an inactive credential', async () => {
+    const { call, server, selection, credential, agentId } = await fixture()
+    const second = await newAgentId()
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, { ...selection, agentId: second })
+    const unused = await putMcpBearer(management, env.CREDENTIAL_KEK_V1, server.serverId, 'unused')
+    await disconnectMcp(management, env.CREDENTIAL_KEK_V1, server.serverId, unused.credentialId)
+    await disconnectMcp(management, env.CREDENTIAL_KEK_V1, server.serverId, credential.credentialId)
+    const ids = [agentId, second].sort()
+    for (const id of ids) {
+      expect(await listMcpRevocationRecipients(management, 1)).toEqual([
+        { agentId: id, credentialId: credential.credentialId },
+      ])
+      await moveMcpRevocationCursor(management, id, credential.credentialId)
+    }
+    expect(await listMcpRevocationRecipients(management, 1)).toEqual([])
+    await moveMcpRevocationCursor(management, '', '')
   })
 
   it('removes only superseded grants on replacement and unassignment', async () => {

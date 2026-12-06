@@ -5,7 +5,7 @@
  * @module
  */
 import type { ManagementDb } from '../../control-plane/db.ts'
-import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
+import { parseEnum, prepareQuery, runChanges } from '../../lib/reylo.ts'
 import { queries } from './queries/index.ts'
 
 /** Allowed lifecycle states of a chat-originated MCP registration request. */
@@ -179,6 +179,16 @@ export async function updateMcpRequestRecoverFailed(
   requestId: string,
 ): Promise<void> {
   await queries.updateMcpRequestRecoverFailed.run(db, { requestId })
+}
+
+/** Fail only a still-pending attachment whose credential or registration is no longer live. */
+export async function failInvalidMcpAttachment(db: ManagementDb, requestId: string) {
+  return (await runChanges(db, queries.updateInvalidMcpAttachment, { requestId })) > 0
+}
+
+/** Put attempted work behind untouched requests even when a remote discovery keeps failing. */
+export async function markMcpDeliveryAttempt(db: ManagementDb, requestId: string, now: number) {
+  await queries.updateMcpDeliveryAttempt.run(db, { requestId, now })
 }
 
 /** Mark expired in-flight MCP registration requests failed as of `now`. */

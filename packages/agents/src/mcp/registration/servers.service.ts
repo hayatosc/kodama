@@ -27,6 +27,8 @@ import {
   insertMcpDefinitionIgnoreStatement,
   listMcpToolsByServer,
   markMcpToolsAbsentStatement,
+  listMcpRevocationRecipients,
+  moveMcpRevocationCursor,
   publishMcpServerStatement,
   recordMcpInspectionError,
   upsertMcpToolStatement,
@@ -35,13 +37,15 @@ import { mcpCatalogTools, mcpServer } from './catalog.service.ts'
 import { inspectMcpTool, mcpDigest } from './definitions.ts'
 import { consumeMcpIntent, mcpIntentAudit } from './intents.service.ts'
 import type { McpIntent } from './intents.service.ts'
-import { mcpNoticeRecipients, mcpRevocationRecipients } from './notifications.service.ts'
+import { mcpNoticeRecipients } from './notifications.service.ts'
 import { commitMcpProposalStatement, findMcpProposal } from './requests.repository.ts'
 
 /** Reconciliation and mutations project invalid selections into the existing durable inbox. */
 export async function notifyMcpAssignments(call: ManagementCall, serverId?: string) {
-  if (!serverId)
-    for (const recipient of await mcpRevocationRecipients(call.db)) {
+  if (!serverId) {
+    const pageSize = 100
+    const recipients = await listMcpRevocationRecipients(call.db, pageSize)
+    for (const recipient of recipients) {
       try {
         await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(
           recipient.credentialId,
@@ -50,6 +54,9 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
         /* The existing inbox deduplicates the next reconciliation attempt. */
       }
     }
+    const last = recipients.length === pageSize ? recipients.at(-1) : undefined
+    await moveMcpRevocationCursor(call.db, last?.agentId ?? '', last?.credentialId ?? '')
+  }
   for (const recipient of await mcpNoticeRecipients(call.db, serverId)) {
     try {
       await call.env.AGENTS.getByName(recipient.agentId).mcpCatalogNotice(recipient.serverId)

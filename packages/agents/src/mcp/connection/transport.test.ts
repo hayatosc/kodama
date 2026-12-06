@@ -117,6 +117,29 @@ describe('MCP Streamable HTTP', () => {
     expect(cancel).toHaveBeenCalledOnce()
   })
 
+  it.each([true, false])(
+    'dispatches a CR-terminated SSE result before EOF (closed: %s)',
+    async (closed) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode('data: {"jsonrpc":"2.0","id":1,"result":{}}\r\r'),
+          )
+          if (closed) controller.close()
+        },
+      })
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValue(
+            new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }),
+          ),
+      )
+      expect(await mcpRequest(session(), 'tools/call', {}, authorize, signal())).toEqual({})
+    },
+  )
+
   it('cancels an incomplete SSE stream and never replays the request', async () => {
     const abort = new AbortController()
     const cancel = vi.fn()

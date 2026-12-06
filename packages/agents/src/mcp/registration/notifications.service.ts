@@ -3,14 +3,12 @@
  *
  * @module
  */
-import * as v from 'valibot'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import type { CompletionNotice } from '../../extensions.ts'
 import {
   findMcpCredentialNotice,
   listMcpCatalogNotices,
   listMcpNoticeRecipients,
-  listMcpRevocationRecipients,
   markMcpServerStale,
 } from './catalog.repository.ts'
 
@@ -66,22 +64,6 @@ export async function mcpCredentialNotice(
     summary: `MCP credential ${credentialId} is unavailable (${row.mcpAuthState ?? row.status}). The operator must reconnect or remove its selections; no call was retried.`,
     artifactIds: [],
   }
-}
-
-/** Recover revocation delivery after its live assignment index has already been removed. */
-export async function mcpRevocationRecipients(db: ManagementDb) {
-  const rows = await listMcpRevocationRecipients(db)
-  const schema = v.object({ mcp: v.optional(v.array(v.object({ credentialId: v.string() }))) })
-  return rows
-    .filter((row) => {
-      const parsed: unknown = JSON.parse(row.settingsJson)
-      const result = v.safeParse(schema, parsed)
-      return (
-        result.success &&
-        result.output.mcp?.some((selection) => selection.credentialId === row.credentialId)
-      )
-    })
-    .map(({ agentId, credentialId }) => ({ agentId, credentialId }))
 }
 
 /** Recipients are explicit assignment holders, never all registered agents. */

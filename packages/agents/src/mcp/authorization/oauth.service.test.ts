@@ -12,7 +12,9 @@ import { closeMcpSession, mcpRequest } from '../connection/transport.ts'
 import { registerMcpCatalog } from '../registration/catalog.service.ts'
 import { mcpLoopbackRedirect } from './oauth-http.ts'
 import { completeMcpOAuth, startMcpOAuth } from './oauth.service.ts'
-import { manageMcpOAuth } from './operations.service.ts'
+import { claimMcpOAuthTransaction } from './oauth.repository.ts'
+import { manageMcpOAuth, recoverMcpOAuth } from './operations.service.ts'
+import { listMcpServerCredentials } from './vault.repository.ts'
 import { authorizeMcp, disconnectMcp, markMcpAuthenticationFailure } from './refresh.service.ts'
 import { mcpToken, putMcpBearer } from './vault.service.ts'
 
@@ -491,6 +493,38 @@ describe('MCP OAuth transactions', () => {
       completeMcpOAuth(management, kek, origin, { state, browserNonce, code: 'code' }),
     ).rejects.toThrow('mcp_auth_callback_invalid')
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
+  it('recovers a verifier left active after denial without changing the denial', async () => {
+    const { server } = await setup()
+    const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    await claimMcpOAuthTransaction(management, started.transactionId, 'denied')
+    const row = await getMcpOauthTransactionById(management, {
+      transactionId: started.transactionId,
+    })
+    if (!row) throw new Error('Missing transaction')
+    await recoverMcpOAuth(management)
+    expect(await findCredentialById(management, row.verifierId)).toMatchObject({
+      status: 'revoked',
+      ciphertext: null,
+    })
+    expect(
+      await getMcpOauthTransactionById(management, { transactionId: started.transactionId }),
+    ).toMatchObject({ status: 'denied' })
+  })
+
+  it('rejects an initial registration token for an unknown server without storing a credential', async () => {
+    const serverId = uuidv7()
+    await expect(
+      manageMcpOAuth(management, kek, origin, {
+        operation: 'initial-token',
+        serverId,
+        issuer,
+        registrationEndpoint: `${issuer}register`,
+        secret: 'fixture',
+      }),
+    ).rejects.toThrow('mcp_server_not_found')
+    expect(await listMcpServerCredentials(management, serverId)).toEqual([])
   })
 
   it('erases denied transactions without exchanging codes', async () => {

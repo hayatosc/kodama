@@ -195,6 +195,7 @@ async function readMcpEvents(
   let bytes = 0
   let pending = ''
   let event = ''
+  let afterCr = false
   const abort = () => {
     void reader.cancel().catch(() => undefined)
   }
@@ -213,11 +214,14 @@ async function readMcpEvents(
       if (bytes > MCP_MAX_BYTES) throw new Error('mcp_result_invalid')
       pending += decoder.decode(chunk.value, { stream: true })
       while (true) {
+        if (!pending) break
+        if (afterCr && pending.startsWith('\n')) pending = pending.slice(1)
+        afterCr = false
         const end = pending.search(/[\r\n]/u)
-        if (end < 0 || (pending[end] === '\r' && end === pending.length - 1)) break
+        if (end < 0) break
         const line = pending.slice(0, end)
-        const width = pending[end] === '\r' && pending[end + 1] === '\n' ? 2 : 1
-        pending = pending.slice(end + width)
+        afterCr = pending[end] === '\r'
+        pending = pending.slice(end + 1)
         if (line !== '') event += `${line}\n`
         else {
           for (const data of event === '' ? [] : sseData(`${event}\n`))

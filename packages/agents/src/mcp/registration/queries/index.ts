@@ -33,6 +33,7 @@ import insertMcpDefinitionIgnore from './insert_mcp_definition_ignore.sql'
 import insertMcpIntentIgnore from './insert_mcp_intent_ignore.sql'
 import insertMcpProposal from './insert_mcp_proposal.sql'
 import insertMcpRequest from './insert_mcp_request.sql'
+import insertMcpRevocationCursor from './insert_mcp_revocation_cursor.sql'
 import insertMcpServer from './insert_mcp_server.sql'
 import insertMcpToolUpsert from './insert_mcp_tool_upsert.sql'
 import listMcpAssignmentAgentIds from './list_mcp_assignment_agent_ids.sql'
@@ -51,6 +52,8 @@ import updateFailExpiredMcpRequests from './update_fail_expired_mcp_requests.sql
 import updateMarkMcpRequestNotified from './update_mark_mcp_request_notified.sql'
 import updateMarkMcpServerStale from './update_mark_mcp_server_stale.sql'
 import updateMarkMcpToolsAbsent from './update_mark_mcp_tools_absent.sql'
+import updateInvalidMcpAttachment from './update_invalid_mcp_attachment.sql'
+import updateMcpDeliveryAttempt from './update_mcp_delivery_attempt.sql'
 import updateMcpRequestAwaitingOwnerAuth from './update_mcp_request_awaiting_owner_auth.sql'
 import updateMcpRequestDiscovered from './update_mcp_request_discovered.sql'
 import updateMcpRequestReady from './update_mcp_request_ready.sql'
@@ -92,6 +95,7 @@ export const queries = {
   insertMcpIntentIgnore,
   insertMcpProposal,
   insertMcpRequest,
+  insertMcpRevocationCursor,
   insertMcpServer,
   insertMcpToolUpsert,
   listMcpAssignmentAgentIds,
@@ -110,6 +114,8 @@ export const queries = {
   updateMarkMcpRequestNotified,
   updateMarkMcpServerStale,
   updateMarkMcpToolsAbsent,
+  updateInvalidMcpAttachment,
+  updateMcpDeliveryAttempt,
   updateMcpRequestAwaitingOwnerAuth,
   updateMcpRequestDiscovered,
   updateMcpRequestReady,

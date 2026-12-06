@@ -5,6 +5,6 @@ SET catalog_digest = :catalogDigest,
     inspection_error = NULL,
     stale = :stale,
     updated_at = :updatedAt,
-    enabled = 1
+    enabled = NOT explicitly_disabled
 WHERE server_id = :serverId
   AND revision = :revision;

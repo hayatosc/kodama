@@ -59,6 +59,7 @@ export function updateMcpServerStatement(
     name: string
     endpoint: string
     enabled: boolean
+    explicitlyDisabled: number | null
     revision: number
     catalogDigest: string | null
     catalogVersion: number
@@ -293,8 +294,17 @@ export async function findMcpCredentialNotice(
 }
 
 /** List agent configs still referencing revoked MCP credentials. */
-export async function listMcpRevocationRecipients(db: ManagementDb) {
-  return queries.listMcpRevocationRecipients.run(db)
+export async function listMcpRevocationRecipients(db: ManagementDb, limit: number) {
+  return queries.listMcpRevocationRecipients.run(db, { limit })
+}
+
+/** Continue the next sweep after the last attempted recipient, or wrap after the last page. */
+export async function moveMcpRevocationCursor(
+  db: ManagementDb,
+  agentId: string,
+  credentialId: string,
+) {
+  await queries.insertMcpRevocationCursor.run(db, { agentId, credentialId })
 }
 
 /** List agents holding assignments on `serverId` (or all servers when `null`). */

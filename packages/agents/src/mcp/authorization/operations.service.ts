@@ -84,6 +84,7 @@ export async function manageMcpOAuth(
     case 'metadata':
       return mcpClientDocument(origin)
     case 'initial-token': {
+      await mcpServer(db, input.serverId)
       mcpEndpoint(input.issuer)
       mcpOAuthEndpoint(input.registrationEndpoint)
       const envelope = await mcpSecretInsert(
