@@ -290,6 +290,64 @@ describe('createOutbox', () => {
     ])
   })
 
+  test('Stop withdraws waiting sends, queues and retries only for that agent', async () => {
+    const settings = deferred<number>()
+    const submit = vi.fn<Submit>(async () => ({ submissionId: 1 }))
+    const outbox = createOutbox(() => settings.promise, submit, newId)
+    const waiting = [
+      outbox.send(agentId, 'send', 'steer'),
+      outbox.send(agentId, 'queue', 'followUp'),
+      outbox.retry({ agentId, content: 'retry', requestId: 'kept', whenBusy: 'steer' }),
+    ]
+    const other = outbox.send('other', 'unaffected', 'followUp')
+    const cancel = vi.fn(async () => {})
+    await outbox.stop(agentId, cancel)
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(await Promise.all(waiting)).toEqual(
+      Array.from({ length: 3 }, () => ({ status: 'stopped' })),
+    )
+    settings.resolve(2)
+    expect((await other).status).toBe('accepted')
+    expect(submit.mock.calls.map(([m]) => m.content)).toEqual(['unaffected'])
+    expect((await outbox.send(agentId, 'deliberate', 'steer')).status).toBe('accepted')
+  })
+
+  test('orders an admission, Stop and a new send without waiting for an unsubmitted message', async () => {
+    const settings = deferred<number>()
+    const admitted = deferred<{ submissionId: number }>()
+    const cancelled = deferred<void>()
+    const order: string[] = []
+    const outbox = createOutbox(
+      vi
+        .fn(ready)
+        .mockImplementationOnce(ready)
+        .mockImplementationOnce(() => settings.promise),
+      async ({ content }) => {
+        order.push(content)
+        return admitted.promise
+      },
+      newId,
+    )
+    const first = outbox.send(agentId, 'admit', 'steer')
+    await vi.waitFor(() => expect(order).toEqual(['admit']))
+    const pending = outbox.send(agentId, 'waiting', 'followUp')
+    const stop = outbox.stop(agentId, async () => {
+      order.push('stop')
+      await cancelled.promise
+    })
+    const next = outbox.send(agentId, 'new', 'steer')
+    expect(await pending).toEqual({ status: 'stopped' })
+    expect(order).toEqual(['admit'])
+    admitted.resolve({ submissionId: 1 })
+    await first
+    await vi.waitFor(() => expect(order).toEqual(['admit', 'stop']))
+    cancelled.resolve()
+    await stop
+    await next
+    settings.resolve(2)
+    expect(order).toEqual(['admit', 'stop', 'new'])
+  })
+
   test('does not retry a send still in flight', async () => {
     const first = deferred<{ submissionId: number }>()
     const submit = vi.fn<Submit>(() => first.promise)

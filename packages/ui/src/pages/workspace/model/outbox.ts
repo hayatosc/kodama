@@ -151,6 +151,8 @@ export type SendOutcome =
   | { status: 'unsaved' | 'unapplied' | 'stale' }
   /** The send failed, so whether the agent took it is unknown; retry it as the same message. */
   | { status: 'failed'; message: Outgoing; error: unknown }
+  /** Stop withdrew this attempt before admission. */
+  | { status: 'stopped' }
   /** The same message is being sent already. */
   | { status: 'sending' }
 
@@ -168,16 +170,37 @@ export function createOutbox(
   ) => Promise<{ submissionId: number } | 'stale'>,
   newId: () => string = () => crypto.randomUUID(),
 ) {
-  const sending = new Set<string>()
+  const sending = new Map<
+    string,
+    { agentId: string } & ({ withdraw: () => void } | { admission: Promise<unknown> })
+  >()
+  const stopping = new Map<string, Promise<void>>()
 
   async function dispatch(message: Outgoing): Promise<SendOutcome> {
     if (sending.has(message.requestId)) return { status: 'sending' }
-    sending.add(message.requestId)
+    const { agentId, requestId } = message
+    const withdrawn = Promise.withResolvers<'stopped'>()
+    let stopped = false
+    sending.set(requestId, {
+      agentId,
+      withdraw() {
+        stopped = true
+        withdrawn.resolve('stopped')
+      },
+    })
     try {
-      const settings = await ready(message.agentId).catch(() => 'unsaved' as const)
+      const settings = await Promise.race([
+        withdrawn.promise,
+        Promise.all([stopping.get(agentId)?.catch(() => {}), ready(agentId)])
+          .then(([, version]) => version)
+          .catch(() => 'unsaved' as const),
+      ])
+      if (stopped) return { status: 'stopped' }
       if (typeof settings !== 'number') return { status: settings }
       try {
-        const accepted = await submit({ ...message, expectedVersion: settings })
+        const admission = submit({ ...message, expectedVersion: settings })
+        sending.set(requestId, { agentId, admission })
+        const accepted = await admission
         return accepted === 'stale'
           ? { status: 'stale' }
           : { status: 'accepted', submissionId: accepted.submissionId }
@@ -196,5 +219,23 @@ export function createOutbox(
     },
     /** Sends a message whose send failed again, as the same message. */
     retry: dispatch,
+    /** Withdraws undispatched work now; orders cancellation between earlier and later admissions. */
+    async stop(agentId: string, cancel: (agentId: string) => Promise<void>): Promise<void> {
+      const before: Promise<unknown>[] = []
+      const previous = stopping.get(agentId)
+      if (previous) before.push(previous)
+      for (const entry of sending.values()) {
+        if (entry.agentId !== agentId) continue
+        if ('withdraw' in entry) entry.withdraw()
+        else before.push(entry.admission)
+      }
+      const done = Promise.allSettled(before).then(() => cancel(agentId))
+      stopping.set(agentId, done)
+      try {
+        await done
+      } finally {
+        if (stopping.get(agentId) === done) stopping.delete(agentId)
+      }
+    },
   }
 }

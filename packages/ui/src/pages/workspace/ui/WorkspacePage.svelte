@@ -370,7 +370,7 @@
     // is free and in the agent's unsent list otherwise, never over a newer draft.
     if (!(drafts[agentId] ?? '').trim()) drafts[agentId] = text
     else unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy }]
-    stopped(agentId, outcome.status)
+    if (outcome.status !== 'stopped') stopped(agentId, outcome.status)
   }
 
   /** Messages stopped before they were sent while the input held another draft. */
@@ -418,7 +418,8 @@
         description: reasonOf(outcome.error),
         variant: 'destructive',
       })
-    } else if (outcome.status !== 'sending') stopped(message.agentId, outcome.status)
+    } else if (outcome.status !== 'sending' && outcome.status !== 'stopped')
+      stopped(message.agentId, outcome.status)
   }
 
   function discard(requestId: string): void {
@@ -444,7 +445,7 @@
   async function cancel(): Promise<void> {
     if (!currentAgentId) return
     try {
-      await cancelRun(currentAgentId)
+      await outbox.stop(currentAgentId, cancelRun)
     } catch (error) {
       toast('停止できませんでした', {
         description: reasonOf(error),
