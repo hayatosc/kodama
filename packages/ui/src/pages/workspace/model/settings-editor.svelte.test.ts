@@ -23,6 +23,7 @@ function setup() {
   const editor = createSettingsEditor(
     remote,
     (a, b) => a === b,
+    (draft) => draft,
     write,
     async () => remote,
     () => {},

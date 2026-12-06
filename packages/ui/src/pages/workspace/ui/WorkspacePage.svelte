@@ -39,6 +39,7 @@
     parseAgentFrame,
     providerOptions,
     reconnectDelay,
+    rebaseEdit,
     sameEdit,
     selectedAgentOf,
     sendRefusal,
@@ -193,6 +194,7 @@
         createSettingsEditor<Edit>(
           initial,
           sameEdit,
+          rebaseEdit,
           async (expectedVersion, edit, requestId) => {
             const stored = await saveSettings({ agentId, requestId, expectedVersion, ...edit })
             if (stored === 'conflict') return stored

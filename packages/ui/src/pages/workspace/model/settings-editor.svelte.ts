@@ -7,6 +7,7 @@ type Version<Edit> = { version: number; edit: Edit }
 export function createSettingsEditor<Edit>(
   initial: Version<Edit>,
   same: (left: Edit, right: Edit) => boolean,
+  rebase: (draft: Edit, latest: Edit) => Edit,
   write: (
     version: number,
     edit: Edit,
@@ -98,7 +99,7 @@ export function createSettingsEditor<Edit>(
       }
     }
     base = latest
-    if (!keep) draft = base.edit
+    draft = keep ? rebase(draft, base.edit) : base.edit
     conflict = retryNeeded = false
     retries = 0
     schedule()

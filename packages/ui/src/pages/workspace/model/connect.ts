@@ -185,6 +185,25 @@ export function editOf(settings: AgentSettings, tools: readonly AgentTool[]): Se
   return { provider: settings.model.provider, modelId: settings.model.modelId, tools }
 }
 
+/** Reapplies pane controls to the latest rows without copying obsolete MCP assignments. */
+export function rebaseEdit(
+  draft: { provider: string; modelId: string; tools: AgentTool[] },
+  latest: { tools: AgentTool[] },
+) {
+  const controls = new Map(
+    draft.tools.filter((tool) => !tool.external).map((tool) => [tool.name, tool]),
+  )
+  return {
+    ...draft,
+    tools: latest.tools.map((row) => {
+      const control = controls.get(row.name)
+      return !control || row.external
+        ? row
+        : { ...row, enabled: row.locked ? row.enabled : control.enabled, policy: control.policy }
+    }),
+  }
+}
+
 /** Whether two edits ask for the same settings. */
 export function sameEdit(a: SettingsEdit, b: SettingsEdit): boolean {
   const key = (edit: SettingsEdit) =>
@@ -202,7 +221,11 @@ export function sameEdit(a: SettingsEdit, b: SettingsEdit): boolean {
  */
 export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSettings {
   const external = new Set(settings.mcp?.map((selection) => selection.modelName))
-  const editable = edit.tools.filter((tool) => !external.has(tool.name))
+  const editable = edit.tools.filter(
+    (tool) =>
+      !external.has(tool.name) &&
+      (!tool.locked || MEMORY_TOOLS.some(({ name }) => name === tool.name)),
+  )
   const registered = editable.filter((tool) => tool.locked !== true)
   const listed = new Set(registered.map((tool) => tool.name))
   return {

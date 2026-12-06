@@ -8,6 +8,7 @@ import {
   modelOptions,
   parseAgentFrame,
   reconnectDelay,
+  rebaseEdit,
   RECONNECT_MAX_MS,
   HEALTHY_STREAM_MS,
   providerOptions,
@@ -224,6 +225,36 @@ describe('settings', () => {
     expect(next.tools).not.toContain('mcp_off')
     expect(next.toolPolicy?.['mcp_search']).toBe('ask')
     expect(next.toolPolicy?.['mcp_off']).toBeUndefined()
+  })
+
+  it('keeps a model draft on newly assigned rows and does not restore a removed MCP policy', () => {
+    const selection = {
+      serverId: 's',
+      serverRevision: 1,
+      toolId: 't',
+      modelName: 'old',
+      credentialId: 'c',
+      digest: 'd',
+    }
+    const original = {
+      ...settings,
+      tools: ['old'],
+      mcp: [selection],
+      toolPolicy: { old: 'ask' as const },
+    }
+    const latest = {
+      ...settings,
+      mcp: [{ ...selection, modelName: 'new' }],
+      toolPolicy: { new: 'deny' as const },
+    }
+    const draft = { provider: 'xai', modelId: 'grok-4.3', tools: toolRows(catalog, original) }
+    const rebased = rebaseEdit(draft, { tools: toolRows(catalog, latest) })
+    expect(rebased.tools.filter((row) => row.external)).toMatchObject([
+      { name: 'new', enabled: false, policy: 'deny' },
+    ])
+    expect(applyEdit(latest, rebased).model).toMatchObject({ provider: 'xai', modelId: 'grok-4.3' })
+    expect(applyEdit(latest, rebased).toolPolicy).not.toHaveProperty('old')
+    expect(applyEdit(latest, draft).toolPolicy).not.toHaveProperty('old')
   })
 
   it('applies an edit to the model, enabled tools, and policies, and keeps the rest', () => {
