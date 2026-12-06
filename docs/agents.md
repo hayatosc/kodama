@@ -25,7 +25,7 @@ packages/agents/
   cloudflare.config.ts      Worker, Durable Object exports, bindings, secrets, cron trigger
   sql/
     memory/migrations/      long-term memory D1 SQL migrations
-    management/migrations/  management D1 SQL migrations: registry, versions, principals, audit
+    management/migrations/  management D1 SQL migrations: registry, versions, provenance, audit
     durable-object/migrations/
                             migrations of kodama's tables in each object's SQLite
     pi-tables.sql           Pi Durable table schema for Reylo static typechecking
@@ -328,14 +328,12 @@ memory ([memory.md](memory.md)). `kodama-management` (`MANAGEMENT_DB`, schema in
 [`sql/management/migrations/`](../packages/agents/sql/management/migrations/)) holds the source of
 truth for agents:
 
-| Table                   | Contents                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------- |
-| `agents`                | the registry: ID, object name, kind, display name, slug, state, versions, owner |
-| `agent_config_versions` | immutable configuration versions, numbered per agent                            |
-| `principals`            | who may call management RPC: people, service tokens, and agents                 |
-| `agent_members`         | roles on one agent                                                              |
-| `system_settings`       | `install_id` (lazy), the sweep cursors, and the latest consistency report       |
-| `audit_log`             | append-only changes, written in the batch of the change, keyed by `op_id`       |
+| Table                   | Contents                                                                  |
+| ----------------------- | ------------------------------------------------------------------------- |
+| `agents`                | the registry: ID, object name, kind, display name, slug, state, versions  |
+| `agent_config_versions` | immutable configuration versions, numbered per agent                      |
+| `system_settings`       | `install_id` (lazy), the sweep cursors, and the latest consistency report |
+| `audit_log`             | append-only changes, written in the batch of the change, keyed by `op_id` |
 
 Only the agents Worker binds either database. The UI Worker binds no D1 and reaches both through
 RPC. Foreign keys are declared and enforced by D1, and every change is one `batch()`, so a violation
@@ -520,35 +518,29 @@ changes. The seed then applies the memory agent's version.
 The default `AgentService` ([`src/index.ts`](../packages/agents/src/index.ts)) serves management and
 conversation RPC through one service binding. Its management methods call the functions in
 `src/control-plane/workflows/`; there is no separate named Worker entrypoint. The calling Worker
-authenticates its caller and passes it as `actor: { kind: 'user' | 'service' | 'agent', externalId }`,
-and `AgentService` trusts it. People, services, and agents call alike: any agent can create,
-rename, and configure agents, as a person can from the UI or the CLI, and no kind is refused or
-limited for being that kind. An actor becomes a `principals` row on its first call, and that row
-is recorded as the author of versions, the owner of agents it creates, and the actor of audit
-rows; a disabled principal is refused with `forbidden:`. Roles and permissions are issue #7.
+authenticates the operator before forwarding a request over the private binding. Methods do not take an actor argument. Versions and audit records use `operator` or `system` as provenance; there are no principal or membership rows. See [Single-operator installation](single-operator.md).
 
-| Method                                                             | Result                                                                       |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `getInstallationId(actor)`                                         | lazily initialized stable installation UUID, without creating agents         |
-| `seed()`                                                           | the starting rows; `{ installId, memoryAgentId }`                            |
-| `seedProviders()`                                                  | the providers `seed` needs an active credential for                          |
-| `createAgent(actor, { requestId, displayName, slug?, settings? })` | a new working agent with a server-issued UUID v7                             |
-| `listAgents(actor, { kind?, status? })`                            | registry rows, newest first                                                  |
-| `getAgent(actor, agentId)`                                         | one registry row                                                             |
-| `resolveAgent(actor, ref)`                                         | the agent a UUID, slug, or unique prefix names                               |
-| `renameAgent(actor, agentId, { displayName?, slug? })`             | the row after the change; `slug: null` removes the slug                      |
-| `getConfig(actor, agentId)`                                        | the desired version                                                          |
-| `updateConfig(actor, agentId, request)`                            | `{ version, apply }` (see [Configuration versions](#configuration-versions)) |
-| `rollbackConfig(actor, agentId, request)`                          | `{ version, apply }`                                                         |
-| `configHistory(actor, agentId, page)`                              | versions, newest first                                                       |
-| `pauseAgent(agentId)`, `resumeAgent(agentId)`                      | the row after the move (see [Lifecycle](#lifecycle))                         |
-| `archiveAgent(agentId)`, `restoreAgent(agentId)`                   | the row after the move                                                       |
-| `deleteAgent(agentId)`                                             | the `deleting` row, with `purgeAfter`                                        |
-| `consistencyReport()`, `checkConsistency()`                        | the latest (or a new) [consistency](#consistency-check) report               |
-| `catalog()`                                                        | the registered optional tools and the models of providers with a credential  |
+| Method                                                      | Result                                                                       |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `getInstallationId()`                                       | lazily initialized stable installation UUID, without creating agents         |
+| `seed()`                                                    | the starting rows; `{ installId, memoryAgentId }`                            |
+| `seedProviders()`                                           | the providers `seed` needs an active credential for                          |
+| `createAgent({ requestId, displayName, slug?, settings? })` | a new working agent with a server-issued UUID v7                             |
+| `listAgents({ kind?, status? })`                            | registry rows, newest first                                                  |
+| `getAgent(agentId)`                                         | one registry row                                                             |
+| `resolveAgent(ref)`                                         | the agent a UUID, slug, or unique prefix names                               |
+| `renameAgent(agentId, { displayName?, slug? })`             | the row after the change; `slug: null` removes the slug                      |
+| `getConfig(agentId)`                                        | the desired version                                                          |
+| `updateConfig(agentId, request)`                            | `{ version, apply }` (see [Configuration versions](#configuration-versions)) |
+| `rollbackConfig(agentId, request)`                          | `{ version, apply }`                                                         |
+| `configHistory(agentId, page)`                              | versions, newest first                                                       |
+| `pauseAgent(agentId)`, `resumeAgent(agentId)`               | the row after the move (see [Lifecycle](#lifecycle))                         |
+| `archiveAgent(agentId)`, `restoreAgent(agentId)`            | the row after the move                                                       |
+| `deleteAgent(agentId)`                                      | the `deleting` row, with `purgeAfter`                                        |
+| `consistencyReport()`, `checkConsistency()`                 | the latest (or a new) [consistency](#consistency-check) report               |
+| `catalog()`                                                 | the registered optional tools and the models of providers with a credential  |
 
-`createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
-and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. The activation and its `agent.activate` audit row are written only while the row is still `provisioning`, so a delete that lands first leaves no activation. Reusing
+`createAgent` writes the registry row (`provisioning`), version 1, and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. The activation and its `agent.activate` audit row are written only while the row is still `provisioning`, so a delete that lands first leaves no activation. Reusing
 `requestId` returns the first agent. Registry rows carry `desiredVersion`, `appliedVersion`, and
 `pending`.
 
@@ -605,23 +597,22 @@ and `send_outbox` enabled, `sharedSpaces` `["global"]`, and both memory policies
 
 [`src/control-plane/versions.service.ts`](../packages/agents/src/control-plane/versions.service.ts) writes versions:
 
-- `updateConfig(actor, agentId, { requestId, settings, expectedVersion, comment })` writes version
+- `updateConfig(agentId, { requestId, settings, expectedVersion, comment })` writes version
   `expectedVersion + 1`. One `batch()` inserts the version, moves `current_version`, and appends the
   audit row. The version's primary key is the optimistic lock: of two updates from the same
   version, exactly one succeeds, and the other fails with `version_conflict:` and leaves nothing
   behind. Reusing `requestId` returns the first write, even when the settings differ, so each
   intended change needs its own `requestId`.
-- `rollbackConfig(actor, agentId, { requestId, toVersion, expectedVersion })` writes the content of
+- `rollbackConfig(agentId, { requestId, toVersion, expectedVersion })` writes the content of
   `toVersion` as a new version; versions are never changed or removed.
-- `configHistory(actor, agentId, { before, limit })` lists versions newest first, with author,
-  comment, and time, and `getConfig(actor, agentId)` returns the desired version.
+- `configHistory(agentId, { before, limit })` lists versions newest first, with provenance,
+  comment, and time, and `getConfig(agentId)` returns the desired version.
 
 ```ts
 import { v7 as uuidv7 } from 'uuid'
 
-const actor = { kind: 'user', externalId: 'you@example.com' } as const
-const { version, settings } = await env.AGENT_SERVICE.getConfig(actor, agentId)
-await env.AGENT_SERVICE.updateConfig(actor, agentId, {
+const { version, settings } = await env.AGENT_SERVICE.getConfig(agentId)
+await env.AGENT_SERVICE.updateConfig(agentId, {
   requestId: uuidv7(),
   settings: { ...settings, model: { provider: 'xai', modelId: 'grok-4.3' }, thinkingLevel: 'low' },
   expectedVersion: version,
@@ -806,7 +797,8 @@ and forwards to the agent's Durable Object:
 | `submission(agentId, requestId)`                                | Submission status, or `undefined`                               |
 | `snapshot(agentId)`                                             | Committed user/assistant messages and `busy`                    |
 | `attention(agentId)`                                            | Current execution, contact, and approval waits                  |
-| `deferredCalls(agentId)`                                        | Recent and pending deferred tool call approvals                 |
+| `deferredCalls(agentId)`                                        | Up to 50 recent deferred calls in any state                     |
+| `pendingApprovals(agentId, { cursor?, limit? })`                | Pending approvals in ID order, with a continuation cursor       |
 | `resolveDeferredCall(agentId, { approvalId, decision, note? })` | Record approval/denial and queue inbox resume                   |
 | `cancel(agentId)`                                               | Stop current work; resolves once idle                           |
 | `notifications(agentId, query?)`                                | Newest-first bounded agent-wide inbox                           |
@@ -1479,7 +1471,7 @@ this allowance to new errors or timeouts; keep rejection assertions and the obje
 | `src/control-plane/workflows/agents.service.test.ts` | creation, renames, listing, versions, conflicts, rollback     |
 | `src/control-plane/workflows/seed.service.test.ts`   | the seed, the first agent, the memory agent's versions        |
 | `src/control-plane/registry.service.test.ts`         | admission without object storage, and resolving references    |
-| `src/control-plane/audit.service.test.ts`            | principal actors, audit pagination, and metadata filtering    |
+| `src/control-plane/audit.service.test.ts`            | audit provenance, pagination, and metadata filtering          |
 | `src/control-plane/db.test.ts`                       | D1 behavior and migrated management schema parity             |
 | `src/agent/local-db/local.test.ts`                   | Durable Object local SQLite migration parity                  |
 | `src/agent/runtime/config-apply.test.ts`             | applying at idle, convergence, partial failures, restrictions |
@@ -1524,9 +1516,8 @@ a transitive dependency.
 
 ## Usage and audit reads
 
-The same `AgentService` exposes `usage(actor, query)` for daily per-agent/per-credential catalog
-amounts and `audit(actor, query)` for descending, cursor-paged management events. Both require an
-active registered caller; they do not introduce a second administration service or owner-only ACL.
+The same `AgentService` exposes `usage(query)` for daily per-agent/per-credential catalog
+amounts and `audit(query)` for descending, cursor-paged management events. Both use the same private binding as configuration RPC.
 Credential summaries include effective expiry, daily-ingested last use, committed refresh time and
 safe refresh failure health, without decrypting secrets during reads. See [usage.md](usage.md) for
 attribution, aggregation and completeness, and [credentials.md](credentials.md#usage-audit-and-credential-health)
@@ -1609,7 +1600,7 @@ contract with `import type` from `@kodama/agents/protocol` only.
   the registry with unread counts, an agent's configuration, reservations, notifications,
   memories, and deferred calls, `catalog()`, `sendMessage`, `cancel`, `resolveDeferredCall`, and a
   model-and-tools edit written with `updateConfig` on top of the version it was made from. Edits
-  save one at a time, each on the version the one before it stored. The browser issues a new
+  save one at a time per agent. A newer draft survives a failed write. An external version change pauses autosave until the operator reloads the settings or reapplies the draft on that version. The browser issues a new
   `requestId` for every message it sends. A send that fails is listed above the input, where
   再送 sends it again under its own ID and 破棄 drops it; typing the text again sends a new message.
   A message waits for the settings edits made before it, and is not sent while a save failed or
@@ -1640,10 +1631,9 @@ contract with `import type` from `@kodama/agents/protocol` only.
 ## Security
 
 - The agent Worker has no public HTTP interface. Only server Workers call its service-binding RPC.
-  A UI Worker must authenticate users and authorize their access to agent IDs.
+  A UI Worker must authenticate the operator before forwarding requests.
 - Only the agents Worker binds D1. The UI Worker never binds a D1 database; it reaches the
-  registry and configuration through `AgentService`, which checks principals on management calls
-  other than `seed`.
+  registry and configuration through the private `AgentService` binding.
 - `AgentService` admits only registered working agents, so an unknown or mistyped ID never creates
   an object.
 - Provider credentials are encrypted D1 rows, outside settings and RPC results. Only

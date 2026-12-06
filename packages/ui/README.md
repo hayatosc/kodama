@@ -72,7 +72,7 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   says why the agent takes no messages now (paused, archived, provisioning, or dedicated) instead
   of taking text.
 - `src/features/resolve-tool-call/`: `ui/ApprovalRequest.svelte`, a tool call the agent deferred
-  for approval (`deferredCalls`), with 承認 and 拒否 for `resolveDeferredCall`.
+  for approval (`pendingApprovals`, with paging), with 承認 and 拒否 for `resolveDeferredCall`.
 - `src/widgets/agent-sidebar/`: `ui/Sidebar.svelte`, the agent list in the left pane, from the
   registry rows (`listAgents`): the main agent the operator picked, the working agents, and the
   dedicated ones. Its rows are buttons that choose an agent by ID until the app has a route for
@@ -110,9 +110,7 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   holds a message until the settings edits before it are saved and the agent runs on the newest
   stored version, which the registry, read again before each send, shows, waiting a few seconds
   for a version stored while the agent was busy (and stopping when a save fails, or the newest
-  version failed to apply or is not applied by then); builds each save on the version its edit was
-  typed on, advanced only by the saves before it from the same pane, so a version stored elsewhere
-  meanwhile is reported as a conflict rather than overwritten; and gives each message a
+  version failed to apply or is not applied by then). `model/settings-editor.svelte.ts` keeps each agent's draft through failed saves. When another writer changes the version, autosave waits for the operator to reload it or reapply the draft. Each message carries a
   `requestId` that a retry after a lost answer reuses, so it is admitted once. A message stopped
   before it was sent goes back to the input when that is empty, and otherwise to the agent's list
   of unsent messages above it. `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and the Composer into

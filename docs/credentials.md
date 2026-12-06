@@ -1,13 +1,11 @@
 # Credential operations
 
 Provider credentials belong to the management D1 vault. The only Worker encryption secret is
-`CREDENTIAL_KEK_V1`. The default `AgentService` uses the common registered-caller contract, including
-registered agents; credential ownership is metadata, not an extra administration role. Results
+`CREDENTIAL_KEK_V1`. The private service binding is the management boundary; its caller authenticates the operator before forwarding requests. Results
 contain metadata, fingerprints and last four characters only. Never paste secrets into a conversation,
 configuration, shell argument or log. There is no public management HTTP endpoint.
 
-Ownership is stored only as `owner_id`: NULL means installation, otherwise principal. Both outward
-`ownerScope` and encryption AAD derive that scope from the ID. `lastUsedAt` is the latest start time
+Credentials belong to the installation, with no per-user ownership field. `lastUsedAt` is the latest start time
 of a credential-associated outer model invocation, updated by daily usage ingestion; null means
 none has been aggregated. It is not an exact per-HTTP-dispatch timestamp. Coverage lists the
 agents whose desired or applied version uses the credential's provider.
@@ -169,15 +167,14 @@ the runtime. Client/request configuration errors require repair, not merely anot
 
 ## Usage, audit and credential health
 
-`AgentService.usage(actor, query)` reads daily catalog-priced USD, keeping pay-as-you-go cost separate
+`AgentService.usage(query)` reads daily catalog-priced USD, keeping pay-as-you-go cost separate
 from subscription API-equivalent reference amounts. Unknown/partial measurements and daily freshness
 are explicit; these are not provider invoices. See [Usage accounting](usage.md).
 
-`AgentService.audit(actor, { targetId?, before?, limit? })` lists management events newest first.
+`AgentService.audit({ targetId?, before?, limit? })` lists management events newest first.
 `before` is an exclusive sequence cursor, default page size is 50, maximum 200. A returned
 `nextCursor` continues the same target filter; null ends the current page sequence. Audit reads use
-the same active registered-caller contract as other management methods, not per-owner ACLs, and do
-not append audit events. Human/agent actions carry a principal ID; system actions carry null.
+the same private binding as other management methods and do not append audit events. Events record `operator` or `system` provenance, not a principal ID.
 Registration (with the credential it replaced), revocation and configuration events retain their
 existing metadata-only detail. `credential.modify.attempt` denotes an attempted modification, not
 proof that its refresh committed. No rotation/KEK-replacement events exist.

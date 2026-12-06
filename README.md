@@ -259,9 +259,8 @@ Wrangler is only a transitive dependency of Cloudflare's tooling.
 ```ts
 import { v7 as uuidv7 } from 'uuid'
 
-const actor = { kind: 'user', externalId: 'you@example.com' } as const
-const { version, settings } = await env.AGENT_SERVICE.getConfig(actor, agentId)
-await env.AGENT_SERVICE.updateConfig(actor, agentId, {
+const { version, settings } = await env.AGENT_SERVICE.getConfig(agentId)
+await env.AGENT_SERVICE.updateConfig(agentId, {
   requestId: uuidv7(),
   settings: {
     ...settings,
@@ -283,7 +282,7 @@ explicitly apply `tools: []` to disable optional tools. Add tool implementations
 in `src/tools/index.ts`; agents enable registered tools by name.
 
 `src/control-plane/models.ts` registers Pi's built-in providers and model catalogs. Provider credentials
-are encrypted in the management D1 credential store; agents select credential IDs in configuration.
+are encrypted in the management D1 credential store; agents select a provider and model, not a credential ID.
 There is no environment or local-file authentication fallback in the Worker.
 
 For local development, `.dev.vars` contains only the encryption key (and any non-secret local
