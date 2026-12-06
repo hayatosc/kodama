@@ -12,6 +12,7 @@ import {
   desiredSettings,
   updateSettings,
 } from '../../testing/management.ts'
+import { write } from '../../testing/memory.ts'
 import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
 import { modelResponse, rejectionInObject, waitForAnswer } from '../../testing/rpc.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
@@ -99,6 +100,55 @@ describe('a version written while a turn runs', () => {
 })
 
 describe('convergence', () => {
+  it('uses only applied shared spaces in the next prompt after configuration fails', async () => {
+    const agentId = await newAgentId()
+    const sharedSpace = `team-${agentId}`
+    const appliedFact = `original-${agentId}`
+    const candidateFact = `candidate-${agentId}`
+    await write({
+      scope: `agent:${agentId}`,
+      kind: 'fact',
+      content: appliedFact,
+      sourceAgentId: agentId,
+    })
+    await write({
+      scope: `shared:${sharedSpace}`,
+      kind: 'fact',
+      content: candidateFact,
+      sourceAgentId: 'memory',
+    })
+    await updateSettings(agentId, { sharedSpaces: [] })
+    const current = await desiredSettings(agentId)
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (instance, state) => {
+      const transaction = state.storage.transaction.bind(state.storage)
+      const fault = vi.spyOn(state.storage, 'transaction').mockImplementationOnce((run) =>
+        transaction(async (tx) => {
+          vi.spyOn(tx, 'put').mockRejectedValueOnce(new Error('configuration write failed'))
+          return run(tx)
+        }),
+      )
+      try {
+        expect(
+          await instance.applyConfig({
+            agentId,
+            version: 3,
+            settings: { ...current, sharedSpaces: [sharedSpace] },
+          }),
+        ).toEqual({ state: 'failed', appliedVersion: 2 })
+      } finally {
+        fault.mockRestore()
+      }
+    })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return modelResponse()
+    })
+    await exports.default.sendMessage(agentId, { requestId: 'next-prompt', content: 'Hello' })
+    await waitForAnswer(agentId, 'next-prompt')
+    expect(bodies[0]).toContain(appliedFact)
+    expect(bodies[0]).not.toContain(candidateFact)
+  })
   it('retries approval invalidation before publishing an applied version', async () => {
     const agentId = await newAgentId()
     const settings = await desiredSettings(agentId)
@@ -156,7 +206,7 @@ describe('convergence', () => {
         harness,
         storage,
         change,
-        prepareSettings: async () => rollbackRegistry,
+        prepareSettings: async () => ({ install: () => {}, rollback: rollbackRegistry }),
         invalidateApprovals: async () => {
           expect(invalidateMcpDeferredCalls(storage, new Map(), now)).toBe(1)
         },

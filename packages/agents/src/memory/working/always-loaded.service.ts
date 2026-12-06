@@ -173,8 +173,8 @@ export async function updateLocalTasks(
   saveLocalTasks(await memory.local(), JSON.stringify(tasks))
 }
 
-/** Render the always-loaded memory again from D1 and store the copy. Run only while idle. */
-export async function refreshAlwaysLoaded(memory: WorkingMemoryDeps): Promise<void> {
+/** Render the D1 copy while idle; its local write can join the configuration transaction. */
+export async function prepareAlwaysLoaded(memory: WorkingMemoryDeps): Promise<() => void> {
   const { text, revisions, skills, tasks } = await renderAlwaysLoaded(
     memoryDb(memory.env.MEMORY_DB),
     memory.agentId(),
@@ -189,7 +189,13 @@ export async function refreshAlwaysLoaded(memory: WorkingMemoryDeps): Promise<vo
     checkedAt: memory.now?.() ?? Date.now(),
   }
   const local = await memory.local()
-  saveMemoryCopy(local, row)
+  return () => saveMemoryCopy(local, row)
+}
+
+/** Render the always-loaded memory again from D1 and store the copy. Run only while idle. */
+export async function refreshAlwaysLoaded(memory: WorkingMemoryDeps): Promise<void> {
+  const save = await prepareAlwaysLoaded(memory)
+  save()
 }
 
 /**

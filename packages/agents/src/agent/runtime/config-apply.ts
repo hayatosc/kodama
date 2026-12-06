@@ -40,8 +40,10 @@ export interface ApplyDeps {
   harness: Harness
   /** How the settings become Pi's change; the memory agent has its own. */
   change: (settings: AgentSettings) => AgentChange
-  /** Prepare while idle; an optional rollback restores published state if persistence fails. */
-  prepareSettings: (settings: AgentSettings) => Promise<void | (() => void)>
+  /** Prepare external reads while idle; install local changes inside the transaction. */
+  prepareSettings: (
+    settings: AgentSettings,
+  ) => Promise<{ install: () => void; rollback: () => void } | void>
   /** Retire stale approvals before installing the configuration that makes them invalid. */
   invalidateApprovals?: (settings: AgentSettings) => Promise<void>
   /** Record the applied version in the registry; a failure is left to reconciliation. */
@@ -121,11 +123,12 @@ async function applyHeld(deps: ApplyDeps): Promise<ApplyResult> {
  * before the last write leaves the previous version recorded and the held one in place.
  */
 async function applyAll(deps: ApplyDeps, { agentId, version, settings }: PushedConfig) {
-  const rollback = await deps.prepareSettings(settings)
+  const prepared = await deps.prepareSettings(settings)
   try {
     // Pi, approval rows and version keys share this object's SQLite. Commit the Pi change last
     // so its in-memory configuration is published only after the other writes can succeed.
     await deps.storage.transaction(async (transaction) => {
+      prepared?.install()
       await deps.invalidateApprovals?.(settings)
       await transaction.put({
         [SHARED_SPACES_KEY]: [...settings.sharedSpaces],
@@ -142,7 +145,7 @@ async function applyAll(deps: ApplyDeps, { agentId, version, settings }: PushedC
       )
     })
   } catch (error) {
-    rollback?.()
+    prepared?.rollback()
     throw error
   }
 }

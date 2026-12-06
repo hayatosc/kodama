@@ -91,7 +91,7 @@ export class MemoryAgent extends Agent {
   }
 
   /** It keeps no always-loaded memory of its own. */
-  protected override async rebuildMemory(_settings: AgentSettings): Promise<void> {}
+  protected override async prepareMemory(_settings: AgentSettings): Promise<void> {}
 
   /** Nothing to do: it extracts nothing, and the drain prunes between jobs. */
   protected override async onIdle(): Promise<void> {}

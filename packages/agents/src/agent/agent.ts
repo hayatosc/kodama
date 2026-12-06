@@ -90,7 +90,7 @@ import {
   toolGuardExtension,
 } from './runtime/restrictions.ts'
 import type { Refusal } from './runtime/restrictions.ts'
-import { refreshAlwaysLoaded } from '../memory/working/always-loaded.service.ts'
+import { prepareAlwaysLoaded } from '../memory/working/always-loaded.service.ts'
 import type { AgentEnv } from '../env.ts'
 import { serialQueue } from '../lib/serial.ts'
 import { sendEvents, subscribeEvents } from './runtime/events.ts'
@@ -239,7 +239,7 @@ const context = BACKGROUND_CONTEXT
  * same `AGENTS` namespace under reserved names (see `src/agent-object.ts`), and override the protected
  * hooks: {@link Agent.harnessOptions}, {@link Agent.defaultConfig}, {@link Agent.prepare},
  * {@link Agent.onIdle}, {@link Agent.onAlarm}, {@link Agent.archivesPrunedEntries},
- * {@link Agent.configChange}, and {@link Agent.rebuildMemory}. A method
+ * {@link Agent.configChange}, and {@link Agent.prepareMemory}. A method
  * only a dedicated agent serves, such as {@link Agent.enqueue}, is declared here and rejects, so
  * one stub type covers every object in the namespace. TypeScript's `protected` does not exist at
  * runtime, so code holding the binding could call the hooks over RPC; only this Worker holds it.
@@ -442,11 +442,10 @@ export class Agent extends DurableObject<AgentEnv> {
   }
 
   /**
-   * Rebuild the always-loaded memory for a version's shared spaces; a failure fails the apply, so
-   * the version stays pending.
+   * Render the memory for a version's spaces without publishing its prompt before commit.
    */
-  protected async rebuildMemory(settings: AgentSettings): Promise<void> {
-    await refreshAlwaysLoaded({
+  protected async prepareMemory(settings: AgentSettings): Promise<(() => void) | void> {
+    return prepareAlwaysLoaded({
       ...this.#workingMemory(),
       sharedSpaces: async () => [...settings.sharedSpaces],
     })
@@ -465,13 +464,18 @@ export class Agent extends DurableObject<AgentEnv> {
           this.#mcpCall,
           this.#permissions(),
         )
-        await this.rebuildMemory(settings)
+        const saveMemory = await this.prepareMemory(settings)
         const previous = this.#mcpExtension
-        this.#mcpExtension = extension
-        this.#registry.install(extension)
-        return () => {
-          this.#mcpExtension = previous
-          this.#registry.install(previous)
+        return {
+          install: () => {
+            saveMemory?.()
+            this.#mcpExtension = extension
+            this.#registry.install(extension)
+          },
+          rollback: () => {
+            this.#mcpExtension = previous
+            this.#registry.install(previous)
+          },
         }
       },
       invalidateApprovals: async (settings) => {
