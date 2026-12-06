@@ -67,6 +67,7 @@ it('lists credential health from metadata without decrypting the envelope', asyn
       refresh: 'refresh1',
       expires: 9000,
       clientId: 'issued-client',
+      scopes: ['chatgpt.tokens.use.direct'],
     }),
   })
   expect(value).toMatchObject({
@@ -175,6 +176,7 @@ it('replaces the provider credential and leaves other providers alone', async ()
       access: 'replacing-access',
       refresh: 'replacing-refresh',
       clientId: 'issued-client',
+      scopes: ['chatgpt.tokens.use.direct'],
       expires: Date.now() + 60_000,
     }),
   })
@@ -191,11 +193,13 @@ it('replaces the provider credential and leaves other providers alone', async ()
 })
 
 it.each([
-  { provider: 'openai', clientId: ' ' },
-  { provider: 'anthropic', clientId: 'issued-client' },
+  { provider: 'openai', clientId: ' ', scopes: ['chatgpt.tokens.use.direct'] },
+  { provider: 'anthropic', clientId: 'issued-client', scopes: ['chatgpt.tokens.use.direct'] },
+  { provider: 'openai', clientId: 'issued-client', scopes: undefined },
+  { provider: 'openai', clientId: 'issued-client', scopes: ['openid'] },
 ])(
   'rejects an unusable subscription without replacing the $provider key',
-  async ({ provider, clientId }) => {
+  async ({ provider, clientId, scopes }) => {
     const { call } = caller()
     const key = await putCredential(call, env, {
       requestId: uuidv7(),
@@ -213,6 +217,7 @@ it.each([
           refresh: 'refresh-token',
           expires: call.now,
           clientId,
+          scopes,
         }),
       }),
     ).rejects.toThrow(TypeError)
@@ -271,6 +276,7 @@ it('shares subscription credentials across trusted installation calls without us
       access: 'access-token',
       refresh: 'refresh-token',
       clientId: 'issued-client',
+      scopes: ['chatgpt.tokens.use.direct'],
       expires: Date.now() + 60_000,
     }),
   })
@@ -318,6 +324,7 @@ it.each(['api_key', 'oauth_subscription'] as const)(
               access: 'access-test',
               refresh: 'refresh-test',
               clientId: 'issued-client',
+              scopes: ['chatgpt.tokens.use.direct'],
               expires: Date.now() + 60000,
             }),
     })

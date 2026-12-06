@@ -82,7 +82,11 @@ export async function credentialInsert(
   const value = parseCredential(identity.kind, secret)
   if (
     value.type === 'oauth' &&
-    (identity.provider !== 'openai' || typeof value.clientId !== 'string' || !value.clientId.trim())
+    (identity.provider !== 'openai' ||
+      typeof value.clientId !== 'string' ||
+      !value.clientId.trim() ||
+      !Array.isArray(value.scopes) ||
+      !value.scopes.includes('chatgpt.tokens.use.direct'))
   )
     throw new TypeError('credential_unavailable: invalid subscription registration')
   const envelope = await encryptCredential(identity, secret, kek)

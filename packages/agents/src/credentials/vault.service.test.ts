@@ -44,6 +44,7 @@ it.each(['api_key', 'oauth_subscription'] as const)(
             expires: Date.now() + 60000,
             accountId: 'account-1',
             clientId: 'issued-client',
+            scopes: ['chatgpt.tokens.use.direct'],
           })
     const row = await insertAndRead(
       { credentialId, kind, provider: 'openai', revision: 1 },
@@ -76,6 +77,7 @@ it.each(['api_key', 'oauth_subscription'] as const)(
 it('does not expose an offline secret verifier or a suffix of a short OAuth token', async () => {
   const secret = JSON.stringify({
     clientId: 'issued-client',
+    scopes: ['chatgpt.tokens.use.direct'],
     type: 'oauth',
     access: 'abcdefgh',
     refresh: 'refresh1',
@@ -132,6 +134,7 @@ it.each(['access', 'refresh'] as const)(
         expires: 123,
         [field]: token,
         clientId: 'issued-client',
+        scopes: ['chatgpt.tokens.use.direct'],
       })
       const insert = credentialInsert(
         db,

@@ -673,8 +673,8 @@ updates the catalog.
 Provider credentials live only in the management D1 vault, envelope-encrypted with a per-row
 DEK wrapped by the single `CREDENTIAL_KEK_V1`. Each provider has one credential; configuration
 names only the provider. `AgentService` methods register (replacing the provider's previous
-credential) and revoke both credential kinds;
-any registered agent may call them, with its identity recorded in audit. See
+credential) and revoke both credential kinds through the private operator binding. Their audit
+records use `operator` as the source. See
 [credentials.md](credentials.md) for authorization, auditing, cache bounds and the KEK runbook.
 
 Working agents and the memory agent use the same D1 `CredentialStore`. Resolution looks up the
