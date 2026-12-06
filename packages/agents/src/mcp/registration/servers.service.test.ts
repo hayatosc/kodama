@@ -2,6 +2,9 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createAgentModels } from '../../control-plane/models.ts'
+import { versionRow } from '../../control-plane/versions.service.ts'
+import { deleteAgent } from '../../control-plane/workflows/lifecycle.service.ts'
+import { purgeAgent } from '../../control-plane/workflows/purge.service.ts'
 import { requireProviderCredential } from '../../credentials/validation.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
@@ -20,7 +23,7 @@ import { MCP_PROTOCOL } from '../connection/transport.ts'
 import { findMcpToolById } from './catalog.repository.ts'
 import { guardMcpSelection, mcpServer, registerMcpCatalog } from './catalog.service.ts'
 import { mcpCatalogNotices } from './notifications.service.ts'
-import { manageMcp } from './operations.service.ts'
+import { manageMcp, unassignMcp } from './operations.service.ts'
 import { assignMcp, disableMcp, discoverMcp } from './servers.service.ts'
 
 async function fixture() {
@@ -107,6 +110,30 @@ async function fixture() {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('MCP assignments', () => {
+  it('cannot write a version after a purge racing unassignment', async () => {
+    const { call, agentId, selection, server } = await fixture()
+    const assigned = await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    const db = new Proxy(management, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            const deleted = await deleteAgent(call, agentId)
+            if (deleted.purgeAfter === undefined) throw new Error('Missing purge deadline')
+            await expect(unassignMcp(call, agentId, server.serverId)).rejects.toThrow(
+              'mcp_agent_unavailable',
+            )
+            const purged = await purgeAgent({ ...call, now: deleted.purgeAfter }, agentId)
+            expect(purged.status).toBe('deleted')
+            return target.batch(statements)
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    await expect(unassignMcp({ ...call, db }, agentId, server.serverId)).rejects.toThrow(/CHECK/iu)
+    expect(await versionRow(management, agentId, assigned.version + 1)).toBeUndefined()
+  })
+
   it('preserves discovery list-change notices without rediscovery or changing assignments', async () => {
     const { call, agentId, selection, server, credential, fetcher, setListChanged } =
       await fixture()

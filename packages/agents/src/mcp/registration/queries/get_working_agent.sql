@@ -14,4 +14,5 @@ SELECT
 FROM agents
 WHERE agent_id = :agentId
   AND kind = 'working'
+  AND status NOT IN ('deleting', 'deleted')
 LIMIT 1;
