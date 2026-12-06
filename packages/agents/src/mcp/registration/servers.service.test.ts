@@ -194,6 +194,9 @@ describe('MCP assignments', () => {
     })
     expect(notice).toHaveBeenCalledOnce()
     expect(result).toEqual({ status: 'revoked', externalRevocation: 'unavailable' })
+    await expect(
+      updateSettings(agentId, { model: { provider: 'xai', modelId: 'grok-4.3' } }),
+    ).rejects.toThrow('mcp_assignment_invalid:')
     expect(await listMcpRevocationRecipients(management, 100)).toContainEqual({
       agentId,
       credentialId: credential.credentialId,

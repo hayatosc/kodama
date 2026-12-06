@@ -178,6 +178,13 @@
           async (expectedVersion, edit, requestId) => {
             const stored = await saveSettings({ agentId, requestId, expectedVersion, ...edit })
             if (stored === 'conflict') return stored
+            if (stored === 'invalid-assignment') {
+              toast('MCP ツールの割り当てが無効です', {
+                description: '無効な選択を解除するか、ツールを再度割り当ててください。',
+                variant: 'destructive',
+              })
+              return 'rejected'
+            }
             if (stored === 'rejected') {
               toast('設定を保存できませんでした', { variant: 'destructive' })
               return stored

@@ -12,7 +12,7 @@ import type { ManagementCall } from '../../control-plane/workflows/agents.servic
 import { insertCredentialGrantIgnoreStatement } from '../../credentials/grants.repository.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import { authorizeMcp } from '../authorization/refresh.service.ts'
+import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
 import { mcpToken } from '../authorization/vault.service.ts'
 import { closeMcpSession, listMcpTools, openMcpSession } from '../connection/transport.ts'
 import {
@@ -78,9 +78,13 @@ export async function discoverMcp(
   const authorize = async () => {
     const current = await mcpServer(call.db, serverId)
     if (current.revision !== server.revision) throw new Error('mcp_server_changed')
-    return credentialId
-      ? authorizeMcp(call.db, kek, serverId, credentialId, server.endpoint, signal)
-      : undefined
+    if (!credentialId) return undefined
+    const token = await authorizeMcp(call.db, kek, serverId, credentialId, server.endpoint, signal)
+    return {
+      ...token,
+      onAuthenticationFailure: (failure: string, revision: number) =>
+        markMcpAuthenticationFailure(call.db, serverId, credentialId, failure, revision),
+    }
   }
   let inspected: Awaited<ReturnType<typeof inspectMcpTool>>[]
   let stale = false

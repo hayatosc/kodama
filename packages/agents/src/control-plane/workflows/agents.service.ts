@@ -420,6 +420,8 @@ async function writeVersion(
     assertNotRemoved(await agentRow(call.db, agentId))
     const replay = await replayed()
     if (replay !== undefined) return replay
+    if (/mcp_commit_authorized/u.test(errorText(error)))
+      throw new Error('mcp_assignment_invalid: remove or reassign the unavailable MCP selection')
     if (changesProvider) await requireProviderCredential(call.db, write.settings.model.provider)
     throw versionConflict(agentId, write.expected)
   }

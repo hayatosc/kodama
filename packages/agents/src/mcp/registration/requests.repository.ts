@@ -133,16 +133,17 @@ export async function updateMcpRequestReady(
   db: ManagementDb,
   credentialId: string,
   requestId: string,
-): Promise<void> {
-  await queries.updateMcpRequestReady.run(db, { credentialId, requestId })
+): Promise<boolean> {
+  return (await runChanges(db, queries.updateMcpRequestReady, { credentialId, requestId })) > 0
 }
 
 /** Mark an MCP registration request discovered. */
 export async function updateMcpRequestDiscovered(
   db: ManagementDb,
   requestId: string,
-): Promise<void> {
-  await queries.updateMcpRequestDiscovered.run(db, { requestId })
+  credentialId: string,
+): Promise<boolean> {
+  return (await runChanges(db, queries.updateMcpRequestDiscovered, { requestId, credentialId })) > 0
 }
 
 /** Advance a registration request bound to an operator input entry to `awaiting_owner_auth`. */
@@ -162,15 +163,6 @@ export async function updateMcpRequestAwaitingOwnerAuth(
 /** List MCP requests paired with terminal OAuth transactions awaiting recovery. */
 export async function listTerminalMcpRequests(db: ManagementDb) {
   return queries.listTerminalMcpRequests.run(db)
-}
-
-/** Recover an MCP request whose OAuth transaction completed. */
-export async function updateMcpRequestRecoverReady(
-  db: ManagementDb,
-  credentialId: string,
-  requestId: string,
-): Promise<void> {
-  await queries.updateMcpRequestRecoverReady.run(db, { credentialId, requestId })
 }
 
 /** Fail only a still-pending attachment whose credential or registration is no longer live. */

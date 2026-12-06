@@ -1,5 +1,5 @@
 /** Chat registration requires durable host intent and a separate exact selection confirmation. @module */
-import { env } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { Agent } from '../../agent/agent.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
@@ -34,6 +34,7 @@ import {
 import { rememberMcpIntent } from './intents.service.ts'
 import {
   findMcpRequestById,
+  failInvalidMcpAttachment,
   listUnnotifiedMcpRequests,
   markMcpDeliveryAttempt,
   markMcpRequestNotified,
@@ -311,6 +312,92 @@ it.each(['attach', 'oauth'])(
         toolIds: [],
       }),
     ).rejects.toThrow('mcp_intent_required')
+  },
+)
+
+async function attachedRegistration() {
+  const test = await pendingRegistration()
+  const { credentialId } = await putMcpBearer(
+    management,
+    env.CREDENTIAL_KEK_V1,
+    test.serverId,
+    'attached',
+  )
+  const attach = { operation: 'attach', requestId: test.request.requestId, credentialId } as const
+  return { ...test, attach, credentialId }
+}
+
+it.each([401, 403, 503])(
+  'settles rejected discovery but retries transient HTTP %i',
+  async (status) => {
+    const {
+      call,
+      request,
+      fetcher,
+      attach,
+      serverId: attachServerId,
+    } = await attachedRegistration()
+    await manageMcpOAuth(management, env.CREDENTIAL_KEK_V1, '', attach)
+    fetcher.mockClear().mockResolvedValue(new Response(null, { status }))
+    const notice = vi.spyOn(Agent.prototype, 'mcpRegistrationNotice').mockResolvedValue(undefined)
+    await recoverMcpRegistrations(call, env.CREDENTIAL_KEK_V1)
+    await recoverMcpRegistrations(call, env.CREDENTIAL_KEK_V1)
+    expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+      status: status === 503 ? 'ready_for_discovery' : 'failed',
+    })
+    const server = await findMcpServerById(management, attachServerId)
+    expect(fetcher.mock.calls.filter(([url]) => url === server?.endpoint)).toHaveLength(
+      status === 503 ? 2 : 1,
+    )
+    expect(notice.mock.calls.filter(([id]) => id === request.requestId)).toHaveLength(
+      status === 503 ? 0 : 1,
+    )
+  },
+)
+
+it('does not resurrect a failed attachment when an in-flight discovery returns', async () => {
+  const { call, request, fetcher, attach, credentialId } = await attachedRegistration()
+  await manageMcpOAuth(management, env.CREDENTIAL_KEK_V1, '', attach)
+  const original = fetcher.getMockImplementation()
+  if (!original) throw new Error('Missing discovery fixture')
+  fetcher.mockImplementation(async (input, options) => {
+    if (typeof options?.body === 'string' && options.body.includes('tools/list')) {
+      await updateCredentialStatus(management, { credentialId, status: 'revoked' })
+      expect(await failInvalidMcpAttachment(management, request.requestId)).toBe(true)
+    }
+    return original(input, options)
+  })
+  await expect(
+    completeMcpRegistration(call, env.CREDENTIAL_KEK_V1, request.requestId, credentialId),
+  ).rejects.toThrow('mcp_registration_changed')
+  expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+    status: 'failed',
+  })
+})
+
+it.each([true, false])(
+  'keeps the authentication result when immediate notice failure is %s',
+  async (fails) => {
+    const { call, request, fetcher, attach, credentialId, serverId } = await attachedRegistration()
+    const server = await findMcpServerById(management, serverId)
+    if (!server) throw new Error('Missing server')
+    const notice = vi.spyOn(Agent.prototype, 'mcpRegistrationNotice').mockResolvedValue(undefined)
+    if (fails) notice.mockRejectedValueOnce(new Error('unavailable'))
+    await expect(exports.default.mcpAuth(attach)).resolves.toMatchObject({
+      credentialId,
+      status: 'completed',
+    })
+    expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+      status: 'discovered',
+      notifiedAt: fails ? null : expect.any(Number),
+    })
+    fetcher.mockClear()
+    await recoverMcpRegistrations(call, env.CREDENTIAL_KEK_V1)
+    expect(fetcher.mock.calls.some(([url]) => url === server.endpoint)).toBe(false)
+    expect(notice.mock.calls.filter(([id]) => id === request.requestId)).toHaveLength(fails ? 2 : 1)
+    expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+      notifiedAt: expect.any(Number),
+    })
   },
 )
 

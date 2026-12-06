@@ -12,6 +12,7 @@ import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
 import {
   completeMcpRegistration,
+  deliverMcpRegistrationNotice,
   recoverMcpRegistrations,
 } from './mcp/registration/chat.service.ts'
 import { manageMcpOAuth, recoverMcpOAuth } from './mcp/authorization/operations.service.ts'
@@ -61,7 +62,7 @@ import type { UsageQuery, AuditQuery } from './protocol.ts'
 import { readAudit } from './control-plane/audit.service.ts'
 import { managementDb } from './control-plane/db.ts'
 import type { AgentUse } from './control-plane/lifecycle.ts'
-import { admitAgent, isRemovedAgent } from './control-plane/registry.service.ts'
+import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { agentScope, memoryDb } from './memory/store/db.ts'
 import { listScopeMemories } from './memory/store/records.repository.ts'
@@ -218,10 +219,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
         result.requestId,
         result.credentialId,
       )
-      if (!(await isRemovedAgent(call.db, request.sourceAgentId)))
-        await this.env.AGENTS.getByName(request.sourceAgentId).mcpRegistrationNotice(
-          request.requestId,
-        )
+      await deliverMcpRegistrationNotice(call, request)
     }
     return result
   }

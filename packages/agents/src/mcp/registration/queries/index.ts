@@ -57,7 +57,6 @@ import updateMcpDeliveryAttempt from './update_mcp_delivery_attempt.sql'
 import updateMcpRequestAwaitingOwnerAuth from './update_mcp_request_awaiting_owner_auth.sql'
 import updateMcpRequestDiscovered from './update_mcp_request_discovered.sql'
 import updateMcpRequestReady from './update_mcp_request_ready.sql'
-import updateMcpRequestRecoverReady from './update_mcp_request_recover_ready.sql'
 import updateMcpServer from './update_mcp_server.sql'
 import updatePublishMcpServer from './update_publish_mcp_server.sql'
 import updateRecordMcpInspectionError from './update_record_mcp_inspection_error.sql'
@@ -118,7 +117,6 @@ export const queries = {
   updateMcpRequestAwaitingOwnerAuth,
   updateMcpRequestDiscovered,
   updateMcpRequestReady,
-  updateMcpRequestRecoverReady,
   updateMcpServer,
   updatePublishMcpServer,
   updateRecordMcpInspectionError,

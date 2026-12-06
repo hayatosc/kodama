@@ -194,6 +194,8 @@ export const saveSettings = command(
     } catch (error) {
       if (error instanceof Error && error.message.startsWith('version_conflict:'))
         return 'conflict' as const
+      if (error instanceof Error && error.message.startsWith('mcp_assignment_invalid:'))
+        return 'invalid-assignment' as const
       if (error instanceof TypeError && (await rpc.getConfig(agentId)).version === expectedVersion)
         return 'rejected' as const
       throw error
