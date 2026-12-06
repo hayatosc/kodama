@@ -226,7 +226,7 @@ are empty, except in `vite dev`.
 ```sh
 pnpm dev:agents                        # the agents Worker, in one terminal
 pnpm --filter @kodama/ui dev           # the UI; its binding finds the agents Worker locally
-pnpm --filter @kodama/ui deploy        # build and deploy kodama-ui (set the Access vars first)
+pnpm --filter @kodama/ui run deploy        # build and deploy kodama-ui (set the Access vars first)
 ```
 
 The workspace (`/`) lists the registry, follows every working agent's `subscribe` events over one
@@ -243,11 +243,11 @@ contracts with `import type` from `@kodama/agents/protocol` only. See
 
 From `packages/agents`, use `pnpm cf auth login`, create the D1 databases `kodama-memory` and
 `kodama-management` and apply their migrations, provision only the encryption secret
-`CREDENTIAL_KEK_V1`, and deploy with `pnpm deploy`. Register provider credentials through the
+`CREDENTIAL_KEK_V1`, and deploy with `pnpm run deploy`. Register provider credentials through the
 trusted management RPC into encrypted D1, then seed. See [docs/agents.md](docs/agents.md#deployment).
 Use `pnpm cf workers secrets update --help` for the pinned CLI's input options.
 This repository uses `cf`, `cloudflare.config.ts`, and the Cloudflare Vite plugin;
-Wrangler is only a transitive dependency of Cloudflare's tooling.
+In the agents package Wrangler is only a transitive dependency; the UI invokes Wrangler directly.
 
 ## References
 

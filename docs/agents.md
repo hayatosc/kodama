@@ -1514,11 +1514,11 @@ From `packages/agents`:
    binding names. Apply the migrations with
    `pnpm cf d1 migrations apply <memory-database-id> --dir sql/memory/migrations` and
    `pnpm cf d1 migrations apply <management-database-id> --dir sql/management/migrations`, then
-   check that `pnpm cf d1 execute <management-database-id> --command "PRAGMA foreign_keys"` returns 1.
+   check that `pnpm cf d1 query <management-database-id> --sql "PRAGMA foreign_keys"` returns 1.
 4. Provision `CREDENTIAL_KEK_V1` externally as a base64-encoded random 32-byte key. The Worker
    reads it only; it cannot manage Worker Secrets. See the operational policy in
    [credentials.md](credentials.md); provider keys are never Worker secrets.
-5. Deploy with `pnpm deploy`.
+5. Deploy with `pnpm run deploy`.
 6. Through the trusted RPC boundary, register an active credential with `putCredential` for each
    configured default/memory provider, then call `AgentService.seed()`; it is idempotent.
    No owner role is required;
