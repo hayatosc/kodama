@@ -26,7 +26,7 @@ function call(now = Date.now()) {
 const token = {
   access_token: 'access-token-value',
   refresh_token: 'refresh-token-value',
-  id_token: 'id-token-value',
+  id_token: '',
   token_type: 'Bearer',
   expires_in: 3600,
   scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
@@ -35,6 +35,17 @@ const token = {
 /** Answer the token request with `body`. */
 function provider(body: unknown) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(body))
+}
+
+function endpointToken(
+  nonce: string | null,
+  audience: string | null,
+  claims: Record<string, unknown> = {},
+) {
+  const encode = (value: unknown) =>
+    btoa(JSON.stringify(value)).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_')
+  const now = Math.floor(Date.now() / 1000)
+  return `${encode({ alg: 'RS256' })}.${encode({ iss: 'https://auth.openai.com', sub: 'subject', aud: audience, nonce, exp: now + 3600, iat: now, ...claims })}.c2ln`
 }
 
 async function started(options: { clientId?: string | null } = {}) {
@@ -47,6 +58,10 @@ async function started(options: { clientId?: string | null } = {}) {
     state: url.searchParams.get('state') ?? '',
     ...(clientId === null ? {} : { client_id: clientId }),
   }).toString()
+  token.id_token = endpointToken(
+    url.searchParams.get('nonce'),
+    clientId ?? url.searchParams.get('client_id'),
+  )
   return { start, url, callback }
 }
 
@@ -133,6 +148,25 @@ it.each([
   ).rejects.toThrow(`credential_login: ${category}`)
   expect(fetch).not.toHaveBeenCalled()
 })
+
+it.each([{ nonce: 'wrong' }, { exp: 0 }, { iss: 'other' }, { aud: 'other' }, { azp: 'other' }])(
+  'preserves the current credential after invalid ID-token claims %j',
+  async (change) => {
+    const existing = await signIn()
+    const { start, callback, url } = await started()
+    provider({
+      ...token,
+      id_token: endpointToken(url.searchParams.get('nonce'), existing.clientId, change),
+    })
+    await expect(
+      finishSubscriptionLogin(call(), env, {
+        login: start.login,
+        callbackUrl: callback.toString(),
+      }),
+    ).rejects.toThrow('credential_login: invalid_id_token')
+    expect((await current())?.credentialId).toBe(existing.registered.credentialId)
+  },
+)
 
 it('refuses a login that was changed or has expired', async () => {
   const { start, callback } = await started()

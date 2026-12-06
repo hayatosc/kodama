@@ -10,7 +10,7 @@ Ownership is stored only as `owner_id`: NULL means installation, otherwise princ
 `ownerScope` and encryption AAD derive that scope from the ID. `lastUsedAt` is the latest start time
 of a credential-associated outer model invocation, updated by daily usage ingestion; null means
 none has been aggregated. It is not an exact per-HTTP-dispatch timestamp. Coverage lists the
-agents whose current version uses the credential's provider.
+agents whose desired or applied version uses the credential's provider.
 
 The schemas do not duplicate application invariants as SQL CHECK constraints. Primary keys,
 foreign keys, uniqueness and required columns remain database constraints. Behavioral tests cover
@@ -68,7 +68,8 @@ one whose record failed) signs in as a first sign-in.
 After signing in, the browser fails to open the `127.0.0.1:1455` callback; the operator pastes that
 address into the UI, which calls `finishSubscriptionLogin({ login, callbackUrl })`. It checks the
 address's origin and path, the error parameter, the code, the state and the issued client ID, then
-exchanges the code (requiring an ID token, a case-insensitive Bearer `token_type`, and
+exchanges the code (checking the ID token from the fixed HTTPS token endpoint against the issuer,
+issued client, expiry and login nonce, and requiring a case-insensitive Bearer `token_type` and
 `chatgpt.tokens.use.direct`) and registers an
 `oauth_subscription` with `putCredential` under the sealed `requestId`, which replaces the
 provider's credential. Failures throw

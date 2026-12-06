@@ -32,8 +32,9 @@ import {
 } from './subscription-login.repository.ts'
 import { findProviderCredential } from './vault.repository.ts'
 
-const AUTHORIZE_URL = 'https://auth.openai.com/api/accounts/authorize'
-const TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token'
+const ISSUER = 'https://auth.openai.com'
+const AUTHORIZE_URL = `${ISSUER}/api/accounts/authorize`
+const TOKEN_URL = `${ISSUER}/api/accounts/oauth/token`
 const RESOURCE = 'https://api.openai.com/v1'
 /** The entry point of a first sign-in; the callback names the client issued to this installation. */
 const DYNAMIC_CLIENT = 'dynamic_agent_client'
@@ -276,6 +277,47 @@ function authorization(
 /** How an exchange failed: `spent` unless the provider answered that it issued no tokens. */
 type ExchangeFailure = { error: Error; spent: boolean }
 
+const claimsSchema = v.object({
+  iss: v.literal(ISSUER),
+  sub: v.pipe(v.string(), v.nonEmpty()),
+  aud: v.union([v.string(), v.array(v.string())]),
+  azp: v.optional(v.string()),
+  exp: v.number(),
+  iat: v.number(),
+  nonce: v.string(),
+})
+
+// OIDC Core §3.1.3.7 permits TLS server validation in place of signature verification only
+// for an ID token received directly from the token endpoint (never one from the callback).
+function validEndpointIdToken(
+  token: string,
+  clientId: string,
+  nonce: string,
+  now: number,
+): boolean {
+  const parts = token.split('.')
+  const [header, payload, signature] = parts
+  if (parts.length !== 3 || !header || !payload || !signature) return false
+  try {
+    const decode = (part: string): unknown =>
+      JSON.parse(new TextDecoder().decode(fromBase64url(part)))
+    const algorithm = v.safeParse(v.object({ alg: v.literal('RS256') }), decode(header))
+    const parsed = v.safeParse(claimsSchema, decode(payload))
+    if (!algorithm.success || !parsed.success) return false
+    const claims = parsed.output
+    const audience = typeof claims.aud === 'string' ? [claims.aud] : claims.aud
+    return (
+      audience.length === 1 &&
+      audience[0] === clientId &&
+      (claims.azp === undefined || claims.azp === clientId) &&
+      claims.exp > now / 1000 &&
+      claims.nonce === nonce
+    )
+  } catch {
+    return false
+  }
+}
+
 async function exchange(
   code: string,
   clientId: string,
@@ -330,6 +372,8 @@ async function exchange(
   if (!parsed.success) return { error: failed('invalid_token_response'), spent: true }
   const scopes = parsed.output.scope.trim().split(/\s+/)
   if (!scopes.includes(DIRECT_SCOPE)) return { error: failed('missing_scope'), spent: true }
+  if (!validEndpointIdToken(parsed.output.id_token, clientId, pending.nonce, Date.now()))
+    return { error: failed('invalid_id_token'), spent: true }
   return {
     tokens: {
       type: 'oauth',
