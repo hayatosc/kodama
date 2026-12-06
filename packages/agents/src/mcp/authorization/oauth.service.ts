@@ -225,10 +225,23 @@ export async function startMcpOAuth(
         secretId: clientSecretId ?? null,
         registrationId,
       })
-      await runBatch(db, envelope ? [envelope.statement, complete] : [complete])
+      await runBatch(db, [
+        ...(envelope ? [envelope.statement] : []),
+        ...requireMcpTransition(db, complete, `mcp.client.ready:${registrationId}`, now),
+      ])
     } catch {
-      await markMcpOAuthClientFailed(db, registrationId)
-      throw new Error('mcp_client_registration_required')
+      if ((await markMcpOAuthClientFailed(db, registrationId)) !== 0)
+        throw new Error('mcp_client_registration_required')
+      // The ready batch may have committed before its acknowledgement was lost.
+      const committed = await findMcpOAuthClient(db, serverId, metadata.issuer, redirectUri)
+      if (
+        committed?.registrationId !== registrationId ||
+        committed.status !== 'ready' ||
+        !committed.metadataJson
+      )
+        throw new Error('mcp_client_registration_required')
+      client = v.parse(mcpClientSchema, json(committed.metadataJson))
+      clientSecretId = committed.secretId ?? undefined
     }
   } else throw new Error('mcp_client_registration_required')
   if (

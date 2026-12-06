@@ -44,6 +44,15 @@ export async function findMcpAgentGrant(db: ManagementDb, agentId: string, crede
   return (await queries.getMcpAgentGrant.run(db, { agentId, credentialId })) ?? undefined
 }
 
+/** Check the decrypted token snapshot inside the batch that erases it. */
+export function getMcpRevocableTokenStatement(
+  db: ManagementDb,
+  credentialId: string,
+  revision: number,
+): D1PreparedStatement {
+  return prepareQuery(db, queries.getMcpRevocableToken, { credentialId, revision })
+}
+
 /** Prepare a statement erasing encrypted bytes and leases for an MCP secret. */
 export function eraseMcpSecretStatement(
   db: ManagementDb,

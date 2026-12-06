@@ -59,8 +59,8 @@ export function updateMcpOAuthClientReadyStatement(
 export async function markMcpOAuthClientFailed(
   db: ManagementDb,
   registrationId: string,
-): Promise<void> {
-  await queries.updateMcpOauthClientFailed.run(db, { registrationId })
+): Promise<number> {
+  return runChanges(db, queries.updateMcpOauthClientFailed, { registrationId })
 }
 
 /** Prepare an insert statement for a single-use PKCE authorization transaction. */

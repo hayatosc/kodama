@@ -7,7 +7,9 @@
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { credentialFingerprint, encryptCredential } from '../../credentials/encryption.ts'
+import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
+import { requireMcpTransition } from '../registration/catalog.repository.ts'
 import { exchangeMcpToken, mcpClientAuthentication } from './oauth-http.ts'
 import {
   claimMcpCredentialLease,
@@ -15,6 +17,7 @@ import {
   deleteMcpAssignmentsByCredentialStatement,
   eraseMcpSecretStatement,
   findMcpSecret,
+  getMcpRevocableTokenStatement,
   markMcpAuthFailure,
   markMcpCredentialNeedsReauth,
   markMcpCredentialsStaleLease,
@@ -186,22 +189,33 @@ export async function disconnectMcp(
   } catch {
     /* Local revocation must still proceed. */
   }
-  await runBatch(db, [
-    eraseMcpSecretStatement(db, row.credentialId, now),
-    deleteMcpAssignmentsByCredentialStatement(db, credentialId),
-    deleteCredentialGrantsByCredentialStatement(db, credentialId),
-    auditStatement(db, {
-      opId: `mcp.disconnect:${credentialId}:${row.revision}`,
-      at: now,
-      source: 'operator',
-      action: 'mcp.disconnect',
-      targetKind: 'system',
-      targetId: serverId,
-      detail: { credentialId },
-    }),
-  ])
+  const opId = `mcp.disconnect:${credentialId}:${row.revision}`
+  let snapshotMatches: boolean
+  try {
+    const [snapshot] = await runBatch(db, [
+      getMcpRevocableTokenStatement(db, credentialId, active?.row.revision ?? row.revision),
+      ...requireMcpTransition(db, eraseMcpSecretStatement(db, credentialId, now), opId, now),
+      deleteMcpAssignmentsByCredentialStatement(db, credentialId),
+      deleteCredentialGrantsByCredentialStatement(db, credentialId),
+      auditStatement(db, {
+        opId,
+        at: now,
+        source: 'operator',
+        action: 'mcp.disconnect',
+        targetKind: 'system',
+        targetId: serverId,
+        detail: { credentialId },
+      }),
+    ])
+    snapshotMatches = active?.row.leaseId === null && snapshot?.results.length === 1
+  } catch (error) {
+    if (!/mcp_commit_authorized/u.test(errorText(error))) throw error
+    const current = await findMcpSecret(db, credentialId, serverId)
+    if (current?.status !== 'revoked') throw error
+    return { status: 'revoked' as const, externalRevocation: 'unavailable' as const }
+  }
   let externalRevocation: 'unavailable' | 'succeeded' | 'failed' = 'unavailable'
-  const value = active?.value
+  const value = snapshotMatches ? active?.value : undefined
   if (value?.kind === 'mcp_oauth' && value.revocationEndpoint) {
     try {
       const secret = await mcpClientSecret(db, kek, serverId, value.clientSecretId, value.client)

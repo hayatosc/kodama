@@ -4,7 +4,7 @@
  * @module
  */
 import type { ManagementDb } from '../control-plane/db.ts'
-import { parseEnum, parseNullableEnum, prepareQuery } from '../lib/reylo.ts'
+import { parseEnum, parseNullableEnum, prepareQuery, runChanges } from '../lib/reylo.ts'
 import { queries } from './queries/index.ts'
 
 /** Allowed credential kinds stored in `credentials`. */
@@ -159,6 +159,20 @@ export async function releaseCredentialLease(
   leaseId: string,
 ): Promise<void> {
   await queries.updateReleaseCredentialLease.run(db, { credentialId, leaseId })
+}
+
+/** Release a no-change modifier only if its leased revision is still the provider's active row. */
+export function releaseUnchangedProviderLease(
+  db: ManagementDb,
+  params: {
+    credentialId: string
+    provider: string
+    revision: number
+    leaseId: string
+    now: number
+  },
+): Promise<number> {
+  return runChanges(db, queries.updateReleaseUnchangedProviderLease, params)
 }
 
 /** Prepare a CAS-guarded statement updating an OAuth credential envelope and expiry. */

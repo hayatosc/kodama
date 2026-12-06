@@ -9,6 +9,7 @@ import { management } from '../../testing/management.ts'
 import {
   getMcpOauthTransactionById,
   insertMcpOauthTransactionWithStatusStatement,
+  listAuditByTarget,
   updateCredentialLease,
   updateMcpServerRevision,
 } from '../../testing/test-db.repository.ts'
@@ -16,7 +17,7 @@ import { closeMcpSession, mcpRequest } from '../connection/transport.ts'
 import { registerMcpCatalog } from '../registration/catalog.service.ts'
 import { mcpLoopbackRedirect } from './oauth-http.ts'
 import { completeMcpOAuth, startMcpOAuth } from './oauth.service.ts'
-import { claimMcpOAuthTransaction } from './oauth.repository.ts'
+import { claimMcpOAuthTransaction, findMcpOAuthClient } from './oauth.repository.ts'
 import { manageMcpOAuth, recoverMcpOAuth } from './operations.service.ts'
 import { listMcpServerCredentials } from './vault.repository.ts'
 import { authorizeMcp, disconnectMcp, markMcpAuthenticationFailure } from './refresh.service.ts'
@@ -31,7 +32,7 @@ const tokenCalls = (calls: Parameters<typeof fetch>[]) =>
     (typeof url === 'string' ? url : url instanceof URL ? url.href : url.url).endsWith('/token'),
   )
 
-async function setup(query = '') {
+async function setup(query = '', dynamicClient = false) {
   const now = Date.now()
   const server = await registerMcpCatalog(
     management,
@@ -58,8 +59,16 @@ async function setup(query = '') {
         revocation_endpoint: `https://auth.example.com/revoke${query}`,
         code_challenge_methods_supported: ['S256'],
         response_types_supported: ['code'],
-        token_endpoint_auth_methods_supported: ['none'],
-        client_id_metadata_document_supported: true,
+        token_endpoint_auth_methods_supported: dynamicClient ? ['client_secret_post'] : ['none'],
+        client_id_metadata_document_supported: !dynamicClient,
+        registration_endpoint: dynamicClient ? `${issuer}register` : undefined,
+      })
+    if (url === `${issuer}register` && dynamicClient)
+      return Response.json({
+        client_id: 'registered-fixture',
+        client_secret: 'fixture-client-secret',
+        redirect_uris: [`${origin}/auth/mcp/callback`],
+        token_endpoint_auth_method: 'client_secret_post',
       })
     if (url === `https://auth.example.com/token${query}`) {
       expect(options?.redirect).toBe('error')
@@ -76,6 +85,18 @@ async function setup(query = '') {
   })
   vi.stubGlobal('fetch', fetcher)
   return { server, fetcher }
+}
+
+async function connectedFixture() {
+  const { server, fetcher } = await setup()
+  const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+  const completed = await completeMcpOAuth(management, kek, origin, {
+    state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
+    browserNonce,
+    code: 'code',
+  })
+  if (completed.status !== 'completed') throw new Error('Fixture authorization failed')
+  return { server, fetcher, credentialId: completed.credentialId }
 }
 
 afterEach(() => {
@@ -179,6 +200,37 @@ describe('MCP OAuth transactions', () => {
       }),
     ).rejects.toThrow('mcp_auth_callback_invalid')
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
+  it('uses the committed client and secret after a lost registration acknowledgement without replay', async () => {
+    const { server, fetcher } = await setup('', true)
+    const batch = management.batch.bind(management)
+    vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
+      await batch(statements)
+      throw new Error('lost registration acknowledgement')
+    })
+    const start = () => startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const started = await start()
+    expect(started.consent.clientId).toBe('registered-fixture')
+    const registration = await findMcpOAuthClient(
+      management,
+      server.serverId,
+      issuer,
+      `${origin}/auth/mcp/callback`,
+    )
+    expect(registration).toMatchObject({ status: 'ready', secretId: expect.any(String) })
+    expect((await start()).consent).toEqual(started.consent)
+    const completed = await completeMcpOAuth(management, kek, origin, {
+      state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
+      browserNonce,
+      code: 'code',
+    })
+    expect(completed.status).toBe('completed')
+    const form = tokenCalls(fetcher.mock.calls)[0]?.[1]?.body
+    expect(form instanceof URLSearchParams && form.get('client_secret')).toBe(
+      'fixture-client-secret',
+    )
+    expect(fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)).toHaveLength(1)
   })
 
   it('does not use the UI metadata client for a native redirect', async () => {
@@ -292,9 +344,14 @@ describe('MCP OAuth transactions', () => {
     expect(stored.value.kind === 'mcp_oauth' && stored.value.refresh).toBe('rotated-refresh')
   })
 
-  it.each([401, 403])(
-    'does not invalidate a rotated credential for a delayed HTTP %s',
-    async (status) => {
+  it.each([
+    { status: 401, order: 'before' },
+    { status: 403, order: 'before' },
+    { status: 401, order: 'after' },
+    { status: 403, order: 'after' },
+  ])(
+    'does not invalidate a rotating credential for a delayed HTTP $status $order refresh persistence',
+    async ({ status, order }) => {
       const { server, fetcher } = await setup()
       const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
       const completed = await completeMcpOAuth(management, kek, origin, {
@@ -305,6 +362,8 @@ describe('MCP OAuth transactions', () => {
       if (completed.status !== 'completed') throw new Error('Fixture authorization failed')
       const sent = Promise.withResolvers<void>()
       const response = Promise.withResolvers<Response>()
+      const exchangeStarted = Promise.withResolvers<void>()
+      const allowRotation = Promise.withResolvers<void>()
       const original = fetcher.getMockImplementation()
       let remoteCalls = 0
       let cleanupToken = ''
@@ -319,13 +378,16 @@ describe('MCP OAuth transactions', () => {
           sent.resolve()
           return response.promise
         }
-        if (input === 'https://auth.example.com/token')
+        if (input === 'https://auth.example.com/token') {
+          exchangeStarted.resolve()
+          await allowRotation.promise
           return Response.json({
             access_token: 'rotated-access',
             refresh_token: 'rotated-refresh',
             token_type: 'Bearer',
             expires_in: 3600,
           })
+        }
         if (!original) throw new Error('Missing fixture')
         return original(input, options)
       })
@@ -361,12 +423,21 @@ describe('MCP OAuth transactions', () => {
       await sent.promise
       // A concurrent caller refreshes while the resource still owes revision 1 a response.
       vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
-      expect(await authorize(AbortSignal.timeout(5_000))).toMatchObject({
+      const rotation = authorize(AbortSignal.timeout(5_000))
+      await exchangeStarted.promise
+      if (order === 'before') {
+        response.resolve(new Response(null, { status }))
+        await rejected
+      }
+      allowRotation.resolve()
+      expect(await rotation).toMatchObject({
         access: 'rotated-access',
         revision: 2,
       })
-      response.resolve(new Response(null, { status }))
-      await rejected
+      if (order === 'after') {
+        response.resolve(new Response(null, { status }))
+        await rejected
+      }
       await closeMcpSession(session, authorize)
       expect(cleanupToken).toBe('Bearer rotated-access')
       expect(remoteCalls).toBe(1)
@@ -388,6 +459,76 @@ describe('MCP OAuth transactions', () => {
       })
     },
   )
+
+  it.each(['pending', 'committed'])(
+    'revokes locally without submitting an unconfirmed token when rotation is %s at erase',
+    async (rotation) => {
+      const { server, fetcher, credentialId } = await connectedFixture()
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+      const exchange = Promise.withResolvers<void>()
+      const allowRotation = Promise.withResolvers<void>()
+      fetcher.mockImplementationOnce(async () => {
+        exchange.resolve()
+        await allowRotation.promise
+        return Response.json({
+          access_token: 'rotated-access',
+          refresh_token: 'rotated-refresh',
+          token_type: 'Bearer',
+          expires_in: 3600,
+        })
+      })
+      const batch = management.batch.bind(management)
+      vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
+        // Disconnect already decrypted revision 1. Interleave the actual refresh before its erase.
+        const refreshing = authorizeMcp(
+          management,
+          kek,
+          server.serverId,
+          credentialId,
+          server.endpoint,
+          AbortSignal.timeout(5_000),
+        )
+        await exchange.promise
+        if (rotation === 'pending') {
+          const erased = await batch(statements)
+          allowRotation.resolve()
+          await expect(refreshing).rejects.toThrow('mcp_reauth_required')
+          return erased
+        }
+        allowRotation.resolve()
+        expect(await refreshing).toEqual({ access: 'rotated-access', revision: 2 })
+        return batch(statements)
+      })
+      expect(await disconnectMcp(management, kek, server.serverId, credentialId)).toEqual({
+        status: 'revoked',
+        externalRevocation: 'unavailable',
+      })
+      expect(await findCredentialById(management, credentialId)).toMatchObject({
+        status: 'revoked',
+        ciphertext: null,
+        leaseId: null,
+      })
+      expect(fetcher.mock.calls.filter(([url]) => url === `${issuer}revoke`)).toHaveLength(0)
+      expect(tokenCalls(fetcher.mock.calls)).toHaveLength(2)
+    },
+  )
+
+  it('two disconnects that read the same credential produce one audit and one revocation request', async () => {
+    const { server, credentialId, fetcher } = await connectedFixture()
+    const disconnect = () => disconnectMcp(management, kek, server.serverId, credentialId)
+    const batch = management.batch.bind(management)
+    vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
+      expect(await disconnect()).toEqual({ status: 'revoked', externalRevocation: 'succeeded' })
+      return batch(statements)
+    })
+    expect(await disconnect()).toEqual({ status: 'revoked', externalRevocation: 'unavailable' })
+    const calls = fetcher.mock.calls.filter(([url]) => url === `${issuer}revoke`)
+    expect(calls).toHaveLength(1)
+    const body = calls[0]?.[1]?.body
+    expect(body instanceof URLSearchParams && body.get('token')).toBe('refresh-fixture')
+    const audit = await listAuditByTarget(management, { targetId: server.serverId })
+    expect(audit.filter((event) => event.action === 'mcp.disconnect')).toHaveLength(1)
+  })
 
   it('an expired refresh lease requires reauthorization rather than replay, and remains disconnectable', async () => {
     const { server, fetcher } = await setup()

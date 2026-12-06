@@ -18,6 +18,7 @@ import {
   findProviderCredential,
   listProviderCredentials,
   releaseCredentialLease,
+  releaseUnchangedProviderLease,
   updateCredentialApiKeyStatement,
   updateCredentialOAuthStatement,
 } from './vault.repository.ts'
@@ -173,13 +174,28 @@ export function createCredentialStore(
         const leased = await acquire(provider, id, leaseId, options?.signal)
         observe({ credentialId: leased.credentialId, kind: leased.kind })
         let refreshing = false
+        let leaseReleased = false
         try {
           options?.signal?.throwIfAborted()
           const current = await plaintext(leased)
           refreshing = leased.kind === 'oauth_subscription'
           const next = await fn(current)
-          if (next === undefined) return current
           options?.signal?.throwIfAborted()
+          if (next === undefined) {
+            refreshing = false
+            leaseReleased =
+              (await releaseUnchangedProviderLease(db, {
+                credentialId: id,
+                provider,
+                revision: leased.revision,
+                leaseId,
+                now: now(),
+              })) === 1
+            if (!leaseReleased)
+              throw new Error('credential_unavailable: credential changed during refresh')
+            options?.signal?.throwIfAborted()
+            return current
+          }
           if ((next.type === 'api_key') !== (leased.kind === 'api_key'))
             throw new Error('credential_unavailable: credential kind cannot change')
           const secret = next.type === 'api_key' ? next.key : JSON.stringify(next)
@@ -248,7 +264,7 @@ export function createCredentialStore(
           }
           throw new Error('credential_unavailable: credential modification failed')
         } finally {
-          await releaseCredentialLease(db, id, leaseId)
+          if (!leaseReleased) await releaseCredentialLease(db, id, leaseId)
         }
       },
       async delete() {

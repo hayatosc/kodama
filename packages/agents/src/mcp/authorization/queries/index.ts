@@ -9,6 +9,7 @@ import getCompletedMcpOauthResult from './get_completed_mcp_oauth_result.sql'
 import getMcpAgentGrant from './get_mcp_agent_grant.sql'
 import getMcpOauthClient from './get_mcp_oauth_client.sql'
 import getMcpOauthTransactionPending from './get_mcp_oauth_transaction_pending.sql'
+import getMcpRevocableToken from './get_mcp_revocable_token.sql'
 import getMcpSecret from './get_mcp_secret.sql'
 import insertMcpCredential from './insert_mcp_credential.sql'
 import insertMcpOauthClientRegistering from './insert_mcp_oauth_client_registering.sql'
@@ -39,6 +40,7 @@ export const queries = {
   getMcpAgentGrant,
   getMcpOauthClient,
   getMcpOauthTransactionPending,
+  getMcpRevocableToken,
   getMcpSecret,
   insertMcpCredential,
   insertMcpOauthClientRegistering,

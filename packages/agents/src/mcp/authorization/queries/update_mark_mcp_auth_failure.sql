@@ -6,4 +6,5 @@ WHERE credential_id = :credentialId
   AND provider = :serverId
   AND purpose = 'mcp_server'
   AND status = 'active'
-  AND revision = :revision;
+  AND revision = :revision
+  AND lease_id IS NULL;

@@ -12,6 +12,7 @@ import {
   updateCredentialCiphertext,
   updateCredentialLease,
   updateCredentialStatus,
+  updateLeasedCredentialFields,
 } from '../testing/test-db.repository.ts'
 import { credentialFingerprint } from './encryption.ts'
 import { putCredential, revokeCredential } from './management.service.ts'
@@ -518,22 +519,66 @@ it('reclaims an expired lease and clears both lease fields after modification', 
   })
 })
 
-it('does not overwrite revocation during a modification callback', async () => {
-  const { store, primary } = await fixture()
-  await expect(
-    store.modify('openai', async () => {
-      await revokeCredential(credentialCall(), primary)
-      return { type: 'api_key', key: 'sk-must-not-be-written' }
-    }),
-  ).rejects.toThrow('credential modification failed')
-  const row = await findCredentialById(db, primary)
-  expect(row).toMatchObject({
-    status: 'revoked',
-    ciphertext: null,
-    iv: null,
-    wrappedDek: null,
-    wrapIv: null,
-    leaseId: null,
-    leaseExpiresAt: null,
-  })
-})
+it.each(['replacement', 'no-change'])(
+  'rejects a %s modification after callback revocation',
+  async (mode) => {
+    const { store, primary } = await fixture()
+    await expect(
+      store.modify('openai', async () => {
+        await revokeCredential(credentialCall(), primary)
+        return mode === 'replacement'
+          ? { type: 'api_key', key: 'sk-must-not-be-written' }
+          : undefined
+      }),
+    ).rejects.toThrow('credential modification failed')
+    const row = await findCredentialById(db, primary)
+    expect(row).toMatchObject({
+      status: 'revoked',
+      ciphertext: null,
+      iv: null,
+      wrappedDek: null,
+      wrapIv: null,
+      leaseId: null,
+      leaseExpiresAt: null,
+    })
+  },
+)
+
+it.each(['cancel', 'replace', 'revision', 'lease', 'expiry', 'status'])(
+  'does not release the old plaintext after a no-change callback: %s',
+  async (change) => {
+    const { store, primary, advance } = await fixture()
+    const controller = new AbortController()
+    await expect(
+      store.modify(
+        'openai',
+        async () => {
+          if (change === 'cancel') controller.abort()
+          else if (change === 'replace')
+            await putCredential(credentialCall(), env, {
+              requestId: uuidv7(),
+              provider: 'openai',
+              secret: 'fixture-replacement',
+            })
+          else if (change === 'expiry') advance(30_000)
+          else {
+            const row = await findCredentialById(db, primary)
+            if (!row?.leaseId) throw new Error('Missing fixture lease')
+            await updateLeasedCredentialFields(db, {
+              credentialId: primary,
+              revision: row.revision + (change === 'revision' ? 1 : 0),
+              leaseExpiresAt: row.leaseExpiresAt,
+              leaseId: change === 'lease' ? 'fixture-new-holder' : row.leaseId,
+              status: change === 'status' ? 'needs_reauth' : row.status,
+            })
+          }
+          return undefined
+        },
+        { signal: controller.signal },
+      ),
+    ).rejects.toThrow('credential modification failed')
+    expect((await findCredentialById(db, primary))?.leaseId).toBe(
+      change === 'lease' ? 'fixture-new-holder' : null,
+    )
+  },
+)
