@@ -745,9 +745,14 @@ describe('tool permissions and deferred approvals', () => {
     })
   })
 
-  it.each(['contact_agent', 'schedule_task'] as const)(
-    'returns the committed %s receipt only for an exact task replay',
-    async (name) => {
+  it.each([
+    ['contact_agent', 'ask'],
+    ['contact_agent', 'allow'],
+    ['schedule_task', 'ask'],
+    ['cancel_scheduled_task', 'ask'],
+  ] as const)(
+    'returns the committed %s receipt only for an exact task replay under %s',
+    async (name, policy) => {
       const id = await newAgentId()
       const target = uuidv7()
       let calls = 0
@@ -759,8 +764,25 @@ describe('tool permissions and deferred approvals', () => {
       })
       await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
         const db = await openLocalDb(state.storage)
-        const args =
-          name === 'contact_agent'
+        const start = Date.now()
+        const reservation =
+          name === 'cancel_scheduled_task'
+            ? insertReservation(
+                db,
+                {
+                  sourceEntry: 1,
+                  sourceTask: 'create',
+                  arguments: '{}',
+                  instruction: 'Check',
+                  rule: { kind: 'once', start },
+                  nextDue: start,
+                },
+                start,
+              )
+            : undefined
+        const args = reservation
+          ? { task_id: reservation.id }
+          : name === 'contact_agent'
             ? { target, message: 'question' }
             : { schedule: { kind: 'once', delay_seconds: 300 }, instruction: 'Check' }
         const wrapped = wrapToolWithPermissions(
@@ -770,14 +792,14 @@ describe('tool permissions and deferred approvals', () => {
             parameters: Type.Object({}),
             execute: async () => {
               calls++
-              return { output: [{ type: 'text' as const, text: 'executed' }] }
+              return { output: [{ type: 'text' as const, text: '{"executed":true}' }] }
             },
           },
           {
             settings: async () => ({
               ...defaultAgentSettings(env),
               tools: [name],
-              toolPolicy: { [name]: 'ask' },
+              toolPolicy: { [name]: policy },
             }),
             local: async () => db,
             serialize: async (op) => op(),
@@ -805,6 +827,8 @@ describe('tool permissions and deferred approvals', () => {
                       { ...common, targetAgentId: target, content: 'question', hop: 1 },
                       Date.now(),
                     )
+                  else if (reservation)
+                    cancelReservation(db, reservation.id, undefined, String(api.taskId))
                   else
                     insertReservation(
                       db,
@@ -820,9 +844,11 @@ describe('tool permissions and deferred approvals', () => {
                     await wrapped.execute(
                       {
                         ...args,
-                        ...(name === 'contact_agent'
-                          ? { message: 'other' }
-                          : { instruction: 'other' }),
+                        ...(reservation
+                          ? { task_id: 'other' }
+                          : name === 'contact_agent'
+                            ? { message: 'other' }
+                            : { instruction: 'other' }),
                       },
                       api,
                       context,
@@ -831,7 +857,10 @@ describe('tool permissions and deferred approvals', () => {
                     failures.push(String(error))
                   }
                 }
-                const result = await wrapped.execute(args, api, context)
+                const result = await wrapped.execute(args, api, context).catch((error: unknown) => {
+                  failures.push(String(error))
+                  throw error
+                })
                 if (result.output?.[0]?.type === 'text') receipts.push(result.output[0].text)
                 return { output: [{ type: 'text', text: 'probe-done' }] }
               },
@@ -859,17 +888,19 @@ describe('tool permissions and deferred approvals', () => {
         } finally {
           await harness.close(BACKGROUND_CONTEXT)
         }
-        expect(calls).toBe(0)
-        expect(failures[0]).toContain('replay_mismatch')
+        expect(calls).toBe(policy === 'allow' ? 1 : 0)
+        expect(failures).toEqual([expect.stringContaining('replay_mismatch')])
         expect(receipts.map((text) => JSON.parse(text))).toEqual([
           expect.objectContaining(
             name === 'contact_agent'
               ? { agentId: target, status: 'pending' }
-              : { instruction: 'Check' },
+              : reservation
+                ? { status: 'cancelled', tooLateForCurrent: false }
+                : { instruction: 'Check' },
           ),
-          expect.objectContaining({ status: 'deferred' }),
+          policy === 'allow' ? { executed: true } : expect.objectContaining({ status: 'deferred' }),
         ])
-        expect(listAllDeferredCalls(db.sql)).toHaveLength(1)
+        expect(listAllDeferredCalls(db.sql)).toHaveLength(policy === 'allow' ? 0 : 1)
       })
     },
   )

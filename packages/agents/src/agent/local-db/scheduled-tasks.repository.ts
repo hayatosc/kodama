@@ -194,18 +194,36 @@ export function insertReservation(
   })
 }
 
+/** Return the cancellation outcome recorded by this exact tool task. */
+export function cancellationReplay(db: LocalDb, sourceTask: string, id: string) {
+  const row = db.kv.get<{ id: string; inFlight?: string }>(`kodama:cancelled-by:${sourceTask}`)
+  if (!row) return undefined
+  if (row.id !== id) throw new TypeError('schedule_replay_mismatch')
+  return {
+    status: 'cancelled',
+    inFlight: row.inFlight ?? undefined,
+    tooLateForCurrent: row.inFlight !== undefined,
+  }
+}
+
 /** Stop future materialization without aborting a claimed or admitted execution. */
-export function cancelReservation(db: LocalDb, id: string, consumeApproval?: () => void) {
+export function cancelReservation(
+  db: LocalDb,
+  id: string,
+  consumeApproval?: () => void,
+  sourceTask?: string,
+) {
   return db.transactionSync(() => {
     const raw = queries.getScheduledTaskById.runSync(db.sql, { id })
     if (raw === null) return { status: 'not_found' }
     const row = parseScheduledTask(raw)
     const stoppable = row.state === 'active' || row.state === 'paused'
+    const pending = queries.getUnfinishedOccurrenceIdByTask.runSync(db.sql, { taskId: id })
     if (stoppable) {
       consumeApproval?.()
       queries.updateCancelScheduledTask.runSync(db.sql, { id })
+      if (sourceTask) db.kv.put(`kodama:cancelled-by:${sourceTask}`, { id, inFlight: pending?.id })
     }
-    const pending = queries.getUnfinishedOccurrenceIdByTask.runSync(db.sql, { taskId: id })
     return {
       status: stoppable ? 'cancelled' : row.state,
       inFlight: pending?.id,

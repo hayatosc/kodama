@@ -135,7 +135,7 @@ export async function mutateSchedule(
           throw new Error('schedule_owner_required: only follow-up timers can be cancelled here')
         }
       }
-      return cancelReservation(local, call.task_id, consumeApproval)
+      return cancelReservation(local, call.task_id, consumeApproval, String(api.taskId))
     }
     if (call.operation === 'update') {
       const input = v.parse(UpdateSchema, call)

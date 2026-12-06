@@ -25,6 +25,7 @@ import {
   compactedAgent,
   COMPACT_AFTER_TURN_7,
   mockModel,
+  say,
   storedEntryIds,
 } from '../testing/conversation.ts'
 import { contactBoundary } from './local-db/external-data.repository.ts'
@@ -1306,6 +1307,22 @@ describe('durable contact recovery', () => {
     await updateAgentStatus(management, { agentId: sender, status: 'deleting' })
     const peer = env.AGENTS.getByName(receiver)
     expect(await peer.prune({ force: true })).toBe('deferred')
+    await env.AGENTS.getByName(sender).purgeStorage()
+    await updateAgentStatus(management, { agentId: sender, status: 'deleted' })
+    expect(await peer.prune({ force: true })).toBe('pruned')
+  })
+
+  it('releases a legacy receiver fence colliding with an owner message after sender purge', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(receiver, 'orphan-collision')
+    const row = await outbox(sender, receiver)
+    const peer = env.AGENTS.getByName(receiver)
+    await runInDurableObject(peer, async (_, state) =>
+      reserveReceipt(await openLocalDb(state.storage), sender, row.requestId, Date.now()),
+    )
+    await say(receiver, row.requestId, 'Unrelated owner message')
     await env.AGENTS.getByName(sender).purgeStorage()
     await updateAgentStatus(management, { agentId: sender, status: 'deleted' })
     expect(await peer.prune({ force: true })).toBe('pruned')

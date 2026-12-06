@@ -964,7 +964,14 @@ export class Agent extends DurableObject<AgentEnv> {
       exclusive: (check, mutate) => this.#exclusive(check, mutate),
       archive: this.archivesPrunedEntries(),
       extracts: () => extracts(this.ctx.storage),
-      memoryAgent: () => this.env.AGENTS.getByName(MEMORY_AGENT_NAME),
+      enqueueIfExtracting: async (job) => {
+        const delivery = await this.#serial(async () => {
+          if (!(await extracts(this.ctx.storage))) return undefined
+          // Start the handoff under the configuration fence, but wait for the other object outside it.
+          return { pending: this.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue(job) }
+        })
+        await delivery?.pending
+      },
     }
   }
 
@@ -982,6 +989,8 @@ export class Agent extends DurableObject<AgentEnv> {
           harness,
           managementDb(this.env.MANAGEMENT_DB),
           new Set([...this.#receiving].map(({ senderAgentId }) => senderAgentId)),
+          (id) =>
+            archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
         )
         if (pendingContactReceipts(local).length > 0) return false
         // Never-admitted claims need pruning to recover from storage pressure. Preserve evidence

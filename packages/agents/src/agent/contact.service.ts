@@ -190,26 +190,9 @@ export async function trackedSubmission(
 ) {
   const current = await submissionOf(harness, trackedKey(requestId))
   if (current || !requestId.startsWith('peer-')) return current
-  const proof = await harness.commit(async (tx) => {
-    const prior = await tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId)
-    if (prior?.type !== 'input') return undefined
-    const status = toSubmissionStatus(requestId, prior)
-    if (prior.status === 'queued') {
-      const item = (await tx.doc(InboxDoc, ROOT_CONVERSATION_ID)).items.find(
-        (item) => item.id === prior.id,
-      )
-      if (!item || item.mode === 'write') return undefined
-      return { status, entry: item.entry, text: item.content }
-    }
-    if (prior.entry === undefined) return 'unknown'
-    return { status, entry: await tx.entry(prior.entry), entryId: prior.entry }
-  }, BACKGROUND_CONTEXT)
+  const proof = await legacyInput(harness, requestId, archivedEntry)
   if (!proof || proof === 'unknown') return proof
-  const entry =
-    proof.entry ?? (proof.entryId === undefined ? undefined : await archivedEntry?.(proof.entryId))
-  if (!entry) return 'unknown'
-  const msg = 'model' in entry ? entry.model?.[0] : undefined
-  const text = proof.text ?? (msg?.role === 'user' ? msg.content : undefined)
+  const { entry, text } = proof
   const data = entry.data
   if (
     entry.kind !== 'kodama.agent-message' ||
@@ -225,12 +208,45 @@ export async function trackedSubmission(
   return proof.status
 }
 
+async function legacyInput(
+  harness: Harness,
+  requestId: string,
+  archivedEntry?: (id: number) => Promise<EntryRecord | undefined>,
+) {
+  const proof = await harness.commit(async (tx) => {
+    const prior = await tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId)
+    if (prior?.type !== 'input') return undefined
+    const status = toSubmissionStatus(requestId, prior)
+    if (prior.status === 'queued') {
+      const item = (await tx.doc(InboxDoc, ROOT_CONVERSATION_ID)).items.find(
+        (item) => item.id === prior.id,
+      )
+      if (!item) return 'unknown'
+      if (item.mode === 'write') return undefined
+      return { status, entry: item.entry, text: item.content }
+    }
+    if (prior.entry === undefined) return 'unknown'
+    return { status, entry: await tx.entry(prior.entry), entryId: prior.entry }
+  }, BACKGROUND_CONTEXT)
+  if (!proof || proof === 'unknown') return proof
+  const entry =
+    proof.entry ?? (proof.entryId === undefined ? undefined : await archivedEntry?.(proof.entryId))
+  if (!entry) return 'unknown'
+  const msg = 'model' in entry ? entry.model?.[0] : undefined
+  return {
+    entry,
+    status: proof.status,
+    text: proof.text ?? (msg?.role === 'user' ? msg.content : undefined),
+  }
+}
+
 /** Release never-admitted receiver fences once purge has permanently removed their sender. */
 export async function retireOrphanReceipts(
   local: LocalDb,
   harness: Harness,
   db: ManagementDb,
   receivingFrom: ReadonlySet<string>,
+  archivedEntry: (id: number) => Promise<EntryRecord | undefined>,
 ): Promise<void> {
   const candidates = pendingContactReceipts(local).filter(
     (row) => row.submissionId === 0 && !receivingFrom.has(row.senderAgentId),
@@ -246,7 +262,21 @@ export async function retireOrphanReceipts(
     if (!purged.has(receipt.senderAgentId)) continue
     const key = trackedKey(receipt.requestId)
     if (await submissionOf(harness, key)) continue
-    if (key !== receipt.requestId && (await submissionOf(harness, receipt.requestId))) continue
+    if (key !== receipt.requestId) {
+      const legacy = await legacyInput(harness, receipt.requestId, archivedEntry)
+      if (legacy === 'unknown') continue
+      if (legacy?.entry.kind === 'kodama.agent-message') {
+        const data = legacy.entry.data
+        if (
+          !data ||
+          typeof data !== 'object' ||
+          !('senderAgentId' in data) ||
+          typeof data.senderAgentId !== 'string' ||
+          data.senderAgentId === receipt.senderAgentId
+        )
+          continue
+      }
+    }
     const now = Date.now()
     local.transactionSync(() => {
       updateReceipt(local, receipt, 0, boundedContactResult('failed', 'sender_purged'), now)
