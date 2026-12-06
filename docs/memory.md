@@ -482,14 +482,15 @@ then does the following:
 
 ## Always-loaded memory
 
-[`working/always-loaded.service.ts`](../packages/agents/src/memory/working/always-loaded.service.ts) renders two
-capped blocks from the always-loaded query (using fixed labels without shifting timestamps for
-prompt-cache stability):
+[`working/always-loaded.service.ts`](../packages/agents/src/memory/working/always-loaded.service.ts) renders up to
+three sections, each with a separate character budget for its bullet lines:
 
-- the agent's memory, at most 2,200 characters;
-- a shared block, at most 1,000 characters.
+- `INSTRUCTIONS`: 1,200 characters for the agent's standing instructions;
+- `NOTES`: 1,500 characters for the agent's facts;
+- `SHARED`: 1,000 characters across the agent's shared spaces.
 
-Each block shows its budget, for example `[67% — 1,474/2,200 chars]`.
+The renderer omits empty sections. Static headers and the introductory line are outside these
+budgets; no timestamps or utilization labels are added.
 
 The agent object stores four things in `kodama_always_loaded`:
 
@@ -762,7 +763,7 @@ tool tells the memory agent why. Shared records are never rewritten in place.
 | memory agent model                 | its configuration versions; version 1 from `MEMORY_MODEL_PROVIDER` / `MEMORY_MODEL_ID` | the management database, `cloudflare.config.ts` |
 | `sharedSpaces`                     | `["global"]`, at most 8                                                                | configuration versions                          |
 | idle delay before `extract`        | 10 minutes                                                                             | `src/agent/memory.service.ts`                   |
-| always-loaded budget               | 2,200 characters (agent), 1,000 (shared)                                               | `working/always-loaded.service.ts`              |
+| always-loaded budget               | 1,200 characters (instructions), 1,500 (facts), 1,000 (shared)                         | `working/always-loaded.service.ts`              |
 | revision check before input        | every 60 seconds at most                                                               | `working/always-loaded.service.ts`              |
 | `remember` calls per user entry    | 3                                                                                      | `working/remember.service.ts`                   |
 | `remember` content                 | at most 2,000 characters                                                               | `jobs.ts`                                       |
