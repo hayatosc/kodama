@@ -1491,8 +1491,8 @@ in D1 indefinitely; acknowledged local usage detail expires after 30 days. No au
 The daily cron runs a bounded, resumable consistency check after the purge
 ([`src/control-plane/workflows/consistency.service.ts`](../packages/agents/src/control-plane/workflows/consistency.service.ts)).
 It finds what slipped past the immediate paths (credential replacement and revocation, pause, and
-delete take effect at once and are not replaced by it), fixes only what narrows access or repeats a
-commitment, and reports the rest:
+delete take effect at once and are not replaced by it), fixes only what repeats a commitment, and
+reports the rest:
 
 | Check               | Anomaly                                                                   | Action  |
 | ------------------- | ------------------------------------------------------------------------- | ------- |
