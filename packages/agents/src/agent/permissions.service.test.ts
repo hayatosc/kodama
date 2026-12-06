@@ -644,7 +644,7 @@ describe('tool permissions and deferred approvals', () => {
     })
   })
 
-  it('invalidates MCP deferred approvals when the tool definition digest changes or is removed', async () => {
+  it.each(['definition', 'credential'])('expires approval on %s change', async (change) => {
     const id = await newAgentId()
     await updateSettings(id, { memoryPolicy: { remember: false, extract: false } })
 
@@ -735,23 +735,26 @@ describe('tool permissions and deferred approvals', () => {
       decision: 'approve',
     })
 
-    // Rediscover and reassign with a modified tool definition digest before v1 approval executes.
-    description = 'V2 write tool with different semantics'
+    if (change === 'definition') description = 'V2 write tool with different semantics'
+    const nextCredential =
+      change === 'credential'
+        ? await putMcpBearer(management, env.CREDENTIAL_KEK_V1, server.serverId, 'other-token')
+        : credential
     vi.mocked(fetch).mockImplementation(mcpHandler)
     const v2 = await discoverMcp(
       call,
       env.CREDENTIAL_KEK_V1,
       server.serverId,
-      credential.credentialId,
+      nextCredential.credentialId,
     )
     const toolV2 = v2.tools[0]
     if (!toolV2) throw new Error('Missing v2 tool')
-    expect(toolV2.digest).not.toBe(toolV1.digest)
+    expect(toolV2.digest === toolV1.digest).toBe(change === 'credential')
 
     await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
       operation: 'assign',
       serverId: server.serverId,
-      credentialId: credential.credentialId,
+      credentialId: nextCredential.credentialId,
       agentId: id,
       toolIds: [toolV2.toolId],
       catalogDigest: v2.catalogDigest,

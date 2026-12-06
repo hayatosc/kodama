@@ -186,10 +186,12 @@ bound to the exact endpoint; deletion is best effort.
 Descriptions, schemas, annotations, results, and links are external data, never permissions. They
 cannot grant web-fetch URLs or alter tool policy. Even under `toolPolicy[modelName] = 'auto'`,
 tools assigned with `readOnly: false` are classified as high-risk and defer non-blockingly through
-`kodama_deferred_calls` until explicit operator resolution via `resolveDeferredCall`. Unsupported
+`kodama_deferred_calls` until explicit operator resolution via `resolveDeferredCall`. An approval
+applies only to the same tool definition, server revision, credential, and arguments. Unsupported
 image/audio/resource content is omitted and marked; validated structured content and text are
 wrapped in a provenance envelope.
 A list-change notification marks the catalog stale and creates an inbox notice, not a discovery.
+A failure to record the notice does not change the outcome of the tool call.
 
 A durable call journal records safe classifications, not arguments or outputs. An interrupted call
 becomes `outcome_unknown`. Failure refusal survives model steps and eviction, and only an adopted

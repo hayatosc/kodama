@@ -15,6 +15,7 @@ import { disconnectMcp } from '../authorization/refresh.service.ts'
 import { putMcpBearer } from '../authorization/vault.service.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
 import { registerMcpCatalog } from '../registration/catalog.service.ts'
+import * as notifications from '../registration/notifications.service.ts'
 import { assignMcp, discoverMcp } from '../registration/servers.service.ts'
 import { findPiTaskById, listAllMcpCalls } from './calls.repository.ts'
 import { beginMcpCall, finishMcpCall, interruptMcpCalls } from './calls.service.ts'
@@ -113,6 +114,45 @@ it('loads only assigned pinned definitions after eviction and envelopes external
   expect(test.observedOutput()).toContain('untrusted_external_data')
   expect(test.observedOutput()).toContain('External fixture data')
   expect(test.observedOutput()).not.toContain('fixture-token')
+})
+
+it('keeps the completed receipt and closes the session when stale-catalog notification fails', async () => {
+  const test = await fixture()
+  const remote = vi.mocked(fetch).getMockImplementation()
+  if (!remote) throw new Error('Missing fixture')
+  const stale = vi
+    .spyOn(notifications, 'markMcpStale')
+    .mockRejectedValue(new Error('Storage unavailable'))
+  let closed = false
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    const response = await remote(url, options)
+    if (options?.method === 'DELETE') closed = true
+    if (typeof options?.body !== 'string' || !options.body.includes('"method":"tools/call"'))
+      return response
+    return new Response(
+      'data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n' +
+        `data: ${await response.text()}\n\n`,
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    )
+  })
+  try {
+    await exports.default.sendMessage(test.agentId, {
+      requestId: 'mcp-notice',
+      content: 'Read the tool',
+    })
+    await waitForAnswer(test.agentId, 'mcp-notice')
+    expect(stale).toHaveBeenCalledOnce()
+    expect(test.remoteCalls()).toBe(1)
+    expect(test.observedOutput()).toContain('External fixture data')
+    expect(closed).toBe(true)
+    await runInDurableObject(env.AGENTS.getByName(test.agentId), async (_agent, state) => {
+      expect(listAllMcpCalls(await openLocalDb(state.storage))).toMatchObject([
+        { state: 'succeeded' },
+      ])
+    })
+  } finally {
+    stale.mockRestore()
+  }
 })
 
 it('never resends a failed call when the model asks again in the same run', async () => {

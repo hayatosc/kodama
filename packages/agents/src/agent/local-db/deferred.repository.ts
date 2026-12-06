@@ -64,7 +64,7 @@ export function expireDeferredCalls(db: LocalDb, now: number): number {
 
 /**
  * Expire pending or approved MCP deferred calls whose tool selection was removed or whose
- * definition digest changed.
+ * pinned definition, destination revision or credential changed.
  */
 export function invalidateMcpDeferredCalls(
   db: LocalDb,

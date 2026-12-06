@@ -32,7 +32,11 @@ import {
   withAbortSignal,
 } from '@earendil-works/chord/context'
 import { createRegistry, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { createMcpCall, mcpExtension } from '../mcp/invocation/execution.service.ts'
+import {
+  createMcpCall,
+  mcpApprovalBinding,
+  mcpExtension,
+} from '../mcp/invocation/execution.service.ts'
 import { interruptMcpCalls } from '../mcp/invocation/calls.service.ts'
 import type {
   AgentChange,
@@ -457,7 +461,7 @@ export class Agent extends DurableObject<AgentEnv> {
         const activeMcp = new Map(
           (settings.mcp ?? [])
             .filter((tool) => settings.tools.includes(tool.modelName))
-            .map((tool) => [tool.modelName, tool.digest]),
+            .map((tool) => [tool.modelName, mcpApprovalBinding(tool)]),
         )
         invalidateMcpDeferredCalls(await this.#local, activeMcp, Date.now())
       },
@@ -478,11 +482,6 @@ export class Agent extends DurableObject<AgentEnv> {
         const applied = await appliedSettings(this.ctx.storage)
         const selected = applied?.mcp?.find((tool) => tool.modelName === toolName)
         return selected?.readOnly !== false && applied?.toolPolicy?.[toolName] !== 'ask'
-      },
-      toolDigest: async (toolName) => {
-        const applied = await appliedSettings(this.ctx.storage)
-        if (!applied?.tools.includes(toolName)) return undefined
-        return applied.mcp?.find((tool) => tool.modelName === toolName)?.digest
       },
       precheck: async (toolName, args, api) => {
         if (toolName !== 'create_agent') return undefined

@@ -25,7 +25,7 @@ export interface PermissionDeps {
   settings: AppliedSettings
   onDeferred?: () => Promise<void>
   isReadOnlyMcp?: (toolName: string) => Promise<boolean> | boolean
-  toolDigest?: (toolName: string) => Promise<string | undefined> | string | undefined
+  toolDigest?: string
   /**
    * Checks a call before it is deferred, so one that cannot succeed fails without asking the
    * operator. Returns words added to the approval reason and a binding: what the call would do
@@ -153,9 +153,8 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
           : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
       const reason = check ? `${base}. ${check.detail}` : base
       const argumentsJson = stableArgsJson(args)
-      const toolDigest = deps.toolDigest ? await deps.toolDigest(tool.name) : undefined
       const digest =
-        [toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
+        [deps.toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
