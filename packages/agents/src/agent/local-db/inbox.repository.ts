@@ -179,7 +179,8 @@ function buildCoalescedBatch(
   for (const row of batch) {
     if (rank(row.whenBusy) > rank(whenBusy)) whenBusy = row.whenBusy
   }
-  const requestId = batchRequestId ?? first.requestId
+  // Public request IDs cannot contain a colon. A persisted reservation keeps its original key.
+  const requestId = batchRequestId ?? `inbox:${first.id}`
   if (batch.length === 1) {
     const payload = parseInboxPayload(first.payloadJson)
     const prefix =
@@ -226,35 +227,21 @@ export function coalesceInboxBatch(
   return buildCoalescedBatch(batch)
 }
 
-/**
- * Atomically claim or resume a durable batch in `eventInbox` before Pi admission so crash recovery
- * marks only the events that actually belonged to the admitted submission.
- */
-export function reserveInboxBatch(db: LocalDb, now: number): CoalescedInboxBatch | undefined {
-  return db.transactionSync(() => {
-    const reservedMarker = queries.getReservedInboxMarker.runSync(db.sql)?.batchRequestId
-    if (reservedMarker) {
-      const reservedRows = queries.listReservedInboxRows
-        .runSync(db.sql, { batchRequestId: reservedMarker })
-        .map(parseInboxEventRow)
-      if (reservedRows.length > 0) {
-        return buildCoalescedBatch(reservedRows, reservedMarker)
-      }
-    }
-    const due = queries.listPendingInboxEvents
-      .runSync(db.sql, { now, limit: INBOX_BATCH_LIMIT })
-      .map(parseInboxEventRow)
-    const batch = coalesceInboxBatch(due)
-    if (!batch) return undefined
-    const ids = batch.batch.map((row) => row.id)
-    queries.updateReserveInboxBatch.runSync(db.sql, {
-      batchRequestId: batch.requestId,
-      idsJson: JSON.stringify(ids),
-    })
-    return {
-      ...batch,
-      batch: batch.batch.map((row) => ({ ...row, batchRequestId: batch.requestId })),
-    }
+/** Resume the exact pre-crash membership and key, including reservations made by older workers. */
+export function reservedInboxBatch(db: LocalDb): CoalescedInboxBatch | undefined {
+  const marker = queries.getReservedInboxMarker.runSync(db.sql)?.batchRequestId
+  if (!marker) return undefined
+  const rows = queries.listReservedInboxRows
+    .runSync(db.sql, { batchRequestId: marker })
+    .map(parseInboxEventRow)
+  return buildCoalescedBatch(rows, marker)
+}
+
+/** Persist batch membership and its Pi idempotency key before attempting admission. */
+export function reserveInboxBatch(db: LocalDb, batch: CoalescedInboxBatch): void {
+  queries.updateReserveInboxBatch.runSync(db.sql, {
+    batchRequestId: batch.requestId,
+    idsJson: JSON.stringify(batch.batch.map((row) => row.id)),
   })
 }
 

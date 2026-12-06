@@ -1168,9 +1168,12 @@ provides a fast-ack ingestion boundary backed by object-local SQLite (`kodama_ev
   awaiting Pi admission, D1 revision catch-up, or OAuth refresh. Duplicate `requestId` values return
   the first queued row (`queued: true`, same `eventId`).
 - On the `inbox` alarm (or immediately when Pi transitions idle), `dispatchInbox` reads up to 10 due
-  rows ordered by `(createdAt, id)` and coalesces contiguous events sharing the same `sessionMode`
-  into one `[Coalesced N queued events]` turn, taking the highest-urgency `whenBusy`
-  (`interrupt` > `steer` > `followUp`).
+  rows ordered by `(createdAt, id)`. An existing Pi receipt for a caller's `requestId` settles only
+  its matching row. Dispatch coalesces contiguous remaining events sharing both `sessionMode` and
+  `source` into one `[Coalesced N queued events]` turn, taking the highest-urgency `whenBusy`
+  (`interrupt` > `steer` > `followUp`). Before admission it persists the exact membership and a
+  batch request ID outside the public ID namespace, so recovery cannot confuse a caller's receipt
+  with the receipt for a new batch.
 - When `sessionMode` is `'new'`, dispatch defers if Pi is still busy and resets Pi's context window
   via `root.reset()` once idle—preserving older stored entries in SQLite for extraction and `history_search`.
 - When `whenBusy` is `'interrupt'`, dispatch aborts the active Pi turn (`root.abort`) before admitting
