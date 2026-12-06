@@ -174,20 +174,23 @@ describe('shared writes', () => {
       sourceAgentId: 'memory',
     })
 
-    const result = await writeShared(
-      db,
-      context(),
-      {
-        space,
-        kind: 'fact',
-        content: 'Builds take 10 minutes',
-        replaces: target,
-        sourceIds: [target],
-      },
-      `shared:${space}`,
-    )
-
+    const ctx = context()
+    const input = {
+      space,
+      kind: 'fact' as const,
+      content: 'Builds take 10 minutes',
+      replaces: target,
+      sourceIds: [target],
+    }
+    const result = await writeShared(db, ctx, input, `shared:${space}`)
     expect(result.status).toBe('applied')
+    expect(await writeShared(db, ctx, input, `shared:${space}`)).toEqual({
+      ...result,
+      replayed: true,
+    })
+    expect(await writeShared(db, context(), input, `shared:${space}`)).toMatchObject({
+      status: 'rejected',
+    })
     expect((await record(target))?.status).toBe('superseded')
     expect((await activeIn(space)).map((row) => row.content)).toEqual(['Builds take 10 minutes'])
   })

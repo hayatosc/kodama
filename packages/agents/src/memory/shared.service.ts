@@ -11,6 +11,7 @@ import type { MemoryDb, RecordKind, Scope } from './store/db.ts'
 import { activeRecordRevision, activeRecordsById } from './store/records.repository.ts'
 import { applyOperation, recordSharedRejection } from './store/records.service.ts'
 import type { NewRecord } from './store/records.service.ts'
+import { appliedResult } from './store/statements.repository.ts'
 import type { OperationContext, OperationResult } from './store/statements.repository.ts'
 
 /** The source agent of shared records, which belong to no single agent. */
@@ -82,10 +83,13 @@ export async function writeShared(
   jobScope: Scope,
 ): Promise<(OperationResult & { replayed: boolean }) | { status: 'rejected'; reason: string }> {
   const scope = sharedScope(input.space)
+  const previous = await appliedResult(db, context.opId)
+  if (previous?.status === 'applied') return { ...previous, replayed: true }
   const write = { ...input, content: input.content.trim() }
   const reason = await rejection(db, scope, jobScope, write)
   if (reason !== undefined) {
-    await recordSharedRejection(db, context, scope, write.content, reason)
+    const result = await recordSharedRejection(db, context, scope, write.content, reason)
+    if (result.status === 'applied') return result
     return { status: 'rejected', reason }
   }
   const record: NewRecord = {
@@ -101,6 +105,8 @@ export async function writeShared(
   if (write.replaces === undefined) return applyOperation(db, context, { type: 'write', record })
   const old = await activeRecordRevision(db, write.replaces)
   if (old?.scope !== scope) {
+    const concurrent = await appliedResult(db, context.opId)
+    if (concurrent?.status === 'applied') return { ...concurrent, replayed: true }
     return { status: 'rejected', reason: `no active record ${write.replaces} in ${scope}` }
   }
   return applyOperation(db, context, {
