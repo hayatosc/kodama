@@ -195,10 +195,10 @@ export async function createAgent(
   if (earlier !== undefined) {
     return summaryOf(await finishProvisioning(call, earlier.targetId))
   }
-  const settings =
-    request.settings === undefined
-      ? defaultAgentSettings(call.env)
-      : parseSettings(call.models, request.settings)
+  const settings = parseSettings(
+    call.models,
+    request.settings === undefined ? defaultAgentSettings(call.env) : request.settings,
+  )
   if (settings.mcp?.length)
     throw new TypeError('MCP tools require explicit assignment after agent creation')
   const agentId = uuidv7(call.now)

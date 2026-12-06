@@ -1,5 +1,6 @@
 /** Agent management commits registry and configuration together, on providers with a credential. @module */
 import { env, exports } from 'cloudflare:workers'
+import { createModels } from '@earendil-works/pi-ai'
 import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
@@ -50,6 +51,24 @@ async function create(displayName = 'Researcher', slug?: string) {
 }
 
 const uniqueSlug = () => `agent-${uuidv7().slice(-12)}`
+
+it('rejects an invalid default before reserving the request ID or slug', async () => {
+  const call = {
+    db: management,
+    env,
+    source: 'operator' as const,
+    models: createAgentModels(),
+    now: Date.now(),
+  }
+  const request = { requestId: uuidv7(), displayName: 'Default model', slug: uniqueSlug() }
+  const invalid = { ...call, models: createModels() }
+  await expect(createFromWorkflow(invalid, request)).rejects.toThrow('Unknown model')
+  expect(await auditByOpId(management, `agent.create:${request.requestId}`)).toBeUndefined()
+  expect(await createFromWorkflow(call, request)).toMatchObject({
+    slug: request.slug,
+    status: 'active',
+  })
+})
 
 it('counts an agent in its provider credential coverage by the current version', async () => {
   await caller()
