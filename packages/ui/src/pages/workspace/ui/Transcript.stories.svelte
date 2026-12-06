@@ -41,7 +41,7 @@
   ].reduce((state, item, index) => applyEvent(state, item, Date.now() + index), emptyLive())
 
   /** A reply the provider refused because the key was wrong. */
-  const failed = applyEvent(
+  const attempt = applyEvent(
     emptyLive(),
     event.snapshot([
       userEntry(1, 'こんにちは。自己紹介して'),
@@ -52,6 +52,8 @@
     ]),
     0,
   )
+
+  const failed = applyEvent(attempt, event.unanswered(1, 'model_error'), 1)
 
   const { Story } = defineMeta({
     title: 'Screens/Transcript',
@@ -88,7 +90,7 @@
     docs: {
       description: {
         story:
-          'A reply the model failed to give: 応答できませんでした with the provider’s error, kept after a reload because it comes from the entry.',
+          'A reply the model failed to give: 応答できませんでした with the provider’s error, confirmed by the terminal submission receipt. A cold snapshot shows the provider attempt without asserting a final outcome.',
       },
     },
   }}

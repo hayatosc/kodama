@@ -273,28 +273,48 @@ describe('tool_execution_end without a result', () => {
 })
 
 describe('a reply the provider failed to give', () => {
-  test('shows the provider error after the blocks, from a snapshot as well as live', () => {
-    const entry = failedEntry(2, 'OpenAI API error (401): invalid_api_key')
-    const expected = [
-      { kind: 'user', key: 'e1', entryId: 1, text: 'こんにちは' },
-      {
-        kind: 'failed',
-        key: 'e2.failed',
-        entryId: 2,
-        detail: 'OpenAI API error (401): invalid_api_key',
-      },
-    ]
-    const snapshot = play([event.snapshot([userEntry(1, 'こんにちは'), entry])])
-    expect(snapshot.items).toEqual(expected)
-    expect(failed(snapshot)).toBe(true)
-    expect(activityOf(snapshot)).toBe('応答できませんでした')
-    expect(failed(play([event.snapshot([entry, assistantEntry(3, [block.text('復旧')])])]))).toBe(
-      false,
-    )
-    expect(
-      play([event.entry(userEntry(1, 'こんにちは')), event.runStart(1), event.messageEnd(entry)])
-        .items,
-    ).toEqual(expected)
+  const entry = failedEntry(2, 'provider unavailable')
+  const attempt = {
+    kind: 'attempt-error',
+    key: 'e2.error',
+    entryId: 2,
+    detail: 'provider unavailable',
+  }
+
+  test('a retry is not a failed reply, live, during reconnect or after success', () => {
+    const retry = play([
+      event.runStart(1),
+      { type: 'auto_retry_start', attempt: 1, at: 2000, errorMessage: 'provider unavailable' },
+      event.messageEnd(entry),
+    ])
+    expect(retry.items).toEqual([attempt])
+    expect(failed(retry)).toBe(false)
+    expect(play([event.snapshot([entry], { running: true })]).items).toEqual([attempt])
+    const answer = assistantEntry(3, [block.text('復旧')])
+    const resolved = play([event.messageEnd(entry), event.messageEnd(answer), event.done(1, 1, 3)])
+    expect(resolved.items).toEqual([
+      attempt,
+      { kind: 'assistant', key: 'e3.0', entryId: 3, text: '復旧' },
+    ])
+    expect(play([event.snapshot([entry, answer])]).items).toEqual(resolved.items)
+  })
+
+  test('only a confirmed model error marks the attempt as a terminal unanswered reply', () => {
+    const history = event.snapshot([userEntry(1, 'こんにちは'), entry])
+    const cold = play([history])
+    expect(cold.items.at(-1)).toEqual(attempt)
+    expect(failed(cold)).toBe(false)
+    const stopped = play([history, event.unanswered(1, 'aborted')])
+    expect(stopped.items.at(-1)).toEqual(attempt)
+    const terminal = play([
+      event.runStart(1),
+      event.messageEnd(entry),
+      event.runEnd(1),
+      event.unanswered(1, 'model_error'),
+    ])
+    expect(terminal.items).toEqual([{ ...attempt, kind: 'failed' }])
+    expect(activityOf(terminal)).toBe('応答できませんでした')
+    expect(applyEvent(terminal, history, 10).items.at(-1)?.kind).toBe('failed')
   })
 
   test('a reply that ended normally adds no failure', () => {

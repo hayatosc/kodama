@@ -27,6 +27,7 @@ export type TurnItem =
   | { kind: 'event'; key: string; source: string; count: number }
   | { kind: 'thinking'; key: string; text: string }
   | { kind: 'assistant'; key: string; text: string }
+  | { kind: 'attempt-error'; key: string; detail: string }
   | { kind: 'failed'; key: string; detail: string }
   | { kind: 'tool'; key: string; toolCallId: string; name: string; args: ToolArgs }
 
@@ -147,10 +148,16 @@ export function itemsOf(entry: EntryRecord): TurnItem[] {
     case 'pi.assistant': {
       const content: unknown = message?.['content']
       if (!Array.isArray(content)) return []
-      // The provider's error is only on the entry: the run's outcome is not in a later snapshot.
+      // An attempt may be retried. Only a submission receipt proves the run went unanswered.
       const failure: TurnItem[] =
         message?.['stopReason'] === 'error'
-          ? [{ kind: 'failed', key: `${key}.failed`, detail: stringOf(message['errorMessage']) }]
+          ? [
+              {
+                kind: 'attempt-error',
+                key: `${key}.error`,
+                detail: stringOf(message['errorMessage']),
+              },
+            ]
           : []
       const blocks = content.flatMap((block, index): TurnItem[] => {
         if (!isRecord(block)) return []
@@ -291,7 +298,7 @@ function append(live: AgentLive, entry: EntryRecord, at: number, pending = false
 }
 
 /** The state a snapshot describes, replacing everything before it. */
-function fromSnapshot(event: SnapshotEvent, at: number): AgentLive {
+function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): AgentLive {
   let live: AgentLive = {
     ...emptyLive(),
     running: event.run !== undefined,
@@ -318,6 +325,16 @@ function fromSnapshot(event: SnapshotEvent, at: number): AgentLive {
     if (item.kind === 'tool' && !live.tools[item.toolCallId])
       live.tools[item.toolCallId] = { state: 'error', result: '', durationMs: 0 }
   }
+  // A replacement snapshot has no receipts. Keep only confirmations this tab actually saw
+  // for entries still in the transcript; a cold snapshot cannot establish a terminal outcome.
+  const confirmed = new Set(
+    previous.items.filter((item) => item.kind === 'failed').map((item) => item.entryId),
+  )
+  live.items = live.items.map((item) =>
+    item.kind === 'attempt-error' && confirmed.has(item.entryId)
+      ? { ...item, kind: 'failed' }
+      : item,
+  )
   if (!live.running && live.items.at(-1)?.kind === 'failed')
     live.outcome = { status: 'unanswered', reason: 'model_error' }
   const partial = event.generation?.message
@@ -424,7 +441,7 @@ export const FLASH_MS = 1200
 export function applyEvent(live: AgentLive, event: AgentEvent, at: number): AgentLive {
   switch (event.type) {
     case 'snapshot':
-      return fromSnapshot(event, at)
+      return fromSnapshot(event, at, live)
     case 'run_start':
       return {
         ...live,
@@ -506,6 +523,13 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
       }
       if (record.status === 'unanswered') {
         const outcome: Outcome = { status: 'unanswered', reason: record.reason }
+        const last = live.items.at(-1)
+        if (record.reason === 'model_error' && last?.kind === 'attempt-error')
+          return {
+            ...live,
+            outcome,
+            items: [...live.items.slice(0, -1), { ...last, kind: 'failed' }],
+          }
         return record.reason === 'aborted'
           ? {
               ...live,

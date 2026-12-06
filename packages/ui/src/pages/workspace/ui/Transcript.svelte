@@ -112,10 +112,17 @@
       <Message role="thinking">{lastLine(item.text)}</Message>
     {:else if item.kind === 'assistant'}
       <Message role="assistant"><Streamdown content={item.text} /></Message>
-    {:else if item.kind === 'failed'}
-      <Callout.Root variant="destructive" class="max-w-message">
+    {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
+      <Callout.Root
+        variant={item.kind === 'failed' ? 'destructive' : 'neutral'}
+        class="max-w-message"
+      >
         <CircleAlert aria-hidden="true" />
-        <Callout.Title>応答できませんでした</Callout.Title>
+        <Callout.Title
+          >{item.kind === 'failed'
+            ? '応答できませんでした'
+            : 'モデルの呼び出しでエラーが発生しました'}</Callout.Title
+        >
         {#if item.detail}
           <Callout.Description class="mono-xs line-clamp-3 break-all" title={item.detail}
             >{item.detail}</Callout.Description
