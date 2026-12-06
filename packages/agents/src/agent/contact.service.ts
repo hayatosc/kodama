@@ -181,42 +181,43 @@ export async function trackedSubmission(
   origin: AgentOrigin,
   requestId: string,
   content: string,
+  archivedEntry?: (id: number) => Promise<EntryRecord | undefined>,
 ) {
   const current = await submissionOf(harness, trackedKey(requestId))
   if (current || !requestId.startsWith('peer-')) return current
-  return harness.commit(async (tx) => {
+  const proof = await harness.commit(async (tx) => {
     const prior = await tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId)
     if (prior?.type !== 'input') return undefined
-    let entry
-    let text
+    const status = toSubmissionStatus(requestId, prior)
     if (prior.status === 'queued') {
       const item = (await tx.doc(InboxDoc, ROOT_CONVERSATION_ID)).items.find(
         (item) => item.id === prior.id,
       )
       if (!item || item.mode === 'write') return undefined
-      entry = item.entry
-      text = item.content
-    } else {
-      if (prior.entry === undefined) return 'unknown'
-      entry = await tx.entry(prior.entry)
-      if (!entry) return 'unknown'
-      const msg = entry.model?.[0]
-      text = msg?.role === 'user' ? msg.content : undefined
+      return { status, entry: item.entry, text: item.content }
     }
-    const data = entry?.data
-    if (
-      entry?.kind !== 'kodama.agent-message' ||
-      !data ||
-      typeof data !== 'object' ||
-      !('senderAgentId' in data) ||
-      data.senderAgentId !== origin.senderAgentId ||
-      !('hop' in data) ||
-      data.hop !== origin.hop ||
-      text !== peerMessage(origin, content)
-    )
-      return undefined
-    return toSubmissionStatus(requestId, prior)
+    if (prior.entry === undefined) return 'unknown'
+    return { status, entry: await tx.entry(prior.entry), entryId: prior.entry }
   }, BACKGROUND_CONTEXT)
+  if (!proof || proof === 'unknown') return proof
+  const entry =
+    proof.entry ?? (proof.entryId === undefined ? undefined : await archivedEntry?.(proof.entryId))
+  if (!entry) return 'unknown'
+  const msg = 'model' in entry ? entry.model?.[0] : undefined
+  const text = proof.text ?? (msg?.role === 'user' ? msg.content : undefined)
+  const data = entry.data
+  if (
+    entry.kind !== 'kodama.agent-message' ||
+    !data ||
+    typeof data !== 'object' ||
+    !('senderAgentId' in data) ||
+    data.senderAgentId !== origin.senderAgentId ||
+    !('hop' in data) ||
+    data.hop !== origin.hop ||
+    text !== peerMessage(origin, content)
+  )
+    return undefined
+  return proof.status
 }
 
 /** Persist receiver results before pruning; a missing answer is never a successful empty answer. */

@@ -582,7 +582,9 @@ interface AgentSettings {
 - `memoryPolicy.extract: false` stops handing new entries to the memory agent, and
   `memoryPolicy.remember: false` blocks the `remember` tool.
 - `toolPolicy` sets per-tool permissions (`allow`, `ask`, `auto`, or `deny`); a tool not listed is
-  allowed (`allow`). See [Tool approvals](#tool-approvals).
+  allowed (`allow`), except for `create_agent` as described in [Tool approvals](#tool-approvals).
+  The dedicated memory agent supports only `allow` and `deny`. New configuration versions cannot
+  specify `ask` or `auto`; an existing version with either policy blocks that tool in memory jobs.
 - Settings hold no credentials: the agent uses the one credential of its model's provider, checked
   at use. No spend-budget configuration or cost-based enforcement exists.
 - The status, display name, and slug are registry columns, not version fields.

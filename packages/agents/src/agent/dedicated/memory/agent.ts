@@ -66,8 +66,11 @@ export class MemoryAgent extends Agent {
       async () => runningJob(await this.local()),
       this.ctx.storage,
       {
-        // Its versions' toolPolicy applies to its own tools, like a working agent's.
-        extension: toolGuardExtension(refusal, () => appliedSettings(this.ctx.storage)),
+        extension: toolGuardExtension(
+          refusal,
+          () => appliedSettings(this.ctx.storage),
+          'dedicated',
+        ),
         refusal,
       },
       this.credentialStore(),

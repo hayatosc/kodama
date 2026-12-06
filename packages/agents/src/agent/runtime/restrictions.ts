@@ -97,7 +97,11 @@ export type AppliedSettings = () => Promise<AgentSettings | undefined>
  * The extension that checks every tool call: `refusal` first, then the applied version's
  * `toolPolicy`, and for the `remember` tool `memoryPolicy.remember`.
  */
-export function toolGuardExtension(refusal: Refusal, settings: AppliedSettings): Extension {
+export function toolGuardExtension(
+  refusal: Refusal,
+  settings: AppliedSettings,
+  kind: 'working' | 'dedicated',
+): Extension {
   return defineExtension({
     name: 'kodama-restrictions',
     hooks: [
@@ -128,7 +132,8 @@ export function toolGuardExtension(refusal: Refusal, settings: AppliedSettings):
             !applied?.tools.includes(call.name)
           )
             reason ??= 'tool_disabled'
-          if (applied?.toolPolicy?.[call.name] === 'deny')
+          const policy = applied?.toolPolicy?.[call.name] ?? 'allow'
+          if (policy === 'deny' || (kind === 'dedicated' && policy !== 'allow'))
             reason ??= `tool ${call.name} is denied by the agent's tool policy`
           if (call.name === 'remember' && applied?.memoryPolicy.remember === false)
             reason ??= "remember is disabled by the agent's memory policy"

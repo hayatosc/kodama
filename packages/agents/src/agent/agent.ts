@@ -559,7 +559,7 @@ export class Agent extends DurableObject<AgentEnv> {
       [
         this.#mcpExtension,
         createWorkingMemoryExtension(this.#workingMemory(), () => this.#harness, permissions),
-        toolGuardExtension(this.#refusal, () => appliedSettings(this.ctx.storage)),
+        toolGuardExtension(this.#refusal, () => appliedSettings(this.ctx.storage), 'working'),
       ],
       this.#refusal,
       this.credentialStore(),
@@ -1577,6 +1577,22 @@ export class Agent extends DurableObject<AgentEnv> {
     return { requestId: row.requestId, content: row.content, hop: row.hop }
   }
 
+  async #verifiedLegacyReceipt(
+    senderAgentId: string,
+    delivery: { requestId: string; hop: number; content: string },
+    submissionId: number,
+  ): Promise<boolean> {
+    const status = await trackedSubmission(
+      await this.#harness,
+      { senderAgentId, hop: delivery.hop },
+      delivery.requestId,
+      delivery.content,
+      (id) =>
+        archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
+    )
+    return status !== undefined && status !== 'unknown' && status.id === submissionId
+  }
+
   /** Stable receiver admission recovers the stop before or after Pi accepts the same request. */
   async acceptTrackedContact(
     senderAgentId: string,
@@ -1591,7 +1607,15 @@ export class Agent extends DurableObject<AgentEnv> {
     const receipt =
       contactReceipt(local, senderAgentId, delivery.requestId) ??
       reserveReceipt(local, senderAgentId, trackedKey(delivery.requestId), Date.now())
-    if (receipt.settledAt !== null) return receipt.submissionId || undefined
+    if (receipt.settledAt !== null) {
+      if (
+        !receipt.submissionId ||
+        (receipt.requestId === delivery.requestId &&
+          !(await this.#verifiedLegacyReceipt(senderAgentId, delivery, receipt.submissionId)))
+      )
+        return undefined
+      return receipt.submissionId
+    }
     const proof = {
       senderAgentId,
       requestId: receipt.requestId,
@@ -1672,13 +1696,21 @@ export class Agent extends DurableObject<AgentEnv> {
     const receipt =
       contactReceipt(local, senderAgentId, trackedKey(delivery.requestId)) ??
       contactReceipt(local, senderAgentId, delivery.requestId)
-    return receipt
-      ? {
-          submissionId: receipt.submissionId,
-          result: receipt.result,
-          expired: receipt.expiresAt !== null && receipt.expiresAt <= Date.now(),
-        }
-      : undefined
+    if (!receipt) return undefined
+    const expired = receipt.expiresAt !== null && receipt.expiresAt <= Date.now()
+    if (
+      receipt.requestId === delivery.requestId &&
+      receipt.settledAt !== null &&
+      (receipt.submissionId !== 0 || receipt.result?.outcome === 'succeeded') &&
+      !(await this.#verifiedLegacyReceipt(senderAgentId, delivery, receipt.submissionId))
+    ) {
+      return {
+        submissionId: 0,
+        result: boundedContactResult('failed', 'legacy_receipt_unverifiable'),
+        expired,
+      }
+    }
+    return { submissionId: receipt.submissionId, result: receipt.result, expired }
   }
 
   /** Internal acknowledgement proof is derived from the sender's committed terminal state. */

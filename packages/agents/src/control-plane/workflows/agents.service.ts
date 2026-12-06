@@ -372,6 +372,14 @@ async function writeVersion(
   if (earlier !== undefined) return earlier
   const row = await agentRow(call.db, agentId)
   if (row.currentVersion !== write.expected) throw versionConflict(agentId, write.expected)
+  if (
+    row.kind === 'dedicated' &&
+    Object.values(write.settings.toolPolicy ?? {}).some(
+      (policy) => policy === 'ask' || policy === 'auto',
+    )
+  ) {
+    throw new TypeError('Dedicated agent tool policies must be allow or deny')
+  }
   const changesProvider =
     (await storedProvider(call, agentId, row.currentVersion)) !== write.settings.model.provider
   const mcpFences = (write.settings.mcp ?? []).map((selected) => {

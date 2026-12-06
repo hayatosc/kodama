@@ -675,6 +675,44 @@ describe('durable contact recovery', () => {
     },
   )
 
+  it.each(['owner', 'matching-peer', 'archived-peer'] as const)(
+    'checks a settled legacy %s answer before collection',
+    async (kind) => {
+      const sender = await enabled()
+      const receiver = await newAgentId()
+      const row = await outbox(sender, receiver)
+      const peer = env.AGENTS.getByName(receiver)
+      const submitted = await peer.sendMessage(
+        { requestId: row.requestId, content: row.content },
+        kind === 'owner' ? undefined : { senderAgentId: sender, hop: row.hop },
+      )
+      await waitForAnswer(receiver, row.requestId)
+      await runInDurableObject(peer, async (_, state) => {
+        const db = await openLocalDb(state.storage)
+        const receipt = reserveReceipt(db, sender, row.requestId, Date.now())
+        updateReceipt(db, receipt, submitted, {
+          outcome: 'succeeded',
+          text: 'Hello from Kodama',
+          truncated: false,
+          artifactIds: [],
+        })
+      })
+      if (kind === 'archived-peer') {
+        mockModel({ usage: COMPACT_AFTER_TURN_7 })
+        await compactedAgent(receiver, 'legacy-contact-pruning')
+        expect(await peer.prune({ force: true })).toBe('pruned')
+      }
+      const expected = kind === 'owner' ? 'legacy_receipt_unverifiable' : 'Hello from Kodama'
+      using result = await peer.trackedContactResult(sender, row.id)
+      expect(result?.result?.text).toBe(expected)
+      expect(await peer.acceptTrackedContact(sender, row.id)).toBe(
+        kind === 'owner' ? undefined : submitted,
+      )
+      await wake(sender)
+      expect((await outbound(sender, row.id))?.result?.text).toBe(expected)
+    },
+  )
+
   it.each(['outbox', 'receiver-admitted', 'receiver-terminal', 'sender-committed', 'acknowledged'])(
     'recovers a stop at %s without duplicate delivery or notification',
     async (window) => {

@@ -2,6 +2,7 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { APPLIED_SETTINGS_KEY } from '../../agent/runtime/config-apply.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
@@ -165,36 +166,60 @@ describe('seed', () => {
     expect(env.MEMORY_MODEL_PROVIDER).toBe('')
   })
 
-  it("applies the memory agent's tool policy: a denied tool is blocked in its jobs", async () => {
-    await agentService().seed()
+  it.each(['ask', 'auto'] as const)('rejects a new %s memory agent tool policy', async (policy) => {
     const current = await agentService().getConfig(MEMORY_AGENT_ID)
-    const result = await agentService().updateConfig(MEMORY_AGENT_ID, {
-      requestId: uuidv7(),
-      settings: { ...current.settings, toolPolicy: { memory_write: 'deny' } },
-      expectedVersion: current.version,
-    })
-    expect(result.apply.appliedVersion).toBe(current.version + 1)
-
-    const sourceAgentId = uuidv7()
-    const fact = `Denied fact ${sourceAgentId.slice(0, 8)}`
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) =>
-      toolResults(requestBody(init)) === 0
-        ? toolCallResponse({ name: 'memory_write', arguments: { kind: 'fact', content: fact } })
-        : textResponse('Could not write.'),
-    )
-    const job = await memoryAgent().enqueue({
-      kind: 'remember',
-      sourceAgentId,
-      content: fact,
-      sourceEntries: { from: 1, to: 1 },
-    })
-    await expect
-      .poll(async () => (await memoryAgent().jobStatus(job.jobId))?.status, { timeout: 10_000 })
-      .toBe('settled')
-    expect(await activeContents(sourceAgentId)).toEqual([])
-    const blocked = await runInDurableObject(memoryAgent(), (_instance, state) =>
-      listPiEntryRecords(state.storage.sql),
-    )
-    expect(JSON.stringify(blocked)).toContain("denied by the agent's tool policy")
+    await expect(
+      async () =>
+        await agentService().updateConfig(MEMORY_AGENT_ID, {
+          requestId: uuidv7(),
+          settings: { ...current.settings, toolPolicy: { memory_write: policy } },
+          expectedVersion: current.version,
+        }),
+    ).rejects.toThrow('allow or deny')
+    expect((await agentService().getConfig(MEMORY_AGENT_ID)).version).toBe(current.version)
   })
+
+  it.each(['deny', 'ask', 'auto'] as const)(
+    'blocks a stored %s tool policy in memory jobs',
+    async (policy) => {
+      await agentService().seed()
+      const current = await agentService().getConfig(MEMORY_AGENT_ID)
+      const result = await agentService().updateConfig(MEMORY_AGENT_ID, {
+        requestId: uuidv7(),
+        settings: { ...current.settings, toolPolicy: { memory_write: 'deny' } },
+        expectedVersion: current.version,
+      })
+      expect(result.apply.appliedVersion).toBe(current.version + 1)
+
+      if (policy !== 'deny') {
+        await runInDurableObject(memoryAgent(), (_instance, state) =>
+          state.storage.put(APPLIED_SETTINGS_KEY, {
+            ...current.settings,
+            toolPolicy: { memory_write: policy },
+          }),
+        )
+      }
+      const sourceAgentId = uuidv7()
+      const fact = `Denied fact ${sourceAgentId.slice(0, 8)}`
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) =>
+        toolResults(requestBody(init)) === 0
+          ? toolCallResponse({ name: 'memory_write', arguments: { kind: 'fact', content: fact } })
+          : textResponse('Could not write.'),
+      )
+      const job = await memoryAgent().enqueue({
+        kind: 'remember',
+        sourceAgentId,
+        content: fact,
+        sourceEntries: { from: 1, to: 1 },
+      })
+      await expect
+        .poll(async () => (await memoryAgent().jobStatus(job.jobId))?.status, { timeout: 10_000 })
+        .toBe('settled')
+      expect(await activeContents(sourceAgentId)).toEqual([])
+      const blocked = await runInDurableObject(memoryAgent(), (_instance, state) =>
+        listPiEntryRecords(state.storage.sql),
+      )
+      expect(JSON.stringify(blocked)).toContain("denied by the agent's tool policy")
+    },
+  )
 })
