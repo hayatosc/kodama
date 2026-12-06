@@ -7,6 +7,7 @@
  */
 import { parseEnum } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import type { DeferredCallView } from '../../protocol.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
@@ -212,6 +213,29 @@ export function decideDeferredCall(
 export function pendingDeferredCalls(db: LocalDb, now: number): DeferredCallRow[] {
   expireDeferredCalls(db, now)
   return queries.listPendingDeferredCalls.runSync(db.sql, { now }).map(parseDeferredCallRow)
+}
+
+/** Project a stored call without its private execution binding. */
+export function deferredCallView(row: DeferredCallRow): DeferredCallView {
+  return {
+    approvalId: row.approvalId,
+    toolName: row.toolName,
+    argumentsJson: row.argumentsJson,
+    reason: row.reason,
+    state: row.state,
+    ...(row.operatorNote === null ? {} : { operatorNote: row.operatorNote }),
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    ...(row.decidedAt === null ? {} : { decidedAt: row.decidedAt }),
+  }
+}
+
+/** Read pending calls independently of the recent decision history. */
+export function pendingApprovalPage(db: LocalDb, now: number, after: string, limit: number) {
+  const rows = queries.listPendingApprovalPage.runSync(db.sql, { now, after, limit: limit + 1 })
+  const calls = rows.slice(0, limit).map((row) => deferredCallView(parseDeferredCallRow(row)))
+  const cursor = calls.at(-1)?.approvalId
+  return { calls, ...(rows.length > limit && cursor ? { nextCursor: cursor } : {}) }
 }
 
 /** Recent deferred calls (newest first) for inspection via RPC. */

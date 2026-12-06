@@ -176,6 +176,7 @@ import {
   NotificationQuerySchema,
   NotificationReadSchema,
   ScheduledTaskQuerySchema,
+  ExtensionPageSchema,
 } from '../validation.ts'
 import { latestEntryId, readEntries } from '../memory/transcript.ts'
 import type { EntryPage } from '../memory/transcript.ts'
@@ -205,6 +206,8 @@ import {
   getDeferredCall,
   invalidateMcpDeferredCalls,
   listDeferredCalls,
+  deferredCallView,
+  pendingApprovalPage,
 } from './local-db/deferred.repository.ts'
 import { approvedBinding, type PermissionDeps } from './permissions.service.ts'
 import {
@@ -1166,17 +1169,13 @@ export class Agent extends DurableObject<AgentEnv> {
   /** List recent and pending deferred tool call approvals, newest first. */
   async deferredCalls(): Promise<DeferredCallView[]> {
     const rows = listDeferredCalls(await this.#local, Date.now())
-    return rows.map((row) => ({
-      approvalId: row.approvalId,
-      toolName: row.toolName,
-      argumentsJson: row.argumentsJson,
-      reason: row.reason,
-      state: row.state,
-      ...(row.operatorNote === null ? {} : { operatorNote: row.operatorNote }),
-      createdAt: row.createdAt,
-      expiresAt: row.expiresAt,
-      ...(row.decidedAt === null ? {} : { decidedAt: row.decidedAt }),
-    }))
+    return rows.map(deferredCallView)
+  }
+
+  /** Page pending approvals by stable ID without including settled decisions. */
+  async pendingApprovals(page: { cursor?: string; limit?: number } = {}) {
+    const input = parseInput(ExtensionPageSchema, page)
+    return pendingApprovalPage(await this.#local, Date.now(), input.cursor ?? '', input.limit)
   }
 
   /**

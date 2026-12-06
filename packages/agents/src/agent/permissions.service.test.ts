@@ -46,6 +46,42 @@ async function wakeInbox(id: string) {
 }
 
 describe('tool permissions and deferred approvals', () => {
+  it('pages all pending approvals independently of newer settled decisions', async () => {
+    const id = await newAgentId()
+    const expected = await runInDurableObject(env.AGENTS.getByName(id), async (_agent, state) => {
+      const local = await openLocalDb(state.storage)
+      const now = Date.now()
+      const pending: string[] = []
+      for (let i = 0; i < 52; i++) {
+        const approvalId = uuidv7()
+        if (i < 2) pending.push(approvalId)
+        insertDeferredCallRaw(local.sql, {
+          approvalId,
+          toolName: 'create_artifact',
+          argumentsJson: '{}',
+          reason: 'Ask',
+          sourceTask: `source-${i}`,
+          state: i < 2 ? 'pending' : 'denied',
+          createdAt: now + i,
+          expiresAt: now + 60_000,
+        })
+      }
+      return pending.toSorted()
+    })
+    expect((await exports.default.deferredCalls(id)).every((call) => call.state === 'denied')).toBe(
+      true,
+    )
+    const first = await exports.default.pendingApprovals(id, { limit: 1 })
+    expect(first.calls.map((call) => call.approvalId)).toEqual(expected.slice(0, 1))
+    expect(first.nextCursor).toBe(expected[0])
+    const second = await exports.default.pendingApprovals(id, {
+      limit: 1,
+      cursor: first.nextCursor,
+    })
+    expect(second.calls.map((call) => call.approvalId)).toEqual(expected.slice(1))
+    expect(second.nextCursor).toBeUndefined()
+  })
+
   it('classifies tool risk and canonicalizes JSON arguments deterministically', () => {
     expect(classifyToolRisk('current_time', {})).toBe('low')
     expect(classifyToolRisk('web_search', { query: 'status' })).toBe('low')

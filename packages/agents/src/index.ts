@@ -89,6 +89,7 @@ import {
   NotificationReadSchema,
   MemoryQuerySchema,
   ScheduledTaskQuerySchema,
+  ExtensionPageSchema,
   parseAgentId,
   parseAgentRef,
   parseIngestEvent,
@@ -253,6 +254,14 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const agent = await this.#agent(agentId, 'read')
     using result = await agent.deferredCalls()
     return Array.from(result)
+  }
+
+  /** Page pending approvals independently of the retained decision history. */
+  async pendingApprovals(agentId: string, page: { cursor?: string; limit?: number } = {}) {
+    const input = parseInput(ExtensionPageSchema, page)
+    const agent = await this.#agent(agentId, 'read')
+    using result = await agent.pendingApprovals(input)
+    return { calls: result.calls, ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}) }
   }
 
   /** Approve or deny a pending deferred tool call and queue a follow-up resume event. */

@@ -88,6 +88,7 @@ import listMcpDeferredCandidates from './list_mcp_deferred_candidates.sql'
 import listNotifications from './list_notifications.sql'
 import listPendingContactReceipts from './list_pending_contact_receipts.sql'
 import listPendingContacts from './list_pending_contacts.sql'
+import listPendingApprovalPage from './list_pending_approval_page.sql'
 import listPendingDeferredCalls from './list_pending_deferred_calls.sql'
 import listPendingInboxEvents from './list_pending_inbox_events.sql'
 import listPendingOccurrences from './list_pending_occurrences.sql'
@@ -234,6 +235,7 @@ export const queries = {
   listNotifications,
   listPendingContactReceipts,
   listPendingContacts,
+  listPendingApprovalPage,
   listPendingDeferredCalls,
   listPendingInboxEvents,
   listPendingOccurrences,
