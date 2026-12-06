@@ -41,6 +41,8 @@ export function isBusyForNewSessionError(error: unknown): boolean {
 
 /** Options controlling atomic preemption and session isolation inside `Agent.admit`. */
 export interface AdmitOptions {
+  /** Persist any recovery fence only once Pi admission can no longer be ruled out. */
+  beforeSubmit?: () => void
   expectedVersion?: number
   interrupt?: boolean
   sessionMode?: 'resume' | 'new'

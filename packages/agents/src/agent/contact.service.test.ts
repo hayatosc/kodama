@@ -1294,6 +1294,39 @@ describe('durable contact recovery', () => {
     ).toHaveLength(1)
   })
 
+  it('releases a never-admitted receiver fence after the sender is purged', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(receiver, 'orphan-receiver-fence')
+    const row = await outbox(sender, receiver)
+    await runInDurableObject(env.AGENTS.getByName(receiver), async (_, state) =>
+      reserveReceipt(await openLocalDb(state.storage), sender, row.requestId, Date.now()),
+    )
+    await updateAgentStatus(management, { agentId: sender, status: 'deleting' })
+    const peer = env.AGENTS.getByName(receiver)
+    expect(await peer.prune({ force: true })).toBe('deferred')
+    await env.AGENTS.getByName(sender).purgeStorage()
+    await updateAgentStatus(management, { agentId: sender, status: 'deleted' })
+    expect(await peer.prune({ force: true })).toBe('pruned')
+  })
+
+  it('does not retire an uncertain accepted receipt even after the sender is purged', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(receiver, 'orphan-accepted-fence')
+    const row = await outbox(sender, receiver)
+    await runInDurableObject(env.AGENTS.getByName(receiver), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const receipt = reserveReceipt(local, sender, row.requestId, Date.now())
+      updateReceipt(local, receipt, 123)
+    })
+    await env.AGENTS.getByName(sender).purgeStorage()
+    await updateAgentStatus(management, { agentId: sender, status: 'deleted' })
+    expect(await env.AGENTS.getByName(receiver).prune({ force: true })).toBe('deferred')
+  })
+
   it('blocks pruning while receiver admission is fenced but not yet reconciled', async () => {
     const receiver = await newAgentId()
     mockModel({ usage: COMPACT_AFTER_TURN_7 })

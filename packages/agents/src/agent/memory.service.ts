@@ -32,19 +32,24 @@ export async function extracts(storage: DurableObjectStorage): Promise<boolean> 
 }
 
 /** Refresh the prompt copy; a failed refresh keeps the previous memory without blocking chat. */
-export async function refreshMemory(
-  memory: WorkingMemoryDeps,
-  storage: DurableObjectStorage,
-  options: { onlyIfChanged?: boolean } = {},
-): Promise<void> {
-  try {
-    const version = storage.kv.get<number>(CONFIG_VERSION_KEY)
-    // A config apply publishes its own prompt copy while this D1 read may still be in flight.
-    const isCurrent = () => storage.kv.get<number>(CONFIG_VERSION_KEY) === version
-    if (options.onlyIfChanged === true) await refreshAlwaysLoadedIfChanged(memory, isCurrent)
-    else await refreshAlwaysLoaded(memory, isCurrent)
-  } catch (error) {
-    console.error('Long-term memory refresh failed', safeFailure(error))
+export function createMemoryRefresh(storage: DurableObjectStorage) {
+  let next = 0
+  let published = 0
+  return async (memory: WorkingMemoryDeps, options: { onlyIfChanged?: boolean } = {}) => {
+    try {
+      const generation = ++next
+      const version = storage.kv.get<number>(CONFIG_VERSION_KEY)
+      const isCurrent = () => {
+        if (storage.kv.get<number>(CONFIG_VERSION_KEY) !== version || generation < published)
+          return false
+        published = generation
+        return true
+      }
+      if (options.onlyIfChanged === true) await refreshAlwaysLoadedIfChanged(memory, isCurrent)
+      else await refreshAlwaysLoaded(memory, isCurrent)
+    } catch (error) {
+      console.error('Long-term memory refresh failed', safeFailure(error))
+    }
   }
 }
 

@@ -109,6 +109,7 @@ import {
   MAX_CONTACT_HOPS,
   reserveToolContact,
   reconcileContactReceipts,
+  retireOrphanReceipts,
   peerMessage,
   trackedKey,
   trackedSubmission,
@@ -195,7 +196,7 @@ import { pruneSlice, refuseWhenFull, schedulePruneIfNeeded } from './runtime/pru
 import {
   extracts,
   markActivity,
-  refreshMemory,
+  createMemoryRefresh,
   runExtraction,
   scheduleExtraction,
 } from './memory.service.ts'
@@ -277,6 +278,7 @@ export class Agent extends DurableObject<AgentEnv> {
   #inboxDispatch: Promise<void> | undefined
   /** Concurrent observations share a single network operation per contact. */
   readonly #contactFlights = new Map<string, Promise<void>>()
+  readonly #receiving = new Set<{ senderAgentId: string }>()
   /** The network operations behind the flights, which can outlive their observers. */
   readonly #contactOperations = new Set<Promise<void>>()
   /** Set once the storage purge starts; no new contact flight may begin after it. */
@@ -286,6 +288,7 @@ export class Agent extends DurableObject<AgentEnv> {
   /** Why the next external call must not happen, checked before each one. */
   readonly #refusal: Refusal
   readonly #credentials: ReturnType<typeof agentCredentialStore>
+  readonly #refreshMemory = createMemoryRefresh(this.ctx.storage)
   readonly #web = createWebState()
   readonly #registry = createRegistry()
   #mcpExtension = defineExtension({ name: 'kodama-mcp' })
@@ -775,7 +778,7 @@ export class Agent extends DurableObject<AgentEnv> {
   /** The last step of opening, before recovery: a working agent refreshes its memory copy. */
   protected async prepare(_harness: Harness): Promise<void> {
     const local = await this.#local
-    await refreshMemory(this.#workingMemory(), this.ctx.storage)
+    await this.#refreshMemory(this.#workingMemory())
     await rearmScheduling(local, this.ctx.storage)
     await rearmOutbox(local, this.ctx.storage)
     await rearmInbox(local, this.ctx.storage)
@@ -806,7 +809,7 @@ export class Agent extends DurableObject<AgentEnv> {
     }
     if (!this.#memoryChanged) return
     this.#memoryChanged = false
-    await refreshMemory(this.#workingMemory(), this.ctx.storage)
+    await this.#refreshMemory(this.#workingMemory())
   }
 
   /** Handle one due alarm purpose: extraction once idle, and pruning. */
@@ -894,7 +897,7 @@ export class Agent extends DurableObject<AgentEnv> {
     const config = await readConfig(await this.#config())
     await this.credentialStore().read(config.model.provider)
     if (await isIdle(await this.#harness))
-      await refreshMemory(this.#workingMemory(), this.ctx.storage, { onlyIfChanged: true })
+      await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
   }
 
   /** Current admission checks, not permissions frozen at reservation creation. */
@@ -908,7 +911,7 @@ export class Agent extends DurableObject<AgentEnv> {
     const config = await readConfig(await this.#config())
     await this.credentialStore().read(config.model.provider)
     if (await isIdle(await this.#harness))
-      await refreshMemory(this.#workingMemory(), this.ctx.storage, { onlyIfChanged: true })
+      await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
   }
 
   /** Whether pruning archives entries to R2 before deleting them. */
@@ -974,6 +977,12 @@ export class Agent extends DurableObject<AgentEnv> {
         const local = await this.#local
         await reconcileSchedules(local, harness)
         await reconcileContactReceipts(local, harness)
+        await retireOrphanReceipts(
+          local,
+          harness,
+          managementDb(this.env.MANAGEMENT_DB),
+          new Set([...this.#receiving].map(({ senderAgentId }) => senderAgentId)),
+        )
         if (pendingContactReceipts(local).length > 0) return false
         // Never-admitted claims need pruning to recover from storage pressure. Preserve evidence
         // only after admission may have started or an accepted submission remains unresolved.
@@ -1103,6 +1112,7 @@ export class Agent extends DurableObject<AgentEnv> {
           actorKind: !idle && previous?.actorKind === 'user' ? 'user' : actorKind,
         } satisfies UsageAttribution)
       }
+      options?.beforeSubmit?.()
       const admitted = await conversation.submit(draft, context)
       // Only newly admitted owner text grants URLs; web admission shares this queue.
       if (actorKind === 'user' && draft.type === 'input' && typeof draft.content === 'string')
@@ -1596,6 +1606,19 @@ export class Agent extends DurableObject<AgentEnv> {
     senderAgentId: string,
     contactId: string,
   ): Promise<number | undefined> {
+    const receiving = { senderAgentId }
+    this.#receiving.add(receiving)
+    try {
+      return await this.#acceptTrackedContact(senderAgentId, contactId)
+    } finally {
+      this.#receiving.delete(receiving)
+    }
+  }
+
+  async #acceptTrackedContact(
+    senderAgentId: string,
+    contactId: string,
+  ): Promise<number | undefined> {
     parseInput(ExtensionIdSchema, contactId)
     const sender = await this.#contactSender(senderAgentId)
     using delivery = await sender.contactDelivery(contactId, this.#agentId())
@@ -1899,8 +1922,7 @@ export class Agent extends DurableObject<AgentEnv> {
 
   /** Refresh working memory without imposing that policy on dedicated agents. */
   protected async onMemoryChanged(): Promise<void> {
-    if (await isIdle(await this.#harness))
-      await refreshMemory(this.#workingMemory(), this.ctx.storage)
+    if (await isIdle(await this.#harness)) await this.#refreshMemory(this.#workingMemory())
     else this.#memoryChanged = true
   }
 

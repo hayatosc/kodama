@@ -4,6 +4,7 @@ import { env, exports } from 'cloudflare:workers'
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { withHarness } from '../testing/harness.ts'
+import { busyForNewSessionError } from './inbox.service.ts'
 import { dispatchSchedules, mutateSchedule, rearmScheduling } from './scheduling.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import { EXTENSION_RETENTION_MS } from '../extensions.ts'
@@ -443,6 +444,53 @@ describe('scheduled dispatch and receipts', () => {
     })
   })
 
+  it('keeps a busy refusal before Pi admission unfenced and settles it when disabled', async () => {
+    await withHarness({}, async (harness, state) => {
+      const local = await openLocalDb(state.storage)
+      const start = Date.now() - 1000
+      insertReservation(
+        local,
+        {
+          sourceTask: 'busy-before-admission',
+          sourceEntry: 1,
+          arguments: '{}',
+          instruction: 'Work',
+          rule: { kind: 'once', start },
+          nextDue: start,
+          sessionMode: 'new',
+        },
+        start,
+      )
+      await dispatchSchedules(
+        local,
+        harness,
+        state.storage,
+        (op) => op(),
+        async () => {},
+        async () => {
+          throw busyForNewSessionError()
+        },
+      )
+      expect(listReservations(local).tasks[0]?.latest).toMatchObject({
+        state: 'dispatching',
+        admissionStarted: false,
+      })
+      updateScheduledOccurrencesAttemptsRetry(local.sql, { attempts: 0, retryAt: Date.now() - 1 })
+      await dispatchSchedules(
+        local,
+        harness,
+        state.storage,
+        (op) => op(),
+        async () => {
+          throw new Error('schedule_disabled')
+        },
+        async () => {
+          throw new Error('unexpected admission')
+        },
+      )
+      expect(listReservations(local).tasks[0]?.latest?.outcome).toBe('admission_refused')
+    })
+  })
   it('refuses an occurrence whose agent the registry no longer has', async () => {
     await withHarness({}, async (harness, state) => {
       const local = await openLocalDb(state.storage)

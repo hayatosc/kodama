@@ -348,7 +348,7 @@ export async function dispatchSchedules(
   for (const { task, occurrence } of pendingOccurrences(local, Date.now()).slice(0, 10)) {
     // Only reconciliation may settle an old public key; new admissions always use a private key.
     if (occurrence.id !== scheduledRequestId(task.id, occurrence.nominalAt)) continue
-    let prepared = false
+    let started = occurrence.admissionStarted
     try {
       // Always look for existing acceptance before applying today's admission restrictions.
       const existing = await submissionOf(harness, occurrence.id)
@@ -371,11 +371,13 @@ export async function dispatchSchedules(
           if (deferred) continue
         }
         await prepare()
-        await serialize(async () => {
-          markAdmissionStarted(local, occurrence.id)
+        await admit(scheduledDraft(task, occurrence), {
+          sessionMode: task.sessionMode,
+          beforeSubmit: () => {
+            markAdmissionStarted(local, occurrence.id)
+            started = true
+          },
         })
-        prepared = true
-        await admit(scheduledDraft(task, occurrence), { sessionMode: task.sessionMode })
       }
       await serialize(() => reconcileSchedules(local, harness))
     } catch (error) {
@@ -392,11 +394,7 @@ export async function dispatchSchedules(
           return
         }
         // Once admission started, absence is not proof of nonacceptance after a storage failure.
-        if (
-          !prepared &&
-          !occurrence.admissionStarted &&
-          (permanentRefusal(error) || occurrence.attempts >= 4)
-        )
+        if (!started && (permanentRefusal(error) || occurrence.attempts >= 4))
           settleOccurrence(
             local,
             occurrence,

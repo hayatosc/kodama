@@ -184,6 +184,30 @@ describe('convergence', () => {
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).not.toContain(removedFact)
   })
+  it('keeps the newer prompt when two refreshes finish out of order at one version', async () => {
+    const agentId = await newAgentId()
+    const fact = `new-fact-${agentId}`
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (instance) => {
+      afterNextMemoryRecordsRead(env.MEMORY_DB, async () => {
+        await write({
+          scope: `agent:${agentId}`,
+          kind: 'instruction',
+          content: fact,
+          sourceAgentId: agentId,
+        })
+        await instance.memoryChanged()
+      })
+      await instance.memoryChanged()
+    })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return modelResponse()
+    })
+    await exports.default.sendMessage(agentId, { requestId: 'after-refresh', content: 'Hello' })
+    await waitForAnswer(agentId, 'after-refresh')
+    expect(bodies[0]).toContain(fact)
+  })
   it('retries approval invalidation before publishing an applied version', async () => {
     const agentId = await newAgentId()
     const settings = await desiredSettings(agentId)

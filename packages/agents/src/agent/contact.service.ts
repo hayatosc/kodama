@@ -6,6 +6,7 @@ import type { Context } from '@earendil-works/chord/context'
 import type { LocalDb } from './local-db/local.ts'
 import {
   acceptContact,
+  acknowledgeReceipt,
   contactReplay,
   contactRequest,
   deferContact,
@@ -17,6 +18,8 @@ import {
   updateReceipt,
 } from './local-db/contacts.repository.ts'
 import { agentRow } from '../control-plane/registry.service.ts'
+import { listAgentStatuses } from '../control-plane/consistency.repository.ts'
+import type { ManagementDb } from '../control-plane/db.ts'
 import { managementDb } from '../control-plane/db.ts'
 import type { AgentEnv } from '../env.ts'
 import { isRemovedStatus } from './runtime/restrictions.ts'
@@ -220,6 +223,36 @@ export async function trackedSubmission(
   )
     return undefined
   return proof.status
+}
+
+/** Release never-admitted receiver fences once purge has permanently removed their sender. */
+export async function retireOrphanReceipts(
+  local: LocalDb,
+  harness: Harness,
+  db: ManagementDb,
+  receivingFrom: ReadonlySet<string>,
+): Promise<void> {
+  const candidates = pendingContactReceipts(local).filter(
+    (row) => row.submissionId === 0 && !receivingFrom.has(row.senderAgentId),
+  )
+  if (!candidates.length) return
+  const senders = await listAgentStatuses(db, [
+    ...new Set(candidates.map((row) => row.senderAgentId)),
+  ])
+  const purged = new Set(
+    senders.filter((row) => row.status === 'deleted').map((row) => row.agentId),
+  )
+  for (const receipt of candidates) {
+    if (!purged.has(receipt.senderAgentId)) continue
+    const key = trackedKey(receipt.requestId)
+    if (await submissionOf(harness, key)) continue
+    if (key !== receipt.requestId && (await submissionOf(harness, receipt.requestId))) continue
+    const now = Date.now()
+    local.transactionSync(() => {
+      updateReceipt(local, receipt, 0, boundedContactResult('failed', 'sender_purged'), now)
+      acknowledgeReceipt(local, receipt, now)
+    })
+  }
 }
 
 /** Persist receiver results before pruning; a missing answer is never a successful empty answer. */
