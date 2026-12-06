@@ -30,6 +30,8 @@ import {
   listArchiveSegmentsByAgent,
 } from '../testing/test-db.repository.ts'
 import { memoryDb } from '../memory/store/db.ts'
+import { PRUNE_LIMITS_KEY } from '../memory/prune/runs.ts'
+import { uuidv7 } from '../lib/uuid.ts'
 import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
@@ -183,6 +185,43 @@ describe('event inbox', () => {
       expect(isKnownUrl(local, String(ROOT_CONVERSATION_ID), 'https://retry.test/')).toBe(false)
     })
   })
+
+  it.each(['credential', 'storage'])(
+    'replays a receipt even if %s preflight would refuse a new input',
+    async (reason) => {
+      const id = await newAgentId()
+      const message = { requestId: 'accepted', content: 'Original' }
+      const accepted = await exports.default.sendMessage(id, message)
+      await waitForAnswer(id, message.requestId)
+      const stub = env.AGENTS.getByName(id)
+      if (reason === 'credential') {
+        const credential = await exports.default.putCredential({
+          requestId: uuidv7(),
+          provider: 'anthropic',
+          secret: 'test-anthropic',
+        })
+        await updateSettings(id, { model: { provider: 'anthropic', modelId: 'claude-haiku-4-5' } })
+        await exports.default.revokeCredential(credential.credentialId)
+      } else {
+        await runInDurableObject(stub, (_, state) =>
+          state.storage.put(PRUNE_LIMITS_KEY, { hardBytes: 1 }),
+        )
+      }
+      expect(await exports.default.sendMessage(id, message)).toEqual(accepted)
+      const frames = decodeEvents(
+        await new Response(await exports.default.send(id, message)).text(),
+      )
+      expect(frames.at(-1)?.data).toMatchObject({
+        record: { id: accepted.submissionId, status: 'done' },
+      })
+      expect(
+        await rejectionInObject(stub, (agent) =>
+          agent.sendMessage({ ...message, requestId: 'new' }),
+        ),
+      ).toMatch(reason === 'credential' ? /credential_unavailable/ : /storage_maintenance/)
+      expect(fetch).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it('keeps user events and external webhook events in separate batches and trust origins', async () => {
     const id = await newAgentId()

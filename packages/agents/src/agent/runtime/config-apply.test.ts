@@ -312,7 +312,7 @@ describe('restrictions', () => {
     const input = { requestId: 'original', content: 'Hello' }
     const accepted = await env.AGENTS.getByName(id).sendMessage(input)
     await waitForAnswer(id, input.requestId)
-    // Isolate the local admission fence; the earlier credential read still sees a callable row.
+    // Isolate the local admission fence while the registry still has a callable row.
     await runInDurableObject(env.AGENTS.getByName(id), (_, state) =>
       state.storage.kv.put(STATUS_KEY, 'paused'),
     )

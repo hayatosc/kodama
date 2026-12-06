@@ -43,7 +43,8 @@ export function isBusyForNewSessionError(error: unknown): boolean {
 export interface AdmitOptions {
   interrupt?: boolean
   sessionMode?: 'resume' | 'new'
-  replayInbox?: boolean
+  /** Direct sends reuse inbox receipts and preflight only when a new submission is needed. */
+  directMessage?: boolean
 }
 
 /** Arm the `inbox` alarm before admitting work so a crash before dispatch still recovers. */

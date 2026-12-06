@@ -856,6 +856,10 @@ export class Agent extends DurableObject<AgentEnv> {
   async #prepareInbox(_source: InboxEventSource): Promise<void> {
     assertAllowed(this.#refusal)
     await admitAgent(managementDb(this.env.MANAGEMENT_DB), this.#agentId(), 'chat')
+    await this.#prepareMessage()
+  }
+
+  async #prepareMessage(): Promise<void> {
     await refuseWhenFull(this.ctx.storage)
     const config = await readConfig(await this.#config())
     await this.credentialStore().read(config.model.provider)
@@ -1013,7 +1017,7 @@ export class Agent extends DurableObject<AgentEnv> {
     const submission = await this.#serial(async () => {
       const requestId = draft.requestId
       if (requestId !== undefined) {
-        const row = options?.replayInbox
+        const row = options?.directMessage
           ? inboxEventByRequest(await this.#local, requestId)
           : undefined
         const alias = inboxReceiptKey(row)
@@ -1030,6 +1034,10 @@ export class Agent extends DurableObject<AgentEnv> {
         if (row?.batchRequestId) throw new Error(`inbox_receipt_unavailable: ${row.state}`)
       }
       assertAllowed(this.#refusal)
+      if (options?.directMessage) {
+        await this.#prepareMessage()
+        assertAllowed(this.#refusal)
+      }
       if (actorKind === 'system' && draft.entry?.kind === 'kodama.scheduled-message') {
         const settings = await appliedSettings(this.ctx.storage)
         if (
@@ -1132,14 +1140,7 @@ export class Agent extends DurableObject<AgentEnv> {
       if (!Number.isInteger(origin.hop) || origin.hop < 1 || origin.hop > MAX_CONTACT_HOPS)
         throw new TypeError('Invalid delegation hop')
     }
-    await refuseWhenFull(this.ctx.storage)
-    const config = await readConfig(await this.#config())
-    await this.credentialStore().read(config.model.provider)
-    const harness = await this.#harness
     const requestedWhenBusy = origin ? 'followUp' : (message.whenBusy ?? 'followUp')
-    if (await isIdle(harness)) {
-      await refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
-    }
     const whenBusy: 'steer' | 'followUp' | 'reject' =
       requestedWhenBusy === 'interrupt' ? 'followUp' : requestedWhenBusy
     return this.admit(
@@ -1162,7 +1163,7 @@ export class Agent extends DurableObject<AgentEnv> {
             }),
       },
       origin ? 'agent' : 'user',
-      { interrupt: requestedWhenBusy === 'interrupt', replayInbox: true },
+      { interrupt: requestedWhenBusy === 'interrupt', directMessage: true },
     )
   }
 
