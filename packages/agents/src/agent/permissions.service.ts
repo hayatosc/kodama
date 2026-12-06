@@ -16,6 +16,8 @@ import {
   createDeferredCall,
 } from './local-db/deferred.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
+import { contactReplay, contactView } from './local-db/contacts.repository.ts'
+import { scheduledCreationReplay } from './scheduling.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { AppliedSettings } from './runtime/restrictions.ts'
 
@@ -43,6 +45,19 @@ export interface PermissionDeps {
     args: unknown,
     api: ToolExecutionApi,
   ) => Promise<{ detail: string; binding: string; committed?: boolean } | undefined>
+}
+
+// A retry of a committed task reads its receipt, never permission to execute new work.
+function mutationReceipt(db: LocalDb, tool: string, task: string, args: unknown) {
+  if (tool === 'schedule_task') return scheduledCreationReplay(db, task, args)
+  if (typeof args !== 'object' || args === null || !('target' in args) || !('message' in args))
+    return undefined
+  const row = contactReplay(
+    db,
+    task,
+    JSON.stringify({ target: args.target, message: args.message }),
+  )
+  return row && contactView(row, true)
 }
 
 const approvedBindings = new WeakMap<ToolExecutionApi, string>()
@@ -164,6 +179,11 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       const readOnlyMcp = deps.isReadOnlyMcp ? await deps.isReadOnlyMcp(tool.name) : undefined
       if (policy === 'auto' && classifyToolRisk(tool.name, args, readOnlyMcp) === 'low') {
         return tool.execute(args, api, context)
+      }
+      if (tool.name === 'schedule_task' || tool.name === 'contact_agent') {
+        const receipt = mutationReceipt(await deps.local(), tool.name, String(api.taskId), args)
+        if (receipt !== undefined)
+          return { output: [{ type: 'text', text: JSON.stringify(receipt) }] }
       }
       const check = await deps.precheck?.(tool.name, args, api)
       if (check?.committed === true) return tool.execute(args, api, context)

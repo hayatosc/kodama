@@ -76,8 +76,7 @@ export function invalidateMcpDeferredCalls(
     const candidates = queries.listMcpDeferredCandidates.runSync(db.sql)
     const staleIds = candidates
       .filter((row) => {
-        // Legacy MCP rows without a digest use mcp_<20hex>_<20hex>; native mcp_* tools do not.
-        if (row.toolDigest === null && !MCP_MODEL_NAME.test(row.toolName)) return false
+        if (!MCP_MODEL_NAME.test(row.toolName)) return false
         const activeDigest = activeDigests.get(row.toolName)
         return activeDigest === undefined || activeDigest !== row.toolDigest
       })

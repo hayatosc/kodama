@@ -594,10 +594,8 @@ export class Agent extends DurableObject<AgentEnv> {
             call.message,
             api,
             invocation,
-            () => {
-              assertAllowed(this.#refusal)
-              consumeMutationApproval(api)
-            },
+            () => assertAllowed(this.#refusal),
+            () => consumeMutationApproval(api),
           )
           await this.#rearmContacts()
           return reserved

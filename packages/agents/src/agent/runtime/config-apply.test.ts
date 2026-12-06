@@ -223,7 +223,7 @@ describe('convergence', () => {
       const { approvalId } = createDeferredCall(
         storage,
         {
-          toolName: 'mcp_tool',
+          toolName: 'mcp_0123456789abcdef0123_0123456789abcdef0123',
           toolDigest: 'old-binding',
           argumentsJson: '{}',
           reason: 'ask',

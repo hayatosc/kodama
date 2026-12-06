@@ -145,19 +145,23 @@ export function reserveContact(
     'sourceTask' | 'sourceEntry' | 'arguments' | 'targetAgentId' | 'content' | 'hop'
   >,
   now: number,
+  consumeApproval?: () => void,
 ): ContactRequest {
-  const open = queries.getPendingContactsCount.runSync(db.sql).value
-  if (open >= 100) throw new Error('contact_quota: maximum 100 pending contacts')
-  const id = uuidv7()
-  return parseContactRequest(
-    queries.insertContactRequest.runSync(db.sql, {
-      ...input,
-      id,
-      requestId: `peer-${id}`,
-      retryAt: now,
-      createdAt: now,
-    }),
-  )
+  return db.transactionSync(() => {
+    const open = queries.getPendingContactsCount.runSync(db.sql).value
+    if (open >= 100) throw new Error('contact_quota: maximum 100 pending contacts')
+    consumeApproval?.()
+    const id = uuidv7()
+    return parseContactRequest(
+      queries.insertContactRequest.runSync(db.sql, {
+        ...input,
+        id,
+        requestId: `peer-${id}`,
+        retryAt: now,
+        createdAt: now,
+      }),
+    )
+  })
 }
 
 /** Pending delivery and result waits, excluding terminal acknowledgement retries before limiting. */

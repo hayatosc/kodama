@@ -27,6 +27,8 @@ import { defaultAgentSettings } from '../control-plane/config.ts'
 import { testCredentialStore } from '../testing/credentials.ts'
 import { invalidateMcpDeferredCalls } from './local-db/deferred.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
+import { insertReservation, cancelReservation } from './local-db/scheduled-tasks.repository.ts'
+import { reserveContact } from './local-db/contacts.repository.ts'
 import {
   classifyToolRisk,
   stableArgsJson,
@@ -256,11 +258,38 @@ describe('tool permissions and deferred approvals', () => {
     await waitForAnswer(id, `approval-${row.approvalId}-approve`)
     expect((await exports.default.deferredCalls(id))[0]?.state).toBe('approved')
     expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(0)
+    const existing = await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const db = await openLocalDb(state.storage)
+      return Array.from(
+        { length: 100 },
+        (_, index) =>
+          insertReservation(
+            db,
+            {
+              sourceTask: `capacity-${index}`,
+              sourceEntry: 1,
+              arguments: '{}',
+              instruction: 'Existing',
+              rule: { kind: 'once', start: Date.now() + 86_400_000 },
+              nextDue: Date.now() + 86_400_000,
+            },
+            Date.now(),
+          ).id,
+      )[0]
+    })
+    turn()
+    await exports.default.sendMessage(id, { requestId: 'full', content: 'Retry at capacity' })
+    await waitForAnswer(id, 'full')
+    expect((await exports.default.deferredCalls(id))[0]?.state).toBe('approved')
+    if (!existing) throw new Error('Expected existing reservation')
+    await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      cancelReservation(await openLocalDb(state.storage), existing)
+    })
     turn()
     await exports.default.sendMessage(id, { requestId: 'retry', content: 'Retry that schedule' })
     await waitForAnswer(id, 'retry')
     expect((await exports.default.deferredCalls(id))[0]?.state).toBe('consumed')
-    expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(1)
+    expect((await exports.default.scheduledTasks(id, { state: 'open' })).tasks).toHaveLength(100)
   })
 
   it('handles operator denial and expired approvals without executing the gated tool', async () => {
@@ -716,6 +745,135 @@ describe('tool permissions and deferred approvals', () => {
     })
   })
 
+  it.each(['contact_agent', 'schedule_task'] as const)(
+    'returns the committed %s receipt only for an exact task replay',
+    async (name) => {
+      const id = await newAgentId()
+      const target = uuidv7()
+      let calls = 0
+      const receipts: string[] = []
+      const failures: string[] = []
+      vi.mocked(fetch).mockImplementation(async (_url, init) => {
+        if (requestBody(init).includes('probe-done')) return textResponse('Finished')
+        return toolCallResponse({ name: 'replay_probe', arguments: {} })
+      })
+      await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+        const db = await openLocalDb(state.storage)
+        const args =
+          name === 'contact_agent'
+            ? { target, message: 'question' }
+            : { schedule: { kind: 'once', delay_seconds: 300 }, instruction: 'Check' }
+        const wrapped = wrapToolWithPermissions(
+          {
+            name,
+            description: 'Mutation',
+            parameters: Type.Object({}),
+            execute: async () => {
+              calls++
+              return { output: [{ type: 'text' as const, text: 'executed' }] }
+            },
+          },
+          {
+            settings: async () => ({
+              ...defaultAgentSettings(env),
+              tools: [name],
+              toolPolicy: { [name]: 'ask' },
+            }),
+            local: async () => db,
+            serialize: async (op) => op(),
+          },
+        )
+        let seeded = false
+        const probe = defineExtension({
+          name: 'replay',
+          tools: [
+            defineTool({
+              name: 'replay_probe',
+              description: 'Replay a durable tool task',
+              parameters: Type.Object({}),
+              execute: async (_, api, context) => {
+                if (!seeded) {
+                  seeded = true
+                  const common = {
+                    sourceTask: String(api.taskId),
+                    sourceEntry: 1,
+                    arguments: JSON.stringify(args),
+                  }
+                  if (name === 'contact_agent')
+                    reserveContact(
+                      db,
+                      { ...common, targetAgentId: target, content: 'question', hop: 1 },
+                      Date.now(),
+                    )
+                  else
+                    insertReservation(
+                      db,
+                      {
+                        ...common,
+                        instruction: 'Check',
+                        rule: { kind: 'once', start: 300000 },
+                        nextDue: 300000,
+                      },
+                      Date.now(),
+                    )
+                  try {
+                    await wrapped.execute(
+                      {
+                        ...args,
+                        ...(name === 'contact_agent'
+                          ? { message: 'other' }
+                          : { instruction: 'other' }),
+                      },
+                      api,
+                      context,
+                    )
+                  } catch (error) {
+                    failures.push(String(error))
+                  }
+                }
+                const result = await wrapped.execute(args, api, context)
+                if (result.output?.[0]?.type === 'text') receipts.push(result.output[0].text)
+                return { output: [{ type: 'text', text: 'probe-done' }] }
+              },
+            }),
+          ],
+        })
+        const options = createAgentOptions(env, [probe], undefined, await testCredentialStore(id))
+        const harness = await Harness.open(
+          await openDurableObjectSqliteStorage(state.storage),
+          options,
+          BACKGROUND_CONTEXT,
+        )
+        try {
+          const root = await harness.root(BACKGROUND_CONTEXT)
+          for (const content of ['First', 'Second']) {
+            vi.mocked(fetch)
+              .mockImplementationOnce(async () =>
+                toolCallResponse({ name: 'replay_probe', arguments: {} }),
+              )
+              .mockImplementationOnce(async () => textResponse('Finished'))
+            await (
+              await root.submit({ type: 'input', content }, BACKGROUND_CONTEXT)
+            ).wait(BACKGROUND_CONTEXT)
+          }
+        } finally {
+          await harness.close(BACKGROUND_CONTEXT)
+        }
+        expect(calls).toBe(0)
+        expect(failures[0]).toContain('replay_mismatch')
+        expect(receipts.map((text) => JSON.parse(text))).toEqual([
+          expect.objectContaining(
+            name === 'contact_agent'
+              ? { agentId: target, status: 'pending' }
+              : { instruction: 'Check' },
+          ),
+          expect.objectContaining({ status: 'deferred' }),
+        ])
+        expect(listAllDeferredCalls(db.sql)).toHaveLength(1)
+      })
+    },
+  )
+
   it.each(['definition', 'credential'])('expires approval on %s change', async (change) => {
     const id = await newAgentId()
     await updateSettings(id, { memoryPolicy: { remember: false, extract: false } })
@@ -918,10 +1076,25 @@ describe('tool permissions and deferred approvals', () => {
         decidedAt: null,
       })
 
+      insertDeferredCallRaw(local.sql, {
+        approvalId: '01950000-0000-7000-8000-000000000203',
+        toolName: 'contact_agent',
+        toolDigest: uuidv7(),
+        argumentsJson: '{}',
+        reason: 'Contact the resolved peer',
+        sourceTask: 'native-contact-source',
+        state: 'approved',
+        createdAt: now,
+        expiresAt: now + 60_000,
+        decidedAt: now,
+      })
       const expiredCount = invalidateMcpDeferredCalls(local, new Map(), now)
       expect(expiredCount).toBe(1)
 
       const rows = listAllDeferredCalls(local.sql)
+      expect(
+        rows.find((row) => row.approvalId === '01950000-0000-7000-8000-000000000203')?.state,
+      ).toBe('approved')
       const regRow = rows.find((row) => row.approvalId === pendingReg.approvalId)
       expect(regRow?.toolDigest).toBeNull()
       expect(regRow?.state).toBe('pending')

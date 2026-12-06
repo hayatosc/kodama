@@ -47,6 +47,11 @@ const CreateSchema = v.object({
   session_mode: v.optional(v.picklist(['new', 'resume'])),
 })
 
+/** Look up only an existing creation by the same Pi tool task and validated arguments. */
+export function scheduledCreationReplay(db: LocalDb, task: string, args: unknown) {
+  return reservationReplay(db, task, JSON.stringify(v.parse(CreateSchema, args)))
+}
+
 const UpdateSchema = v.pipe(
   v.object({
     task_id: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
@@ -130,8 +135,7 @@ export async function mutateSchedule(
           throw new Error('schedule_owner_required: only follow-up timers can be cancelled here')
         }
       }
-      consumeApproval?.()
-      return cancelReservation(local, call.task_id)
+      return cancelReservation(local, call.task_id, consumeApproval)
     }
     if (call.operation === 'update') {
       const input = v.parse(UpdateSchema, call)
@@ -165,15 +169,19 @@ export async function mutateSchedule(
         if (resumed === undefined) throw new TypeError('schedule_empty')
         nextDue = resumed
       }
-      consumeApproval?.()
-      return updateReservation(local, input.task_id, {
-        ...(input.action === undefined ? {} : { action: input.action }),
-        ...(input.instruction === undefined ? {} : { instruction: input.instruction }),
-        ...(rule === undefined ? {} : { rule }),
-        ...(nextDue === undefined ? {} : { nextDue }),
-        ...(input.session_mode === undefined ? {} : { sessionMode: input.session_mode }),
-        ...(nextHop === undefined ? {} : { followupHop: nextHop }),
-      })
+      return updateReservation(
+        local,
+        input.task_id,
+        {
+          ...(input.action === undefined ? {} : { action: input.action }),
+          ...(input.instruction === undefined ? {} : { instruction: input.instruction }),
+          ...(rule === undefined ? {} : { rule }),
+          ...(nextDue === undefined ? {} : { nextDue }),
+          ...(input.session_mode === undefined ? {} : { sessionMode: input.session_mode }),
+          ...(nextHop === undefined ? {} : { followupHop: nextHop }),
+        },
+        consumeApproval,
+      )
     }
     const input = v.parse(CreateSchema, call)
     if (!ownerOnly && input.schedule.kind !== 'once') {
@@ -192,7 +200,6 @@ export async function mutateSchedule(
     const rule = normalizeSchedule(input.schedule, now)
     const first = nextAfter(rule, rule.start - 1)
     if (first === undefined) throw new TypeError('schedule_empty')
-    consumeApproval?.()
     return insertReservation(
       local,
       {
@@ -207,6 +214,7 @@ export async function mutateSchedule(
         sessionMode: input.session_mode ?? (ownerOnly ? 'new' : 'resume'),
       },
       now,
+      consumeApproval,
     )
   }, invocation)
 }

@@ -159,6 +159,7 @@ export function insertReservation(
     sessionMode?: 'resume' | 'new'
   },
   now: number,
+  consumeApproval?: () => void,
 ): ScheduledTask {
   return db.transactionSync(() => {
     const open = queries.getOpenScheduledTasksCount.runSync(db.sql).value
@@ -174,6 +175,7 @@ export function insertReservation(
         )
       }
     }
+    consumeApproval?.()
     return parseScheduledTask(
       queries.insertScheduledTask.runSync(db.sql, {
         id: uuidv7(),
@@ -193,13 +195,16 @@ export function insertReservation(
 }
 
 /** Stop future materialization without aborting a claimed or admitted execution. */
-export function cancelReservation(db: LocalDb, id: string) {
+export function cancelReservation(db: LocalDb, id: string, consumeApproval?: () => void) {
   return db.transactionSync(() => {
     const raw = queries.getScheduledTaskById.runSync(db.sql, { id })
     if (raw === null) return { status: 'not_found' }
     const row = parseScheduledTask(raw)
     const stoppable = row.state === 'active' || row.state === 'paused'
-    if (stoppable) queries.updateCancelScheduledTask.runSync(db.sql, { id })
+    if (stoppable) {
+      consumeApproval?.()
+      queries.updateCancelScheduledTask.runSync(db.sql, { id })
+    }
     const pending = queries.getUnfinishedOccurrenceIdByTask.runSync(db.sql, { taskId: id })
     return {
       status: stoppable ? 'cancelled' : row.state,
@@ -221,6 +226,7 @@ export function updateReservation(
     sessionMode?: 'resume' | 'new'
     followupHop?: number
   },
+  consumeApproval?: () => void,
 ) {
   return db.transactionSync(() => {
     const raw = queries.getScheduledTaskById.runSync(db.sql, { id })
@@ -242,6 +248,7 @@ export function updateReservation(
         )
       }
     }
+    consumeApproval?.()
     const updated = queries.updateScheduledTask.runSync(db.sql, {
       id,
       state: nextState,

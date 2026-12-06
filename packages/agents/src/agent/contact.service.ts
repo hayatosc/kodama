@@ -107,6 +107,7 @@ export async function reserveToolContact(
   api: Pick<ToolExecutionApi, 'taskId' | 'conversationId'>,
   invocation: Context,
   checkAllowed: () => void,
+  consumeApproval?: () => void,
 ) {
   invocation.abortSignal?.throwIfAborted()
   if (api.conversationId !== ROOT_CONVERSATION_ID) throw new Error('contact_execution_required')
@@ -142,6 +143,7 @@ export async function reserveToolContact(
           hop: origin.hop,
         },
         Date.now(),
+        consumeApproval,
       )
     )
   }, invocation)
