@@ -21,13 +21,13 @@ beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
 
-async function archiveChunks(agentId: string, first: number, times: number[]) {
+async function archiveChunks(agentId: string, first: number, times: number[], term = 'needle') {
   const rows = times.map((at, index) => ({
     id: first + index,
     record: JSON.stringify({
       id: first + index,
       kind: 'pi.user',
-      model: [{ role: 'user', content: `needle ${'x'.repeat(2_000)}`, timestamp: at }],
+      model: [{ role: 'user', content: `${term} ${'x'.repeat(2_000)}`, timestamp: at }],
     }),
   }))
   const last = first + times.length - 1
@@ -134,10 +134,15 @@ describe('archive pagination', () => {
     expect(complete).toBe(true)
   })
 
-  it('resumes at a segment boundary when the read budget stops a search without hits', async () => {
+  it('counts the UTF-8 index bytes before reading the next segment', async () => {
     const agentId = await newAgentId()
-    for (const first of [1, 2]) await archiveChunks(agentId, first, [1_000])
-    const first = await searchHistory(db, env.ARCHIVE, agentId, 'absent', { budgetBytes: 1 })
+    for (const first of [1, 2]) await archiveChunks(agentId, first, [1_000], '記憶')
+    const index = await env.ARCHIVE.get(`${segmentPrefix(agentId, 2, 2)}.index.json`)
+    if (!index) throw new Error('Missing index')
+    expect((await index.text()).length).toBeLessThan(index.size)
+    const first = await searchHistory(db, env.ARCHIVE, agentId, 'absent', {
+      budgetBytes: index.size,
+    })
     expect(first).toMatchObject({ hits: [], complete: false, nextCursor: expect.any(String) })
     const next = await searchHistory(db, env.ARCHIVE, agentId, 'absent', {
       cursor: first.nextCursor,

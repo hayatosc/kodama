@@ -117,7 +117,7 @@ export async function readJson<T>(
   if (object === null) return undefined
   const text = await object.text()
   const parsed: unknown = JSON.parse(text)
-  return { value: v.parse(schema, parsed), bytes: text.length }
+  return { value: v.parse(schema, parsed), bytes: object.size }
 }
 
 /**
