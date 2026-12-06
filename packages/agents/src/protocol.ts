@@ -442,11 +442,11 @@ export interface ConsistencyReport {
   findings: ConsistencyFinding[]
 }
 
-/** What an agent's settings can name: the registered tools and the installed model catalog. */
+/** What an agent's settings can name: the registered tools and the models it can use. */
 export interface AgentCatalog {
   /** Optional tools agents enable by name in `AgentSettings.tools`. */
   tools: { name: string; description: string }[]
-  /** Every model the installed Pi catalog knows, by provider. */
+  /** The installed Pi catalog's models whose provider has an active credential. */
   models: { provider: string; modelId: string; name: string }[]
 }
 
