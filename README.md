@@ -232,8 +232,9 @@ pnpm --filter @kodama/ui deploy        # build and deploy kodama-ui (set the Acc
 The workspace (`/`) lists the registry, follows every working agent's `subscribe` events over one
 `EventSource` (`GET /api/events` merges them), sends with `sendMessage` (`steer` on Enter during a
 run, `followUp` on Tab), cancels, resolves deferred calls, and saves the model and tools as a new
-configuration version. Its settings modal (the sidebar's settings button, or `/#settings`) manages agents (create, rename, pause, resume, archive, restore,
-delete), configuration versions with rollback, credentials (one per provider: register or replace,
+configuration version. After seeding the first agent, ask an agent in chat to create another and
+approve the `create_agent` call. Its settings modal (the sidebar's settings button, or `/#settings`)
+manages existing agents (rename, pause, resume, archive, restore, delete), configuration versions with rollback, credentials (one per provider: register or replace,
 and revoke after seeing which agents use it), usage, audit, and the consistency report. Browser code imports data
 contracts with `import type` from `@kodama/agents/protocol` only. See
 [packages/ui/README.md](packages/ui/README.md).
@@ -318,10 +319,9 @@ Snapshots provide agent-wide context, including history and any current run;
 they are state replacement events, not new output attributed to this request.
 A Pi run can handle multiple inputs; those inputs share that run's events.
 
-The browser sends a POST with `fetch()` to the authenticated UI route and reads
-its SSE response body. `EventSource` is for the separate observation route below,
-since it cannot send a POST body. No second subscription or polling request is
-needed for a chat turn.
+Use `send` in an integration that needs a dedicated response stream for one input. The shipped
+workspace instead calls `sendMessage` for the receipt and observes the run on its existing merged
+`EventSource`; it does not expose a POST route that streams a turn.
 
 Retry the same request ID and content after disconnecting. A completed retry
 returns `accepted`, a fresh snapshot, and its terminal receipt without running
@@ -339,8 +339,8 @@ events include `message_update`, `message_end`, `tool_execution_start`,
 Their JSON payload type is exported as `AgentEvent` from `@kodama/agents/protocol`.
 This is Pi's experimental event contract, pinned by the package version.
 
-A UI Worker exposes the stream after authenticating the operator (the workspace merges every
-agent's stream into one, see [Web UI](#web-ui)):
+A custom UI Worker exposing a single agent's stream could return this response after authenticating
+the operator:
 
 ```ts
 const stream = await env.AGENT_SERVICE.subscribe(agentId)
@@ -352,22 +352,21 @@ return new Response(stream, {
 })
 ```
 
-The browser can use `EventSource` for this authenticated same-origin route:
+The shipped workspace merges its agents' streams on one authenticated same-origin route:
 
 ```ts
-const events = new EventSource(`/api/agents/${agentId}/events`)
-events.addEventListener('snapshot', (event) => replaceState(JSON.parse(event.data)))
-events.addEventListener('message_update', (event) => applyMessageChanges(JSON.parse(event.data)))
-events.addEventListener('submission', (event) => updateSubmission(JSON.parse(event.data)))
-// Also handle message/tool lifecycle events needed by the UI.
+const events = new EventSource('/api/events')
+events.addEventListener('agent', (frame) => {
+  const { agentId, event } = JSON.parse(frame.data)
+  updateWorkspace(agentId, event)
+})
 // On component teardown:
 events.close()
 ```
 
-Use this continuous stream for monitoring and state synchronization. Chat turns
-use the unified `send` API above. `sendMessage` remains an acceptance-only primitive
-for agent-to-agent delivery. No polling is required. The agents
-Worker remains private and does not expose an unauthenticated HTTP event route.
+Use this continuous stream for monitoring and state synchronization. `sendMessage` admits input
+without waiting for output, for both the workspace and agent-to-agent delivery. The agents Worker
+remains private and does not expose an unauthenticated HTTP event route.
 
 Each connection owns an independent subscription. Canceling the response body
 propagates through RPC and releases its Pi observer without canceling generation.

@@ -575,7 +575,6 @@ interface AgentSettings {
   description?: string // at most 1,000 characters
   labels?: string[] // up to 16 unique labels of lowercase letters, digits, or hyphens
   memoryPolicy: { extract: boolean; remember: boolean }
-  credentials?: { primary: Record<string, string> }
   toolPolicy?: Record<string, 'allow' | 'ask' | 'auto' | 'deny'>
 }
 ```
@@ -601,8 +600,8 @@ and `send_outbox` enabled, `sharedSpaces` `["global"]`, and both memory policies
   `expectedVersion + 1`. One `batch()` inserts the version, moves `current_version`, and appends the
   audit row. The version's primary key is the optimistic lock: of two updates from the same
   version, exactly one succeeds, and the other fails with `version_conflict:` and leaves nothing
-  behind. Reusing `requestId` returns the first write, even when the settings differ, so each
-  intended change needs its own `requestId`.
+  behind. A retry must retain both `requestId` and the original `expectedVersion`; it then returns
+  the first write even if later versions exist. Give each new edit its own `requestId`.
 - `rollbackConfig(agentId, { requestId, toVersion, expectedVersion })` writes the content of
   `toVersion` as a new version; versions are never changed or removed.
 - `configHistory(agentId, { before, limit })` lists versions newest first, with provenance,
@@ -812,7 +811,8 @@ and forwards to the agent's Durable Object:
 
 `scheduledTasks` lists what the agent reserved with `schedule_task` (50 per page in task-ID order),
 with the frozen rule, the next nominal time, and the newest execution; `submitted` means accepted, not
-successful. There is no RPC to create or change reservations: they remain the agent's own tool calls.
+successful. `{ state: 'open' }` returns active and paused reservations in one snapshot (at most
+100 total). There is no RPC to create or change reservations: they remain the agent's own tool calls.
 `memories` reads the agent's own `agent:<agentId>` scope from the memory database, newest written first
 (up to 100 per page). It leaves out shared spaces, does not count as a use, and writes nothing.
 
