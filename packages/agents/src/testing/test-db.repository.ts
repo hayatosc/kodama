@@ -500,6 +500,14 @@ export function updateClearCredentialEnvelope(
   return queries.updateClearCredentialEnvelope.run(db, params)
 }
 
+/** Execute test helper query `updateConfigVersionModelId`. */
+export function updateConfigVersionModelId(
+  db: ManagementDb,
+  params: { modelId: string; agentId: string; version: number },
+) {
+  return queries.updateConfigVersionModelId.run(db, params)
+}
+
 /** Execute test helper query `updateContactRequestFailed`. */
 export function updateContactRequestFailed(
   sql: SqlStorage,

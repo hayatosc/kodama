@@ -52,7 +52,7 @@ export function createCredentialStore(
   }
 
   async function selected(provider: string) {
-    // Resolving the agent on every read lets the registry refuse an agent that may no longer call.
+    // Resolving the agent on every read refuses an agent the registry no longer has.
     await agentId()
     const credential = await findProviderCredential(db, provider)
     if (credential?.status !== 'active') invalidate()
@@ -71,6 +71,8 @@ export function createCredentialStore(
         },
       })
     }
+    // An agent cannot start on, or move to, a provider without a credential, so its provider has
+    // none only once the credential it used is revoked; queued work is refused as on a revocation.
     return new Error(`credential_unavailable: ${provider}: no credential`)
   }
 

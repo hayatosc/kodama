@@ -64,6 +64,7 @@ import updateAllScheduledTasksState from './update_all_scheduled_tasks_state.sql
 import updateArtifactExpiresAt from './update_artifact_expires_at.sql'
 import updateArtifactStorageKey from './update_artifact_storage_key.sql'
 import updateClearCredentialEnvelope from './update_clear_credential_envelope.sql'
+import updateConfigVersionModelId from './update_config_version_model_id.sql'
 import updateContactRequestFailed from './update_contact_request_failed.sql'
 import updateContactRequestsRetryAtDue from './update_contact_requests_retry_at_due.sql'
 import updateCredentialCiphertext from './update_credential_ciphertext.sql'
@@ -157,6 +158,7 @@ export const queries = {
   updateArtifactExpiresAt,
   updateArtifactStorageKey,
   updateClearCredentialEnvelope,
+  updateConfigVersionModelId,
   updateContactRequestFailed,
   updateContactRequestsRetryAtDue,
   updateCredentialCiphertext,
