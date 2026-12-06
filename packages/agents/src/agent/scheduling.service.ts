@@ -4,9 +4,9 @@
  * @see docs/agents.md — Scheduled tasks
  * @module
  */
-import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { InboxDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness, SubmissionDraft, ToolExecutionApi } from '@earendil-works/pi-durable'
-import type { Context } from '@earendil-works/chord/context'
+import { BACKGROUND_CONTEXT, type Context } from '@earendil-works/chord/context'
 import * as v from 'valibot'
 import { isBusyForNewSessionError } from './inbox.service.ts'
 import type { AdmitOptions } from './inbox.service.ts'
@@ -25,7 +25,9 @@ import {
   nextScheduleWake,
   pendingOccurrences,
   recordAccepted,
+  rekeyOccurrence,
   reservationReplay,
+  scheduledRequestId,
   retainScheduledReceipts,
   retryOccurrence,
   settleOccurrence,
@@ -36,7 +38,7 @@ import { latestAtOrBefore, nextAfter, normalizeSchedule, ScheduleSchema } from '
 import { currentRunInputs } from './runtime/inputs.ts'
 import { setAlarm, setAlarmNoLaterThan } from './runtime/alarms.ts'
 import { isIdle } from './runtime/harness.ts'
-import { submissionOf } from './runtime/views.ts'
+import { submissionOf, toSubmissionStatus } from './runtime/views.ts'
 import type { ScheduleCall } from '../tools/scheduled-tasks.ts'
 
 const CreateSchema = v.object({
@@ -68,13 +70,8 @@ export function armScheduling(storage: DurableObjectStorage): Promise<void> {
   return setAlarmNoLaterThan(storage, 'schedule', Date.now() + 60_000)
 }
 
-function readHop(data: unknown): number {
-  if (!data || typeof data !== 'object' || !('hop' in data)) return 0
-  return typeof data.hop === 'number' && Number.isInteger(data.hop) && data.hop >= 0 ? data.hop : 0
-}
-
 /**
- * Owner-only executions can create or modify any schedule; autonomous executions may reserve or
+ * Owner-only executions can create or modify any schedule; scheduled-only executions may reserve or
  * manage bounded one-time follow-ups (`once`, up to `MAX_FOLLOWUP_HOPS`).
  */
 export async function mutateSchedule(
@@ -94,10 +91,23 @@ export async function mutateSchedule(
   const ownerOnly = inputs.every(
     (entry) => entry.kind === 'kodama.operator-message' || entry.kind === 'pi.user',
   )
-  if (!ownerOnly && call.operation === 'create' && call.schedule.kind !== 'once') {
-    throw new Error('schedule_owner_required: current execution must contain only owner input')
+  let currentHop = 0
+  if (!ownerOnly) {
+    for (const { kind, data } of inputs) {
+      if (
+        kind !== 'kodama.scheduled-message' ||
+        typeof data !== 'object' ||
+        data === null ||
+        !('hop' in data) ||
+        typeof data.hop !== 'number' ||
+        !Number.isInteger(data.hop) ||
+        data.hop < 0 ||
+        data.hop > MAX_FOLLOWUP_HOPS
+      )
+        throw new Error('schedule_owner_required: expected only owner or only scheduled input')
+      currentHop = Math.max(currentHop, data.hop)
+    }
   }
-  const currentHop = Math.max(0, ...inputs.map((entry) => readHop(entry.data)))
   const runId = live.run.taskId
   const inputIds = JSON.stringify(live.run.inputs)
   return harness.commit(async (tx) => {
@@ -202,6 +212,39 @@ export function readSchedules(local: LocalDb, call: Extract<ScheduleCall, { oper
   return listReservations(local, call.filter, call.cursor)
 }
 
+async function legacyReceipt(harness: Harness, occurrence: ScheduledOccurrence) {
+  if (!occurrence.admissionStarted) return undefined
+  return harness.commit(async (tx) => {
+    const prior = await tx.submissionByRequest(ROOT_CONVERSATION_ID, occurrence.id)
+    if (!prior) return occurrence.state === 'submitted' ? 'unknown' : undefined
+    if (prior.type !== 'input') return undefined
+    let entry
+    if (prior.status === 'queued') {
+      const inbox = await tx.doc(InboxDoc, ROOT_CONVERSATION_ID)
+      const item = inbox.items.find((item) => item.id === prior.id)
+      if (!item) return 'unknown'
+      if (item.mode === 'write' || !item.entry) return undefined
+      entry = item.entry
+    } else {
+      if (prior.entry === undefined) return 'unknown'
+      entry = await tx.entry(prior.entry)
+      if (!entry) return 'unknown'
+    }
+    const data = entry.data
+    if (
+      entry.kind !== 'kodama.scheduled-message' ||
+      typeof data !== 'object' ||
+      data === null ||
+      !('taskId' in data) ||
+      data.taskId !== occurrence.taskId ||
+      !('nominalAt' in data) ||
+      data.nominalAt !== occurrence.nominalAt
+    )
+      return undefined
+    return toSubmissionStatus(occurrence.id, prior)
+  }, BACKGROUND_CONTEXT)
+}
+
 /** Persist terminal evidence before pruning, and repair acceptance interrupted before its receipt. */
 export async function reconcileSchedules(
   local: LocalDb,
@@ -209,8 +252,19 @@ export async function reconcileSchedules(
   now = Date.now(),
 ): Promise<void> {
   for (const { occurrence } of pendingOccurrences(local)) {
-    const status = await submissionOf(harness, occurrence.id)
-    if (!status) continue
+    const privateId = scheduledRequestId(occurrence.taskId, occurrence.nominalAt)
+    const legacy = privateId !== occurrence.id
+    const status = legacy
+      ? await legacyReceipt(harness, occurrence)
+      : await submissionOf(harness, privateId)
+    if (status === 'unknown') {
+      settleOccurrence(local, occurrence, 'legacy_receipt_unverifiable', now, true)
+      continue
+    }
+    if (!status) {
+      if (legacy) rekeyOccurrence(local, occurrence.id, privateId)
+      continue
+    }
     if (status.status === 'done' || status.status === 'unanswered')
       settleOccurrence(
         local,
@@ -280,6 +334,8 @@ export async function dispatchSchedules(
     }
   })
   for (const { task, occurrence } of pendingOccurrences(local, Date.now()).slice(0, 10)) {
+    // Only reconciliation may settle an old public key; new admissions always use a private key.
+    if (occurrence.id !== scheduledRequestId(task.id, occurrence.nominalAt)) continue
     let prepared = false
     try {
       // Always look for existing acceptance before applying today's admission restrictions.

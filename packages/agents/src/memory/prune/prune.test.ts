@@ -25,7 +25,6 @@ import {
 } from '../../testing/conversation.ts'
 import type { ToolCall } from '../../testing/model.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from '../../testing/model.ts'
-import { waitForAnswer } from '../../testing/rpc.ts'
 import {
   listAllMemoryJobs,
   listAllPruneRuns,
@@ -269,7 +268,7 @@ describe('pruning', () => {
     mockModel({ usage: COMPACT_AFTER_TURN_7 })
     await compactedAgent(agentId, 'pending schedule')
     const stub = env.AGENTS.getByName(agentId)
-    const requestId = await runInDurableObject(stub, async (instance, state) => {
+    await runInDurableObject(stub, async (instance, state) => {
       const local = await openLocalDb(state.storage)
       const start = Date.now() - 1000
       const task = insertReservation(
@@ -284,7 +283,7 @@ describe('pruning', () => {
         },
         start - 1,
       )
-      const occurrence = claimOccurrence(local, task, start, undefined, Date.now() + 3_600_000)
+      claimOccurrence(local, task, start, undefined, Date.now() + 3_600_000)
       const hardBytes = state.storage.sql.databaseSize - 1
       await state.storage.put(PRUNE_LIMITS_KEY, { hardBytes })
       await expect(refuseWhenFull(state.storage)).rejects.toThrow(STORAGE_MAINTENANCE_ERROR)
@@ -293,9 +292,7 @@ describe('pruning', () => {
       updateScheduledOccurrencesRetryAt(local.sql, { retryAt: Date.now() - 1 })
       await setAlarm(state.storage, 'schedule', Date.now() - 1)
       await instance.alarm()
-      return occurrence.id
     })
-    await waitForAnswer(agentId, requestId)
     await expect
       .poll(() =>
         runInDurableObject(

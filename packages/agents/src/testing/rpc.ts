@@ -93,6 +93,19 @@ export async function waitForAnswer(agentId: string, requestId: string) {
     .toBe('done')
 }
 
+/** Wait for the scheduled execution receipt without using a public message key. */
+export async function waitForScheduledRun(agentId: string, taskId: string, nominalAt: number) {
+  await expect
+    .poll(
+      async () => {
+        const { tasks } = await exports.default.scheduledTasks(agentId)
+        return tasks.find((task) => task.taskId === taskId)?.latest
+      },
+      { timeout: 10_000 },
+    )
+    .toMatchObject({ nominalAt, outcome: 'done' })
+}
+
 /** Every model request answers `Hello from Kodama` unless a test mocks fetch itself. */
 export function useMockModel(): void {
   beforeEach(() => {

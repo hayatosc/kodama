@@ -293,6 +293,16 @@ export function dueReservations(db: LocalDb, now: number): ScheduledTask[] {
   return queries.listDueScheduledTasks.runSync(db.sql, { now }).map(parseScheduledTask)
 }
 
+/** A Pi key outside the alphabet accepted for public submissions. */
+export function scheduledRequestId(taskId: string, nominalAt: number): string {
+  return `scheduled:${taskId}:${nominalAt}`
+}
+
+/** Move an unfinished claim with no matching acceptance to its private Pi key. */
+export function rekeyOccurrence(db: LocalDb, id: string, newId: string): void {
+  queries.updateRekeyScheduledOccurrence.runSync(db.sql, { id, newId })
+}
+
 /** Commit the chosen nominal time, coalesced range, replay ID and next cursor as one unit. */
 export function claimOccurrence(
   db: LocalDb,
@@ -310,7 +320,7 @@ export function claimOccurrence(
       throw new Error('schedule_already_running')
     const result = parseScheduledOccurrence(
       queries.insertScheduledOccurrence.runSync(db.sql, {
-        id: `scheduled-${task.id}-${at}`,
+        id: scheduledRequestId(task.id, at),
         taskId: task.id,
         nominalAt: at,
         coalescedFrom: task.nextDue ?? at,

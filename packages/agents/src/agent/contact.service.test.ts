@@ -504,6 +504,26 @@ describe('durable provenance', () => {
     })
   })
 
+  it('starts a fresh peer contact hop for a scheduled follow-up at maximum scheduling depth', async () => {
+    const sender = uuidv7()
+    await withHarness(undefined, async (harness) => {
+      const root = await harness.root(BACKGROUND_CONTEXT)
+      const submission = await root.submit(
+        {
+          type: 'input',
+          content: 'Contact a peer',
+          entry: {
+            kind: 'kodama.scheduled-message',
+            data: { taskId: uuidv7(), nominalAt: 1000, hop: 5 },
+          },
+        },
+        BACKGROUND_CONTEXT,
+      )
+      await submission.wait(BACKGROUND_CONTEXT)
+      expect(await contactOrigin(harness, sender)).toEqual({ senderAgentId: sender, hop: 1 })
+    })
+  })
+
   it('preserves the hop cap across eviction independently of peer message text', async () => {
     const sender = await newAgentId()
     const receiver = await newAgentId()

@@ -64,7 +64,7 @@ describe('reservation store', () => {
       const task = insert(local)
       const occurrence = claimOccurrence(local, task, 121_000, 181_000, 122_000)
       expect(occurrence).toMatchObject({
-        id: `scheduled-${task.id}-121000`,
+        id: `scheduled:${task.id}:121000`,
         coalescedFrom: 1000,
         state: 'dispatching',
       })

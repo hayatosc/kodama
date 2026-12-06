@@ -24,6 +24,7 @@ import {
   rejectionInObject,
   useMockModel,
   waitForAnswer,
+  waitForScheduledRun,
 } from '../testing/rpc.ts'
 // Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -315,7 +316,7 @@ describe('always-on proactive behavior', () => {
       textResponse('Queue healthy; staying silent.'),
     )
     await runInDurableObject(env.AGENTS.getByName(id), (instance) => instance.alarm())
-    await waitForAnswer(id, `scheduled-${taskId}-${past}`)
+    await waitForScheduledRun(id, taskId, past)
     expect((await exports.default.notifications(id)).notifications).toEqual([])
 
     // Second wake detects an anomaly and alerts via send_outbox; later turn sees <recent-outbox>.
@@ -409,7 +410,7 @@ describe('always-on proactive behavior', () => {
       .mockImplementationOnce(async () => textResponse('Scheduled canary follow-up.'))
 
     await runInDurableObject(env.AGENTS.getByName(id), (instance) => instance.alarm())
-    await waitForAnswer(id, `scheduled-${initialId}-${hop1Due}`)
+    await waitForScheduledRun(id, initialId, hop1Due)
 
     // Make the follow-up hop due immediately and wake the schedule alarm.
     let followupId = ''
@@ -464,7 +465,7 @@ describe('always-on proactive behavior', () => {
       .mockImplementationOnce(async () => textResponse('Completed deploy-build-77.'))
 
     await runInDurableObject(env.AGENTS.getByName(id), (instance) => instance.alarm())
-    await waitForAnswer(id, `scheduled-${followupId}-${hop2Due}`)
+    await waitForScheduledRun(id, followupId, hop2Due)
 
     expect(sawTaskSectionWithoutPriorTranscript).toBe(true)
     expect((await exports.default.notifications(id)).notifications).toMatchObject([

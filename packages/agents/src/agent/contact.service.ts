@@ -42,16 +42,13 @@ export const PURGE_CONTACT_WAIT_MS = 5_000
 export const MAX_CONTACT_FLIGHTS = 10
 
 function inputHop(entry: EntryRecord): number {
-  if (entry.kind === 'pi.user' || entry.kind === 'kodama.operator-message') return 0
-  const data = entry.data
   if (
-    entry.kind === 'kodama.scheduled-message' &&
-    typeof data === 'object' &&
-    data !== null &&
-    'hop' in data &&
-    data.hop === 0
+    entry.kind === 'pi.user' ||
+    entry.kind === 'kodama.operator-message' ||
+    entry.kind === 'kodama.scheduled-message'
   )
     return 0
+  const data = entry.data
   if (
     entry.kind !== 'kodama.agent-message' ||
     typeof data !== 'object' ||

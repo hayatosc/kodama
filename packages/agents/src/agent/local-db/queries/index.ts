@@ -132,6 +132,7 @@ import updateMarkNotificationRead from './update_mark_notification_read.sql'
 import updateMarkOccurrenceAdmissionStarted from './update_mark_occurrence_admission_started.sql'
 import updatePruneRun from './update_prune_run.sql'
 import updateReadyArtifact from './update_ready_artifact.sql'
+import updateRekeyScheduledOccurrence from './update_rekey_scheduled_occurrence.sql'
 import updateReopenMemoryJob from './update_reopen_memory_job.sql'
 import updateReserveInboxBatch from './update_reserve_inbox_batch.sql'
 import updateRetryContact from './update_retry_contact.sql'
@@ -279,6 +280,7 @@ export const queries = {
   updateMarkOccurrenceAdmissionStarted,
   updatePruneRun,
   updateReadyArtifact,
+  updateRekeyScheduledOccurrence,
   updateReopenMemoryJob,
   updateReserveInboxBatch,
   updateRetryContact,

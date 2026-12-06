@@ -1203,7 +1203,7 @@ the model in the alarm.
   are not accepted. The zone must be explicit IANA, not an offset or guessed from the conversation.
 
 Dates require RFC3339 with an explicit offset. Creation requires a future start within 365 days
-(`delay_seconds` ranges from 1 to 31,536,000 seconds).
+(`delay_seconds` ranges from 60 to 31,536,000 seconds).
 Intervals range from 60 to 31,536,000 seconds. Start is inclusive; end is exclusive and optional.
 Cron without an explicit start begins strictly after creation. Invalid calendar dates are rejected;
 day 31 skips shorter months. Missing DST wall-clock minutes are skipped, and a repeated minute runs
@@ -1232,7 +1232,11 @@ range. A definition has at most one unfinished occurrence, including Pi's pendin
 Long executions therefore do not overlap themselves. Completion callbacks, recovery, and a
 60-second receipt fallback unblock the next occurrence without spinning on a past deadline.
 
-The durable request ID is `scheduled-<task UUID>-<nominal epoch milliseconds>`. Claiming atomically
+New occurrences use `scheduled:<task UUID>:<nominal epoch milliseconds>` as their private Pi key;
+public messages cannot claim this key. Recovery of an unfinished legacy occurrence checks its queued
+or placed input for the scheduled task ID and nominal time before accepting a receipt under the old
+public key. Unadmitted work and unrelated receipts use the new key; an unverifiable receipt fails
+visibly rather than being replayed or reported as a successful run. Claiming atomically
 inserts that occurrence and advances its definition cursor; a persistent alarm claim already covers
 the handoff. When a `session_mode: 'new'` occurrence sees an active Pi run, `deferOccurrence` postpones
 its wake by 5 seconds without consuming retry `attempts`. Retries reconcile Pi acceptance before
@@ -1245,8 +1249,8 @@ Accepted model failure settles that occurrence, not the recurring definition. `s
 accepted, not successful.
 
 Creation replays use the durable tool-task identity and canonical arguments before revalidating dates
-or generating a default anchor. `update_scheduled_task` supports `pause`, `resume`, `reschedule`, and
-editing `instruction` / `schedule` / `session_mode` on an owner-only run (recomputing `nextDue` and
+or generating a default anchor. `update_scheduled_task` supports pausing, resuming, rescheduling, and
+editing `instruction` / `schedule` / `session_mode` within the authority below (recomputing `nextDue` and
 rearming the alarm). Cancellation stops future materialization, reports any already
 claimed execution as too late to cancel, and never calls global conversation cancellation. Global
 conversation cancellation likewise does not remove future reservations. Terminal receipts are saved
@@ -1256,13 +1260,14 @@ Settled receipt details may be removed after 30 days, while definitions and curs
 replay tombstones. Request IDs prevent duplicate input admission, not repeated model calls or provider
 billing after interruption.
 
-Creating recurring definitions, updating existing schedules, and cancelling require a nonempty adopted
-**owner-only current run**, checked again at the mutation boundary against the running tool and exact
-input set. Earlier peer history and web reads do not revoke this permission. Peer-only, scheduled-only,
-mixed owner/nonowner, idle, or unresolved provenance fails closed. A **scheduled run** (`kodama.scheduled-message`)
-may, however, schedule a one-time follow-up (`kind: 'once'`, defaulting to `session_mode: 'resume'`)
-up to `MAX_FOLLOWUP_HOPS = 5` hops (`followupHop`) so multi-step checks can defer their next poll
-cleanly without creating recurring jobs. Listing is read-only and available to other runs when enabled.
+An **owner-only current run** may create, update, or cancel any reservation. A **scheduled-only
+run** (all adopted inputs are `kodama.scheduled-message`) may create a one-time follow-up (`kind:
+'once'`, defaulting to `session_mode: 'resume'`) and update or cancel follow-ups, but cannot change
+ordinary schedules or create recurring jobs. Creating or rescheduling a follow-up from such a run
+advances its depth, up to `MAX_FOLLOWUP_HOPS = 5`. Peer, mixed, idle, and unresolved runs cannot
+mutate reservations. Authority is checked against the running tool and exact adopted input set at
+the mutation boundary; prior peer history and web reads do not revoke owner-only authority. Listing
+is read-only and available to other runs when enabled.
 Opt-in grants bounded model discretion, not proof of the owner's approval of every argument; prompt
 injection and recurring-cost risks remain.
 
