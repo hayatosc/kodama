@@ -14,8 +14,8 @@ import { safeFailure } from '../../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness, Submission, SubmissionDraft } from '@earendil-works/pi-durable'
-import * as v from 'valibot'
-import { jobResults, recordJobFailure } from '../../../memory/store/job-results.repository.ts'
+import type { FailedJobAudit } from '../../../memory/store/job-results.repository.ts'
+import { jobOutcome, recordJobFailure } from '../../../memory/store/job-results.repository.ts'
 import type { AgentEnv } from '../../../env.ts'
 import { consolidateDaily } from '../../../memory/consolidation.service.ts'
 import { parseMemoryJob, MEMORY_AGENT_ID } from '../../../memory/jobs.ts'
@@ -58,6 +58,7 @@ export const JOB_RETRY_DELAYS_MS: readonly number[] = [60_000, 10 * 60_000, 60 *
 export const JOB_TIME_LIMIT_MS = 15 * 60_000
 /** Where the daily consolidation continues: the last scope it consolidated. */
 const CONSOLIDATE_CURSOR_KEY = 'kodama:consolidate-cursor'
+const FAILED_JOB_AUDIT_KEY = 'kodama:failed-job-audit'
 
 /** What the job functions need from the `MemoryAgent` object they run in. */
 export interface MemoryAgentContext {
@@ -117,10 +118,20 @@ export function consolidate(
 export async function drainJobs(ctx: MemoryAgentContext): Promise<void> {
   await ctx.harness()
   for (;;) {
-    const row = nextJob(await ctx.local(), Date.now())
+    const local = await ctx.local()
+    const row = nextJob(local, Date.now())
     if (row === undefined) break
     await setAlarm(ctx.storage, 'jobs', Date.now() + HEARTBEAT_MS)
-    await runJob(ctx, row)
+    const audit = local.kv.get<FailedJobAudit>(FAILED_JOB_AUDIT_KEY)
+    if (audit !== undefined) {
+      await recordJobFailure(memoryDb(ctx.env.MEMORY_DB), audit)
+      local.transactionSync(() => {
+        settleJob(local, audit.jobId, 'failed')
+        local.kv.delete(FAILED_JOB_AUDIT_KEY)
+      })
+    } else {
+      await runJob(ctx, row)
+    }
     await pruneIfNeeded(ctx)
   }
   // Also when no job ran: a deferred pruning run resumes through this drain.
@@ -211,16 +222,16 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   // Submission completion excludes background compaction. Do not change its cost owner yet.
   await waitForAllTasks(await ctx.harness())
   ctx.storage.kv.delete(USAGE_CONTEXT_KEY)
-  if (outcome !== 'retry') return settle(ctx, row, outcome)
+  if (outcome !== 'retry') return settleJob(local, row.jobId, outcome)
   const delay = JOB_RETRY_DELAYS_MS[row.attempts - 1]
-  if (delay === undefined) return settle(ctx, row, 'failed')
-  retryJob(local, row.jobId, Date.now() + delay)
-}
-
-async function settle(ctx: MemoryAgentContext, row: JobRow, outcome: JobOutcome): Promise<void> {
-  settleJob(await ctx.local(), row.jobId, outcome)
-  if (outcome !== 'failed') return
-  await recordJobFailure(memoryDb(ctx.env.MEMORY_DB), row, Date.now())
+  if (delay !== undefined) return retryJob(local, row.jobId, Date.now() + delay)
+  local.kv.put(FAILED_JOB_AUDIT_KEY, {
+    id: crypto.randomUUID(),
+    at: Date.now(),
+    jobId: row.jobId,
+    kind: row.kind,
+    attempts: row.attempts,
+  } satisfies FailedJobAudit)
 }
 
 /** Tell the source agent its memory may have changed; a lost notice only delays its refresh. */
@@ -240,17 +251,6 @@ export interface ModelJobDeps {
   harness: Harness
   admit: (draft: SubmissionDraft) => Promise<Submission>
   db: MemoryDb
-}
-
-const resultStatusSchema = v.object({ status: v.string() })
-
-/** A job's outcome from the operations it applied. */
-function outcomeOf(results: readonly string[]): JobOutcome {
-  const statuses = results.flatMap((json) => {
-    const parsed = v.safeParse(resultStatusSchema, JSON.parse(json))
-    return parsed.success ? [parsed.output.status] : []
-  })
-  return statuses.includes('applied') ? 'persisted' : 'declined'
 }
 
 /**
@@ -291,5 +291,5 @@ export async function runModelJob(
   }
   const settled = await submission.wait(context)
   if (settled.status !== 'done') return 'retry'
-  return outcomeOf(await jobResults(deps.db, row.jobId))
+  return jobOutcome(deps.db, row.jobId)
 }

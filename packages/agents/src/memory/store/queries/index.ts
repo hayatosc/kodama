@@ -19,6 +19,7 @@ import getActiveRecordRevision from './get_active_record_revision.sql'
 import getArchiveSegmentById from './get_archive_segment_by_id.sql'
 import getExtractionCheckpoint from './get_extraction_checkpoint.sql'
 import getExtractionCheckpointRow from './get_extraction_checkpoint_row.sql'
+import getJobOutcome from './get_job_outcome.sql'
 import getMemoryLedger from './get_memory_ledger.sql'
 import getMemoryOp from './get_memory_op.sql'
 import getMemoryRecordById from './get_memory_record_by_id.sql'
@@ -27,6 +28,7 @@ import getSkill from './get_skill.sql'
 import getTaskProgress from './get_task_progress.sql'
 import insertArchiveSegment from './insert_archive_segment.sql'
 import insertExtractionCheckpoint from './insert_extraction_checkpoint.sql'
+import insertJobFailure from './insert_job_failure.sql'
 import insertMemoryLedger from './insert_memory_ledger.sql'
 import insertMemoryOp from './insert_memory_op.sql'
 import insertMemoryRecord from './insert_memory_record.sql'
@@ -45,7 +47,6 @@ import listCompletedTasksBefore from './list_completed_tasks_before.sql'
 import listConsolidationRecords from './list_consolidation_records.sql'
 import listCountActiveRecordsByScope from './list_count_active_records_by_scope.sql'
 import listHistorySegments from './list_history_segments.sql'
-import listJobOpsResults from './list_job_ops_results.sql'
 import listMemoryAgentIds from './list_memory_agent_ids.sql'
 import listMemoryRecordsByIds from './list_memory_records_by_ids.sql'
 import listOverridesOfRequired from './list_overrides_of_required.sql'
@@ -89,6 +90,7 @@ export const queries = {
   getArchiveSegmentById,
   getExtractionCheckpoint,
   getExtractionCheckpointRow,
+  getJobOutcome,
   getMemoryLedger,
   getMemoryOp,
   getMemoryRecordById,
@@ -97,6 +99,7 @@ export const queries = {
   getTaskProgress,
   insertArchiveSegment,
   insertExtractionCheckpoint,
+  insertJobFailure,
   insertMemoryLedger,
   insertMemoryOp,
   insertMemoryRecord,
@@ -115,7 +118,6 @@ export const queries = {
   listConsolidationRecords,
   listCountActiveRecordsByScope,
   listHistorySegments,
-  listJobOpsResults,
   listMemoryAgentIds,
   listMemoryRecordsByIds,
   listOverridesOfRequired,

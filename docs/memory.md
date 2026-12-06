@@ -336,8 +336,9 @@ One runner keeps at most one job in progress:
 2. Wait until the conversation is idle and call `reset()`, which Pi places at once while idle.
    Then submit the job prompt with the request ID `<jobId>-<attempt>`. Each job starts in a fresh
    context.
-3. When the submission settles, derive the outcome from the job's `memory_ops` rows and mark the
-   job `settled`. Then send `memoryChanged` to the source agent, if there is one.
+3. When the submission finishes with an answer, an applied operation gives the job outcome
+   `persisted`; otherwise a recorded conflict gives `conflict`, and neither gives `declined`.
+   Notify the source agent, if there is one, and mark the job `settled`.
 4. Prune the memory agent's own session if needed, and only then take the next job. After the
    last due job, set the `jobs` alarm for the next delayed job.
 
@@ -354,8 +355,9 @@ behind it, forever. The heartbeat alarm stops an attempt past its limit, counted
 start so an eviction does not restart it; its submission settles unanswered, and the job is
 retried like a failure.
 
-A failed job is retried after 1 minute, 10 minutes, and 1 hour. After that it settles `failed` with
-a ledger row.
+A failed job is retried after 1 minute, 10 minutes, and 1 hour. After that the runner saves a
+failure audit intent in its local storage. It retries only the idempotent ledger write, not the
+model call, and settles the job `failed` once D1 acknowledges the write.
 
 ## Working agents
 
