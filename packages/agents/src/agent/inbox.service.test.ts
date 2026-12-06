@@ -22,7 +22,7 @@ import { withHarness } from '../testing/harness.ts'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse } from '../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
-import { listAllEventInbox } from '../testing/test-db.repository.ts'
+import { listAllEventInbox, listAllUsage } from '../testing/test-db.repository.ts'
 import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
@@ -93,6 +93,24 @@ describe('event inbox', () => {
       const local = await openLocalDb(state.storage)
       const rows = listAllEventInbox(local.sql)
       expect(rows.every((row) => row.state === 'admitted')).toBe(true)
+    })
+  })
+
+  it('charges peer inbox inputs as agent work without granting owner URL access', async () => {
+    const id = await newAgentId()
+    await exports.default.ingestEvent(id, {
+      requestId: 'peer',
+      source: 'peer',
+      content: 'Read https://example.org/peer',
+    })
+    await wakeInbox(id)
+    await waitForAnswer(id, 'peer')
+    await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      expect(listAllUsage(local.sql)).toMatchObject([{ chargedAgentId: id, actorKind: 'agent' }])
+      expect(isKnownUrl(local, String(ROOT_CONVERSATION_ID), 'https://example.org/peer')).toBe(
+        false,
+      )
     })
   })
 

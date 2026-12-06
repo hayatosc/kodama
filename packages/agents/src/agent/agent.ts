@@ -353,7 +353,15 @@ export class Agent extends DurableObject<AgentEnv> {
             const owner = inputs.some(
               (entry) => entry.kind === 'pi.user' || entry.kind === 'kodama.operator-message',
             )
-            const peer = inputs.some((entry) => entry.kind === 'kodama.agent-message')
+            const peer = inputs.some(
+              ({ kind, data }) =>
+                kind === 'kodama.agent-message' ||
+                (kind === 'kodama.event-message' &&
+                  typeof data === 'object' &&
+                  data !== null &&
+                  'source' in data &&
+                  data.source === 'peer'),
+            )
             return {
               chargedAgentId: this.#agentId(),
               actorKind: owner ? 'user' : peer ? 'agent' : 'system',
@@ -457,7 +465,7 @@ export class Agent extends DurableObject<AgentEnv> {
           this.#registry.install(previous)
         }
       },
-      onApplied: async (settings) => {
+      invalidateApprovals: async (settings) => {
         const activeMcp = new Map(
           (settings.mcp ?? [])
             .filter((tool) => settings.tools.includes(tool.modelName))
@@ -997,16 +1005,14 @@ export class Agent extends DurableObject<AgentEnv> {
         )
         if (existing) return conversation.submit(draft, context)
       }
-      if (actorKind === 'system') {
-        assertAllowed(this.#refusal)
-        if (draft.entry?.kind === 'kodama.scheduled-message') {
-          const settings = await appliedSettings(this.ctx.storage)
-          if (
-            !settings?.tools.includes('schedule_task') ||
-            settings.toolPolicy?.schedule_task === 'deny'
-          )
-            throw new Error('schedule_disabled')
-        }
+      assertAllowed(this.#refusal)
+      if (actorKind === 'system' && draft.entry?.kind === 'kodama.scheduled-message') {
+        const settings = await appliedSettings(this.ctx.storage)
+        if (
+          !settings?.tools.includes('schedule_task') ||
+          settings.toolPolicy?.schedule_task === 'deny'
+        )
+          throw new Error('schedule_disabled')
       }
       if (options?.interrupt && !(await isIdle(harness))) {
         await conversation.abort(context)
@@ -1019,9 +1025,11 @@ export class Agent extends DurableObject<AgentEnv> {
       }
       await armRecovery(this.ctx.storage)
       await markActivity(this.ctx.storage)
+      const idle = actorKind ? await isIdle(harness) : true
+      // stop() may have installed a refusal during the asynchronous admission checks.
+      assertAllowed(this.#refusal)
       if (actorKind) {
         const previous = this.ctx.storage.kv.get<UsageAttribution>(USAGE_CONTEXT_KEY)
-        const idle = await isIdle(harness)
         this.ctx.storage.kv.put(USAGE_CONTEXT_KEY, {
           chargedAgentId: this.#agentId(),
           actorKind: !idle && previous?.actorKind === 'user' ? 'user' : actorKind,

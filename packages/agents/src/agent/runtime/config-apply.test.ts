@@ -18,6 +18,8 @@ import { createAgentModels } from '../../control-plane/models.ts'
 import { currentTimeTool } from '../../tools/current-time.ts'
 import { Agent } from '../agent.ts'
 import { STATUS_KEY } from './restrictions.ts'
+import { applyOrHold, applyPending, appliedVersion } from './config-apply.ts'
+import { withHarness } from '../../testing/harness.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
 
@@ -92,6 +94,35 @@ describe('a version written while a turn runs', () => {
 })
 
 describe('convergence', () => {
+  it('retries approval invalidation before publishing an applied version', async () => {
+    const agentId = await newAgentId()
+    const settings = await desiredSettings(agentId)
+    await withHarness(undefined, async (harness, { storage }) => {
+      const oldVersion = await appliedVersion(storage)
+      const version = oldVersion + 1
+      const invalidateApprovals = vi
+        .fn(async () => {})
+        .mockRejectedValueOnce(new Error('unavailable'))
+      const report = vi.fn(async () => {})
+      const deps = {
+        harness,
+        storage,
+        change: () => ({}),
+        prepareSettings: async () => {},
+        invalidateApprovals,
+        report,
+      }
+      expect(await applyOrHold(deps, { agentId, version, settings })).toEqual({
+        state: 'failed',
+        appliedVersion: oldVersion,
+      })
+      expect(await appliedVersion(storage)).toBe(oldVersion)
+      expect(report).not.toHaveBeenCalled()
+      expect(await applyPending(deps)).toEqual({ state: 'applied', appliedVersion: version })
+      expect(invalidateApprovals).toHaveBeenCalledTimes(2)
+      expect(report).toHaveBeenCalledWith(agentId, version)
+    })
+  })
   it('applies a version whose push was lost when the object next opens', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
     const agentId = await newAgentId()
@@ -174,6 +205,28 @@ describe('ordering', () => {
 })
 
 describe('restrictions', () => {
+  it('admits no new owner or peer input after a stop, but replays an existing receipt', async () => {
+    const id = await newAgentId()
+    const senderAgentId = await newAgentId()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const input = { requestId: 'original', content: 'Hello' }
+    const accepted = await env.AGENTS.getByName(id).sendMessage(input)
+    await waitForAnswer(id, input.requestId)
+    // Isolate the local admission fence; the earlier credential read still sees a callable row.
+    await runInDurableObject(env.AGENTS.getByName(id), (_, state) =>
+      state.storage.kv.put(STATUS_KEY, 'paused'),
+    )
+    expect(await env.AGENTS.getByName(id).sendMessage(input)).toBe(accepted)
+    for (const origin of [undefined, { senderAgentId, hop: 1 }]) {
+      const requestId = origin ? 'late-peer' : 'late-owner'
+      expect(
+        await rejectionInObject(env.AGENTS.getByName(id), (agent) =>
+          agent.sendMessage({ requestId, content: 'Too late' }, origin),
+        ),
+      ).toMatch(/agent_restricted/)
+      expect(await env.AGENTS.getByName(id).submission(requestId)).toBeUndefined()
+    }
+  })
   it('stop the next external call in the running turn, without waiting for idle', async () => {
     const agentId = await newAgentId()
     await updateSettings(agentId, { tools: ['current_time'] })

@@ -152,12 +152,10 @@ export async function sendEvents(
         return { events: [event] }
       }
       if (event.type === 'submission') {
-        return event.record.id === submissionId
-          ? {
-              events: [event],
-              close: isSettled(event.record),
-            }
-          : { events: [] }
+        if (event.record.id !== submissionId) return { events: [] }
+        // Pi can place a steer in a running generation without emitting another run_start.
+        if (event.record.status === 'placed') active = true
+        return { events: [event], close: isSettled(event.record) }
       }
       if (event.type === 'run_start') active = event.inputs.some((id) => id === submissionId)
       const include = active && event.type !== 'inbox_update' && event.type !== 'agent_changed'
