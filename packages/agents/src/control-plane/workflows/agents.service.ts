@@ -28,7 +28,12 @@ import type {
 } from '../../protocol.ts'
 import { VersionSchema } from '../../validation.ts'
 import { auditByOpId, auditStatement } from '../audit.service.ts'
-import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
+import {
+  defaultAgentSettings,
+  parseSettings,
+  parseStoredSettings,
+  SETTINGS_SCHEMA_VERSION,
+} from '../config.ts'
 import type { AgentRow, ManagementDb, VersionRow } from '../db.ts'
 import { CALLING_STATUSES } from '../lifecycle.ts'
 import {
@@ -64,10 +69,10 @@ export interface ManagementCall {
 }
 
 /** A stored version as `AgentService` returns it. */
-function configVersionOf(models: Models, row: VersionRow): ConfigVersion {
+function configVersionOf(row: VersionRow): ConfigVersion {
   return {
     version: row.version,
-    settings: parseSettings(models, JSON.parse(row.settingsJson)),
+    settings: parseStoredSettings(JSON.parse(row.settingsJson)),
     source: row.source,
     ...(row.comment === null ? {} : { comment: row.comment }),
     createdAt: row.createdAt,
@@ -77,7 +82,7 @@ function configVersionOf(models: Models, row: VersionRow): ConfigVersion {
 async function storedSettings(call: ManagementCall, agentId: string, version: number) {
   const row = await versionRow(call.db, agentId, version)
   if (row === undefined) throw new TypeError(`Unknown version ${version} of agent ${agentId}`)
-  return configVersionOf(call.models, row).settings
+  return parseSettings(call.models, JSON.parse(row.settingsJson))
 }
 
 const StoredProviderSchema = v.object({ model: v.object({ provider: v.string() }) })
@@ -483,7 +488,7 @@ export async function getConfig(call: ManagementCall, agentId: string): Promise<
   assertNotRemoved(row)
   const stored = await versionRow(call.db, agentId, row.currentVersion)
   if (stored === undefined) throw new TypeError(`Agent ${agentId} has no configuration version`)
-  return configVersionOf(call.models, stored)
+  return configVersionOf(stored)
 }
 
 const HISTORY_PAGE = { default: 20, max: 100 }
@@ -504,5 +509,5 @@ export async function configHistory(
     limit,
     ...(page.before === undefined ? {} : { before: page.before }),
   })
-  return rows.map((row) => configVersionOf(call.models, row))
+  return rows.map(configVersionOf)
 }

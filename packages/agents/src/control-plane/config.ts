@@ -64,8 +64,7 @@ const LABEL = /^[a-z0-9-]{1,32}$/
 const MAX_LABELS = 16
 const DESCRIPTION_MAX_LENGTH = 1_000
 
-/** Every field of one configuration version, validated strictly; unknown fields are rejected. */
-export function agentSettingsSchema(models: Models) {
+function storedSettingsSchema() {
   const credentialId = v.pipe(v.string(), v.regex(UUID_PATTERN, 'Credential IDs must be UUIDs'))
   return v.pipe(
     v.strictObject(
@@ -87,13 +86,7 @@ export function agentSettingsSchema(models: Models) {
           ),
         ),
         schemaVersion: v.literal(SETTINGS_SCHEMA_VERSION, 'schemaVersion must be 1'),
-        model: v.pipe(
-          v.strictObject({ provider: v.string(), modelId: v.string() }, modelMessage),
-          v.check(
-            ({ provider, modelId }) => models.getModel(provider, modelId) !== undefined,
-            (issue) => `Unknown model: ${issue.input.provider}/${issue.input.modelId}`,
-          ),
-        ),
+        model: v.strictObject({ provider: v.string(), modelId: v.string() }, modelMessage),
         systemPrompt: v.pipe(
           v.string(),
           v.maxLength(
@@ -157,6 +150,22 @@ export function agentSettingsSchema(models: Models) {
       )
     }, 'Unknown tool or duplicate MCP selection'),
   ) satisfies v.GenericSchema<unknown, AgentSettings>
+}
+
+/** Display a stored version even when its selected model is no longer available. */
+export function parseStoredSettings(value: unknown): AgentSettings {
+  return parseInput(storedSettingsSchema(), value)
+}
+
+/** Settings for a new version or for application must also select an available model. */
+export function agentSettingsSchema(models: Models) {
+  return v.pipe(
+    storedSettingsSchema(),
+    v.check(
+      ({ model }) => models.getModel(model.provider, model.modelId) !== undefined,
+      (issue) => `Unknown model: ${issue.input.model.provider}/${issue.input.model.modelId}`,
+    ),
+  )
 }
 
 /** The only shape of `AgentSettings` so far. */

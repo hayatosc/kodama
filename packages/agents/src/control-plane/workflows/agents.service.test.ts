@@ -175,21 +175,39 @@ it('refuses a chat-originated create if deletion won before the write', async ()
   expect(await auditByOpId(management, `agent.create:${requestId}`)).toBeUndefined()
 })
 
-it('saves a replacement model after the catalog drops the stored one', async () => {
+it('reads retired models in detail and history for recovery but never writes them', async () => {
   await caller()
-  const created = await create()
-  const configuration = await agentService().getConfig(created.agentId)
-  await updateConfigVersionModelId(management, {
-    agentId: created.agentId,
-    version: 1,
-    modelId: 'model-the-catalog-dropped',
-  })
-  const saved = await agentService().updateConfig(created.agentId, {
-    requestId: uuidv7(),
-    expectedVersion: 1,
-    settings: configuration.settings,
-  })
-  expect(saved.version).toBe(2)
+  const { agentId } = await create()
+  const retired = 'model-the-catalog-dropped'
+  await updateConfigVersionModelId(management, { agentId, version: 1, modelId: retired })
+  const [detail, history] = await Promise.all([
+    agentService().getConfig(agentId),
+    agentService().configHistory(agentId),
+  ])
+  expect(detail.settings.model.modelId).toBe(retired)
+  expect(history).toEqual([detail])
+  const write = (modelId: string) =>
+    agentService().updateConfig(agentId, {
+      requestId: uuidv7(),
+      expectedVersion: detail.version,
+      settings: { ...detail.settings, model: { ...detail.settings.model, modelId } },
+    })
+  expect(await rejection(write(retired))).toContain('Unknown model')
+  const replacement = defaultAgentSettings(env).model.modelId
+  expect((await write(replacement)).version).toBe(2)
+  expect(
+    await rejection(
+      agentService().rollbackConfig(agentId, {
+        requestId: uuidv7(),
+        expectedVersion: 2,
+        toVersion: 1,
+      }),
+    ),
+  ).toContain('Unknown model')
+  expect((await agentService().getConfig(agentId)).settings.model.modelId).toBe(replacement)
+  expect(
+    (await agentService().configHistory(agentId)).map((v) => v.settings.model.modelId),
+  ).toEqual([replacement, retired])
 })
 
 it('rejects a provider without a credential before create or version writes', async () => {
