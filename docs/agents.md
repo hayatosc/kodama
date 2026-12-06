@@ -1371,7 +1371,7 @@ The CLI works like this:
   exercise Pi's real authorization/manual-redirect flow with a mocked token endpoint.
 - `dev seed-credentials < /secure/path/provider-keys.json` remains a bootstrap shortcut: the JSON
   maps provider IDs to keys, which are encrypted into local D1, each replacing its provider's
-  credential, before seeding. Keep input files outside the repository with mode 0600.
+  credential unless the provider already uses that key, before seeding. Keep input files outside the repository with mode 0600.
 - The same agent keeps its conversation in local Durable Object storage.
 - `send` prints assistant text as it arrives, prints request IDs on stderr, and exits nonzero on a
   model failure or an interrupted stream. `--events` prints the JSON events instead.
