@@ -8,7 +8,7 @@
 import { safeFailure } from '../lib/errors.ts'
 import type { Harness } from '@earendil-works/pi-durable'
 import { setAlarm, setAlarmNoLaterThan } from './runtime/alarms.ts'
-import { appliedSettings } from './runtime/config-apply.ts'
+import { appliedSettings, CONFIG_VERSION_KEY } from './runtime/config-apply.ts'
 import { isIdle } from './runtime/harness.ts'
 import { extractionCheckpoint } from '../memory/store/checkpoint.repository.ts'
 import { memoryDb } from '../memory/store/db.ts'
@@ -34,11 +34,15 @@ export async function extracts(storage: DurableObjectStorage): Promise<boolean> 
 /** Refresh the prompt copy; a failed refresh keeps the previous memory without blocking chat. */
 export async function refreshMemory(
   memory: WorkingMemoryDeps,
+  storage: DurableObjectStorage,
   options: { onlyIfChanged?: boolean } = {},
 ): Promise<void> {
   try {
-    if (options.onlyIfChanged === true) await refreshAlwaysLoadedIfChanged(memory)
-    else await refreshAlwaysLoaded(memory)
+    const version = storage.kv.get<number>(CONFIG_VERSION_KEY)
+    // A config apply publishes its own prompt copy while this D1 read may still be in flight.
+    const isCurrent = () => storage.kv.get<number>(CONFIG_VERSION_KEY) === version
+    if (options.onlyIfChanged === true) await refreshAlwaysLoadedIfChanged(memory, isCurrent)
+    else await refreshAlwaysLoaded(memory, isCurrent)
   } catch (error) {
     console.error('Long-term memory refresh failed', safeFailure(error))
   }

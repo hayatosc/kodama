@@ -745,7 +745,7 @@ export class Agent extends DurableObject<AgentEnv> {
   /** The last step of opening, before recovery: a working agent refreshes its memory copy. */
   protected async prepare(_harness: Harness): Promise<void> {
     const local = await this.#local
-    await refreshMemory(this.#workingMemory())
+    await refreshMemory(this.#workingMemory(), this.ctx.storage)
     await rearmScheduling(local, this.ctx.storage)
     await rearmOutbox(local, this.ctx.storage)
     await rearmInbox(local, this.ctx.storage)
@@ -776,7 +776,7 @@ export class Agent extends DurableObject<AgentEnv> {
     }
     if (!this.#memoryChanged) return
     this.#memoryChanged = false
-    await refreshMemory(this.#workingMemory())
+    await refreshMemory(this.#workingMemory(), this.ctx.storage)
   }
 
   /** Handle one due alarm purpose: extraction once idle, and pruning. */
@@ -864,7 +864,7 @@ export class Agent extends DurableObject<AgentEnv> {
     const config = await readConfig(await this.#config())
     await this.credentialStore().read(config.model.provider)
     if (await isIdle(await this.#harness))
-      await refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
+      await refreshMemory(this.#workingMemory(), this.ctx.storage, { onlyIfChanged: true })
   }
 
   /** Current admission checks, not permissions frozen at reservation creation. */
@@ -878,7 +878,7 @@ export class Agent extends DurableObject<AgentEnv> {
     const config = await readConfig(await this.#config())
     await this.credentialStore().read(config.model.provider)
     if (await isIdle(await this.#harness))
-      await refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
+      await refreshMemory(this.#workingMemory(), this.ctx.storage, { onlyIfChanged: true })
   }
 
   /** Whether pruning archives entries to R2 before deleting them. */
@@ -1780,7 +1780,8 @@ export class Agent extends DurableObject<AgentEnv> {
 
   /** Refresh working memory without imposing that policy on dedicated agents. */
   protected async onMemoryChanged(): Promise<void> {
-    if (await isIdle(await this.#harness)) await refreshMemory(this.#workingMemory())
+    if (await isIdle(await this.#harness))
+      await refreshMemory(this.#workingMemory(), this.ctx.storage)
     else this.#memoryChanged = true
   }
 

@@ -12,7 +12,7 @@ import {
   desiredSettings,
   updateSettings,
 } from '../../testing/management.ts'
-import { write } from '../../testing/memory.ts'
+import { afterNextMemoryRecordsRead, write } from '../../testing/memory.ts'
 import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
 import { modelResponse, rejectionInObject, waitForAnswer } from '../../testing/rpc.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
@@ -148,6 +148,41 @@ describe('convergence', () => {
     await waitForAnswer(agentId, 'next-prompt')
     expect(bodies[0]).toContain(appliedFact)
     expect(bodies[0]).not.toContain(candidateFact)
+  })
+  it('does not restore removed shared memory when an older refresh finishes last', async () => {
+    const agentId = await newAgentId()
+    const space = `team-${agentId}`
+    const removedFact = `removed-${agentId}`
+    await write({
+      scope: `shared:${space}`,
+      kind: 'fact',
+      content: removedFact,
+      sourceAgentId: 'memory',
+    })
+    await updateSettings(agentId, { sharedSpaces: [space] })
+    const current = await desiredSettings(agentId)
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (instance) => {
+      let applied = false
+      afterNextMemoryRecordsRead(env.MEMORY_DB, async () => {
+        const result = await instance.applyConfig({
+          agentId,
+          version: 3,
+          settings: { ...current, sharedSpaces: [] },
+        })
+        applied = result.state === 'applied'
+      })
+      await instance.memoryChanged()
+      expect(applied).toBe(true)
+    })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return modelResponse()
+    })
+    await exports.default.sendMessage(agentId, { requestId: 'after-removal', content: 'Hello' })
+    await waitForAnswer(agentId, 'after-removal')
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).not.toContain(removedFact)
   })
   it('retries approval invalidation before publishing an applied version', async () => {
     const agentId = await newAgentId()
