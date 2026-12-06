@@ -22,7 +22,7 @@ import {
 } from '../../testing/test-db.repository.ts'
 import { completeMcpOAuth } from '../authorization/oauth.service.ts'
 import { manageMcpOAuth } from '../authorization/operations.service.ts'
-import { putMcpBearer } from '../authorization/vault.service.ts'
+import { mcpSecretInsert, putMcpBearer } from '../authorization/vault.service.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
 import { findMcpServerById } from './catalog.repository.ts'
 import {
@@ -386,6 +386,56 @@ it.each(['server', 'credential'])(
   },
 )
 
+it('notifies a failed registration when its attached unrefreshable token expires before discovery', async () => {
+  const { call, request, serverId, fetcher } = await pendingRegistration()
+  const server = await findMcpServerById(management, serverId)
+  if (!server) throw new Error('Missing server')
+  const expiresAt = Date.now() + 60_000
+  const issuer = 'https://auth.example.com/'
+  const token = {
+    kind: 'mcp_oauth',
+    serverId,
+    serverRevision: server.revision,
+    endpoint: server.endpoint,
+    access: 'short-lived',
+    expiresAt,
+    scope: 'read',
+    resource: server.endpoint,
+    issuer,
+    tokenEndpoint: `${issuer}token`,
+    client: {
+      issuer,
+      clientId: 'fixture',
+      method: 'none',
+      redirectUri: 'https://ui.example.com/callback',
+      registration: 'preregistered',
+    },
+  }
+  const envelope = await mcpSecretInsert(
+    management,
+    env.CREDENTIAL_KEK_V1,
+    serverId,
+    'mcp_oauth',
+    JSON.stringify(token),
+    Date.now(),
+    expiresAt,
+  )
+  await runBatch(management, [envelope.statement])
+  await manageMcpOAuth(management, env.CREDENTIAL_KEK_V1, '', {
+    operation: 'attach',
+    requestId: request.requestId,
+    credentialId: envelope.credentialId,
+  })
+  vi.spyOn(Date, 'now').mockReturnValue(expiresAt)
+  fetcher.mockClear()
+  await recoverMcpRegistrations(call, env.CREDENTIAL_KEK_V1)
+  expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+    status: 'failed',
+    notifiedAt: expect.any(Number),
+  })
+  expect(fetcher.mock.calls.some(([url]) => url === server.endpoint)).toBe(false)
+})
+
 /** Persist the atomic OAuth completion boundary without replaying an exchange in recovery. */
 function completedTransaction(
   request: {
@@ -413,6 +463,77 @@ function completedTransaction(
     createdAt: request.createdAt,
   }
 }
+
+it.each(['pending', 'exchanging'])(
+  'retains a %s OAuth attempt past request expiry despite an earlier denial',
+  async (status) => {
+    const { call, request, serverId } = await pendingRegistration()
+    const { credentialId } = await putMcpBearer(
+      management,
+      env.CREDENTIAL_KEK_V1,
+      serverId,
+      'completed',
+    )
+    const denied = completedTransaction(request, credentialId)
+    const live = completedTransaction(request, credentialId)
+    await runBatch(management, [
+      updateMcpRequestExpiresAtStatement(management, {
+        requestId: request.requestId,
+        expiresAt: Date.now() - 1,
+      }),
+      insertMcpOauthTransactionWithStatusStatement(management, {
+        ...denied,
+        status: 'denied',
+        credentialId: null,
+      }),
+      insertMcpOauthTransactionWithStatusStatement(management, {
+        ...live,
+        status,
+        credentialId: null,
+      }),
+    ])
+    await recoverMcpRegistrations(call, env.CREDENTIAL_KEK_V1)
+    expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+      status: 'awaiting_owner_auth',
+    })
+    await updateMcpOauthTransactionStatus(management, {
+      transactionId: live.transactionId,
+      status: 'completed',
+      credentialId,
+    })
+    await recoverMcpRegistrations(call, env.CREDENTIAL_KEK_V1)
+    expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+      status: 'discovered',
+      credentialId,
+    })
+  },
+)
+
+it.each(['expired', 'wrong revision'])(
+  'does not let a %s transaction protect expired registration',
+  async (reason) => {
+    const { call, request } = await pendingRegistration()
+    const tx = completedTransaction(request, uuidv7())
+    await runBatch(management, [
+      updateMcpRequestExpiresAtStatement(management, {
+        requestId: request.requestId,
+        expiresAt: Date.now() - 1,
+      }),
+      insertMcpOauthTransactionWithStatusStatement(management, {
+        ...tx,
+        status: 'pending',
+        credentialId: null,
+        ...(reason === 'expired'
+          ? { expiresAt: Date.now() - 1 }
+          : { serverRevision: tx.serverRevision + 1 }),
+      }),
+    ])
+    await recoverMcpRegistrations(call, env.CREDENTIAL_KEK_V1)
+    expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+      status: 'failed',
+    })
+  },
+)
 
 it('reaches new notices even when an entire earlier batch keeps failing delivery', async () => {
   const { request } = await pendingRegistration()

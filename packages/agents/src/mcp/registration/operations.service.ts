@@ -100,8 +100,13 @@ export async function manageMcp(
     case 'disconnect': {
       const recipients = await listMcpAssignmentAgentIds(call.db, input.credentialId)
       const result = await disconnectMcp(call.db, kek, input.serverId, input.credentialId)
-      for (const recipient of recipients)
-        await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(input.credentialId)
+      for (const recipient of recipients) {
+        try {
+          await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(input.credentialId)
+        } catch {
+          /* The daily sweep retries notices, not the revocation. */
+        }
+      }
       return result
     }
     case 'unassign':

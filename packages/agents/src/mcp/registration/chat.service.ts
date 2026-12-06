@@ -33,7 +33,6 @@ import {
   updateMcpRequestAwaitingOwnerAuth,
   updateMcpRequestDiscovered,
   updateMcpRequestReady,
-  updateMcpRequestRecoverFailed,
   updateMcpRequestRecoverReady,
 } from './requests.repository.ts'
 import type { McpRequestRow } from './requests.repository.ts'
@@ -90,16 +89,8 @@ export async function completeMcpRegistration(
 export async function recoverMcpRegistrations(call: ManagementCall, kek: string) {
   const terminal = await listTerminalMcpRequests(call.db)
   for (const row of terminal) {
-    if (
-      row.txStatus === 'completed' &&
-      row.txCredentialId &&
-      row.txServerId === row.requestServerId &&
-      row.txServerRevision === row.requestServerRevision
-    ) {
-      await updateMcpRequestRecoverReady(call.db, row.txCredentialId, row.requestId)
-    } else {
-      await updateMcpRequestRecoverFailed(call.db, row.requestId)
-    }
+    if (row.credentialId)
+      await updateMcpRequestRecoverReady(call.db, row.credentialId, row.requestId)
   }
   await failExpiredMcpRequests(call.db, Date.now())
   const rows = await listUnnotifiedMcpRequests(call.db)
@@ -107,8 +98,13 @@ export async function recoverMcpRegistrations(call: ManagementCall, kek: string)
     await markMcpDeliveryAttempt(call.db, request.requestId, Date.now())
     try {
       if (request.status === 'ready_for_discovery' && request.credentialId) {
-        if (!(await failInvalidMcpAttachment(call.db, request.requestId)))
-          await completeMcpRegistration(call, kek, request.requestId, request.credentialId)
+        if (!(await failInvalidMcpAttachment(call.db, request.requestId))) {
+          try {
+            await completeMcpRegistration(call, kek, request.requestId, request.credentialId)
+          } catch (error) {
+            if (!(await failInvalidMcpAttachment(call.db, request.requestId))) throw error
+          }
+        }
       }
       await call.env.AGENTS.getByName(request.sourceAgentId).mcpRegistrationNotice(
         request.requestId,

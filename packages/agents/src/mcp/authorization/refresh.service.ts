@@ -65,7 +65,15 @@ export async function authorizeMcp(
   const refreshWindow = value.kind === 'mcp_oauth' && value.refresh ? 30_000 : 0
   if (value.expiresAt === null || value.expiresAt > now + refreshWindow)
     return { access: value.access, revision: row.revision }
-  if (value.kind !== 'mcp_oauth' || !value.refresh) throw new Error('mcp_reauth_required')
+  if (value.kind !== 'mcp_oauth' || !value.refresh) {
+    await markMcpAuthFailure(db, {
+      reason: 'reauth_required',
+      credentialId,
+      serverId,
+      revision: row.revision,
+    })
+    throw new Error('mcp_reauth_required')
+  }
   const leaseId = crypto.randomUUID()
   const claimedChanges = await claimMcpCredentialLease(db, {
     leaseId,

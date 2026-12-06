@@ -173,14 +173,6 @@ export async function updateMcpRequestRecoverReady(
   await queries.updateMcpRequestRecoverReady.run(db, { credentialId, requestId })
 }
 
-/** Recover an MCP request whose OAuth transaction failed or mismatched. */
-export async function updateMcpRequestRecoverFailed(
-  db: ManagementDb,
-  requestId: string,
-): Promise<void> {
-  await queries.updateMcpRequestRecoverFailed.run(db, { requestId })
-}
-
 /** Fail only a still-pending attachment whose credential or registration is no longer live. */
 export async function failInvalidMcpAttachment(db: ManagementDb, requestId: string) {
   return (await runChanges(db, queries.updateInvalidMcpAttachment, { requestId })) > 0
@@ -191,7 +183,7 @@ export async function markMcpDeliveryAttempt(db: ManagementDb, requestId: string
   await queries.updateMcpDeliveryAttempt.run(db, { requestId, now })
 }
 
-/** Mark expired in-flight MCP registration requests failed as of `now`. */
+/** Fail expired or denied requests that have no matching live or completed authentication as of `now`. */
 export async function failExpiredMcpRequests(db: ManagementDb, now: number): Promise<void> {
   await queries.updateFailExpiredMcpRequests.run(db, { now })
 }

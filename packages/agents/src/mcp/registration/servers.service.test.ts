@@ -1,6 +1,7 @@
 /** MCP catalog and assignment workflows against real local D1, with remote transport fixtures. @module */
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { Agent } from '../../agent/agent.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { versionRow } from '../../control-plane/versions.service.ts'
 import { deleteAgent } from '../../control-plane/workflows/lifecycle.service.ts'
@@ -178,6 +179,25 @@ describe('MCP assignments', () => {
     }
     expect(await listMcpRevocationRecipients(management, 1)).toEqual([])
     await moveMcpRevocationCursor(management, '', '')
+  })
+
+  it('preserves the committed disconnect result when immediate notification fails', async () => {
+    const { call, agentId, selection, server, credential } = await fixture()
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    const notice = vi
+      .spyOn(Agent.prototype, 'mcpCredentialNotice')
+      .mockRejectedValueOnce(new Error('Unavailable'))
+    const result = await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+      operation: 'disconnect',
+      serverId: server.serverId,
+      credentialId: credential.credentialId,
+    })
+    expect(notice).toHaveBeenCalledOnce()
+    expect(result).toEqual({ status: 'revoked', externalRevocation: 'unavailable' })
+    expect(await listMcpRevocationRecipients(management, 100)).toContainEqual({
+      agentId,
+      credentialId: credential.credentialId,
+    })
   })
 
   it('removes only superseded grants on replacement and unassignment', async () => {
