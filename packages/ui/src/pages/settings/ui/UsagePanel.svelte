@@ -161,7 +161,9 @@
         <Button variant="secondary" onclick={() => readMore(next)}>さらに読み込む</Button>
       </div>
     {:else if last?.current && pages.every((page) => (page.current?.groups.length ?? 0) === 0)}
-      <p class="text-sm text-muted-foreground">この期間の使用量はありません。</p>
+      <p class="text-sm text-muted-foreground">
+        {stale ? 'この期間の使用量はまだ集計されていません。' : 'この期間の使用量はありません。'}
+      </p>
     {/if}
   {/if}
 </div>

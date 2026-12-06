@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, Share } from '@lucide/svelte'
+  import { Search } from '@lucide/svelte'
   import { ActivityFeed, type ActivityItem } from '#entities/activity/index.js'
   import { AgentAvatar, StatusBadge } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
@@ -128,9 +128,6 @@
     </div>
   {:else}
     <div class="flex items-center justify-end gap-2">
-      <Button variant="secondary" size="icon-sm" class="rounded-full" aria-label="共有">
-        <Share aria-hidden="true" strokeWidth={1.75} />
-      </Button>
       {@render close?.()}
     </div>
 

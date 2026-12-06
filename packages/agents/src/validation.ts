@@ -248,6 +248,7 @@ const contentMessage = `content must contain 1–${MESSAGE_CONTENT_MAX_LENGTH} c
 export const SendMessageRequestSchema = v.object(
   {
     requestId: RequestIdSchema,
+    expectedVersion: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
     content: v.pipe(
       v.string(contentMessage),
       v.check((content) => content.trim().length > 0, contentMessage),

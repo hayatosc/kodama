@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowUp, Plus, Square } from '@lucide/svelte'
+  import { ArrowUp, Square } from '@lucide/svelte'
   import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -251,15 +251,6 @@
       send()
     }}
   >
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      class="rounded-full"
-      aria-label="添付"
-      disabled={unavailable !== undefined}
-    >
-      <Plus aria-hidden="true" />
-    </Button>
     <textarea
       bind:value
       rows="1"

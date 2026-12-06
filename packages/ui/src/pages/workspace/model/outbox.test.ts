@@ -117,7 +117,7 @@ describe('createApplyGate', () => {
     )
     const gate = createApplyGate(refresh, versions, options)
     gate.saved(agentId, 2, false)
-    expect(await gate.applied(agentId, 1)).toBe('saved')
+    expect(await gate.applied(agentId, 1)).toBe(2)
     expect(reads()).toBe(3)
   })
 
@@ -157,7 +157,7 @@ describe('createApplyGate', () => {
     const { refresh, versions } = registry({ desiredVersion: 1, appliedVersion: 1 })
     const gate = createApplyGate(refresh, versions, options)
     expect(await gate.applied(agentId, 2)).toBe('unapplied')
-    expect(await gate.applied(agentId, 1)).toBe('saved')
+    expect(await gate.applied(agentId, 1)).toBe(1)
   })
 
   test('stops waiting at once for a version the agent failed to apply', async () => {
@@ -176,7 +176,7 @@ describe('createApplyGate', () => {
     )
     const gate = createApplyGate(refresh, versions, options)
     gate.saved(agentId, 2, true)
-    expect(await gate.applied(agentId, 3)).toBe('saved')
+    expect(await gate.applied(agentId, 3)).toBe(3)
     expect(reads()).toBe(3)
   })
 
@@ -190,7 +190,7 @@ describe('createApplyGate', () => {
       () => ({ desiredVersion: 2, appliedVersion: 2 }),
       options,
     )
-    expect(await gate.applied(agentId, 2)).toBe('saved')
+    expect(await gate.applied(agentId, 2)).toBe(2)
     expect(reads).toBe(2)
   })
 
@@ -199,7 +199,7 @@ describe('createApplyGate', () => {
     const gate = createApplyGate(refresh, versions, options)
     gate.saved(agentId, 4, true)
     gate.saved(agentId, 5, false)
-    expect(await gate.applied(agentId, 5)).toBe('saved')
+    expect(await gate.applied(agentId, 5)).toBe(5)
   })
 })
 
@@ -207,7 +207,7 @@ describe('createOutbox', () => {
   const agentId = '019abf00-0000-7000-8000-000000000001'
   let count = 0
   const newId = () => `request-${++count}`
-  const ready = async (): Promise<SaveResult> => 'saved'
+  const ready = async () => 1
 
   beforeEach(() => {
     count = 0
@@ -218,7 +218,11 @@ describe('createOutbox', () => {
     const save = deferred<SaveResult>()
     saves.schedule(() => save.promise, 600)
     const submit = vi.fn<Submit>(async () => ({ submissionId: 1 }))
-    const outbox = createOutbox(() => saves.settle(), submit, newId)
+    const outbox = createOutbox(
+      async () => ((await saves.settle()) === 'saved' ? 1 : 'unsaved'),
+      submit,
+      newId,
+    )
     const sent = outbox.send(agentId, 'ask before fetching', 'steer')
     await Promise.resolve()
     expect(submit).not.toHaveBeenCalled()
@@ -234,6 +238,19 @@ describe('createOutbox', () => {
     const unapplied = createOutbox(async () => 'unapplied', submit, newId)
     expect(await unapplied.send(agentId, 'hello', 'steer')).toEqual({ status: 'unapplied' })
     expect(submit).not.toHaveBeenCalled()
+  })
+
+  test('passes the observed version through to admission and preserves a stale outcome', async () => {
+    const submit = vi.fn(async () => 'stale' as const)
+    const outbox = createOutbox(ready, submit, newId)
+    expect(await outbox.send(agentId, 'private', 'steer')).toEqual({ status: 'stale' })
+    expect(submit).toHaveBeenCalledWith({
+      agentId,
+      requestId: 'request-1',
+      content: 'private',
+      whenBusy: 'steer',
+      expectedVersion: 1,
+    })
   })
 
   test('retries a failed send under its own request ID, whatever was sent in between', async () => {

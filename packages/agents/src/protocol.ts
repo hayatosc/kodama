@@ -251,6 +251,8 @@ export interface SeedResult {
 export interface SendMessageRequest {
   requestId: string
   content: string
+  /** Reject new input unless this configuration is applied; receipt replays are unaffected. */
+  expectedVersion?: number
   /** Defaults to followUp; steer joins at tool boundaries; interrupt aborts active work first. */
   whenBusy?: 'followUp' | 'steer' | 'interrupt'
 }

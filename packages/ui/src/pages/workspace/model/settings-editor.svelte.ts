@@ -117,6 +117,9 @@ export function createSettingsEditor<Edit>(
     get retryNeeded() {
       return retryNeeded
     },
+    get unsaved() {
+      return writing || Boolean(pending) || conflict || dirty()
+    },
     loaded,
     change(edit: Edit) {
       decision++

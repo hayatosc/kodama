@@ -108,9 +108,17 @@ export const sendInput = command(
     requestId: v.pipe(v.string(), v.uuid()),
     content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(MESSAGE_CONTENT_MAX_LENGTH)),
     whenBusy: v.picklist(['steer', 'followUp']),
+    expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
   }),
-  async ({ agentId, requestId, content, whenBusy }) =>
-    service().sendMessage(agentId, { requestId, content, whenBusy }),
+  async ({ agentId, ...message }) => {
+    try {
+      return await service().sendMessage(agentId, message)
+    } catch (error) {
+      if (error instanceof Error && error.message === 'stale_message_settings')
+        return 'stale' as const
+      throw error
+    }
+  },
 )
 
 /** Stop the agent's run and withdraw its queued input. */
@@ -126,9 +134,21 @@ export const resolveApproval = command(
     decision: v.picklist(['approve', 'deny']),
   }),
   async ({ agentId, approvalId, decision }) => {
-    const result = await service().resolveDeferredCall(agentId, { approvalId, decision })
-    void agentApprovals({ agentId }).refresh()
-    return result
+    try {
+      const result = await service().resolveDeferredCall(agentId, { approvalId, decision })
+      void agentApprovals({ agentId }).refresh()
+      return result
+    } catch (error) {
+      if (error instanceof Error) {
+        if (
+          error.message === 'approval_not_pending:approved' ||
+          error.message === 'approval_not_pending:consumed'
+        )
+          return { state: 'approved' as const }
+        if (error.message === 'approval_not_pending:denied') return { state: 'denied' as const }
+      }
+      throw error
+    }
   },
 )
 

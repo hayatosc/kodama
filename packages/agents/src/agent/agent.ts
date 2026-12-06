@@ -78,7 +78,13 @@ import type { UsagePage } from './local-db/usage.repository.ts'
 import type { UsageAttribution } from './local-db/usage.repository.ts'
 import { usageModels, USAGE_CONTEXT_KEY } from './runtime/usage.ts'
 import { reportApplied } from '../control-plane/versions.service.ts'
-import { applyOrHold, applyPending, appliedSettings, pullIfBehind } from './runtime/config-apply.ts'
+import {
+  applyOrHold,
+  applyPending,
+  appliedSettings,
+  appliedVersion,
+  pullIfBehind,
+} from './runtime/config-apply.ts'
 import type { ApplyDeps, PushedConfig } from './runtime/config-apply.ts'
 import {
   anyRefusal,
@@ -1061,6 +1067,11 @@ export class Agent extends DurableObject<AgentEnv> {
         if (row?.batchRequestId) throw new Error(`inbox_receipt_unavailable: ${row.state}`)
       }
       assertAllowed(this.#refusal)
+      if (
+        options?.expectedVersion !== undefined &&
+        options.expectedVersion !== (await appliedVersion(this.ctx.storage))
+      )
+        throw new Error('stale_message_settings')
       if (options?.directMessage) {
         await this.#prepareMessage()
         assertAllowed(this.#refusal)
@@ -1196,7 +1207,13 @@ export class Agent extends DurableObject<AgentEnv> {
             }),
       },
       origin ? 'agent' : 'user',
-      { interrupt: requestedWhenBusy === 'interrupt', directMessage },
+      {
+        interrupt: requestedWhenBusy === 'interrupt',
+        directMessage,
+        ...(message.expectedVersion === undefined
+          ? {}
+          : { expectedVersion: message.expectedVersion }),
+      },
     )
   }
 

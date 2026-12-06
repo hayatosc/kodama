@@ -111,7 +111,7 @@ export function createApplyGate(
      * Waits for the settings shown at send time, including any edit saved here while settling.
      * A newer external version needs a fresh operator decision, even when it already applied.
      */
-    async applied(agentId: string, shown: number): Promise<'saved' | 'stale' | 'unapplied'> {
+    async applied(agentId: string, shown: number): Promise<number | 'stale' | 'unapplied'> {
       const target = Math.max(shown, stored.get(agentId) ?? 0)
       for (let attempt = 0; ; attempt++) {
         if (attempt > 0) await wait(intervalMs)
@@ -125,7 +125,7 @@ export function createApplyGate(
           const failedAt = failed.get(agentId) ?? 0
           if (applied === target) {
             if (failedAt <= applied) failed.delete(agentId)
-            return 'saved'
+            return applied
           }
           // A newer version pending may still apply where an older one failed.
           if (failedAt >= target) return 'unapplied'
@@ -162,8 +162,10 @@ export type SendOutcome =
  * @param submit - Sends one message.
  */
 export function createOutbox(
-  ready: (agentId: string) => Promise<SaveResult | 'stale'>,
-  submit: (message: Outgoing) => Promise<{ submissionId: number }>,
+  ready: (agentId: string) => Promise<number | 'unsaved' | 'unapplied' | 'stale'>,
+  submit: (
+    message: Outgoing & { expectedVersion: number },
+  ) => Promise<{ submissionId: number } | 'stale'>,
   newId: () => string = () => crypto.randomUUID(),
 ) {
   const sending = new Set<string>()
@@ -172,11 +174,13 @@ export function createOutbox(
     if (sending.has(message.requestId)) return { status: 'sending' }
     sending.add(message.requestId)
     try {
-      const settings = await ready(message.agentId).catch((): SaveResult => 'unsaved')
-      if (settings !== 'saved') return { status: settings }
+      const settings = await ready(message.agentId).catch(() => 'unsaved' as const)
+      if (typeof settings !== 'number') return { status: settings }
       try {
-        const accepted = await submit(message)
-        return { status: 'accepted', submissionId: accepted.submissionId }
+        const accepted = await submit({ ...message, expectedVersion: settings })
+        return accepted === 'stale'
+          ? { status: 'stale' }
+          : { status: 'accepted', submissionId: accepted.submissionId }
       } catch (error) {
         return { status: 'failed', message, error }
       }

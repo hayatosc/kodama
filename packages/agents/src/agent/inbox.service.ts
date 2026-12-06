@@ -41,6 +41,7 @@ export function isBusyForNewSessionError(error: unknown): boolean {
 
 /** Options controlling atomic preemption and session isolation inside `Agent.admit`. */
 export interface AdmitOptions {
+  expectedVersion?: number
   interrupt?: boolean
   sessionMode?: 'resume' | 'new'
   /** Only public sends may use an inbox alias; both paths preflight new submissions. */

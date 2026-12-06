@@ -3,7 +3,7 @@
   import { resolve } from '$app/paths'
   import { Bird, Unplug } from '@lucide/svelte'
   import { onDestroy, untrack } from 'svelte'
-  import { SvelteMap } from 'svelte/reactivity'
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
@@ -106,7 +106,11 @@
 
   // Every working agent's events arrive on one stream; a new set of agents opens a new one.
   const streamKey = $derived(streamKeyOf(summaries))
+  const snapshots = new SvelteSet<string>()
+  let disconnected = $state(false)
   $effect(() => {
+    snapshots.clear()
+    disconnected = false
     if (!streamKey) return
     let source: EventSource | undefined
     let retry: ReturnType<typeof setTimeout> | undefined
@@ -117,11 +121,17 @@
       source = opened
       opened.addEventListener('agent', (message) => {
         const frame = parseAgentFrame(message.data)
-        if (frame) live.dispatch(frame.agentId, frame.event)
+        if (source !== opened || !frame) return
+        if (frame.event.type === 'snapshot') snapshots.add(frame.agentId)
+        live.dispatch(frame.agentId, frame.event)
       })
       // The browser would reconnect at a fixed pace; a stream that keeps failing backs off.
       opened.addEventListener('error', () => {
         opened.close()
+        if (source !== opened) return
+        source = undefined
+        snapshots.clear()
+        disconnected = true
         wait = reconnectDelay(wait, Date.now() - openedAt)
         retry = setTimeout(open, wait)
       })
@@ -130,6 +140,7 @@
     return () => {
       clearTimeout(retry)
       source?.close()
+      source = undefined
     }
   })
 
@@ -204,7 +215,17 @@
       editing.change(edit)
   }
 
-  beforeNavigate(() => editing?.flush())
+  beforeNavigate((navigation) => {
+    for (const editor of editors.values()) editor.flush()
+    if (Array.from(editors.values()).some((editor) => editor.unsaved)) {
+      if (navigation.type === 'leave') navigation.cancel()
+      else if (
+        (navigation.willUnload || navigation.to?.route.id !== navigation.from?.route.id) &&
+        !window.confirm('未保存の設定があります。保存せずに移動しますか？')
+      )
+        navigation.cancel()
+    }
+  })
 
   // The settings dialog writes versions, names, and credentials this page does not watch, so
   // closing it reads them again; otherwise the next edit here starts from a stale version.
@@ -280,12 +301,7 @@
       const shown = editor.base.version
       const settled = await editor.settle()
       if (settled !== 'saved') return settled
-      const state = await applies.applied(agentId, shown)
-      if (state === 'stale') {
-        reloads.reload(agentId)
-        void readAgain(tools)
-      }
-      return state
+      return applies.applied(agentId, shown)
     },
     (message) => sendInput(message),
   )
@@ -329,7 +345,7 @@
     // is free and in the agent's unsent list otherwise, never over a newer draft.
     if (!(drafts[agentId] ?? '').trim()) drafts[agentId] = text
     else unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy }]
-    stopped(outcome.status)
+    stopped(agentId, outcome.status)
   }
 
   /** Messages stopped before they were sent while the input held another draft. */
@@ -377,14 +393,18 @@
         description: reasonOf(outcome.error),
         variant: 'destructive',
       })
-    } else if (outcome.status !== 'sending') stopped(outcome.status)
+    } else if (outcome.status !== 'sending') stopped(message.agentId, outcome.status)
   }
 
   function discard(requestId: string): void {
     failed = failed.filter((each) => each.requestId !== requestId)
   }
 
-  function stopped(status: 'unsaved' | 'unapplied' | 'stale'): void {
+  function stopped(agentId: string, status: 'unsaved' | 'unapplied' | 'stale'): void {
+    if (status === 'stale') {
+      reloads.reload(agentId)
+      void readAgain(tools)
+    }
     toast('送信を中止しました', {
       description:
         status === 'unsaved'
@@ -596,6 +616,13 @@
               if (approvals) void readAgain(approvals)
             }}>再試行</Button
           >
+        </p>
+      {/if}
+      {#if readable && !snapshots.has(readable)}
+        <p role="status">
+          {disconnected
+            ? '会話の更新が途切れています。再接続を待っています。'
+            : '会話の最新状態を取得しています。'}
         </p>
       {/if}
       <Transcript

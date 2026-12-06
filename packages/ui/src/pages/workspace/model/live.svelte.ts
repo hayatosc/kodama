@@ -168,7 +168,7 @@ export function createLiveWorkspace(
       now = clock()
       fly(agentId, item)
       lives[agentId] = applyEvent(lives[agentId] ?? emptyLive(), item, now)
-      lastAt[agentId] = now
+      if (item.type !== 'snapshot') lastAt[agentId] = now
       wake()
       if (changesApprovals(item)) onapprovals(agentId)
     },

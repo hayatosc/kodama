@@ -52,6 +52,21 @@ describe('createLiveWorkspace', () => {
     live.dispose()
   })
 
+  test('a replacement snapshot does not mark an idle agent newly active', () => {
+    let time = 1000
+    const live = createLiveWorkspace(
+      () => agents,
+      () => time,
+    )
+    live.dispatch(ids.kodama, event.snapshot([]))
+    expect(live.agents[0]?.latestAt).toBe(agents[0]?.latestAt)
+    live.dispatch(ids.kodama, event.runStart(1))
+    time = 5000
+    live.dispatch(ids.kodama, event.snapshot([]))
+    expect(live.agents[0]?.latestAt).toBe(new Date(1000).toISOString())
+    live.dispose()
+  })
+
   test('sends a letter to the contacted agent and back when the call returns', () => {
     const live = createLiveWorkspace(
       () => agents,
