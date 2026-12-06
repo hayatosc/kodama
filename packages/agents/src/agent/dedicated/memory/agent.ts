@@ -117,7 +117,7 @@ export class MemoryAgent extends Agent {
   /**
    * @throws Always: input that bypassed the queue would break "one job at a time".
    */
-  protected override onSendMessage(_request: SendMessageRequest): Promise<number> {
+  protected override onSendMessage(_request: SendMessageRequest): Promise<never> {
     return Promise.reject(new Error('The memory agent takes no chat input; use enqueue'))
   }
 

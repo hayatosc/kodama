@@ -160,6 +160,14 @@ export function inboxEventByRequest(db: LocalDb, requestId: string): InboxEventR
   return row === null ? undefined : parseInboxEventRow(row)
 }
 
+/** A legacy reservation is not proof of membership until recovery links its receipt. */
+export function inboxReceiptKey(row: InboxEventRow | undefined): string | undefined {
+  if (!row?.batchRequestId || row.state === 'failed') return undefined
+  if (row.submissionId !== null || row.batchRequestId.startsWith('inbox:'))
+    return row.batchRequestId
+  return undefined
+}
+
 /** Queued events whose retry window is due, oldest first. */
 export function pendingInboxEvents(db: LocalDb, now: number): InboxEventRow[] {
   return queries.listPendingInboxEvents
@@ -272,17 +280,28 @@ export function settleInboxEvents(db: LocalDb, ids: readonly string[], now: numb
   queries.updateSettleInboxEvents.runSync(db.sql, { settledAt: now, idsJson: JSON.stringify(ids) })
 }
 
+/** Retain a terminal failure without associating the event with an unproven Pi receipt. */
+export function failInboxEvent(
+  db: LocalDb,
+  row: InboxEventRow,
+  now: number,
+  uncertain: boolean,
+): void {
+  queries.updateFailInboxEvent.runSync(db.sql, {
+    attempts: row.attempts + 1,
+    uncertain: uncertain ? 1 : 0,
+    settledAt: now,
+    id: row.id,
+  })
+}
+
 /** Back off a failed inbox batch or mark it terminally failed after `INBOX_MAX_ATTEMPTS`. */
 export function retryInboxBatch(db: LocalDb, rows: readonly InboxEventRow[], now: number): void {
   db.transactionSync(() => {
     for (const row of rows) {
       const nextAttempts = row.attempts + 1
       if (nextAttempts >= INBOX_MAX_ATTEMPTS) {
-        queries.updateFailInboxEvent.runSync(db.sql, {
-          attempts: nextAttempts,
-          settledAt: now,
-          id: row.id,
-        })
+        failInboxEvent(db, row, now, false)
       } else {
         queries.updateRetryInboxEvent.runSync(db.sql, {
           attempts: nextAttempts,

@@ -7,13 +7,14 @@
  */
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { InboxDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import type { Harness, SubmissionDraft, Tx } from '@earendil-works/pi-durable'
+import type { EntryRecord, Harness, SubmissionDraft, Tx } from '@earendil-works/pi-durable'
 import type { InboxEventSource } from '../protocol.ts'
 import type { CoalescedInboxBatch } from './local-db/inbox.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
 import {
   clearInboxBatchReservation,
   coalesceInboxBatch,
+  failInboxEvent,
   markInboxAdmitted,
   nextInboxWake,
   pendingInboxEvents,
@@ -42,6 +43,7 @@ export function isBusyForNewSessionError(error: unknown): boolean {
 export interface AdmitOptions {
   interrupt?: boolean
   sessionMode?: 'resume' | 'new'
+  replayInbox?: boolean
 }
 
 /** Arm the `inbox` alarm before admitting work so a crash before dispatch still recovers. */
@@ -64,43 +66,62 @@ function permanentInboxRefusal(error: unknown): boolean {
   )
 }
 
-async function recoverLegacyReceipt(tx: Tx, held: CoalescedInboxBatch): Promise<boolean> {
+function membershipOf(entry: EntryRecord | undefined, held: CoalescedInboxBatch) {
+  if (!entry) return 'unknown'
+  const message = entry.model?.[0]
+  return message?.role === 'user' && message.content === held.content ? 'batch' : 'distinct'
+}
+
+async function legacyMembership(tx: Tx, held: CoalescedInboxBatch) {
   const prior = await tx.submissionByRequest(ROOT_CONVERSATION_ID, held.requestId)
-  if (prior?.type !== 'input') return false
+  if (prior?.type !== 'input') return 'distinct'
   if (prior.status === 'queued') {
     const inbox = await tx.doc(InboxDoc, ROOT_CONVERSATION_ID)
     const item = inbox.items.find((candidate) => candidate.id === prior.id)
-    return item?.mode !== 'write' && item?.content === held.content
+    if (!item) return 'unknown'
+    return item.mode !== 'write' && item.content === held.content ? 'batch' : 'distinct'
   }
-  // An aborted or pruned input may have no remaining text. Its persisted reservation is then
-  // the only evidence of membership; do not duplicate a possibly completed external action.
-  const entry = prior.entry === undefined ? undefined : await tx.entry(prior.entry)
-  if (!entry) return true
-  const message = entry.model?.[0]
-  return message?.role === 'user' && message.content === held.content
+  // A withdrawn queued input was never placed; a pruned entry was placed and may have run.
+  if (prior.entry === undefined) return 'distinct'
+  const entry = await tx.entry(prior.entry)
+  return entry ? membershipOf(entry, held) : prior.entry
 }
 
-async function nextInboxBatch(local: LocalDb, harness: Harness, now: number) {
+async function nextInboxBatch(
+  local: LocalDb,
+  harness: Harness,
+  now: number,
+  archivedEntry: (id: number) => Promise<EntryRecord | undefined>,
+) {
   retainInbox(local, now)
   const held = reservedInboxBatch(local)
   if (held && (held.batch.length === 1 || held.requestId !== held.batch[0]?.requestId)) return held
   const due = held?.batch ?? pendingInboxEvents(local, now)
   if (due.length === 0) return undefined
   const checked = await harness.commit(async (tx) => {
-    if (held && (await recoverLegacyReceipt(tx, held))) return undefined
+    const membership = held ? await legacyMembership(tx, held) : 'distinct'
+    if (membership === 'batch') return undefined
     const rows = []
     for (const row of due) {
       const prior = await tx.submissionByRequest(ROOT_CONVERSATION_ID, row.requestId)
       rows.push({ row, prior })
     }
-    return rows
+    return { rows, membership }
   }, BACKGROUND_CONTEXT)
   if (!checked) return held
+  const membership =
+    held && typeof checked.membership === 'number'
+      ? membershipOf(await archivedEntry(checked.membership), held)
+      : checked.membership
+  if (membership === 'batch') return held
   return local.transactionSync(() => {
     const fresh = []
-    for (const { row, prior } of checked) {
+    for (const { row, prior } of checked.rows) {
       if (prior) markInboxAdmitted(local, [row.id], prior.id, now)
-      else fresh.push(row)
+      else if (membership === 'unknown') {
+        failInboxEvent(local, row, now, true)
+        console.error(`Legacy inbox membership is unknown for event ${row.id}; not replaying`)
+      } else fresh.push(row)
     }
     const batch = coalesceInboxBatch(fresh)
     if (batch) reserveInboxBatch(local, batch)
@@ -120,9 +141,10 @@ export async function dispatchInbox(
     actorKind: 'user' | 'agent' | 'system',
     options?: AdmitOptions,
   ) => Promise<{ id: number }>,
+  archivedEntry: (id: number) => Promise<EntryRecord | undefined>,
 ): Promise<void> {
   for (let round = 0; round < 5; round++) {
-    const batch = await serialize(() => nextInboxBatch(local, harness, Date.now()))
+    const batch = await serialize(() => nextInboxBatch(local, harness, Date.now(), archivedEntry))
     if (!batch) break
     const ids = batch.batch.map((row) => row.id)
     try {

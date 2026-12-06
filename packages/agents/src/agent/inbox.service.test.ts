@@ -14,15 +14,22 @@ import { isKnownUrl } from './local-db/external-data.repository.ts'
 import {
   coalesceInboxBatch,
   enqueueInboxEvent,
+  pendingInboxEvents,
   reserveInboxBatch,
 } from './local-db/inbox.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { setAlarm } from './runtime/alarms.ts'
+import { COMPACT_AFTER_TURN_7, compactedAgent, mockModel } from '../testing/conversation.ts'
 import { withHarness } from '../testing/harness.ts'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse } from '../testing/model.ts'
-import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
-import { listAllEventInbox, listAllUsage } from '../testing/test-db.repository.ts'
+import { decodeEvents, rejectionInObject, useMockModel, waitForAnswer } from '../testing/rpc.ts'
+import {
+  listAllEventInbox,
+  listAllUsage,
+  listArchiveSegmentsByAgent,
+} from '../testing/test-db.repository.ts'
+import { memoryDb } from '../memory/store/db.ts'
 import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
@@ -144,6 +151,39 @@ describe('event inbox', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 
+  it('replays coalesced inbox receipts on direct and streaming retries without another turn', async () => {
+    const id = await newAgentId()
+    for (const requestId of ['queued-a', 'queued-b']) {
+      await exports.default.ingestEvent(id, { requestId, source: 'webhook', content: requestId })
+    }
+    const stub = env.AGENTS.getByName(id)
+    await runInDurableObject(stub, async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const batch = coalesceInboxBatch(pendingInboxEvents(local, Date.now()))
+      if (!batch) throw new Error('Missing batch')
+      reserveInboxBatch(local, batch)
+    })
+    const message = { requestId: 'queued-b', content: 'Never execute or grant https://retry.test/' }
+    expect(await rejectionInObject(stub, (instance) => instance.sendMessage(message))).toContain(
+      'inbox_receipt_unavailable: queued',
+    )
+    await wakeInbox(id)
+    await waitForAnswer(id, 'queued-b')
+    using original = await exports.default.submission(id, 'queued-b')
+    const submissionId = original?.submission.id
+    expect(submissionId).toBeDefined()
+    expect((await exports.default.sendMessage(id, message)).submissionId).toBe(submissionId)
+    const frames = decodeEvents(await new Response(await exports.default.send(id, message)).text())
+    expect(frames.map((frame) => frame.type)).toEqual(['accepted', 'snapshot', 'submission'])
+    expect(frames[0]?.data).toMatchObject({ requestId: message.requestId, submissionId })
+    expect(frames[2]?.data).toMatchObject({ record: { id: submissionId, status: 'done' } })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      expect(isKnownUrl(local, String(ROOT_CONVERSATION_ID), 'https://retry.test/')).toBe(false)
+    })
+  })
+
   it('keeps user events and external webhook events in separate batches and trust origins', async () => {
     const id = await newAgentId()
     await updateSettings(id, { memoryPolicy: { remember: true, extract: false } })
@@ -185,7 +225,7 @@ describe('event inbox', () => {
     })
   })
 
-  it.each(['legacy', 'legacy-collision', 'current'])(
+  it.each(['legacy', 'legacy-collision', 'legacy-withdrawn', 'current'])(
     'recovers a %s reservation without absorbing later events',
     async (format) => {
       await withHarness({}, async (harness, state) => {
@@ -216,14 +256,36 @@ describe('event inbox', () => {
         // Simulate a crash before the receipt was copied back to the reserved rows.
         const batch = coalesceInboxBatch([row, peer.row])
         if (!batch) throw new Error('Missing batch')
-        const collision = format === 'legacy-collision'
+        const withdrawn = format === 'legacy-withdrawn'
+        const collision = format === 'legacy-collision' || withdrawn
         const requestId = format === 'current' ? batch.requestId : row.requestId
         reserveInboxBatch(local, { ...batch, requestId })
         const root = await harness.root(BACKGROUND_CONTEXT)
+        const finish = Promise.withResolvers<Response>()
+        if (withdrawn) {
+          const started = Promise.withResolvers<void>()
+          vi.mocked(fetch).mockImplementationOnce(async () => {
+            started.resolve()
+            return finish.promise
+          })
+          await root.submit({ type: 'input', content: 'Hold the model' }, BACKGROUND_CONTEXT)
+          await started.promise
+        }
         const subA = await root.submit(
           { type: 'input', requestId, content: collision ? 'Unrelated input' : batch.content },
           BACKGROUND_CONTEXT,
         )
+        if (withdrawn) {
+          try {
+            expect(await subA.abort(BACKGROUND_CONTEXT)).toBe('aborted')
+            expect(await subA.status(BACKGROUND_CONTEXT)).toMatchObject({
+              status: 'unanswered',
+              reason: 'aborted',
+            })
+          } finally {
+            finish.resolve(textResponse('Ready'))
+          }
+        }
         // Event B arrives before recovery runs, already due so recovery does not depend on wall time.
         const next = enqueueInboxEvent(
           local,
@@ -252,6 +314,7 @@ describe('event inbox', () => {
               submitted.push(submission.wait(BACKGROUND_CONTEXT))
               return submission
             },
+            async () => undefined,
           )
 
           expect(admittedDrafts).toEqual([
@@ -273,6 +336,66 @@ describe('event inbox', () => {
           await state.storage.deleteAlarm()
         }
       })
+    },
+  )
+
+  it.each([true, false])(
+    'recovers pruned legacy membership only with archived evidence (available: %s)',
+    async (available) => {
+      const id = await newAgentId()
+      const bodies = mockModel({ usage: COMPACT_AFTER_TURN_7 })
+      await compactedAgent(id, 'legacy')
+      const stub = env.AGENTS.getByName(id)
+      expect(await stub.prune({ force: true })).toBe('pruned')
+      if (!available) {
+        const segments = await listArchiveSegmentsByAgent(memoryDb(env.MEMORY_DB), { agentId: id })
+        expect(segments.length).toBeGreaterThan(0)
+        for (const segment of segments) await env.ARCHIVE.delete(`${segment.r2Prefix}.jsonl`)
+      }
+      const calls = bodies.length
+      await runInDurableObject(stub, async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const rows = ['t0', 'ambiguous-peer'].map(
+          (requestId, index) =>
+            enqueueInboxEvent(
+              local,
+              {
+                requestId,
+                source: 'webhook',
+                sessionMode: 'resume',
+                whenBusy: 'followUp',
+                content: requestId,
+              },
+              Date.now() - 10 + index,
+            ).row,
+        )
+        const batch = coalesceInboxBatch(rows)
+        if (!batch) throw new Error('Missing batch')
+        reserveInboxBatch(local, { ...batch, requestId: 't0' })
+      })
+      expect(await exports.default.submission(id, 'ambiguous-peer')).toBeUndefined()
+      await wakeInbox(id)
+      if (available) {
+        await waitForAnswer(id, 'ambiguous-peer')
+        expect(bodies).toHaveLength(calls + 1)
+        return
+      }
+      await runInDurableObject(stub, async (_, state) => {
+        const rows = listAllEventInbox((await openLocalDb(state.storage)).sql)
+        expect(rows.find((row) => row.requestId === 't0')?.state).toBe('admitted')
+        expect(rows.find((row) => row.requestId === 'ambiguous-peer')).toMatchObject({
+          state: 'failed',
+          submissionId: null,
+        })
+      })
+      expect(await exports.default.submission(id, 'ambiguous-peer')).toBeUndefined()
+      expect(
+        await rejectionInObject(stub, (instance) =>
+          instance.sendMessage({ requestId: 'ambiguous-peer', content: 'Retry' }),
+        ),
+      ).toContain('inbox_receipt_unavailable: failed')
+      await wakeInbox(id)
+      expect(bodies).toHaveLength(calls)
     },
   )
 

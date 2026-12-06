@@ -1165,7 +1165,14 @@ provides a fast-ack ingestion boundary backed by object-local SQLite (`kodama_ev
   `source` into one `[Coalesced N queued events]` turn, taking the highest-urgency `whenBusy`
   (`interrupt` > `steer` > `followUp`). Before admission it persists the exact membership and a
   batch request ID outside the public ID namespace, so recovery cannot confuse a caller's receipt
-  with the receipt for a new batch.
+  with the receipt for a new batch. While the inbox row is retained, `sendMessage`, `send`, and
+  `submission` reuse the batch receipt for that row’s public request ID. A direct send racing an
+  unadmitted reservation fails with `inbox_receipt_unavailable: queued`; retry after dispatch.
+- A legacy batch used its first event’s public ID. A withdrawn input with no placed entry proves
+  no later member was delivered by that input. For a pruned entry, recovery checks the original
+  record in the agent’s archive. If no record proves membership, it logs and marks unconfirmed members `failed` rather than
+  reporting success or repeating a potentially completed action. Check the original outcome before
+  issuing a new request ID; retrying an ambiguous retained row returns `inbox_receipt_unavailable: failed`.
 - When `sessionMode` is `'new'`, dispatch defers if Pi is still busy and resets Pi's context window
   via `root.reset()` once idle—preserving older stored entries in SQLite for extraction and `history_search`.
 - When `whenBusy` is `'interrupt'`, dispatch aborts the active Pi turn (`root.abort`) before admitting

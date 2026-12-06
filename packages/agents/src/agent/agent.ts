@@ -128,6 +128,7 @@ import {
 } from './local-db/contacts.repository.ts'
 import type { AgentOrigin } from '../protocol.ts'
 import { memoryDb } from '../memory/store/db.ts'
+import { archivedEntryById } from '../memory/archive/reader.ts'
 import type { PruneDeps, PruneOutcome } from '../memory/prune/prune.ts'
 import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
 import type { DeclinedJobs, JobStatus } from '../memory/jobs.ts'
@@ -199,6 +200,7 @@ import {
   enqueueInboxEvent,
   enqueueInboxEventInTx,
   inboxEventByRequest,
+  inboxReceiptKey,
   pendingInboxEvents,
 } from './local-db/inbox.repository.ts'
 import {
@@ -788,6 +790,8 @@ export class Agent extends DurableObject<AgentEnv> {
           (operation) => this.#serial(operation),
           (source) => this.#prepareInbox(source),
           (draft, actorKind, options) => this.admit(draft, actorKind, options),
+          (id) =>
+            archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
         ))().finally(() => {
         this.#inboxDispatch = undefined
       })
@@ -1001,12 +1005,21 @@ export class Agent extends DurableObject<AgentEnv> {
     const submission = await this.#serial(async () => {
       const requestId = draft.requestId
       if (requestId !== undefined) {
-        // Pi's durable request index is the single admission/deduplication authority.
-        const existing = await harness.commit(
-          (tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId),
-          context,
-        )
-        if (existing) return conversation.submit(draft, context)
+        const row = options?.replayInbox
+          ? inboxEventByRequest(await this.#local, requestId)
+          : undefined
+        const alias = inboxReceiptKey(row)
+        const existing = await harness.commit(async (tx) => {
+          const direct = await tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId)
+          return (
+            direct ??
+            (alias ? await tx.submissionByRequest(ROOT_CONVERSATION_ID, alias) : undefined)
+          )
+        }, context)
+        if (existing?.requestId)
+          return conversation.submit({ ...draft, requestId: existing.requestId }, context)
+        // Dispatch owns a reserved alias even in the gap before Pi accepts it.
+        if (row?.batchRequestId) throw new Error(`inbox_receipt_unavailable: ${row.state}`)
       }
       assertAllowed(this.#refusal)
       if (actorKind === 'system' && draft.entry?.kind === 'kodama.scheduled-message') {
@@ -1096,15 +1109,15 @@ export class Agent extends DurableObject<AgentEnv> {
    * @throws When the database is above the hard storage limit, or the selected provider has no
    * credentials.
    */
-  sendMessage(request: SendMessageRequest, origin?: AgentOrigin): Promise<number> {
-    return this.onSendMessage(request, origin)
+  async sendMessage(request: SendMessageRequest, origin?: AgentOrigin): Promise<number> {
+    return (await this.onSendMessage(request, origin)).id
   }
 
   /** Admit working-agent input; dedicated agents may reject input outside their job queue. */
   protected async onSendMessage(
     request: SendMessageRequest,
     origin?: AgentOrigin,
-  ): Promise<number> {
+  ): Promise<Submission> {
     const message = parseMessage(request)
     if (origin) {
       parseAgentId(origin.senderAgentId)
@@ -1121,7 +1134,7 @@ export class Agent extends DurableObject<AgentEnv> {
     }
     const whenBusy: 'steer' | 'followUp' | 'reject' =
       requestedWhenBusy === 'interrupt' ? 'followUp' : requestedWhenBusy
-    const submission = await this.admit(
+    return this.admit(
       {
         type: 'input',
         requestId: message.requestId,
@@ -1141,9 +1154,8 @@ export class Agent extends DurableObject<AgentEnv> {
             }),
       },
       origin ? 'agent' : 'user',
-      { interrupt: requestedWhenBusy === 'interrupt' },
+      { interrupt: requestedWhenBusy === 'interrupt', replayInbox: true },
     )
-    return submission.id
   }
 
   /**
@@ -1158,7 +1170,7 @@ export class Agent extends DurableObject<AgentEnv> {
   /** Stream working-agent input through the overridable admission path. */
   protected async onSend(request: SendMessageRequest): Promise<ReadableStream<Uint8Array>> {
     const message = parseMessage(request)
-    return sendEvents(await this.#harness, message.requestId, () => this.sendMessage(message))
+    return sendEvents(await this.#harness, message.requestId, () => this.onSendMessage(message))
   }
 
   /** Project existing execution, contact, and approval waits without changing execution or notifying. */
@@ -1714,9 +1726,9 @@ export class Agent extends DurableObject<AgentEnv> {
     const harness = await this.#harness
     const direct = await submissionOf(harness, requestId)
     if (direct) return direct
-    const row = inboxEventByRequest(await this.#local, requestId)
-    if (row?.batchRequestId && row.state !== 'failed') {
-      const aliased = await submissionOf(harness, row.batchRequestId)
+    const alias = inboxReceiptKey(inboxEventByRequest(await this.#local, requestId))
+    if (alias) {
+      const aliased = await submissionOf(harness, alias)
       if (aliased) return { ...aliased, requestId }
     }
     return undefined
