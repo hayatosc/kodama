@@ -271,6 +271,30 @@ describe('createOutbox', () => {
     ])
   })
 
+  test('orders each agent’s admissions even when later settings are ready first', async () => {
+    const settings = deferred<number>()
+    const admission = deferred<{ submissionId: number }>()
+    const submit = vi.fn<Submit>(async ({ content }) =>
+      content === 'first' ? admission.promise : { submissionId: 2 },
+    )
+    const checkSettings = vi.fn(ready).mockImplementationOnce(() => settings.promise)
+    const outbox = createOutbox(checkSettings, submit, newId)
+    const first = outbox.send(agentId, 'first', 'steer')
+    const second = outbox.send(agentId, 'second', 'followUp')
+    await outbox.send('other', 'independent', 'steer')
+    expect(checkSettings).toHaveBeenCalledTimes(3)
+    const calls = () => submit.mock.calls.map(([m]) => m.content)
+    expect(calls()).toEqual(['independent'])
+    settings.resolve(3)
+    await vi.waitFor(() => expect(calls()).toEqual(['independent', 'first']))
+    admission.resolve({ submissionId: 1 })
+    expect(await Promise.all([first, second])).toEqual([
+      { status: 'accepted', submissionId: 1 },
+      { status: 'accepted', submissionId: 2 },
+    ])
+    expect(calls()).toEqual(['independent', 'first', 'second'])
+  })
+
   test('gives the same text sent twice two request IDs, even while the first is in flight', async () => {
     const first = deferred<{ submissionId: number }>()
     const submit = vi.fn<Submit>(async () => ({ submissionId: 2 }))
@@ -278,11 +302,9 @@ describe('createOutbox', () => {
     const outbox = createOutbox(ready, submit, newId)
     const sending = outbox.send(agentId, 'hello', 'steer')
     await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce())
-    expect(await outbox.send(agentId, 'hello', 'steer')).toEqual({
-      status: 'accepted',
-      submissionId: 2,
-    })
+    const second = outbox.send(agentId, 'hello', 'steer')
     first.resolve({ submissionId: 1 })
+    expect(await second).toEqual({ status: 'accepted', submissionId: 2 })
     expect(await sending).toEqual({ status: 'accepted', submissionId: 1 })
     expect(submit.mock.calls.map(([message]) => message.requestId)).toEqual([
       'request-1',
@@ -330,13 +352,18 @@ describe('createOutbox', () => {
     )
     const first = outbox.send(agentId, 'admit', 'steer')
     await vi.waitFor(() => expect(order).toEqual(['admit']))
-    const pending = outbox.send(agentId, 'waiting', 'followUp')
+    const restored: string[] = []
+    const pending = ['waiting', 'settings already ready'].map(async (text) => {
+      const outcome = await outbox.send(agentId, text, 'followUp')
+      if (outcome.status === 'stopped') restored.push(text)
+    })
     const stop = outbox.stop(agentId, async () => {
       order.push('stop')
       await cancelled.promise
     })
     const next = outbox.send(agentId, 'new', 'steer')
-    expect(await pending).toEqual({ status: 'stopped' })
+    await Promise.all(pending)
+    expect(restored).toEqual(['waiting', 'settings already ready'])
     expect(order).toEqual(['admit'])
     admitted.resolve({ submissionId: 1 })
     await first

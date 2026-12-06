@@ -174,11 +174,17 @@ export function createOutbox(
     string,
     { agentId: string } & ({ withdraw: () => void } | { admission: Promise<unknown> })
   >()
+  const lastSend = new Map<string, Promise<void>>()
   const stopping = new Map<string, Promise<void>>()
 
   async function dispatch(message: Outgoing): Promise<SendOutcome> {
     if (sending.has(message.requestId)) return { status: 'sending' }
     const { agentId, requestId } = message
+    // Reserve the admission slot before starting readiness: each edit/version is captured now,
+    // but a faster check must not admit a later message ahead of this one.
+    const previous = lastSend.get(agentId)
+    const done = Promise.withResolvers<void>()
+    lastSend.set(agentId, done.promise)
     const withdrawn = Promise.withResolvers<'stopped'>()
     let stopped = false
     sending.set(requestId, {
@@ -191,9 +197,11 @@ export function createOutbox(
     try {
       const settings = await Promise.race([
         withdrawn.promise,
-        Promise.all([stopping.get(agentId)?.catch(() => {}), ready(agentId)])
-          .then(([, version]) => version)
-          .catch(() => 'unsaved' as const),
+        Promise.all([
+          ready(agentId).catch(() => 'unsaved' as const),
+          previous,
+          stopping.get(agentId)?.catch(() => {}),
+        ]).then(([version]) => version),
       ])
       if (stopped) return { status: 'stopped' }
       if (typeof settings !== 'number') return { status: settings }
@@ -208,7 +216,9 @@ export function createOutbox(
         return { status: 'failed', message, error }
       }
     } finally {
-      sending.delete(message.requestId)
+      sending.delete(requestId)
+      done.resolve()
+      if (lastSend.get(agentId) === done.promise) lastSend.delete(agentId)
     }
   }
 
