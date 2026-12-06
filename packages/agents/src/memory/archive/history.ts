@@ -41,13 +41,20 @@ function encodeCursor(cursor: Cursor): string {
 }
 
 /** Chunks containing every word: merged words, then original segments, then prefixes. */
-function matchChunks(index: SegmentIndex, query: string): number[] {
+function matchChunks(index: SegmentIndex, query: string, before: number | undefined): number[] {
   const { merged, segments } = searchWords(query)
   const containing = (list: readonly string[], lookup: (word: string) => number[]) => {
     if (list.length === 0) return []
     const sets = list.map((word) => new Set(lookup(word)))
     const [firstSet, ...rest] = sets
-    return [...(firstSet ?? [])].filter((chunk) => rest.every((set) => set.has(chunk)))
+    return [...(firstSet ?? [])].filter((chunk) => {
+      const range = index.chunks[chunk]
+      return (
+        range !== undefined &&
+        (before === undefined || range.at < before) &&
+        rest.every((set) => set.has(chunk))
+      )
+    })
   }
   const exact = (word: string) =>
     Object.hasOwn(index.words, word) ? (index.words[word] ?? []) : []
@@ -134,10 +141,9 @@ export async function searchHistory(
       continue
     }
     read += index.bytes
-    const chunks = matchChunks(index.value, query)
+    const chunks = matchChunks(index.value, query, before)
       .map((chunkIndex) => index.value.chunks[chunkIndex])
       .filter((chunk) => chunk !== undefined)
-      .filter((chunk) => before === undefined || chunk.at < before)
       .filter((chunk) => nextEntry === undefined || chunk.first <= nextEntry)
       .sort((a, b) => b.first - a.first)
     for (const chunk of chunks) {

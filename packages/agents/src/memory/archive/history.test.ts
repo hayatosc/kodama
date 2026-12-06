@@ -21,13 +21,24 @@ beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
 
-async function archiveChunks(agentId: string, first: number, times: number[], term = 'needle') {
+async function archiveChunks(
+  agentId: string,
+  first: number,
+  times: number[],
+  term: string | string[] = 'needle',
+) {
   const rows = times.map((at, index) => ({
     id: first + index,
     record: JSON.stringify({
       id: first + index,
       kind: 'pi.user',
-      model: [{ role: 'user', content: `${term} ${'x'.repeat(2_000)}`, timestamp: at }],
+      model: [
+        {
+          role: 'user',
+          content: `${typeof term === 'string' ? term : term[index]} ${'x'.repeat(2_000)}`,
+          timestamp: at,
+        },
+      ],
     }),
   }))
   const last = first + times.length - 1
@@ -86,6 +97,20 @@ describe('archive pagination', () => {
     })
     expect(files.manifest).toMatchObject({ firstAt: 100, lastAt: 100 })
   })
+
+  it('falls back to a prefix when the only exact match is outside the time bound', async () => {
+    const agentId = await newAgentId()
+    await archiveChunks(agentId, 1, [100, 200], ['deployment', 'deploy'])
+    expect(
+      (await searchHistory(db, env.ARCHIVE, agentId, 'deploy')).hits.map((hit) => hit.at),
+    ).toEqual([200])
+    expect(
+      (await searchHistory(db, env.ARCHIVE, agentId, 'deploy', { before: 150 })).hits.map(
+        (hit) => hit.at,
+      ),
+    ).toEqual([100])
+  })
+
   it('continues inside a segment after five hits', async () => {
     const agentId = await newAgentId()
     await archiveChunks(agentId, 1, [1_000, 2_000, 3_000, 4_000, 5_000, 6_000])
