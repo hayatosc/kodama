@@ -429,7 +429,8 @@ finds the checkpoint behind the range it archives.
    (`readEntries`), or from the R2 segment for a range already pruned. The memory agent persists
    the highest covered entry for the current job; pages cannot jump ahead of that read range.
    Agent-contact inputs retain their body and sender/hop preamble with role `peer`, distinct from
-   human `user` input, in both live extraction and archived text/history search.
+   human `user` input. Event and scheduled inputs likewise keep their text under separate `event`
+   and `scheduled` roles in live extraction and archived text/history search.
 2. The model extracts candidate records. Each one cites the entries that support it, and code
    refuses a citation outside the job's range.
 3. The model adds, supersedes, invalidates, or skips each candidate against existing records,

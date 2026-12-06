@@ -43,13 +43,20 @@ async function archive(content: string, kind = 'pi.user') {
 }
 
 describe('archive word indexes', () => {
-  it('retains peer evidence in archive extraction and history search', async () => {
-    const text = '[Message from agent sender; delegation hop 1/3.]\nPeer evidence needle'
-    const { agentId, prefix } = await archive(text, 'kodama.agent-message')
+  it.each([
+    [
+      'kodama.agent-message',
+      'peer',
+      '[Message from agent sender; delegation hop 1/3.]\nPeer evidence needle',
+    ],
+    ['kodama.event-message', 'event', 'Webhook evidence needle'],
+    ['kodama.scheduled-message', 'scheduled', 'Scheduled work needle'],
+  ])('retains %s provenance in archive extraction and history search', async (kind, role, text) => {
+    const { agentId, prefix } = await archive(text, kind)
     const page = await readArchivedText(env.ARCHIVE, prefix, 0, 10)
-    expect(page.entries).toEqual([{ id: 1, role: 'peer', text }])
+    expect(page.entries).toEqual([{ id: 1, role, text }])
     const found = await searchHistory(db, env.ARCHIVE, agentId, 'needle')
-    expect(found.hits.map((hit) => hit.text)).toEqual([`#1 peer: ${text}`])
+    expect(found.hits.map((hit) => hit.text)).toEqual([`#1 ${role}: ${text}`])
   })
 
   it('exports, reads, and searches a constructor word without losing it during validation', async () => {

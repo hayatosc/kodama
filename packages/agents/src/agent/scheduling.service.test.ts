@@ -1054,6 +1054,11 @@ describe('scheduled dispatch and receipts', () => {
     await runInDurableObject(env.AGENTS.getByName(id), async (instance) => {
       const page = await instance.readEntries({ after: 0, limit: 50 })
       expect(page.entries.map((e) => e.text).join('\n')).toContain('prior-secret-99')
+      expect(
+        page.entries.filter((entry) =>
+          entry.text.includes('Read https://example.org/scheduled-only'),
+        ),
+      ).toEqual([expect.objectContaining({ role: 'scheduled' })])
     })
   })
 

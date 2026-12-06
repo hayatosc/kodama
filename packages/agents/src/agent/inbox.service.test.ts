@@ -472,6 +472,9 @@ describe('event inbox', () => {
       const joined = page.entries.map((entry) => entry.text).join('\n')
       expect(joined).toContain('alpha-secret-42')
       expect(joined).toContain('Audit isolated.')
+      expect(
+        page.entries.filter((entry) => entry.text.includes('Run isolated audit check.')),
+      ).toEqual([expect.objectContaining({ role: 'event' })])
     })
   })
 
