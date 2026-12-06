@@ -38,7 +38,7 @@
     event.toolStart('t2', 'web_fetch', { url: 'https://example.org/paper' }),
     event.messageStart(),
     event.thinking('出典のページを開いている'),
-  ].reduce((state, item, index) => applyEvent(state, item, index), emptyLive())
+  ].reduce((state, item, index) => applyEvent(state, item, Date.now() + index), emptyLive())
 
   /** A reply the provider refused because the key was wrong. */
   const failed = applyEvent(

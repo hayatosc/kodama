@@ -150,7 +150,8 @@
           name={item.name}
           summary={summaryOf(item, '')}
           state={progress.state}
-          durationMs={0}
+          startedAt={progress.startedAt}
+          durationMs={progress.durationMs}
           args={item.args}
         />
       {/if}

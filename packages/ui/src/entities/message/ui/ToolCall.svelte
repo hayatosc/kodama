@@ -13,6 +13,8 @@
     summary?: string
     /** Elapsed time; while running it keeps counting up from this value. */
     durationMs: number
+    /** Time of the running call's start event, retained across conversation switches. */
+    startedAt?: number | undefined
     /** The arguments, a JSON value. */
     args: unknown
     /** Closed by default; a failed call may start open. */
@@ -67,7 +69,7 @@
 
   let now = $state(Date.now())
   /** When the call started, by this device's clock; follows a new durationMs from the caller. */
-  const startedAt = $derived(Date.now() - props.durationMs)
+  const startedAt = $derived(props.startedAt ?? Date.now() - props.durationMs)
   const elapsedMs = $derived(
     props.state === 'running' ? Math.max(props.durationMs, now - startedAt) : props.durationMs,
   )

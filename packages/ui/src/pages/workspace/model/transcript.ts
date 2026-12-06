@@ -426,7 +426,12 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
     case 'snapshot':
       return fromSnapshot(event, at)
     case 'run_start':
-      return { ...live, running: true, outcome: undefined, flash: undefined }
+      return {
+        ...live,
+        running: true,
+        outcome: undefined,
+        flash: !live.running && live.flash?.look.pose === 'stretch' ? live.flash : undefined,
+      }
     case 'run_end':
       return {
         ...live,
@@ -451,9 +456,11 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
         draft: updateDraft(live.draft ?? [], event.changes),
       }
     case 'message_end':
-      return { ...append(live, event.entry, at, live.running), draft: undefined }
     case 'entry_appended': {
-      const next = append(live, event.entry, at)
+      const next =
+        event.type === 'message_end'
+          ? { ...append(live, event.entry, at, live.running), draft: undefined }
+          : append(live, event.entry, at)
       return event.entry.kind === 'kodama.scheduled-message'
         ? { ...next, flash: { look: { pose: 'stretch' }, until: at + FLASH_MS } }
         : next

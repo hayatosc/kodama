@@ -57,6 +57,27 @@ describe('markdownToHast', () => {
     expect(find(tree, 'a').map((link) => link.properties['href'])).toContain('#user-content-fn-1')
   })
 
+  test('each rendered reply keeps its own footnotes, backrefs and accessible label', () => {
+    for (const scope of ['first-', 'second-']) {
+      const tree = markdownToHast(
+        '本文[^1] [外部](https://example.org)\n\n[^1]: 注',
+        new Set(),
+        scope,
+      )
+      const ids = elements(tree).map(({ properties }) => properties['id'])
+      const [ref, external, back] = find(tree, 'a').map(({ properties }) => properties)
+      expect(ref?.['href']).toBe(`#${scope}user-content-fn-1`)
+      expect(back?.['href']).toBe(`#${scope}user-content-fnref-1`)
+      for (const local of [ref, back]) {
+        expect(local).not.toHaveProperty('target')
+        expect(ids).toContain(String(local?.['href']).slice(1))
+      }
+      expect(ref?.['ariaDescribedBy']).toEqual([`${scope}user-content-footnote-label`])
+      expect(ids).toContain(`${scope}user-content-footnote-label`)
+      expect(external?.['target']).toBe('_blank')
+    }
+  })
+
   test('points in-page links at raw HTML IDs', () => {
     const markdown = '<a id="top"></a>\n\n[上へ](#top)'
     const tree = markdownToHast(markdown, htmlIds(markdown))

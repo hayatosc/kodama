@@ -105,6 +105,7 @@
       if (approvals) void readAgain(approvals)
       if (operations) void readAgain(operations)
     },
+    () => summaries,
   )
   onDestroy(() => live.dispose())
   const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)

@@ -119,6 +119,25 @@ describe('createLiveWorkspace', () => {
     live.dispose()
   })
 
+  test.each(['7f3', '7f3a'])('does not fly to a short or ambiguous prefix %s', (target) => {
+    const live = createLiveWorkspace(
+      () => agents,
+      () => 1000,
+      () => {},
+      () => [...agents, { agentId: 'hidden', slug: '7f3a' }],
+    )
+    const args = { target }
+    live.dispatch(ids.kodama, event.runStart(1))
+    live.dispatch(
+      ids.kodama,
+      event.messageEnd(assistantEntry(2, [block.toolCall('t1', 'contact_agent', args)])),
+    )
+    live.dispatch(ids.kodama, event.toolStart('t1', 'contact_agent', args))
+    expect(live.flights).toEqual([])
+    expect(live.agents[0]?.latest).toBe(`${target} の返信待ち`)
+    live.dispose()
+  })
+
   test.each(['pending', 'deferred', 'failed', 'cancelled', 'unanswered', 'expired'])(
     'no return letter for a %s contact',
     (status) => {
@@ -193,13 +212,16 @@ describe('createLiveWorkspace', () => {
     live.remember(ids.research, 3, 'research への別の依頼')
     live.dispatch(ids.kodama, {
       type: 'inbox_update',
-      items: [event.queued(3, 'followUp'), event.queued(4, 'steer')],
+      items: [event.queued(3, 'followUp'), event.queued(4, 'steer'), event.queued(5, 'write')],
     })
     expect(live.queue(ids.kodama)).toEqual([
       { submissionId: 3, mode: 'followUp', text: '出典のURLも添えて' },
-      { submissionId: 4, mode: 'steer', text: '別の画面から送信したメッセージ' },
+      { submissionId: 4, mode: 'steer', text: 'メッセージ（本文なし）' },
     ])
     expect(live.agents[0]?.status).toBe('queued')
+    live.dispatch(ids.kodama, { type: 'inbox_update', items: [event.queued(5, 'write')] })
+    expect(live.queue(ids.kodama)).toEqual([])
+    expect(live.agents[0]?.status).not.toBe('queued')
     live.dispose()
   })
 

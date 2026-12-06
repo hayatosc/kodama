@@ -229,11 +229,7 @@
               {#each queue as item (item.submissionId)}
                 <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
                   <span class="shrink-0 text-xs text-muted-foreground"
-                    >{item.mode === 'steer'
-                      ? '割り込み'
-                      : item.mode === 'followUp'
-                        ? 'フォローアップ'
-                        : '書き込み'}</span
+                    >{item.mode === 'steer' ? '割り込み' : 'フォローアップ'}</span
                   >
                   <span class="min-w-0 flex-1 truncate">{item.text}</span>
                 </li>

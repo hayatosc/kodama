@@ -107,22 +107,31 @@ function undoublePrefixes(node: Nodes, prefixed: Set<string>): void {
   if ('children' in node) for (const child of node.children) undoublePrefixes(child, prefixed)
 }
 
-/** Points `#id` links at the prefixed IDs they name. */
-function prefixLinks(node: Nodes, prefixed: ReadonlySet<string>, rawIds: ReadonlySet<string>) {
-  const href = node.type === 'element' ? node.properties['href'] : undefined
-  if (
-    node.type === 'element' &&
-    typeof href === 'string' &&
-    href.length > 1 &&
-    href.startsWith('#') &&
-    !href.startsWith(`#${CLOBBER_PREFIX}`)
-  ) {
-    const target = decodeFragment(href.slice(1))
-    if (prefixed.has(target) || rawIds.has(target)) {
-      node.properties['href'] = `#${CLOBBER_PREFIX}${href.slice(1)}`
+/** Keeps each reply's anchors and their ID references within its own rendered instance. */
+function scopeReferences(
+  tree: Root,
+  prefixed: ReadonlySet<string>,
+  rawIds: ReadonlySet<string>,
+  scope: string,
+) {
+  visit(tree, 'element', ({ properties }) => {
+    const id = properties['id']
+    if (typeof id === 'string') properties['id'] = scope + id
+    for (const name of ['ariaDescribedBy', 'ariaLabelledBy']) {
+      const refs = properties[name]
+      if (Array.isArray(refs)) properties[name] = refs.map((ref) => scope + ref)
     }
-  }
-  if ('children' in node) for (const child of node.children) prefixLinks(child, prefixed, rawIds)
+    const href = properties['href']
+    if (typeof href !== 'string' || !href.startsWith('#')) return
+    const fragment = href.slice(1)
+    const target = decodeFragment(fragment)
+    const prefix =
+      !fragment.startsWith(CLOBBER_PREFIX) && (prefixed.has(target) || rawIds.has(target))
+        ? CLOBBER_PREFIX
+        : ''
+    properties['href'] = `#${scope}${prefix}${fragment}`
+    delete properties['target']
+  })
 }
 
 /**
@@ -130,11 +139,12 @@ function prefixLinks(node: Nodes, prefixed: ReadonlySet<string>, rawIds: Readonl
  *
  * @param rawIds - The IDs in the whole reply's raw HTML ({@link htmlIds}), which the sanitizer
  *   prefixes, so links to them are prefixed too.
+ * @param scope - A prefix unique to this rendered reply, shared by all its blocks.
  */
-export function markdownToHast(markdown: string, rawIds: ReadonlySet<string>): Root {
+export function markdownToHast(markdown: string, rawIds: ReadonlySet<string>, scope = ''): Root {
   const tree = processor.runSync(processor.parse(markdown), markdown)
   const prefixed = new Set<string>()
   undoublePrefixes(tree, prefixed)
-  prefixLinks(tree, prefixed, rawIds)
+  scopeReferences(tree, prefixed, rawIds, scope)
   return tree
 }

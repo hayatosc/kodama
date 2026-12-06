@@ -32,14 +32,17 @@ const TRANSIENT: ReadonlySet<RunState> = new Set(['running', 'queued', 'error'])
 const RESTING: ReadonlySet<AgentPose> = new Set(['idle', 'live', 'sleep', 'worried', 'paused'])
 
 /** The agent a `contact_agent` target names: a UUID, a slug, or a unique UUID prefix. */
-export function resolveTarget(
-  agents: readonly SidebarAgent[],
+export function resolveTarget<Row extends Pick<SidebarAgent, 'agentId' | 'slug'>>(
+  agents: readonly Row[],
   target: string,
-): SidebarAgent | undefined {
-  const exact = agents.find((agent) => agent.agentId === target || agent.slug === target)
-  if (exact) return exact
-  const prefixed = agents.filter((agent) => agent.agentId.startsWith(target))
-  return prefixed.length === 1 ? prefixed[0] : undefined
+): Row | undefined {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  if (uuid.test(target)) return agents.find((agent) => agent.agentId === target)
+  const prefix = target.length >= 4 && /^[0-9a-f-]+$/.test(target)
+  const matches = agents.filter(
+    (agent) => agent.slug === target || (prefix && agent.agentId.startsWith(target)),
+  )
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 /** The target of a `contact_agent` call, from its arguments. */
@@ -69,6 +72,7 @@ export function createLiveWorkspace(
   registry: () => readonly SidebarAgent[],
   clock: () => number = Date.now,
   onapprovals: (agentId: string) => void = () => {},
+  references: () => readonly Pick<SidebarAgent, 'agentId' | 'slug'>[] = registry,
 ) {
   const lives: Record<string, AgentLive> = $state({})
   const lastAt: Record<string, number> = $state({})
@@ -96,10 +100,16 @@ export function createLiveWorkspace(
     )
   }
 
+  // Even a hidden registry row can make a UUID prefix ambiguous.
+  function recipient(target: string) {
+    const match = resolveTarget(references(), target)
+    return match && registry().find((row) => row.agentId === match.agentId)
+  }
+
   /** Sends a letter for a contact: out when the call starts, back when it returns. */
   function fly(agentId: string, item: AgentEvent): void {
     if (item.type === 'tool_execution_start' && item.toolName === 'contact_agent') {
-      const target = resolveTarget(registry(), targetOf(item.args) ?? '')
+      const target = recipient(targetOf(item.args) ?? '')
       if (target) flights.push({ id: nextFlight++, from: agentId, to: target.agentId })
     }
     if (item.type === 'tool_execution_end' && item.toolName === 'contact_agent' && item.entry) {
@@ -120,7 +130,7 @@ export function createLiveWorkspace(
       ? 'running'
       : failed(live)
         ? 'error'
-        : live.inbox.length > 0
+        : live.inbox.some(({ mode }) => mode !== 'write')
           ? 'queued'
           : TRANSIENT.has(row.status)
             ? 'live'
@@ -131,7 +141,7 @@ export function createLiveWorkspace(
       status,
       avatar: { color: row.avatar.color, ...lookOf(live, now, rest) },
       latest:
-        activityOf(live, (target) => resolveTarget(registry(), target)?.displayName ?? target) ??
+        activityOf(live, (target) => recipient(target)?.displayName ?? target) ??
         lastReply(live.items) ??
         row.latest,
       latestAt: at === undefined ? row.latestAt : new Date(at).toISOString(),
@@ -156,11 +166,17 @@ export function createLiveWorkspace(
      * messages this screen sent have text to show.
      */
     queue(agentId: string): QueuedMessage[] {
-      return (lives[agentId]?.inbox ?? []).map(({ id: submissionId, mode }) => ({
-        submissionId,
-        mode,
-        text: sent[sentKey(agentId, submissionId)] ?? '別の画面から送信したメッセージ',
-      }))
+      return (lives[agentId]?.inbox ?? []).flatMap(({ id: submissionId, mode }) =>
+        mode === 'write'
+          ? []
+          : [
+              {
+                submissionId,
+                mode,
+                text: sent[sentKey(agentId, submissionId)] ?? 'メッセージ（本文なし）',
+              },
+            ],
+      )
     },
     /** One event from an agent's stream. */
     dispatch(agentId: string, item: AgentEvent): void {

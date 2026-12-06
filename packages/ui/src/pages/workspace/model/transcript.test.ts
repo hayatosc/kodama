@@ -345,7 +345,7 @@ describe('lookOf', () => {
   })
 
   test('stretches when a reservation wakes it, and a new run ends a passing pose', () => {
-    const live = play([event.runStart(1), event.entry(scheduledEntry(1, 'task-1', 0))])
+    const live = play([event.messageEnd(scheduledEntry(1, 'task-1', 0)), event.runStart(1)])
     expect(lookOf(live, 1001)).toEqual({ pose: 'stretch' })
     const next = play([event.unanswered(1, 'aborted'), event.runStart(2)])
     expect(lookOf(next, 1001)).toEqual({ pose: 'idle' })
