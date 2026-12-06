@@ -14,7 +14,7 @@ Run these from `packages/ui`:
 - `pnpm dev`: the app in `vite dev`. Start the agents Worker first (`pnpm dev:agents` at the root);
   the `AGENT_SERVICE` binding finds it through the local dev registry. Without Access settings the
   operator is `dev`; without the agents Worker the page says it cannot connect.
-- `pnpm build` / `pnpm deploy`: build the Worker into `.svelte-kit/cloudflare`, and deploy it with
+- `pnpm build` / `pnpm run deploy`: build the Worker into `.svelte-kit/cloudflare`, and deploy it with
   Wrangler. Set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc` (or as Worker variables)
   to the Access application first: with either empty, the deployed Worker refuses every request.
 - `pnpm storybook`: start Storybook on port 6006.
