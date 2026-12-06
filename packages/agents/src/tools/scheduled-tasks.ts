@@ -65,7 +65,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
     defineTool({
       name: 'schedule_task',
       description:
-        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Recurring interval/cron schedules require an owner-only run; one-time follow-ups (kind: "once") may also be created from autonomous runs up to the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called.',
+        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. An owner-only run may create any schedule. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called.',
       replay: 'safe',
       parameters: Type.Object({
         instruction: Type.String({ minLength: 1, maxLength: 16000 }),
@@ -96,7 +96,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
     defineTool({
       name: 'update_scheduled_task',
       description:
-        "Pause, resume, or revise the instruction, schedule, or session_mode of this agent's reservation. Updating owner recurring schedules requires an owner-only run; follow-up timers may be updated from autonomous runs.",
+        "Pause, resume, or revise the instruction, schedule, or session_mode of this agent's reservation. An owner-only run may update any reservation. A scheduled-only run may update only one-time follow-ups and cannot make them recurring.",
       replay: 'unsafe',
       parameters: Type.Object({
         task_id: Type.String({ minLength: 1, maxLength: 100 }),
@@ -112,7 +112,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
     defineTool({
       name: 'cancel_scheduled_task',
       description:
-        "Stop future executions of this agent's reservation. A claimed or admitted current execution may still finish; this never cancels the conversation. Cancelling owner recurring schedules requires an owner-only run.",
+        "Stop future executions of this agent's reservation. A claimed or admitted current execution may still finish; this never cancels the conversation. An owner-only run may cancel any reservation. A scheduled-only run may cancel only one-time follow-ups.",
       replay: 'safe',
       parameters: Type.Object({ task_id: Type.String({ minLength: 1, maxLength: 100 }) }),
       execute: (args, api, context) => run({ operation: 'cancel', ...args }, api, context),

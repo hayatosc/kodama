@@ -5,9 +5,48 @@ import { describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { LOCAL_MIGRATIONS_TABLE, localMigrations, openLocalDb } from './local.ts'
 
+import { getReservation, insertReservation } from './scheduled-tasks.repository.ts'
+
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 describe('local Durable Object SQLite migrations', () => {
+  it('promotes existing recurring follow-ups without changing one-time follow-ups', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const start = Date.now()
+      const common = {
+        sourceEntry: 1,
+        arguments: '{}',
+        instruction: 'Check',
+        category: 'followup',
+        followupHop: 2,
+        nextDue: start,
+      } as const
+      const once = insertReservation(
+        local,
+        { ...common, sourceTask: 'once', rule: { kind: 'once', start } },
+        start,
+      )
+      const recurring = insertReservation(
+        local,
+        { ...common, sourceTask: 'recurring', rule: { kind: 'interval', every: 60_000, start } },
+        start,
+      )
+      local.sql.exec(
+        `DELETE FROM "${LOCAL_MIGRATIONS_TABLE}" WHERE name = ?`,
+        '0001_promote_recurring_followups.sql',
+      )
+      await openLocalDb(state.storage)
+      expect(getReservation(local, recurring.id)).toMatchObject({
+        category: 'schedule',
+        followupHop: 2,
+        nextDue: start,
+        state: 'active',
+      })
+      expect(getReservation(local, once.id)).toEqual(once)
+    })
+  })
+
   it('applies localMigrations idempotently and exposes every migrated table and column', async () => {
     const result = await runInDurableObject(
       env.AGENTS.getByName(uuidv7()),

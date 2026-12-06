@@ -894,6 +894,56 @@ describe('scheduled dispatch and receipts', () => {
     expect(page.tasks.find((task) => task.taskId === followup.id)?.state).toBe('cancelled')
   })
 
+  it('protects a follow-up promoted by the owner to a recurring reservation', async () => {
+    const id = await enabled()
+    const followup = await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const start = Date.now() + 3_600_000
+      return insertReservation(
+        await openLocalDb(state.storage),
+        {
+          sourceTask: 'promote',
+          sourceEntry: 1,
+          arguments: '{}',
+          instruction: 'Original',
+          category: 'followup',
+          followupHop: 1,
+          rule: { kind: 'once', start },
+          nextDue: start,
+        },
+        Date.now(),
+      )
+    })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'update_scheduled_task',
+        arguments: { task_id: followup.id, schedule: { kind: 'interval', every_seconds: 3600 } },
+      }),
+    )
+    await exports.default.sendMessage(id, { requestId: 'promote', content: 'Make it hourly' })
+    await waitForAnswer(id, 'promote')
+    const task = await due(id)
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'update_scheduled_task',
+          arguments: { task_id: followup.id, action: 'pause' },
+        }),
+      )
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'cancel_scheduled_task',
+          arguments: { task_id: followup.id },
+        }),
+      )
+    await wake(id)
+    await waitForScheduledRun(id, task.id, task.rule.start)
+    expect((await rows(id)).tasks.find((row) => row.taskId === followup.id)).toMatchObject({
+      category: 'schedule',
+      schedule: { kind: 'interval' },
+      state: 'active',
+    })
+  })
+
   it('advances followupHop when an autonomous run reschedules a follow-up', async () => {
     const id = await enabled()
     const task = await due(id)

@@ -232,7 +232,9 @@ export function updateReservation(
     let nextState: ScheduledTask['state'] = row.state
     if (patch.action === 'pause') nextState = 'paused'
     if (patch.action === 'resume') nextState = 'active'
-    if (row.category === 'followup' && row.state === 'paused' && nextState === 'active') {
+    const rule = patch.rule ?? row.rule
+    const category = rule.kind === 'once' ? row.category : 'schedule'
+    if (category === 'followup' && row.state === 'paused' && nextState === 'active') {
       const followups = queries.getActiveFollowupTasksCount.runSync(db.sql).value
       if (followups >= MAX_ACTIVE_FOLLOWUPS) {
         throw new Error(
@@ -244,7 +246,8 @@ export function updateReservation(
       id,
       state: nextState,
       instruction: patch.instruction ?? row.instruction,
-      ruleJson: JSON.stringify(patch.rule ?? row.rule),
+      ruleJson: JSON.stringify(rule),
+      category,
       nextDue: patch.nextDue === undefined ? row.nextDue : patch.nextDue,
       cursor: patch.rule === undefined ? row.cursor : null,
       sessionMode: patch.sessionMode ?? row.sessionMode,
