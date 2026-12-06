@@ -80,6 +80,11 @@ export async function credentialInsert(
 ) {
   if (secret.length < 8 || secret.length > 16384) throw new TypeError('Invalid credential length')
   const value = parseCredential(identity.kind, secret)
+  if (
+    value.type === 'oauth' &&
+    (identity.provider !== 'openai' || typeof value.clientId !== 'string' || !value.clientId.trim())
+  )
+    throw new TypeError('credential_unavailable: invalid subscription registration')
   const envelope = await encryptCredential(identity, secret, kek)
   const token = value.type === 'api_key' ? value.key : value.access
   return {

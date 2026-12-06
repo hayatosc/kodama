@@ -66,6 +66,7 @@ it('lists credential health from metadata without decrypting the envelope', asyn
       access: 'access12',
       refresh: 'refresh1',
       expires: 9000,
+      clientId: 'issued-client',
     }),
   })
   expect(value).toMatchObject({
@@ -173,6 +174,7 @@ it('replaces the provider credential and leaves other providers alone', async ()
       type: 'oauth',
       access: 'replacing-access',
       refresh: 'replacing-refresh',
+      clientId: 'issued-client',
       expires: Date.now() + 60_000,
     }),
   })
@@ -187,6 +189,36 @@ it('replaces the provider credential and leaves other providers alone', async ()
   expect((await credentialCoverage(call, second.credentialId)).agents).toContain(agentId)
   expect((await credentialCoverage(call, first.credentialId)).agents).toEqual([])
 })
+
+it.each([
+  { provider: 'openai', clientId: ' ' },
+  { provider: 'anthropic', clientId: 'issued-client' },
+])(
+  'rejects an unusable subscription without replacing the $provider key',
+  async ({ provider, clientId }) => {
+    const { call } = caller()
+    const key = await putCredential(call, env, {
+      requestId: uuidv7(),
+      provider,
+      secret: 'previous-provider-key',
+    })
+    await expect(
+      putCredential(call, env, {
+        requestId: uuidv7(),
+        provider,
+        kind: 'oauth_subscription',
+        secret: JSON.stringify({
+          type: 'oauth',
+          access: 'access-token',
+          refresh: 'refresh-token',
+          expires: call.now,
+          clientId,
+        }),
+      }),
+    ).rejects.toThrow(TypeError)
+    expect(await credentialRow(call, key.credentialId)).toMatchObject({ status: 'active' })
+  },
+)
 
 it('records the credential each concurrent registration actually replaced', async () => {
   const { call } = caller()
@@ -238,6 +270,7 @@ it('shares subscription credentials across trusted installation calls without us
       type: 'oauth',
       access: 'access-token',
       refresh: 'refresh-token',
+      clientId: 'issued-client',
       expires: Date.now() + 60_000,
     }),
   })
@@ -275,7 +308,7 @@ it.each(['api_key', 'oauth_subscription'] as const)(
     const { call } = caller()
     const credential = await putCredential(call, env, {
       requestId: uuidv7(),
-      provider: 'anthropic',
+      provider: 'openai',
       kind,
       secret:
         kind === 'api_key'
@@ -284,6 +317,7 @@ it.each(['api_key', 'oauth_subscription'] as const)(
               type: 'oauth',
               access: 'access-test',
               refresh: 'refresh-test',
+              clientId: 'issued-client',
               expires: Date.now() + 60000,
             }),
     })
@@ -292,10 +326,11 @@ it.each(['api_key', 'oauth_subscription'] as const)(
       leaseId: 'in-flight-refresh',
       leaseExpiresAt: call.now + 30000,
     })
+    const coverage = await credentialCoverage(call, credential.credentialId)
     expect(await revokeCredential(call, credential.credentialId)).toEqual({
       credentialId: credential.credentialId,
       status: 'revoked',
-      affectedAgents: [],
+      affectedAgents: coverage.agents,
     })
     const row = await findCredentialById(db, credential.credentialId)
     expect(row).toMatchObject({

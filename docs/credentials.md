@@ -26,7 +26,9 @@ per-agent grants exist. Register a credential with `putCredential` through a tru
 binding. Registering an API key or signing in with ChatGPT for a provider that already has a
 credential revokes the previous one in the same D1 transaction, so the provider switches to the new
 credential for every agent at once. API keys and OAuth subscriptions use the same encrypted storage
-and metadata-only results. OAuth access and refresh tokens are opaque,
+and metadata-only results. Subscription registration requires the `openai` provider and its issued
+client ID so the vault can refresh the credential. An identical registration retry returns the
+credential's current metadata, even after token rotation. OAuth access and refresh tokens are opaque,
 strings with at least eight non-padding characters, an application policy rather than an RFC token-size rule. Metadata includes a last-four suffix only for tokens
 with at least sixteen characters. The local CLI implements OAuth login through Pi, and the settings
 UI through the Worker (below); the credential runtime refreshes ChatGPT tokens under D1-backed

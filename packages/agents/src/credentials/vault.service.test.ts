@@ -43,6 +43,7 @@ it.each(['api_key', 'oauth_subscription'] as const)(
             refresh: 'refresh-secret',
             expires: Date.now() + 60000,
             accountId: 'account-1',
+            clientId: 'issued-client',
           })
     const row = await insertAndRead(
       { credentialId, kind, provider: 'openai', revision: 1 },
@@ -74,6 +75,7 @@ it.each(['api_key', 'oauth_subscription'] as const)(
 
 it('does not expose an offline secret verifier or a suffix of a short OAuth token', async () => {
   const secret = JSON.stringify({
+    clientId: 'issued-client',
     type: 'oauth',
     access: 'abcdefgh',
     refresh: 'refresh1',
@@ -129,6 +131,7 @@ it.each(['access', 'refresh'] as const)(
         refresh: 'refresh1',
         expires: 123,
         [field]: token,
+        clientId: 'issued-client',
       })
       const insert = credentialInsert(
         db,

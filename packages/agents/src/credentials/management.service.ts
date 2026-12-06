@@ -63,10 +63,14 @@ export async function putCredential(
     const previous = await auditByOpId(call.db, opId)
     if (!previous) return undefined
     const row = await credentialRow(call, previous.targetId)
+    const registered = v.parse(
+      v.object({ fingerprint: v.string() }),
+      JSON.parse(previous.detailJson),
+    )
     if (
       row.kind !== input.kind ||
       row.provider !== input.provider ||
-      row.fingerprint !== fingerprint
+      registered.fingerprint !== fingerprint
     )
       throw new Error('credential_conflict')
     return credentialMetadata(row)
