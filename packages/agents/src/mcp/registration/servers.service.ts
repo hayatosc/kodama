@@ -31,6 +31,7 @@ import {
   moveMcpRevocationCursor,
   publishMcpServerStatement,
   recordMcpInspectionError,
+  requireMcpTransition,
   upsertMcpToolStatement,
 } from './catalog.repository.ts'
 import { mcpCatalogTools, mcpServer } from './catalog.service.ts'
@@ -38,7 +39,12 @@ import { inspectMcpTool, mcpDigest } from './definitions.ts'
 import { consumeMcpIntent, mcpIntentAudit } from './intents.service.ts'
 import type { McpIntent } from './intents.service.ts'
 import { mcpNoticeRecipients } from './notifications.service.ts'
-import { commitMcpProposalStatement, findMcpProposal } from './requests.repository.ts'
+import {
+  awaitMcpOwnerAuthStatement,
+  commitMcpProposalStatement,
+  discoverMcpRequestStatement,
+  findMcpProposal,
+} from './requests.repository.ts'
 
 /** Reconciliation and mutations project invalid selections into the existing durable inbox. */
 export async function notifyMcpAssignments(call: ManagementCall, serverId?: string) {
@@ -72,6 +78,7 @@ export async function discoverMcp(
   kek: string,
   serverId: string,
   credentialId: string | undefined,
+  requestId?: string,
 ) {
   const server = await mcpServer(call.db, serverId)
   const signal = AbortSignal.timeout(10_000)
@@ -136,7 +143,18 @@ export async function discoverMcp(
       .map(({ toolId, digest, rejection }) => ({ toolId, digest, rejection }))
       .sort((a, b) => a.toolId.localeCompare(b.toolId)),
   )
+  const transition = { serverId, revision: server.revision, now: Date.now() }
   await runBatch(call.db, [
+    ...(requestId
+      ? requireMcpTransition(
+          call.db,
+          credentialId
+            ? discoverMcpRequestStatement(call.db, { ...transition, requestId, credentialId })
+            : awaitMcpOwnerAuthStatement(call.db, { ...transition, requestId }),
+          uuidv7(),
+          transition.now,
+        )
+      : []),
     commitMcpServerStateStatement(call.db, {
       operationId: uuidv7(),
       serverId,

@@ -11,8 +11,7 @@ import type { ArtifactMetadata, ArtifactUpload } from './extensions.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
 import {
-  completeMcpRegistration,
-  deliverMcpRegistrationNotice,
+  resumeAuthenticatedMcpDiscovery,
   recoverMcpRegistrations,
 } from './mcp/registration/chat.service.ts'
 import { manageMcpOAuth, recoverMcpOAuth } from './mcp/authorization/operations.service.ts'
@@ -213,13 +212,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       'credentialId' in result &&
       typeof result.credentialId === 'string'
     ) {
-      const request = await completeMcpRegistration(
+      const discovery = await resumeAuthenticatedMcpDiscovery(
         call,
         this.env.CREDENTIAL_KEK_V1,
         result.requestId,
         result.credentialId,
       )
-      await deliverMcpRegistrationNotice(call, request)
+      return { ...result, discovery }
     }
     return result
   }

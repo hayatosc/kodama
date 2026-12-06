@@ -481,6 +481,44 @@ describe('MCP OAuth transactions', () => {
     expect(verifierRow?.ciphertext).toBeNull()
   })
 
+  it('does not issue a credential or change terminal verifier state when the token response arrives after recovery', async () => {
+    const { server, fetcher } = await setup()
+    const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<Response>()
+    fetcher.mockImplementationOnce(() => {
+      entered.resolve()
+      return release.promise
+    })
+    const pending = completeMcpOAuth(management, kek, origin, {
+      state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
+      browserNonce,
+      code: 'code',
+    })
+    await entered.promise
+    vi.spyOn(Date, 'now').mockReturnValue(started.expiresAt + 1)
+    await manageMcpOAuth(management, kek, origin, {
+      operation: 'status',
+      serverId: server.serverId,
+    })
+    const tx = await getMcpOauthTransactionById(management, {
+      transactionId: started.transactionId,
+    })
+    if (!tx) throw new Error('Missing transaction')
+    expect(tx).toMatchObject({ status: 'reauth_required', credentialId: null })
+    const verifier = await findCredentialById(management, tx.verifierId)
+    expect(verifier).toMatchObject({ status: 'revoked', ciphertext: null })
+    vi.spyOn(Date, 'now').mockReturnValue(started.expiresAt + 2)
+    release.resolve(Response.json({ access_token: 'late-fixture', token_type: 'Bearer' }))
+    await expect(pending).rejects.toThrow('mcp_reauth_required')
+    expect(await listMcpServerCredentials(management, server.serverId)).toEqual([])
+    expect(
+      await getMcpOauthTransactionById(management, { transactionId: tx.transactionId }),
+    ).toEqual(tx)
+    expect(await findCredentialById(management, tx.verifierId)).toEqual(verifier)
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
   it('makes a failed exchange terminal rather than replaying a code', async () => {
     const { server, fetcher } = await setup()
     const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)

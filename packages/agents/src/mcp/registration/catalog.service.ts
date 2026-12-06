@@ -58,7 +58,7 @@ export async function registerMcpCatalog(
   name: string,
   endpoint: string,
   now: number,
-  intent?: McpIntent,
+  intent?: McpIntent & { requestId: string },
 ) {
   const previous = await findMcpServerByEndpoint(db, endpoint)
   if (
@@ -71,7 +71,7 @@ export async function registerMcpCatalog(
   const serverId = previous?.serverId ?? uuidv7(now)
   const request = intent
     ? insertMcpRequestStatement(db, {
-        requestId: uuidv7(now),
+        requestId: intent.requestId,
         sourceAgentId: intent.sourceAgentId,
         conversationId: intent.conversationId,
         entryId: intent.entryId,

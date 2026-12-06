@@ -7,8 +7,10 @@
 import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
+import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { requireMcpTransition } from '../registration/catalog.repository.ts'
 import { mcpServer } from '../registration/catalog.service.ts'
 import {
   discoverMcpOAuth,
@@ -423,9 +425,14 @@ export async function completeMcpOAuth(
       expiresAt,
     )
     await runBatch(db, [
+      ...requireMcpTransition(
+        db,
+        completeMcpOAuthTransactionStatement(db, envelope.credentialId, transaction.transactionId),
+        `mcp.oauth.complete:${transaction.transactionId}`,
+        issuedAt,
+      ),
       envelope.statement,
       eraseMcpSecretStatement(db, transaction.verifierId, issuedAt),
-      completeMcpOAuthTransactionStatement(db, envelope.credentialId, transaction.transactionId),
       auditStatement(db, {
         opId: `mcp.oauth.complete:${transaction.transactionId}`,
         at: issuedAt,
@@ -443,10 +450,21 @@ export async function completeMcpOAuth(
       expiryKnown: expiresAt !== null,
     }
   } catch {
-    await runBatch(db, [
-      eraseMcpSecretStatement(db, transaction.verifierId, Date.now()),
-      failMcpOAuthTransactionStatement(db, transaction.transactionId),
-    ])
+    const failedAt = Date.now()
+    try {
+      await runBatch(db, [
+        ...requireMcpTransition(
+          db,
+          failMcpOAuthTransactionStatement(db, transaction.transactionId),
+          `mcp.oauth.fail:${transaction.transactionId}`,
+          failedAt,
+        ),
+        eraseMcpSecretStatement(db, transaction.verifierId, failedAt),
+      ])
+    } catch (error) {
+      // Recovery already settled this exchange and owns its verifier cleanup.
+      if (!/mcp_commit_authorized/u.test(errorText(error))) throw error
+    }
     throw new Error('mcp_reauth_required')
   }
 }

@@ -27,6 +27,7 @@ import insertCommitMcpIntent from './insert_commit_mcp_intent.sql'
 import insertCommitMcpProposal from './insert_commit_mcp_proposal.sql'
 import insertCommitMcpServerRevision from './insert_commit_mcp_server_revision.sql'
 import insertCommitMcpServerState from './insert_commit_mcp_server_state.sql'
+import insertCommitMcpTransition from './insert_commit_mcp_transition.sql'
 import insertMcpAssignment from './insert_mcp_assignment.sql'
 import insertMcpCommit from './insert_mcp_commit.sql'
 import insertMcpDefinitionIgnore from './insert_mcp_definition_ignore.sql'
@@ -87,6 +88,7 @@ export const queries = {
   insertCommitMcpProposal,
   insertCommitMcpServerRevision,
   insertCommitMcpServerState,
+  insertCommitMcpTransition,
   insertMcpAssignment,
   insertMcpCommit,
   insertMcpDefinitionIgnore,

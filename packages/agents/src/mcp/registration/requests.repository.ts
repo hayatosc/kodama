@@ -137,27 +137,26 @@ export async function updateMcpRequestReady(
   return (await runChanges(db, queries.updateMcpRequestReady, { credentialId, requestId })) > 0
 }
 
-/** Mark an MCP registration request discovered. */
-export async function updateMcpRequestDiscovered(
+/** Prepare the request and live-credential CAS for authenticated publication. */
+export function discoverMcpRequestStatement(
   db: ManagementDb,
-  requestId: string,
-  credentialId: string,
-): Promise<boolean> {
-  return (await runChanges(db, queries.updateMcpRequestDiscovered, { requestId, credentialId })) > 0
+  params: {
+    requestId: string
+    credentialId: string
+    serverId: string
+    revision: number
+    now: number
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMcpRequestDiscovered, params)
 }
 
-/** Advance a registration request bound to an operator input entry to `awaiting_owner_auth`. */
-export async function updateMcpRequestAwaitingOwnerAuth(
+/** Advance only a live initial inspection to owner authentication. */
+export function awaitMcpOwnerAuthStatement(
   db: ManagementDb,
-  sourceAgentId: string,
-  entryId: number,
-  conversationId: string,
-): Promise<void> {
-  await queries.updateMcpRequestAwaitingOwnerAuth.run(db, {
-    sourceAgentId,
-    entryId,
-    conversationId,
-  })
+  params: { requestId: string; serverId: string; revision: number; now: number },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMcpRequestAwaitingOwnerAuth, params)
 }
 
 /** List MCP requests paired with terminal OAuth transactions awaiting recovery. */

@@ -17,6 +17,19 @@ export function insertMcpCommitStatement(
   return prepareQuery(db, queries.insertMcpCommit, { operationId, createdAt })
 }
 
+/** Keep the SQLite changes() check adjacent to its CAS: a miss must roll back the whole D1 batch. */
+export function requireMcpTransition(
+  db: ManagementDb,
+  transition: D1PreparedStatement,
+  operationId: string,
+  createdAt: number,
+): D1PreparedStatement[] {
+  return [
+    transition,
+    prepareQuery(db, queries.insertCommitMcpTransition, { operationId, createdAt }),
+  ]
+}
+
 /** Fetch an MCP server registration by ID, or `undefined`. */
 export async function findMcpServerById(db: ManagementDb, serverId: string) {
   return (await queries.getMcpServerById.run(db, { serverId })) ?? undefined

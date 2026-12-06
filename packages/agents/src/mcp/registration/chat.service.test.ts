@@ -20,11 +20,10 @@ import {
   updateMcpRequestExpiresAtStatement,
   updateMcpServerRevision,
 } from '../../testing/test-db.repository.ts'
-import { completeMcpOAuth } from '../authorization/oauth.service.ts'
 import { manageMcpOAuth } from '../authorization/operations.service.ts'
 import { mcpSecretInsert, putMcpBearer } from '../authorization/vault.service.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
-import { findMcpServerById } from './catalog.repository.ts'
+import { findMcpServerById, listMcpToolsByServer } from './catalog.repository.ts'
 import {
   chatMcp,
   completeMcpRegistration,
@@ -35,11 +34,12 @@ import { rememberMcpIntent } from './intents.service.ts'
 import {
   findMcpRequestById,
   failInvalidMcpAttachment,
+  failExpiredMcpRequests,
   listUnnotifiedMcpRequests,
   markMcpDeliveryAttempt,
   markMcpRequestNotified,
 } from './requests.repository.ts'
-import * as serverWorkflows from './servers.service.ts'
+import { listMcpServerCredentials } from '../authorization/vault.repository.ts'
 
 /** Agents of the running test; a completion notice starts a model turn that outlives the test. */
 const fixtureAgents: string[] = []
@@ -211,7 +211,7 @@ async function pendingRegistration() {
   return { ...test, request, serverId: request.serverId }
 }
 
-it.each(['attach', 'oauth'])(
+it.each(['attach', 'oauth', 'loopback OAuth with pending discovery'])(
   'recovers completed %s authentication after the original permission expires without assigning',
   async (kind) => {
     const { call, evidence, fetcher, request, serverId } = await pendingRegistration()
@@ -231,6 +231,8 @@ it.each(['attach', 'oauth'])(
         completeMcpRegistration(call, env.CREDENTIAL_KEK_V1, request.requestId, credentialId),
       ).rejects.toThrow()
     } else {
+      const loopback = kind !== 'oauth'
+      let unavailable = loopback
       const issuer = 'https://auth.example.com/'
       fetcher.mockImplementation(async (input, options) => {
         const url =
@@ -265,13 +267,35 @@ it.each(['attach', 'oauth'])(
               'WWW-Authenticate': `Bearer resource_metadata="${new URL(url).origin}/metadata"`,
             },
           })
+        if (unavailable) return new Response(null, { status: 503 })
         if (!discovery) throw new Error('Missing discovery fixture')
         return discovery(input, options)
       })
       const browserNonce = 'valid-owner-session-nonce-at-least-32-characters'
       const origin = 'https://ui.example.com'
-      const started = await manageMcpOAuth(management, env.CREDENTIAL_KEK_V1, origin, {
-        operation: 'begin',
+      const loopbackRedirectUri = 'http://127.0.0.1:49152/auth/mcp/callback'
+      if (loopback)
+        await expect(
+          exports.default.mcpAuth({
+            operation: 'client-loopback',
+            serverId,
+            client: {
+              issuer,
+              clientId: 'loopback-fixture',
+              method: 'none',
+              redirectUri: loopbackRedirectUri,
+              registration: 'preregistered',
+            },
+          }),
+        ).resolves.toMatchObject({ registrationId: expect.any(String) })
+      const auth = (input: unknown) =>
+        loopback
+          ? exports.default.mcpAuth(input)
+          : manageMcpOAuth(management, env.CREDENTIAL_KEK_V1, origin, input)
+      const started = await auth({
+        ...(loopback
+          ? { operation: 'begin-loopback', loopbackRedirectUri }
+          : { operation: 'begin' }),
         requestId: request.requestId,
         serverId,
         browserNonce,
@@ -283,14 +307,37 @@ it.each(['attach', 'oauth'])(
         typeof started.authorizationUrl !== 'string'
       )
         throw new Error('Missing authorization')
-      const completed = await completeMcpOAuth(management, env.CREDENTIAL_KEK_V1, origin, {
+      const completed = await auth({
+        ...(loopback
+          ? { operation: 'complete-loopback', loopbackRedirectUri }
+          : { operation: 'complete' }),
         state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
         browserNonce,
         code: 'code',
       })
-      if (completed.status !== 'completed') throw new Error('Authentication failed')
+      expect(completed).toMatchObject({
+        status: 'completed',
+        requestId: request.requestId,
+        ...(loopback ? { discovery: 'pending' } : {}),
+      })
+      if (
+        !completed ||
+        typeof completed !== 'object' ||
+        !('credentialId' in completed) ||
+        typeof completed.credentialId !== 'string'
+      )
+        throw new Error('Missing credential')
       credentialId = completed.credentialId
-      // Simulate stopping after the atomic OAuth completion, before the facade resumes discovery.
+      if (loopback) {
+        expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+          status: 'ready_for_discovery',
+          credentialId,
+        })
+        expect(await listMcpServerCredentials(management, serverId)).toMatchObject([
+          { credentialId, status: 'active' },
+        ])
+        unavailable = false
+      }
     }
     await updateMcpRequestExpiresAt(management, {
       requestId: request.requestId,
@@ -301,7 +348,7 @@ it.each(['attach', 'oauth'])(
     expect(recovered).toMatchObject({ status: 'discovered', credentialId })
     expect(recovered?.notifiedAt).toBeTypeOf('number')
     await recoverMcpRegistrations(call, env.CREDENTIAL_KEK_V1)
-    expect(exchanges).toBe(kind === 'oauth' ? 1 : 0)
+    expect(exchanges).toBe(kind === 'attach' ? 0 : 1)
     expect(
       await listMcpAssignmentsByAgent(management, { agentId: evidence.sourceAgentId }),
     ).toEqual([])
@@ -355,24 +402,97 @@ it.each([401, 403, 503])(
   },
 )
 
-it('does not resurrect a failed attachment when an in-flight discovery returns', async () => {
-  const { call, request, fetcher, attach, credentialId } = await attachedRegistration()
-  await manageMcpOAuth(management, env.CREDENTIAL_KEK_V1, '', attach)
+it.each([false, true])(
+  'preserves the catalog when in-flight discovery loses the credential (failed request: %s)',
+  async (failRequest) => {
+    const { call, request, fetcher, attach, credentialId, serverId } = await attachedRegistration()
+    await manageMcpOAuth(management, env.CREDENTIAL_KEK_V1, '', attach)
+    const before = await findMcpServerById(management, serverId)
+    const tools = await listMcpToolsByServer(management, serverId)
+    expect(tools).toHaveLength(1)
+    const original = fetcher.getMockImplementation()
+    if (!original) throw new Error('Missing discovery fixture')
+    const listed = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    fetcher.mockImplementation(async (input, options) => {
+      if (typeof options?.body === 'string' && options.body.includes('tools/list')) {
+        listed.resolve()
+        await resume.promise
+        const rpc: { id: number } = JSON.parse(options.body)
+        return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { tools: [] } })
+      }
+      return original(input, options)
+    })
+    const discovering = completeMcpRegistration(
+      call,
+      env.CREDENTIAL_KEK_V1,
+      request.requestId,
+      credentialId,
+    )
+    await listed.promise
+    await updateCredentialStatus(management, { credentialId, status: 'revoked' })
+    if (failRequest)
+      expect(await failInvalidMcpAttachment(management, request.requestId)).toBe(true)
+    resume.resolve()
+    await expect(discovering).rejects.toThrow('mcp_registration_changed')
+    expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+      status: failRequest ? 'failed' : 'ready_for_discovery',
+    })
+    expect(await findMcpServerById(management, serverId)).toEqual(before)
+    expect(await listMcpToolsByServer(management, serverId)).toEqual(tools)
+    expect(await listMcpServerCredentials(management, serverId)).toMatchObject([
+      { credentialId, status: 'revoked' },
+    ])
+  },
+)
+
+it('returns the expired registration without publishing or offering a connection link after late initial inspection', async () => {
+  const { call, evidence, fetcher } = await fixture()
+  const input = {
+    operation: 'register',
+    name: uuidv7(),
+    endpoint: `https://${uuidv7()}.example.com/mcp`,
+  } as const
+  const intent = await rememberMcpIntent(management, evidence, input)
   const original = fetcher.getMockImplementation()
   if (!original) throw new Error('Missing discovery fixture')
-  fetcher.mockImplementation(async (input, options) => {
+  const inspected = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  fetcher.mockImplementation(async (url, options) => {
     if (typeof options?.body === 'string' && options.body.includes('tools/list')) {
-      await updateCredentialStatus(management, { credentialId, status: 'revoked' })
-      expect(await failInvalidMcpAttachment(management, request.requestId)).toBe(true)
+      inspected.resolve()
+      await resume.promise
     }
-    return original(input, options)
+    return original(url, options)
   })
-  await expect(
-    completeMcpRegistration(call, env.CREDENTIAL_KEK_V1, request.requestId, credentialId),
-  ).rejects.toThrow('mcp_registration_changed')
-  expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
+  const registering = chatMcp(
+    call,
+    env.CREDENTIAL_KEK_V1,
+    'https://ui.example.com',
+    evidence,
+    input,
+    intent,
+  )
+  await inspected.promise
+  const [request] = await listMcpRequestsBySourceAgent(management, {
+    sourceAgentId: evidence.sourceAgentId,
+  })
+  if (!request?.serverId) throw new Error('Missing request')
+  const before = await findMcpServerById(management, request.serverId)
+  await updateMcpRequestExpiresAt(management, {
+    requestId: request.requestId,
+    expiresAt: Date.now() - 1,
+  })
+  await failExpiredMcpRequests(management, Date.now())
+  resume.resolve()
+  expect(await registering).toEqual({
+    requestId: request.requestId,
+    serverId: request.serverId,
     status: 'failed',
+    assigned: false,
   })
+  expect(await findMcpServerById(management, request.serverId)).toEqual(before)
+  expect(await listMcpToolsByServer(management, request.serverId)).toEqual([])
 })
 
 it.each([true, false])(
@@ -386,6 +506,7 @@ it.each([true, false])(
     await expect(exports.default.mcpAuth(attach)).resolves.toMatchObject({
       credentialId,
       status: 'completed',
+      discovery: 'discovered',
     })
     expect(await findMcpRequestById(management, request.requestId)).toMatchObject({
       status: 'discovered',
@@ -645,14 +766,6 @@ it('reaches new notices even when an entire earlier batch keeps failing delivery
 
 it('recovers all 101 expired completed OAuth requests across bounded batches without exchange or assignment', async () => {
   const { call, evidence, request, serverId, fetcher } = await pendingRegistration()
-  // Keep 101 real D1 recoveries, but inspect this shared fixture's catalog only once.
-  // Adjacent single-request cases cover real discovery and the durable completion notice.
-  const discover = serverWorkflows.discoverMcp
-  let inspected: ReturnType<typeof discover> | undefined
-  const inspection = vi.spyOn(serverWorkflows, 'discoverMcp').mockImplementation((...args) => {
-    inspected ??= discover(...args)
-    return inspected
-  })
   const notice = vi.fn<(requestId: string) => Promise<void>>().mockResolvedValue()
   vi.spyOn(Agent.prototype, 'mcpRegistrationNotice').mockImplementation(notice)
   const { credentialId } = await putMcpBearer(
@@ -697,10 +810,6 @@ it('recovers all 101 expired completed OAuth requests across bounded batches wit
   expect(notice.mock.calls.map(([requestId]) => requestId).sort()).toEqual(
     requests.map((row) => row.requestId).sort(),
   )
-  expect(inspection).toHaveBeenCalledTimes(101)
-  expect(
-    inspection.mock.calls.every((args) => args[2] === serverId && args[3] === credentialId),
-  ).toBe(true)
   expect(
     recovered.every((row) => row.status === 'discovered' && row.credentialId === credentialId),
   ).toBe(true)

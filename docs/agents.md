@@ -1320,10 +1320,9 @@ shared spaces, the applied configuration (`kodama:config-version`, `kodama:appli
 
 ## Development
 
-Issue #26's local SQLite migration (`0003`) adds only `kodama_external_data` and
-`kodama_web_permissions` for permanent external contact and atomic one-shot permissions;
-migration `0004` replaces the permissions with `kodama_known_urls`
-(see [Public web tools](#public-web-tools)); web
+The local SQLite baseline (`packages/agents/sql/durable-object/migrations/0000_init.sql`) defines
+`kodama_external_data` and `kodama_known_urls` for permanent external contact and durable URL
+provenance (see [Public web tools](#public-web-tools)). Web
 rate limits/cooldowns are held in memory and tool execution logs rely on Pi Durable's own
 `entries` table rather than extending `kodama_usage` or management D1. Existing development state is disposable; start
 with fresh local state when resetting local databases. Current-runtime persistence, durable URL
