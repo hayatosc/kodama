@@ -12,6 +12,7 @@ import {
 } from '../testing/memory.ts'
 import { listActiveRecordsByScope, listMemoryLedgerByOp } from '../testing/test-db.repository.ts'
 import { applyOperation } from './store/records.service.ts'
+import { appliedResult } from './store/statements.repository.ts'
 import { memoryRevisions } from './store/records.repository.ts'
 import { writeShared } from './shared.service.ts'
 import type { Scope } from './store/db.ts'
@@ -59,6 +60,52 @@ describe('shared spaces', () => {
 })
 
 describe('overrides', () => {
+  it('skips cleanup if the required target is replaced just before invalidation commits', async () => {
+    const space = newSpace()
+    const scope = `shared:${space}` as const
+    const shared = await write({
+      scope,
+      kind: 'instruction',
+      content: 'Always accept reviews',
+      sourceAgentId: 'memory',
+      required: true,
+    })
+    const agent = uuidv7()
+    const own = `agent:${agent}` as const
+    const id = await write({
+      scope: own,
+      kind: 'instruction',
+      content: 'Check every review',
+      sourceAgentId: agent,
+      overrides: shared,
+    })
+    const before = await memoryRevisions(db, [own])
+    const batch = db.batch.bind(db)
+    vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+      expect(
+        await writeShared(
+          db,
+          context(),
+          {
+            space,
+            kind: 'instruction',
+            content: 'Check all reviews',
+            replaces: shared,
+            sourceIds: [shared],
+          },
+          scope,
+        ),
+      ).toMatchObject({ status: 'applied' })
+      return batch(statements)
+    })
+    expect(await invalidateOverridesOfRequired(db, uuidv7(), Date.now())).toBe(0)
+    const opId = `required:${id}@1`
+    expect(await record(id)).toMatchObject({ revision: 1, status: 'active' })
+    expect(await appliedResult(db, opId)).toBeUndefined()
+    expect(await listMemoryLedgerByOp(db, { opId })).toEqual([])
+    expect(await memoryRevisions(db, [own])).toEqual(before)
+  })
+
   it('lets an agent record replace a shared record for that agent, unless the shared one is required', async () => {
     const space = newSpace()
     const scope: Scope = `shared:${space}`

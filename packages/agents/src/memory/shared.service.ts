@@ -7,12 +7,12 @@
  *
  * @module
  */
-import { errorText } from '../lib/errors.ts'
 import { planWrite, planSupersede } from './store/record-plans.ts'
 import type { MemoryRecord, MemoryDb, RecordKind, Scope } from './store/db.ts'
 import {
   activeRecordRevision,
   activeRecordsById,
+  sharedSourceChanged,
   sharedSourceFence,
 } from './store/records.repository.ts'
 import { applyPlan, recordSharedRejection } from './store/records.service.ts'
@@ -128,7 +128,7 @@ export async function writeShared(
       return plan
     })
   } catch (error) {
-    if (!errorText(error).includes('CHECK constraint failed: shared_source_changed')) throw error
+    if (!sharedSourceChanged(error)) throw error
     return reject('a cited source changed before the shared write')
   }
 }

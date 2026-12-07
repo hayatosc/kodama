@@ -3,6 +3,7 @@
  *
  * @module
  */
+import { errorText } from '../../lib/errors.ts'
 import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
 import { RECORD_KINDS, RECORD_ORIGINS, agentScope, parseMemoryRecord, parseScope } from './db.ts'
 import type { MemoryDb, MemoryRecord, RecordKind, Scope } from './db.ts'
@@ -63,12 +64,20 @@ export async function activeRecordsById(
 }
 
 /** Abort the write batch if any source no longer has the properties that made it eligible. */
-export function sharedSourceFence(db: MemoryDb, sources: readonly MemoryRecord[]) {
+export function sharedSourceFence(
+  db: MemoryDb,
+  sources: readonly Pick<MemoryRecord, 'id' | 'scope' | 'required'>[],
+) {
   return prepareQuery(db, queries.insertSharedSourceFence, {
     sourcesJson: JSON.stringify(
       sources.map(({ id, scope, required }) => ({ id, scope, required })),
     ),
   })
+}
+
+/** Whether the batch rolled back because a shared source lost eligibility. */
+export function sharedSourceChanged(error: unknown): boolean {
+  return errorText(error).includes('CHECK constraint failed: shared_source_changed')
 }
 
 /** Contents of every active record stored under `scope`. */
