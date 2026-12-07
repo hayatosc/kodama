@@ -130,7 +130,11 @@
       )
       await onchanged(target)
       const current = newestAgent(agent, receipt)
-      if (current) loadName({ displayName: current.displayName, slug: current.slug ?? '' }, true)
+      if (current)
+        loadName(
+          { displayName: current.displayName, slug: current.slug ?? '' },
+          receipt !== undefined,
+        )
     } finally {
       renaming = false
     }

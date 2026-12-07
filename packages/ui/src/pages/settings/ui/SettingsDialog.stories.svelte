@@ -986,6 +986,41 @@
 </Story>
 
 <Story
+  name="Refused rename keeps dirty fields"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    renameAgent.mockRejectedValueOnce(new Error('Slug is already taken'))
+    return () => renameAgent.mockReset()
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const name = await canvas.findByRole('textbox', { name: '名前' })
+    const slug = canvas.getByRole('textbox', { name: 'スラッグ' })
+    const submit = canvas.getByRole('button', { name: '変更' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'New name')
+    await userEvent.clear(slug)
+    await userEvent.type(slug, 'writer')
+    await userEvent.click(submit)
+    await canvas.findByText('名前とスラッグを変更したか確認できませんでした')
+    await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
+    await expect(name).toHaveValue('New name')
+    await expect(slug).toHaveValue('writer')
+    await expect(submit).toBeEnabled()
+    await userEvent.type(slug, '-two')
+    await userEvent.click(submit)
+    await expect(renameAgent).toHaveBeenLastCalledWith({
+      agentId: ids.kodama,
+      displayName: 'New name',
+      slug: 'writer-two',
+    })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Replay subscription finish after leaving credentials"
   asChild
   beforeEach={() => {
