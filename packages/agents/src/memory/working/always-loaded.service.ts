@@ -90,13 +90,10 @@ export async function renderAlwaysLoaded(
   const agentFacts = await promptRecords(db, agentId, [own], scopes, maxLines(AGENT_FACT_BUDGET), [
     'fact',
   ])
-  const spaceOrder = (record: MemoryRecord) => scopes.indexOf(record.scope)
   const sharedRecords =
     shared.length === 0
       ? []
-      : (await promptRecords(db, agentId, shared, scopes, maxLines(SHARED_MEMORY_BUDGET))).sort(
-          (a, b) => spaceOrder(a) - spaceOrder(b),
-        )
+      : await promptRecords(db, agentId, shared, scopes, maxLines(SHARED_MEMORY_BUDGET))
 
   const skills = await visibleSkills(db, agentId)
   const tasks = await visibleTasks(db, agentId)

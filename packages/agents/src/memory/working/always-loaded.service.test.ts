@@ -300,6 +300,29 @@ describe('always-loaded budgets', () => {
     expect(text).not.toContain('Shared fact 5.')
   })
 
+  it('fits shared records by priority across spaces, not by configured space order', async () => {
+    const agentId = uuidv7()
+    const first = uuidv7()
+    const second = uuidv7()
+    const instruction = 'Priority instruction'.padEnd(600, '.')
+    await write({
+      scope: `shared:${first}`,
+      kind: 'fact',
+      content: 'Lower priority'.padEnd(600, '.'),
+      sourceAgentId: agentId,
+      importance: 0.1,
+    })
+    await write({
+      scope: `shared:${second}`,
+      kind: 'instruction',
+      content: instruction,
+      sourceAgentId: agentId,
+      importance: 0.9,
+    })
+    const { text } = await renderAlwaysLoaded(db, agentId, [first, second])
+    expect(block(text, 'SHARED').body).toEqual([`- ${instruction}`])
+  })
+
   it('applies overrides before limiting the rows a block reads', async () => {
     const agentId = uuidv7()
     const space = uuidv7()
