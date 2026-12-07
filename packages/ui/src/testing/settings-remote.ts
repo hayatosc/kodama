@@ -98,20 +98,19 @@ export const readCoverage = (credentialId: string) =>
 
 export const readCredentials = () => readNow('credentials', () => scenario.credentials)
 
-export function registerCredential(request: {
-  provider: string
-  secret: string
-}): Promise<CredentialMetadata> {
-  const template = credentialRows.find((row) => row.kind === 'api_key')
-  if (!template) throw new Error('No mock API key')
-  return answer({
-    ...template,
-    credentialId: crypto.randomUUID(),
-    provider: request.provider,
-    last4: request.secret.slice(-4),
-    createdAt: now.getTime(),
-  })
-}
+export const registerCredential = fn(
+  (request: { provider: string; secret: string }): Promise<CredentialMetadata> => {
+    const template = credentialRows.find((row) => row.kind === 'api_key')
+    if (!template) throw new Error('No mock API key')
+    return answer({
+      ...template,
+      credentialId: crypto.randomUUID(),
+      provider: request.provider,
+      last4: request.secret.slice(-4),
+      createdAt: now.getTime(),
+    })
+  },
+)
 
 export const startSubscriptionLogin = (_request: { provider: 'openai' }) =>
   answer({

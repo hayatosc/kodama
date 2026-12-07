@@ -16,6 +16,7 @@ import { toast } from '#shared/ui/toast/index.js'
 export async function report<T>(
   titles: { done: string; failed: string },
   action: () => Promise<T>,
+  oncommitted?: () => void | Promise<void>,
 ): Promise<T | undefined> {
   let result: T
   try {
@@ -24,6 +25,7 @@ export async function report<T>(
     toast(titles.failed, { description: reasonOf(failure), variant: 'destructive' })
     return undefined
   }
+  await oncommitted?.()
   toast(titles.done, { variant: 'success', duration: 4000 })
   return result
 }

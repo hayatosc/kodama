@@ -2,16 +2,18 @@
   import { page } from '$app/state'
   import { defineMeta } from '@storybook/addon-svelte-csf'
   import { expect, fn, userEvent, waitFor } from 'storybook/test'
+  import { tick } from 'svelte'
   import {
     parseSettingsHash,
     settingsHash,
     type SettingsRoute,
   } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
-  import { agentConfig, audit } from '#testing/settings-remote.js'
+  import { agentConfig, audit, registerCredential } from '#testing/settings-remote.js'
   import {
     agentRows,
     auditPage,
+    credentialRows,
     reauthCredentialRows,
     useSettings,
     type SettingsScenario,
@@ -20,6 +22,36 @@
   import SettingsDialog from './SettingsDialog.svelte'
 
   let workspaceSaves = $state(0)
+
+  let nextRead: (() => Promise<void>) | undefined
+
+  /** Hold the next response after its contents are fixed, not before its read starts. */
+  function holdNextRead() {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const waiting = fn(() => promise)
+    nextRead = waiting
+    return { waiting, release: resolve }
+  }
+
+  function deliver(): Promise<void> | undefined {
+    const wait = nextRead
+    nextRead = undefined
+    return wait?.()
+  }
+
+  const credentialChanged = fn()
+
+  /** Complete registration only when the operator has left its form. */
+  function pendingRegistration() {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    registerCredential.mockImplementationOnce(async () => {
+      await promise
+      const [credential] = credentialRows
+      if (!credential) throw new Error('Missing credential')
+      return credential
+    })
+    return resolve
+  }
 
   /** The mounted query publishes a new version only when read after the simulated save. */
   function pendingWorkspaceSave() {
@@ -36,7 +68,9 @@
         return current
       },
       refresh: async () => {
-        current = workspaceSaves ? saved : initial
+        const answer = workspaceSaves ? saved : initial
+        await deliver()
+        current = answer
       },
     })
     return () => agentConfig.mockReset()
@@ -46,9 +80,17 @@
   function pagedAudit() {
     useSettings({})
     workspaceSaves = 0
+    credentialChanged.mockClear()
     const query = audit({})
     function pageBefore(before = Infinity) {
-      const rows = auditPage.entries.slice(workspaceSaves ? 0 : 1).filter((row) => row.seq < before)
+      const rows = auditPage.entries
+        .slice(workspaceSaves || credentialChanged.mock.calls.length ? 0 : 1)
+        .map((row, i) =>
+          credentialChanged.mock.calls.length && !i
+            ? { ...row, action: 'credential.put' as const }
+            : row,
+        )
+        .filter((row) => row.seq < before)
       const entries = rows.slice(0, 2)
       return { entries, nextCursor: rows.length > 2 ? (entries.at(-1)?.seq ?? null) : null }
     }
@@ -59,7 +101,9 @@
         return before === undefined ? first : pageBefore(before)
       },
       refresh: async () => {
-        first = pageBefore()
+        const answer = pageBefore()
+        await deliver()
+        first = answer
       },
     }))
     return () => audit.mockReset()
@@ -116,7 +160,7 @@
         設定を開く
       </Button>
     {/if}
-    <SettingsDialog {workspaceSaves} />
+    <SettingsDialog {workspaceSaves} oncredentialchange={credentialChanged} />
   </div>
 {/snippet}
 
@@ -178,23 +222,23 @@
     const workspace = await canvas.findByRole('button', { name: '設定を開く' })
     workspace.focus()
     await expect(workspace).toHaveFocus()
-    const query = agentConfig(ids.kodama)
-    const refresh = fn(query.refresh)
-    agentConfig.mockClear()
-    await agentConfig.withImplementation(
-      () => ({ ...query, refresh }),
-      async () => {
-        page.url = detail
-        await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
-        await expect(agentConfig).toHaveBeenCalledWith(ids.kodama)
-        // The Forward read returned the original version. Only now does the workspace commit.
-        workspaceSaves++
-        await canvas.findByText(/別の場所でバージョン .* が保存されました/)
-        await expect(refresh).toHaveBeenCalledTimes(2)
-        await expect(await canvas.findByRole('textbox', { name: '設定（JSON）' })).toHaveValue(
-          'unsaved',
-        )
-      },
+    const forward = holdNextRead()
+    page.url = detail
+    await waitFor(() => expect(forward.waiting).toHaveBeenCalledOnce())
+    const committed = holdNextRead()
+    workspaceSaves++
+    await tick()
+    try {
+      await expect(committed.waiting).not.toHaveBeenCalled()
+      forward.release()
+      await waitFor(() => expect(committed.waiting).toHaveBeenCalledOnce())
+    } finally {
+      forward.release()
+      committed.release()
+    }
+    await canvas.findByText(/別の場所でバージョン .* が保存されました/)
+    await expect(await canvas.findByRole('textbox', { name: '設定（JSON）' })).toHaveValue(
+      'unsaved',
     )
     await waitFor(() => expect(canvasElement.querySelectorAll('dialog:modal')).toHaveLength(1))
     await expect(canvasElement.querySelector('dialog[role="alertdialog"]:modal')).toBeNull()
@@ -240,6 +284,28 @@
           'One credential per provider, with its state, last use, and expiry. Registering a key for a provider replaces its credential; the one it replaced is not listed.',
       },
     },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Registration commits after closing settings"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    credentialChanged.mockClear()
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const commit = pendingRegistration()
+    await userEvent.type(await canvas.findByLabelText('キー'), 'storybook-only')
+    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    page.url = new URL('/', page.url.href)
+    await canvas.findByRole('button', { name: '設定を開く' })
+    await expect(credentialChanged).not.toHaveBeenCalled()
+    commit()
+    await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
   }}
 >
   {@render screen()}
@@ -368,8 +434,22 @@
     page.url = new URL('/', auditUrl)
     await closed
     await canvas.findByRole('button', { name: '設定を開く' })
-    workspaceSaves++
+    const forward = holdNextRead()
     page.url = auditUrl
+    await waitFor(() => expect(forward.waiting).toHaveBeenCalledOnce())
+    const committed = holdNextRead()
+    workspaceSaves++
+    await tick()
+    try {
+      await expect(committed.waiting).not.toHaveBeenCalled()
+      await expect(await more()).toBeDisabled()
+      forward.release()
+      await waitFor(() => expect(committed.waiting).toHaveBeenCalledOnce())
+      await expect(await more()).toBeDisabled()
+    } finally {
+      forward.release()
+      committed.release()
+    }
     await canvas.findByText('config.update')
     await expect(canvas.queryByText('credential.put')).toBeNull()
     await expect(canvas.queryByText('agent.pause')).toBeNull()
@@ -377,6 +457,29 @@
     await canvas.findByText('agent.pause')
     await canvas.findByText('credential.put')
     await expect(canvas.getAllByRole('row')).toHaveLength(5)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Registration commits after navigating to Audit"
+  asChild
+  beforeEach={pagedAudit}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const commit = pendingRegistration()
+    await userEvent.type(await canvas.findByLabelText('キー'), 'storybook-only')
+    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'さらに読み込む' }))
+    await expect(await canvas.findByText('credential.put')).toBeVisible()
+    await expect(canvas.getAllByRole('row')).toHaveLength(4)
+    commit()
+    await waitFor(() => expect(canvas.getAllByRole('row')).toHaveLength(3))
+    await expect(canvas.getAllByRole('row')[1]).toHaveTextContent('credential.put')
+    await expect(canvas.queryByText('agent.pause')).toBeNull()
+    await expect(credentialChanged).toHaveBeenCalledOnce()
   }}
 >
   {@render screen()}

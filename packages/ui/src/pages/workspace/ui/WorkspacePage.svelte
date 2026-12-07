@@ -9,6 +9,7 @@
   import { Composer } from '#features/compose-message/index.js'
   import { announce } from '#shared/lib/announce.js'
   import { reasonOf } from '#shared/lib/failure.js'
+  import { createQueryRefresh } from '#shared/lib/query-refresh.js'
   import { readAgain } from '#shared/lib/read-again.js'
   import {
     parseSettingsHash,
@@ -56,7 +57,10 @@
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
 
-  let { onsettingssaved }: { onsettingssaved: () => void } = $props()
+  let {
+    onsettingssaved,
+    credentialChanges,
+  }: { onsettingssaved: () => void; credentialChanges: number } = $props()
 
   /** How often the registry, visible approvals, and operations are read again. */
   const REGISTRY_REFRESH_MS = 30_000
@@ -65,6 +69,7 @@
 
   const registry = workspace()
   const firstAgent = missingSeedProviders()
+  const seedReads = createQueryRefresh<void>(() => firstAgent)
   const tools = catalog()
 
   const summaries = $derived(registry.current?.agents ?? [])
@@ -267,7 +272,15 @@
     void readAgain(registry)
     void readAgain(tools)
     if (currentAgentId) reloads.reload(currentAgentId)
-    else void readAgain(firstAgent)
+    else void seedReads.refresh()
+  })
+
+  $effect(() => {
+    if (credentialChanges > 0) {
+      untrack(() => {
+        if (!mainAgentId) void seedReads.refresh()
+      })
+    }
   })
 
   let creatingFirst = $state(false)
@@ -281,7 +294,7 @@
         description: reasonOf(error),
         variant: 'destructive',
       })
-      void readAgain(firstAgent)
+      void seedReads.refresh()
     } finally {
       creatingFirst = false
     }
@@ -591,7 +604,7 @@
       {/if}
       <Empty.Content>
         {#if firstAgent.error}
-          <Button size="sm" variant="secondary" onclick={() => void readAgain(firstAgent)}
+          <Button size="sm" variant="secondary" onclick={() => void seedReads.refresh()}
             >再試行</Button
           >
         {:else if ready}

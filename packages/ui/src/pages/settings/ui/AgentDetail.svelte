@@ -33,9 +33,11 @@
     SLUG_PATTERN,
   } from '../model/admin.js'
   import { report } from '../model/feedback.js'
+  import { configReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
 
-  let { agentId }: { agentId: string } = $props()
+  let { agentId, oncommitted }: { agentId: string; oncommitted: (id: string) => Promise<void> } =
+    $props()
   const writes = requestIds()
   const rollbacks = requestIds()
 
@@ -113,6 +115,7 @@
       const renamed = await report(
         { done: '名前とスラッグを変更しました', failed: '名前とスラッグを変更できませんでした' },
         () => renameAgent({ agentId, ...renameFields }),
+        () => oncommitted(agentId),
       )
       if (renamed) loadName({ displayName: renamed.displayName, slug: renamed.slug ?? '' }, true)
     } finally {
@@ -123,8 +126,8 @@
   async function reload(): Promise<void> {
     reloading = true
     try {
-      await loaded.refresh()
-      editing = undefined
+      await configReads.refresh(agentId)
+      if (!loaded.error) editing = undefined
     } finally {
       reloading = false
     }
@@ -144,6 +147,7 @@
       const saved = await report(
         { done: '新しいバージョンを保存しました', failed: '保存できませんでした' },
         () => writeConfig({ requestId: writes.for(inputs), ...inputs }),
+        () => oncommitted(agentId),
       )
       if (saved) {
         writes.done()
@@ -159,6 +163,7 @@
     return report(
       { done: `${MOVE_WORDS[action]}しました`, failed: `${MOVE_WORDS[action]}できませんでした` },
       () => moveAgent({ agentId, action }),
+      () => oncommitted(agentId),
     )
   }
 
@@ -167,6 +172,7 @@
     const done = await report(
       { done: `バージョン ${toVersion} の内容に戻しました`, failed: '戻せませんでした' },
       () => rollbackConfig({ requestId: rollbacks.for(inputs), ...inputs }),
+      () => oncommitted(agentId),
     )
     if (done) rollbacks.done()
   }
@@ -186,7 +192,7 @@
     <ReadFailed
       title="このエージェントを読み込めませんでした"
       error={loaded.error}
-      onretry={() => readAgain(loaded)}
+      onretry={() => configReads.refresh(agentId)}
     />
   {/if}
 

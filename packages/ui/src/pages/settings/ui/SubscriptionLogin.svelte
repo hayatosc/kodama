@@ -9,6 +9,8 @@
   import { CALLBACK_PREFIX, isCallbackAddress, loginFailure } from '../model/admin.js'
   import type { SubscriptionLoginStart } from '@kodama/agents/protocol'
 
+  let { oncommitted }: { oncommitted: () => void } = $props()
+
   /** The sign-in under way. */
   let pending: SubscriptionLoginStart | undefined = $state.raw()
   let callbackUrl = $state('')
@@ -54,6 +56,7 @@
     finishing = true
     try {
       await finishSubscriptionLogin({ login: current.login, callbackUrl })
+      oncommitted()
       // A sign-in started while this one was finishing stays on the form.
       if (pending === current) {
         pending = undefined

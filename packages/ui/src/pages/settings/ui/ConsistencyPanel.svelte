@@ -10,6 +10,8 @@
   import { report } from '../model/feedback.js'
   import ReadFailed from './ReadFailed.svelte'
 
+  let { oncommitted }: { oncommitted: () => void } = $props()
+
   const latest = consistency()
   const agents = adminAgents()
   const name = $derived(namesOf(agents.current ?? [], []))
@@ -24,8 +26,10 @@
   async function run(): Promise<void> {
     running = true
     try {
-      await report({ done: 'チェックしました', failed: 'チェックできませんでした' }, () =>
-        runConsistency(),
+      await report(
+        { done: 'チェックしました', failed: 'チェックできませんでした' },
+        () => runConsistency(),
+        oncommitted,
       )
     } finally {
       running = false

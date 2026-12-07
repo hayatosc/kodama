@@ -13,7 +13,6 @@
   } from '@lucide/svelte'
   import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
-  import { readAgain } from '#shared/lib/read-again.js'
   import {
     parseSettingsHash,
     SECTIONS,
@@ -25,8 +24,8 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
-  import { adminAgents, agentConfig } from '../api/settings.remote.js'
   import { SECTION_WORDS } from '../model/sections.js'
+  import { configReads, readChangedAgent, registryReads } from '../model/settings-reads.js'
   import AgentDetail from './AgentDetail.svelte'
   import AgentsPanel from './AgentsPanel.svelte'
   import AuditPanel from './AuditPanel.svelte'
@@ -35,7 +34,20 @@
   import UsagePanel from './UsagePanel.svelte'
   import type { Component } from 'svelte'
 
-  let { workspaceSaves = 0 }: { workspaceSaves?: number } = $props()
+  let {
+    workspaceSaves = 0,
+    oncredentialchange,
+  }: { workspaceSaves?: number; oncredentialchange?: () => void } = $props()
+
+  let settingsWrites = $state(0)
+  function agentCommitted(id: string): Promise<void> {
+    settingsWrites++
+    return readChangedAgent(id)
+  }
+  function credentialCommitted(): void {
+    settingsWrites++
+    oncredentialchange?.()
+  }
 
   const ICONS: Record<Section, Component> = {
     agents: Bot,
@@ -68,8 +80,8 @@
   $effect(() => {
     if (visibleRevision !== undefined) {
       untrack(() => {
-        void readAgain(adminAgents())
-        if (agentId) void readAgain(agentConfig(agentId))
+        void registryReads.refresh()
+        if (agentId) void configReads.refresh(agentId)
       })
     }
   })
@@ -194,18 +206,21 @@
           {#if agentId}
             <!-- A view per agent, so no draft of one agent's settings or name reaches another. -->
             {#key agentId}
-              <AgentDetail {agentId} />
+              <AgentDetail {agentId} oncommitted={agentCommitted} />
             {/key}
           {:else if section === 'agents'}
-            <AgentsPanel onopen={(id) => show({ section: 'agents', agentId: id })} />
+            <AgentsPanel
+              oncommitted={agentCommitted}
+              onopen={(id) => show({ section: 'agents', agentId: id })}
+            />
           {:else if section === 'credentials'}
-            <CredentialsPanel />
+            <CredentialsPanel oncommitted={credentialCommitted} />
           {:else if section === 'usage'}
             <UsagePanel />
           {:else if section === 'audit'}
-            <AuditPanel {visibleRevision} />
+            <AuditPanel visibleRevision={open ? workspaceSaves + settingsWrites : undefined} />
           {:else if section === 'consistency'}
-            <ConsistencyPanel />
+            <ConsistencyPanel oncommitted={() => settingsWrites++} />
           {/if}
         {/if}
       </div>

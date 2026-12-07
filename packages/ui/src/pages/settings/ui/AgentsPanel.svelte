@@ -1,6 +1,5 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { readAgain } from '#shared/lib/read-again.js'
   import { settingsHash } from '#shared/lib/settings-route.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -16,14 +15,17 @@
     type LifecycleMove,
   } from '../model/admin.js'
   import { report } from '../model/feedback.js'
+  import { registryReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
     onopen,
+    oncommitted,
   }: {
     /** An agent's name was chosen, to show its details. */
     onopen: (agentId: string) => void
+    oncommitted: (agentId: string) => Promise<void>
   } = $props()
 
   const agents = adminAgents()
@@ -35,6 +37,7 @@
         failed: `${agent.displayName} を${MOVE_WORDS[action]}できませんでした`,
       },
       () => moveAgent({ agentId: agent.agentId, action }),
+      () => oncommitted(agent.agentId),
     )
   }
 
@@ -51,7 +54,7 @@
     <ReadFailed
       title="エージェントを読み込めませんでした"
       error={agents.error}
-      onretry={() => readAgain(agents)}
+      onretry={() => registryReads.refresh()}
     />
   {/if}
 

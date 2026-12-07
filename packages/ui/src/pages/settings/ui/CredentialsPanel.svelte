@@ -31,6 +31,8 @@
   import SubscriptionLogin from './SubscriptionLogin.svelte'
   import type { CredentialMetadata } from '@kodama/agents/protocol'
 
+  let { oncommitted }: { oncommitted: () => void } = $props()
+
   const list = credentials()
   const agents = adminAgents()
   const registrations = requestIds()
@@ -68,6 +70,7 @@
       const done = await report(
         { done: '認証情報を登録しました', failed: '認証情報を登録できませんでした' },
         () => registerCredential({ requestId: registrations.for(inputs), ...inputs }),
+        oncommitted,
       )
       if (done) {
         registrations.done()
@@ -86,6 +89,7 @@
     revokingNow = true
     try {
       await revokeCredential(credential.credentialId)
+      oncommitted()
       toast('失効させました', { variant: 'success', duration: 4000 })
     } catch (error) {
       // A later step can fail after the key is erased; a fresh read of the list tells which.
@@ -98,12 +102,13 @@
           description: reasonOf(error),
           variant: 'destructive',
         })
-      else if (now.status === 'revoked')
+      else if (now.status === 'revoked') {
+        oncommitted()
         toast('失効させましたが、一部の後処理に失敗しました', {
           description: reasonOf(error),
           variant: 'destructive',
         })
-      else toast('失効できませんでした', { description: reasonOf(error), variant: 'destructive' })
+      } else toast('失効できませんでした', { description: reasonOf(error), variant: 'destructive' })
     } finally {
       revokingNow = false
     }
@@ -127,7 +132,7 @@
     </Callout.Root>
   {/each}
 
-  <SubscriptionLogin bind:this={login} />
+  <SubscriptionLogin bind:this={login} {oncommitted} />
 
   <Card.Root>
     <Card.Header>

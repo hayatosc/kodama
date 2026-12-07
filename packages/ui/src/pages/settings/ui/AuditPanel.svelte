@@ -5,6 +5,7 @@
   import * as Table from '#shared/ui/table/index.js'
   import { adminAgents, audit, credentials } from '../api/settings.remote.js'
   import { auditDetail, auditTarget, formatTime, namesOf } from '../model/admin.js'
+  import { firstAuditReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
 
   let { visibleRevision }: { visibleRevision: number | undefined } = $props()
@@ -17,7 +18,7 @@
     if (visibleRevision === undefined) return
     // Older cursors belong to the previous first page, not to its refreshed boundary.
     cursors = [undefined]
-    untrack(() => void readAgain(first))
+    untrack(() => void firstAuditReads.refresh())
   })
 
   const agents = adminAgents()
@@ -64,14 +65,14 @@
     <ReadFailed
       title="監査ログを読み込めませんでした"
       error={failed.error}
-      onretry={() => readAgain(failed)}
+      onretry={() => (failed === first ? firstAuditReads.refresh() : readAgain(failed))}
     />
   {:else if last?.current?.nextCursor}
     {@const next = last.current.nextCursor}
     <div>
       <Button
         variant="secondary"
-        disabled={first.loading}
+        disabled={firstAuditReads.pending() || first.loading}
         onclick={() => (cursors = [...cursors, next])}>さらに読み込む</Button
       >
     </div>

@@ -69,15 +69,12 @@ export const renameAgent = command(
     slug: v.optional(v.union([Slug, v.literal('')])),
   }),
   async ({ agentId, displayName, slug }) => {
-    const renamed = await attempt(() =>
+    return attempt(() =>
       agentService().renameAgent(agentId, {
         ...(displayName === undefined ? {} : { displayName }),
         ...(slug === undefined ? {} : { slug: slug === '' ? null : slug }),
       }),
     )
-    void adminAgents().refresh()
-    void agentConfig(agentId).refresh()
-    return renamed
   },
 )
 
@@ -89,7 +86,7 @@ export const moveAgent = command(
   v.object({ agentId: AgentId, action: LifecycleAction }),
   async ({ agentId, action }) => {
     const rpc = agentService()
-    const moved = await attempt(() => {
+    return attempt(() => {
       switch (action) {
         case 'pause':
           return rpc.pauseAgent(agentId)
@@ -103,9 +100,6 @@ export const moveAgent = command(
           return rpc.deleteAgent(agentId)
       }
     })
-    void adminAgents().refresh()
-    void agentConfig(agentId).refresh()
-    return moved
   },
 )
 
@@ -133,7 +127,7 @@ export const writeConfig = command(
     }
     const settings = v.safeParse(SettingsObject, parsed)
     if (!settings.success) error(400, 'Settings must be a JSON object')
-    const result = await attempt(() =>
+    return attempt(() =>
       agentService().updateConfig(agentId, {
         requestId,
         expectedVersion,
@@ -141,9 +135,6 @@ export const writeConfig = command(
         ...(comment ? { comment } : {}),
       }),
     )
-    void agentConfig(agentId).refresh()
-    void adminAgents().refresh()
-    return result
   },
 )
 
@@ -156,16 +147,13 @@ export const rollbackConfig = command(
     expectedVersion: Version,
   }),
   async ({ requestId, agentId, toVersion, expectedVersion }) => {
-    const result = await attempt(() =>
+    return attempt(() =>
       agentService().rollbackConfig(agentId, {
         requestId,
         toVersion,
         expectedVersion,
       }),
     )
-    void agentConfig(agentId).refresh()
-    void adminAgents().refresh()
-    return result
   },
 )
 
