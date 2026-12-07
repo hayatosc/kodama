@@ -9,6 +9,7 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import { context, db } from '../../testing/memory.ts'
 import { listMemoryLedgerByOp } from '../../testing/test-db.repository.ts'
 import { TASK_ARCHIVE_DAYS, TASK_LIST_LIMIT } from '../tasks.ts'
+import { appliedResult } from './statements.repository.ts'
 import {
   curateTasks,
   listTaskProgress,
@@ -160,6 +161,64 @@ describe('task progress store', () => {
           detailJson: '{"reason":"changed_during_write"}',
         },
       ])
+    },
+  )
+
+  it.each(['reopen', 'archive'] as const)(
+    'counts no new archive when a competing %s commits just before curation',
+    async (winner) => {
+      const agentId = uuidv7()
+      const now = -40 * DAY
+      const task = {
+        agentId,
+        slug: 'deploy',
+        title: 'Deploy',
+        status: 'completed',
+        summary: 'Finished',
+        body: 'Deployed.',
+      } as const
+      await writeTaskProgress(db, context(now - (TASK_ARCHIVE_DAYS + 1) * DAY), task)
+      const batch = db.batch.bind(db)
+      vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+        if (winner === 'archive') {
+          expect(await curateTasks(db, 'winning-archive', now)).toBe(1)
+        } else {
+          expect(
+            (
+              await writeTaskProgress(db, context(now), {
+                ...task,
+                status: 'in_progress',
+                revision: 1,
+              })
+            ).status,
+          ).toBe('applied')
+        }
+        return batch(statements)
+      })
+      expect(await curateTasks(db, 'losing-archive', now)).toBe(0)
+      expect(await readTaskProgress(db, agentId, task.slug)).toMatchObject({
+        status: winner === 'reopen' ? 'in_progress' : 'archived',
+        revision: 2,
+      })
+      const key = `${agentId}/${task.slug}`
+      const opId = `curate-task:${key}@1`
+      if (winner === 'reopen') {
+        expect(await listMemoryLedgerByOp(db, { opId })).toMatchObject([
+          {
+            action: 'conflict',
+            target: 'task',
+            targetId: key,
+            actor: 'consolidation',
+            runId: 'losing-archive',
+            detailJson: '{"reason":"changed_during_write"}',
+          },
+        ])
+        expect(await appliedResult(db, opId)).toBeUndefined()
+      } else {
+        expect(await listMemoryLedgerByOp(db, { opId })).toMatchObject([
+          { action: 'task_archived' },
+        ])
+      }
     },
   )
 

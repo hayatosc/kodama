@@ -123,7 +123,7 @@ export async function writeTaskProgress(
       ),
       bumpScope(db, context, agentScope(write.agentId)),
     ]
-    return { result, statements, claim: { target: 'task', id: key } }
+    return { result, statements, claim: { target: 'task', id: key, operation: 'task_write' } }
   })
 }
 
@@ -131,6 +131,7 @@ export async function writeTaskProgress(
 export async function curateTasks(db: MemoryDb, runId: string, now: number): Promise<number> {
   const before = now - TASK_ARCHIVE_DAYS * DAY_MS
   const rows = await listCompletedTasksBefore(db, before, CURATE_BATCH)
+  let archived = 0
   for (const row of rows) {
     const key = taskKey(row.agentId, row.slug)
     const context: OperationContext = {
@@ -140,7 +141,7 @@ export async function curateTasks(db: MemoryDb, runId: string, now: number): Pro
       actor: 'consolidation',
       now,
     }
-    await applyPlan(db, context, async (): Promise<Plan> => {
+    const outcome = await applyPlan(db, context, async (): Promise<Plan> => {
       const current = await readTaskProgress(db, row.agentId, row.slug)
       if (current === undefined || current.revision !== row.revision) {
         return conflict(db, context, key, 'target_changed', 'task')
@@ -160,8 +161,9 @@ export async function curateTasks(db: MemoryDb, runId: string, now: number): Pro
         recordLedger(db, context, 'task_archived', key, {}, 'task'),
         bumpScope(db, context, agentScope(row.agentId)),
       ]
-      return { result, statements }
+      return { result, statements, claim: { target: 'task', id: key, operation: 'task_archived' } }
     })
+    if (outcome.status === 'applied' && !outcome.replayed) archived++
   }
-  return rows.length
+  return archived
 }

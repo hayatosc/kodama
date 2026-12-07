@@ -168,7 +168,7 @@ async function commitPlan(
     if (target !== undefined) {
       const reason = duplicate ? 'duplicate' : 'changed_during_write'
       const audit =
-        target.target === 'task'
+        target.target === 'task' && target.operation === 'task_write'
           ? taskWriteConflict(db, context, target.id, reason)
           : conflict(db, context, target.id, reason, target.target)
       const pending = context.beforeBatch?.()
