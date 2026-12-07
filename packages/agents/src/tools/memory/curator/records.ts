@@ -71,6 +71,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
       importance: IMPORTANCE,
       sourceEntryFrom: ENTRY,
       sourceEntryTo: ENTRY,
+      overrides: OVERRIDES,
     }),
     operation: (args, job, now) => ({
       type: 'supersede',

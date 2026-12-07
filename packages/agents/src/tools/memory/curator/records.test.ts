@@ -8,7 +8,15 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runInDurableObject } from 'cloudflare:test'
 import { jobId } from '../../../memory/jobs.ts'
 import { EXTRACTION_READ_KEY } from '../../../agent/local-db/memory.repository.ts'
-import { context, db, memoryAgent, record, runScriptedJob, write } from '../../../testing/memory.ts'
+import {
+  context,
+  db,
+  memoryAgent,
+  record,
+  renderedAlwaysLoaded,
+  runScriptedJob,
+  write,
+} from '../../../testing/memory.ts'
 import { listMemoryRecordsByContent } from '../../../testing/test-db.repository.ts'
 import { applyOperation } from '../../../memory/store/records.service.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from '../../../testing/model.ts'
@@ -245,6 +253,38 @@ describe('consolidation tools', () => {
       ),
     )
     expect(none.outputs[0]).toBe('No active records.')
+  })
+
+  it('validates and preserves a shared override when superseding the local instruction', async () => {
+    const owner = uuidv7()
+    const scope = `agent:${owner}` as const
+    const space = `team-${owner}`
+    const shared = await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: 'Use the team default',
+      sourceAgentId: 'memory',
+    })
+    const oldId = await write({
+      scope,
+      kind: 'instruction',
+      content: 'Use the local exception',
+      sourceAgentId: owner,
+      overrides: shared,
+    })
+    const args = { oldId, oldRevision: 1, kind: 'instruction', content: 'Keep the local exception' }
+    const { outputs } = await runScriptedJob({ kind: 'consolidate', scope, day }, [
+      { name: 'memory_supersede', arguments: { ...args, overrides: '' } },
+      { name: 'memory_supersede', arguments: { ...args, overrides: shared } },
+    ])
+    expect(outputs[0]).toContain('overrides')
+    expect(outputs[1]).toMatch(/^applied /)
+    const replaced = await record(oldId)
+    expect(replaced?.status).toBe('superseded')
+    expect(await record(replaced?.supersededBy ?? '')).toMatchObject({ overrides: shared })
+    const prompt = await renderedAlwaysLoaded(owner, [space])
+    expect(prompt).toContain(args.content)
+    expect(prompt).not.toContain('Use the team default')
   })
 
   it('refuses list_records and shared_write outside a consolidate job', async () => {
