@@ -15,9 +15,7 @@ Run these from `packages/ui`:
   the `AGENT_SERVICE` binding finds it through the local dev registry. Without Access settings the
   operator is `dev`; without the agents Worker the page says it cannot connect.
 - `pnpm build` / `pnpm run deploy`: build the Worker into `.svelte-kit/cloudflare`, and deploy it with
-  Wrangler. Before deploying, set `vars.ACCESS_TEAM_DOMAIN` and `vars.ACCESS_AUD` in `wrangler.jsonc`
-  to the team domain and application audience from Cloudflare Access. Wrangler deploys those config
-  values over dashboard variables; with either value empty, the Worker refuses every request.
+  Wrangler. Complete the first-deployment setup below before running `deploy`.
 - `pnpm storybook`: start Storybook on port 6006.
 - `pnpm build-storybook`: build the static Storybook into `storybook-static/`.
 - `pnpm typecheck`: run `svelte-kit sync` and `rsvelte-check --tsgo`.
@@ -25,6 +23,31 @@ Run these from `packages/ui`:
 - `pnpm test`: run the unit tests.
 
 Format from the repository root with `pnpm format` (Vite+ formats all files including `.svelte`).
+
+## First UI deployment
+
+1. Choose a hostname in a zone you manage in Cloudflare (for example `kodama.example.com`). In
+   Cloudflare Zero Trust → Access → Applications, add a **self-hosted application** for that exact
+   public hostname, covering all paths. Add an **Allow** policy whose **Include → Emails** rule
+   contains only the operator's identity-provider email. Do not add an Everyone or Bypass policy.
+2. Copy the application's **Application Audience (AUD) Tag** into `vars.ACCESS_AUD` in
+   `packages/ui/wrangler.jsonc`. Copy your Zero Trust organization's team domain (from Settings →
+   Custom Pages, e.g. `my-team.cloudflareaccess.com`, without `https://` or a path) into
+   `vars.ACCESS_TEAM_DOMAIN`. Wrangler publishes these config values over dashboard variables;
+   leaving either empty makes the deployed UI refuse every request.
+3. Bind the same hostname to **`kodama-ui`**: add a top-level `routes` entry to the UI's
+   `wrangler.jsonc`, replacing the example with your hostname:
+
+   ```jsonc
+   "routes": [{ "pattern": "kodama.example.com", "custom_domain": true }],
+   ```
+
+   Keep `workers_dev: false`. Deploy the agents Worker first as described in [the agents deployment
+   guide](../../docs/agents.md), **without a public hostname or route**. Then run `pnpm run deploy`
+   from `packages/ui`. The UI reaches `kodama-agents` only through its `AGENT_SERVICE` binding.
+
+4. Open the UI hostname in a signed-out browser: Access should require sign-in, admit the operator,
+   and refuse a different identity. The UI also verifies the Access assertion's issuer and audience.
 
 ## Layout
 
