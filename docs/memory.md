@@ -389,7 +389,8 @@ and follow-up loops survive `session_mode: 'new'` context resets:
 - Working agents create or update checkpoints by lowercase `slug` (`status`: `in_progress`,
   `blocked`, `completed`, `archived`), storing a concise one-line `summary` (max 280 chars) and
   full `body` notes (max 16,000 chars) with optional optimistic-concurrency `revision` checks and
-  `task_read`.
+  `task_read`. A `task_write` revision conflict is stored with its ledger entry so replay
+  returns the same result even if the checkpoint has since changed.
 - Updating a task atomically bumps `scope_revisions` and updates the local `kodama_always_loaded`
   `tasksJson` index immediately.
 - Only concise summaries of `in_progress` and `blocked` checkpoints (capped at 20 items) load into
@@ -398,11 +399,11 @@ and follow-up loops survive `session_mode: 'new'` context resets:
 - Daily consolidation archives `completed` tasks older than 30 days.
 
 `remember` returns `accepted` with the job ID once the job is enqueued; it does not wait for the
-memory model. At most three `remember` calls are accepted per user entry, counted in
-`kodama_remember_turns`. Attribution uses the active execution's full durable input set, not the
-newest transcript entry: the last adopted owner input anchors quota and evidence. A remember
-request still needs an adopted owner input for quota attribution. Reading web pages, peer
-messages, or memories does not change learning permissions.
+memory model. At most three calls are accepted per anchor entry, counted in `kodama_remember_turns`.
+The active execution's last adopted owner input anchors both the quota and the job's evidence
+range. If the execution adopted no owner input, its last adopted input serves as the anchor instead.
+For example, a peer-only turn uses its last peer input, not an owner message from an earlier turn.
+This attribution grants no additional permissions: the agent's tool and memory policies still apply.
 
 ## Write paths
 
@@ -772,7 +773,7 @@ tool tells the memory agent why. Shared records are never rewritten in place.
 | idle delay before `extract`        | 10 minutes                                                                             | `src/agent/memory.service.ts`                   |
 | always-loaded budget               | 1,200 characters (instructions), 1,500 (facts), 1,000 (shared)                         | `working/always-loaded.service.ts`              |
 | revision check before input        | every 60 seconds at most                                                               | `working/always-loaded.service.ts`              |
-| `remember` calls per user entry    | 3                                                                                      | `working/remember.service.ts`                   |
+| `remember` calls per anchor entry  | 3                                                                                      | `working/remember.service.ts`                   |
 | `remember` content                 | at most 2,000 characters                                                               | `jobs.ts`                                       |
 | event half-life                    | 30 days                                                                                | `store/search.service.ts`                       |
 | job retries                        | 1 minute, 10 minutes, 1 hour                                                           | `src/agent/dedicated/memory/runner.ts`          |

@@ -72,6 +72,72 @@ describe('always-loaded cache revisions', () => {
     expect(rendered).toContain('Always verify checksums')
   })
 
+  it('refreshes shared instruction visibility as non-prompt overrides change', async () => {
+    const agentId = uuidv7()
+    const space = uuidv7()
+    const content = 'Use the shared build procedure'
+    const overrides = await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content,
+      sourceAgentId: agentId,
+    })
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) => {
+      const local = await openLocalDb(state.storage)
+      let clock = Date.now()
+      const memory = {
+        env,
+        agentId: () => agentId,
+        local: () => Promise.resolve(local),
+        sharedSpaces: () => Promise.resolve([space]),
+        now: () => clock,
+      }
+      const prompt = async () => {
+        clock += REVISION_CHECK_INTERVAL_MS
+        await refreshAlwaysLoadedIfChanged(memory)
+        return storedMemoryText(memory)
+      }
+      expect(await prompt()).toContain(content)
+      const event = {
+        scope: `agent:${agentId}`,
+        kind: 'event',
+        origin: 'consolidation',
+        observedAt: clock,
+        sourceAgentId: agentId,
+      } as const
+      const first = await applyOperation(db, context(clock), {
+        type: 'write',
+        record: { ...event, content: 'First event', overrides },
+      })
+      if (first.status !== 'applied') throw new Error('Expected write')
+      expect(await prompt()).not.toContain(content)
+      const second = await applyOperation(db, context(clock), {
+        type: 'supersede',
+        oldId: first.recordId,
+        oldRevision: 1,
+        record: { ...event, content: 'Second event' },
+      })
+      if (second.status !== 'applied') throw new Error('Expected replacement')
+      expect(await prompt()).toContain(content)
+      const third = await applyOperation(db, context(clock), {
+        type: 'supersede',
+        oldId: second.recordId,
+        oldRevision: 1,
+        record: { ...event, content: 'Third event', overrides },
+      })
+      if (third.status !== 'applied') throw new Error('Expected replacement')
+      expect(await prompt()).not.toContain(content)
+      await applyOperation(db, context(clock), {
+        type: 'invalidate',
+        id: third.recordId,
+        revision: 1,
+        reason: 'No longer applies',
+        evidence: event,
+      })
+      expect(await prompt()).toContain(content)
+    })
+  })
+
   it('detects a shared replacement committed between reading content and storing its revision', async () => {
     const agentId = uuidv7()
     const space = uuidv7()

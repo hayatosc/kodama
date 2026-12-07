@@ -177,3 +177,15 @@ export function conflict(
     ],
   }
 }
+
+/** Pin a rejected task_write so replay cannot overwrite a later checkpoint. */
+export function taskWriteConflict(
+  db: MemoryDb,
+  context: OperationContext,
+  targetId: string,
+  reason: string,
+): Plan {
+  const audit = conflict(db, context, targetId, reason, 'task')
+  audit.statements.unshift(insertOp(db, context, 'task_write', audit.result))
+  return audit
+}

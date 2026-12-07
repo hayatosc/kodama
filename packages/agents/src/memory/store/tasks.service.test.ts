@@ -86,6 +86,31 @@ describe('task progress store', () => {
     ).rejects.toThrow('Invalid task slug')
   })
 
+  it('replays a pre-batch conflict even after another writer creates the expected revision', async () => {
+    const agentId = uuidv7()
+    const task = {
+      agentId,
+      slug: 'deploy',
+      title: 'Deploy',
+      status: 'in_progress',
+      summary: 'Deploying',
+      body: 'Winner',
+    } as const
+    const op = context(1_000)
+    const rejected = { ...task, revision: 1, body: 'Rejected' }
+    const first = await writeTaskProgress(db, op, rejected)
+    expect(first).toEqual({ status: 'conflict', reason: 'no_task', replayed: false })
+    await writeTaskProgress(db, context(2_000), task)
+    expect(await writeTaskProgress(db, op, rejected)).toEqual({ ...first, replayed: true })
+    expect(await readTaskProgress(db, agentId, task.slug)).toMatchObject({
+      body: 'Winner',
+      revision: 1,
+    })
+    expect(await listMemoryLedgerByOp(db, { opId: op.opId })).toMatchObject([
+      { action: 'conflict', target: 'task', detailJson: '{"reason":"no_task"}' },
+    ])
+  })
+
   it.each(['archive', 'create'] as const)(
     'replays the conflict when a concurrent %s commits before task_write',
     async (winner) => {

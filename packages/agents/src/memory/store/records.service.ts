@@ -10,7 +10,13 @@ import { runBatch } from '../../lib/reylo.ts'
 import type { MemoryDb, RecordKind, RecordOrigin, Scope } from './db.ts'
 import { planCheckpoint, planDecline } from './progress-plans.ts'
 import { planInvalidate, planSupersede, planWrite } from './record-plans.ts'
-import { appliedResult, conflict, insertOp, recordLedger } from './statements.repository.ts'
+import {
+  appliedResult,
+  conflict,
+  insertOp,
+  recordLedger,
+  taskWriteConflict,
+} from './statements.repository.ts'
 import type { OperationContext, OperationResult, Plan } from './statements.repository.ts'
 
 /** A record to write. The code that builds it from a job sets the scope, origin, and evidence. */
@@ -159,17 +165,11 @@ async function commitPlan(
         ? claim
         : undefined
     if (target !== undefined) {
-      const audit = conflict(
-        db,
-        context,
-        target.id,
-        duplicate ? 'duplicate' : 'changed_during_write',
-        target.target,
-      )
-      if (target.target === 'task') {
-        // task_write need not name a revision. Pin its result so replay cannot overwrite the winner.
-        audit.statements.unshift(insertOp(db, context, 'task_write', audit.result))
-      }
+      const reason = duplicate ? 'duplicate' : 'changed_during_write'
+      const audit =
+        target.target === 'task'
+          ? taskWriteConflict(db, context, target.id, reason)
+          : conflict(db, context, target.id, reason, target.target)
       await runBatch(db, audit.statements)
       return audit.result
     }

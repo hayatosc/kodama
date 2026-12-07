@@ -29,7 +29,7 @@ import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 
-it('accepts a peer-influenced remember request with an earlier human input', async () => {
+it('anchors a peer-only remember request to the peer input, not an earlier human turn', async () => {
   const peer = await newAgentId()
   const receiver = await newAgentId()
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
@@ -62,7 +62,10 @@ it('accepts a peer-influenced remember request with an earlier human input', asy
     .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
     .find((parsed) => parsed.kind === 'remember' && parsed.content === content)
   expect(peerInput).toBeDefined()
-  expect(job).toMatchObject({ kind: 'remember' })
+  expect(job).toMatchObject({
+    kind: 'remember',
+    sourceEntries: { from: peerInput?.entryId, to: peerInput?.entryId },
+  })
   const workingCalls = fetch.mock.calls.filter(
     ([, init]) => !isMemoryAgentRequest(requestBody(init)),
   )

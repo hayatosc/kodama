@@ -49,9 +49,9 @@ export function recordId(record: NewRecord): Promise<string> {
   )
 }
 
-/** Instructions and facts are always loaded, so a change to them changes the scope's revision. */
-function affectsAlwaysLoaded(kind: RecordKind): boolean {
-  return kind === 'fact' || kind === 'instruction'
+/** A record can change the prompt directly or by hiding a shared fact or instruction. */
+function affectsAlwaysLoaded(record: { kind: RecordKind; overrides?: string | null }): boolean {
+  return record.kind === 'fact' || record.kind === 'instruction' || record.overrides != null
 }
 
 /** Rejects a candidate built on older evidence than the record it would replace. */
@@ -154,7 +154,7 @@ export async function planWrite(
     ...insertRecord(db, context, id, op.record),
     recordLedger(db, context, 'write', id, { origin: op.record.origin }),
   ]
-  if (affectsAlwaysLoaded(op.record.kind)) {
+  if (affectsAlwaysLoaded(op.record)) {
     statements.push(bumpScope(db, context, op.record.scope))
   }
   return { result, statements }
@@ -213,7 +213,7 @@ export async function planSupersede(
     ...insertRecord(db, context, id, record),
     recordLedger(db, context, 'supersede', id, { replaces: op.oldId }),
   ]
-  if (affectsAlwaysLoaded(record.kind) || affectsAlwaysLoaded(old.kind)) {
+  if (affectsAlwaysLoaded(record) || affectsAlwaysLoaded(old)) {
     statements.push(bumpScope(db, context, record.scope))
   }
   return { result, statements, claim: { target: 'record', id: op.oldId } }
@@ -249,6 +249,6 @@ export async function planInvalidate(
     ...guardedStatusUpdate(db, context, op.id, op.revision, { status: 'invalid' }),
     recordLedger(db, context, 'invalidate', op.id, { reason: op.reason }),
   ]
-  if (affectsAlwaysLoaded(old.kind)) statements.push(bumpScope(db, context, old.scope))
+  if (affectsAlwaysLoaded(old)) statements.push(bumpScope(db, context, old.scope))
   return { result, statements, claim: { target: 'record', id: op.id } }
 }

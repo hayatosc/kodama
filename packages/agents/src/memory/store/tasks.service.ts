@@ -17,6 +17,7 @@ import {
   conflict,
   insertOp,
   recordLedger,
+  taskWriteConflict,
 } from './statements.repository.ts'
 import type {
   OperationContext,
@@ -76,12 +77,11 @@ export async function writeTaskProgress(
   return applyPlan(db, context, async (): Promise<Plan> => {
     const current = await readTaskProgress(db, write.agentId, write.slug)
     if (write.revision !== undefined && (current?.revision ?? undefined) !== write.revision) {
-      return conflict(
+      return taskWriteConflict(
         db,
         context,
         key,
         current === undefined ? 'no_task' : 'target_changed',
-        'task',
       )
     }
     const nextRevision = (current?.revision ?? 0) + 1

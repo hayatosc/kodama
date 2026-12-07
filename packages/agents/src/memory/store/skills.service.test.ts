@@ -148,6 +148,7 @@ describe('skills in a working agent', () => {
         skill(agentId, `step-${index}`, 'Do it.'),
       )
       expect(written.status).toBe('applied')
+      if (index === 0) await useSkill(db, agentId, 'step-0', 1_000)
     }
 
     const listed = (await visibleSkills(db, agentId)).map((row) => row.name)
@@ -157,6 +158,16 @@ describe('skills in a working agent', () => {
     expect(listed).not.toContain('step-0')
     expect(listed).toContain('step-50')
     expect(listed).toEqual([...listed].sort((a, b) => a.localeCompare(b)))
+
+    // A use can be older than a subsequent body update. The later write must win the cutoff.
+    const updated = await writeSkill(db, context(2_000), {
+      ...skill(agentId, 'step-0', 'Updated procedure.'),
+      revision: 1,
+    })
+    expect(updated.status).toBe('applied')
+    const after = (await visibleSkills(db, agentId)).map((row) => row.name)
+    expect(after).toContain('step-0')
+    expect(after).not.toContain('step-1')
   })
 
   it('lists only its active skills and reads one with skill_read, counting the use', async () => {
