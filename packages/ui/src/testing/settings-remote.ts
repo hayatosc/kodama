@@ -136,7 +136,7 @@ export const revokeCredential = (credentialId: string) =>
 
 export const usage = () => read('usage', () => usagePage(scenario.usageIncomplete))
 
-export const audit = () => read('audit', () => scenario.audit)
+export const audit = fn((_request: { before?: number }) => read('audit', () => scenario.audit))
 
 export const consistency = () => read('consistency', () => scenario.consistency)
 

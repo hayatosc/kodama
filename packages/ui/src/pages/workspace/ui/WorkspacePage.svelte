@@ -56,6 +56,8 @@
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
 
+  let { onsettingssaved }: { onsettingssaved: () => void } = $props()
+
   /** How often the registry, visible approvals, and operations are read again. */
   const REGISTRY_REFRESH_MS = 30_000
   /** How long the details wait after the last edit before saving it as a version. */
@@ -214,6 +216,7 @@
             const applyFailed =
               stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
             applies.saved(agentId, stored.version, applyFailed)
+            onsettingssaved()
             if (applyFailed) toast('設定を反映できませんでした', { variant: 'destructive' })
             void readAgain(agentDetails(agentId))
             return { version: stored.version, result: applyFailed ? 'unapplied' : 'saved' }

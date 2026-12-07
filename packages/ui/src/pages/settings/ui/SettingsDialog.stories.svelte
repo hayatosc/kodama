@@ -8,15 +8,62 @@
     type SettingsRoute,
   } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
-  import { agentConfig } from '#testing/settings-remote.js'
+  import { agentConfig, audit } from '#testing/settings-remote.js'
   import {
     agentRows,
+    auditPage,
     reauthCredentialRows,
     useSettings,
     type SettingsScenario,
   } from '#testing/settings.js'
   import { ids } from '#testing/workspace.js'
   import SettingsDialog from './SettingsDialog.svelte'
+
+  let workspaceSaves = $state(0)
+
+  /** The mounted query publishes a new version only when read after the simulated save. */
+  function pendingWorkspaceSave() {
+    useSettings({})
+    workspaceSaves = 0
+    const query = agentConfig(ids.kodama)
+    const initial = query.current
+    if (!initial?.config) throw new Error('Missing working agent config')
+    const saved = { ...initial, config: { ...initial.config, version: initial.config.version + 1 } }
+    let current = $state.raw(initial)
+    agentConfig.mockReturnValue({
+      ...query,
+      get current() {
+        return current
+      },
+      refresh: async () => {
+        current = workspaceSaves ? saved : initial
+      },
+    })
+    return () => agentConfig.mockReset()
+  }
+
+  /** Two rows per read, with one new entry after a workspace save. */
+  function pagedAudit() {
+    useSettings({})
+    workspaceSaves = 0
+    const query = audit({})
+    function pageBefore(before = Infinity) {
+      const rows = auditPage.entries.slice(workspaceSaves ? 0 : 1).filter((row) => row.seq < before)
+      const entries = rows.slice(0, 2)
+      return { entries, nextCursor: rows.length > 2 ? (entries.at(-1)?.seq ?? null) : null }
+    }
+    let first = $state.raw(pageBefore())
+    audit.mockImplementation(({ before }) => ({
+      ...query,
+      get current() {
+        return before === undefined ? first : pageBefore(before)
+      },
+      refresh: async () => {
+        first = pageBefore()
+      },
+    }))
+    return () => audit.mockReset()
+  }
 
   const viewports = {
     desktop: { name: 'Desktop', styles: { width: '1440px', height: '900px' }, type: 'desktop' },
@@ -69,7 +116,7 @@
         設定を開く
       </Button>
     {/if}
-    <SettingsDialog />
+    <SettingsDialog {workspaceSaves} />
   </div>
 {/snippet}
 
@@ -110,7 +157,7 @@
 <Story
   name="Leave and restore agent detail"
   asChild
-  beforeEach={data()}
+  beforeEach={pendingWorkspaceSave}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
   play={async ({ canvas, canvasElement }) => {
     const detail = new URL(page.url.href)
@@ -140,6 +187,10 @@
         page.url = detail
         await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
         await expect(agentConfig).toHaveBeenCalledWith(ids.kodama)
+        // The Forward read returned the original version. Only now does the workspace commit.
+        workspaceSaves++
+        await canvas.findByText(/別の場所でバージョン .* が保存されました/)
+        await expect(refresh).toHaveBeenCalledTimes(2)
         await expect(await canvas.findByRole('textbox', { name: '設定（JSON）' })).toHaveValue(
           'unsaved',
         )
@@ -297,6 +348,37 @@
 </Story>
 
 <Story name="Audit" asChild beforeEach={data()} parameters={at({ section: 'audit' })}>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Restore paged audit after a workspace save"
+  asChild
+  beforeEach={pagedAudit}
+  parameters={at({ section: 'audit' })}
+  play={async ({ canvas }) => {
+    const auditUrl = new URL(page.url.href)
+    const more = () => canvas.findByRole('button', { name: 'さらに読み込む' })
+    await userEvent.click(await more())
+    await canvas.findByText('credential.put')
+    const dialog = canvas.getByRole('dialog')
+    const closed = new Promise((resolve) =>
+      dialog.addEventListener('close', resolve, { once: true }),
+    )
+    page.url = new URL('/', auditUrl)
+    await closed
+    await canvas.findByRole('button', { name: '設定を開く' })
+    workspaceSaves++
+    page.url = auditUrl
+    await canvas.findByText('config.update')
+    await expect(canvas.queryByText('credential.put')).toBeNull()
+    await expect(canvas.queryByText('agent.pause')).toBeNull()
+    await userEvent.click(await more())
+    await canvas.findByText('agent.pause')
+    await canvas.findByText('credential.put')
+    await expect(canvas.getAllByRole('row')).toHaveLength(5)
+  }}
+>
   {@render screen()}
 </Story>
 

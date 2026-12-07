@@ -35,6 +35,8 @@
   import UsagePanel from './UsagePanel.svelte'
   import type { Component } from 'svelte'
 
+  let { workspaceSaves = 0 }: { workspaceSaves?: number } = $props()
+
   const ICONS: Record<Section, Component> = {
     agents: Bot,
     credentials: KeyRound,
@@ -61,9 +63,10 @@
   const titleId = $props.id()
   let dialog: HTMLDialogElement | null = $state(null)
 
-  // Forward can restore a mounted editor after the workspace wrote a newer version.
+  // Forward can restore the mounted editor before a flushed workspace save has finished.
+  const visibleRevision = $derived(open ? workspaceSaves : undefined)
   $effect(() => {
-    if (open) {
+    if (visibleRevision !== undefined) {
       untrack(() => {
         void readAgain(adminAgents())
         if (agentId) void readAgain(agentConfig(agentId))
@@ -200,7 +203,7 @@
           {:else if section === 'usage'}
             <UsagePanel />
           {:else if section === 'audit'}
-            <AuditPanel />
+            <AuditPanel {visibleRevision} />
           {:else if section === 'consistency'}
             <ConsistencyPanel />
           {/if}
