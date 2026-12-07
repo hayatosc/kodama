@@ -5,6 +5,7 @@ SELECT
   redirect_uri AS redirectUri,
   metadata_json AS metadataJson,
   secret_id AS secretId,
+  (SELECT expires_at FROM credentials WHERE credential_id = secret_id) AS secretExpiresAt,
   status,
   created_at AS createdAt
 FROM mcp_oauth_clients

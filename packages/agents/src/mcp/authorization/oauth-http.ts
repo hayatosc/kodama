@@ -305,8 +305,18 @@ export async function registerMcpOAuthClient(
       v.looseObject({
         client_id: mcpClientSchema.entries.clientId,
         client_secret: v.optional(mcpClientSecretSchema),
+        client_secret_expires_at: v.optional(
+          v.pipe(
+            v.number(),
+            v.integer(),
+            v.minValue(0),
+            v.maxValue(Math.floor(Number.MAX_SAFE_INTEGER / 1_000)),
+          ),
+        ),
         token_endpoint_auth_method: v.optional(mcpClientSchema.entries.method, 'none'),
         redirect_uris: v.array(v.string()),
+        grant_types: v.optional(v.pipe(stringList, v.includes('authorization_code'))),
+        response_types: v.optional(v.pipe(stringList, v.includes('code'))),
       }),
       parseJson(decodeUtf8(await readBody(response, 65_536, signal))),
     )

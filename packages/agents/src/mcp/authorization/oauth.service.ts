@@ -40,6 +40,7 @@ import {
   mcpClientSecretPayload,
   mcpSecret,
   mcpSecretInsert,
+  requireUnexpiredMcpClientSecret,
 } from './vault.service.ts'
 
 function randomSecret() {
@@ -151,6 +152,7 @@ export async function startMcpOAuth(
   const existing = await findMcpOAuthClient(db, serverId, metadata.issuer, redirectUri)
   let client: v.InferOutput<typeof mcpClientSchema>
   let clientSecretId: string | undefined
+  let clientSecretExpiresAt = existing?.secretExpiresAt ?? null
   if (existing) {
     if (existing.status !== 'ready' || !existing.metadataJson)
       throw new Error('mcp_client_registration_required')
@@ -211,6 +213,12 @@ export async function startMcpOAuth(
       }
       if (!metadata.token_endpoint_auth_methods_supported.includes(client.method))
         throw new Error('mcp_client_binding_invalid')
+      clientSecretExpiresAt = result.client_secret_expires_at
+        ? result.client_secret_expires_at * 1_000
+        : null
+      if (clientSecretExpiresAt !== null && !result.client_secret)
+        throw new Error('mcp_client_binding_invalid')
+      requireUnexpiredMcpClientSecret(clientSecretExpiresAt)
       const envelope = result.client_secret
         ? await mcpSecretInsert(
             db,
@@ -219,6 +227,7 @@ export async function startMcpOAuth(
             'mcp_client',
             mcpClientSecretPayload(client, result.client_secret),
             now,
+            clientSecretExpiresAt,
           )
         : undefined
       clientSecretId = envelope?.credentialId
@@ -244,6 +253,7 @@ export async function startMcpOAuth(
         throw new Error('mcp_client_registration_required')
       client = v.parse(mcpClientSchema, json(committed.metadataJson))
       clientSecretId = committed.secretId ?? undefined
+      clientSecretExpiresAt = committed.secretExpiresAt
     }
   } else throw new Error('mcp_client_registration_required')
   if (
@@ -277,6 +287,9 @@ export async function startMcpOAuth(
     client,
     clientSecretId,
   }
+  const stateDigest = await digest(state)
+  const browserDigest = await digest(browserNonce)
+  requireUnexpiredMcpClientSecret(clientSecretExpiresAt)
   await runBatch(db, [
     envelope.statement,
     insertMcpOAuthTransactionStatement(db, {
@@ -284,8 +297,8 @@ export async function startMcpOAuth(
       transactionId,
       serverId,
       serverRevision: server.revision,
-      stateDigest: await digest(state),
-      browserDigest: await digest(browserNonce),
+      stateDigest,
+      browserDigest,
       bindingJson: JSON.stringify(binding),
       verifierId: envelope.credentialId,
       expiresAt: now + 600_000,

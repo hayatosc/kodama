@@ -214,6 +214,14 @@ describe('MCP OAuth transactions', () => {
   })
 
   it.each([
+    ['incompatible grant types', { grant_types: ['client_credentials'] }],
+    ['incompatible response types', { response_types: ['token'] }],
+    ['malformed grant types', { grant_types: 'authorization_code' }],
+    ['negative secret expiry', { client_secret_expires_at: -1 }],
+    ['fractional secret expiry', { client_secret_expires_at: 1.5 }],
+    ['non-numeric secret expiry', { client_secret_expires_at: '0' }],
+    ['unsafe millisecond expiry', { client_secret_expires_at: Number.MAX_SAFE_INTEGER }],
+    ['already expired secret', { client_secret_expires_at: 1 }],
     ['oversized ID', { client_id: 'x'.repeat(2_049) }],
     ['missing secret', { client_secret: undefined }],
     ['empty secret', { client_secret: '' }],
@@ -240,6 +248,89 @@ describe('MCP OAuth transactions', () => {
       expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
     },
   )
+
+  it('honors client secret expiry before consent, code exchange and refresh until explicit replacement', async () => {
+    const expiresAtSeconds = Math.floor(Date.now() / 1_000) + 60
+    const expiresAt = expiresAtSeconds * 1_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(expiresAt - 1)
+    const { server, fetcher } = await setup('', true, {
+      client_secret_expires_at: expiresAtSeconds,
+    })
+    const start = () => startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const complete = (authorizationUrl: string) =>
+      completeMcpOAuth(management, kek, origin, {
+        state: new URL(authorizationUrl).searchParams.get('state') ?? '',
+        browserNonce,
+        code: 'code',
+      })
+    const connected = await complete((await start()).authorizationUrl)
+    if (connected.status !== 'completed') throw new Error('Expected completion')
+    const pending = await start()
+    const client = await findMcpOAuthClient(
+      management,
+      server.serverId,
+      issuer,
+      pending.consent.redirectUri,
+    )
+    if (!client?.secretId) throw new Error('Expected client secret envelope')
+    expect(await findCredentialById(management, client.secretId)).toMatchObject({ expiresAt })
+    clock.mockReturnValue(expiresAt)
+    await expect(start()).rejects.toThrow('mcp_client_registration_required')
+    expect(await listMcpOAuthTransactionsByServer(management, server.serverId)).toHaveLength(2)
+    await expect(complete(pending.authorizationUrl)).rejects.toThrow('mcp_reauth_required')
+    clock.mockReturnValue(expiresAt + 3_600_000)
+    await expect(
+      authorizeMcp(
+        management,
+        kek,
+        server.serverId,
+        connected.credentialId,
+        server.endpoint,
+        AbortSignal.timeout(5_000),
+      ),
+    ).rejects.toThrow('mcp_reauth_required')
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+    await manageMcpOAuth(management, kek, origin, {
+      operation: 'client',
+      serverId: server.serverId,
+      client: {
+        issuer,
+        clientId: 'replacement',
+        method: 'none',
+        redirectUri: pending.consent.redirectUri,
+        registration: 'preregistered',
+      },
+    })
+    expect((await start()).consent.clientId).toBe('replacement')
+    expect(fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)).toHaveLength(1)
+  })
+
+  it.each([0, undefined])('treats client_secret_expires_at=%s as no expiry', async (expiry) => {
+    const { server } = await setup('', true, {
+      client_secret_expires_at: expiry,
+      grant_types: ['authorization_code'],
+      response_types: ['code'],
+    })
+    const start = () => startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const { consent } = await start()
+    const client = await findMcpOAuthClient(
+      management,
+      server.serverId,
+      issuer,
+      consent.redirectUri,
+    )
+    if (!client?.secretId) throw new Error('Expected client secret envelope')
+    expect(await findCredentialById(management, client.secretId)).toMatchObject({ expiresAt: null })
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 86_400_000)
+    const started = await start()
+    expect(
+      await completeMcpOAuth(management, kek, origin, {
+        state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
+        browserNonce,
+        code: 'code',
+      }),
+    ).toMatchObject({ status: 'completed' })
+  })
 
   it('uses the committed client and secret after a lost registration acknowledgement without replay', async () => {
     const { server, fetcher } = await setup('', true)

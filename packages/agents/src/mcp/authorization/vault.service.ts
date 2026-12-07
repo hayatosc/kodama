@@ -59,6 +59,12 @@ export function mcpClientSecretPayload(
   return JSON.stringify({ client, secret })
 }
 
+/** Expired client secrets require explicit replacement, never automatic re-registration. */
+export function requireUnexpiredMcpClientSecret(expiresAt: number | null) {
+  if (expiresAt !== null && expiresAt <= Date.now())
+    throw new Error('mcp_client_registration_required')
+}
+
 /** Release a client secret only to the exact client recorded in the transaction or token envelope. */
 export async function mcpClientSecret(
   db: ManagementDb,
@@ -82,6 +88,7 @@ export async function mcpClientSecret(
     value.client.method !== client.method
   )
     throw new Error('mcp_auth_binding_invalid')
+  requireUnexpiredMcpClientSecret(stored.row.expiresAt)
   return value.secret
 }
 
