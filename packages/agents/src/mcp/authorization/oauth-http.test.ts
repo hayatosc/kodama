@@ -39,6 +39,7 @@ it('uses challenge metadata and OIDC fallback without leaking credentials or fol
     resource: endpoint,
     metadata: {
       ...metadata,
+      authorization_response_iss_parameter_supported: false,
       token_endpoint_auth_methods_supported: ['client_secret_basic'],
       client_id_metadata_document_supported: false,
     },
