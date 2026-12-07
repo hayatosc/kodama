@@ -108,12 +108,12 @@ import updateAcknowledgeContactReceipt from './update_acknowledge_contact_receip
 import updateAcknowledgeUsage from './update_acknowledge_usage.sql'
 import updateAdvanceScheduledTaskCursor from './update_advance_scheduled_task_cursor.sql'
 import updateCancelScheduledTask from './update_cancel_scheduled_task.sql'
-import updateClearInboxBatchReservation from './update_clear_inbox_batch_reservation.sql'
 import updateConsumeDeferredCall from './update_consume_deferred_call.sql'
 import updateContactReceiptSubmission from './update_contact_receipt_submission.sql'
 import updateDecideDeferredCall from './update_decide_deferred_call.sql'
 import updateDeclineMemoryJobsOfAgent from './update_decline_memory_jobs_of_agent.sql'
 import updateDeferContact from './update_defer_contact.sql'
+import updateDeferInboxBatch from './update_defer_inbox_batch.sql'
 import updateDeferOccurrence from './update_defer_occurrence.sql'
 import updateDeletingArtifact from './update_deleting_artifact.sql'
 import updateDispatchCoalescedOutbox from './update_dispatch_coalesced_outbox.sql'
@@ -258,12 +258,12 @@ export const queries = {
   updateAcknowledgeUsage,
   updateAdvanceScheduledTaskCursor,
   updateCancelScheduledTask,
-  updateClearInboxBatchReservation,
   updateConsumeDeferredCall,
   updateContactReceiptSubmission,
   updateDecideDeferredCall,
   updateDeclineMemoryJobsOfAgent,
   updateDeferContact,
+  updateDeferInboxBatch,
   updateDeferOccurrence,
   updateDeletingArtifact,
   updateDispatchCoalescedOutbox,

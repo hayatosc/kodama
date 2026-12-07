@@ -888,6 +888,39 @@ describe('durable contact recovery', () => {
     })
   })
 
+  it('fences incoming acceptance while purge drains a held sender verification', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    const row = await outbox(sender, receiver)
+    const started = Promise.withResolvers<void>()
+    const held = Promise.withResolvers<void>()
+    await runInDurableObject(env.AGENTS.getByName(sender), (instance) => {
+      const deliver = instance.contactDelivery.bind(instance)
+      vi.spyOn(Agent.prototype, 'contactDelivery').mockImplementationOnce(async (...args) => {
+        started.resolve()
+        await held.promise
+        return deliver(...args)
+      })
+    })
+    await runInDurableObject(env.AGENTS.getByName(receiver), async (instance, state) => {
+      const accept = () => instance.acceptTrackedContact(sender, row.id)
+      const first = accept()
+      await started.promise
+      try {
+        await expect(instance.purgeStorage()).rejects.toThrow('contact_in_flight')
+        await expect(accept()).rejects.toThrow('agent_purging')
+        const drain = instance.purgeStorage()
+        held.resolve()
+        await Promise.all([drain, expect(first).rejects.toThrow('agent_purging')])
+      } finally {
+        held.resolve()
+      }
+      await expect(accept()).rejects.toThrow('agent_purging')
+      expect(await state.storage.getAlarm()).toBeNull()
+      expect((await state.storage.list()).size).toBe(0)
+    })
+  })
+
   it('retains receiver cancellation as a terminal outcome without attempting a peer cancellation itself', async () => {
     const sender = await enabled()
     const receiver = await newAgentId()

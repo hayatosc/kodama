@@ -18,7 +18,7 @@ import {
   reserveInboxBatch,
 } from './local-db/inbox.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
-import { setAlarm } from './runtime/alarms.ts'
+import { alarmAt, setAlarm } from './runtime/alarms.ts'
 import { COMPACT_AFTER_TURN_7, compactedAgent, mockModel } from '../testing/conversation.ts'
 import { withHarness } from '../testing/harness.ts'
 import { newAgentId, updateSettings } from '../testing/management.ts'
@@ -478,7 +478,7 @@ describe('event inbox', () => {
     })
   })
 
-  it('aborts an active slow turn when an event or message specifies whenBusy interrupt', async () => {
+  it('dispatches a due interrupt past a deferred new session, then admits each event once', async () => {
     const id = await newAgentId()
     await updateSettings(id, { memoryPolicy: { remember: true, extract: false } })
 
@@ -501,6 +501,7 @@ describe('event inbox', () => {
       })
       .mockImplementationOnce(async () => textResponse('Urgent interrupt handled.'))
 
+    const clock = vi.spyOn(Date, 'now')
     try {
       await exports.default.sendMessage(id, {
         requestId: 'slow-turn',
@@ -508,6 +509,16 @@ describe('event inbox', () => {
       })
       await started.promise
 
+      // Future deadlines keep native alarms out of this manually paced dispatch.
+      const queuedAt = Date.now() + 60_000
+      clock.mockReturnValue(queuedAt)
+      await exports.default.ingestEvent(id, {
+        requestId: 'deferred-new',
+        source: 'webhook',
+        sessionMode: 'new',
+        content: 'Start isolated work.',
+      })
+      clock.mockReturnValue(queuedAt + 1)
       await exports.default.ingestEvent(id, {
         requestId: 'urgent-ev',
         source: 'webhook',
@@ -515,11 +526,32 @@ describe('event inbox', () => {
         content: 'URGENT: cancel old work and handle outage.',
       })
       await wakeInbox(id)
+      const retryAt = await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const [deferred, urgent] = listAllEventInbox(local.sql)
+        expect(deferred).toMatchObject({
+          requestId: 'deferred-new',
+          state: 'queued',
+          attempts: 0,
+          batchRequestId: null,
+        })
+        expect(urgent).toMatchObject({ requestId: 'urgent-ev', state: 'admitted' })
+        const due = queuedAt + 1 + 5_000
+        expect(deferred?.nextRetryAt).toBe(due)
+        expect(alarmAt(state.storage, 'inbox')).toBe(due)
+        return due
+      })
       await waitForAnswer(id, 'urgent-ev')
+      clock.mockReturnValue(retryAt + 1)
+      await wakeInbox(id)
+      await waitForAnswer(id, 'deferred-new')
+      await wakeInbox(id)
+      expect(fetch).toHaveBeenCalledTimes(3)
 
       using slowStatus = await exports.default.submission(id, 'slow-turn')
       expect(slowStatus?.submission.status).toBe('unanswered')
     } finally {
+      clock.mockRestore()
       slowFinish.resolve(textResponse('Late'))
     }
   })

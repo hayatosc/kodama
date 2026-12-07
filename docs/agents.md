@@ -474,9 +474,10 @@ from the step in `purge_state`, and each step is idempotent and writes its own a
    usage it held. The tombstone batch deletes the usage checkpoint, and from this step on an
    ingestion batch is refused, so a page read against the old checkpoint is not counted again.
    Tombstones keep their usage history but leave the freshness of usage, which
-   counts only agents that still have an object to ingest. The object starts no new contact call once its purge starts and waits a few
-   seconds for those in flight, whose results would otherwise rearm its alarm; while one is still
-   pending, nothing is removed and the next run retries. The removal waits for a stop already
+   counts only agents that still have an object to ingest. Once purge starts, the object refuses new
+   outgoing and incoming tracked contact deliveries. It waits a few seconds for those in flight,
+   whose results could rearm its alarm. While one is still pending, nothing is removed and the next
+   run retries. The removal waits for a stop already
    reading the registry, and a stop that arrives once the purge has reached the object is refused
    without writing, so a late stop cannot recreate the storage.
 
@@ -1194,8 +1195,9 @@ provides a fast-ack ingestion boundary backed by object-local SQLite (`kodama_ev
   record in the agent’s archive. If no record proves membership, it logs and marks unconfirmed members `failed` rather than
   reporting success or repeating a potentially completed action. Check the original outcome before
   issuing a new request ID; retrying an ambiguous retained row returns `inbox_receipt_unavailable: failed`.
-- When `sessionMode` is `'new'`, dispatch defers if Pi is still busy and resets Pi's context window
-  via `root.reset()` once idle—preserving older stored entries in SQLite for extraction and `history_search`.
+- When `sessionMode` is `'new'`, dispatch defers the busy batch for five seconds and continues with
+  other due events. Once idle, dispatch resets Pi's context window via `root.reset()`, preserving
+  older entries in SQLite for extraction and `history_search`.
 - When `whenBusy` is `'interrupt'`, dispatch aborts the active Pi turn (`root.abort`) before admitting
   the batch.
 - Transient admission errors retry with exponential backoff (base 10s, max 5 attempts); permanent

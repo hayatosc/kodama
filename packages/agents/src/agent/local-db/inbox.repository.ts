@@ -254,9 +254,9 @@ export function reserveInboxBatch(db: LocalDb, batch: CoalescedInboxBatch): void
 }
 
 /** Release batch reservation before Pi admission when a `sessionMode: 'new'` wake must defer. */
-export function clearInboxBatchReservation(db: LocalDb, ids: readonly string[]): void {
+export function deferInboxBatch(db: LocalDb, ids: readonly string[], nextRetryAt: number): void {
   if (ids.length === 0) return
-  queries.updateClearInboxBatchReservation.runSync(db.sql, { idsJson: JSON.stringify(ids) })
+  queries.updateDeferInboxBatch.runSync(db.sql, { idsJson: JSON.stringify(ids), nextRetryAt })
 }
 
 /** Mark a batch of inbox items admitted into Pi with the resulting submission ID. */

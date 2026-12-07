@@ -12,7 +12,7 @@ import type { InboxEventSource } from '../protocol.ts'
 import type { CoalescedInboxBatch } from './local-db/inbox.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
 import {
-  clearInboxBatchReservation,
+  deferInboxBatch,
   coalesceInboxBatch,
   failInboxEvent,
   markInboxAdmitted,
@@ -190,11 +190,9 @@ export async function dispatchInbox(
     } catch (error) {
       if (isBusyForNewSessionError(error)) {
         await serialize(async () => {
-          clearInboxBatchReservation(local, ids)
+          deferInboxBatch(local, ids, Date.now() + 5_000)
         })
-        // Wait until the active session finishes before isolating a fresh session context.
-        await setAlarmNoLaterThan(storage, 'inbox', Date.now() + 5_000)
-        return
+        continue
       }
       await serialize(async () => {
         const accepted = await submissionOf(harness, batch.requestId)

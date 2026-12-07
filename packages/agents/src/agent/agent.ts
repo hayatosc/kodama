@@ -280,7 +280,8 @@ export class Agent extends DurableObject<AgentEnv> {
   #inboxDispatch: Promise<void> | undefined
   /** Concurrent observations share a single network operation per contact. */
   readonly #contactFlights = new Map<string, Promise<void>>()
-  readonly #receiving = new Set<{ senderAgentId: string }>()
+  /** Purge drains each acceptance; receipt retention protects each still-verifying sender. */
+  readonly #receiving = new Map<Promise<number | undefined>, string>()
   /** The network operations behind the flights, which can outlive their observers. */
   readonly #contactOperations = new Set<Promise<void>>()
   /** Set once the storage purge starts; no new contact flight may begin after it. */
@@ -1000,7 +1001,7 @@ export class Agent extends DurableObject<AgentEnv> {
           local,
           harness,
           managementDb(this.env.MANAGEMENT_DB),
-          new Set([...this.#receiving].map(({ senderAgentId }) => senderAgentId)),
+          new Set(this.#receiving.values()),
           (id) =>
             archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
         )
@@ -1627,10 +1628,11 @@ export class Agent extends DurableObject<AgentEnv> {
     senderAgentId: string,
     contactId: string,
   ): Promise<number | undefined> {
-    const receiving = { senderAgentId }
-    this.#receiving.add(receiving)
+    this.#refuseAfterPurge()
+    const receiving = this.#acceptTrackedContact(senderAgentId, contactId)
+    this.#receiving.set(receiving, senderAgentId)
     try {
-      return await this.#acceptTrackedContact(senderAgentId, contactId)
+      return await receiving
     } finally {
       this.#receiving.delete(receiving)
     }
@@ -1645,6 +1647,7 @@ export class Agent extends DurableObject<AgentEnv> {
     using delivery = await sender.contactDelivery(contactId, this.#agentId())
     const local = await this.#local
     const harness = await this.#harness
+    this.#refuseAfterPurge()
     await setAlarmNoLaterThan(this.ctx.storage, 'contact', Date.now() + 60_000)
     const receipt =
       contactReceipt(local, senderAgentId, delivery.requestId) ??
@@ -1671,6 +1674,7 @@ export class Agent extends DurableObject<AgentEnv> {
     }
     try {
       using checked = await sender.contactDelivery(contactId, this.#agentId(), true)
+      this.#refuseAfterPurge()
       await admitAgent(managementDb(this.env.MANAGEMENT_DB), this.#agentId(), 'chat')
       assertAllowed(this.#refusal)
       const { id: submissionId } = await this.#admitMessage(
@@ -2038,7 +2042,8 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.#statusSerial(async () => {
       this.#purging = true
       // A flight settling after the purge would rearm the contact alarm and recreate storage.
-      if (!(await settledWithin(this.#contactOperations, PURGE_CONTACT_WAIT_MS)))
+      const pending = [...this.#contactOperations, ...this.#receiving.keys()]
+      if (!(await settledWithin(pending, PURGE_CONTACT_WAIT_MS)))
         throw new Error(
           'contact_in_flight: a contact call is still pending; the purge retries later',
         )
