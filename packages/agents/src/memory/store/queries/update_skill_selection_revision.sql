@@ -3,7 +3,7 @@
 WITH input AS (
   SELECT :name::text AS used_name, :lastUsedAt::int AS used_at
 ), active AS (
-  SELECT name, MAX(updated_at, COALESCE(last_used_at, updated_at)) AS recency, updated_at
+  SELECT name, MAX(updated_at, COALESCE(last_used_at, updated_at)) AS recency
   FROM skills WHERE agent_id = :agentId AND status = 'active'
 ), cutoff AS (
   SELECT name, recency FROM active, input WHERE name != used_name
@@ -14,5 +14,5 @@ WHERE scope = :scope AND EXISTS (
   SELECT 1 FROM active AS used, cutoff, input
   WHERE used.name = used_name AND
     ((-used.recency, used.name) < (-cutoff.recency, cutoff.name)) !=
-    ((-MAX(used.updated_at, used_at), used.name) < (-cutoff.recency, cutoff.name))
+    ((-MAX(used.recency, used_at), used.name) < (-cutoff.recency, cutoff.name))
 );

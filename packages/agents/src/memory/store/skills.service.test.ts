@@ -192,10 +192,19 @@ describe('skills in a working agent', () => {
       expect(names).toContain('step-0')
       expect(names).not.toContain('step-1')
       expect(await readSkill(db, agentId, 'step-0')).toMatchObject({ revision: 1, useCount: 2 })
-      await useSkill(db, agentId, 'step-0', 1_002)
+      // The newer use commits while the older call is waiting to submit its batch.
+      const batch = db.batch.bind(db)
+      vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+        expect(await useSkill(db, agentId, 'step-0', 1_002)).toBe('Do it.')
+        return batch(statements)
+      })
+      expect(await useSkill(db, agentId, 'step-0', 1_000)).toBe('Do it.')
+      expect(await readSkill(db, agentId, 'step-0')).toMatchObject({
+        lastUsedAt: 1_002,
+        useCount: 4,
+      })
+      expect((await visibleSkills(db, agentId)).map((row) => row.name)).toEqual(names)
       expect(await revisions()).toEqual(promoted)
-      await useSkill(db, agentId, 'step-0', 1_000)
-      expect(await revisions()).not.toEqual(promoted)
     })
 
     // A use can be older than a subsequent body update. The later write must win the cutoff.
