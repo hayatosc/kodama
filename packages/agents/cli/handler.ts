@@ -15,7 +15,13 @@ import {
 import { MAX_ARTIFACT_BYTES } from '../src/extensions.ts'
 import type AgentService from '../src/index.ts'
 import { isUuid } from '../src/lib/uuid.ts'
-import { parseAgentRef, parseInput, parseMessage, CreateAgentSchema } from '../src/validation.ts'
+import {
+  parseAgentId,
+  parseAgentRef,
+  parseInput,
+  parseMessage,
+  CreateAgentSchema,
+} from '../src/validation.ts'
 import { readMcpInput } from './mcp-input.ts'
 import { credentialResponse } from './credentials.ts'
 
@@ -129,8 +135,6 @@ export async function handleCli(
         }),
       )
     }
-    const agentId = await agentIdOf(management, parseAgentRef(rawAgentRef))
-    if (action === 'attention') return Response.json(await service.attention(agentId))
     if (action === 'tools') {
       const input = parseInput(
         v.strictObject({
@@ -140,6 +144,10 @@ export async function handleCli(
         }),
         await request.json(),
       )
+      const agentId =
+        input.expectedVersion === undefined
+          ? await agentIdOf(management, parseAgentRef(rawAgentRef))
+          : parseAgentId(rawAgentRef)
       const base =
         input.expectedVersion === undefined
           ? await management.getConfig(agentId)
@@ -159,6 +167,8 @@ export async function handleCli(
         }),
       )
     }
+    const agentId = await agentIdOf(management, parseAgentRef(rawAgentRef))
+    if (action === 'attention') return Response.json(await service.attention(agentId))
     if (action === 'artifact-upload') {
       const form = await uploadForm(request)
       const file = form.get('file')

@@ -272,6 +272,33 @@ it('enables and disables optional tools through versioned configuration without 
   }
 })
 
+it('keeps a retryable tools edit on its original agent when its slug is reassigned', async () => {
+  const first = await newAgentId()
+  const second = await newAgentId()
+  const slug = 'movable-tools-target'
+  const post = (ref: string, expectedVersion?: number) =>
+    handleCli(
+      new Request(`http://localhost/cli/tools/${ref}`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-token' },
+        body: JSON.stringify({ requestId: 'edit', expectedVersion, tools: ['current_time'] }),
+      }),
+      'test-token',
+      exports.default,
+      exports.default,
+    )
+  await exports.default.renameAgent(first, { slug })
+  for (const ref of [slug, first.slice(0, -1)]) expect((await post(ref, 1)).status).toBe(400)
+  expect(await (await post(first, 1)).json()).toMatchObject({ version: 2 })
+  await exports.default.renameAgent(first, { slug: null })
+  await exports.default.renameAgent(second, { slug })
+  expect(await (await post(first, 1)).json()).toMatchObject({ version: 2 })
+  expect((await post(slug, 1)).status).toBe(400)
+  expect((await exports.default.getConfig(second)).version).toBe(1)
+  expect(await (await post(slug)).json()).toMatchObject({ version: 2 })
+  expect((await exports.default.getConfig(second)).settings.tools).toEqual(['current_time'])
+})
+
 it('replays the exact tools edit from its original version, even after a later config change', async () => {
   const id = await newAgentId()
   const post = (tools: string[], requestId = 'tools-retry') => {

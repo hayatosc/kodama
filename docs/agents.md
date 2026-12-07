@@ -719,11 +719,12 @@ permits `sendTo`.
 Locally, `pnpm agent tools assistant current_time contact_agent` replaces the optional tool selection
 through the versioned configuration API, preserving the other settings.
 Omit tool names to disable all optional tools. With no flags, this is a one-off edit of the
-current version with a generated request ID. For a retryable edit, read the agent's `desiredVersion`
-from `pnpm agent list` and supply both flags **on the first attempt**:
+current version with a generated request ID. For a retryable edit, copy the full `agentId` and
+`desiredVersion` from `pnpm agent list` and use them **on the first attempt**. Slugs and UUID prefixes are not
+accepted for retryable tools edits: a slug or prefix could later resolve to a different agent.
 
 ```sh
-pnpm agent tools assistant current_time contact_agent --request-id tools-edit-1 --expected-version 3
+pnpm agent tools "$agentId" current_time contact_agent --request-id tools-edit-1 --expected-version 3
 ```
 
 If the response is lost, repeat the exact command, including the original version, ID, and tool list.

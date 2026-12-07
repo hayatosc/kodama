@@ -125,6 +125,15 @@ describe('toCommand', () => {
         '--expected-version',
       )
   })
+  it('accepts only a full agent UUID for retryable tools edits', () => {
+    const flags = { 'request-id': 'edit', 'expected-version': '1' }
+    for (const ref of ['assistant', agentId.slice(0, 18)])
+      expect(() => command(['tools', ref], flags)).toThrow('UUID')
+    expect(command(['tools', agentId], flags)).toMatchObject({
+      agentRef: agentId,
+      expectedVersion: 1,
+    })
+  })
   it('parses agent visibility, creation and credential management commands', () => {
     expect(command(['list'])).toEqual({ action: 'list' })
     expect(command(['create', 'second'], { name: 'Second agent' })).toEqual({

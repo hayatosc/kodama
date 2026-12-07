@@ -38,7 +38,8 @@ export const USAGE = `Usage:
   pnpm agent mcp connect|status|auth-status <server-id>
   pnpm agent mcp add|update|discover|assign|unassign|bearer|client|initial-token|attach|disconnect < request.json
   pnpm agent create <slug> [--name NAME]
-  pnpm agent tools <agent> [tool ...] [--request-id ID --expected-version N]
+  pnpm agent tools <agent> [tool ...]
+  pnpm agent tools <agent-uuid> [tool ...] --request-id ID --expected-version N
   pnpm agent credentials add --provider PROVIDER_ID [--key-from-env ENV_NAME]
   pnpm agent credentials login --provider openai
   pnpm agent credentials list
@@ -62,7 +63,8 @@ first agent, slug assistant. Register a key or log in, then seed before sending.
 The same agent continues its conversation. --events prints JSON events.
 Retry a send with the same request ID and content to avoid duplicate input.
 Tools replaces the optional tool list; omit names to disable all. For retryable edits,
-use both flags from the first attempt (N is desiredVersion from list) and repeat unchanged.
+use the full agentId and both flags from the first attempt (N is desiredVersion from list).
+Repeat the command unchanged.
 Ctrl+C disconnects; use cancel to stop the agent's work.
 Credentials add reads the key from stdin when --key-from-env is absent.
 Never pass a key as an argument. Login prints the ChatGPT authorization URL
@@ -252,7 +254,7 @@ export function toCommand(
       throw new Error('--expected-version must be a positive safe integer')
     return {
       action,
-      agentRef: parseAgentRef(rawAgentRef),
+      agentRef: version === undefined ? parseAgentRef(rawAgentRef) : parseAgentId(rawAgentRef),
       tools: positionals.slice(2),
       requestId: parseRequestId(values['request-id'] ?? newRequestId()),
       ...(version === undefined ? {} : { expectedVersion }),
