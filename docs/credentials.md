@@ -47,7 +47,9 @@ revoked value is never served from a stale cache. Cross-object modifications acq
 lease; contending callers wait up to 30 seconds, honor cancellation, and recheck that the credential
 is still the provider's before acquiring the lease. The callback reads the newest committed value,
 so a concurrent OAuth refresh can observe the first caller's update rather than refresh the same
-token twice.
+token twice. A caller can cancel before refresh dispatch. After dispatch the lease holder finishes
+the bounded refresh and persists any rotation under the same revision/lease checks; an aborted
+caller receives no credential.
 
 ## Signing in from the UI
 
@@ -269,7 +271,8 @@ not switched to another billing route. There is no search credential kind or amb
 
 An invocation-scoped D1 observer validates the selected credential kind before
 releasing plaintext. `Models.getAuth(model, {signal})` receives the tool's 15-second deadline,
-including lease wait and refresh; restriction/cancellation checks run again before sending.
+including lease wait. A dispatched refresh may finish under its own timeout after cancellation;
+restriction/cancellation checks run again before sending.
 Native requests use fixed official endpoints, never Codex, proxies or identity impersonation.
 API-key requests can incur both inference and search charges. Unknown costs remain null; there
 are no budgets, billing approvals or failure-triggered anonymous fallbacks. Anonymous providers

@@ -135,6 +135,84 @@ describe('OAuth resolution', () => {
     },
   )
 
+  it('honors cancellation under the lease before dispatching a refresh', async () => {
+    const { scoped, advance, primary } = await fixture('oauth_subscription')
+    advance(600_000)
+    const caller = new AbortController()
+    let selections = 0
+    const store = scoped(() => {
+      if (++selections === 2) caller.abort()
+    })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected dispatch'))
+    await expect(store.read('openai', { signal: caller.signal })).rejects.toThrow()
+    expect(selections).toBe(2)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(await findCredentialById(db, primary)).toMatchObject({
+      status: 'active',
+      revision: 1,
+      leaseId: null,
+      refreshFailures: 0,
+    })
+  })
+
+  it.each(['active', 'revoked', 'lost lease'] as const)(
+    'finishes a dispatched rotation despite caller cancellation under the existing CAS: %s',
+    async (outcome) => {
+      const { store, open, advance, primary } = await fixture('oauth_subscription')
+      advance(600_000)
+      const caller = new AbortController()
+      const dispatched = Promise.withResolvers<AbortSignal>()
+      const response = Promise.withResolvers<Response>()
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        if (!init?.signal) throw new Error('Missing refresh timeout')
+        dispatched.resolve(init.signal)
+        return response.promise
+      })
+      const rejected = expect(store.read('openai', { signal: caller.signal })).rejects.toThrow()
+      const signal = await dispatched.promise
+      caller.abort()
+      try {
+        expect(signal.aborted).toBe(false)
+        expect((await findCredentialById(db, primary))?.leaseId).toEqual(expect.any(String))
+        if (outcome === 'revoked') await revokeCredential(credentialCall(), primary)
+        if (outcome === 'lost lease')
+          await updateCredentialLease(db, {
+            credentialId: primary,
+            leaseId: 'replacement-holder',
+            leaseExpiresAt: 900_000,
+          })
+      } finally {
+        response.resolve(
+          Response.json({
+            access_token: 'rotated-access',
+            refresh_token: 'rotated-refresh',
+            token_type: 'Bearer',
+            expires_in: 3600,
+          }),
+        )
+        await rejected
+      }
+      const row = await findCredentialById(db, primary)
+      if (outcome === 'active') {
+        expect(row).toMatchObject({
+          status: 'active',
+          revision: 2,
+          leaseId: null,
+          refreshFailures: 0,
+        })
+        await expect(open().store.read('openai')).resolves.toMatchObject({
+          access: 'rotated-access',
+          refresh: 'rotated-refresh',
+        })
+      } else if (outcome === 'revoked') {
+        expect(row).toMatchObject({ status: 'revoked', ciphertext: null, leaseId: null })
+      } else {
+        expect(row).toMatchObject({ status: 'active', revision: 1, leaseId: 'replacement-holder' })
+      }
+      expect(fetch).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it('serializes concurrent expired reads and refreshes only once', async () => {
     const { store, open, advance, primary } = await fixture('oauth_subscription')
     advance(600_000)

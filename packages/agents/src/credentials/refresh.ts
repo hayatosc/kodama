@@ -61,7 +61,6 @@ export function refreshDue(credential: OAuthCredential, now: number): boolean {
 export async function refreshChatGPT(
   credential: OAuthCredential,
   now: () => number,
-  signal?: AbortSignal,
 ): Promise<OAuthCredential> {
   if (typeof credential.clientId !== 'string' || !credential.clientId.trim())
     throw new Error(REFRESH_REJECTED)
@@ -84,7 +83,7 @@ export async function refreshChatGPT(
           refresh_token: credential.refresh,
           resource: 'https://api.openai.com/v1',
         }),
-        signal: signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal,
+        signal: timeout.signal,
         redirect: 'manual',
       })
     } catch {

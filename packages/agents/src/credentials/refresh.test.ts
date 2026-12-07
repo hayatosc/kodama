@@ -202,24 +202,6 @@ it('does not echo network exception details', async () => {
   )
 })
 
-it('combines caller cancellation with a timeout below the lease duration', async () => {
-  const abort = new AbortController()
-  vi.useFakeTimers()
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-    await new Promise<void>((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-    })
-    return Response.json({})
-  })
-  const refresh = expect(refreshChatGPT(credential, Date.now, abort.signal)).rejects.toThrow(
-    'credential_unavailable',
-  )
-  expect(vi.getTimerCount()).toBe(1)
-  abort.abort()
-  await refresh
-  expect(vi.getTimerCount()).toBe(0)
-})
-
 it.each(['success', 'rejected', 'malformed', 'network'] as const)(
   'releases the refresh deadline after %s',
   async (outcome) => {

@@ -137,20 +137,35 @@ export function createCredentialStore(
         const value = cached?.revision === row.revision ? cached.value : await plaintext(row)
         if (value.type === 'oauth' && refreshDue(value, now())) {
           cache.delete(row.credentialId)
-          return store.modify(
-            provider,
-            async (current) => {
-              // modify re-reads under the lease; a previous holder may already have rotated the token.
-              if (current?.type !== 'oauth' || !refreshDue(current, now())) return undefined
-              if (provider !== 'openai')
-                throw new Error('credential_unavailable: unsupported OAuth provider')
-              return refreshChatGPT(current, now, options?.signal)
-            },
-            options,
-          )
+          const caller = options?.signal
+          caller?.throwIfAborted()
+          const beforeDispatch = new AbortController()
+          const cancel = () => beforeDispatch.abort()
+          caller?.addEventListener('abort', cancel, { once: true })
+          try {
+            const refreshed = await store.modify(
+              provider,
+              async (current) => {
+                // A previous lease holder may already have rotated the token.
+                if (current?.type !== 'oauth' || !refreshDue(current, now())) return undefined
+                if (provider !== 'openai')
+                  throw new Error('credential_unavailable: unsupported OAuth provider')
+                caller?.throwIfAborted()
+                // From dispatch through persistence the rotation belongs to the lease, not this read.
+                caller?.removeEventListener('abort', cancel)
+                return refreshChatGPT(current, now)
+              },
+              { signal: beforeDispatch.signal },
+            )
+            caller?.throwIfAborted()
+            return refreshed
+          } finally {
+            caller?.removeEventListener('abort', cancel)
+          }
         }
         if (before === generation && cached?.revision !== row.revision)
           cache.set(row.credentialId, { revision: row.revision, value })
+        options?.signal?.throwIfAborted()
         return structuredClone(value)
       },
       async list() {
