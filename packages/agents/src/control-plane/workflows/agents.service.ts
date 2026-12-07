@@ -375,6 +375,18 @@ async function writeVersion(
     rollbackOf?: number
   },
 ): Promise<ConfigWriteResult> {
+  const applyIfDesired = async (
+    version: number,
+    settings: AgentSettings,
+  ): Promise<ConfigWriteResult> => {
+    const row = await agentRow(call.db, agentId)
+    if (isRemoved(row))
+      return { version, apply: { state: 'failed', appliedVersion: row.appliedVersion } }
+    // The receipt identifies the edit; only the registry's desired version may be pushed.
+    if (row.currentVersion !== version)
+      return { version, apply: { state: 'stale', appliedVersion: row.appliedVersion } }
+    return { version, apply: await pushVersion(call.env, call.db, row, version, settings) }
+  }
   const replayed = async (): Promise<ConfigWriteResult | undefined> => {
     const audit = await auditByOpId(call.db, write.opId)
     if (audit === undefined) return undefined
@@ -394,8 +406,7 @@ async function writeVersion(
       stableArgsJson(settings) !== stableArgsJson(parseStoredSettings(write.settings))
     )
       throw new TypeError('Request ID already used for a different configuration edit')
-    const row = await agentRow(call.db, agentId)
-    return { version, apply: await pushVersion(call.env, call.db, row, version, settings) }
+    return applyIfDesired(version, settings)
   }
   assertNotRemoved(await agentRow(call.db, agentId))
   const earlier = await replayed()
@@ -459,12 +470,7 @@ async function writeVersion(
     if (changesProvider) await requireProviderCredential(call.db, settings.model.provider)
     throw versionConflict(agentId, write.expected)
   }
-  const version = write.expected + 1
-  // Read again: a deletion committed after the batch must not be overwritten by the push.
-  const written = await agentRow(call.db, agentId)
-  if (isRemoved(written))
-    return { version, apply: { state: 'failed', appliedVersion: written.appliedVersion } }
-  return { version, apply: await pushVersion(call.env, call.db, written, version, settings) }
+  return applyIfDesired(write.expected + 1, settings)
 }
 
 /**

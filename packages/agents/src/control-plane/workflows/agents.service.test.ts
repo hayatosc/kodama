@@ -496,6 +496,52 @@ describe('configuration versions', () => {
     expect(entries.filter((entry) => entry.action === 'agent.config')).toHaveLength(1)
   })
 
+  it('returns superseded receipts without pushing them and retries a still-desired missed push', async () => {
+    const { agentId } = await create()
+    const { settings } = await agentService().getConfig(agentId)
+    const call = {
+      db: management,
+      env,
+      models: createAgentModels(),
+      source: 'operator' as const,
+      now: Date.now(),
+    }
+    const enable = {
+      requestId: uuidv7(),
+      expectedVersion: 1,
+      settings: { ...settings, tools: [...settings.tools, 'current_time'] },
+    }
+    const rollback = { requestId: uuidv7(), expectedVersion: 2, toVersion: 1 }
+    {
+      using missed = vi.spyOn(env.AGENTS, 'getByName').mockImplementation(() => {
+        throw new Error('Object unavailable')
+      })
+      expect(await updateConfig(call, agentId, enable)).toMatchObject({
+        version: 2,
+        apply: { state: 'failed', appliedVersion: 1 },
+      })
+      expect(await rollbackConfig(call, agentId, rollback)).toMatchObject({
+        version: 3,
+        apply: { state: 'failed', appliedVersion: 1 },
+      })
+      expect(missed).toHaveBeenCalledTimes(2)
+    }
+    using delivery = vi.spyOn(env.AGENTS, 'getByName')
+    expect(await updateConfig(call, agentId, enable)).toEqual({
+      version: 2,
+      apply: { state: 'stale', appliedVersion: 1 },
+    })
+    expect(delivery).not.toHaveBeenCalled()
+    expect(await rollbackConfig(call, agentId, rollback)).toEqual({
+      version: 3,
+      apply: { state: 'applied', appliedVersion: 3 },
+    })
+    expect(await findAgentById(management, agentId)).toMatchObject({
+      currentVersion: 3,
+      appliedVersion: 3,
+    })
+  })
+
   it('replays exact historical edits after model retirement but never commits a new retired selection', async () => {
     const { agentId } = await create()
     const { settings } = await agentService().getConfig(agentId)
