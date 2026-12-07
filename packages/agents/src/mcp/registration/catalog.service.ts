@@ -4,8 +4,8 @@
  *
  * @module
  */
-import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
+import { parseStoredSettings } from '../../control-plane/config.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { versionRow } from '../../control-plane/versions.service.ts'
@@ -150,17 +150,18 @@ export async function guardMcpSelection(
     throw new Error('mcp_agent_unavailable')
   const desired = await versionRow(db, agent.agentId, agent.currentVersion)
   if (!desired) throw new Error('mcp_tool_disabled')
-  const desiredValue: unknown = JSON.parse(desired.settingsJson)
-  const policy = v.parse(
-    v.object({
-      tools: v.array(v.string()),
-      toolPolicy: v.optional(v.record(v.string(), v.string())),
-    }),
-    desiredValue,
-  )
+  const desiredSettings = parseStoredSettings(JSON.parse(desired.settingsJson))
+  const pinned = desiredSettings.mcp?.find((candidate) => candidate.toolId === selected.toolId)
   if (
-    !policy.tools.includes(selected.modelName) ||
-    policy.toolPolicy?.[selected.modelName] === 'deny'
+    !pinned ||
+    pinned.modelName !== selected.modelName ||
+    pinned.serverId !== selected.serverId ||
+    pinned.serverRevision !== selected.serverRevision ||
+    pinned.credentialId !== selected.credentialId ||
+    pinned.digest !== selected.digest ||
+    (pinned.readOnly === false && selected.readOnly !== false) ||
+    !desiredSettings.tools.includes(selected.modelName) ||
+    desiredSettings.toolPolicy?.[selected.modelName] === 'deny'
   )
     throw new Error('mcp_tool_disabled')
   const server = await mcpServer(db, selected.serverId)
@@ -191,7 +192,7 @@ export async function guardMcpSelection(
     assignment.serverRevision !== selected.serverRevision
   )
     throw new Error('mcp_assignment_revoked')
-  return { endpoint: server.endpoint, remoteName: tool.remoteName }
+  return { endpoint: server.endpoint, remoteName: tool.remoteName, desiredSettings }
 }
 
 /** Read only the current vetted definitions; descriptions remain untrusted external data. */

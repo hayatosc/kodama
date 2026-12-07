@@ -163,12 +163,17 @@ function needsApproval(settings: AgentSettings | undefined, name: string): boole
 const execution = new AsyncLocalStorage<{ name: string; approved: boolean }>()
 
 /** Recheck authority after a yield without re-consuming a one-shot approval. */
-export function assertExecutionPermission(settings: AgentSettings | undefined): void {
+export function assertExecutionPermission(
+  settings: AgentSettings | undefined,
+  toolName?: string,
+): void {
   const call = execution.getStore()
-  if (!call) return
-  const reason = toolRefusal(settings, call.name, 'working')
+  const name = toolName ?? call?.name
+  if (!name) return
+  const reason = toolRefusal(settings, name, 'working')
   if (reason) throw new Error(reason)
-  if (!call.approved && needsApproval(settings, call.name)) throw new Error('approval_required')
+  if (needsApproval(settings, name) && !(call?.name === name && call.approved))
+    throw new Error('approval_required')
 }
 
 /** Wrap a tool registration so `'ask'` and high-risk `'auto'` calls defer instead of blocking. */

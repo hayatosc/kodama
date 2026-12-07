@@ -3,7 +3,10 @@ import { defineExtension, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/
 import type { Harness } from '@earendil-works/pi-durable'
 import type { LocalDb } from '../../agent/local-db/local.ts'
 import { recordNotification } from '../../agent/notifications.service.ts'
-import { wrapToolWithPermissions } from '../../agent/permissions.service.ts'
+import {
+  assertExecutionPermission,
+  wrapToolWithPermissions,
+} from '../../agent/permissions.service.ts'
 import type { PermissionDeps } from '../../agent/permissions.service.ts'
 import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
 import { assertAllowed } from '../../agent/runtime/restrictions.ts'
@@ -89,6 +92,7 @@ export function createMcpCall(
         assertAllowed(refusal)
         signal.throwIfAborted()
         const target = await guardMcpSelection(db, agentId, selected)
+        assertExecutionPermission(target.desiredSettings, selected.modelName)
         assertAllowed(refusal)
         signal.throwIfAborted()
         const applied = await settings()

@@ -3,12 +3,18 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { openLocalDb } from '../../agent/local-db/local.ts'
+import { updateConfig } from '../../control-plane/workflows/agents.service.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { deleteCredentialGrantStatement } from '../../credentials/grants.repository.ts'
 import { findCredentialById } from '../../credentials/vault.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { COMPACT_AFTER_TURN_7, compactedAgent, mockModel } from '../../testing/conversation.ts'
-import { management, newAgentId, updateSettings } from '../../testing/management.ts'
+import {
+  desiredSettings,
+  management,
+  newAgentId,
+  updateSettings,
+} from '../../testing/management.ts'
 import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
@@ -86,7 +92,7 @@ async function fixture(
   const tool = discovered.tools[0]
   if (!tool) throw new Error('Missing tool')
   modelName = tool.modelName
-  await assignMcp(call, env.CREDENTIAL_KEK_V1, {
+  const assigned = await assignMcp(call, env.CREDENTIAL_KEK_V1, {
     serverId: server.serverId,
     credentialId: credential.credentialId,
     agentId,
@@ -95,6 +101,7 @@ async function fixture(
     readOnly: true,
   })
   return {
+    version: assigned.version,
     agentId,
     server,
     credential,
@@ -209,6 +216,62 @@ it('never resends a failed call when the model asks again in the same run', asyn
     expect(listAllMcpCalls(local)).toMatchObject([{ state: 'failed' }])
   })
 })
+
+it.each(['write-capable', 'ask'])(
+  'blocks the next send after desired authority changes to %s without a push',
+  async (change) => {
+    const test = await fixture()
+    const initialized = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const original = vi.mocked(fetch).getMockImplementation()
+    if (!original) throw new Error('Missing fixture')
+    let sends = 0
+    vi.mocked(fetch).mockImplementation(async (url, options) => {
+      if (url === test.server.endpoint) {
+        sends++
+        if (typeof options?.body === 'string' && options.body.includes('"method":"initialize"')) {
+          initialized.resolve()
+          await release.promise
+        }
+      }
+      return original(url, options)
+    })
+    const settings = await desiredSettings(test.agentId)
+    const requestId = `tighten-${change}`
+    await exports.default.sendMessage(test.agentId, {
+      requestId,
+      content: 'Read the selected source',
+    })
+    await initialized.promise
+    try {
+      using missed = vi.spyOn(env.AGENTS, 'getByName').mockImplementation(() => {
+        throw new Error('Object unavailable')
+      })
+      const written =
+        change === 'write-capable'
+          ? await assignMcp(test.call, env.CREDENTIAL_KEK_V1, {
+              serverId: test.server.serverId,
+              credentialId: test.credential.credentialId,
+              agentId: test.agentId,
+              toolIds: [test.tool.toolId],
+              catalogDigest: test.discovered.catalogDigest,
+              readOnly: false,
+            })
+          : await updateConfig(test.call, test.agentId, {
+              expectedVersion: test.version,
+              requestId: uuidv7(),
+              settings: { ...settings, toolPolicy: { [test.tool.modelName]: 'ask' } },
+            })
+      expect(written.apply?.state).toBe('failed')
+      expect(missed).toHaveBeenCalledOnce()
+    } finally {
+      release.resolve()
+    }
+    await waitForAnswer(test.agentId, requestId)
+    expect(sends).toBe(1)
+    expect(test.remoteCalls()).toBe(0)
+  },
+)
 
 it('rejects revoked credentials even while the old selected tool remains installed', async () => {
   const test = await fixture()
