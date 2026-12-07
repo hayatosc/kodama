@@ -11,7 +11,9 @@
     ScrollText,
     ShieldCheck,
   } from '@lucide/svelte'
+  import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
+  import { readAgain } from '#shared/lib/read-again.js'
   import {
     parseSettingsHash,
     SECTIONS,
@@ -23,6 +25,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
+  import { adminAgents } from '../api/settings.remote.js'
   import { SECTION_WORDS } from '../model/sections.js'
   import AgentDetail from './AgentDetail.svelte'
   import AgentsPanel from './AgentsPanel.svelte'
@@ -44,6 +47,11 @@
   const wide = new MediaQuery('min-width: 48rem')
 
   const route = $derived(parseSettingsHash(page.url.hash))
+  const open = $derived(route !== undefined)
+  // The panel can stay mounted while workspace edits and new agents change its registry.
+  $effect(() => {
+    if (open) untrack(() => void readAgain(adminAgents()))
+  })
   /** The place last open, kept while the dialog plays its closing transition. */
   let last: SettingsRoute | undefined = $state.raw()
   $effect(() => {
@@ -89,9 +97,9 @@
 -->
 <Dialog.Root
   bind:open={
-    () => route !== undefined,
+    () => open,
     (next) => {
-      if (!next) close()
+      if (!next && open) close()
     }
   }
 >
