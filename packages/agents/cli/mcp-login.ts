@@ -74,6 +74,7 @@ export async function loginMcp(options: {
       response.end('Invalid OAuth callback. Return to the terminal.')
     }
     if (
+      signal.aborted ||
       !redirectUri ||
       request.method !== 'GET' ||
       !request.url ||
@@ -141,7 +142,9 @@ export async function loginMcp(options: {
   })
   server.requestTimeout = 10_000
   server.headersTimeout = 10_000
-  const abort = () => rejectResult(new Error('MCP login cancelled or expired'))
+  const abort = () => {
+    if (!claimed) rejectResult(new Error('MCP login cancelled or expired'))
+  }
   signal.addEventListener('abort', abort, { once: true })
   try {
     signal.throwIfAborted()
@@ -187,6 +190,11 @@ export async function loginMcp(options: {
     return await result
   } finally {
     signal.removeEventListener('abort', abort)
+    if (server.listening)
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve())
+        server.closeAllConnections()
+      })
     if (expectedState && !claimed) {
       try {
         await options.auth({
@@ -200,7 +208,5 @@ export async function loginMcp(options: {
         /* Expiration recovery erases an unclaimed verifier if the local Worker is unavailable. */
       }
     }
-    server.closeAllConnections()
-    if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 }

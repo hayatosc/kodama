@@ -106,22 +106,83 @@ describe('CLI MCP login', () => {
     expect(options.auth.mock.calls[1]?.[0]).toMatchObject({ denied: true })
   })
 
-  it('cancels and invalidates an unclaimed transaction', async () => {
+  it('fences an unclaimed callback on abort and stops listening before awaiting denial', async () => {
     const options = fixture()
     const controller = new AbortController()
-    await expect(
-      loginMcp({
-        ...options,
-        signal: controller.signal,
-        async open() {
-          controller.abort()
-        },
-      }),
-    ).rejects.toThrow('cancelled or expired')
+    const opened = Promise.withResolvers<URL>()
+    const releaseBrowser = Promise.withResolvers<void>()
+    const denying = Promise.withResolvers<void>()
+    const releaseDenial = Promise.withResolvers<void>()
+    const login = loginMcp({
+      ...options,
+      signal: controller.signal,
+      async open(url) {
+        opened.resolve(callback(url))
+        await releaseBrowser.promise
+      },
+      async auth(input) {
+        const result = await options.auth(input)
+        if (result.status === 'denied') {
+          denying.resolve()
+          await releaseDenial.promise
+        }
+        return result
+      },
+    })
+    const cancelled = expect(login).rejects.toThrow('cancelled or expired')
+    const url = await opened.promise
+    try {
+      controller.abort()
+      // Browser launch still has control, so cleanup has not yet started.
+      const accepted = await fetch(url).then(
+        (res) => res.ok,
+        () => false,
+      )
+      expect(accepted).toBe(false)
+      releaseBrowser.resolve()
+      await denying.promise
+      await expect(fetch(url)).rejects.toThrow()
+    } finally {
+      releaseBrowser.resolve()
+      releaseDenial.resolve()
+      await cancelled
+    }
+    expect(options.auth.mock.calls).toHaveLength(2)
     expect(options.auth.mock.calls[1]?.[0]).toMatchObject({
       operation: 'complete-loopback',
       denied: true,
     })
+  })
+
+  it('reports the already claimed completion when cancellation arrives during its RPC', async () => {
+    const options = fixture()
+    const controller = new AbortController()
+    const opened = Promise.withResolvers<URL>()
+    const completing = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const login = loginMcp({
+      ...options,
+      signal: controller.signal,
+      async open(url) {
+        opened.resolve(callback(url))
+      },
+      async auth(input) {
+        const result = await options.auth(input)
+        if (result.status === 'completed') {
+          completing.resolve()
+          await release.promise
+        }
+        return result
+      },
+    })
+    const callbackResult = fetch(await opened.promise)
+    await completing.promise
+    controller.abort()
+    release.resolve()
+    const [result, response] = await Promise.all([login, callbackResult])
+    expect(result).toEqual({ status: 'completed', credentialId: 'vault-id' })
+    expect(response.status).toBe(200)
+    expect(options.auth.mock.calls).toHaveLength(2)
   })
 
   it('does not retry an uncertain completion or leak its diagnostic', async () => {
