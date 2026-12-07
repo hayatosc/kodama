@@ -25,7 +25,7 @@ import {
 import { manageMcpOAuth, recoverMcpOAuth } from './operations.service.ts'
 import { listMcpServerCredentials } from './vault.repository.ts'
 import { authorizeMcp, disconnectMcp, markMcpAuthenticationFailure } from './refresh.service.ts'
-import { mcpToken, putMcpBearer } from './vault.service.ts'
+import { mcpSecretInsert, mcpToken, putMcpBearer } from './vault.service.ts'
 
 const kek = btoa(String.fromCharCode(...new Uint8Array(32).fill(42)))
 const origin = 'https://ui.example.com'
@@ -79,6 +79,7 @@ async function setup(
       return Response.json({
         client_id: 'registered-fixture',
         client_secret: 'fixture-client-secret',
+        client_secret_expires_at: 0,
         redirect_uris: [`${origin}/auth/mcp/callback`],
         token_endpoint_auth_method: 'client_secret_post',
         ...registration,
@@ -242,6 +243,7 @@ describe('MCP OAuth transactions', () => {
     ['incompatible grant types', { grant_types: ['client_credentials'] }],
     ['incompatible response types', { response_types: ['token'] }],
     ['malformed grant types', { grant_types: 'authorization_code' }],
+    ['missing secret expiry', { client_secret_expires_at: undefined }],
     ['negative secret expiry', { client_secret_expires_at: -1 }],
     ['fractional secret expiry', { client_secret_expires_at: 1.5 }],
     ['non-numeric secret expiry', { client_secret_expires_at: '0' }],
@@ -330,9 +332,9 @@ describe('MCP OAuth transactions', () => {
     expect(fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)).toHaveLength(1)
   })
 
-  it.each([0, undefined])('treats client_secret_expires_at=%s as no expiry', async (expiry) => {
+  it('treats explicit client_secret_expires_at=0 as no expiry', async () => {
     const { server } = await setup('', true, {
-      client_secret_expires_at: expiry,
+      client_secret_expires_at: 0,
       grant_types: ['authorization_code'],
       response_types: ['code'],
     })
@@ -355,6 +357,58 @@ describe('MCP OAuth transactions', () => {
         code: 'code',
       }),
     ).toMatchObject({ status: 'completed' })
+  })
+
+  it('permits omitted secret expiry when no secret was issued', async () => {
+    const { server } = await setup('', true, {
+      token_endpoint_auth_method: 'none',
+      client_secret: undefined,
+      client_secret_expires_at: undefined,
+    })
+    const { consent } = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    expect(
+      await findMcpOAuthClient(management, server.serverId, issuer, consent.redirectUri),
+    ).toMatchObject({ status: 'ready', secretId: null })
+  })
+
+  it('allows a corrected local initial token without replaying registration', async () => {
+    const { server, fetcher } = await setup('', true)
+    const initial = async (endpoint: string, secret: string) => {
+      const envelope = await mcpSecretInsert(
+        management,
+        kek,
+        server.serverId,
+        'mcp_client',
+        JSON.stringify({ kind: 'initial', issuer, endpoint, secret }),
+        Date.now(),
+      )
+      await envelope.statement.run()
+      return envelope.credentialId
+    }
+    const start = (id: string) =>
+      startMcpOAuth(management, kek, origin, server.serverId, browserNonce, undefined, '', id)
+    for (const id of [
+      uuidv7(),
+      await initial(`${issuer}other`, 'fixture'),
+      await initial(`${issuer}register`, 'invalid\r\nheader'),
+    ]) {
+      await expect(start(id)).rejects.toThrow(/^mcp_auth_(?:required|binding_invalid)$/u)
+      expect(
+        await findMcpOAuthClient(
+          management,
+          server.serverId,
+          issuer,
+          `${origin}/auth/mcp/callback`,
+        ),
+      ).toBeUndefined()
+      expect(fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)).toHaveLength(0)
+    }
+    expect((await start(await initial(`${issuer}register`, 'fixture'))).consent.clientId).toBe(
+      'registered-fixture',
+    )
+    const requests = fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)
+    expect(requests).toHaveLength(1)
+    expect(new Headers(requests[0]?.[1]?.headers).get('Authorization')).toBe('Bearer fixture')
   })
 
   it('uses the committed client and secret after a lost registration acknowledgement without replay', async () => {

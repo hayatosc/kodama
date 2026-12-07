@@ -323,7 +323,10 @@ export async function registerMcpOAuthClient(
     )
     if (result.redirect_uris.length !== 1 || result.redirect_uris[0] !== document.redirect_uris[0])
       throw new Error('mcp_redirect_mismatch')
-    if ((result.token_endpoint_auth_method === 'none') !== (result.client_secret === undefined))
+    if (
+      (result.token_endpoint_auth_method === 'none') !== (result.client_secret === undefined) ||
+      (result.client_secret !== undefined && result.client_secret_expires_at === undefined)
+    )
       throw new Error('mcp_client_registration_failed')
     return result
   } catch {

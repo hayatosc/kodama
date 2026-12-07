@@ -168,6 +168,28 @@ export async function startMcpOAuth(
       registration: 'metadata',
     }
   } else if (metadata.registration_endpoint) {
+    let initialToken: string | undefined
+    if (initialTokenId) {
+      const stored = await mcpSecret(db, kek, serverId, initialTokenId)
+      if (stored.row.kind !== 'mcp_client') throw new Error('mcp_auth_binding_invalid')
+      const initial = v.safeParse(
+        v.strictObject({
+          kind: v.literal('initial'),
+          issuer: v.string(),
+          endpoint: v.string(),
+          secret: v.pipe(v.string(), v.maxLength(16_384), v.regex(/^[\x21-\x7e]+$/u)),
+        }),
+        json(stored.secret),
+      )
+      if (
+        !initial.success ||
+        initial.output.issuer !== metadata.issuer ||
+        initial.output.endpoint !== metadata.registration_endpoint
+      )
+        throw new Error('mcp_auth_binding_invalid')
+      initialToken = initial.output.secret
+    }
+    signal.throwIfAborted()
     const registrationId = uuidv7(now)
     // Persist before the external side effect. A crash never silently replays DCR.
     await insertMcpOAuthClientRegistering(db, {
@@ -178,26 +200,6 @@ export async function startMcpOAuth(
       createdAt: now,
     })
     try {
-      let initialToken: string | undefined
-      if (initialTokenId) {
-        const stored = await mcpSecret(db, kek, serverId, initialTokenId)
-        if (stored.row.kind !== 'mcp_client') throw new Error('mcp_auth_binding_invalid')
-        const initial = v.parse(
-          v.strictObject({
-            kind: v.literal('initial'),
-            issuer: v.string(),
-            endpoint: v.string(),
-            secret: v.string(),
-          }),
-          json(stored.secret),
-        )
-        if (
-          initial.issuer !== metadata.issuer ||
-          initial.endpoint !== metadata.registration_endpoint
-        )
-          throw new Error('mcp_auth_binding_invalid')
-        initialToken = initial.secret
-      }
       const result = await registerMcpOAuthClient(
         metadata.registration_endpoint,
         origin,
