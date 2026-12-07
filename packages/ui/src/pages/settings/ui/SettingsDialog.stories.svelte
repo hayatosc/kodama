@@ -516,6 +516,45 @@
 </Story>
 
 <Story
+  name="Closing settings forgets credential inputs"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    registerCredential.mockClear()
+    return () => registerCredential.mockReset()
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas, canvasElement }) => {
+    const credentialsUrl = new URL(page.url.href)
+    const key = () => canvas.findByLabelText('キー')
+    const callback = () => canvas.findByRole('textbox', { name: /リダイレクト/ })
+    registerCredential.mockRejectedValueOnce(new Error('Lost registration receipt'))
+    await userEvent.type(await key(), 'storybook-only')
+    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await canvas.findByText('認証情報の登録を確認できませんでした')
+    await userEvent.click(canvas.getByRole('button', { name: 'ログイン' }))
+    await userEvent.type(await callback(), 'http://127.0.0.1:1455/auth/callback?code=storybook')
+    await expect(canvas.getByRole('button', { name: 'ログインを完了' })).toBeEnabled()
+    // Back and Forward change the URL without calling the dialog's close handler.
+    page.url = new URL('/', credentialsUrl)
+    await waitFor(() => expect(canvasElement.querySelector('input[name="secret"]')).toBeNull())
+    await expect(canvasElement.querySelector('input[name="callbackUrl"]')).toBeNull()
+    page.url = credentialsUrl
+    await expect(await callback()).toHaveValue('')
+    await expect(await key()).toHaveValue('')
+    await expect(canvas.getByRole('button', { name: 'ログインを完了' })).toBeDisabled()
+    await expect(canvas.getByRole('button', { name: '登録' })).toBeDisabled()
+    await userEvent.type(await key(), 'storybook-only')
+    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await canvas.findByText('認証情報を登録しました')
+    const [first, retry] = registerCredential.mock.calls
+    await expect(retry).toEqual(first)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Subscription login"
   asChild
   beforeEach={data()}

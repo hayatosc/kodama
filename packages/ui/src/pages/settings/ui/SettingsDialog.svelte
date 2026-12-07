@@ -242,7 +242,7 @@
               onchanged={agentChanged}
               onopen={(id) => show({ section: 'agents', agentId: id })}
             />
-          {:else if section === 'credentials'}
+          {:else if section === 'credentials' && open}
             <CredentialsPanel {session} {registrationId} onsettled={credentialSettled} />
           {:else if section === 'usage'}
             <UsagePanel />
