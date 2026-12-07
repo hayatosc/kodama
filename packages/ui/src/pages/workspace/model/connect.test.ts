@@ -244,16 +244,51 @@ describe('settings', () => {
     const latest = {
       ...settings,
       mcp: [{ ...selection, modelName: 'new' }],
-      toolPolicy: { new: 'deny' as const },
+      toolPolicy: { new: 'deny' as const, web_fetch: 'deny' as const },
     }
     const draft = { provider: 'xai', modelId: 'grok-4.3', tools: toolRows(catalog, original) }
-    const rebased = rebaseEdit(draft, { tools: toolRows(catalog, latest) })
+    const rebased = rebaseEdit({ ...original.model, tools: toolRows(catalog, original) }, draft, {
+      ...latest.model,
+      tools: toolRows(catalog, latest),
+    })
+    expect(applyEdit(latest, rebased).toolPolicy?.['web_fetch']).toBe('deny')
     expect(rebased.tools.filter((row) => row.external)).toMatchObject([
       { name: 'new', enabled: false, policy: 'deny' },
     ])
     expect(applyEdit(latest, rebased).model).toMatchObject({ provider: 'xai', modelId: 'grok-4.3' })
     expect(applyEdit(latest, rebased).toolPolicy).not.toHaveProperty('old')
     expect(applyEdit(latest, draft).toolPolicy).not.toHaveProperty('old')
+  })
+
+  it('merges membership and policy independently and keeps an unedited model pair', () => {
+    const base = { ...settings.model, tools: toolRows(catalog, settings) }
+    const draft = {
+      ...base,
+      tools: base.tools.map((row) =>
+        row.name === 'web_fetch'
+          ? { ...row, enabled: true }
+          : row.name === 'web_search'
+            ? { ...row, policy: 'auto' as const }
+            : row,
+      ),
+    }
+    const latest = {
+      provider: 'xai',
+      modelId: 'grok-4.3',
+      tools: toolRows(catalog, { ...settings, tools: [], toolPolicy: { web_fetch: 'deny' } }),
+    }
+    const merged = rebaseEdit(base, draft, latest)
+    expect(merged).toMatchObject({ provider: 'xai', modelId: 'grok-4.3' })
+    expect(merged.tools).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'web_fetch', enabled: true, policy: 'deny' }),
+        expect.objectContaining({ name: 'web_search', enabled: false, policy: 'auto' }),
+      ]),
+    )
+    expect(rebaseEdit(base, { ...draft, modelId: 'gpt-6-sol' }, latest)).toMatchObject({
+      provider: 'openai',
+      modelId: 'gpt-6-sol',
+    })
   })
 
   it('applies an edit to the model, enabled tools, and policies, and keeps the rest', () => {

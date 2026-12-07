@@ -182,21 +182,25 @@ export function editOf(settings: AgentSettings, tools: readonly AgentTool[]): Se
   return { provider: settings.model.provider, modelId: settings.model.modelId, tools }
 }
 
-/** Reapplies pane controls to the latest rows without copying obsolete MCP assignments. */
-export function rebaseEdit(
-  draft: { provider: string; modelId: string; tools: AgentTool[] },
-  latest: { tools: AgentTool[] },
-) {
-  const controls = new Map(
-    draft.tools.filter((tool) => !tool.external).map((tool) => [tool.name, tool]),
-  )
+type PaneEdit = { provider: string; modelId: string; tools: AgentTool[] }
+
+/** Reapplies only the controls changed since `base`, keeping the latest rows and assignments. */
+export function rebaseEdit(base: PaneEdit, draft: PaneEdit, latest: PaneEdit): PaneEdit {
+  const original = new Map(base.tools.map((row) => [row.name, row]))
+  const edited = new Map(draft.tools.map((row) => [row.name, row]))
+  const model = base.provider !== draft.provider || base.modelId !== draft.modelId ? draft : latest
   return {
-    ...draft,
+    provider: model.provider,
+    modelId: model.modelId,
     tools: latest.tools.map((row) => {
-      const control = controls.get(row.name)
-      return !control || row.external
-        ? row
-        : { ...row, enabled: row.locked ? row.enabled : control.enabled, policy: control.policy }
+      const before = original.get(row.name)
+      const after = edited.get(row.name)
+      if (!before || !after || before.external || after.external || row.external) return row
+      return {
+        ...row,
+        enabled: !row.locked && before.enabled !== after.enabled ? after.enabled : row.enabled,
+        policy: before.policy !== after.policy ? after.policy : row.policy,
+      }
     }),
   }
 }

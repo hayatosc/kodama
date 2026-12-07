@@ -23,7 +23,7 @@ function setup() {
   const editor = createSettingsEditor(
     remote,
     (a, b) => a === b,
-    (draft) => draft,
+    (base, draft, latest) => (base === draft ? latest : draft),
     write,
     async () => remote,
     () => {},
@@ -81,7 +81,8 @@ test('editing or refreshing cannot dismiss a conflict before the operator decide
   expect(write).toHaveBeenCalledTimes(1)
   await editor.resolve(true)
   expect(await editor.settle()).toBe('saved')
-  expect(editor.base).toEqual({ version: 3, edit: 'initial' })
+  expect(editor.base).toEqual({ version: 2, edit: 'theirs' })
+  expect(write).toHaveBeenCalledTimes(1)
 })
 
 test('a newer draft survives a failed in-flight write and saves on its unchanged base', async () => {
