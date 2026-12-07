@@ -132,6 +132,11 @@ export function insertNotificationRow(
   return row === null ? undefined : parseNotificationRow(row)
 }
 
+/** Whether this outbox task committed, even if its notification has since expired. */
+export function hasOutboxReceipt(db: LocalDb, sourceId: string): boolean {
+  return queries.getOutboxReceipt.runSync(db.sql, { sourceId }) !== null
+}
+
 /** Claim a tool task once, independently of its expiring outbox payload. */
 export function claimOutboxReceipt(db: LocalDb, sourceId: string): boolean {
   return queries.insertOutboxReceipt.runSync(db.sql, { sourceId }) !== null

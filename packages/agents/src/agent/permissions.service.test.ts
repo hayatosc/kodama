@@ -28,6 +28,10 @@ import { testCredentialStore } from '../testing/credentials.ts'
 import { invalidateMcpDeferredCalls } from './local-db/deferred.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { insertReservation, cancelReservation } from './local-db/scheduled-tasks.repository.ts'
+import { createOutboxTool } from '../tools/outbox.ts'
+import { sendAgentOutbox } from './outbox.service.ts'
+import { retainNotifications } from './notifications.service.ts'
+import { EXTENSION_RETENTION_MS } from '../extensions.ts'
 import { reserveContact } from './local-db/contacts.repository.ts'
 import {
   classifyToolRisk,
@@ -742,6 +746,105 @@ describe('tool permissions and deferred approvals', () => {
       expect(JSON.parse(freshText)).toMatchObject({ status: 'deferred' })
       expect(executed).toBe(1)
       expect(listAllDeferredCalls(local.sql)).toHaveLength(1)
+    })
+  })
+
+  it('returns live and expired outbox receipts without consuming approval or authorizing another task', async () => {
+    const id = await newAgentId()
+    const args = { summary: 'Finished' }
+    await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const approve = () => {
+        const now = Date.now()
+        insertDeferredCallRaw(local.sql, {
+          approvalId: uuidv7(),
+          toolName: 'send_outbox',
+          toolDigest: null,
+          argumentsJson: stableArgsJson(args),
+          reason: 'Asked',
+          sourceTask: uuidv7(),
+          state: 'approved',
+          createdAt: now,
+          expiresAt: now + 60_000,
+          decidedAt: now,
+        })
+      }
+      let sends = 0
+      const wrapped = wrapToolWithPermissions(
+        createOutboxTool((call, api, ctx) => {
+          sends++
+          return sendAgentOutbox(local, state.storage, api, ctx, call, () => {})
+        }),
+        {
+          settings: async () => ({
+            ...defaultAgentSettings(env),
+            toolPolicy: { send_outbox: 'ask' },
+          }),
+          local: async () => local,
+          serialize: async (op) => op(),
+        },
+      )
+      const results: unknown[] = []
+      const probe = defineExtension({
+        name: 'probe',
+        tools: [
+          defineTool({
+            name: 'probe_outbox',
+            description: 'Exercise outbox replay',
+            parameters: Type.Object({}),
+            execute: async (_, api, ctx) => {
+              const attempt = async (summary: string) => {
+                const { output } = await wrapped.execute({ summary }, api, ctx)
+                const part = output?.[0]
+                if (part?.type === 'text') results.push(JSON.parse(part.text))
+              }
+              if (results.length === 0) {
+                approve()
+                await attempt(args.summary)
+                approve()
+                await attempt(args.summary)
+                retainNotifications(local, Date.now() + EXTENSION_RETENTION_MS)
+                await attempt(args.summary)
+              } else {
+                await attempt('Unapproved')
+              }
+              return { output: [{ type: 'text', text: 'Done' }] }
+            },
+          }),
+        ],
+      })
+      const harness = await Harness.open(
+        await openDurableObjectSqliteStorage(state.storage),
+        createAgentOptions(env, [probe], undefined, await testCredentialStore(id)),
+        BACKGROUND_CONTEXT,
+      )
+      try {
+        const root = await harness.root(BACKGROUND_CONTEXT)
+        for (const content of ['Replay', 'Fresh']) {
+          vi.mocked(fetch)
+            .mockImplementationOnce(async () =>
+              toolCallResponse({ name: 'probe_outbox', arguments: {} }),
+            )
+            .mockImplementationOnce(async () => textResponse('Done'))
+          await (
+            await root.submit({ type: 'input', content }, BACKGROUND_CONTEXT)
+          ).wait(BACKGROUND_CONTEXT)
+        }
+      } finally {
+        await harness.close(BACKGROUND_CONTEXT)
+      }
+      expect(results).toEqual([
+        expect.objectContaining({ seq: 1, deliveryState: 'dispatched' }),
+        results[0],
+        { deliveryState: 'expired' },
+        expect.objectContaining({ status: 'deferred' }),
+      ])
+      expect(sends).toBe(1)
+      expect(
+        listAllDeferredCalls(local.sql)
+          .map((row) => row.state)
+          .sort(),
+      ).toEqual(['approved', 'consumed', 'pending'])
     })
   })
 

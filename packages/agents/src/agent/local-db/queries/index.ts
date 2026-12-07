@@ -48,6 +48,7 @@ import getNextSenderContactExpiry from './get_next_sender_contact_expiry.sql'
 import getNextSettledInbox from './get_next_settled_inbox.sql'
 import getNotificationBySource from './get_notification_by_source.sql'
 import getOpenScheduledTasksCount from './get_open_scheduled_tasks_count.sql'
+import getOutboxReceipt from './get_outbox_receipt.sql'
 import getPendingContactsCount from './get_pending_contacts_count.sql'
 import getPiConversationsCount from './get_pi_conversations_count.sql'
 import getPrunablePiEntry from './get_prunable_pi_entry.sql'
@@ -197,6 +198,7 @@ export const queries = {
   getNextSettledInbox,
   getNotificationBySource,
   getOpenScheduledTasksCount,
+  getOutboxReceipt,
   getPendingContactsCount,
   getPiConversationsCount,
   getPrunablePiEntry,

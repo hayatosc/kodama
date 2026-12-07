@@ -23,6 +23,7 @@ import type { LocalDb } from './local-db/local.ts'
 import { contactReplay, contactView } from './local-db/contacts.repository.ts'
 import { cancellationReplay } from './local-db/scheduled-tasks.repository.ts'
 import { scheduledCreationReplay } from './scheduling.service.ts'
+import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 
@@ -53,6 +54,7 @@ export interface PermissionDeps {
 
 // A retry of a committed task reads its receipt, never permission to execute new work.
 function mutationReceipt(db: LocalDb, tool: string, task: string, args: unknown) {
+  if (tool === 'send_outbox') return outboxReplay(db, task)
   if (tool === 'cancel_scheduled_task') {
     return typeof args === 'object' &&
       args !== null &&
@@ -204,6 +206,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
           return tool.execute(args, api, context)
         })
       if (
+        tool.name === 'send_outbox' ||
         tool.name === 'schedule_task' ||
         tool.name === 'contact_agent' ||
         tool.name === 'cancel_scheduled_task'
