@@ -204,7 +204,12 @@ export async function curateSkills(db: MemoryDb, runId: string, now: number): Pr
       })
       if (result.status === 'applied' && !result.replayed) archived++
     } catch (error) {
-      if (!errorText(error).includes('CHECK constraint failed: skill_no_longer_stale')) throw error
+      const message = errorText(error)
+      if (message.includes('CHECK constraint failed: skill_no_longer_stale')) continue
+      if (!message.includes('CHECK constraint failed: skill_revision_changed')) throw error
+      await applyPlan(db, context, async () =>
+        conflict(db, context, skillKey(agentId, name), 'changed_during_write', 'skill'),
+      )
     }
   }
   return archived

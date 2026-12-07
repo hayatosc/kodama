@@ -284,6 +284,37 @@ describe('skill curation', () => {
     expect((await readSkill(db, agentId, 'restored'))?.status).toBe('archived')
   })
 
+  it('audits an archive that loses the selected revision to a body update', async () => {
+    const agentId = uuidv7()
+    const now = -40 * DAY
+    await writeSkill(db, context(now - 31 * DAY), skill(agentId, 'deploy', 'Original'))
+    const batch = db.batch.bind(db)
+    vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+      expect(
+        await writeSkill(db, context(), { ...skill(agentId, 'deploy', 'Winner'), revision: 1 }),
+      ).toMatchObject({ status: 'applied' })
+      return batch(statements)
+    })
+    const runId = uuidv7()
+    expect(await curateSkills(db, runId, now)).toBe(0)
+    expect(await readSkill(db, agentId, 'deploy')).toMatchObject({
+      body: 'Winner',
+      revision: 2,
+      status: 'active',
+    })
+    const opId = `curate:${agentId}/deploy@1`
+    expect(await appliedResult(db, opId)).toBeUndefined()
+    expect(await listMemoryLedgerByOp(db, { opId })).toMatchObject([
+      {
+        action: 'conflict',
+        target: 'skill',
+        targetId: `${agentId}/deploy`,
+        detailJson: '{"reason":"changed_during_write"}',
+      },
+    ])
+    expect(await jobOutcome(db, runId)).toBe('conflict')
+  })
+
   it('does not commit a stale archive when a skill read finishes just before its batch', async () => {
     const agentId = uuidv7()
     const scope = `agent:${agentId}` as const
