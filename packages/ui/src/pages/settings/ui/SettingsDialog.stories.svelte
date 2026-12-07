@@ -11,12 +11,15 @@
   import { Button } from '#shared/ui/button/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
   import {
+    adminAgents,
     agentConfig,
     audit,
     credentials,
     finishSubscriptionLogin,
     moveAgent,
+    readCredentials,
     registerCredential,
+    renameAgent,
     rollbackConfig,
     writeConfig,
     revokeCredential,
@@ -140,6 +143,38 @@
       reset()
       writeConfig.mockReset()
       rollbackConfig.mockReset()
+    }
+  }
+
+  /** Only the registry list observes the competing rename; the detail read still has the old row. */
+  function changingNames() {
+    useSettings({})
+    registryChanged.mockClear()
+    const query = adminAgents()
+    let visible = $state.raw(agentRows)
+    adminAgents.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        const settled = registryChanged.mock.calls.length
+        if (settled)
+          visible = agentRows.map((row) =>
+            row.agentId === ids.kodama
+              ? {
+                  ...row,
+                  displayName: settled === 1 ? 'Confirmed' : 'More recent',
+                  updatedAt: row.updatedAt + settled * 10,
+                }
+              : row,
+          )
+      },
+    })
+    renameAgent.mockClear()
+    return () => {
+      adminAgents.mockReset()
+      renameAgent.mockReset()
     }
   }
 
@@ -755,9 +790,17 @@
     await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
     await expect(await editor()).toHaveValue(json)
     await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('keep memo')
+    const memo = canvas.getByRole('textbox', { name: 'メモ' })
+    writeConfig.mockRejectedValueOnce(new Error('Version conflict'))
+    await userEvent.type(memo, '!')
     await userEvent.click(save())
     await waitFor(() => expect(configChanged).toHaveBeenCalledTimes(2))
-    const [first, retry] = writeConfig.mock.calls
+    await waitFor(() => expect(save()).toBeEnabled())
+    await userEvent.type(memo, '{End}{Backspace}')
+    await userEvent.click(save())
+    await waitFor(() => expect(configChanged).toHaveBeenCalledTimes(3))
+    const [first, conflict, retry] = writeConfig.mock.calls
+    await expect(conflict?.[0].requestId).not.toBe(first?.[0].requestId)
     await expect(first?.[0]).toMatchObject({
       agentId: ids.kodama,
       expectedVersion: 3,
@@ -860,6 +903,110 @@
     await userEvent.click(canvas.getByRole('button', { name: 'ログインを完了' }))
     await canvas.findByText('以前に登録しましたが、すでに置き換えられたか失効しています')
     await expect(canvas.queryByText('ChatGPT でログインしました')).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Reconcile rename acknowledgements"
+  asChild
+  beforeEach={changingNames}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const lost = Promise.withResolvers<never>()
+    renameAgent.mockReturnValueOnce(lost.promise)
+    const name = await canvas.findByRole('textbox', { name: '名前' })
+    const submit = canvas.getByRole('button', { name: '変更' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Confirmed')
+    await userEvent.click(submit)
+    await waitFor(() => expect(renameAgent).toHaveBeenCalledOnce())
+    lost.reject(new Error('Lost rename receipt'))
+    await canvas.findByText('名前とスラッグを変更したか確認できませんでした')
+    await waitFor(() => expect(registryChanged).toHaveBeenCalledOnce())
+    await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
+    await expect(name).toHaveValue('Confirmed')
+    await expect(submit).toBeDisabled()
+    const row = agentRows.find((item) => item.agentId === ids.kodama)
+    if (!row) throw new Error('Missing agent')
+    renameAgent.mockResolvedValueOnce({
+      ...row,
+      displayName: 'Older',
+      updatedAt: row.updatedAt + 11,
+    })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Older')
+    await userEvent.click(submit)
+    await waitFor(() => expect(name).toHaveValue('More recent'))
+    await expect(submit).toBeDisabled()
+    await expect(renameAgent).toHaveBeenCalledTimes(2)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Replay subscription finish after leaving credentials"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    credentialChanged.mockClear()
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const lost = Promise.withResolvers<never>()
+    finishSubscriptionLogin.mockReturnValueOnce(lost.promise)
+    const callback = () => canvas.findByRole('textbox', { name: /リダイレクト/ })
+    const url = 'http://127.0.0.1:1455/auth/callback?code=storybook'
+    const submit = () => canvas.getByRole('button', { name: 'ログインを完了' })
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await userEvent.type(await callback(), url)
+    await userEvent.click(submit())
+    await waitFor(() => expect(finishSubscriptionLogin).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    lost.reject(new Error('Lost registration receipt'))
+    await canvas.findByText('ログインの完了を確認できませんでした')
+    await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
+    await expect(await callback()).toHaveValue('')
+    await expect(submit()).toBeDisabled()
+    await userEvent.type(await callback(), url)
+    await userEvent.click(submit())
+    await canvas.findByText('ChatGPT でログインしました')
+    const [first, retry] = finishSubscriptionLogin.mock.calls
+    await expect(retry).toEqual(first)
+    await expect(finishSubscriptionLogin).toHaveBeenCalledTimes(2)
+    await expect(canvas.queryByRole('textbox', { name: /リダイレクト/ })).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Revocation acknowledged only by metadata"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const row = credentialRows.find((item) => item.provider === 'anthropic')
+    if (!row) throw new Error('Missing credential')
+    revokeCredential.mockRejectedValueOnce(new Error('Lost revocation receipt'))
+    readCredentials.mockResolvedValueOnce([{ ...row, status: 'revoked' }])
+    const table = within(await canvas.findByRole('region', { name: '登録済みの認証情報' }))
+    await userEvent.click(
+      within(await table.findByRole('row', { name: /anthropic/ })).getByRole('button', {
+        name: '失効',
+      }),
+    )
+    const confirm = within(await canvas.findByRole('alertdialog')).getByRole('button', {
+      name: '失効',
+    })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await userEvent.click(confirm)
+    await canvas.findByText('失効させましたが、後処理の完了を確認できませんでした')
   }}
 >
   {@render screen()}

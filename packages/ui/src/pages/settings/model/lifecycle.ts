@@ -2,7 +2,7 @@
 import { reasonOf } from '#shared/lib/failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import { adminAgents, agentConfig, moveAgent } from '../api/settings.remote.js'
-import { LIFECYCLE_WORDS, MOVE_WORDS, type LifecycleMove } from './admin.js'
+import { LIFECYCLE_WORDS, MOVE_WORDS, newestAgent, type LifecycleMove } from './admin.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
 const destination: Record<LifecycleMove, AgentSummary['status']> = {
@@ -23,14 +23,17 @@ export async function reportMove(
   const label = `${displayName} を${MOVE_WORDS[action]}`
   const registry = adminAgents()
   const detail = agentConfig(agentId)
+  const observedRow = () =>
+    newestAgent(
+      registry.error ? undefined : registry.current?.find((item) => item.agentId === agentId),
+      detail.error ? undefined : detail.current?.agent,
+    )
   let receipt: AgentSummary
   try {
     receipt = await moveAgent({ agentId, action })
   } catch (error) {
     await changed(agentId)
-    const row =
-      (!registry.error && registry.current?.find((item) => item.agentId === agentId)) ||
-      (!detail.error && detail.current?.agent)
+    const row = observedRow()
     let title: string
     if (!row) title = `${label}したか確認できませんでした`
     else if (action === 'delete' && row.status === 'deleting')
@@ -41,13 +44,8 @@ export async function reportMove(
     return
   }
   await changed(agentId)
-  let observed = receipt
-  for (const row of [
-    !registry.error && registry.current?.find((item) => item.agentId === agentId),
-    !detail.error && detail.current?.agent,
-  ]) {
-    if (row && row.updatedAt > observed.updatedAt) observed = row
-  }
+  const row = observedRow()
+  const observed = row && row.updatedAt > receipt.updatedAt ? row : receipt
   if (observed.status !== destination[action]) {
     toast(`${displayName} の現在の状態：${LIFECYCLE_WORDS[observed.status]}`)
     return

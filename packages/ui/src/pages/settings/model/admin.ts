@@ -32,6 +32,15 @@ export function changedName(base: EditableName, draft: EditableName): Partial<Ed
   }
 }
 
+/** The newest confirmed registry row; on equal timestamps prefer the first source. */
+export function newestAgent(...rows: (AgentSummary | undefined)[]): AgentSummary | undefined {
+  let newest: AgentSummary | undefined
+  for (const row of rows) {
+    if (row && (!newest || row.updatedAt > newest.updatedAt)) newest = row
+  }
+  return newest
+}
+
 /** Each lifecycle state's word (docs/agents.md — Lifecycle). */
 export const LIFECYCLE_WORDS: Record<AgentStatus, string> = {
   provisioning: '準備中',
@@ -380,21 +389,27 @@ export const PROVIDER_PATTERN = '[a-z][a-z0-9\\-]{0,63}'
 
 /**
  * Request IDs per submission: retrying the same inputs reuses the ID, so `AgentService` replays a
- * write that committed before its answer was lost; other inputs, or the next submission after a
- * success, get a new one.
+ * write that committed before its answer was lost, even after intervening submissions.
  */
 export function requestIds(newId: () => string = () => crypto.randomUUID()) {
-  let last: { key: string; id: string } | undefined
+  const pending = new Map<string, string>()
   return {
     /** The request ID for a submission of `inputs`. */
     for(inputs: unknown): string {
       const key = JSON.stringify(inputs)
-      if (last?.key !== key) last = { key, id: newId() }
-      return last.id
+      const existing = pending.get(key)
+      if (existing !== undefined) return existing
+      const id = newId()
+      pending.set(key, id)
+      return id
     },
-    /** Forget the last inputs after they succeeded. */
-    done(): void {
-      last = undefined
+    /** A confirmed write needs no further replay. */
+    done(inputs: unknown): void {
+      pending.delete(JSON.stringify(inputs))
+    },
+    /** Discard all retry identities when the operator abandons the draft. */
+    discard(): void {
+      pending.clear()
     },
   }
 }

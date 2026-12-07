@@ -227,14 +227,18 @@ describe('slugs', () => {
 })
 
 describe('requestIds', () => {
-  it('reuses the ID while the same inputs are retried, and not after a success', () => {
+  it('retains each unresolved ID until its own confirmation or explicit discard', () => {
     let next = 0
     const ids = requestIds(() => `id-${++next}`)
     expect(ids.for({ name: 'a' })).toBe('id-1')
     expect(ids.for({ name: 'a' })).toBe('id-1')
     expect(ids.for({ name: 'b' })).toBe('id-2')
-    ids.done()
+    expect(ids.for({ name: 'a' })).toBe('id-1')
+    ids.done({ name: 'b' })
+    expect(ids.for({ name: 'a' })).toBe('id-1')
     expect(ids.for({ name: 'b' })).toBe('id-3')
+    ids.discard()
+    expect(ids.for({ name: 'a' })).toBe('id-4')
   })
 })
 

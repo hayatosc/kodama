@@ -29,13 +29,16 @@
   import ReadFailed from './ReadFailed.svelte'
   import SubscriptionLogin from './SubscriptionLogin.svelte'
   import type { createRegistrationIds } from '../model/registration-ids.js'
+  import type { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
   import type { CredentialMetadata } from '@kodama/agents/protocol'
 
   let {
     onsettled,
     registrationId,
+    session,
   }: {
     onsettled: () => void
+    session: ReturnType<typeof createSubscriptionLogin>
     registrationId: ReturnType<typeof createRegistrationIds>
   } = $props()
 
@@ -96,7 +99,7 @@
       await revokeCredential(credential.credentialId)
       toast('失効させました', { variant: 'success', duration: 4000 })
     } catch (error) {
-      // A later step can fail after the key is erased; a fresh read of the list tells which.
+      // A later step can fail after the key is erased; the metadata confirms revocation, not cache cleanup.
       const now = await readCredentials().then(
         (rows) => rows.find((c) => c.credentialId === credential.credentialId),
         () => undefined,
@@ -107,7 +110,7 @@
           variant: 'destructive',
         })
       else if (now.status === 'revoked') {
-        toast('失効させましたが、一部の後処理に失敗しました', {
+        toast('失効させましたが、後処理の完了を確認できませんでした', {
           description: reasonOf(error),
           variant: 'destructive',
         })
@@ -136,7 +139,7 @@
     </Callout.Root>
   {/each}
 
-  <SubscriptionLogin bind:this={login} {onsettled} />
+  <SubscriptionLogin {session} bind:this={login} {onsettled} />
 
   <Card.Root>
     <Card.Header>

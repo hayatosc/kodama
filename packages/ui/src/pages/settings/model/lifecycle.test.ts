@@ -55,3 +55,17 @@ test.each([
     variant: 'destructive',
   })
 })
+
+test('pause acknowledgement lost: a later resume in the detail read supersedes the list', async () => {
+  const [agent] = agentRows
+  if (!agent) throw new Error('Missing agent')
+  await reportMove(agent, 'pause', async () => {
+    reads.registry.error = reads.detail.error = false
+    reads.registry.current = [{ ...agent, status: 'pausing', updatedAt: 10 }]
+    reads.detail.current.agent = { ...agent, status: 'active', updatedAt: 11 }
+  })
+  expect(toast).toHaveBeenCalledWith(expect.stringContaining('現在の状態：稼働中'), {
+    description: 'lifecycle_error',
+    variant: 'destructive',
+  })
+})

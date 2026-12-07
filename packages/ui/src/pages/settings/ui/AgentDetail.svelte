@@ -25,6 +25,7 @@
     confirms,
     formatTime,
     movesOf,
+    newestAgent,
     olderHistoryBefore,
     olderHistoryCursors,
     SLUG_PATTERN,
@@ -53,8 +54,12 @@
   // A failed refresh retains its previous current value, including stale lifecycle actions.
   const registryRows = $derived(agents.error ? undefined : agents.current)
   const agent = $derived(
-    loaded.error ? registryRows?.find((row) => row.agentId === agentId) : loaded.current?.agent,
+    newestAgent(
+      loaded.error ? undefined : loaded.current?.agent,
+      registryRows?.find((row) => row.agentId === agentId),
+    ),
   )
+
   const config = $derived(loaded.error ? undefined : loaded.current?.config)
   /** How many older pages of versions were opened, by agent, so another agent starts from one. */
   let opened: Record<string, number> = $state({})
@@ -91,9 +96,8 @@
   }
 
   $effect(() => {
-    const current = loaded.current
-    if (!current) return
-    const next = { displayName: current.agent.displayName, slug: current.agent.slug ?? '' }
+    if (!agent) return
+    const next = { displayName: agent.displayName, slug: agent.slug ?? '' }
     untrack(() => loadName(next, false))
   })
 
@@ -113,16 +117,20 @@
 
   async function rename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    if (!canRename) return
-    // The fields are locked until the rename ends, so its reply replaces nothing typed meanwhile.
+    if (renaming || !canRename) return
+    const target = agentId
     renaming = true
     try {
-      const renamed = await report(
-        { done: '名前とスラッグを変更しました', failed: '名前とスラッグを変更できませんでした' },
-        () => renameAgent({ agentId, ...renameFields }),
-        () => onchanged(agentId),
+      const receipt = await report(
+        {
+          done: '名前とスラッグを変更しました',
+          failed: '名前とスラッグを変更したか確認できませんでした',
+        },
+        () => renameAgent({ agentId: target, ...renameFields }),
       )
-      if (renamed) loadName({ displayName: renamed.displayName, slug: renamed.slug ?? '' }, true)
+      await onchanged(target)
+      const current = newestAgent(agent, receipt)
+      if (current) loadName({ displayName: current.displayName, slug: current.slug ?? '' }, true)
     } finally {
       renaming = false
     }
@@ -133,7 +141,7 @@
     try {
       await configReads.refresh(agentId)
       if (!loaded.error) {
-        writes.done()
+        writes.discard()
         draft.base = undefined
         draft.comment = ''
       }
@@ -158,7 +166,7 @@
         () => onconfigsettled(inputs.agentId),
       )
       if (saved) {
-        writes.done()
+        writes.done(inputs)
         draft.base = undefined
         draft.comment = ''
       }

@@ -33,6 +33,7 @@
     readChangedAgent,
     registryReads,
   } from '../model/settings-reads.js'
+  import { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
   import AgentDetail from './AgentDetail.svelte'
   import AgentsPanel from './AgentsPanel.svelte'
   import AuditPanel from './AuditPanel.svelte'
@@ -54,6 +55,7 @@
   } = $props()
 
   const configDraft = createConfigDrafts()
+  const session = createSubscriptionLogin()
   const registrationId = createRegistrationIds()
   let settingsWrites = $state(0)
   function agentChanged(id: string): Promise<void> {
@@ -241,7 +243,7 @@
               onopen={(id) => show({ section: 'agents', agentId: id })}
             />
           {:else if section === 'credentials'}
-            <CredentialsPanel {registrationId} onsettled={credentialSettled} />
+            <CredentialsPanel {session} {registrationId} onsettled={credentialSettled} />
           {:else if section === 'usage'}
             <UsagePanel />
           {:else if section === 'audit'}

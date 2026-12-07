@@ -55,7 +55,7 @@ function agentOf(agentId: string): AgentSummary {
   return found
 }
 
-export const adminAgents = () => read('adminAgents', () => scenario.agents)
+export const adminAgents = fn(() => read('adminAgents', () => scenario.agents))
 
 export const agentConfig = fn((agentId: string) =>
   read('agentConfig', () => {
@@ -69,14 +69,10 @@ export const agentConfig = fn((agentId: string) =>
 export const configHistoryPage = (request: { agentId: string; before: number }) =>
   read('configHistoryPage', () => history.filter((version) => version.version < request.before))
 
-export const renameAgent = ({
-  agentId,
-  ...changes
-}: {
-  agentId: string
-  displayName?: string
-  slug?: string
-}) => answer({ ...agentOf(agentId), ...changes })
+export const renameAgent = fn(
+  ({ agentId, ...changes }: { agentId: string; displayName?: string; slug?: string }) =>
+    answer({ ...agentOf(agentId), ...changes }),
+)
 
 export const moveAgent = fn(
   (request: { agentId: string; action: 'pause' | 'resume' | 'archive' | 'restore' | 'delete' }) => {
@@ -129,7 +125,7 @@ function readNow<T>(name: SettingsRead, value: () => T): Promise<T> {
 export const readCoverage = (credentialId: string) =>
   readNow('credentialCoverage', () => coverageOf(credentialId))
 
-export const readCredentials = () => readNow('credentials', () => scenario.credentials)
+export const readCredentials = fn(() => readNow('credentials', () => scenario.credentials))
 
 export const registerCredential = fn(
   (request: {
