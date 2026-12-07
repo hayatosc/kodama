@@ -6,6 +6,10 @@
  * @see docs/agents.md — Tool approvals
  * @module
  */
+import { AsyncLocalStorage } from 'node:async_hooks'
+import type { AgentSettings } from '../protocol.ts'
+import { defaultToolPolicy } from './runtime/tool-permissions.ts'
+import { toolRefusal } from './runtime/restrictions.ts'
 import type { JsonValue } from '@earendil-works/chord'
 import type { TSchema } from '@earendil-works/pi-ai'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
@@ -20,7 +24,7 @@ import { contactReplay, contactView } from './local-db/contacts.repository.ts'
 import { cancellationReplay } from './local-db/scheduled-tasks.repository.ts'
 import { scheduledCreationReplay } from './scheduling.service.ts'
 import { recordNotification } from './notifications.service.ts'
-import type { AppliedSettings } from './runtime/restrictions.ts'
+import type { ReadToolSettings } from './runtime/restrictions.ts'
 
 /** Risk level assigned by the auto-mode classifier before tool execution. */
 export type ToolRisk = 'low' | 'high'
@@ -29,9 +33,8 @@ export type ToolRisk = 'low' | 'high'
 export interface PermissionDeps {
   local: () => Promise<LocalDb>
   serialize: <T>(operation: () => Promise<T>) => Promise<T>
-  settings: AppliedSettings
+  settings: ReadToolSettings
   onDeferred?: () => Promise<void>
-  isReadOnlyMcp?: (toolName: string) => Promise<boolean> | boolean
   toolDigest?: string
   /**
    * Checks a call before it is deferred, so one that cannot succeed fails without asking the
@@ -124,17 +127,6 @@ const HIGH_RISK_TOOLS = new Set([
   'create_agent',
 ])
 
-/**
- * Tools that ask for approval when `toolPolicy` leaves them out. A new agent holds credentials and
- * runs on its own, so the operator sees each request before it is created.
- */
-const ASK_BY_DEFAULT = new Set(['create_agent'])
-
-/** The policy of `toolName` when `toolPolicy` leaves it out. */
-export function defaultToolPolicy(toolName: string): 'allow' | 'ask' {
-  return ASK_BY_DEFAULT.has(toolName) ? 'ask' : 'allow'
-}
-
 function normalizeForJson(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalizeForJson)
   if (value !== null && typeof value === 'object') {
@@ -172,6 +164,28 @@ export function classifyToolRisk(
   return 'high'
 }
 
+function needsApproval(settings: AgentSettings | undefined, name: string): boolean {
+  const policy = settings?.toolPolicy?.[name] ?? defaultToolPolicy(name)
+  if (policy !== 'auto') return policy === 'ask'
+  const selected = settings?.mcp?.find((tool) => tool.modelName === name)
+  return (
+    classifyToolRisk(name, undefined, selected !== undefined && selected.readOnly !== false) ===
+    'high'
+  )
+}
+
+// A later transport/loader check must know whether this invocation actually obtained approval.
+const execution = new AsyncLocalStorage<{ name: string; approved: boolean }>()
+
+/** Recheck authority after a yield without re-consuming a one-shot approval. */
+export function assertExecutionPermission(settings: AgentSettings | undefined): void {
+  const call = execution.getStore()
+  if (!call) return
+  const reason = toolRefusal(settings, call.name, 'working')
+  if (reason) throw new Error(reason)
+  if (!call.approved && needsApproval(settings, call.name)) throw new Error('approval_required')
+}
+
 /** Wrap a tool registration so `'ask'` and high-risk `'auto'` calls defer instead of blocking. */
 export function wrapToolWithPermissions<TParameters extends TSchema, TDetails extends JsonValue>(
   tool: ToolRegistration<TParameters, TDetails>,
@@ -182,7 +196,13 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
     execute: async (args, api, context) => {
       const applied = await deps.settings()
       const policy = applied?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)
-      if (policy === 'deny') return tool.execute(args, api, context)
+      const refusal = toolRefusal(applied, tool.name, 'working')
+      if (refusal) throw new Error(refusal)
+      const run = (approved: boolean) =>
+        execution.run({ name: tool.name, approved }, async () => {
+          assertExecutionPermission(await deps.settings())
+          return tool.execute(args, api, context)
+        })
       if (
         tool.name === 'schedule_task' ||
         tool.name === 'contact_agent' ||
@@ -192,13 +212,9 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
         if (receipt !== undefined)
           return { output: [{ type: 'text', text: JSON.stringify(receipt) }] }
       }
-      if (policy === 'allow') return tool.execute(args, api, context)
-      const readOnlyMcp = deps.isReadOnlyMcp ? await deps.isReadOnlyMcp(tool.name) : undefined
-      if (policy === 'auto' && classifyToolRisk(tool.name, args, readOnlyMcp) === 'low') {
-        return tool.execute(args, api, context)
-      }
+      if (!needsApproval(applied, tool.name)) return run(false)
       const check = await deps.precheck?.(tool.name, args, api)
-      if (check?.committed === true) return tool.execute(args, api, context)
+      if (check?.committed === true) return run(true)
       const base =
         policy === 'ask'
           ? `Tool ${tool.name} requires operator approval before execution`
@@ -249,7 +265,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       })
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)
-        return tool.execute(args, api, context)
+        return run(true)
       }
       await deps.onDeferred?.()
       return {

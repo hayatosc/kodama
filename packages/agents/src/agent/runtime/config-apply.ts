@@ -17,6 +17,7 @@ import type { ManagementDb } from '../../control-plane/db.ts'
 import { agentRowByObjectName } from '../../control-plane/registry.service.ts'
 import { versionRow } from '../../control-plane/versions.service.ts'
 import type { AgentSettings, ApplyResult } from '../../protocol.ts'
+import { narrowToolPermissions, type ToolPermissions } from './tool-permissions.ts'
 import { isIdle } from './harness.ts'
 
 /** The version the object has fully applied. */
@@ -61,11 +62,33 @@ export function appliedSettings(storage: DurableObjectStorage): Promise<AgentSet
   return storage.get<AgentSettings>(APPLIED_SETTINGS_KEY)
 }
 
+interface HeldConfig extends PushedConfig {
+  /** Earlier held versions may already have withdrawn permissions restored by this version. */
+  ceiling?: ToolPermissions
+}
+
+/** Applied settings with only the cumulative pending tool restrictions visible to call guards. */
+export function toolSettings(storage: DurableObjectStorage): AgentSettings | undefined {
+  const applied = storage.kv.get<AgentSettings>(APPLIED_SETTINGS_KEY)
+  const held = storage.kv.get<HeldConfig>(PENDING_CONFIG_KEY)
+  return applied && held
+    ? { ...applied, ...narrowToolPermissions(applied, held.ceiling ?? held.settings) }
+    : applied
+}
+
 /** Hold `pushed` unless a newer version is held already. */
 async function hold(storage: DurableObjectStorage, pushed: PushedConfig): Promise<void> {
-  const held = await storage.get<PushedConfig>(PENDING_CONFIG_KEY)
+  const held = await storage.get<HeldConfig>(PENDING_CONFIG_KEY)
   if (held === undefined || held.version < pushed.version) {
-    await storage.put(PENDING_CONFIG_KEY, pushed)
+    await storage.put(
+      PENDING_CONFIG_KEY,
+      held
+        ? {
+            ...pushed,
+            ceiling: narrowToolPermissions(held.ceiling ?? held.settings, pushed.settings),
+          }
+        : pushed,
+    )
   }
 }
 

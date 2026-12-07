@@ -82,6 +82,7 @@ import {
   applyOrHold,
   applyPending,
   appliedSettings,
+  toolSettings,
   appliedVersion,
   pullIfBehind,
 } from './runtime/config-apply.ts'
@@ -226,6 +227,7 @@ import {
   consumeMutationApproval,
   requiresEligibleRetry,
   type PermissionDeps,
+  assertExecutionPermission,
 } from './permissions.service.ts'
 import {
   armScheduling,
@@ -313,7 +315,7 @@ export class Agent extends DurableObject<AgentEnv> {
       this.#agentId(),
       this.#local,
       () => this.#harness,
-      () => appliedSettings(ctx.storage),
+      () => this.#toolSettings(),
       this.#refusal,
     )
     // Every request waits until the harness is open and prepared. The await comes first, so a
@@ -510,18 +512,25 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
+  /** Recheck the call's actual authority, including at boundaries reached after an await. */
+  async #toolSettings(): Promise<AgentSettings | undefined> {
+    const settings = toolSettings(this.ctx.storage)
+    assertExecutionPermission(settings)
+    return settings
+  }
+
+  #assertToolAllowed(): void {
+    assertAllowed(this.#refusal)
+    assertExecutionPermission(toolSettings(this.ctx.storage))
+  }
+
   /** Runtime dependencies for enforcing per-tool approval policies (`ask` and `auto`). */
   #permissions(): PermissionDeps {
     return {
       local: () => this.#local,
       serialize: (operation) => this.#serial(operation),
-      settings: () => appliedSettings(this.ctx.storage),
+      settings: async () => toolSettings(this.ctx.storage),
       onDeferred: async () => rearmScheduling(await this.#local, this.ctx.storage),
-      isReadOnlyMcp: async (toolName) => {
-        const applied = await appliedSettings(this.ctx.storage)
-        const selected = applied?.mcp?.find((tool) => tool.modelName === toolName)
-        return selected?.readOnly !== false && applied?.toolPolicy?.[toolName] !== 'ask'
-      },
       precheck: async (toolName, args, api) => {
         if (
           toolName === 'contact_agent' &&
@@ -534,7 +543,7 @@ export class Agent extends DurableObject<AgentEnv> {
           return { binding: target.agentId, detail: `Contact agent ${target.agentId}` }
         }
         if (toolName !== 'create_agent') return undefined
-        const applied = await appliedSettings(this.ctx.storage)
+        const applied = await this.#toolSettings()
         if (!applied) return undefined
         return checkAgentFromChat(this.env, this.#agentId(), applied, args, String(api.taskId))
       },
@@ -562,12 +571,13 @@ export class Agent extends DurableObject<AgentEnv> {
       [
         this.#mcpExtension,
         createWorkingMemoryExtension(this.#workingMemory(), () => this.#harness, permissions),
-        toolGuardExtension(this.#refusal, () => appliedSettings(this.ctx.storage), 'working'),
+        toolGuardExtension(this.#refusal, () => this.#toolSettings(), 'working'),
       ],
       this.#refusal,
       this.credentialStore(),
       async (call, api, invocation) => {
         const local = await this.#local
+        this.#assertToolAllowed()
         if (call.operation === 'discover')
           return JSON.stringify(await discoverAgents(managementDb(this.env.MANAGEMENT_DB), call))
         if (call.operation === 'list') return JSON.stringify(listContacts(local, call.cursor))
@@ -641,7 +651,7 @@ export class Agent extends DurableObject<AgentEnv> {
           await this.#local,
           this.#web,
           await this.#harness,
-          () => appliedSettings(this.ctx.storage),
+          () => this.#toolSettings(),
           this.#credentials.scoped,
           this.#serial,
           this.#refusal,
@@ -653,7 +663,7 @@ export class Agent extends DurableObject<AgentEnv> {
       (call, api, invocation) =>
         this.#serial(async () => {
           assertAllowed(this.#refusal)
-          const settings = await appliedSettings(this.ctx.storage)
+          const settings = await this.#toolSettings()
           const tool =
             call.operation === 'create'
               ? 'schedule_task'
@@ -685,7 +695,7 @@ export class Agent extends DurableObject<AgentEnv> {
           () =>
             this.#serial(async () => {
               assertAllowed(this.#refusal)
-              const settings = await appliedSettings(this.ctx.storage)
+              const settings = await this.#toolSettings()
               if (
                 !settings?.tools.includes('execute_code') ||
                 settings.toolPolicy?.execute_code === 'deny'
@@ -704,7 +714,7 @@ export class Agent extends DurableObject<AgentEnv> {
             list: 'list_artifacts',
             delete: 'delete_artifact',
           }[call.operation]
-          const settings = await appliedSettings(this.ctx.storage)
+          const settings = await this.#toolSettings()
           if (!settings?.tools.includes(name) || settings.toolPolicy?.[name] === 'deny')
             throw new Error('artifacts_disabled')
           const local = await this.#local
@@ -733,12 +743,12 @@ export class Agent extends DurableObject<AgentEnv> {
         this.env,
         this.#agentId(),
         () => this.#harness,
-        () => assertAllowed(this.#refusal),
+        () => this.#assertToolAllowed(),
       ),
       (call, api, invocation) =>
         this.#serial(async () => {
           assertAllowed(this.#refusal)
-          const settings = await appliedSettings(this.ctx.storage)
+          const settings = await this.#toolSettings()
           if (
             !settings?.tools.includes('send_outbox') ||
             settings.toolPolicy?.send_outbox === 'deny'
@@ -752,7 +762,7 @@ export class Agent extends DurableObject<AgentEnv> {
       // Not serialized: creation waits on the new agent's object, which must not hold up this one.
       async (input, api) => {
         assertAllowed(this.#refusal)
-        const settings = await appliedSettings(this.ctx.storage)
+        const settings = await this.#toolSettings()
         if (
           !settings?.tools.includes('create_agent') ||
           settings.toolPolicy?.create_agent === 'deny'
@@ -765,6 +775,7 @@ export class Agent extends DurableObject<AgentEnv> {
           input,
           String(api.taskId),
           approvedBinding(api),
+          () => this.#assertToolAllowed(),
         )
       },
     )
@@ -904,7 +915,7 @@ export class Agent extends DurableObject<AgentEnv> {
   async #prepareScheduled(): Promise<void> {
     assertAllowed(this.#refusal)
     await admitAgent(managementDb(this.env.MANAGEMENT_DB), this.#agentId(), 'chat')
-    const settings = await appliedSettings(this.ctx.storage)
+    const settings = await this.#toolSettings()
     if (!settings?.tools.includes('schedule_task') || settings.toolPolicy?.schedule_task === 'deny')
       throw new Error('schedule_disabled')
     await refuseWhenFull(this.ctx.storage)
@@ -933,6 +944,7 @@ export class Agent extends DurableObject<AgentEnv> {
       serialize: (operation) => this.#serial(operation),
       agentId: () => this.#agentId(),
       local: () => this.#local,
+      checkToolCall: () => this.#assertToolAllowed(),
       sharedSpaces: () => this.#sharedSpaces(),
     }
   }
@@ -1093,7 +1105,7 @@ export class Agent extends DurableObject<AgentEnv> {
         assertAllowed(this.#refusal)
       }
       if (actorKind === 'system' && draft.entry?.kind === 'kodama.scheduled-message') {
-        const settings = await appliedSettings(this.ctx.storage)
+        const settings = await this.#toolSettings()
         if (
           !settings?.tools.includes('schedule_task') ||
           settings.toolPolicy?.schedule_task === 'deny'
@@ -1502,7 +1514,7 @@ export class Agent extends DurableObject<AgentEnv> {
   async #checkContactAllowed(): Promise<void> {
     assertAllowed(this.#refusal)
     await admitAgent(managementDb(this.env.MANAGEMENT_DB), this.#agentId(), 'chat')
-    const settings = await appliedSettings(this.ctx.storage)
+    const settings = await this.#toolSettings()
     if (!settings?.tools.includes('contact_agent') || settings.toolPolicy?.contact_agent === 'deny')
       throw new Error('contact_disabled')
   }

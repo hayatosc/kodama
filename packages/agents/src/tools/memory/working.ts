@@ -35,9 +35,11 @@ export function memorySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
     parameters: Type.Object({ query: Type.String({ minLength: 1, maxLength: 500 }) }),
     replay: 'safe',
     execute: async ({ query }) => {
+      const spaces = await deps.sharedSpaces()
+      deps.checkToolCall?.()
       const records = await searchMemory(memoryDb(deps.env.MEMORY_DB), {
         query,
-        scopes: readableScopes(deps.agentId(), await deps.sharedSpaces()),
+        scopes: readableScopes(deps.agentId(), spaces),
         forAgent: deps.agentId(),
         now: deps.now?.() ?? Date.now(),
       })
@@ -192,6 +194,7 @@ export function taskWriteTool(
       const inputs = await currentRunInputs(await harness(), context)
       const now = deps.now?.() ?? Date.now()
       const taskId = String(api.taskId)
+      deps.checkToolCall?.()
       const result = await writeTaskProgress(
         db,
         {

@@ -67,6 +67,7 @@ export function createMcpRegistrationCall(
       throw new Error('mcp_explicit_instruction_required')
     const matched = matching[0]
     const evidence = matched?.evidence ?? first.evidence
+    checkAllowed()
     const intent = matched?.instruction
       ? await rememberMcpIntent(db, evidence, matched.instruction)
       : undefined
@@ -83,8 +84,8 @@ export function createMcpRegistrationCall(
       )
         throw new Error('mcp_execution_changed')
       context.abortSignal?.throwIfAborted()
-      checkAllowed()
       await requireMcpAgent(db, agentId)
+      checkAllowed()
       return chatMcp(call, env.CREDENTIAL_KEK_V1, env.KODAMA_UI_ORIGIN, evidence, input, intent)
     }, context)
     // Never invoke this object's RPC while holding its harness mutation line.

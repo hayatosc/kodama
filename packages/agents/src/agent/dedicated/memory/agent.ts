@@ -18,7 +18,7 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
 } from '../../../protocol.ts'
-import { appliedSettings } from '../../runtime/config-apply.ts'
+import { toolSettings } from '../../runtime/config-apply.ts'
 import { toolGuardExtension } from '../../runtime/restrictions.ts'
 import { memoryAgentChange, memoryAgentConfig, memoryHarnessOptions } from './config.ts'
 import { declineJobsOf, jobStatus, runningJob } from '../../local-db/memory-jobs.repository.ts'
@@ -68,7 +68,7 @@ export class MemoryAgent extends Agent {
       {
         extension: toolGuardExtension(
           refusal,
-          () => appliedSettings(this.ctx.storage),
+          async () => toolSettings(this.ctx.storage),
           'dedicated',
         ),
         refusal,

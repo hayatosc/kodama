@@ -7,7 +7,7 @@ import { wrapToolWithPermissions } from '../../agent/permissions.service.ts'
 import type { PermissionDeps } from '../../agent/permissions.service.ts'
 import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
 import { assertAllowed } from '../../agent/runtime/restrictions.ts'
-import type { AppliedSettings, Refusal } from '../../agent/runtime/restrictions.ts'
+import type { ReadToolSettings, Refusal } from '../../agent/runtime/restrictions.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import type { AgentSettings, McpToolSelection } from '../../protocol.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
@@ -56,7 +56,7 @@ export function createMcpCall(
   agentId: string,
   local: Promise<LocalDb>,
   harness: () => Promise<Harness>,
-  settings: AppliedSettings,
+  settings: ReadToolSettings,
   refusal: Refusal,
 ): McpCall {
   let active = 0
@@ -88,6 +88,9 @@ export function createMcpCall(
       const check = async () => {
         assertAllowed(refusal)
         signal.throwIfAborted()
+        const target = await guardMcpSelection(db, agentId, selected)
+        assertAllowed(refusal)
+        signal.throwIfAborted()
         const applied = await settings()
         const pinned = applied?.mcp?.find((tool) => tool.toolId === selected.toolId)
         if (
@@ -98,7 +101,7 @@ export function createMcpCall(
           applied.toolPolicy?.[selected.modelName] === 'deny'
         )
           throw new Error('mcp_tool_disabled')
-        return guardMcpSelection(db, agentId, selected)
+        return target
       }
       const target = await check()
       const runId = mcpRecoveryEpoch(store, operatorEntry ? String(operatorEntry.id) : undefined)

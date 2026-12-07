@@ -30,6 +30,7 @@ export async function requestRemember(
     )
   if (userEntry === undefined) throw new Error('Not saved: no user message to attribute it to')
   const local = await deps.local()
+  deps.checkToolCall?.()
   if (!claimRememberTurn(local, userEntry, REMEMBER_LIMIT_PER_TURN)) {
     throw new Error(`Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`)
   }

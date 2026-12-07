@@ -11,6 +11,7 @@ import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { Models } from '@earendil-works/pi-ai'
 import { defineExtension, hook, ToolTask } from '@earendil-works/pi-durable'
 import type { Extension } from '@earendil-works/pi-durable'
+import { isRegisteredTool } from '../../tools/index.ts'
 import { CALLING_STATUSES } from '../../control-plane/lifecycle.ts'
 import type { AgentSettings, AgentStatus } from '../../protocol.ts'
 
@@ -90,16 +91,29 @@ export function guardedModels(models: Models, refusal: Refusal): Models {
   return guarded
 }
 
-/** The applied settings a tool decision reads; `undefined` before the first version. */
-export type AppliedSettings = () => Promise<AgentSettings | undefined>
+/** The current tool settings, including any pending restrictions. */
+export type ReadToolSettings = () => Promise<AgentSettings | undefined>
 
-/**
- * The extension that checks every tool call: `refusal` first, then the applied version's
- * `toolPolicy`, and for the `remember` tool `memoryPolicy.remember`.
- */
+/** Common refusal at the tool hook and the execution boundary (which can run later). */
+export function toolRefusal(
+  settings: AgentSettings | undefined,
+  name: string,
+  kind: 'working' | 'dedicated',
+): string | undefined {
+  if ((isRegisteredTool(name) || name.startsWith('mcp_')) && !settings?.tools.includes(name))
+    return 'tool_disabled'
+  const policy = settings?.toolPolicy?.[name] ?? 'allow'
+  if (policy === 'deny' || (kind === 'dedicated' && policy !== 'allow'))
+    return `tool ${name} is denied by the agent's tool policy`
+  if (name === 'remember' && settings?.memoryPolicy.remember === false)
+    return "remember is disabled by the agent's memory policy"
+  return undefined
+}
+
+/** Refuse a tool call without starting execution when lifecycle or tool permissions prohibit it. */
 export function toolGuardExtension(
   refusal: Refusal,
-  settings: AppliedSettings,
+  settings: ReadToolSettings,
   kind: 'working' | 'dedicated',
 ): Extension {
   return defineExtension({
@@ -107,36 +121,7 @@ export function toolGuardExtension(
     hooks: [
       hook(ToolTask, {
         beforeTool: async (call) => {
-          let reason = refusal()
-          const applied = await settings()
-          if (
-            [
-              'execute_code',
-              'create_artifact',
-              'read_artifact',
-              'list_artifacts',
-              'delete_artifact',
-              'web_search',
-              'web_fetch',
-              'contact_agent',
-              'list_contacts',
-              'contact_status',
-              'contact_result',
-              'discover_agents',
-              'schedule_task',
-              'list_scheduled_tasks',
-              'update_scheduled_task',
-              'cancel_scheduled_task',
-              'send_outbox',
-            ].includes(call.name) &&
-            !applied?.tools.includes(call.name)
-          )
-            reason ??= 'tool_disabled'
-          const policy = applied?.toolPolicy?.[call.name] ?? 'allow'
-          if (policy === 'deny' || (kind === 'dedicated' && policy !== 'allow'))
-            reason ??= `tool ${call.name} is denied by the agent's tool policy`
-          if (call.name === 'remember' && applied?.memoryPolicy.remember === false)
-            reason ??= "remember is disabled by the agent's memory policy"
+          const reason = refusal() ?? toolRefusal(await settings(), call.name, kind)
           return reason ? { block: reason } : undefined
         },
       }),

@@ -132,12 +132,14 @@ export async function createAgentFromChat(
   input: CreateAgentInput,
   taskId: string,
   approved?: string,
+  beforeCreate?: () => void,
 ): Promise<string> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
   if (!plan.committed && approved !== undefined && approved !== plan.binding)
     throw new TypeError(
       "create_agent_changed: this agent's model or tools changed after the operator approved; call create_agent again to ask for a new approval",
     )
+  beforeCreate?.()
   const created = await createAgent(
     {
       env,

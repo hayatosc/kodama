@@ -26,7 +26,13 @@ import {
   invalidateMcpDeferredCalls,
 } from '../local-db/deferred.repository.ts'
 import { STATUS_KEY } from './restrictions.ts'
-import { applyOrHold, applyPending, appliedVersion, PENDING_CONFIG_KEY } from './config-apply.ts'
+import {
+  applyOrHold,
+  applyPending,
+  appliedVersion,
+  toolSettings,
+  PENDING_CONFIG_KEY,
+} from './config-apply.ts'
 import { withHarness } from '../../testing/harness.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
@@ -151,6 +157,7 @@ describe('retirement of a held model', () => {
     expect(await stub.getConfig()).toMatchObject({ model: original.model })
     // Persist the state a busy object held before deployment, using a model absent today.
     const settings = { ...original, model: { ...original.model, modelId: 'retired' } }
+    const ceiling = { ...original, toolPolicy: { remember: 'deny' } }
     await insertConfigVersionStatement(management, {
       agentId,
       version: 2,
@@ -162,7 +169,7 @@ describe('retirement of a held model', () => {
     }).run()
     await updateAgentVersions(management, { agentId, currentVersion: 2, appliedVersion: 1 })
     await runInDurableObject(stub, (_, state) =>
-      state.storage.put(PENDING_CONFIG_KEY, { agentId, version: 2, settings }),
+      state.storage.put(PENDING_CONFIG_KEY, { agentId, version: 2, settings, ceiling }),
     )
     await evictDurableObject(stub)
 
@@ -172,8 +179,9 @@ describe('retirement of a held model', () => {
       await runInDurableObject(reopened, async (_, state) => ({
         applied: await appliedVersion(state.storage),
         held: await state.storage.get(PENDING_CONFIG_KEY),
+        remember: toolSettings(state.storage)?.toolPolicy?.remember,
       })),
-    ).toMatchObject({ applied: 1, held: { version: 2, settings } })
+    ).toMatchObject({ applied: 1, held: { version: 2, settings }, remember: 'deny' })
     expect(await versions(agentId)).toEqual({ desired: 2, applied: 1 })
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
     await exports.default.sendMessage(agentId, { requestId: 'reopened', content: 'Hello' })
@@ -393,6 +401,32 @@ describe('convergence', () => {
     await reconcile()
     expect(await versions(agentId)).toEqual({ desired: 2, applied: 2 })
     expect((await env.AGENTS.getByName(agentId).getConfig()).systemPrompt).toBe('Pushed again')
+  })
+
+  it('retains the narrower ceiling through failed applies until a wider version succeeds', async () => {
+    const agentId = await newAgentId()
+    await updateSettings(agentId, { tools: ['current_time'] })
+    const allowed = () =>
+      runInDurableObject(
+        env.AGENTS.getByName(agentId),
+        (_, state) => toolSettings(state.storage)?.tools,
+      )
+    const prepare = vi.spyOn(env.MEMORY_DB, 'prepare').mockImplementation(() => {
+      throw new Error('D1 unavailable')
+    })
+    try {
+      const narrow = await updateSettings(agentId, { tools: [], sharedSpaces: ['team-x'] })
+      expect(narrow.apply).toEqual({ state: 'failed', appliedVersion: 2 })
+      const wider = await updateSettings(agentId, { tools: ['current_time'] })
+      expect(wider.apply).toEqual({ state: 'failed', appliedVersion: 2 })
+      expect(await allowed()).toEqual([])
+    } finally {
+      prepare.mockRestore()
+    }
+    await evictDurableObject(env.AGENTS.getByName(agentId))
+    await env.AGENTS.getByName(agentId).getConfig()
+    expect(await versions(agentId)).toEqual({ desired: 4, applied: 4 })
+    expect(await allowed()).toEqual(['current_time'])
   })
 
   it('keeps the previous applied version when one part fails, and retries the version', async () => {
