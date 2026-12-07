@@ -414,7 +414,7 @@ export function recordAccepted(db: LocalDb, id: string, submissionId: number, no
 }
 
 /**
- * Settle a receipt and complete an exhausted active definition, never revive a cancelled one.
+ * Settle a receipt and complete an exhausted definition, never revive a cancelled one.
  * Successful scheduled runs finish silently unless the agent explicitly emits via `send_outbox`.
  */
 export function settleOccurrence(

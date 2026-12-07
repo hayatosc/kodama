@@ -90,6 +90,41 @@ describe('reservation store', () => {
     })
   })
 
+  it.each([false, true])(
+    'settles paused definitions only when exhausted (failed=%s)',
+    async (failed) => {
+      await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+        const local = await openLocalDb(state.storage)
+        const final = insertReservation(
+          local,
+          {
+            sourceTask: 'one-shot',
+            sourceEntry: 1,
+            arguments: '{}',
+            instruction: 'Work once',
+            rule: { kind: 'once', start: 1000 },
+            nextDue: 1000,
+          },
+          1,
+        )
+        const recurring = insert(local)
+        for (const task of [final, recurring]) {
+          const next = task === final ? undefined : 61_000
+          const occurrence = claimOccurrence(local, task, 1000, next, 1000)
+          updateReservation(local, task.id, { action: 'pause' })
+          settleOccurrence(local, occurrence, failed ? 'admission_refused' : 'done', 2000, failed)
+        }
+        expect(reservationReplay(local, final.sourceTask, '{}')).toMatchObject({
+          state: failed ? 'failed' : 'completed',
+          nextDue: null,
+        })
+        expect(listReservations(local, 'open').tasks).toMatchObject([
+          { taskId: recurring.id, state: 'paused', nextDue: 61_000 },
+        ])
+      })
+    },
+  )
+
   it('retains cursor and replay tombstone when old occurrence receipts expire', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
