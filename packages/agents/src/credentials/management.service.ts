@@ -17,7 +17,7 @@ import type { CredentialCoverage } from '../protocol.ts'
 import { isConstraintError } from '../lib/errors.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { UUID_PATTERN, uuidv7 } from '../lib/uuid.ts'
-import { RequestIdSchema } from '../validation.ts'
+import { ProviderIdSchema, RequestIdSchema } from '../validation.ts'
 import { credentialFingerprint } from './encryption.ts'
 import { invalidateProvider } from './invalidation.service.ts'
 import {
@@ -44,7 +44,7 @@ export async function credentialRpc<T>(run: () => Promise<T>): Promise<T> {
 const putSchema = v.strictObject({
   kind: v.optional(v.picklist(['api_key', 'oauth_subscription']), 'api_key'),
   requestId: RequestIdSchema,
-  provider: v.pipe(v.string(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
+  provider: ProviderIdSchema,
   secret: v.pipe(v.string(), v.minLength(8), v.maxLength(16384)),
 })
 

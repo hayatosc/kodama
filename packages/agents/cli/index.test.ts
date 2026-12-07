@@ -257,6 +257,17 @@ describe('CLI entrypoint', () => {
     expect(process.exitCode).toBeUndefined()
   })
 
+  it.each(['[]', '{"test-private-value"'])(
+    'rejects invalid MCP stdin locally without exposing it: %s',
+    async (input) => {
+      vi.mocked(text).mockResolvedValueOnce(input)
+      await run('mcp', 'add')
+      expect(process.exitCode).toBe(1)
+      expect(console.error).toHaveBeenCalledExactlyOnceWith('MCP input must be a JSON object')
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
+
   it('reports connection failures', async () => {
     fetchMock.mockRejectedValue(new TypeError('fetch failed'))
     await run('seed')

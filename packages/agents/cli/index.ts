@@ -155,14 +155,14 @@ async function main(): Promise<void> {
       )
     }
   }
+  const { url, init } = commandRequest(
+    command,
+    token,
+    command.action === 'dev/seed-credentials' ? await text(process.stdin) : credentialJson,
+    artifact,
+  )
   let response: Response
   try {
-    const { url, init } = commandRequest(
-      command,
-      token,
-      command.action === 'dev/seed-credentials' ? await text(process.stdin) : credentialJson,
-      artifact,
-    )
     response = await fetch(url, init)
   } catch (error) {
     throw new Error('Cannot reach the local Worker. Start pnpm dev:agents first.', {

@@ -42,6 +42,14 @@ export function idSchema(name: string, maxLength: number) {
   return v.pipe(v.string(message), v.maxLength(maxLength, message), v.regex(ID_PATTERN, message))
 }
 
+const providerIdMessage = 'provider must be a lowercase provider ID'
+
+/** Syntactic provider ID; model availability and subscription support are separate checks. */
+export const ProviderIdSchema = v.pipe(
+  v.string(providerIdMessage),
+  v.regex(/^[a-z][a-z0-9-]{0,63}$/, providerIdMessage),
+)
+
 const agentIdMessage = 'agentId must be a lowercase UUID v7'
 
 /** A public agent ID: a lowercase v7 UUID. Reserved names such as `kodama:memory` fail. */

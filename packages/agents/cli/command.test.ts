@@ -51,7 +51,7 @@ describe('toCommand', () => {
     const client = request('client', JSON.stringify({ serverId: agentId }))
     expect(client.url).toContain('/cli/mcp/auth')
     expect(() => command(['mcp', 'bearer', 'argv-secret'])).toThrow()
-    expect(() => request('assign', '[]')).toThrow('MCP input must be an object')
+    expect(() => request('assign', '[]')).toThrow('MCP input must be a JSON object')
   })
   it('parses artifact commands and sends bytes as multipart rather than JSON strings', async () => {
     const upload = command(['artifacts', 'upload', 'assistant', '/tmp/image.png'], {
@@ -143,6 +143,12 @@ describe('toCommand', () => {
       credentialId: agentId,
     })
     expect(() => command(['credentials', 'add'], {})).toThrow()
+    expect(command(['credentials', 'add'], { provider: 'openrouter' })).toMatchObject({
+      provider: 'openrouter',
+    })
+    for (const provider of ['OpenAI', 'with space', 'a'.repeat(65)]) {
+      expect(() => command(['credentials', 'add'], { provider })).toThrow()
+    }
     expect(() => command(['credentials', 'login'], { provider: 'xai' })).toThrow()
   })
 

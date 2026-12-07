@@ -19,6 +19,7 @@ import {
   parseInput,
   parseMessage,
   parseRequestId,
+  ProviderIdSchema,
   ExtensionIdSchema,
   NotificationQuerySchema,
   NotificationReadSchema,
@@ -38,7 +39,7 @@ export const USAGE = `Usage:
   pnpm agent mcp add|update|discover|assign|unassign|bearer|client|initial-token|attach|disconnect < request.json
   pnpm agent create <slug> [--name NAME]
   pnpm agent tools <agent> [tool ...]   Replace enabled optional tools; omit names to disable all
-  pnpm agent credentials add --provider openai [--key-from-env ENV_NAME]
+  pnpm agent credentials add --provider PROVIDER_ID [--key-from-env ENV_NAME]
   pnpm agent credentials login --provider openai
   pnpm agent credentials list
   pnpm agent credentials revoke <credential-id>
@@ -286,9 +287,7 @@ export function toCommand(
   if (action === 'credentials') {
     if (rawAgentRef === 'list' && positionals.length === 2) return { action: 'credentials/list' }
     if ((rawAgentRef === 'add' || rawAgentRef === 'login') && positionals.length === 2) {
-      const provider = values.provider
-      if (!provider || !['openai', 'anthropic', 'google', 'xai', 'deepseek'].includes(provider))
-        throw new Error('Choose a supported provider with --provider')
+      const provider = parseInput(ProviderIdSchema, values.provider)
       const requestId = parseRequestId(values['request-id'] ?? newRequestId())
       if (rawAgentRef === 'login') {
         if (provider !== 'openai') throw new Error('ChatGPT login requires --provider openai')
@@ -349,9 +348,14 @@ export function commandRequest(
   artifact?: { filename: string; bytes: Uint8Array },
 ): { url: string; init: RequestInit } {
   if (command.action === 'mcp') {
-    const input: unknown = command.stdin ? JSON.parse(credentialJson ?? '') : {}
+    let input: unknown
+    try {
+      input = command.stdin ? JSON.parse(credentialJson ?? '') : {}
+    } catch {
+      throw new Error('MCP input must be a JSON object')
+    }
     if (!input || typeof input !== 'object' || Array.isArray(input))
-      throw new Error('MCP input must be an object')
+      throw new Error('MCP input must be a JSON object')
     return {
       url: `${LOCAL_WORKER_URL}/cli/mcp/${['client', 'client-loopback', 'initial-token', 'attach', 'auth-status'].includes(command.operation) ? 'auth' : 'manage'}`,
       init: {
