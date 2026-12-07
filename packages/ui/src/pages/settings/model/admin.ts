@@ -32,11 +32,19 @@ export function changedName(base: EditableName, draft: EditableName): Partial<Ed
   }
 }
 
-/** The newest confirmed registry row; on equal timestamps prefer the first source. */
+/** Applying a stored version advances appliedVersion without updating the registry timestamp. */
 export function newestAgent(...rows: (AgentSummary | undefined)[]): AgentSummary | undefined {
   let newest: AgentSummary | undefined
   for (const row of rows) {
-    if (row && (!newest || row.updatedAt > newest.updatedAt)) newest = row
+    if (!row) continue
+    if (
+      !newest ||
+      row.updatedAt > newest.updatedAt ||
+      (row.updatedAt === newest.updatedAt &&
+        row.desiredVersion === newest.desiredVersion &&
+        row.appliedVersion > newest.appliedVersion)
+    )
+      newest = row
   }
   return newest
 }

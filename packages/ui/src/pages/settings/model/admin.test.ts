@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { agentRows } from '#testing/settings.js'
 import {
   auditDetail,
   auditTarget,
@@ -18,6 +19,7 @@ import {
   latestOnly,
   movesOf,
   namesOf,
+  newestAgent,
   olderHistoryBefore,
   olderHistoryCursors,
   HISTORY_PAGE,
@@ -45,6 +47,21 @@ describe('changedName', () => {
     }
     expect(changedName(base, { ...base, slug: '' })).toEqual({ slug: '' })
     expect(changedName(base, base)).toEqual({})
+  })
+})
+
+describe('newestAgent', () => {
+  it('recognizes apply progress at the same timestamp and desired version', () => {
+    const pending = agentRows.find((row) => row.pending)
+    if (!pending) throw new Error('Missing pending agent')
+    const applied = { ...pending, appliedVersion: pending.desiredVersion, pending: false }
+    expect(newestAgent(pending, applied)).toBe(applied)
+    expect(newestAgent(applied, pending)).toBe(applied)
+    const later = { ...pending, displayName: 'Renamed', updatedAt: applied.updatedAt + 1 }
+    expect(newestAgent(later, applied)).toBe(later)
+    expect(newestAgent(applied, later)).toBe(later)
+    const otherVersion = { ...applied, desiredVersion: applied.desiredVersion + 1 }
+    expect(newestAgent(pending, otherVersion)).toBe(pending)
   })
 })
 
