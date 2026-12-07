@@ -86,13 +86,10 @@ export type AppliedState = { desiredVersion: number; appliedVersion: number }
  * Whether an agent runs on every settings version stored for it, waiting a bounded time for one it
  * has not taken up yet: a version stored while the agent is busy is applied once it is idle.
  *
- * @param refresh - Reads the registry again; every check starts with it, since another tab may
- *   have stored a version since the last read.
- * @param versions - The agent's versions in the registry as last read.
+ * @param readVersions - Reads only this agent's versions afresh on every check.
  */
 export function createApplyGate(
-  refresh: () => Promise<void>,
-  versions: (agentId: string) => AppliedState | undefined,
+  readVersions: (agentId: string) => Promise<AppliedState>,
   {
     attempts = 10,
     intervalMs = 1_000,
@@ -115,13 +112,10 @@ export function createApplyGate(
       const target = Math.max(shown, stored.get(agentId) ?? 0)
       for (let attempt = 0; ; attempt++) {
         if (attempt > 0) await wait(intervalMs)
-        const state = await refresh().then(
-          () => ({ each: versions(agentId) }),
-          () => undefined,
-        )
-        if (state?.each) {
-          const applied = state.each.appliedVersion
-          if (state.each.desiredVersion > target || applied > target) return 'stale'
+        const state = await readVersions(agentId).catch(() => undefined)
+        if (state) {
+          const applied = state.appliedVersion
+          if (state.desiredVersion > target || applied > target) return 'stale'
           const failedAt = failed.get(agentId) ?? 0
           if (applied === target) {
             if (failedAt <= applied) failed.delete(agentId)

@@ -22,6 +22,7 @@
     agentDetails,
     agentApprovals,
     agentOperations,
+    agentVersions,
     missingSeedProviders,
     cancelRun,
     catalog,
@@ -233,10 +234,11 @@
     })
   })
 
-  const applies = createApplyGate(
-    () => registry.refresh(),
-    (agentId) => registry.current?.agents.find((agent) => agent.agentId === agentId),
-  )
+  const applies = createApplyGate(async (agentId) => {
+    const versions = agentVersions(agentId)
+    await versions.refresh()
+    return await versions
+  })
 
   function change(edit: Edit): void {
     if (editing && tools.current && isSavable(tools.current, edit)) editing.change(edit)
@@ -524,9 +526,9 @@
     activity: (operations?.current?.notifications ?? []).map(activityOf),
     memories: operations?.current?.memories ?? [],
     disabled: !editing || reloads.locked(currentAgentId),
+    modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),
     saveConflict: editing?.conflict ?? false,
     retrySave: editing?.retryNeeded ? () => editing?.retry() : undefined,
-    modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),
     onresolveconflict: (keep: boolean) => editing?.resolve(keep),
   })
 </script>

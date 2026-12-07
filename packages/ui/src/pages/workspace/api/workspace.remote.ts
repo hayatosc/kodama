@@ -70,6 +70,12 @@ export const createFirstAgent = command(async () => {
 /** The registered tools and the model catalog. */
 export const catalog = query(async () => service().catalog())
 
+/** Only the send target's versions; admission must not wait for sidebar unread counts. */
+export const agentVersions = query(AgentId, async (agentId) => {
+  const { desiredVersion, appliedVersion } = await service().getAgent(agentId)
+  return { desiredVersion, appliedVersion }
+})
+
 /** Configuration is also available for dedicated and provisioning agents. */
 export const agentDetails = query(AgentId, async (agentId) => ({
   config: await service().getConfig(agentId),

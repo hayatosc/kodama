@@ -96,47 +96,42 @@ describe('createSaveQueue', () => {
 describe('createApplyGate', () => {
   const agentId = '019abf00-0000-7000-8000-000000000001'
 
-  /** A registry whose reads return a list of states, the last repeating. */
-  function registry(...states: AppliedState[]) {
+  /** Successive reads of one agent's versions, the last repeating. */
+  function registry(first: AppliedState, ...rest: AppliedState[]) {
     let reads = 0
-    let current: AppliedState | undefined
-    const refresh = async () => {
-      current = states[Math.min(reads, states.length - 1)]
-      reads += 1
-    }
-    return { refresh, versions: () => current, reads: () => reads }
+    const states = [first, ...rest]
+    const versions = async () => states[Math.min(reads++, states.length - 1)] ?? first
+    return { versions, reads: () => reads }
   }
 
   const options = { attempts: 3, intervalMs: 1, wait: async () => {} }
 
   test('waits for a version stored while the agent was busy until the agent applies it', async () => {
-    const { refresh, versions, reads } = registry(
+    const { versions, reads } = registry(
       { desiredVersion: 2, appliedVersion: 1 },
       { desiredVersion: 2, appliedVersion: 1 },
       { desiredVersion: 2, appliedVersion: 2 },
     )
-    const gate = createApplyGate(refresh, versions, options)
+    const gate = createApplyGate(versions, options)
     gate.saved(agentId, 2, false)
     expect(await gate.applied(agentId, 1)).toBe(2)
     expect(reads()).toBe(3)
   })
 
-  test('reads the registry again before letting a send through', async () => {
-    // The page read 1/1; another tab has stored v2 since, which the agent has not applied.
-    let cached: AppliedState = { desiredVersion: 1, appliedVersion: 1 }
-    const gate = createApplyGate(
-      async () => {
-        cached = { desiredVersion: 2, appliedVersion: 1 }
-      },
-      () => cached,
-      options,
-    )
+  test('checks fresh versions for the send target only', async () => {
+    const versions = vi.fn(async (id: string) => {
+      if (id !== agentId) throw new Error('unrelated agent')
+      // Another tab stored v2 after this page read 1/1.
+      return { desiredVersion: 2, appliedVersion: 1 }
+    })
+    const gate = createApplyGate(versions, options)
     expect(await gate.applied(agentId, 1)).toBe('stale')
+    expect(versions.mock.calls).toEqual([[agentId]])
   })
 
   test('a newly applied external version stops sends, queues and retries until a deliberate resend', async () => {
-    const { refresh, versions } = registry({ desiredVersion: 2, appliedVersion: 2 })
-    const gate = createApplyGate(refresh, versions, options)
+    const { versions } = registry({ desiredVersion: 2, appliedVersion: 2 })
+    const gate = createApplyGate(versions, options)
     let shown = 1
     const submit = vi.fn<Submit>(async () => ({ submissionId: 1 }))
     const outbox = createOutbox(() => gate.applied(agentId, shown), submit)
@@ -149,32 +144,32 @@ describe('createApplyGate', () => {
   })
 
   test('holds back a version the registry shows unapplied though nothing was saved here', async () => {
-    const { refresh, versions } = registry({ desiredVersion: 2, appliedVersion: 1 })
-    expect(await createApplyGate(refresh, versions, options).applied(agentId, 2)).toBe('unapplied')
+    const { versions } = registry({ desiredVersion: 2, appliedVersion: 1 })
+    expect(await createApplyGate(versions, options).applied(agentId, 2)).toBe('unapplied')
   })
 
   test('holds back the version the pane shows when the registry has not caught up to it', async () => {
-    const { refresh, versions } = registry({ desiredVersion: 1, appliedVersion: 1 })
-    const gate = createApplyGate(refresh, versions, options)
+    const { versions } = registry({ desiredVersion: 1, appliedVersion: 1 })
+    const gate = createApplyGate(versions, options)
     expect(await gate.applied(agentId, 2)).toBe('unapplied')
     expect(await gate.applied(agentId, 1)).toBe(1)
   })
 
   test('stops waiting at once for a version the agent failed to apply', async () => {
-    const { refresh, versions, reads } = registry({ desiredVersion: 2, appliedVersion: 1 })
-    const gate = createApplyGate(refresh, versions, options)
+    const { versions, reads } = registry({ desiredVersion: 2, appliedVersion: 1 })
+    const gate = createApplyGate(versions, options)
     gate.saved(agentId, 2, true)
     expect(await gate.applied(agentId, 2)).toBe('unapplied')
     expect(reads()).toBe(1)
   })
 
   test('keeps waiting for a newer version pending after an older one failed', async () => {
-    const { refresh, versions, reads } = registry(
+    const { versions, reads } = registry(
       { desiredVersion: 3, appliedVersion: 1 },
       { desiredVersion: 3, appliedVersion: 1 },
       { desiredVersion: 3, appliedVersion: 3 },
     )
-    const gate = createApplyGate(refresh, versions, options)
+    const gate = createApplyGate(versions, options)
     gate.saved(agentId, 2, true)
     expect(await gate.applied(agentId, 3)).toBe(3)
     expect(reads()).toBe(3)
@@ -182,21 +177,18 @@ describe('createApplyGate', () => {
 
   test('a read that fails is retried, not taken as applied', async () => {
     let reads = 0
-    const gate = createApplyGate(
-      async () => {
-        reads += 1
-        if (reads === 1) throw new Error('offline')
-      },
-      () => ({ desiredVersion: 2, appliedVersion: 2 }),
-      options,
-    )
+    const gate = createApplyGate(async () => {
+      reads += 1
+      if (reads === 1) throw new Error('offline')
+      return { desiredVersion: 2, appliedVersion: 2 }
+    }, options)
     expect(await gate.applied(agentId, 2)).toBe(2)
     expect(reads).toBe(2)
   })
 
   test('a later version applied clears an earlier one that failed', async () => {
-    const { refresh, versions } = registry({ desiredVersion: 5, appliedVersion: 5 })
-    const gate = createApplyGate(refresh, versions, options)
+    const { versions } = registry({ desiredVersion: 5, appliedVersion: 5 })
+    const gate = createApplyGate(versions, options)
     gate.saved(agentId, 4, true)
     gate.saved(agentId, 5, false)
     expect(await gate.applied(agentId, 5)).toBe(5)
