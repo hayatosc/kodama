@@ -71,6 +71,7 @@ import updateMemoryRecordInvalid from './update_memory_record_invalid.sql'
 import updateMemoryRecordSuperseded from './update_memory_record_superseded.sql'
 import updateRecordSearchVersion from './update_record_search_version.sql'
 import updateSkill from './update_skill.sql'
+import updateSkillSelectionRevision from './update_skill_selection_revision.sql'
 import updateSkillStatus from './update_skill_status.sql'
 import updateTaskProgress from './update_task_progress.sql'
 
@@ -144,6 +145,7 @@ export const queries = {
   updateMemoryRecordSuperseded,
   updateRecordSearchVersion,
   updateSkill,
+  updateSkillSelectionRevision,
   updateSkillStatus,
   updateTaskProgress,
 } as const

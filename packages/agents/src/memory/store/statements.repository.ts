@@ -97,7 +97,7 @@ export function claimRevision(
 }
 
 /** A new value each time; scope revisions are compared for equality only. */
-function newScopeRevision(): number {
+export function newScopeRevision(): number {
   const [high = 0, low = 0] = crypto.getRandomValues(new Uint32Array(2))
   return high * 2 ** 20 + (low >>> 12)
 }

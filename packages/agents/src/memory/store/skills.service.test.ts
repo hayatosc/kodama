@@ -5,6 +5,14 @@
  */
 import { uuidv7 } from '../../lib/uuid.ts'
 import { env, exports } from 'cloudflare:workers'
+import { runInDurableObject } from 'cloudflare:test'
+import { openLocalDb } from '../../agent/local-db/local.ts'
+import {
+  refreshAlwaysLoaded,
+  refreshAlwaysLoadedIfChanged,
+  REVISION_CHECK_INTERVAL_MS,
+  storedSkills,
+} from '../working/always-loaded.service.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { MEMORY_AGENT_NAME } from '../jobs.ts'
 import { listMemoryLedgerByOp, updateSkillLastUsedAt } from '../../testing/test-db.repository.ts'
@@ -158,6 +166,37 @@ describe('skills in a working agent', () => {
     expect(listed).not.toContain('step-0')
     expect(listed).toContain('step-50')
     expect(listed).toEqual([...listed].sort((a, b) => a.localeCompare(b)))
+
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_, state) => {
+      let now = 3_000
+      const local = await openLocalDb(state.storage)
+      const memory = {
+        env,
+        agentId: () => agentId,
+        local: async () => local,
+        sharedSpaces: async () => [],
+        now: () => now,
+      }
+      await refreshAlwaysLoaded(memory)
+      expect((await storedSkills(memory)).map((row) => row.name)).toEqual(listed)
+      const revisions = () => memoryRevisions(db, [`agent:${agentId}`])
+      const old = await revisions()
+      // Equal recency: step-0 sorts before step-1 and takes the last visible slot.
+      expect(await useSkill(db, agentId, 'step-0', 1_001)).toBe('Do it.')
+      const promoted = await revisions()
+      expect(promoted).not.toEqual(old)
+      expect((await visibleSkills(db, agentId)).map((row) => row.name)).toContain('step-0')
+      now += REVISION_CHECK_INTERVAL_MS
+      await refreshAlwaysLoadedIfChanged(memory)
+      const names = (await storedSkills(memory)).map((row) => row.name)
+      expect(names).toContain('step-0')
+      expect(names).not.toContain('step-1')
+      expect(await readSkill(db, agentId, 'step-0')).toMatchObject({ revision: 1, useCount: 2 })
+      await useSkill(db, agentId, 'step-0', 1_002)
+      expect(await revisions()).toEqual(promoted)
+      await useSkill(db, agentId, 'step-0', 1_000)
+      expect(await revisions()).not.toEqual(promoted)
+    })
 
     // A use can be older than a subsequent body update. The later write must win the cutoff.
     const updated = await writeSkill(db, context(2_000), {

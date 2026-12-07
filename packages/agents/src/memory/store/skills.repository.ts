@@ -6,7 +6,9 @@
  * @module
  */
 import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
-import type { VisibleSkill } from '../skills.ts'
+import { SKILL_LIST_LIMIT, type VisibleSkill } from '../skills.ts'
+import { agentScope } from './db.ts'
+import { newScopeRevision } from './statements.repository.ts'
 import type { MemoryDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
@@ -79,8 +81,16 @@ export async function incrementSkillUse(
   db: MemoryDb,
   params: { agentId: string; name: string; lastUsedAt: number },
 ): Promise<string | undefined> {
-  const row = await queries.updateIncrementSkillUse.run(db, params)
-  return row?.body
+  const [, used] = await db.batch<{ body: string }>([
+    prepareQuery(db, queries.updateSkillSelectionRevision, {
+      ...params,
+      scope: agentScope(params.agentId),
+      revision: newScopeRevision(),
+      cutoffOffset: SKILL_LIST_LIMIT - 1,
+    }),
+    prepareQuery(db, queries.updateIncrementSkillUse, params),
+  ])
+  return used?.results[0]?.body
 }
 
 /** Prepare a statement inserting a new skill row. */
