@@ -70,14 +70,19 @@ export function seedProviders(env: MemoryModelEnv): string[] {
 export async function seed(call: ManagementCall): Promise<SeedResult> {
   const { db, env, now } = call
   const existingMemory = await agentRowByObjectName(db, MEMORY_AGENT_NAME)
-  const initialSettings = parseSettings(call.models, memoryAgentSettings(env))
-  const firstSettings = parseSettings(call.models, firstAgentSettings(env))
-  // A fresh installation creates both agents, so it checks both providers before writing either.
-  if (!existingMemory)
+  const initialSettings = existingMemory
+    ? undefined
+    : parseSettings(call.models, memoryAgentSettings(env))
+  const firstSettings = firstAgentSettings(env)
+  if (initialSettings) {
+    // Preflight both version 1s before even creating the installation identity. On replay,
+    // createAgent validates the first settings only if its version still needs to be created.
+    parseSettings(call.models, firstSettings)
     for (const provider of seedProviders(env)) await requireProviderCredential(db, provider)
+  }
   const installId = await installationId(db, now)
 
-  if (!existingMemory) {
+  if (initialSettings) {
     try {
       await runBatch(db, [
         ...seedProviders(env).flatMap((provider) => providerWriteFence(db, provider)),

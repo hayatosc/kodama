@@ -2,6 +2,7 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { Agent } from '../../agent/agent.ts'
 import { APPLIED_SETTINGS_KEY } from '../../agent/runtime/config-apply.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -10,10 +11,18 @@ import { revokeCredential } from '../../credentials/management.service.ts'
 import { credentialCall, registerTestCredentials } from '../../testing/credentials.ts'
 import { agentService, management, seedOnce } from '../../testing/management.ts'
 import { activeContents, memoryAgent } from '../../testing/memory.ts'
-import { requestBody, textResponse, toolCallResponse, toolResults } from '../../testing/model.ts'
+import {
+  requestBody,
+  retireModel,
+  textResponse,
+  toolCallResponse,
+  toolResults,
+} from '../../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import {
   listAllAgents,
+  listAllAuditLog,
+  listAllConfigVersions,
   listAllSystemSettings,
   listPiEntryRecords,
 } from '../../testing/test-db.repository.ts'
@@ -34,6 +43,21 @@ async function firstAgent() {
   return row
 }
 
+// The fixture seeds in beforeAll. Keep credentials, but start with no installation rows.
+async function clearSeedRows() {
+  const tables = [
+    'audit_log',
+    'credential_grants',
+    'agent_config_versions',
+    'agents',
+    'system_settings',
+  ]
+  await runBatch(
+    management,
+    tables.map((table) => management.prepare(`DELETE FROM ${table}`)),
+  )
+}
+
 describe('seedProviders', () => {
   it("names the memory and first agents' providers once each", () => {
     const split = { ...env, MEMORY_MODEL_PROVIDER: 'xai', MEMORY_MODEL_ID: 'grok-4.3' }
@@ -48,18 +72,7 @@ describe('seed', () => {
   it.each(['openai', 'xai', 'all'])(
     'rejects a missing %s credential without creating agents or changing identity',
     async (missing) => {
-      // The memory-test helper seeds in beforeAll; exercise a genuinely fresh installation.
-      const tables = [
-        'audit_log',
-        'credential_grants',
-        'agent_config_versions',
-        'agents',
-        'system_settings',
-      ]
-      await runBatch(
-        management,
-        tables.map((table) => management.prepare(`DELETE FROM ${table}`)),
-      )
+      await clearSeedRows()
       const call = credentialCall()
       const ids = await registerTestCredentials()
       for (const provider of missing === 'all' ? ['openai', 'xai'] : [missing]) {
@@ -81,6 +94,24 @@ describe('seed', () => {
         management.prepare('DELETE FROM credentials'),
       ])
       await registerTestCredentials()
+      await exports.default.seed()
+    },
+  )
+
+  it.each(['memory', 'first'])(
+    'validates the %s default before any fresh seed writes',
+    async (agent) => {
+      await clearSeedRows()
+      const defaults = { ...env, MEMORY_MODEL_PROVIDER: 'xai', MEMORY_MODEL_ID: 'grok-4.3' }
+      const call = credentialCall()
+      if (agent === 'memory')
+        retireModel(call.models, defaults.MEMORY_MODEL_PROVIDER, defaults.MEMORY_MODEL_ID)
+      else retireModel(call.models, env.DEFAULT_MODEL_PROVIDER, env.DEFAULT_MODEL_ID)
+      await expect(seed({ ...call, env: defaults })).rejects.toThrow('Unknown model')
+      expect(await listAllAgents(management)).toEqual([])
+      expect(await listAllConfigVersions(management)).toEqual([])
+      expect(await listAllAuditLog(management)).toEqual([])
+      expect(await listAllSystemSettings(management)).toEqual([])
       await exports.default.seed()
     },
   )
@@ -222,4 +253,31 @@ describe('seed', () => {
       expect(JSON.stringify(blocked)).toContain("denied by the agent's tool policy")
     },
   )
+
+  it('replays creation and synchronizes the memory agent after retirement of both defaults', async () => {
+    const seeded = await agentService().seed()
+    const call = credentialCall()
+    const model = { provider: 'xai', modelId: 'grok-4.3' }
+    const first = await firstAgent()
+    for (const agentId of [first.agentId, MEMORY_AGENT_ID]) {
+      const current = await agentService().getConfig(agentId)
+      if (agentId === MEMORY_AGENT_ID) {
+        vi.spyOn(Agent.prototype, 'applyConfig').mockRejectedValueOnce(new Error('push lost'))
+      }
+      const next = await agentService().updateConfig(agentId, {
+        requestId: uuidv7(),
+        expectedVersion: current.version,
+        settings: { ...current.settings, model },
+      })
+      expect(next.apply.state).toBe(agentId === MEMORY_AGENT_ID ? 'failed' : 'applied')
+    }
+    const versions = await listAllConfigVersions(management)
+    retireModel(call.models, env.DEFAULT_MODEL_PROVIDER, env.DEFAULT_MODEL_ID)
+    expect(await seed(call)).toEqual(seeded)
+    expect(await listAllConfigVersions(management)).toEqual(versions)
+    const memory = await agentService().getAgent(MEMORY_AGENT_ID)
+    expect(memory.appliedVersion).toBe(memory.desiredVersion)
+    expect((await memoryAgent().getConfig()).model).toEqual(model)
+    expect((await firstAgent()).agentId).toBe(first.agentId)
+  })
 })
