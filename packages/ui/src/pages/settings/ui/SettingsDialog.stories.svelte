@@ -9,11 +9,16 @@
     type SettingsRoute,
   } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { Toaster } from '#shared/ui/toast/index.js'
   import {
     agentConfig,
     audit,
     credentials,
+    finishSubscriptionLogin,
+    moveAgent,
     registerCredential,
+    rollbackConfig,
+    writeConfig,
     revokeCredential,
   } from '#testing/settings-remote.js'
   import {
@@ -46,6 +51,8 @@
   }
 
   const credentialChanged = fn()
+  const configChanged = fn()
+  const registryChanged = fn()
 
   /** Complete registration only when the operator has left its form. */
   function pendingRegistration() {
@@ -96,9 +103,8 @@
   }
 
   /** The mounted query publishes a new version only when read after the simulated save. */
-  function pendingWorkspaceSave() {
+  function versionAfterSave(committed: () => boolean) {
     useSettings({})
-    workspaceSaves = 0
     const query = agentConfig(ids.kodama)
     const initial = query.current
     if (!initial?.config) throw new Error('Missing working agent config')
@@ -110,12 +116,31 @@
         return current
       },
       refresh: async () => {
-        const answer = workspaceSaves ? saved : initial
+        const answer = committed() ? saved : initial
         await deliver()
         current = answer
       },
     })
     return () => agentConfig.mockReset()
+  }
+
+  function pendingWorkspaceSave() {
+    workspaceSaves = 0
+    return versionAfterSave(() => workspaceSaves > 0)
+  }
+
+  let configCommitted = false
+  function uncertainConfig() {
+    configChanged.mockClear()
+    writeConfig.mockClear()
+    rollbackConfig.mockClear()
+    configCommitted = false
+    const reset = versionAfterSave(() => configCommitted)
+    return () => {
+      reset()
+      writeConfig.mockReset()
+      rollbackConfig.mockReset()
+    }
   }
 
   /** Two rows per read, with one new entry after a workspace save. */
@@ -202,7 +227,13 @@
         設定を開く
       </Button>
     {/if}
-    <SettingsDialog {workspaceSaves} oncredentialchange={credentialChanged} />
+    <SettingsDialog
+      {workspaceSaves}
+      oncredentialchange={credentialChanged}
+      onconfigchange={configChanged}
+      onregistrychange={registryChanged}
+    />
+    <Toaster />
   </div>
 {/snippet}
 
@@ -302,7 +333,7 @@
       forward.release()
       committed.release()
     }
-    await canvas.findByText(/別の場所でバージョン .* が保存されました/)
+    await canvas.findByText(/最新の設定はバージョン .* です/)
     await expect(await canvas.findByRole('textbox', { name: '設定（JSON）' })).toHaveValue(
       'unsaved',
     )
@@ -432,9 +463,14 @@
     await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
     await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
     await expect(await key()).toHaveValue('')
+    const revoked = credentialRows.find((row) => row.status === 'revoked')
+    if (!revoked) throw new Error('Missing revoked receipt')
+    registerCredential.mockResolvedValueOnce(revoked)
     await userEvent.type(await key(), 'storybook-only')
     await userEvent.click(canvas.getByRole('button', { name: '登録' }))
     await waitFor(() => expect(credentialChanged).toHaveBeenCalledTimes(2))
+    await canvas.findByText('以前に登録しましたが、すでに置き換えられたか失効しています')
+    await expect(canvas.queryByText('認証情報を登録しました')).toBeNull()
     const [first, retry] = registerCredential.mock.calls
     await expect(first?.[0].requestId).toBeTruthy()
     await expect(retry?.[0].requestId).toBe(first?.[0].requestId)
@@ -687,6 +723,144 @@
   beforeEach={data()}
   globals={{ viewport: { value: 'phone', isRotated: false } }}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Replay an unconfirmed config save"
+  asChild
+  beforeEach={uncertainConfig}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const pending = Promise.withResolvers<never>()
+    writeConfig.mockReturnValueOnce(pending.promise)
+    const editor = () => canvas.findByRole('textbox', { name: '設定（JSON）' })
+    // Trailing whitespace keeps the JSON valid while making the operator's edit observable.
+    const original = await editor()
+    if (!(original instanceof HTMLTextAreaElement)) throw new Error('Missing JSON editor')
+    const json = `${original.value} `
+    await userEvent.type(original, '{End} ')
+    await userEvent.type(canvas.getByRole('textbox', { name: 'メモ' }), 'keep memo')
+    const save = () => canvas.getByRole('button', { name: '新しいバージョンとして保存' })
+    await userEvent.click(save())
+    await waitFor(() => expect(writeConfig).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    configCommitted = true
+    pending.reject(new Error('Acknowledgement lost after storing v4'))
+    await waitFor(() => expect(configChanged).toHaveBeenCalledWith(ids.kodama))
+    await waitFor(() => expect(agentConfig(ids.kodama).current?.config?.version).toBe(4))
+    await canvas.findByText('設定を保存したか確認できませんでした')
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
+    await expect(await editor()).toHaveValue(json)
+    await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('keep memo')
+    await userEvent.click(save())
+    await waitFor(() => expect(configChanged).toHaveBeenCalledTimes(2))
+    const [first, retry] = writeConfig.mock.calls
+    await expect(first?.[0]).toMatchObject({
+      agentId: ids.kodama,
+      expectedVersion: 3,
+      settingsJson: json,
+      comment: 'keep memo',
+      requestId: expect.any(String),
+    })
+    await expect(retry).toEqual(first)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Replay an unconfirmed rollback"
+  asChild
+  beforeEach={uncertainConfig}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const pending = Promise.withResolvers<never>()
+    rollbackConfig.mockReturnValueOnce(pending.promise)
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'メモ' }), 'unfinished memo')
+    const row = canvas.getByRole('row', { name: /^2 / })
+    await userEvent.click(within(row).getByRole('button', { name: 'この内容に戻す' }))
+    await waitFor(() => expect(rollbackConfig).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    configCommitted = true
+    pending.reject(new Error('Rollback acknowledgement lost after storing v4'))
+    await waitFor(() => expect(configChanged).toHaveBeenCalledWith(ids.kodama))
+    await waitFor(() => expect(agentConfig(ids.kodama).current?.config?.version).toBe(4))
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
+    rollbackConfig.mockResolvedValueOnce({
+      version: 4,
+      apply: { state: 'failed', appliedVersion: 3 },
+    })
+    await userEvent.click(await canvas.findByRole('button', { name: '同じ操作を再送' }))
+    await canvas.findByText('バージョン 4 を保存しましたが、エージェントに反映できませんでした')
+    await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('unfinished memo')
+    const [first, retry] = rollbackConfig.mock.calls
+    await expect(first?.[0]).toMatchObject({
+      agentId: ids.kodama,
+      expectedVersion: 3,
+      toVersion: 2,
+      requestId: expect.any(String),
+    })
+    await expect(retry).toEqual(first)
+    await waitFor(() => expect(canvas.queryByRole('button', { name: '同じ操作を再送' })).toBeNull())
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Pause superseded after settings close"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    registryChanged.mockClear()
+    moveAgent.mockClear()
+    return () => moveAgent.mockReset()
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const completed = Promise.withResolvers<void>()
+    moveAgent.mockImplementationOnce(async () => {
+      await completed.promise
+      const row = agentRows.find((item) => item.agentId === ids.kodama)
+      if (!row) throw new Error('Missing agent')
+      return { ...row, status: 'active' }
+    })
+    await userEvent.click(await canvas.findByRole('button', { name: '一時停止' }))
+    await waitFor(() => expect(moveAgent).toHaveBeenCalledOnce())
+    page.url = new URL('/', page.url.href)
+    await canvas.findByRole('button', { name: '設定を開く' })
+    await expect(registryChanged).not.toHaveBeenCalled()
+    completed.resolve()
+    await waitFor(() => expect(registryChanged).toHaveBeenCalledOnce())
+    await canvas.findByText('Kodama の現在の状態：稼働中')
+    await expect(canvas.queryByText('Kodama を一時停止しました')).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Subscription finish returns a revoked receipt"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
+    if (!template) throw new Error('Missing subscription')
+    finishSubscriptionLogin.mockResolvedValueOnce({ ...template, status: 'revoked' })
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await userEvent.type(
+      await canvas.findByRole('textbox', { name: /リダイレクト/ }),
+      'http://127.0.0.1:1455/auth/callback?code=storybook',
+    )
+    await userEvent.click(canvas.getByRole('button', { name: 'ログインを完了' }))
+    await canvas.findByText('以前に登録しましたが、すでに置き換えられたか失効しています')
+    await expect(canvas.queryByText('ChatGPT でログインしました')).toBeNull()
+  }}
 >
   {@render screen()}
 </Story>

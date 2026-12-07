@@ -27,10 +27,9 @@
     movesOf,
     olderHistoryBefore,
     olderHistoryCursors,
-    requestIds,
     SLUG_PATTERN,
   } from '../model/admin.js'
-  import { report } from '../model/feedback.js'
+  import { report, reportConfigWrite } from '../model/feedback.js'
   import { reportMove } from '../model/lifecycle.js'
   import { configReads, readChangedAgent } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
@@ -39,16 +38,15 @@
   let {
     agentId,
     configDraft,
-    onconfigcommitted,
+    onconfigsettled,
     onchanged,
   }: {
     agentId: string
-    onconfigcommitted: (id: string) => Promise<void>
+    onconfigsettled: (id: string) => Promise<void>
     configDraft: ReturnType<typeof createConfigDrafts>
     onchanged: (id: string) => Promise<void>
   } = $props()
   const { draft, writes } = untrack(() => configDraft(agentId))
-  const rollbacks = requestIds()
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
@@ -135,6 +133,7 @@
     try {
       await configReads.refresh(agentId)
       if (!loaded.error) {
+        writes.done()
         draft.base = undefined
         draft.comment = ''
       }
@@ -154,10 +153,9 @@
         settingsJson: draft.json,
         ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}),
       }
-      const saved = await report(
-        { done: '新しいバージョンを保存しました', failed: '保存できませんでした' },
+      const saved = await reportConfigWrite(
         () => writeConfig({ requestId: writes.for(inputs), ...inputs }),
-        () => onconfigcommitted(inputs.agentId),
+        () => onconfigsettled(inputs.agentId),
       )
       if (saved) {
         writes.done()
@@ -170,13 +168,23 @@
   }
 
   async function rollback(toVersion: number): Promise<void> {
-    const inputs = { agentId, toVersion, expectedVersion: config?.version ?? 0 }
-    const done = await report(
-      { done: `バージョン ${toVersion} の内容に戻しました`, failed: '戻せませんでした' },
-      () => rollbackConfig({ requestId: rollbacks.for(inputs), ...inputs }),
-      () => onconfigcommitted(inputs.agentId),
-    )
-    if (done) rollbacks.done()
+    if (!config || draft.saving) return
+    const inputs = draft.rollback ?? {
+      agentId,
+      toVersion,
+      expectedVersion: config.version,
+      requestId: crypto.randomUUID(),
+    }
+    draft.saving = true
+    try {
+      const confirmed = await reportConfigWrite(
+        () => rollbackConfig(inputs),
+        () => onconfigsettled(inputs.agentId),
+      )
+      draft.rollback = confirmed ? undefined : inputs
+    } finally {
+      draft.saving = false
+    }
   }
 </script>
 
@@ -290,9 +298,9 @@
         <Card.Content class="flex flex-col gap-4">
           {#if stale}
             <Callout.Root>
-              <Callout.Title>別の場所でバージョン {config.version} が保存されました</Callout.Title>
+              <Callout.Title>最新の設定はバージョン {config.version} です</Callout.Title>
               <Callout.Description>
-                このまま保存すると競合します。編集内容を破棄して読み込み直してください。
+                前の保存を確認できなかった場合は、同じ内容のまま再送できます。編集内容を破棄するには読み込み直してください。
               </Callout.Description>
             </Callout.Root>
           {/if}
@@ -329,6 +337,26 @@
         </Card.Content>
       </Card.Root>
 
+      {#if draft.rollback}
+        {@const retry = draft.rollback}
+        <Callout.Root>
+          <Callout.Title
+            >バージョン {retry.toVersion} の内容に戻したか確認できませんでした</Callout.Title
+          >
+          <Callout.Description>
+            <Button
+              variant="secondary"
+              disabled={draft.saving}
+              onclick={() => void rollback(retry.toVersion)}>同じ操作を再送</Button
+            >
+            <Button
+              variant="ghost"
+              disabled={draft.saving}
+              onclick={() => (draft.rollback = undefined)}>再送を取りやめる</Button
+            >
+          </Callout.Description>
+        </Callout.Root>
+      {/if}
       <Table.Root label="バージョン履歴">
         <Table.Header>
           <Table.Row>
@@ -352,7 +380,12 @@
               <Table.Cell class="min-w-48">{version.comment ?? ''}</Table.Cell>
               <Table.Cell class="text-end">
                 {#if version.version !== config.version}
-                  <Button size="sm" variant="ghost" onclick={() => void rollback(version.version)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={draft.saving || draft.reloading || Boolean(draft.rollback)}
+                    onclick={() => void rollback(version.version)}
+                  >
                     この内容に戻す
                   </Button>
                 {/if}

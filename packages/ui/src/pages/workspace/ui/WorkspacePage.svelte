@@ -68,6 +68,7 @@
   const SAVE_DELAY_MS = 600
 
   const registry = workspace()
+  const registryReads = createQueryRefresh<void>(() => registry)
   const firstAgent = missingSeedProviders()
   const seedReads = createQueryRefresh<void>(() => firstAgent)
   const tools = catalog()
@@ -175,7 +176,7 @@
 
   $effect(() => {
     const timer = setInterval(() => {
-      void readAgain(registry)
+      void registryReads.refresh()
       if (approvals) void readAgain(approvals)
       if (operations) void readAgain(operations)
     }, REGISTRY_REFRESH_MS)
@@ -271,7 +272,7 @@
   afterNavigate(({ from, to }) => {
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
-    void readAgain(registry)
+    void registryReads.refresh()
     void catalogReads.refresh()
     if (currentAgentId) reloads.reload(currentAgentId)
     else void seedReads.refresh()
@@ -318,10 +319,14 @@
   )
   onDestroy(() => reloads.dispose())
 
+  /** A lifecycle command can settle after the close-time registry read has started. */
+  export function registryChanged(): void {
+    void registryReads.refresh()
+  }
+
   /** A Settings write can finish after close, or after selection moved to a different agent. */
   export function configChanged(agentId: string): void {
-    if (agentId === currentAgentId) reloads.reload(agentId)
-    else void detailReads.refresh(agentId)
+    reloads.reload(agentId)
   }
 
   /**
@@ -593,7 +598,7 @@
         サービスバインディング AGENT_SERVICE と agents Worker が動作しているか確認してください。
       </Empty.Description>
       <Empty.Content>
-        <Button size="sm" variant="secondary" onclick={() => void readAgain(registry)}>
+        <Button size="sm" variant="secondary" onclick={() => void registryReads.refresh()}>
           再試行
         </Button>
       </Empty.Content>
@@ -679,7 +684,7 @@
       {#if Object.values(registry.current?.unread ?? {}).includes(null)}
         <p role="status">
           未読件数を取得できないエージェントがあります。
-          <Button size="sm" variant="secondary" onclick={() => void readAgain(registry)}
+          <Button size="sm" variant="secondary" onclick={() => void registryReads.refresh()}
             >再試行</Button
           >
         </p>

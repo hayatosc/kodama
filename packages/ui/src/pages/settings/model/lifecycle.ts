@@ -5,6 +5,14 @@ import { adminAgents, agentConfig, moveAgent } from '../api/settings.remote.js'
 import { LIFECYCLE_WORDS, MOVE_WORDS, type LifecycleMove } from './admin.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
+const destination: Record<LifecycleMove, AgentSummary['status']> = {
+  pause: 'paused',
+  resume: 'active',
+  archive: 'archived',
+  restore: 'active',
+  delete: 'deleting',
+}
+
 /** Both lifecycle controls report the state read after the command, not an optimistic rollback. */
 export async function reportMove(
   agent: AgentSummary,
@@ -13,11 +21,12 @@ export async function reportMove(
 ): Promise<void> {
   const { agentId, displayName } = agent
   const label = `${displayName} を${MOVE_WORDS[action]}`
+  const registry = adminAgents()
+  const detail = agentConfig(agentId)
+  let receipt: AgentSummary
   try {
-    await moveAgent({ agentId, action })
+    receipt = await moveAgent({ agentId, action })
   } catch (error) {
-    const registry = adminAgents()
-    const detail = agentConfig(agentId)
     await changed(agentId)
     const row =
       (!registry.error && registry.current?.find((item) => item.agentId === agentId)) ||
@@ -32,5 +41,17 @@ export async function reportMove(
     return
   }
   await changed(agentId)
-  toast(`${label}しました`, { variant: 'success', duration: 4000 })
+  let observed = receipt
+  for (const row of [
+    !registry.error && registry.current?.find((item) => item.agentId === agentId),
+    !detail.error && detail.current?.agent,
+  ]) {
+    if (row && row.updatedAt > observed.updatedAt) observed = row
+  }
+  if (observed.status !== destination[action]) {
+    toast(`${displayName} の現在の状態：${LIFECYCLE_WORDS[observed.status]}`)
+    return
+  }
+  const title = action === 'delete' ? `${displayName} は削除予定です` : `${label}しました`
+  toast(title, { variant: 'success', duration: 4000 })
 }

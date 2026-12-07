@@ -14,6 +14,7 @@
 <WorkspacePage bind:this={workspace} {credentialChanges} onsettingssaved={() => workspaceSaves++} />
 <SettingsDialog
   {workspaceSaves}
+  onregistrychange={() => workspace?.registryChanged()}
   onconfigchange={(id) => workspace?.configChanged(id)}
   oncredentialchange={() => credentialChanges++}
 />

@@ -1,17 +1,20 @@
 /** Configuration drafts owned by the dialog, not its transient detail panel. @module */
 import { requestIds } from './admin.js'
+import type { RollbackConfigRequest } from '@kodama/agents/protocol'
 
 function createDraft() {
   const draft = $state<{
     base: { version: number; json: string } | undefined
     json: string
     comment: string
+    rollback: (RollbackConfigRequest & { agentId: string }) | undefined
     saving: boolean
     reloading: boolean
   }>({
     base: undefined,
     json: '',
     comment: '',
+    rollback: undefined,
     saving: false,
     reloading: false,
   })

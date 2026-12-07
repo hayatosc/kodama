@@ -18,7 +18,12 @@ import {
   type SettingsRead,
 } from './settings.js'
 import { now } from './workspace.js'
-import type { AgentSummary, CredentialMetadata } from '@kodama/agents/protocol'
+import type {
+  AgentSummary,
+  ConfigWriteResult,
+  CredentialMetadata,
+  RollbackConfigRequest,
+} from '@kodama/agents/protocol'
 
 /** What a remote query offers the dialog. */
 interface Read<T> {
@@ -73,13 +78,41 @@ export const renameAgent = ({
   slug?: string
 }) => answer({ ...agentOf(agentId), ...changes })
 
-export const moveAgent = (request: { agentId: string }) => answer(agentOf(request.agentId))
+export const moveAgent = fn(
+  (request: { agentId: string; action: 'pause' | 'resume' | 'archive' | 'restore' | 'delete' }) => {
+    const status = {
+      pause: 'paused',
+      resume: 'active',
+      archive: 'archived',
+      restore: 'active',
+      delete: 'deleting',
+    } as const
+    return answer({
+      ...agentOf(request.agentId),
+      status: status[request.action],
+      updatedAt: now.getTime(),
+    })
+  },
+)
 
-export const writeConfig = (request: { expectedVersion: number }) =>
-  answer({ version: request.expectedVersion + 1 })
+function stored({ expectedVersion }: { expectedVersion: number }): Promise<ConfigWriteResult> {
+  const version = expectedVersion + 1
+  return answer({ version, apply: { state: 'applied', appliedVersion: version } })
+}
 
-export const rollbackConfig = (request: { expectedVersion: number }) =>
-  answer({ version: request.expectedVersion + 1 })
+export const writeConfig = fn(
+  (request: {
+    agentId: string
+    expectedVersion: number
+    requestId: string
+    settingsJson: string
+    comment?: string
+  }) => stored(request),
+)
+
+export const rollbackConfig = fn((request: RollbackConfigRequest & { agentId: string }) =>
+  stored(request),
+)
 
 export const credentials = fn(() => read('credentials', () => scenario.credentials))
 
@@ -124,11 +157,13 @@ export const startSubscriptionLogin = (_request: { provider: 'openai' }) =>
     expiresAt: now.getTime() + 15 * 60_000,
   })
 
-export function finishSubscriptionLogin(_request: { login: string; callbackUrl: string }) {
-  const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
-  if (!template) throw new Error('No mock subscription')
-  return answer({ ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() })
-}
+export const finishSubscriptionLogin = fn(
+  (_request: { login: string; callbackUrl: string }): Promise<CredentialMetadata> => {
+    const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
+    if (!template) throw new Error('No mock subscription')
+    return answer({ ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() })
+  },
+)
 
 export const revokeCredential = fn((credentialId: string) =>
   answer({

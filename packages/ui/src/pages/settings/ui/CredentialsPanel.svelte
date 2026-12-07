@@ -23,6 +23,7 @@
     PROVIDER_PATTERN,
     reauthCommand,
   } from '../model/admin.js'
+  import { reportRegistration } from '../model/feedback.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import { credentialReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
@@ -72,12 +73,12 @@
     try {
       const inputs = { provider, secret }
       const attempt = await registrationId(provider, secret)
-      await registerCredential({ requestId: attempt.requestId, ...inputs })
+      const receipt = await registerCredential({ requestId: attempt.requestId, ...inputs })
       attempt.done()
       // Only a confirmed registration clears the form and its retry identity.
       form.reset()
       secret = ''
-      toast('認証情報を登録しました', { variant: 'success', duration: 4000 })
+      reportRegistration(receipt, '認証情報を登録しました')
     } catch (error) {
       toast('認証情報の登録を確認できませんでした', {
         description: reasonOf(error),

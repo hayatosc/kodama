@@ -7,6 +7,7 @@
   import { toast } from '#shared/ui/toast/index.js'
   import { finishSubscriptionLogin, startSubscriptionLogin } from '../api/settings.remote.js'
   import { CALLBACK_PREFIX, isCallbackAddress, loginFailure } from '../model/admin.js'
+  import { reportRegistration } from '../model/feedback.js'
   import type { SubscriptionLoginStart } from '@kodama/agents/protocol'
 
   let { onsettled }: { onsettled: () => void } = $props()
@@ -55,13 +56,13 @@
     const current = pending
     finishing = true
     try {
-      await finishSubscriptionLogin({ login: current.login, callbackUrl })
+      const receipt = await finishSubscriptionLogin({ login: current.login, callbackUrl })
       // A sign-in started while this one was finishing stays on the form.
       if (pending === current) {
         pending = undefined
         callbackUrl = ''
       }
-      toast('ChatGPT でログインしました', { variant: 'success', duration: 4000 })
+      reportRegistration(receipt, 'ChatGPT でログインしました')
     } catch (failure) {
       toast('ログインできませんでした', {
         description: loginFailure(reasonOf(failure)),

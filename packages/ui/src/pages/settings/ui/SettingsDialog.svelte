@@ -43,10 +43,12 @@
 
   let {
     workspaceSaves = 0,
+    onregistrychange,
     oncredentialchange,
     onconfigchange,
   }: {
     workspaceSaves?: number
+    onregistrychange?: () => void
     oncredentialchange?: () => void
     onconfigchange?: (id: string) => void
   } = $props()
@@ -56,9 +58,10 @@
   let settingsWrites = $state(0)
   function agentChanged(id: string): Promise<void> {
     settingsWrites++
+    onregistrychange?.()
     return readChangedAgent(id)
   }
-  function configCommitted(id: string): Promise<void> {
+  function configSettled(id: string): Promise<void> {
     onconfigchange?.(id)
     return agentChanged(id)
   }
@@ -228,7 +231,7 @@
               <AgentDetail
                 {agentId}
                 {configDraft}
-                onconfigcommitted={configCommitted}
+                onconfigsettled={configSettled}
                 onchanged={agentChanged}
               />
             {/key}
