@@ -209,6 +209,8 @@ export async function startMcpOAuth(
         redirectUri,
         registration: 'dynamic',
       }
+      if (!metadata.token_endpoint_auth_methods_supported.includes(client.method))
+        throw new Error('mcp_client_binding_invalid')
       const envelope = result.client_secret
         ? await mcpSecretInsert(
             db,

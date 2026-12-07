@@ -176,6 +176,9 @@ export async function discoverMcpOAuth(
   }
 }
 
+/** Client secret bounds apply both at registration and when opening its vault envelope. */
+export const mcpClientSecretSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(16_384))
+
 /** Validated issuer-bound client identity; client secrets are provided only by the vault. */
 export const mcpClientSchema = v.strictObject({
   issuer: https,
@@ -300,18 +303,17 @@ export async function registerMcpOAuthClient(
     }
     const result = v.parse(
       v.looseObject({
-        client_id: v.pipe(v.string(), v.minLength(1)),
-        client_secret: v.optional(v.string()),
-        token_endpoint_auth_method: v.optional(
-          v.picklist(['none', 'client_secret_basic', 'client_secret_post']),
-          'none',
-        ),
+        client_id: mcpClientSchema.entries.clientId,
+        client_secret: v.optional(mcpClientSecretSchema),
+        token_endpoint_auth_method: v.optional(mcpClientSchema.entries.method, 'none'),
         redirect_uris: v.array(v.string()),
       }),
       parseJson(decodeUtf8(await readBody(response, 65_536, signal))),
     )
     if (result.redirect_uris.length !== 1 || result.redirect_uris[0] !== document.redirect_uris[0])
       throw new Error('mcp_redirect_mismatch')
+    if ((result.token_endpoint_auth_method === 'none') !== (result.client_secret === undefined))
+      throw new Error('mcp_client_registration_failed')
     return result
   } catch {
     throw new Error('mcp_client_registration_failed')

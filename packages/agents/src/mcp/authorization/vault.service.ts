@@ -15,7 +15,7 @@ import {
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { mcpServer } from '../registration/catalog.service.ts'
-import { mcpClientSchema } from './oauth-http.ts'
+import { mcpClientSchema, mcpClientSecretSchema } from './oauth-http.ts'
 import {
   findMcpAgentGrant,
   findMcpSecret,
@@ -71,7 +71,10 @@ export async function mcpClientSecret(
   const stored = await mcpSecret(db, kek, serverId, credentialId)
   if (stored.row.kind !== 'mcp_client') throw new Error('mcp_auth_binding_invalid')
   const raw: unknown = JSON.parse(stored.secret)
-  const value = v.parse(v.strictObject({ client: mcpClientSchema, secret: token }), raw)
+  const value = v.parse(
+    v.strictObject({ client: mcpClientSchema, secret: mcpClientSecretSchema }),
+    raw,
+  )
   if (
     value.client.issuer !== client.issuer ||
     value.client.clientId !== client.clientId ||

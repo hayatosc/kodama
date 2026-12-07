@@ -17,7 +17,11 @@ import { closeMcpSession, mcpRequest } from '../connection/transport.ts'
 import { registerMcpCatalog } from '../registration/catalog.service.ts'
 import { mcpLoopbackRedirect } from './oauth-http.ts'
 import { completeMcpOAuth, startMcpOAuth } from './oauth.service.ts'
-import { claimMcpOAuthTransaction, findMcpOAuthClient } from './oauth.repository.ts'
+import {
+  claimMcpOAuthTransaction,
+  findMcpOAuthClient,
+  listMcpOAuthTransactionsByServer,
+} from './oauth.repository.ts'
 import { manageMcpOAuth, recoverMcpOAuth } from './operations.service.ts'
 import { listMcpServerCredentials } from './vault.repository.ts'
 import { authorizeMcp, disconnectMcp, markMcpAuthenticationFailure } from './refresh.service.ts'
@@ -32,7 +36,11 @@ const tokenCalls = (calls: Parameters<typeof fetch>[]) =>
     (typeof url === 'string' ? url : url instanceof URL ? url.href : url.url).endsWith('/token'),
   )
 
-async function setup(query = '', dynamicClient = false) {
+async function setup(
+  query = '',
+  dynamicClient = false,
+  registration: Record<string, unknown> = {},
+) {
   const now = Date.now()
   const server = await registerMcpCatalog(
     management,
@@ -59,7 +67,9 @@ async function setup(query = '', dynamicClient = false) {
         revocation_endpoint: `https://auth.example.com/revoke${query}`,
         code_challenge_methods_supported: ['S256'],
         response_types_supported: ['code'],
-        token_endpoint_auth_methods_supported: dynamicClient ? ['client_secret_post'] : ['none'],
+        token_endpoint_auth_methods_supported: dynamicClient
+          ? ['client_secret_post', 'none']
+          : ['none'],
         client_id_metadata_document_supported: !dynamicClient,
         registration_endpoint: dynamicClient ? `${issuer}register` : undefined,
       })
@@ -69,6 +79,7 @@ async function setup(query = '', dynamicClient = false) {
         client_secret: 'fixture-client-secret',
         redirect_uris: [`${origin}/auth/mcp/callback`],
         token_endpoint_auth_method: 'client_secret_post',
+        ...registration,
       })
     if (url === `https://auth.example.com/token${query}`) {
       expect(options?.redirect).toBe('error')
@@ -201,6 +212,34 @@ describe('MCP OAuth transactions', () => {
     ).rejects.toThrow('mcp_auth_callback_invalid')
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
   })
+
+  it.each([
+    ['oversized ID', { client_id: 'x'.repeat(2_049) }],
+    ['missing secret', { client_secret: undefined }],
+    ['empty secret', { client_secret: '' }],
+    ['oversized secret', { client_secret: 'x'.repeat(16_385) }],
+    ['secret for public client', { token_endpoint_auth_method: 'none' }],
+    ['unadvertised method', { token_endpoint_auth_method: 'client_secret_basic' }],
+  ] as const)(
+    'rejects a dynamic client with %s before consent or persistence as ready',
+    async (_case, registration) => {
+      const { server, fetcher } = await setup('', true, registration)
+      const start = () => startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+      await expect(start()).rejects.toThrow(/^mcp_client_registration_required$/u)
+      expect(
+        await findMcpOAuthClient(
+          management,
+          server.serverId,
+          issuer,
+          `${origin}/auth/mcp/callback`,
+        ),
+      ).toMatchObject({ status: 'reauth_required', metadataJson: null, secretId: null })
+      expect(await listMcpOAuthTransactionsByServer(management, server.serverId)).toEqual([])
+      await expect(start()).rejects.toThrow(/^mcp_client_registration_required$/u)
+      expect(fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)).toHaveLength(1)
+      expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
+    },
+  )
 
   it('uses the committed client and secret after a lost registration acknowledgement without replay', async () => {
     const { server, fetcher } = await setup('', true)
