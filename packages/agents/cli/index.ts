@@ -14,6 +14,7 @@ import { Writable } from 'node:stream'
 import { text } from 'node:stream/consumers'
 import { apiKeyRegistration, loginRegistration } from '../src/credentials/local-login.ts'
 import { CLI_OPTIONS, commandRequest, toCommand, USAGE } from './command.ts'
+import { readMcpInput } from './mcp-input.ts'
 import { loginMcp, openMcpBrowser } from './mcp-login.ts'
 import { LOCAL_WORKER_URL } from './command.ts'
 import { readLocalToken } from './token.ts'
@@ -79,8 +80,7 @@ async function main(): Promise<void> {
   if (command.action === 'mcp' && command.stdin) {
     if (process.stdin.isTTY)
       throw new Error('Pipe MCP request JSON on stdin; secrets must not be arguments')
-    credentialJson = await text(process.stdin)
-    if (credentialJson.length > 65_536) throw new Error('MCP request exceeds 64 KiB')
+    credentialJson = await readMcpInput(process.stdin)
   }
   if (command.action === 'credentials/add') {
     if (!command.keyFromEnv && process.stdin.isTTY)

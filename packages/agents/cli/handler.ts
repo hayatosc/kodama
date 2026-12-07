@@ -16,6 +16,7 @@ import { MAX_ARTIFACT_BYTES } from '../src/extensions.ts'
 import type AgentService from '../src/index.ts'
 import { isUuid } from '../src/lib/uuid.ts'
 import { parseAgentRef, parseInput, parseMessage, CreateAgentSchema } from '../src/validation.ts'
+import { readMcpInput } from './mcp-input.ts'
 import { credentialResponse } from './credentials.ts'
 
 type Service = Pick<
@@ -94,9 +95,8 @@ export async function handleCli(
   try {
     if (action === 'mcp') {
       try {
-        const body = await request.text()
-        if (body.length > 65_536) throw new Error('mcp_request_limit')
-        const input: unknown = JSON.parse(body)
+        if (!request.body) throw new Error('Missing MCP body')
+        const input: unknown = JSON.parse(await readMcpInput(request.body))
         if (rawAgentRef === 'manage' && management.mcpManage)
           return Response.json(await management.mcpManage(input))
         if (rawAgentRef === 'auth' && management.mcpAuth)

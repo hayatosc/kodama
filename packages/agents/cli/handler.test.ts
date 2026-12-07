@@ -170,6 +170,45 @@ it('rejects oversized upload streams before multipart decoding', async () => {
   expect(await exports.default.listArtifacts(owner)).toEqual([])
 })
 
+it('bounds authenticated MCP streams by raw bytes and cancels before reading the rest', async () => {
+  const json = JSON.stringify({ operation: 'add', name: '茶', endpoint: 'https://example.com/mcp' })
+  const encoder = new TextEncoder()
+  const bytes = encoder.encode(json + ' '.repeat(65_536 - encoder.encode(json).byteLength))
+  const post = (body: BodyInit) =>
+    handleCli(
+      new Request('http://localhost/cli/mcp/manage', {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-token' },
+        body,
+      }),
+      'test-token',
+      exports.default,
+      exports.default,
+    )
+  expect((await post(bytes)).status).toBe(200)
+  let reads = 0
+  let cancelled = false
+  const overflow = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        reads++
+        if (reads === 1) controller.enqueue(bytes)
+        else if (reads === 2) controller.enqueue(encoder.encode(' '))
+        else controller.close()
+      },
+      cancel() {
+        cancelled = true
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  const response = await post(overflow)
+  expect(response.status).toBe(400)
+  expect(await response.json()).toEqual({ error: 'mcp_management_failed' })
+  expect(reads).toBe(2)
+  expect(cancelled).toBe(true)
+})
+
 it('authenticates inbox reads and exact acknowledgements and validates their request bodies', async () => {
   const id = await newAgentId()
   await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {

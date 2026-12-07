@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { Readable } from 'node:stream'
 import { text } from 'node:stream/consumers'
 import { join } from 'node:path'
 import { USAGE } from './command.ts'
@@ -260,13 +261,47 @@ describe('CLI entrypoint', () => {
   it.each(['[]', '{"test-private-value"'])(
     'rejects invalid MCP stdin locally without exposing it: %s',
     async (input) => {
-      vi.mocked(text).mockResolvedValueOnce(input)
+      vi.spyOn(process.stdin, Symbol.asyncIterator).mockReturnValueOnce(
+        Readable.from([Buffer.from(input)])[Symbol.asyncIterator](),
+      )
       await run('mcp', 'add')
       expect(process.exitCode).toBe(1)
       expect(console.error).toHaveBeenCalledExactlyOnceWith('MCP input must be a JSON object')
       expect(fetchMock).not.toHaveBeenCalled()
     },
   )
+
+  it('accepts 65536 raw MCP bytes with a UTF-8 character split across chunks', async () => {
+    const json = '{"name":"茶"}'
+    const bytes = Buffer.from(json + ' '.repeat(65_536 - Buffer.byteLength(json)))
+    const split = bytes.indexOf('茶') + 1
+    vi.spyOn(process.stdin, Symbol.asyncIterator).mockReturnValueOnce(
+      Readable.from([bytes.subarray(0, split), bytes.subarray(split)])[Symbol.asyncIterator](),
+    )
+    fetchMock.mockResolvedValue(Response.json({ ok: true }))
+    await run('mcp', 'add')
+    expect(process.exitCode).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ body: JSON.stringify({ name: '茶', operation: 'add' }) }),
+    )
+  })
+
+  it('stops on the first excess MCP byte without fetching or echoing stdin', async () => {
+    let readPastLimit = false
+    async function* chunks(): AsyncGenerator<Uint8Array, undefined> {
+      const json = '{"name":"茶-test-private-value"}'
+      yield Buffer.from(json + ' '.repeat(65_536 - Buffer.byteLength(json)))
+      yield Buffer.from(' ')
+      readPastLimit = true
+    }
+    vi.spyOn(process.stdin, Symbol.asyncIterator).mockReturnValueOnce(chunks())
+    await run('mcp', 'add')
+    expect(process.exitCode).toBe(1)
+    expect(readPastLimit).toBe(false)
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('MCP request exceeds 64 KiB')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 
   it('reports connection failures', async () => {
     fetchMock.mockRejectedValue(new TypeError('fetch failed'))

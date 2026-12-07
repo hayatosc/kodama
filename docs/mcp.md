@@ -54,7 +54,8 @@ pnpm agent mcp unassign < removal.json
 ```
 
 `update`, `bearer`, `client`, `initial-token`, `attach`, and `disconnect` also take a JSON object on
-stdin. Secret-bearing JSON must come from a secure source, not command-line arguments or repository
+stdin. Both stdin and the resulting adapter request body are limited to 65,536 bytes each,
+including UTF-8 encoding and whitespace. Secret-bearing JSON must come from a secure source, not command-line arguments or repository
 files. The CLI never receives access or refresh tokens from RPC. `connect` still prints the canonical
 UI link. Use `login` for the UI-free native flow below.
 
