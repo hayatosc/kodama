@@ -8,6 +8,9 @@ import type { OAuthCredential } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import { oauthTokenExpiry } from '../lib/oauth-token-expiry.ts'
 
+/** Maximum network time to reserve inside the provider lease before starting rotation. */
+export const REFRESH_TIMEOUT_MS = 10_000
+
 const tokenString = v.pipe(
   v.string(),
   v.check((value) => value.trim().length >= 8),
@@ -66,7 +69,7 @@ export async function refreshChatGPT(
     throw new Error(REFRESH_REJECTED)
   // A settled refresh must not keep the object alive until an uncancellable timeout fires.
   const timeout = new AbortController()
-  const timer = setTimeout(() => timeout.abort(), 10_000)
+  const timer = setTimeout(() => timeout.abort(), REFRESH_TIMEOUT_MS)
   let response: Response
   let body: unknown
   try {

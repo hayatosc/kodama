@@ -151,7 +151,10 @@ contract and Pi, although RFC 6749 only recommends the field. A returned `refres
 the old one; an omitted refresh token or unchanged scope retains its stored value, as allowed by
 the RFC. Unrecognized response fields are ignored. The grant must still include
 `chatgpt.tokens.use.direct`; expiry retains Pi's three-minute clock/network margin. Reads enter the
-lease within Pi's five-minute preemptive window and recheck the current row after acquisition.
+lease within Pi's five-minute preemptive window and recheck the current row after acquisition. If a
+delayed claim or decryption leaves too little time for the ten-second request and five seconds of
+persistence margin, the reader releases its lease and reads again under a fresh lease before
+contacting the provider.
 
 All six RFC token-error codes (`invalid_request`, `invalid_client`, `invalid_grant`,
 `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`) are terminal for an unchanged

@@ -12,7 +12,7 @@ import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { credentialFingerprint, decryptCredential, encryptCredential } from './encryption.ts'
 import { recordRefreshFailure } from './health.service.ts'
-import { refreshChatGPT, refreshDue } from './refresh.ts'
+import { REFRESH_TIMEOUT_MS, refreshChatGPT, refreshDue } from './refresh.ts'
 import {
   claimCredentialLease,
   findProviderCredential,
@@ -26,6 +26,7 @@ import type { CredentialRow } from './vault.repository.ts'
 import { parseCredential } from './vault.service.ts'
 
 const LEASE_MS = 30_000
+const REFRESH_PERSIST_MS = 5_000
 
 /** Safe identity of the credential actually selected by this invocation. */
 export type CredentialSelection = { credentialId: string; kind: 'api_key' | 'oauth_subscription' }
@@ -100,8 +101,13 @@ export function createCredentialStore(
     return parseCredential(row.kind, value)
   }
 
-  async function acquire(provider: string, id: string, leaseId: string, signal?: AbortSignal) {
-    const deadline = Date.now() + LEASE_MS
+  async function acquire(
+    provider: string,
+    id: string,
+    leaseId: string,
+    deadline: number,
+    signal?: AbortSignal,
+  ) {
     for (;;) {
       signal?.throwIfAborted()
       // A waiter must recheck that the credential is still the provider's, not just lease expiry.
@@ -185,14 +191,31 @@ export function createCredentialStore(
         const selectedRow = await selected(provider)
         if (selectedRow?.status !== 'active') throw await unavailable(provider, selectedRow)
         const id = selectedRow.credentialId
-        const leaseId = uuidv7()
-        const leased = await acquire(provider, id, leaseId, options?.signal)
-        observe({ credentialId: leased.credentialId, kind: leased.kind })
+        const deadline = Date.now() + LEASE_MS
+        let leaseId = uuidv7()
+        let leased = await acquire(provider, id, leaseId, deadline, options?.signal)
         let refreshing = false
         let leaseReleased = false
         try {
-          options?.signal?.throwIfAborted()
-          const current = await plaintext(leased)
+          let current: Credential
+          for (;;) {
+            observe({ credentialId: leased.credentialId, kind: leased.kind })
+            options?.signal?.throwIfAborted()
+            current = await plaintext(leased)
+            options?.signal?.throwIfAborted()
+            // Claim acknowledgement and decryption consume lease time. Never start the callback
+            // with too little time to exchange a rotating token and persist its replacement.
+            if (
+              current.type !== 'oauth' ||
+              (leased.leaseExpiresAt ?? 0) > now() + REFRESH_TIMEOUT_MS + REFRESH_PERSIST_MS
+            )
+              break
+            await releaseCredentialLease(db, id, leaseId)
+            if (Date.now() >= deadline)
+              throw new Error('credential_unavailable: credential is busy')
+            leaseId = uuidv7()
+            leased = await acquire(provider, id, leaseId, deadline, options?.signal)
+          }
           refreshing = leased.kind === 'oauth_subscription'
           const next = await fn(current)
           options?.signal?.throwIfAborted()

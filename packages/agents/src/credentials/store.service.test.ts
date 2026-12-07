@@ -17,6 +17,7 @@ import {
 import { credentialFingerprint } from './encryption.ts'
 import { putCredential, revokeCredential } from './management.service.ts'
 import { createCredentialStore } from './store.service.ts'
+import * as vaultRepository from './vault.repository.ts'
 import { findCredentialById, revokeProviderCredentialsStatement } from './vault.repository.ts'
 import { credentialInsert } from './vault.service.ts'
 
@@ -132,6 +133,36 @@ describe('OAuth resolution', () => {
       })
       expect(row?.last4).toBe('')
       expect(await listAuditByTarget(db, { targetId: primary })).toHaveLength(1)
+    },
+  )
+
+  it.each([false, true])(
+    'reacquires a late OAuth lease before dispatch (another holder refreshed: %s)',
+    async (superseded) => {
+      const { store, open, primary, advance } = await fixture('oauth_subscription')
+      advance(600_000)
+      const claim = vaultRepository.claimCredentialLease
+      const claims = vi
+        .spyOn(vaultRepository, 'claimCredentialLease')
+        .mockImplementationOnce(async (...args) => {
+          const leased = await claim(...args)
+          advance(superseded ? 30_001 : 20_000)
+          if (superseded) await open().store.read('openai')
+          return leased
+        })
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+        const row = await findCredentialById(db, primary)
+        expect(row?.leaseExpiresAt).toBe(601_000 + (superseded ? 30_001 : 20_000) + 30_000)
+        return Response.json({
+          access_token: 'refreshed-access',
+          token_type: 'Bearer',
+          expires_in: 3600,
+        })
+      })
+      await expect(store.read('openai')).resolves.toMatchObject({ access: 'refreshed-access' })
+      expect(claims).toHaveBeenCalledTimes(superseded ? 3 : 2)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(await findCredentialById(db, primary)).toMatchObject({ revision: 2, leaseId: null })
     },
   )
 
