@@ -6,6 +6,7 @@
  *
  * @module
  */
+import { errorText } from '../../lib/errors.ts'
 import { checkedSkill, SKILL_ARCHIVE_DAYS, SKILL_LIST_LIMIT } from '../skills.ts'
 import type { SkillWrite, VisibleSkill } from '../skills.ts'
 import { agentScope } from './db.ts'
@@ -19,6 +20,7 @@ import {
   listVisibleSkillRows,
   readSkill,
   SKILL_STATUSES,
+  skillCurationFence,
   updateSkillStatement,
   updateSkillStatusStatement,
 } from './skills.repository.ts'
@@ -146,6 +148,28 @@ export function writeSkill(
   })
 }
 
+type SkillStatusTarget = Pick<Skill, 'agentId' | 'name' | 'revision' | 'status'>
+
+function skillStatusPlan(db: MemoryDb, context: OperationContext, target: SkillStatusTarget): Plan {
+  const key = skillKey(target.agentId, target.name)
+  const result: OperationResult = { status: 'applied', recordId: key }
+  const statements: Statements = [
+    insertOp(db, context, `skill_${target.status}`, result),
+    updateSkillStatusStatement(db, {
+      agentId: target.agentId,
+      name: target.name,
+      status: target.status,
+      nextRevision: target.revision + 1,
+      revision: target.revision,
+      updatedAt: context.now,
+    }),
+    claimRevision(db, context, 'skill', key, target.revision + 1),
+    recordLedger(db, context, `skill_${target.status}`, key, {}, 'skill'),
+    bumpScope(db, context, agentScope(target.agentId)),
+  ]
+  return { result, statements, claim: { target: 'skill', id: key } }
+}
+
 /**
  * Archive a skill, or restore an archived one, at the revision the writer read.
  *
@@ -154,7 +178,7 @@ export function writeSkill(
 export function setSkillStatus(
   db: MemoryDb,
   context: OperationContext,
-  target: { agentId: string; name: string; revision: number; status: SkillStatus },
+  target: SkillStatusTarget,
 ): Promise<OperationResult & { replayed: boolean }> {
   const key = skillKey(target.agentId, target.name)
   return applyPlan(db, context, async (): Promise<Plan> => {
@@ -162,22 +186,7 @@ export function setSkillStatus(
     if (current === undefined || current.revision !== target.revision) {
       return conflict(db, context, key, 'target_changed', 'skill')
     }
-    const result: OperationResult = { status: 'applied', recordId: key }
-    const statements: Statements = [
-      insertOp(db, context, `skill_${target.status}`, result),
-      updateSkillStatusStatement(db, {
-        agentId: target.agentId,
-        name: target.name,
-        status: target.status,
-        nextRevision: current.revision + 1,
-        revision: current.revision,
-        updatedAt: context.now,
-      }),
-      claimRevision(db, context, 'skill', key, current.revision + 1),
-      recordLedger(db, context, `skill_${target.status}`, key, {}, 'skill'),
-      bumpScope(db, context, agentScope(target.agentId)),
-    ]
-    return { result, statements, claim: { target: 'skill', id: key } }
+    return skillStatusPlan(db, context, target)
   })
 }
 
@@ -190,18 +199,25 @@ export function setSkillStatus(
 export async function curateSkills(db: MemoryDb, runId: string, now: number): Promise<number> {
   const before = now - SKILL_ARCHIVE_DAYS * DAY_MS
   const rows = await listStaleSkills(db, before, CURATE_BATCH)
-  for (const skill of rows) {
-    await setSkillStatus(
-      db,
-      {
-        opId: `curate:${skillKey(skill.agentId, skill.name)}@${skill.revision}`,
-        jobId: runId,
-        runId,
-        actor: 'consolidation',
-        now,
-      },
-      { agentId: skill.agentId, name: skill.name, revision: skill.revision, status: 'archived' },
-    )
+  let archived = 0
+  for (const { agentId, name, revision } of rows) {
+    const context = {
+      opId: `curate:${skillKey(agentId, name)}@${revision}`,
+      jobId: runId,
+      runId,
+      actor: 'consolidation',
+      now,
+    }
+    try {
+      const result = await applyPlan(db, context, async () => {
+        const plan = skillStatusPlan(db, context, { agentId, name, revision, status: 'archived' })
+        plan.statements.unshift(skillCurationFence(db, { agentId, name, revision, before }))
+        return plan
+      })
+      if (result.status === 'applied' && !result.replayed) archived++
+    } catch (error) {
+      if (!errorText(error).includes('CHECK constraint failed: skill_no_longer_stale')) throw error
+    }
   }
-  return rows.length
+  return archived
 }

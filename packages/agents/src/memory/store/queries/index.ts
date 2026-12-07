@@ -37,6 +37,7 @@ import insertMemoryTerms from './insert_memory_terms.sql'
 import insertRevisionClaim from './insert_revision_claim.sql'
 import insertScopeRevisionUpsert from './insert_scope_revision_upsert.sql'
 import insertSkill from './insert_skill.sql'
+import insertSkillCurationFence from './insert_skill_curation_fence.sql'
 import insertTaskProgress from './insert_task_progress.sql'
 import listActiveRecordContents from './list_active_record_contents.sql'
 import listActiveRecordsById from './list_active_records_by_id.sql'
@@ -109,6 +110,7 @@ export const queries = {
   insertRevisionClaim,
   insertScopeRevisionUpsert,
   insertSkill,
+  insertSkillCurationFence,
   insertTaskProgress,
   listActiveRecordContents,
   listActiveRecordsById,

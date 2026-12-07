@@ -12,6 +12,7 @@ import {
   curateSkills,
   readSkill,
   setSkillStatus,
+  useSkill,
   visibleSkills,
   writeSkill,
 } from './skills.service.ts'
@@ -25,6 +26,7 @@ import {
   toolResults,
 } from '../../testing/model.ts'
 import { context, db } from '../../testing/memory.ts'
+import { memoryRevisions } from './records.repository.ts'
 import { purgeAgentMemoryBatch } from './purge.repository.ts'
 import { jobOutcome } from './job-results.repository.ts'
 import { appliedResult } from './statements.repository.ts'
@@ -220,6 +222,40 @@ describe('skill curation', () => {
     })
     await curateSkills(db, 'unused-again', now + 31 * DAY)
     expect((await readSkill(db, agentId, 'restored'))?.status).toBe('archived')
+  })
+
+  it('does not commit a stale archive when a skill read finishes just before its batch', async () => {
+    const agentId = uuidv7()
+    const scope = `agent:${agentId}` as const
+    const now = -40 * DAY
+    const updatedAt = now - 31 * DAY
+    await writeSkill(db, context(updatedAt), skill(agentId, 'deploy', 'Still useful.'))
+    const before = await memoryRevisions(db, [scope])
+    const batch = db.batch.bind(db)
+    vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+      expect(await useSkill(db, agentId, 'deploy', now)).toBe('Still useful.')
+      return batch(statements)
+    })
+
+    expect(await curateSkills(db, 'intervening-use', now)).toBe(0)
+    expect(await readSkill(db, agentId, 'deploy')).toMatchObject({
+      status: 'active',
+      revision: 1,
+      updatedAt,
+      lastUsedAt: now,
+      useCount: 1,
+    })
+    const opId = `curate:${agentId}/deploy@1`
+    expect(await appliedResult(db, opId)).toBeUndefined()
+    expect(await listMemoryLedgerByOp(db, { opId })).toEqual([])
+    expect(await memoryRevisions(db, [scope])).toEqual(before)
+
+    expect(await curateSkills(db, 'unused-later', now + 31 * DAY)).toBe(1)
+    expect(await readSkill(db, agentId, 'deploy')).toMatchObject({
+      status: 'archived',
+      revision: 2,
+    })
+    expect(await listMemoryLedgerByOp(db, { opId })).toHaveLength(1)
   })
 
   it('archives a skill unused for 30 days and keeps one used since', async () => {

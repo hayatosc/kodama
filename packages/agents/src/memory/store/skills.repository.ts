@@ -132,6 +132,14 @@ export function updateSkillStatusStatement(
   return prepareQuery(db, queries.updateSkillStatus, params)
 }
 
+/** Roll back the batch unless its candidate is still at the selected revision and inactive. */
+export function skillCurationFence(
+  db: MemoryDb,
+  params: { agentId: string; name: string; revision: number; before: number },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertSkillCurationFence, params)
+}
+
 /** List stale active skills unused since before `before`, bounded by `limit`. */
 export async function listStaleSkills(
   db: MemoryDb,
