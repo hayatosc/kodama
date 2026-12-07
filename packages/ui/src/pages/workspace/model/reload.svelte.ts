@@ -31,6 +31,11 @@ export function createSettingsReload(
   }
 
   function reload(agentId: string, wait = 0): void {
+    if (shown() !== agentId) {
+      // A late response still refreshes its own agent, but does not own the visible lock or retry.
+      void read(agentId).catch(() => undefined)
+      return
+    }
     clearTimeout(timer)
     const current = ++run
     settling = agentId
