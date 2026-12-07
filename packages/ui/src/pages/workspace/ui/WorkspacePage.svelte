@@ -71,6 +71,8 @@
   const firstAgent = missingSeedProviders()
   const seedReads = createQueryRefresh<void>(() => firstAgent)
   const tools = catalog()
+  const catalogReads = createQueryRefresh<void>(() => tools)
+  const detailReads = createQueryRefresh(agentDetails)
 
   const summaries = $derived(registry.current?.agents ?? [])
   const mainAgentId = $derived(mainAgentOf(summaries))
@@ -109,7 +111,7 @@
     Date.now,
     (agentId) => {
       if (agentId !== currentAgentId) return
-      void readAgain(agentDetails(agentId))
+      void detailReads.refresh(agentId)
       if (approvals) void readAgain(approvals)
       if (operations) void readAgain(operations)
     },
@@ -223,12 +225,12 @@
             applies.saved(agentId, stored.version, applyFailed)
             onsettingssaved()
             if (applyFailed) toast('設定を反映できませんでした', { variant: 'destructive' })
-            void readAgain(agentDetails(agentId))
+            void detailReads.refresh(agentId)
             return { version: stored.version, result: applyFailed ? 'unapplied' : 'saved' }
           },
           async () => {
             const query = agentDetails(agentId)
-            await query.refresh()
+            await detailReads.refresh(agentId)
             return versionOf(await query)
           },
           (error) =>
@@ -270,7 +272,7 @@
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
     void readAgain(registry)
-    void readAgain(tools)
+    void catalogReads.refresh()
     if (currentAgentId) reloads.reload(currentAgentId)
     else void seedReads.refresh()
   })
@@ -278,6 +280,7 @@
   $effect(() => {
     if (credentialChanges > 0) {
       untrack(() => {
+        void catalogReads.refresh()
         if (!mainAgentId) void seedReads.refresh()
       })
     }
@@ -301,7 +304,11 @@
   }
 
   const reloads = createSettingsReload(
-    (agentId) => agentDetails(agentId).refresh(),
+    async (agentId) => {
+      const query = agentDetails(agentId)
+      await detailReads.refresh(agentId)
+      if (query.error) throw query.error
+    },
     () => currentAgentId,
     (error) =>
       toast('最新の設定を読み込めませんでした', {
@@ -310,6 +317,12 @@
       }),
   )
   onDestroy(() => reloads.dispose())
+
+  /** A Settings write can finish after close, or after selection moved to a different agent. */
+  export function configChanged(agentId: string): void {
+    if (agentId === currentAgentId) reloads.reload(agentId)
+    else void detailReads.refresh(agentId)
+  }
 
   /**
    * Opens the settings dialog over the workspace once every save here has ended, so the dialog
@@ -467,7 +480,7 @@
   function stopped(agentId: string, status: 'unsaved' | 'unapplied' | 'stale'): void {
     if (status === 'stale') {
       reloads.reload(agentId)
-      void readAgain(tools)
+      void catalogReads.refresh()
     }
     toast('送信を中止しました', {
       description:
@@ -657,8 +670,8 @@
             size="sm"
             variant="secondary"
             onclick={() => {
-              if (details?.error) void readAgain(details)
-              if (tools.error) void readAgain(tools)
+              if (currentAgentId && details?.error) void detailReads.refresh(currentAgentId)
+              if (tools.error) void catalogReads.refresh()
             }}>再試行</Button
           >
         </p>

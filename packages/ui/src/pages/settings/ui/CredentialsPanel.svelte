@@ -1,6 +1,5 @@
 <script lang="ts">
   import { reasonOf } from '#shared/lib/failure.js'
-  import { readAgain } from '#shared/lib/read-again.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -23,19 +22,24 @@
     formatTime,
     PROVIDER_PATTERN,
     reauthCommand,
-    requestIds,
   } from '../model/admin.js'
-  import { report } from '../model/feedback.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
+  import { credentialReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
   import SubscriptionLogin from './SubscriptionLogin.svelte'
+  import type { createRegistrationIds } from '../model/registration-ids.js'
   import type { CredentialMetadata } from '@kodama/agents/protocol'
 
-  let { oncommitted }: { oncommitted: () => void } = $props()
+  let {
+    onsettled,
+    registrationId,
+  }: {
+    onsettled: () => void
+    registrationId: ReturnType<typeof createRegistrationIds>
+  } = $props()
 
   const list = credentials()
   const agents = adminAgents()
-  const registrations = requestIds()
 
   let provider = $state('openai')
   let secret = $state('')
@@ -67,20 +71,20 @@
     registering = true
     try {
       const inputs = { provider, secret }
-      const done = await report(
-        { done: '認証情報を登録しました', failed: '認証情報を登録できませんでした' },
-        () => registerCredential({ requestId: registrations.for(inputs), ...inputs }),
-        oncommitted,
-      )
-      if (done) {
-        registrations.done()
-        // The key leaves the page once it is stored; it is never shown again. Only a form reset
-        // clears :user-invalid, which would otherwise outline the emptied field as an error. The
-        // provider resets to its `defaultValue`, the one just used.
-        form.reset()
-        secret = ''
-      }
+      const attempt = await registrationId(provider, secret)
+      await registerCredential({ requestId: attempt.requestId, ...inputs })
+      attempt.done()
+      // Only a confirmed registration clears the form and its retry identity.
+      form.reset()
+      secret = ''
+      toast('認証情報を登録しました', { variant: 'success', duration: 4000 })
+    } catch (error) {
+      toast('認証情報の登録を確認できませんでした', {
+        description: reasonOf(error),
+        variant: 'destructive',
+      })
     } finally {
+      onsettled()
       registering = false
     }
   }
@@ -89,7 +93,6 @@
     revokingNow = true
     try {
       await revokeCredential(credential.credentialId)
-      oncommitted()
       toast('失効させました', { variant: 'success', duration: 4000 })
     } catch (error) {
       // A later step can fail after the key is erased; a fresh read of the list tells which.
@@ -103,13 +106,13 @@
           variant: 'destructive',
         })
       else if (now.status === 'revoked') {
-        oncommitted()
         toast('失効させましたが、一部の後処理に失敗しました', {
           description: reasonOf(error),
           variant: 'destructive',
         })
       } else toast('失効できませんでした', { description: reasonOf(error), variant: 'destructive' })
     } finally {
+      onsettled()
       revokingNow = false
     }
   }
@@ -132,7 +135,7 @@
     </Callout.Root>
   {/each}
 
-  <SubscriptionLogin bind:this={login} {oncommitted} />
+  <SubscriptionLogin bind:this={login} {onsettled} />
 
   <Card.Root>
     <Card.Header>
@@ -172,11 +175,11 @@
     <ReadFailed
       title="認証情報を読み込めませんでした"
       error={list.error}
-      onretry={() => readAgain(list)}
+      onretry={() => credentialReads.refresh()}
     />
   {/if}
 
-  <Table.Root label="認証情報">
+  <Table.Root label="登録済みの認証情報">
     <Table.Header>
       <Table.Row>
         <Table.Head>提供元</Table.Head>

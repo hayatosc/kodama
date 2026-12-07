@@ -187,13 +187,8 @@ export const registerCredential = command(
     provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
     secret: v.pipe(v.string(), v.trim(), v.minLength(8), v.maxLength(16_384)),
   }),
-  async ({ requestId, provider, secret }) => {
-    const registered = await attempt(() =>
-      agentService().putCredential({ requestId, provider, secret }),
-    )
-    void credentials().refresh()
-    return registered
-  },
+  ({ requestId, provider, secret }) =>
+    attempt(() => agentService().putCredential({ requestId, provider, secret })),
 )
 
 /**
@@ -214,25 +209,18 @@ export const finishSubscriptionLogin = command(
     login: v.pipe(v.string(), v.maxLength(4096)),
     callbackUrl: v.pipe(v.string(), v.trim(), v.maxLength(8192)),
   }),
-  async ({ login, callbackUrl }) => {
-    try {
-      return await attempt(() => agentService().finishSubscriptionLogin({ login, callbackUrl }))
-    } finally {
-      void credentials().refresh()
-    }
-  },
+  ({ login, callbackUrl }) =>
+    attempt(() => agentService().finishSubscriptionLogin({ login, callbackUrl })),
 )
 
 /**
  * Revoke a credential; the agents whose model uses its provider stop until one is registered
- * again. The list is read again even when the call fails, because the key may already be erased
- * when a later step fails.
+ * again. The client rereads the list even on failure: the key may already be erased.
  */
 export const revokeCredential = command(CredentialId, async (credentialId) => {
   try {
     return await attempt(() => agentService().revokeCredential(credentialId))
   } finally {
-    void credentials().refresh()
     void credentialCoverage(credentialId).refresh()
   }
 })

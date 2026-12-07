@@ -14,7 +14,6 @@
     adminAgents,
     agentConfig,
     configHistoryPage,
-    moveAgent,
     renameAgent,
     rollbackConfig,
     writeConfig,
@@ -29,22 +28,36 @@
     olderHistoryBefore,
     olderHistoryCursors,
     requestIds,
-    type LifecycleMove,
     SLUG_PATTERN,
   } from '../model/admin.js'
   import { report } from '../model/feedback.js'
-  import { configReads } from '../model/settings-reads.js'
+  import { reportMove } from '../model/lifecycle.js'
+  import { configReads, readChangedAgent } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
+  import type { createConfigDrafts } from '../model/config-drafts.svelte.js'
 
-  let { agentId, oncommitted }: { agentId: string; oncommitted: (id: string) => Promise<void> } =
-    $props()
-  const writes = requestIds()
+  let {
+    agentId,
+    configDraft,
+    onconfigcommitted,
+    onchanged,
+  }: {
+    agentId: string
+    onconfigcommitted: (id: string) => Promise<void>
+    configDraft: ReturnType<typeof createConfigDrafts>
+    onchanged: (id: string) => Promise<void>
+  } = $props()
+  const { draft, writes } = untrack(() => configDraft(agentId))
   const rollbacks = requestIds()
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
-  const agent = $derived(loaded.current?.agent)
-  const config = $derived(loaded.current?.config)
+  // A failed refresh retains its previous current value, including stale lifecycle actions.
+  const registryRows = $derived(agents.error ? undefined : agents.current)
+  const agent = $derived(
+    loaded.error ? registryRows?.find((row) => row.agentId === agentId) : loaded.current?.agent,
+  )
+  const config = $derived(loaded.error ? undefined : loaded.current?.config)
   /** How many older pages of versions were opened, by agent, so another agent starts from one. */
   let opened: Record<string, number> = $state({})
   const olderPages = $derived(
@@ -67,17 +80,11 @@
 
   let displayName = $state('')
   let slug = $state('')
-  let settingsJson = $state('')
-  let comment = $state('')
-  /** The version the editor holds, so a newer one replaces it only when nothing was edited. */
-  let editing: { version: number; json: string } | undefined = $state()
   /** The name and slug as last loaded, so a refresh replaces only a field left unedited. */
   let named: { displayName: string; slug: string } | undefined = $state.raw()
   const renameFields = $derived(named ? changedName(named, { displayName, slug }) : {})
   const canRename = $derived(Object.keys(renameFields).length > 0)
-  let saving = $state(false)
   let renaming = $state(false)
-  let reloading = $state(false)
 
   function loadName(next: { displayName: string; slug: string }, force: boolean): void {
     if (force || !named || displayName === named.displayName) displayName = next.displayName
@@ -94,16 +101,16 @@
 
   $effect(() => {
     if (!config) return
-    if (editing?.version === config.version) return
-    if (editing && settingsJson !== editing.json) return
+    if (draft.base?.version === config.version) return
+    if (draft.base && (draft.json !== draft.base.json || draft.comment)) return
     const json = JSON.stringify(config.settings, null, 2)
-    settingsJson = json
-    editing = { version: config.version, json }
+    draft.json = json
+    draft.base = { version: config.version, json }
   })
 
-  const dirty = $derived(editing !== undefined && settingsJson !== editing.json)
+  const dirty = $derived(draft.base !== undefined && draft.json !== draft.base.json)
   const stale = $derived(
-    editing !== undefined && config !== undefined && editing.version !== config.version,
+    draft.base !== undefined && config !== undefined && draft.base.version !== config.version,
   )
 
   async function rename(event: SubmitEvent): Promise<void> {
@@ -115,7 +122,7 @@
       const renamed = await report(
         { done: '名前とスラッグを変更しました', failed: '名前とスラッグを変更できませんでした' },
         () => renameAgent({ agentId, ...renameFields }),
-        () => oncommitted(agentId),
+        () => onchanged(agentId),
       )
       if (renamed) loadName({ displayName: renamed.displayName, slug: renamed.slug ?? '' }, true)
     } finally {
@@ -124,47 +131,42 @@
   }
 
   async function reload(): Promise<void> {
-    reloading = true
+    draft.reloading = true
     try {
       await configReads.refresh(agentId)
-      if (!loaded.error) editing = undefined
+      if (!loaded.error) {
+        draft.base = undefined
+        draft.comment = ''
+      }
     } finally {
-      reloading = false
+      draft.reloading = false
     }
   }
 
   async function save(): Promise<void> {
-    if (!editing) return
+    if (!draft.base) return
     // The editor is locked until the write ends, so nothing typed meanwhile is lost.
-    saving = true
+    draft.saving = true
     try {
       const inputs = {
         agentId,
-        expectedVersion: editing.version,
-        settingsJson,
-        ...(comment.trim() ? { comment: comment.trim() } : {}),
+        expectedVersion: draft.base.version,
+        settingsJson: draft.json,
+        ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}),
       }
       const saved = await report(
         { done: '新しいバージョンを保存しました', failed: '保存できませんでした' },
         () => writeConfig({ requestId: writes.for(inputs), ...inputs }),
-        () => oncommitted(agentId),
+        () => onconfigcommitted(inputs.agentId),
       )
       if (saved) {
         writes.done()
-        editing = undefined
-        comment = ''
+        draft.base = undefined
+        draft.comment = ''
       }
     } finally {
-      saving = false
+      draft.saving = false
     }
-  }
-
-  function move(action: LifecycleMove): Promise<unknown> {
-    return report(
-      { done: `${MOVE_WORDS[action]}しました`, failed: `${MOVE_WORDS[action]}できませんでした` },
-      () => moveAgent({ agentId, action }),
-      () => oncommitted(agentId),
-    )
   }
 
   async function rollback(toVersion: number): Promise<void> {
@@ -172,7 +174,7 @@
     const done = await report(
       { done: `バージョン ${toVersion} の内容に戻しました`, failed: '戻せませんでした' },
       () => rollbackConfig({ requestId: rollbacks.for(inputs), ...inputs }),
-      () => oncommitted(agentId),
+      () => onconfigcommitted(inputs.agentId),
     )
     if (done) rollbacks.done()
   }
@@ -192,7 +194,7 @@
     <ReadFailed
       title="このエージェントを読み込めませんでした"
       error={loaded.error}
-      onretry={() => configReads.refresh(agentId)}
+      onretry={() => readChangedAgent(agentId)}
     />
   {/if}
 
@@ -207,7 +209,7 @@
     {/if}
 
     <div class="flex flex-wrap gap-2">
-      {#each movesOf(agent, agents.current) as action (action)}
+      {#each movesOf(agent, registryRows) as action (action)}
         {#if confirms(action)}
           <AlertDialog.Root>
             <AlertDialog.Trigger>{MOVE_WORDS[action]}</AlertDialog.Trigger>
@@ -224,14 +226,18 @@
               </AlertDialog.Header>
               <AlertDialog.Footer>
                 <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-                <AlertDialog.Action onclick={() => void move(action)}
+                <AlertDialog.Action
+                  onclick={() => agent && void reportMove(agent, action, onchanged)}
                   >{MOVE_WORDS[action]}</AlertDialog.Action
                 >
               </AlertDialog.Footer>
             </AlertDialog.Content>
           </AlertDialog.Root>
         {:else}
-          <Button variant="secondary" onclick={() => void move(action)}>{MOVE_WORDS[action]}</Button
+          <Button
+            variant="secondary"
+            onclick={() => agent && void reportMove(agent, action, onchanged)}
+            >{MOVE_WORDS[action]}</Button
           >
         {/if}
       {/each}
@@ -276,7 +282,7 @@
 
       <Card.Root>
         <Card.Header>
-          <Card.Title>設定（バージョン {editing?.version ?? config.version}）</Card.Title>
+          <Card.Title>設定（バージョン {draft.base?.version ?? config.version}）</Card.Title>
           <Card.Description>
             適用済み {agent.appliedVersion} / 最新 {agent.desiredVersion}
           </Card.Description>
@@ -294,27 +300,27 @@
             <Field.Label>設定（JSON）</Field.Label>
             <Textarea
               class="mono-sm min-h-96"
-              bind:value={settingsJson}
+              bind:value={draft.json}
               spellcheck={false}
-              readonly={saving || reloading}
+              readonly={draft.saving || draft.reloading}
             />
           </Field.Root>
           <Field.Root>
             <Field.Label>メモ</Field.Label>
             <Input
               name="comment"
-              bind:value={comment}
+              bind:value={draft.comment}
               maxlength={200}
-              readonly={saving || reloading}
+              readonly={draft.saving || draft.reloading}
             />
           </Field.Root>
           <div class="flex gap-2">
-            <Button disabled={!dirty || saving || reloading} onclick={() => void save()}
+            <Button disabled={!dirty || draft.saving || draft.reloading} onclick={() => void save()}
               >新しいバージョンとして保存</Button
             >
             <Button
               variant="ghost"
-              disabled={saving || reloading || (!dirty && !stale)}
+              disabled={draft.saving || draft.reloading || (!dirty && !stale)}
               onclick={() => void reload()}
             >
               読み込み直す

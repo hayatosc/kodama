@@ -24,8 +24,15 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
+  import { createConfigDrafts } from '../model/config-drafts.svelte.js'
+  import { createRegistrationIds } from '../model/registration-ids.js'
   import { SECTION_WORDS } from '../model/sections.js'
-  import { configReads, readChangedAgent, registryReads } from '../model/settings-reads.js'
+  import {
+    configReads,
+    credentialReads,
+    readChangedAgent,
+    registryReads,
+  } from '../model/settings-reads.js'
   import AgentDetail from './AgentDetail.svelte'
   import AgentsPanel from './AgentsPanel.svelte'
   import AuditPanel from './AuditPanel.svelte'
@@ -37,15 +44,27 @@
   let {
     workspaceSaves = 0,
     oncredentialchange,
-  }: { workspaceSaves?: number; oncredentialchange?: () => void } = $props()
+    onconfigchange,
+  }: {
+    workspaceSaves?: number
+    oncredentialchange?: () => void
+    onconfigchange?: (id: string) => void
+  } = $props()
 
+  const configDraft = createConfigDrafts()
+  const registrationId = createRegistrationIds()
   let settingsWrites = $state(0)
-  function agentCommitted(id: string): Promise<void> {
+  function agentChanged(id: string): Promise<void> {
     settingsWrites++
     return readChangedAgent(id)
   }
-  function credentialCommitted(): void {
+  function configCommitted(id: string): Promise<void> {
+    onconfigchange?.(id)
+    return agentChanged(id)
+  }
+  function credentialSettled(): void {
     settingsWrites++
+    void credentialReads.refresh()
     oncredentialchange?.()
   }
 
@@ -206,15 +225,20 @@
           {#if agentId}
             <!-- A view per agent, so no draft of one agent's settings or name reaches another. -->
             {#key agentId}
-              <AgentDetail {agentId} oncommitted={agentCommitted} />
+              <AgentDetail
+                {agentId}
+                {configDraft}
+                onconfigcommitted={configCommitted}
+                onchanged={agentChanged}
+              />
             {/key}
           {:else if section === 'agents'}
             <AgentsPanel
-              oncommitted={agentCommitted}
+              onchanged={agentChanged}
               onopen={(id) => show({ section: 'agents', agentId: id })}
             />
           {:else if section === 'credentials'}
-            <CredentialsPanel oncommitted={credentialCommitted} />
+            <CredentialsPanel {registrationId} onsettled={credentialSettled} />
           {:else if section === 'usage'}
             <UsagePanel />
           {:else if section === 'audit'}

@@ -2,6 +2,7 @@
   import { SettingsDialog } from '#pages/settings/index.js'
   import { WorkspacePage } from '#pages/workspace/index.js'
 
+  let workspace: WorkspacePage | undefined = $state()
   let workspaceSaves = $state(0)
   let credentialChanges = $state(0)
 </script>
@@ -10,5 +11,9 @@
   <title>Kodama</title>
 </svelte:head>
 
-<WorkspacePage {credentialChanges} onsettingssaved={() => workspaceSaves++} />
-<SettingsDialog {workspaceSaves} oncredentialchange={() => credentialChanges++} />
+<WorkspacePage bind:this={workspace} {credentialChanges} onsettingssaved={() => workspaceSaves++} />
+<SettingsDialog
+  {workspaceSaves}
+  onconfigchange={(id) => workspace?.configChanged(id)}
+  oncredentialchange={() => credentialChanges++}
+/>

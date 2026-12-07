@@ -1,11 +1,13 @@
 /** Settings queries shared across panels, refreshed only on the client. @module */
 import { createQueryRefresh } from '#shared/lib/query-refresh.js'
-import { adminAgents, agentConfig, audit } from '../api/settings.remote.js'
+import { adminAgents, agentConfig, audit, credentials } from '../api/settings.remote.js'
 
 /** The registry shared by the settings panels. */
 export const registryReads = createQueryRefresh<void>(adminAgents)
 /** One queue per agent, even when its editor has unmounted. */
 export const configReads = createQueryRefresh(agentConfig)
+/** Credential operations can overlap; only this queue refreshes their shared list. */
+export const credentialReads = createQueryRefresh<void>(credentials)
 /** Cursor pages must wait for the last reread of the first page. */
 export const firstAuditReads = createQueryRefresh<void>(() => audit({}))
 

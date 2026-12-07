@@ -189,14 +189,12 @@ export const saveSettings = command(
     const [base] = await rpc.configHistory(agentId, { before: expectedVersion + 1, limit: 1 })
     if (base?.version !== expectedVersion) return 'conflict' as const
     try {
-      const result = await rpc.updateConfig(agentId, {
+      return await rpc.updateConfig(agentId, {
         requestId,
         expectedVersion,
         settings: applyEdit(base.settings, edit),
         comment: 'UI: model and tools',
       })
-      void agentDetails(agentId).refresh()
-      return result
     } catch (error) {
       if (error instanceof Error && error.message.startsWith('version_conflict:'))
         return 'conflict' as const

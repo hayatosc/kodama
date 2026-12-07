@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { page } from '$app/state'
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import { expect, fn, userEvent, waitFor } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
   import { tick } from 'svelte'
   import {
     parseSettingsHash,
@@ -9,7 +9,13 @@
     type SettingsRoute,
   } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
-  import { agentConfig, audit, registerCredential } from '#testing/settings-remote.js'
+  import {
+    agentConfig,
+    audit,
+    credentials,
+    registerCredential,
+    revokeCredential,
+  } from '#testing/settings-remote.js'
   import {
     agentRows,
     auditPage,
@@ -51,6 +57,42 @@
       return credential
     })
     return resolve
+  }
+
+  /** Each list read captures the committed rows before delivering its response. */
+  function changingCredentials() {
+    useSettings({})
+    const query = credentials()
+    let rows = credentialRows
+    let visible = $state.raw(rows)
+    credentials.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        const answer = rows
+        await deliver()
+        visible = answer
+      },
+    })
+    revokeCredential.mockImplementationOnce(async (credentialId) => {
+      rows = rows.filter((row) => row.credentialId !== credentialId)
+      return { credentialId, status: 'revoked', affectedAgents: [] }
+    })
+    registerCredential.mockImplementationOnce(async ({ provider }) => {
+      const template = credentialRows[1]
+      if (!template) throw new Error('Missing credential')
+      const registered = { ...template, provider, credentialId: crypto.randomUUID() }
+      rows = [...rows, registered]
+      return registered
+    })
+    credentialChanged.mockClear()
+    return () => {
+      credentials.mockReset()
+      revokeCredential.mockReset()
+      registerCredential.mockReset()
+    }
   }
 
   /** The mounted query publishes a new version only when read after the simulated save. */
@@ -199,6 +241,30 @@
 </Story>
 
 <Story
+  name="Keep agent draft across sections"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const editor = () => canvas.findByRole('textbox', { name: '設定（JSON）' })
+    await userEvent.clear(await editor())
+    await userEvent.type(await editor(), 'unfinished')
+    await userEvent.type(canvas.getByRole('textbox', { name: 'メモ' }), 'operator memo')
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'writer' }))
+    await expect(await editor()).not.toHaveValue('unfinished')
+    await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('')
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェントの一覧へ戻る' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
+    await expect(await editor()).toHaveValue('unfinished')
+    await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('operator memo')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Leave and restore agent detail"
   asChild
   beforeEach={pendingWorkspaceSave}
@@ -290,6 +356,39 @@
 </Story>
 
 <Story
+  name="Credential list catches up after overlapping changes"
+  asChild
+  beforeEach={changingCredentials}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const list = within(await canvas.findByRole('region', { name: '登録済みの認証情報' }))
+    const revoked = await list.findByRole('row', { name: /anthropic/ })
+    await userEvent.click(within(revoked).getByRole('button', { name: '失効' }))
+    const confirm = within(await canvas.findByRole('alertdialog')).getByRole('button', {
+      name: '失効',
+    })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    const old = holdNextRead()
+    try {
+      await userEvent.click(confirm)
+      await waitFor(() => expect(old.waiting).toHaveBeenCalledOnce())
+      const provider = canvas.getByRole('textbox', { name: '提供元' })
+      await userEvent.clear(provider)
+      await userEvent.type(provider, 'another')
+      await userEvent.type(canvas.getByLabelText('キー'), 'storybook-only')
+      await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+      await waitFor(() => expect(credentialChanged).toHaveBeenCalledTimes(2))
+    } finally {
+      old.release()
+    }
+    await expect(await list.findByRole('row', { name: /another/ })).toBeVisible()
+    await expect(list.queryByRole('row', { name: /anthropic/ })).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Registration commits after closing settings"
   asChild
   beforeEach={() => {
@@ -306,6 +405,40 @@
     await expect(credentialChanged).not.toHaveBeenCalled()
     commit()
     await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Retry an uncertain registration after leaving the form"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    registerCredential.mockClear()
+    credentialChanged.mockClear()
+    return () => registerCredential.mockReset()
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const pending = Promise.withResolvers<never>()
+    registerCredential.mockReturnValueOnce(pending.promise)
+    const key = () => canvas.findByLabelText('キー')
+    await userEvent.type(await key(), 'storybook-only')
+    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await waitFor(() => expect(registerCredential).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    pending.reject(new Error('Registration response lost'))
+    await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
+    await expect(await key()).toHaveValue('')
+    await userEvent.type(await key(), 'storybook-only')
+    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await waitFor(() => expect(credentialChanged).toHaveBeenCalledTimes(2))
+    const [first, retry] = registerCredential.mock.calls
+    await expect(first?.[0].requestId).toBeTruthy()
+    await expect(retry?.[0].requestId).toBe(first?.[0].requestId)
+    await expect(await key()).toHaveValue('')
   }}
 >
   {@render screen()}

@@ -81,7 +81,7 @@ export const writeConfig = (request: { expectedVersion: number }) =>
 export const rollbackConfig = (request: { expectedVersion: number }) =>
   answer({ version: request.expectedVersion + 1 })
 
-export const credentials = () => read('credentials', () => scenario.credentials)
+export const credentials = fn(() => read('credentials', () => scenario.credentials))
 
 export const credentialCoverage = (credentialId: string) =>
   read('credentialCoverage', () => coverageOf(credentialId))
@@ -99,7 +99,11 @@ export const readCoverage = (credentialId: string) =>
 export const readCredentials = () => readNow('credentials', () => scenario.credentials)
 
 export const registerCredential = fn(
-  (request: { provider: string; secret: string }): Promise<CredentialMetadata> => {
+  (request: {
+    requestId: string
+    provider: string
+    secret: string
+  }): Promise<CredentialMetadata> => {
     const template = credentialRows.find((row) => row.kind === 'api_key')
     if (!template) throw new Error('No mock API key')
     return answer({
@@ -126,12 +130,13 @@ export function finishSubscriptionLogin(_request: { login: string; callbackUrl: 
   return answer({ ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() })
 }
 
-export const revokeCredential = (credentialId: string) =>
+export const revokeCredential = fn((credentialId: string) =>
   answer({
     credentialId,
     status: 'revoked' as const,
     affectedAgents: coverageOf(credentialId).agents,
-  })
+  }),
+)
 
 export const usage = () => read('usage', () => usagePage(scenario.usageIncomplete))
 

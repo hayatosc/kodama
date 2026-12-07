@@ -5,41 +5,24 @@
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, moveAgent } from '../api/settings.remote.js'
-  import {
-    LIFECYCLE_WORDS,
-    MOVE_WORDS,
-    confirms,
-    formatTime,
-    movesOf,
-    type LifecycleMove,
-  } from '../model/admin.js'
-  import { report } from '../model/feedback.js'
+  import { adminAgents } from '../api/settings.remote.js'
+  import { LIFECYCLE_WORDS, MOVE_WORDS, confirms, formatTime, movesOf } from '../model/admin.js'
+  import { reportMove } from '../model/lifecycle.js'
   import { registryReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
     onopen,
-    oncommitted,
+    onchanged,
   }: {
     /** An agent's name was chosen, to show its details. */
     onopen: (agentId: string) => void
-    oncommitted: (agentId: string) => Promise<void>
+    onchanged: (agentId: string) => Promise<void>
   } = $props()
 
   const agents = adminAgents()
-
-  function move(agent: AgentSummary, action: LifecycleMove): Promise<unknown> {
-    return report(
-      {
-        done: `${agent.displayName} を${MOVE_WORDS[action]}しました`,
-        failed: `${agent.displayName} を${MOVE_WORDS[action]}できませんでした`,
-      },
-      () => moveAgent({ agentId: agent.agentId, action }),
-      () => oncommitted(agent.agentId),
-    )
-  }
+  const rows = $derived(agents.error ? [] : (agents.current ?? []))
 
   const statusVariant = (agent: AgentSummary) =>
     agent.status === 'active'
@@ -69,7 +52,7 @@
       </Table.Row>
     </Table.Header>
     <Table.Body>
-      {#each agents.current ?? [] as agent (agent.agentId)}
+      {#each rows as agent (agent.agentId)}
         <Table.Row>
           <Table.Cell>
             <!-- A link, so it also opens in a new tab; a plain click stays in this dialog. -->
@@ -105,7 +88,7 @@
           >
           <Table.Cell>
             <div class="flex justify-end gap-2">
-              {#each movesOf(agent, agents.current) as action (action)}
+              {#each movesOf(agent, rows) as action (action)}
                 {#if confirms(action)}
                   <AlertDialog.Root>
                     <AlertDialog.Trigger>{MOVE_WORDS[action]}</AlertDialog.Trigger>
@@ -122,14 +105,20 @@
                       </AlertDialog.Header>
                       <AlertDialog.Footer>
                         <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-                        <AlertDialog.Action onclick={() => void move(agent, action)}>
+                        <AlertDialog.Action
+                          onclick={() => void reportMove(agent, action, onchanged)}
+                        >
                           {MOVE_WORDS[action]}
                         </AlertDialog.Action>
                       </AlertDialog.Footer>
                     </AlertDialog.Content>
                   </AlertDialog.Root>
                 {:else}
-                  <Button size="sm" variant="secondary" onclick={() => void move(agent, action)}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onclick={() => void reportMove(agent, action, onchanged)}
+                  >
                     {MOVE_WORDS[action]}
                   </Button>
                 {/if}
