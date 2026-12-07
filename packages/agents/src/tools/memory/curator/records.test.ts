@@ -255,6 +255,38 @@ describe('consolidation tools', () => {
     expect(none.outputs[0]).toBe('No active records.')
   })
 
+  it('adjusts only importance through memory_supersede, retaining the ID and override', async () => {
+    const agentId = uuidv7()
+    const scope = `agent:${agentId}` as const
+    const content = 'Use a local mirror'
+    const overrides = await write({
+      scope: 'shared:global',
+      kind: 'instruction',
+      content: `Use the global mirror ${agentId}`,
+      sourceAgentId: 'memory',
+    })
+    const oldId = await write({
+      scope,
+      kind: 'instruction',
+      content,
+      overrides,
+      sourceAgentId: agentId,
+    })
+    const args = { oldId, oldRevision: 1, kind: 'instruction', content, importance: 0.9 }
+    const { outputs } = await runScriptedJob({ kind: 'consolidate', scope, day }, [
+      { name: 'memory_supersede', arguments: { ...args, overrides: 'different-rule' } },
+      { name: 'memory_supersede', arguments: args },
+    ])
+    expect(outputs[0]).toContain('conflict')
+    expect(outputs[1]).toBe(`applied ${oldId}`)
+    expect(await record(oldId)).toMatchObject({
+      status: 'active',
+      overrides,
+      revision: 2,
+      importance: 0.9,
+    })
+  })
+
   it('validates and preserves a shared override when superseding the local instruction', async () => {
     const owner = uuidv7()
     const scope = `agent:${owner}` as const

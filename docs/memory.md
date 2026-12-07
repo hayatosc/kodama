@@ -482,7 +482,9 @@ Each `consolidate` job reads its scope's active records with `list_records`, at 
 then does the following:
 
 - merges duplicates and resolves contradictions with `memory_supersede` and `memory_invalidate`;
-- adjusts importance so the always-loaded memory fits its budget;
+- adjusts importance in an agent scope with `memory_supersede`: supply the unchanged kind and
+  content and a new importance. The record keeps its ID, evidence, and override link; the update
+  claims the next revision and refreshes the scope revision for prompt-affecting records;
 - creates, updates, and archives the agent's skills;
 - writes records several agents keep to a shared space with `shared_write`.
 

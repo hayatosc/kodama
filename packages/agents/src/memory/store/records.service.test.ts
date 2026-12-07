@@ -82,6 +82,68 @@ describe('applying operations', () => {
     expect(await activeContents(scope)).toEqual(['uses pnpm'])
   })
 
+  it('reranks an unchanged fact once, preserving provenance and rejecting a competing revision', async () => {
+    const { scope, agentId } = agentScope()
+    const oldId = await written(scope, agentId, 'uses pnpm', 100)
+    const before = await findMemoryRecordById(db, oldId)
+    const previous = await memoryRevisions(db, [scope])
+    const op = {
+      type: 'supersede',
+      oldId,
+      oldRevision: 1,
+      record: {
+        scope,
+        kind: 'fact',
+        content: 'uses pnpm',
+        origin: 'consolidation',
+        sourceAgentId: agentId,
+        importance: 0.9,
+        observedAt: NOW + 1,
+      },
+    } as const
+    const winner = context(uuidv7(), { now: NOW + 1 })
+    const loser = context(uuidv7(), {
+      beforeBatch: vi.fn<() => Promise<void>>().mockImplementationOnce(async () => {
+        expect(await applyOperation(db, winner, op)).toEqual({
+          status: 'applied',
+          recordId: oldId,
+          replayed: false,
+        })
+      }),
+    })
+    expect(
+      await applyOperation(db, loser, {
+        ...op,
+        record: { ...op.record, importance: 0.1 },
+      }),
+    ).toEqual({ status: 'conflict', reason: 'changed_during_write', replayed: false })
+    const revisions = await memoryRevisions(db, [scope])
+    expect(revisions).not.toEqual(previous)
+    expect(await applyOperation(db, winner, op)).toEqual({
+      status: 'applied',
+      recordId: oldId,
+      replayed: true,
+    })
+    expect(await applyOperation(db, context(uuidv7()), op)).toMatchObject({
+      status: 'conflict',
+      reason: 'target_changed',
+    })
+    expect(await findMemoryRecordById(db, oldId)).toEqual({
+      ...before,
+      importance: 0.9,
+      revision: 2,
+      updatedAt: NOW + 1,
+    })
+    expect(await memoryRevisions(db, [scope])).toEqual(revisions)
+    expect(await listMemoryLedgerByOp(db, { opId: winner.opId })).toMatchObject([
+      { action: 'adjust_importance', targetId: oldId, detailJson: '{"from":0.5,"to":0.9}' },
+    ])
+    expect(await appliedResult(db, loser.opId)).toBeUndefined()
+    expect(await listMemoryLedgerByOp(db, { opId: loser.opId })).toMatchObject([
+      { action: 'conflict', targetId: oldId },
+    ])
+  })
+
   it('returns conflict and changes nothing when the target revision is outdated', async () => {
     const { scope, agentId } = agentScope()
     const oldId = await written(scope, agentId, 'uses npm', 100)

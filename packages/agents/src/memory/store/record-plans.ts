@@ -13,6 +13,7 @@ import {
   insertMemoryRecordStatement,
   invalidateMemoryRecordStatement,
   supersedeMemoryRecordStatement,
+  updateMemoryRecordImportanceStatement,
 } from './records.repository.ts'
 import type { NewRecord, Operation, RecordEvidence } from './records.service.ts'
 import {
@@ -204,6 +205,33 @@ export async function planSupersede(
   }
   const id = await recordId(record)
   const result: OperationResult = { status: 'applied', recordId: id }
+  if (id === old.id && record.origin === 'consolidation' && record.scope.startsWith('agent:')) {
+    validateRecord(record)
+    const { importance } = record
+    if (
+      importance === undefined ||
+      importance === old.importance ||
+      (record.overrides !== undefined && record.overrides !== old.overrides) ||
+      (record.sourceEntries?.to ?? null) !== old.sourceEntryTo
+    )
+      return conflict(db, context, id, 'duplicate')
+
+    const nextRevision = old.revision + 1
+    const statements: Statements = [
+      insertOp(db, context, op.type, result),
+      updateMemoryRecordImportanceStatement(db, {
+        id,
+        revision: old.revision,
+        importance,
+        nextRevision,
+        updatedAt: context.now,
+      }),
+      claimRevision(db, context, 'record', id, nextRevision),
+      recordLedger(db, context, 'adjust_importance', id, { from: old.importance, to: importance }),
+    ]
+    if (affectsAlwaysLoaded(old)) statements.push(bumpScope(db, context, old.scope))
+    return { result, statements, claim: { target: 'record', id } }
+  }
   const statements: Statements = [
     insertOp(db, context, op.type, result),
     ...guardedStatusUpdate(db, context, op.oldId, op.oldRevision, {

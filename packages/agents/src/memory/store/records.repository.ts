@@ -120,6 +120,20 @@ export function insertMemoryRecordStatement(
   return prepareQuery(db, queries.insertMemoryRecord, params)
 }
 
+/** Prepare a revision-guarded importance adjustment without replacing the record. */
+export function updateMemoryRecordImportanceStatement(
+  db: MemoryDb,
+  params: {
+    id: string
+    revision: number
+    importance: number
+    nextRevision: number
+    updatedAt: number
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMemoryRecordImportance, params)
+}
+
 /** Prepare a revision-guarded statement marking an active record superseded. */
 export function supersedeMemoryRecordStatement(
   db: MemoryDb,
