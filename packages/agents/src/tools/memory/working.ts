@@ -203,6 +203,7 @@ export function taskWriteTool(
           runId: String(inputs?.at(-1)?.id ?? taskId),
           actor: deps.agentId(),
           now,
+          ...(deps.checkToolCall && { beforeBatch: deps.checkToolCall }),
         },
         {
           agentId: deps.agentId(),

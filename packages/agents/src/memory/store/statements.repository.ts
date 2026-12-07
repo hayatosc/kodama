@@ -27,8 +27,8 @@ export interface OperationContext {
   runId: string
   actor: string
   now: number
-  /** Test hook that runs between the precondition read and the batch. */
-  beforeBatch?: () => Promise<void>
+  /** Check after planning, immediately before the write batch. */
+  beforeBatch?: () => void | Promise<void>
 }
 
 const operationResultSchema = v.variant('status', [

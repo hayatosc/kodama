@@ -106,9 +106,9 @@ describe('writing skills', () => {
       await create(agentId, name, 'Original')
       const loser = {
         ...context(),
-        beforeBatch: async () => {
+        beforeBatch: vi.fn<() => Promise<void>>().mockImplementationOnce(async () => {
           await writeSkill(db, context(), { ...skill(agentId, name, 'Winner'), revision: 1 })
-        },
+        }),
       }
       const result =
         operation === 'write'

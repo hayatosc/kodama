@@ -11,6 +11,7 @@ import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
 import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
+import * as audit from '../control-plane/audit.service.ts'
 import { classifyToolRisk } from './permissions.service.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
 import { setAlarm } from './runtime/alarms.ts'
@@ -106,6 +107,52 @@ describe('create_agent', () => {
       }),
     )
   })
+
+  it.each(['ask', 'deny'] as const)(
+    'honors a pending %s received during the final creation audit lookup',
+    async (policy) => {
+      const id = await newAgentId()
+      await updateSettings(id, { toolPolicy: { create_agent: 'allow' } })
+      const slug = `blocked-${id.slice(-12)}`
+      const read = audit.auditByOpId
+      const lookup = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+      let reads = 0
+      const spy = vi.spyOn(audit, 'auditByOpId').mockImplementation(async (db, opId) => {
+        const row = await read(db, opId)
+        if (opId.startsWith('agent.create:chat-') && ++reads === 2) {
+          lookup.resolve()
+          await resume.promise
+        }
+        return row
+      })
+      let output = ''
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () =>
+          toolCallResponse({ name: 'create_agent', arguments: { displayName: 'Blocked', slug } }),
+        )
+        .mockImplementationOnce(async (_, init) => {
+          output = requestBody(init)
+          return textResponse('Finished')
+        })
+      try {
+        await exports.default.sendMessage(id, {
+          requestId: 'create-race',
+          content: 'Create an agent',
+        })
+        await lookup.promise
+        expect(
+          (await updateSettings(id, { toolPolicy: { create_agent: policy } })).apply.state,
+        ).toBe('pending')
+      } finally {
+        spy.mockRestore()
+        resume.resolve()
+      }
+      await waitForAnswer(id, 'create-race')
+      expect(output).toContain(policy === 'ask' ? 'approval_required' : 'denied by the agent')
+      expect((await exports.default.listAgents()).some((row) => row.slug === slug)).toBe(false)
+    },
+  )
 
   it('asks again instead of creating when the creator’s model changed after approval', async () => {
     const id = await newAgentId()

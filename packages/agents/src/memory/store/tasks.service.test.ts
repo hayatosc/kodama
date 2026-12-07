@@ -4,7 +4,7 @@
  *
  * @module
  */
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { context, db } from '../../testing/memory.ts'
 import { listMemoryLedgerByOp } from '../../testing/test-db.repository.ts'
@@ -135,13 +135,13 @@ describe('task progress store', () => {
         db,
         {
           ...op,
-          beforeBatch: async () => {
+          beforeBatch: vi.fn<() => Promise<void>>().mockImplementationOnce(async () => {
             if (winner === 'archive') {
               expect(await curateTasks(db, 'archive-before-write', now)).toBe(1)
             } else {
               expect((await writeTaskProgress(db, context(now), completed)).status).toBe('applied')
             }
-          },
+          }),
         },
         pending,
       )

@@ -16,10 +16,12 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings, seedOnce } from '../../testing/management.ts'
 import { mockModel, say } from '../../testing/conversation.ts'
-import { record, write } from '../../testing/memory.ts'
+import { db, record, write } from '../../testing/memory.ts'
 import { isMemoryAgentRequest, requestBody, toolCallResponse } from '../../testing/model.ts'
 import type { ToolCall } from '../../testing/model.ts'
 import { REMEMBER_LIMIT_PER_TURN } from '../../memory/working/remember.service.ts'
+import * as checkpoints from '../../memory/store/tasks.repository.ts'
+import { memoryRevisions } from '../../memory/store/records.repository.ts'
 import { taskWriteTool } from './working.ts'
 
 // The memory agent needs the seeded installation and its credentials.
@@ -194,6 +196,49 @@ describe('working memory tools', () => {
     expect(last).toContain("remember is disabled by the agent's memory policy")
     expect(last).toContain("tool memory_search is denied by the agent's tool policy")
     expect(last).not.toContain('accepted (job ')
+  })
+
+  it('does not commit task_write after a pending denial during the checkpoint read', async () => {
+    const agentId = await newAgentId()
+    const scope = `agent:${agentId}` as const
+    const revisions = await memoryRevisions(db, [scope])
+    const read = checkpoints.readTaskProgress
+    const planned = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    vi.spyOn(checkpoints, 'readTaskProgress').mockImplementationOnce(async (...params) => {
+      const row = await read(...params)
+      planned.resolve()
+      await resume.promise
+      return row
+    })
+    const bodies = scriptedTurn([
+      {
+        name: 'task_write',
+        arguments: {
+          slug: 'blocked',
+          title: 'Blocked',
+          status: 'in_progress',
+          summary: 'Start',
+          body: 'Test',
+        },
+      },
+    ])
+    try {
+      await exports.default.sendMessage(agentId, {
+        requestId: 'task-race',
+        content: 'Save progress',
+      })
+      await planned.promise
+      expect(
+        (await updateSettings(agentId, { toolPolicy: { task_write: 'deny' } })).apply.state,
+      ).toBe('pending')
+    } finally {
+      resume.resolve()
+    }
+    await waitForAnswer(agentId, 'task-race')
+    expect(bodies.at(-1)).toContain('denied by the agent')
+    expect(await read(db, agentId, 'blocked')).toBeUndefined()
+    expect(await memoryRevisions(db, [scope])).toEqual(revisions)
   })
 
   it('persists task progress via task_write, shows it in subsequent prompt sections, and reads via task_read', async () => {

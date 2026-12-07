@@ -194,6 +194,7 @@ export async function createAgent(
   seed = false,
   /** The agent whose `create_agent` call this is, recorded in the audit row. */
   createdBy?: string,
+  beforeCreate?: () => void,
 ): Promise<AgentSummary> {
   const opId = seed ? 'agent.create:installation:seed' : `agent.create:${request.requestId}`
   const earlier = await auditByOpId(call.db, opId)
@@ -207,6 +208,7 @@ export async function createAgent(
   if (settings.mcp?.length)
     throw new TypeError('MCP tools require explicit assignment after agent creation')
   const agentId = uuidv7(call.now)
+  beforeCreate?.()
   try {
     await runBatch(call.db, [
       ...providerWriteFence(call.db, settings.model.provider, createdBy),

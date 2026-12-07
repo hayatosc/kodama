@@ -157,6 +157,7 @@ export async function createAgentFromChat(
     },
     false,
     creatorId,
+    beforeCreate,
   )
   return JSON.stringify({
     agentId: created.agentId,

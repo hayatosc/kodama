@@ -127,7 +127,8 @@ export async function applyPlan(
   if (earlier !== undefined) return { ...earlier, replayed: true }
 
   const plan = await makePlan()
-  await context.beforeBatch?.()
+  const pending = context.beforeBatch?.()
+  if (pending) await pending
   try {
     return { ...(await commitPlan(db, context, plan)), replayed: false }
   } catch (error) {
@@ -170,6 +171,8 @@ async function commitPlan(
         target.target === 'task'
           ? taskWriteConflict(db, context, target.id, reason)
           : conflict(db, context, target.id, reason, target.target)
+      const pending = context.beforeBatch?.()
+      if (pending) await pending
       await runBatch(db, audit.statements)
       return audit.result
     }
