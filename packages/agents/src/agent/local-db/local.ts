@@ -7,6 +7,7 @@
  */
 import m0000 from '../../../sql/durable-object/migrations/0000_init.sql?raw'
 import m0001 from '../../../sql/durable-object/migrations/0001_promote_recurring_followups.sql?raw'
+import m0002 from '../../../sql/durable-object/migrations/0002_outbox_receipts.sql?raw'
 import { splitSqlStatements } from '../../lib/reylo.ts'
 
 /** Handle of one object's local SQLite storage and synchronous transaction boundary. */
@@ -16,6 +17,7 @@ export type LocalDb = DurableObjectStorage
 export const localMigrations = [
   { name: '0000_init.sql', sql: m0000 },
   { name: '0001_promote_recurring_followups.sql', sql: m0001 },
+  { name: '0002_outbox_receipts.sql', sql: m0002 },
 ] as const
 
 /** Table recording applied local SQLite migrations in each Durable Object. */

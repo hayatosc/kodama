@@ -71,10 +71,11 @@ export async function sendAgentOutbox(
     now,
   )
   await rearmOutbox(local, storage)
+  if (row === undefined) return JSON.stringify({ deliveryState: 'expired' })
   return JSON.stringify({
-    seq: row?.seq,
-    deliveryState: row?.deliveryState ?? 'dispatched',
-    deliverAfter: row?.deliverAfter ?? now,
+    seq: row.seq,
+    deliveryState: row.deliveryState,
+    deliverAfter: row.deliverAfter ?? now,
   })
 }
 

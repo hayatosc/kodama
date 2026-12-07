@@ -211,6 +211,42 @@ describe('recordNotification', () => {
 })
 
 describe('outbox pacing and coalescing', () => {
+  it('expires outbox payloads without resending a replayed task or flushing pending work', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+      const db = await openLocalDb(state.storage)
+      const alert = {
+        sourceId: 'outbox-replay',
+        summary: 'Original',
+        details: 'Report',
+        artifactIds: ['a1'],
+        urgency: 'immediate' as const,
+      }
+      const enqueue = (now: number) => enqueueOutboxNotification(db, alert, now)
+      // Validation fails after the receipt claim: rollback must allow the valid retry.
+      expect(() => enqueueOutboxNotification(db, { ...alert, artifactIds: [''] }, 999)).toThrow(
+        'Invalid notification artifact references',
+      )
+      const first = enqueue(1000)
+      expect(first?.seq).toBe(1)
+      expect(enqueue(2000)).toEqual(first)
+      const expiry = 1000 + EXTENSION_RETENTION_MS
+      retainNotifications(db, expiry)
+      expect(listAllNotifications(db.sql)).toEqual([])
+      for (const sourceId of ['first', 'pending']) {
+        enqueueOutboxNotification(
+          db,
+          { sourceId, summary: sourceId, artifactIds: [], urgency: 'normal' },
+          expiry,
+        )
+      }
+      expect(enqueue(expiry + 1)).toBeUndefined()
+      expect(listAllNotifications(db.sql).map((row) => [row.seq, row.deliveryState])).toEqual([
+        [2, 'dispatched'],
+        [3, 'pending'],
+      ])
+    })
+  })
+
   it('dispatches the first alert immediately, paces bursts within cooldown, and coalesces due alerts', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
       const db = await openLocalDb(state.storage)

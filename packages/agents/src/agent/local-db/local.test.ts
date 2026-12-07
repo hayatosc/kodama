@@ -5,6 +5,11 @@ import { describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { LOCAL_MIGRATIONS_TABLE, localMigrations, openLocalDb } from './local.ts'
 
+import {
+  claimOutboxReceipt,
+  insertNotificationRow,
+  retainNotifications,
+} from './notifications.repository.ts'
 import { getReservation, insertReservation } from './scheduled-tasks.repository.ts'
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
@@ -44,6 +49,32 @@ describe('local Durable Object SQLite migrations', () => {
         state: 'active',
       })
       expect(getReservation(local, once.id)).toEqual(once)
+    })
+  })
+
+  it('backfills receipts for pre-migration outbox items before their payload expires', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const db = await openLocalDb(state.storage)
+      db.sql.exec('DROP TABLE kodama_outbox_receipts')
+      db.sql.exec(
+        `DELETE FROM "${LOCAL_MIGRATIONS_TABLE}" WHERE name = ?`,
+        '0002_outbox_receipts.sql',
+      )
+      const row = insertNotificationRow(
+        db,
+        {
+          source: 'outbox',
+          sourceId: 'pre-upgrade',
+          outcome: 'succeeded',
+          summary: 'Legacy alert',
+          artifactIds: [],
+        },
+        1000,
+      )
+      if (!row) throw new Error('Missing notification')
+      await openLocalDb(state.storage)
+      retainNotifications(db, row.expiresAt)
+      expect(claimOutboxReceipt(db, row.sourceId)).toBe(false)
     })
   })
 

@@ -284,7 +284,9 @@ internal background reasoning from operator-facing alerts (`src/tools/outbox.ts`
   pre-admission refusals still emit a bounded `schedule` error notification automatically.
 - Calling `send_outbox({ summary, details?, artifactIds?, urgency? })` validates sizes (2 KiB
   summary, 16 KiB details, up to 16 artifact IDs) and writes an agent-wide `source: 'outbox'`
-  notification.
+  notification. The same transaction keeps the Pi task's source ID as a replay receipt, without
+  the summary, details, or artifact references. Replaying after expiry reports `deliveryState: 'expired'`
+  and does not send another notification.
 - `urgency: 'immediate'` or a first idle notification dispatches immediately (`deliveryState: 'dispatched'`).
   Subsequent `normal` outbox calls within 60 seconds enqueue as `'pending'` behind the `outbox`
   alarm purpose and coalesce into the pending notification (`deliveryState: 'coalesced'`) so

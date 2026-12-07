@@ -14,6 +14,7 @@ import { NotificationQuerySchema, parseInput } from '../validation.ts'
 import type { LocalDb } from './local-db/local.ts'
 import {
   OUTBOX_PACING_WINDOW_MS,
+  claimOutboxReceipt,
   dispatchCoalescedOutboxRow,
   dispatchSingleOutboxRow,
   findNotificationBySource,
@@ -75,6 +76,7 @@ export function recordNotification(
 /**
  * Enqueue an explicit agent outbox item with burst pacing:
  * - `immediate` dispatches immediately and flushes any pending outbox items.
+ * - Replaying a task returns its original row if still live, or undefined after expiry.
  * - First `normal` item outside the cooldown window dispatches immediately.
  * - Subsequent `normal` items within `OUTBOX_PACING_WINDOW_MS` queue as `pending` until the window end.
  */
@@ -90,8 +92,10 @@ export function enqueueOutboxNotification(
   now: number,
 ): NotificationRow | undefined {
   return db.transactionSync(() => {
-    const existing = findNotificationBySource(db, 'outbox', input.sourceId)
-    if (existing !== undefined) return existing
+    if (!claimOutboxReceipt(db, input.sourceId)) {
+      const existing = findNotificationBySource(db, 'outbox', input.sourceId)
+      return existing !== undefined && existing.expiresAt > now ? existing : undefined
+    }
 
     if (input.urgency === 'immediate') {
       const inserted = insertNotificationRow(

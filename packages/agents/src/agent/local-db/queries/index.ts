@@ -73,6 +73,7 @@ import insertKnownUrlUpsert from './insert_known_url_upsert.sql'
 import insertLocalTasksUpsert from './insert_local_tasks_upsert.sql'
 import insertMemoryJob from './insert_memory_job.sql'
 import insertNotification from './insert_notification.sql'
+import insertOutboxReceipt from './insert_outbox_receipt.sql'
 import insertPruneRun from './insert_prune_run.sql'
 import insertRememberTurnUpsert from './insert_remember_turn_upsert.sql'
 import insertScheduledOccurrence from './insert_scheduled_occurrence.sql'
@@ -221,6 +222,7 @@ export const queries = {
   insertLocalTasksUpsert,
   insertMemoryJob,
   insertNotification,
+  insertOutboxReceipt,
   insertPruneRun,
   insertRememberTurnUpsert,
   insertScheduledOccurrence,
