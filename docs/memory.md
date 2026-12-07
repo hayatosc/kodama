@@ -170,7 +170,9 @@ and it rolls back with the rest of its batch. The memory agent runs one job at a
 [Jobs](#jobs)), so the read in step 2 stays valid until step 3, and the constraints are the
 backstop.
 
-Working agents update only `use_count` and `last_used_at`, which do not change `revision`.
+Search updates `use_count` and `last_used_at` without changing the record’s edit `revision`.
+The same batch changes the scope revision when it updates the recency of active facts or
+instructions, because recency can change which lines appear in the always-loaded prompt.
 
 Other rules:
 
@@ -228,16 +230,16 @@ records that say 「使います」, 「リポジトリ」, and 「サーバー�
 
 - **Always-loaded memory**: the active `instruction` and `fact` records of the agent's scope and
   its shared spaces, with overrides applied in the query. They are ordered by `pinned`,
-  `importance`, and `last_used_at`, and each block reads at most as many rows as lines could fit
-  its budget (one line takes at least four characters), then is cut to the budget in code. See
+  `importance`, and `last_used_at`, then by ID to break ties. Each block reads at most as many rows as
+  lines could fit its budget (one line takes at least four characters), then is cut to the budget
+  in code. See
   [Always-loaded memory](#always-loaded-memory).
 - **`memory_search`**
   ([`store/search.service.ts`](../packages/agents/src/memory/store/search.service.ts)):
-  1. For each word, join the active records of the allowed scopes that have it from
-     `memory_terms`.
-  2. Rank the records that have every word by importance and use, and events also by recency.
-  3. Raise `use_count` and set `last_used_at` of the returned rows in one batch. A use counted
-     twice at the same moment may be lost.
+  1. In D1, find active, visible records that match every query word in `memory_terms`, then
+     return up to 500 matching IDs in ID order.
+  2. Rank these candidates by importance and use, and events also by recency.
+  3. Raise `use_count` and set `last_used_at` of the returned rows in one batch.
 - **`history_search`**: see [Archive index](#archive-index).
 - **`AgentService.memories`**: one page of the active records of one agent's own scope, newest
   written first; an operator read that leaves `use_count` and `last_used_at` alone.

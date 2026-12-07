@@ -60,5 +60,5 @@ WHERE mr.scope IN (SELECT CAST(value AS TEXT) FROM json_each(input.scopes_json))
       )
     )
   )
-ORDER BY mr.pinned DESC, mr.importance DESC, mr.last_used_at DESC
+ORDER BY mr.pinned DESC, mr.importance DESC, mr.last_used_at DESC, mr.id ASC
 LIMIT :limit;

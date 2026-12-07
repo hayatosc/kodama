@@ -39,6 +39,7 @@ import insertScopeRevisionUpsert from './insert_scope_revision_upsert.sql'
 import insertSkill from './insert_skill.sql'
 import insertSkillCurationFence from './insert_skill_curation_fence.sql'
 import insertTaskProgress from './insert_task_progress.sql'
+import insertUsedPromptScopeRevisions from './insert_used_prompt_scope_revisions.sql'
 import listActiveRecordContents from './list_active_record_contents.sql'
 import listActiveRecordsById from './list_active_records_by_id.sql'
 import listAgentMemories from './list_agent_memories.sql'
@@ -113,6 +114,7 @@ export const queries = {
   insertSkill,
   insertSkillCurationFence,
   insertTaskProgress,
+  insertUsedPromptScopeRevisions,
   listActiveRecordContents,
   listActiveRecordsById,
   listAgentMemories,

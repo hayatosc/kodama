@@ -8,8 +8,9 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runBatch } from '../../lib/reylo.ts'
-import { afterNextMemoryRecordsRead, context, db, write } from '../../testing/memory.ts'
+import { afterNextMemoryRecordsRead, context, db, record, write } from '../../testing/memory.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
+import { searchMemory } from '../store/search.service.ts'
 import { applyOperation } from '../store/records.service.ts'
 import type { Scope } from '../store/db.ts'
 import { insertMemoryRecordStatement } from '../store/records.repository.ts'
@@ -70,6 +71,44 @@ describe('always-loaded cache revisions', () => {
       },
     )
     expect(rendered).toContain('Always verify checksums')
+  })
+
+  it('refreshes a warm notes budget after search promotes an excluded equal-importance fact', async () => {
+    const agentId = uuidv7()
+    const scope: Scope = `agent:${agentId}`
+    const left = 'alpha'.padEnd(800, '.')
+    const right = 'bravo'.padEnd(800, '.')
+    const leftId = await write({ scope, kind: 'fact', content: left, sourceAgentId: agentId })
+    const rightId = await write({ scope, kind: 'fact', content: right, sourceAgentId: agentId })
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      let clock = Date.now()
+      const memory = {
+        env,
+        agentId: () => agentId,
+        local: () => Promise.resolve(local),
+        sharedSpaces: () => Promise.resolve([]),
+        now: () => clock,
+      }
+      await refreshAlwaysLoaded(memory)
+      const initial = await storedMemoryText(memory)
+      const [visible, excluded, id] =
+        leftId < rightId ? ([left, right, rightId] as const) : ([right, left, leftId] as const)
+      expect(initial).toContain(visible)
+      expect(initial).not.toContain(excluded)
+      const found = await searchMemory(db, {
+        query: excluded.slice(0, 5),
+        scopes: [scope],
+        now: clock,
+      })
+      expect(found.map((row) => row.id)).toEqual([id])
+      expect(await record(id)).toMatchObject({ revision: 1, useCount: 1, lastUsedAt: clock })
+      clock += REVISION_CHECK_INTERVAL_MS
+      await refreshAlwaysLoadedIfChanged(memory)
+      const refreshed = await storedMemoryText(memory)
+      expect(refreshed).toContain(excluded)
+      expect(refreshed).not.toContain(visible)
+    })
   })
 
   it('refreshes shared instruction visibility as non-prompt overrides change', async () => {

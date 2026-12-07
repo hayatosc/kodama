@@ -1,13 +1,15 @@
 WITH input AS (
   SELECT
     :own::nullable(text) AS own,
-    :scopesJson::text AS scopes_json
+    :scopesJson::text AS scopes_json,
+    :termsJson::text AS terms_json
 )
 SELECT mt.record_id AS id
-FROM memory_terms AS mt
+FROM input
+CROSS JOIN json_each(input.terms_json) AS word
+CROSS JOIN memory_terms AS mt
 INNER JOIN memory_records AS mr ON mr.id = mt.record_id
-CROSS JOIN input
-WHERE mt.term = :term
+WHERE mt.term = CAST(word.value AS TEXT)
   AND mr.status = 'active'
   AND mr.scope IN (SELECT CAST(value AS TEXT) FROM json_each(input.scopes_json))
   AND (
@@ -38,4 +40,7 @@ WHERE mt.term = :term
       )
     )
   )
+GROUP BY mt.record_id
+HAVING COUNT(DISTINCT word.key) = json_array_length(input.terms_json)
+ORDER BY mt.record_id ASC
 LIMIT :limit;

@@ -54,7 +54,7 @@ async function seedCandidates(agentId: string, size: number): Promise<void> {
           createdAt: NOW,
           updatedAt: NOW,
         }),
-        ...termStatements(db, id, 'needle'),
+        ...termStatements(db, id, `needle ${candidate}`),
       ]
     }).flat()
     await runBatch(db, statements)
@@ -178,6 +178,25 @@ describe('working-agent search precedence', () => {
 })
 
 describe('search parameter limits', () => {
+  it('intersects exact words and prefixes before limiting a common word to 500 IDs', async () => {
+    const agentId = uuidv7()
+    await seedCandidates(agentId, 501)
+    // This ID sorts after every other candidate under the common word's index.
+    const id = `${agentId}-99`
+    const options = { scopes: [`agent:${agentId}`], now: NOW, countUse: false } as const
+    const common = await searchMemory(parameterLimitedDb, {
+      ...options,
+      query: 'needle',
+      limit: 501,
+    })
+    expect(common).toHaveLength(500)
+    expect(common.map((row) => row.id)).not.toContain(id)
+    for (const query of ['needle 99', 'need 99']) {
+      const found = await searchMemory(parameterLimitedDb, { ...options, query })
+      expect(found.map((row) => row.id)).toEqual([id])
+    }
+  })
+
   it.each([
     { size: 100, expected: ['needle 99', 'needle 98', 'needle 97'] },
     { size: 101, expected: ['needle 100', 'needle 99', 'needle 98'] },
