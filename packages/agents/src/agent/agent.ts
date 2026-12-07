@@ -17,8 +17,7 @@ import {
 } from '../artifacts/files.service.ts'
 import type { ArtifactUpload } from '../extensions.ts'
 import { createWebState, executeWeb } from '../tools/web/execute.ts'
-import { grantUrls } from './local-db/external-data.repository.ts'
-import { urlsInText } from '../tools/web/url.ts'
+import { reconcileOwnerUrls, submitOwnerInput } from './owner-urls.service.ts'
 import type { MemoryJob } from '../memory/jobs.ts'
 import { applyOperation } from '../memory/store/records.service.ts'
 import type { Operation } from '../memory/store/records.service.ts'
@@ -415,6 +414,7 @@ export class Agent extends DurableObject<AgentEnv> {
     )
     return openHarness(this.ctx, { ...options, models }, async (harness) => {
       await harness.root(context)
+      await reconcileOwnerUrls(local, harness)
       await initializeAgentConfig(
         harness,
         this.defaultConfig(),
@@ -1135,16 +1135,10 @@ export class Agent extends DurableObject<AgentEnv> {
         } satisfies UsageAttribution)
       }
       options?.beforeSubmit?.()
-      const admitted = await conversation.submit(draft, context)
-      // Only newly admitted owner text grants URLs; web admission shares this queue.
-      if (actorKind === 'user' && draft.type === 'input' && typeof draft.content === 'string')
-        grantUrls(
-          await this.#local,
-          String(ROOT_CONVERSATION_ID),
-          'owner',
-          urlsInText(draft.content),
-        )
-      return admitted
+      const submit = () => conversation.submit(draft, context)
+      return actorKind === 'user' && draft.type === 'input'
+        ? submitOwnerInput(this.ctx, harness, draft, submit)
+        : submit()
     })
     await this.#refreshRecovery(harness)
     return submission
