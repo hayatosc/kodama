@@ -13,6 +13,26 @@ import { REMEMBER_LIMIT_PER_TURN, requestRemember } from './remember.service.ts'
 beforeAll(seedOnce)
 afterEach(() => vi.restoreAllMocks())
 
+it('leaves every slot available after rejecting invalid normalized content', async () => {
+  const agentId = await newAgentId()
+  await runInDurableObject(env.AGENTS.getByName(agentId), async (_, state) => {
+    const local = await openLocalDb(state.storage)
+    for (const [index, content] of [' ', '\t\n', 'x'.repeat(2_001)].entries()) {
+      await expect(
+        requestRemember(
+          { env, agentId: () => agentId, local: async () => local, sharedSpaces: async () => [] },
+          `invalid-${index}`,
+          content,
+          async () => 17,
+        ),
+      ).rejects.toThrow()
+    }
+    for (const task of ['first', 'second', 'third']) {
+      expect(claimRememberTurn(local, task, 17, REMEMBER_LIMIT_PER_TURN)).toBe(17)
+    }
+  })
+})
+
 it('recovers the third slot after interrupted enqueue and lost acknowledgement across evictions', async () => {
   mockModel({ usage: () => 5 })
   const sourceAgentId = await newAgentId()
