@@ -62,6 +62,15 @@ export async function activeRecordsById(
   return rows.map(parseMemoryRecord)
 }
 
+/** Abort the write batch if any source no longer has the properties that made it eligible. */
+export function sharedSourceFence(db: MemoryDb, sources: readonly MemoryRecord[]) {
+  return prepareQuery(db, queries.insertSharedSourceFence, {
+    sourcesJson: JSON.stringify(
+      sources.map(({ id, scope, required }) => ({ id, scope, required })),
+    ),
+  })
+}
+
 /** Contents of every active record stored under `scope`. */
 export async function listActiveRecordContents(db: MemoryDb, scope: Scope): Promise<string[]> {
   const rows = await queries.listActiveRecordContents.run(db, { scope })

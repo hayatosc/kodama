@@ -36,6 +36,7 @@ import insertMemoryRecord from './insert_memory_record.sql'
 import insertMemoryTerms from './insert_memory_terms.sql'
 import insertRevisionClaim from './insert_revision_claim.sql'
 import insertScopeRevisionUpsert from './insert_scope_revision_upsert.sql'
+import insertSharedSourceFence from './insert_shared_source_fence.sql'
 import insertSkill from './insert_skill.sql'
 import insertSkillCurationFence from './insert_skill_curation_fence.sql'
 import insertTaskProgress from './insert_task_progress.sql'
@@ -110,6 +111,7 @@ export const queries = {
   insertMemoryTerms,
   insertRevisionClaim,
   insertScopeRevisionUpsert,
+  insertSharedSourceFence,
   insertSkill,
   insertSkillCurationFence,
   insertTaskProgress,

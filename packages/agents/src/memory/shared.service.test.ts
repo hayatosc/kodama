@@ -11,6 +11,8 @@ import {
   write,
 } from '../testing/memory.ts'
 import { listActiveRecordsByScope, listMemoryLedgerByOp } from '../testing/test-db.repository.ts'
+import { applyOperation } from './store/records.service.ts'
+import { memoryRevisions } from './store/records.repository.ts'
 import { writeShared } from './shared.service.ts'
 import type { Scope } from './store/db.ts'
 import { invalidateOverridesOfRequired } from './store/maintenance.service.ts'
@@ -128,6 +130,52 @@ describe('shared writes', () => {
     ])
     expect(await renderedAlwaysLoaded(uuidv7(), [space])).toContain(content)
   })
+
+  it.each(['write', 'replace'])(
+    'rejects a shared %s when cited evidence loses eligibility before commit',
+    async (operation) => {
+      const space = newSpace()
+      const scope = `shared:${space}` as const
+      const original = await write({
+        scope,
+        kind: 'fact',
+        content: 'Original',
+        sourceAgentId: 'memory',
+      })
+      const agent = uuidv7()
+      const source = await fact('Evidence', agent)
+      const input = {
+        space,
+        kind: 'fact' as const,
+        content: 'New shared fact',
+        sourceIds: [source, await fact('Independent evidence')],
+        ...(operation === 'replace' ? { replaces: original } : {}),
+      }
+      const before = await memoryRevisions(db, [scope])
+      const ctx = {
+        ...context(),
+        beforeBatch: vi.fn<() => Promise<void>>().mockImplementationOnce(async () => {
+          expect(
+            await applyOperation(db, context(), {
+              type: 'invalidate',
+              id: source,
+              revision: 1,
+              reason: 'No longer valid',
+              evidence: { scope: `agent:${agent}`, origin: 'consolidation', sourceAgentId: agent },
+            }),
+          ).toMatchObject({ status: 'applied' })
+        }),
+      }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(await writeShared(db, ctx, input, scope)).toMatchObject({ status: 'rejected' })
+      }
+      expect(await listMemoryLedgerByOp(db, { opId: ctx.opId })).toMatchObject([
+        { action: 'shared_rejected', targetId: scope },
+      ])
+      expect((await activeIn(space)).map(({ id }) => id)).toEqual([original])
+      expect(await memoryRevisions(db, [scope])).toEqual(before)
+    },
+  )
 
   it('rejects what one agent keeps and a required rule without two agents', async () => {
     const space = newSpace()
