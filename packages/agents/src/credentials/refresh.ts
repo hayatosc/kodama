@@ -6,6 +6,7 @@
  */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
+import { oauthTokenExpiry } from '../lib/oauth-token-expiry.ts'
 
 const tokenString = v.pipe(
   v.string(),
@@ -119,6 +120,10 @@ export async function refreshChatGPT(
   if (response.status !== 200 || !parsed.success)
     throw new Error('credential_unavailable: invalid OAuth refresh response')
   const token = parsed.output
+  // Match Pi's login payload: keep three minutes of clock/network margin.
+  const expires = oauthTokenExpiry(now(), token.expires_in, 3 * 60_000)
+  if (expires === undefined)
+    throw new Error('credential_unavailable: invalid OAuth refresh response')
   const scopes = token.scope === undefined ? credential.scopes : token.scope.trim().split(/\s+/)
   if (!Array.isArray(scopes) || !scopes.includes('chatgpt.tokens.use.direct'))
     throw new Error(REFRESH_REJECTED)
@@ -126,8 +131,7 @@ export async function refreshChatGPT(
     ...credential,
     access: token.access_token,
     refresh: token.refresh_token ?? credential.refresh,
-    // Match Pi's login payload: keep three minutes of clock/network margin.
-    expires: now() + token.expires_in * 1000 - 3 * 60_000,
+    expires,
     scopes,
   }
 }

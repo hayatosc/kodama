@@ -433,7 +433,7 @@ export async function completeMcpOAuth(
     )
       throw new Error('mcp_scope_changed')
     const issuedAt = Date.now()
-    const expiresAt = tokens.expires_in === undefined ? null : issuedAt + tokens.expires_in * 1_000
+    const { expiresAt } = tokens
     const envelope = await mcpSecretInsert(
       db,
       kek,

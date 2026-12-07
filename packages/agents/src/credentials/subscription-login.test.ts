@@ -778,12 +778,13 @@ it('registers the kept tokens when registration failed after the exchange', asyn
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-it('registers nothing without the direct-use scope, an ID token, or a bearer token type', async () => {
+it('rejects unusable token responses before sealing or registering the credential', async () => {
   const before = (await listCredentials(call())).length
   for (const [change, category] of [
     [{ scope: 'openid offline_access' }, 'missing_scope'],
     [{ id_token: undefined }, 'invalid_token_response'],
     [{ token_type: 'mac' }, 'invalid_token_response'],
+    [{ expires_in: 1e308 }, 'invalid_token_response'],
   ] as const) {
     const { start, callback } = await started()
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...token, ...change }))

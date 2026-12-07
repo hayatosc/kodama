@@ -472,6 +472,51 @@ describe('MCP OAuth transactions', () => {
   ])('rejects noncanonical native redirect %s', (redirect) => {
     expect(() => mcpLoopbackRedirect(redirect)).toThrow()
   })
+  it('rejects an overflowing token deadline on exchange without persisting a credential', async () => {
+    const { server, fetcher } = await setup()
+    const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    fetcher.mockResolvedValueOnce(
+      Response.json({ access_token: 'overflow', token_type: 'Bearer', expires_in: 1e308 }),
+    )
+    const callback = {
+      state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
+      browserNonce,
+      code: 'code',
+    }
+    await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
+      'mcp_reauth_required',
+    )
+    await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
+      'mcp_auth_callback_invalid',
+    )
+    expect(await listMcpServerCredentials(management, server.serverId)).toEqual([])
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
+  it('does not save or replay a refresh with an overflowing deadline', async () => {
+    const { server, fetcher, credentialId } = await connectedFixture()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+    fetcher.mockResolvedValueOnce(
+      Response.json({ access_token: 'overflow', token_type: 'Bearer', expires_in: 1e308 }),
+    )
+    const authorize = () =>
+      authorizeMcp(
+        management,
+        kek,
+        server.serverId,
+        credentialId,
+        server.endpoint,
+        new AbortController().signal,
+      )
+    await expect(authorize()).rejects.toThrow('mcp_reauth_required')
+    expect(await findCredentialById(management, credentialId)).toMatchObject({
+      status: 'needs_reauth',
+      revision: 1,
+    })
+    await expect(authorize()).rejects.toThrow()
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(2)
+  })
+
   it('uses a short-lived non-refreshable token until actual expiry without refreshing', async () => {
     const { server, fetcher } = await setup()
     const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)

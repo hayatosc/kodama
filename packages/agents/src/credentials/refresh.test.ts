@@ -132,6 +132,7 @@ it.each([
   { token_type: 'MAC' },
   { expires_in: undefined },
   { expires_in: 0 },
+  { expires_in: 1e308 },
   { expires_in: -1 },
   { expires_in: '3600' },
   { refresh_token: '' },
@@ -162,7 +163,7 @@ it.each([
   ['a non-JSON body', 'do-not-expose', 'credential_unavailable: invalid OAuth refresh response'],
   [
     'an infinite expires_in',
-    '{"access_token":"a","token_type":"Bearer","expires_in":1e400}',
+    '{"access_token":"valid-token","token_type":"Bearer","expires_in":1e400}',
     'credential_unavailable: invalid OAuth refresh response',
   ],
   [

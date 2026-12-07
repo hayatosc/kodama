@@ -3,6 +3,7 @@
  * @module
  */
 import * as v from 'valibot'
+import { oauthTokenExpiry } from '../../lib/oauth-token-expiry.ts'
 import { mcpEndpoint } from '../connection/transport.ts'
 import { decodeUtf8, parseJson, readBody } from '../../tools/web/stream.ts'
 
@@ -257,7 +258,11 @@ export async function exchangeMcpToken(
       if (response.status === 400 || response.status === 401) throw new Error('mcp_reauth_required')
       throw new Error('mcp_auth_outcome_unknown')
     }
-    return v.parse(tokenSchema, parseJson(decodeUtf8(bytes)))
+    const token = v.parse(tokenSchema, parseJson(decodeUtf8(bytes)))
+    const expiresAt =
+      token.expires_in === undefined ? null : oauthTokenExpiry(Date.now(), token.expires_in)
+    if (expiresAt === undefined) throw new Error('mcp_auth_outcome_unknown')
+    return { ...token, expiresAt }
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('mcp_')) throw error
     throw new Error('mcp_auth_outcome_unknown')

@@ -13,6 +13,7 @@
  */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
+import { oauthTokenExpiry } from '../lib/oauth-token-expiry.ts'
 import { installationId } from '../control-plane/installation.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
@@ -370,6 +371,9 @@ async function exchange(
   }
   const parsed = v.safeParse(tokenSchema, body)
   if (!parsed.success) return { error: failed('invalid_token_response'), spent: true }
+  // Match Pi's login payload: keep three minutes of clock/network margin.
+  const expires = oauthTokenExpiry(now, parsed.output.expires_in, 3 * 60_000)
+  if (expires === undefined) return { error: failed('invalid_token_response'), spent: true }
   const scopes = parsed.output.scope.trim().split(/\s+/)
   if (!scopes.includes(DIRECT_SCOPE)) return { error: failed('missing_scope'), spent: true }
   if (!validEndpointIdToken(parsed.output.id_token, clientId, pending.nonce, Date.now()))
@@ -379,8 +383,7 @@ async function exchange(
       type: 'oauth',
       access: parsed.output.access_token,
       refresh: parsed.output.refresh_token,
-      // Match Pi's login payload: keep three minutes of clock/network margin.
-      expires: now + parsed.output.expires_in * 1000 - 3 * 60_000,
+      expires,
       clientId,
       scopes,
     },

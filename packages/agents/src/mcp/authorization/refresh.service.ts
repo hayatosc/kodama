@@ -107,7 +107,7 @@ export async function authorizeMcp(
       ...value,
       access: tokens.access_token,
       refresh: tokens.refresh_token ?? value.refresh,
-      expiresAt: tokens.expires_in === undefined ? null : Date.now() + tokens.expires_in * 1_000,
+      expiresAt: tokens.expiresAt,
       scope: tokens.scope ?? value.scope,
     }
     const plaintext = JSON.stringify(updated)
