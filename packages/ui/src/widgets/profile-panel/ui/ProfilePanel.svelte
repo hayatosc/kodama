@@ -42,6 +42,7 @@
     retryOperations,
     tools = $bindable([]),
     disabled = false,
+    modelUnavailable = false,
     saveConflict = false,
     onresolveconflict,
     retrySave,
@@ -71,6 +72,7 @@
     tools?: AgentTool[]
     /** The provider, model, and tools cannot be changed, as while they are read again. */
     disabled?: boolean
+    modelUnavailable?: boolean
     saveConflict?: boolean
     onresolveconflict?: (keep: boolean) => void
     retrySave?: (() => void) | undefined
@@ -152,6 +154,11 @@
     <Button size="sm" variant="secondary" onclick={retrySave}>設定の保存を再試行</Button>
   {/if}
 
+  {#if modelUnavailable}
+    <p role="status">
+      現在のモデルは一覧にありません。ツールを編集する前に、詳細タブで別のモデルを選んでください。
+    </p>
+  {/if}
   {#if operationsState === 'error'}
     <p role="status">
       予約・アクティビティ・記憶を読み込めませんでした。
@@ -267,7 +274,7 @@
                   )
                 }
               }
-              disabled={disabled || !tool.enabled || tool.external}
+              disabled={disabled || modelUnavailable || !tool.enabled || tool.external}
               aria-label={`${tool.name} の方針`}
               class="w-auto shrink-0"
             >
@@ -284,7 +291,7 @@
                   )
                 }
               }
-              disabled={disabled || tool.locked}
+              disabled={disabled || modelUnavailable || tool.locked}
               aria-labelledby={`${id}-${tool.name}`}
               aria-describedby={`${id}-${tool.name}-description`}
             />

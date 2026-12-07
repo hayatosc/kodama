@@ -150,7 +150,7 @@ describe('settings', () => {
     expect(applyEdit(base, editOf(base, tools)).tools).toEqual(base.tools)
   })
 
-  it('offers each provider once and keeps a saved model the catalog no longer lists', () => {
+  it('offers each provider once and shows a retired model as a disabled option', () => {
     expect(providerOptions(catalog)).toEqual([{ value: 'openai' }, { value: 'xai' }])
     expect(providerOptions(catalog, 'anthropic')[0]).toEqual({ value: 'anthropic', disabled: true })
     expect(modelOptions(catalog, 'openai')).toEqual([
@@ -158,7 +158,10 @@ describe('settings', () => {
       { value: 'gpt-6-sol' },
     ])
     const saved = { provider: 'xai', modelId: 'grok-retired' }
-    expect(modelOptions(catalog, 'xai', saved)[0]).toEqual({ value: 'grok-retired' })
+    expect(modelOptions(catalog, 'xai', saved)[0]).toEqual({
+      value: 'grok-retired',
+      disabled: true,
+    })
     expect(modelOptions(catalog, 'openai', saved).map((option) => option.value)).toEqual([
       'gpt-6-luna',
       'gpt-6-sol',
@@ -166,19 +169,15 @@ describe('settings', () => {
   })
 
   it('selects a model of the new provider when the provider changes', () => {
-    const saved = { provider: 'openai', modelId: 'gpt-6-sol' }
-    expect(modelFor(catalog, 'xai', 'gpt-6-sol', saved)).toBe('grok-4.3')
-    expect(modelFor(catalog, 'openai', 'grok-4.3', saved)).toBe('gpt-6-luna')
-    expect(modelFor(catalog, 'openai', 'gpt-6-sol', saved)).toBe('gpt-6-sol')
-    const retired = { provider: 'xai', modelId: 'grok-retired' }
-    expect(modelFor(catalog, 'xai', 'gpt-6-luna', retired)).toBe('grok-retired')
+    expect(modelFor(catalog, 'xai', 'gpt-6-sol')).toBe('grok-4.3')
+    expect(modelFor(catalog, 'openai', 'grok-4.3')).toBe('gpt-6-luna')
+    expect(modelFor(catalog, 'openai', 'gpt-6-sol')).toBe('gpt-6-sol')
+    expect(modelFor(catalog, 'xai', 'grok-retired')).toBe('grok-4.3')
 
     const tools = toolRows(catalog, settings)
     expect(isSavable(catalog, { provider: 'xai', modelId: 'gpt-6-luna', tools })).toBe(false)
     expect(isSavable(catalog, { provider: 'xai', modelId: 'grok-4.3', tools })).toBe(true)
-    expect(isSavable(catalog, { provider: 'xai', modelId: 'grok-retired', tools }, retired)).toBe(
-      true,
-    )
+    expect(isSavable(catalog, { provider: 'xai', modelId: 'grok-retired', tools })).toBe(false)
   })
 
   it('keeps selected tools the pane does not list when only the model changes', () => {

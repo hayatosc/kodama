@@ -133,7 +133,7 @@ export function providerOptions(catalog: AgentCatalog, saved?: string): Combobox
   return options
 }
 
-/** A model the agent's saved settings name, which stays selectable even if the catalog dropped it. */
+/** A model the agent's saved settings name, which stays visible even if the catalog dropped it. */
 export type SavedModel = { provider: string; modelId: string }
 
 /** The models of one provider, with the saved model first when it is that provider's. */
@@ -149,7 +149,7 @@ export function modelOptions(
       ...(model.name && model.name !== model.modelId ? { label: model.name } : {}),
     }))
   if (saved?.provider === provider && !options.some((option) => option.value === saved.modelId))
-    options.unshift({ value: saved.modelId })
+    options.unshift({ value: saved.modelId, disabled: true })
   return options
 }
 
@@ -157,20 +157,17 @@ export function modelOptions(
  * The model to select once `provider` is chosen: `modelId` while that provider offers it, else the
  * provider's first model, so a provider and a model of another one are never selected together.
  */
-export function modelFor(
-  catalog: AgentCatalog,
-  provider: string,
-  modelId: string,
-  saved?: SavedModel,
-): string {
-  const options = modelOptions(catalog, provider, saved)
+export function modelFor(catalog: AgentCatalog, provider: string, modelId: string): string {
+  const options = modelOptions(catalog, provider)
   if (options.some((option) => option.value === modelId)) return modelId
   return options[0]?.value ?? modelId
 }
 
 /** Whether the edit's provider offers its model, so the edit can be saved. */
-export function isSavable(catalog: AgentCatalog, edit: SettingsEdit, saved?: SavedModel): boolean {
-  return modelOptions(catalog, edit.provider, saved).some((option) => option.value === edit.modelId)
+export function isSavable(catalog: AgentCatalog, edit: SettingsEdit): boolean {
+  return catalog.models.some(
+    (model) => model.provider === edit.provider && model.modelId === edit.modelId,
+  )
 }
 
 /** What the details pane edits: the model and the tools. */

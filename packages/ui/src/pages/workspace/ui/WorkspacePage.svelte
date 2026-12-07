@@ -239,8 +239,7 @@
   )
 
   function change(edit: Edit): void {
-    if (editing && tools.current && isSavable(tools.current, edit, editing.base.edit))
-      editing.change(edit)
+    if (editing && tools.current && isSavable(tools.current, edit)) editing.change(edit)
   }
 
   beforeNavigate((navigation) => {
@@ -317,7 +316,7 @@
       change({
         ...editing.draft,
         provider: next,
-        modelId: modelFor(tools.current, next, editing.draft.modelId, editing.base.edit),
+        modelId: modelFor(tools.current, next, editing.draft.modelId),
       })
   }
 
@@ -527,6 +526,7 @@
     disabled: !editing || reloads.locked(currentAgentId),
     saveConflict: editing?.conflict ?? false,
     retrySave: editing?.retryNeeded ? () => editing?.retry() : undefined,
+    modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),
     onresolveconflict: (keep: boolean) => editing?.resolve(keep),
   })
 </script>
