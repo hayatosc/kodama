@@ -54,6 +54,7 @@ export async function loginMcp(options: {
 }): Promise<unknown> {
   const browserNonce = randomBytes(32).toString('base64url')
   let expectedState = ''
+  let consentIssuer: string | undefined
   let redirectUri = ''
   let claimed = false
   let resolveResult: (value: unknown) => void = () => undefined
@@ -170,6 +171,7 @@ export async function loginMcp(options: {
       }),
     )
     const authorization = new URL(started.authorizationUrl)
+    consentIssuer = started.consent.issuer
     expectedState = authorization.searchParams.get('state') ?? ''
     if (
       authorization.protocol !== 'https:' ||
@@ -203,6 +205,7 @@ export async function loginMcp(options: {
           browserNonce,
           loopbackRedirectUri: redirectUri,
           denied: true,
+          issuer: consentIssuer,
         })
       } catch {
         /* Expiration recovery erases an unclaimed verifier if the local Worker is unavailable. */

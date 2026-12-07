@@ -49,6 +49,7 @@ const metadataSchema = v.looseObject({
   response_types_supported: stringList,
   grant_types_supported: v.optional(stringList),
   token_endpoint_auth_methods_supported: v.optional(stringList, ['client_secret_basic']),
+  authorization_response_iss_parameter_supported: v.optional(v.boolean(), false),
   client_id_metadata_document_supported: v.optional(v.boolean(), false),
 })
 

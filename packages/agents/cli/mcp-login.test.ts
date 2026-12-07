@@ -151,6 +151,7 @@ describe('CLI MCP login', () => {
     expect(options.auth.mock.calls[1]?.[0]).toMatchObject({
       operation: 'complete-loopback',
       denied: true,
+      issuer: 'https://as.example.com',
     })
   })
 

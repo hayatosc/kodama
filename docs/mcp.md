@@ -122,8 +122,9 @@ maintain a Secure, HttpOnly, SameSite=Lax browser-binding cookie. It calls
 - `initial-token`: save an operator-supplied DCR `secret`, bound to `serverId`, `issuer`, and `registrationEndpoint`.
 - `begin`: supply `serverId`, server-side `browserNonce`, optional `issuer`, `scope`, `initialTokenId`,
   and chat `requestId`. The result contains a consent summary and authorization URL, not tokens.
-- `complete`: supply the same browser binding, returned `state`, `code`, optional response `issuer`,
-  or `denied: true`. A transaction can be claimed only once.
+- `complete`: supply the same browser binding, returned `state`, and `code` or `denied: true`. Forward the
+  response `issuer` when present; it is required if advertised by the authorization server.
+  A transaction can be claimed only once.
 - `attach`: bind an existing server-bound `credentialId` to its original chat `requestId`, then resume only
   initial discovery. This is also the secure Bearer-input path for chat registration.
 - `status`: supply `serverId`; receive only credential metadata and the 100 most recent transactions for that server, newest first. No secrets are returned.

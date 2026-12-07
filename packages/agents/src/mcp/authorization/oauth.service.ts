@@ -65,6 +65,7 @@ const bindingSchema = v.strictObject({
   endpoint: v.string(),
   resource: v.string(),
   issuer: v.string(),
+  responseIssuerRequired: v.boolean(),
   authorizationEndpoint: v.string(),
   tokenEndpoint: v.string(),
   revocationEndpoint: v.optional(v.string()),
@@ -280,6 +281,7 @@ export async function startMcpOAuth(
     endpoint: server.endpoint,
     resource: discovered.resource,
     issuer: metadata.issuer,
+    responseIssuerRequired: metadata.authorization_response_iss_parameter_supported,
     authorizationEndpoint: metadata.authorization_endpoint,
     tokenEndpoint: metadata.token_endpoint,
     revocationEndpoint: metadata.revocation_endpoint,
@@ -380,7 +382,8 @@ export async function completeMcpOAuth(
         ? mcpLoopbackRedirect(input.loopbackRedirectUri)
         : mcpClientDocument(origin).redirect_uris[0]) ||
     binding.client.issuer !== binding.issuer ||
-    (input.issuer !== undefined && input.issuer !== binding.issuer) ||
+    ((binding.responseIssuerRequired || input.issuer !== undefined) &&
+      input.issuer !== binding.issuer) ||
     server.revision !== transaction.serverRevision ||
     server.endpoint !== binding.endpoint ||
     binding.resource !== server.endpoint

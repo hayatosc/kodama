@@ -40,6 +40,7 @@ async function setup(
   query = '',
   dynamicClient = false,
   registration: Record<string, unknown> = {},
+  responseIssuerRequired?: boolean,
 ) {
   const now = Date.now()
   const server = await registerMcpCatalog(
@@ -70,6 +71,7 @@ async function setup(
         token_endpoint_auth_methods_supported: dynamicClient
           ? ['client_secret_post', 'none']
           : ['none'],
+        authorization_response_iss_parameter_supported: responseIssuerRequired,
         client_id_metadata_document_supported: !dynamicClient,
         registration_endpoint: dynamicClient ? `${issuer}register` : undefined,
       })
@@ -116,6 +118,29 @@ afterEach(() => {
 })
 
 describe('MCP OAuth transactions', () => {
+  it('requires an advertised response issuer before claiming a code or denial', async () => {
+    const { server, fetcher } = await setup('', false, {}, true)
+    const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const callback = {
+      state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
+      browserNonce,
+    }
+    for (const fields of [
+      { code: 'code' },
+      { denied: true },
+      { code: 'code', issuer: `${issuer}other` },
+    ]) {
+      await expect(
+        completeMcpOAuth(management, kek, origin, { ...callback, ...fields }),
+      ).rejects.toThrow('mcp_auth_binding_changed')
+    }
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
+    await expect(
+      completeMcpOAuth(management, kek, origin, { ...callback, code: 'code', issuer }),
+    ).resolves.toMatchObject({ status: 'completed' })
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
   it('retains endpoint routing queries through authorization, exchange and revocation', async () => {
     const query = '?tenant=a%2Fb&route=one&route=two&state=untrusted'
     const { server, fetcher } = await setup(query)
