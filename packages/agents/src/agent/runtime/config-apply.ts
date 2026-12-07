@@ -11,7 +11,8 @@ import { safeFailure } from '../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { configure, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { AgentChange, Harness } from '@earendil-works/pi-durable'
-import { SHARED_SPACES_KEY } from '../../control-plane/config.ts'
+import { createAgentModels } from '../../control-plane/models.ts'
+import { parseSettings, SHARED_SPACES_KEY } from '../../control-plane/config.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { agentRowByObjectName } from '../../control-plane/registry.service.ts'
 import { versionRow } from '../../control-plane/versions.service.ts'
@@ -107,7 +108,9 @@ async function applyHeld(deps: ApplyDeps): Promise<ApplyResult> {
   const applied = await appliedVersion(deps.storage)
   if (held === undefined) return { state: 'stale', appliedVersion: applied }
   try {
-    await applyAll(deps, held)
+    // A deployment can retire a model while its version is held in object storage.
+    const settings = parseSettings(createAgentModels(), held.settings)
+    await applyAll(deps, { ...held, settings })
   } catch (error) {
     console.error(`Applying configuration version ${held.version} failed`, safeFailure(error))
     return { state: 'failed', appliedVersion: applied }
