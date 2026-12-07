@@ -74,12 +74,13 @@ export async function listVisibleSkillRows(
   return queries.listVisibleSkills.run(db, { agentId, limit })
 }
 
-/** Increment a skill's use counter and record its last-used timestamp. */
+/** Count one use and return the body only if the skill is active when the update commits. */
 export async function incrementSkillUse(
   db: MemoryDb,
-  params: { agentId: string; name: string; nextUseCount: number; lastUsedAt: number },
-): Promise<void> {
-  await queries.updateIncrementSkillUse.run(db, params)
+  params: { agentId: string; name: string; lastUsedAt: number },
+): Promise<string | undefined> {
+  const row = await queries.updateIncrementSkillUse.run(db, params)
+  return row?.body
 }
 
 /** Prepare a statement inserting a new skill row. */

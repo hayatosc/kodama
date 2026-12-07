@@ -27,6 +27,7 @@ import {
 } from '../../testing/model.ts'
 import { context, db } from '../../testing/memory.ts'
 import { memoryRevisions } from './records.repository.ts'
+import * as skillsRepository from './skills.repository.ts'
 import { purgeAgentMemoryBatch } from './purge.repository.ts'
 import { jobOutcome } from './job-results.repository.ts'
 import { appliedResult } from './statements.repository.ts'
@@ -256,6 +257,25 @@ describe('skill curation', () => {
       revision: 2,
     })
     expect(await listMemoryLedgerByOp(db, { opId })).toHaveLength(1)
+  })
+
+  it('returns no body and counts no use when curation commits before the use update', async () => {
+    const agentId = uuidv7()
+    const now = -40 * DAY
+    await writeSkill(db, context(now - 31 * DAY), skill(agentId, 'deploy', 'Archived.'))
+    const increment = skillsRepository.incrementSkillUse
+    vi.spyOn(skillsRepository, 'incrementSkillUse').mockImplementationOnce(async (...args) => {
+      expect(await curateSkills(db, 'archive-before-use', now)).toBe(1)
+      return increment(...args)
+    })
+
+    expect(await useSkill(db, agentId, 'deploy', now)).toBeUndefined()
+    expect(await readSkill(db, agentId, 'deploy')).toMatchObject({
+      status: 'archived',
+      revision: 2,
+      useCount: 0,
+      lastUsedAt: null,
+    })
   })
 
   it('archives a skill unused for 30 days and keeps one used since', async () => {

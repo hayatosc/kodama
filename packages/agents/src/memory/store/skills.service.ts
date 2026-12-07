@@ -63,26 +63,14 @@ export async function visibleSkills(db: MemoryDb, agentId: string): Promise<Visi
  * The body of an active skill, counting one use.
  *
  * @returns The body, or undefined when the agent has no active skill of that name.
- *
- * @remarks
- * Only the agent itself updates its counters, and they never change `revision`; a use counted
- * twice at the same moment may be lost.
  */
-export async function useSkill(
+export function useSkill(
   db: MemoryDb,
   agentId: string,
   name: string,
   now: number,
 ): Promise<string | undefined> {
-  const skill = await readSkill(db, agentId, name)
-  if (skill?.status !== 'active') return undefined
-  await incrementSkillUse(db, {
-    agentId,
-    name,
-    nextUseCount: skill.useCount + 1,
-    lastUsedAt: now,
-  })
-  return skill.body
+  return incrementSkillUse(db, { agentId, name, lastUsedAt: now })
 }
 
 /**
