@@ -18,8 +18,6 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
 } from '../../../protocol.ts'
-import { toolSettings } from '../../runtime/config-apply.ts'
-import { toolGuardExtension } from '../../runtime/restrictions.ts'
 import { memoryAgentChange, memoryAgentConfig, memoryHarnessOptions } from './config.ts'
 import { declineJobsOf, jobStatus, runningJob } from '../../local-db/memory-jobs.repository.ts'
 import {
@@ -60,19 +58,11 @@ export class MemoryAgent extends Agent {
 
   /** Only the memory agent's tools, which act on the running job. */
   protected override harnessOptions(): HarnessOptions {
-    const refusal = this.refusal()
     return memoryHarnessOptions(
       this.env,
       async () => runningJob(await this.local()),
       this.ctx.storage,
-      {
-        extension: toolGuardExtension(
-          refusal,
-          async () => toolSettings(this.ctx.storage),
-          'dedicated',
-        ),
-        refusal,
-      },
+      this.refusal(),
       this.credentialStore(),
     )
   }

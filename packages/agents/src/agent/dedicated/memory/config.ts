@@ -7,12 +7,7 @@
  * @module
  */
 import { configure, createRegistry, defineExtension } from '@earendil-works/pi-durable'
-import type {
-  AgentChange,
-  Extension,
-  HarnessOptions,
-  ToolRegistration,
-} from '@earendil-works/pi-durable'
+import type { AgentChange, HarnessOptions, ToolRegistration } from '@earendil-works/pi-durable'
 import { SETTINGS_SCHEMA_VERSION } from '../../../control-plane/config.ts'
 import type { AgentEnv } from '../../../env.ts'
 import type { DefaultModelEnv } from '../../../control-plane/config.ts'
@@ -23,7 +18,8 @@ export type MemoryModelEnv = DefaultModelEnv & {
   MEMORY_MODEL_ID: string
 }
 import { harnessSettings } from '../../runtime/harness.ts'
-import { guardedModels } from '../../runtime/restrictions.ts'
+import { toolSettings } from '../../runtime/config-apply.ts'
+import { guardedModels, toolGuardExtension, toolRefusal } from '../../runtime/restrictions.ts'
 import type { Refusal } from '../../runtime/restrictions.ts'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import { createAgentModels } from '../../../control-plane/models.ts'
@@ -82,26 +78,35 @@ export function memoryAgentSettings(env: MemoryModelEnv): AgentSettings {
  * The memory agent's harness options: only its own tools, and its model and instructions.
  *
  * @param runningJob - Reads the job being run; the tools refuse to write outside a job.
- * @param guard - The restriction checks of every tool call, and the refusal of model requests.
+ * @param refusal - Lifecycle and credential restrictions shared by tools and model requests.
  */
 export function memoryHarnessOptions(
   env: AgentEnv,
   runningJob: () => Promise<RunningJob | undefined>,
   storage: DurableObjectStorage,
-  guard: { extension: Extension; refusal: Refusal },
+  refusal: Refusal,
   credentials?: CredentialStore,
 ): HarnessOptions {
   const extension = defineExtension({
     name: 'kodama-memory-agent',
-    tools: createMemoryAgentTools({ env, runningJob, storage }),
+    tools: createMemoryAgentTools({ env, runningJob, storage }).map((tool): ToolRegistration => ({
+      ...tool,
+      execute: (args, api, context) => {
+        // Recovery from a committed execute checkpoint skips beforeTool.
+        const reason = refusal() ?? toolRefusal(toolSettings(storage), tool.name, 'dedicated')
+        if (reason) throw new Error(reason)
+        return tool.execute(args, api, context)
+      },
+    })),
   })
+  const guard = toolGuardExtension(refusal, async () => toolSettings(storage), 'dedicated')
   const registry = createRegistry()
   registry.install(extension)
-  registry.install(guard.extension)
+  registry.install(guard)
   return {
-    models: guardedModels(createAgentModels(credentials), guard.refusal),
+    models: guardedModels(createAgentModels(credentials), refusal),
     registry,
-    settings: harnessSettings([extension, guard.extension]),
+    settings: harnessSettings([extension, guard]),
     conversationCreated: (tx, conversation) =>
       conversation.owner === undefined && conversation.parent === undefined
         ? configure(tx, conversation.id, memoryAgentChange(memoryAgentConfig(env)))
