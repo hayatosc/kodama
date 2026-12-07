@@ -21,12 +21,14 @@
     registerCredential,
     renameAgent,
     rollbackConfig,
+    runConsistency,
     writeConfig,
     revokeCredential,
   } from '#testing/settings-remote.js'
   import {
     agentRows,
     auditPage,
+    consistencyReport,
     credentialRows,
     reauthCredentialRows,
     useSettings,
@@ -733,6 +735,55 @@
 </Story>
 
 <Story
+  name="Consistency repair refreshes agent versions"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    registryChanged.mockClear()
+    const query = adminAgents()
+    let stored = agentRows
+    let visible = $state.raw(agentRows)
+    adminAgents.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        visible = stored
+      },
+    })
+    runConsistency.mockImplementationOnce(async () => {
+      stored = agentRows.map((row) =>
+        row.agentId === ids.research
+          ? { ...row, appliedVersion: row.desiredVersion, pending: false }
+          : row,
+      )
+      return consistencyReport
+    })
+    return () => {
+      adminAgents.mockReset()
+      runConsistency.mockReset()
+    }
+  }}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('1 / 2（適用待ち）')
+    await userEvent.click(canvas.getByRole('button', { name: '整合性' }))
+    await userEvent.click(await canvas.findByRole('button', { name: '今すぐチェック' }))
+    await canvas.findByText('チェックしました')
+    await expect(registryChanged).toHaveBeenCalledOnce()
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    const row = await canvas.findByRole('row', { name: /research/ })
+    await expect(within(row).getByText('2 / 2')).toBeVisible()
+    await userEvent.click(within(row).getByRole('link', { name: 'research' }))
+    // The detail query still has 1/2 at the identical timestamp and desired version.
+    await canvas.findByText('適用済み 2 / 最新 2')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Consistency not run"
   asChild
   beforeEach={data({ consistency: null })}
@@ -948,6 +999,41 @@
 </Story>
 
 <Story
+  name="Refused rename keeps dirty fields"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    renameAgent.mockRejectedValueOnce(new Error('Slug is already taken'))
+    return () => renameAgent.mockReset()
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const name = await canvas.findByRole('textbox', { name: '名前' })
+    const slug = canvas.getByRole('textbox', { name: 'スラッグ' })
+    const submit = canvas.getByRole('button', { name: '変更' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'New name')
+    await userEvent.clear(slug)
+    await userEvent.type(slug, 'writer')
+    await userEvent.click(submit)
+    await canvas.findByText('名前とスラッグを変更したか確認できませんでした')
+    await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
+    await expect(name).toHaveValue('New name')
+    await expect(slug).toHaveValue('writer')
+    await expect(submit).toBeEnabled()
+    await userEvent.type(slug, '-two')
+    await userEvent.click(submit)
+    await expect(renameAgent).toHaveBeenLastCalledWith({
+      agentId: ids.kodama,
+      displayName: 'New name',
+      slug: 'writer-two',
+    })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Reconcile rename acknowledgements"
   asChild
   beforeEach={changingNames}
@@ -980,41 +1066,6 @@
     await waitFor(() => expect(name).toHaveValue('More recent'))
     await expect(submit).toBeDisabled()
     await expect(renameAgent).toHaveBeenCalledTimes(2)
-  }}
->
-  {@render screen()}
-</Story>
-
-<Story
-  name="Refused rename keeps dirty fields"
-  asChild
-  beforeEach={() => {
-    useSettings({})
-    renameAgent.mockRejectedValueOnce(new Error('Slug is already taken'))
-    return () => renameAgent.mockReset()
-  }}
-  parameters={at({ section: 'agents', agentId: ids.kodama })}
-  play={async ({ canvas }) => {
-    const name = await canvas.findByRole('textbox', { name: '名前' })
-    const slug = canvas.getByRole('textbox', { name: 'スラッグ' })
-    const submit = canvas.getByRole('button', { name: '変更' })
-    await userEvent.clear(name)
-    await userEvent.type(name, 'New name')
-    await userEvent.clear(slug)
-    await userEvent.type(slug, 'writer')
-    await userEvent.click(submit)
-    await canvas.findByText('名前とスラッグを変更したか確認できませんでした')
-    await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
-    await expect(name).toHaveValue('New name')
-    await expect(slug).toHaveValue('writer')
-    await expect(submit).toBeEnabled()
-    await userEvent.type(slug, '-two')
-    await userEvent.click(submit)
-    await expect(renameAgent).toHaveBeenLastCalledWith({
-      agentId: ids.kodama,
-      displayName: 'New name',
-      slug: 'writer-two',
-    })
   }}
 >
   {@render screen()}

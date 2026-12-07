@@ -67,6 +67,11 @@
     onconfigchange?.(id)
     return agentChanged(id)
   }
+  function consistencyCommitted(): void {
+    settingsWrites++
+    void registryReads.refresh()
+    onregistrychange?.()
+  }
   function credentialSettled(): void {
     settingsWrites++
     void credentialReads.refresh()
@@ -249,7 +254,7 @@
           {:else if section === 'audit'}
             <AuditPanel visibleRevision={open ? workspaceSaves + settingsWrites : undefined} />
           {:else if section === 'consistency'}
-            <ConsistencyPanel oncommitted={() => settingsWrites++} />
+            <ConsistencyPanel oncommitted={consistencyCommitted} />
           {/if}
         {/if}
       </div>

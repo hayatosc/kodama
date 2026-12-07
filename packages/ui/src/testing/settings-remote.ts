@@ -175,4 +175,4 @@ export const audit = fn((_request: { before?: number }) => read('audit', () => s
 
 export const consistency = () => read('consistency', () => scenario.consistency)
 
-export const runConsistency = () => answer(consistencyReport)
+export const runConsistency = fn(() => answer(consistencyReport))
