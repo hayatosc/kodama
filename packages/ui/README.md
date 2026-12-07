@@ -15,8 +15,9 @@ Run these from `packages/ui`:
   the `AGENT_SERVICE` binding finds it through the local dev registry. Without Access settings the
   operator is `dev`; without the agents Worker the page says it cannot connect.
 - `pnpm build` / `pnpm run deploy`: build the Worker into `.svelte-kit/cloudflare`, and deploy it with
-  Wrangler. Set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc` (or as Worker variables)
-  to the Access application first: with either empty, the deployed Worker refuses every request.
+  Wrangler. Before deploying, set `vars.ACCESS_TEAM_DOMAIN` and `vars.ACCESS_AUD` in `wrangler.jsonc`
+  to the team domain and application audience from Cloudflare Access. Wrangler deploys those config
+  values over dashboard variables; with either value empty, the Worker refuses every request.
 - `pnpm storybook`: start Storybook on port 6006.
 - `pnpm build-storybook`: build the static Storybook into `storybook-static/`.
 - `pnpm typecheck`: run `svelte-kit sync` and `rsvelte-check --tsgo`.

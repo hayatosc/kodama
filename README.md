@@ -226,7 +226,7 @@ are empty, except in `vite dev`.
 ```sh
 pnpm dev:agents                        # the agents Worker, in one terminal
 pnpm --filter @kodama/ui dev           # the UI; its binding finds the agents Worker locally
-pnpm --filter @kodama/ui run deploy        # build and deploy kodama-ui (set the Access vars first)
+pnpm --filter @kodama/ui run deploy        # build and deploy kodama-ui (set the Access vars in packages/ui/wrangler.jsonc first)
 ```
 
 The workspace (`/`) lists the registry, follows every working agent's `subscribe` events over one
@@ -241,11 +241,12 @@ contracts with `import type` from `@kodama/agents/protocol` only. See
 
 ## Deployment
 
-From `packages/agents`, use `pnpm cf auth login`, create the D1 databases `kodama-memory` and
-`kodama-management` and apply their migrations, provision only the encryption secret
-`CREDENTIAL_KEK_V1`, and deploy with `pnpm run deploy`. Register provider credentials through the
-trusted management RPC into encrypted D1, then seed. See [docs/agents.md](docs/agents.md#deployment).
-Use `pnpm cf workers secrets update --help` for the pinned CLI's input options.
+From `packages/agents`, log in and prepare the databases and bucket as described in
+[docs/agents.md](docs/agents.md#deployment). For the **first deploy**, put only `CREDENTIAL_KEK_V1`
+(base64 of 32 random bytes) in a private `.env` file outside the repository, then run
+`pnpm run deploy --secrets-file /secure/path/agents-secrets.env`. Later deploys use `pnpm run deploy`
+and inherit the existing key. Keep the same key: changing it makes stored credentials unreadable.
+Register provider credentials through the trusted management RPC into encrypted D1, then seed.
 This repository uses `cf`, `cloudflare.config.ts`, and the Cloudflare Vite plugin;
 In the agents package Wrangler is only a transitive dependency; the UI invokes Wrangler directly.
 
