@@ -22,7 +22,11 @@ import { beginMcpCall, finishMcpCall, interruptMcpCalls } from './calls.service.
 
 useMockModel()
 
-async function fixture(failure = false, requests = failure ? 2 : 1) {
+async function fixture(
+  failure = false,
+  requests = failure ? 2 : 1,
+  callResult: unknown = { content: [{ type: 'text', text: 'External fixture data' }] },
+) {
   const agentId = await newAgentId()
   await updateSettings(agentId, { memoryPolicy: { remember: false, extract: false } })
   const call = {
@@ -64,7 +68,7 @@ async function fixture(failure = false, requests = failure ? 2 : 1) {
     if (value.method === 'tools/call') {
       remoteCalls++
       if (failure) return new Response('private upstream error', { status: 500 })
-      result = { content: [{ type: 'text', text: 'External fixture data' }] }
+      result = callResult
     }
     return Response.json(
       { jsonrpc: '2.0', id: value.id, result },
@@ -115,6 +119,22 @@ it('loads only assigned pinned definitions after eviction and envelopes external
   expect(test.observedOutput()).toContain('untrusted_external_data')
   expect(test.observedOutput()).toContain('External fixture data')
   expect(test.observedOutput()).not.toContain('fixture-token')
+})
+
+it('journals malformed structured content as failed without presenting the remote value', async () => {
+  const test = await fixture(false, 1, { content: [], structuredContent: 'invalid-fixture-value' })
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'mcp-invalid-result',
+    content: 'Read the selected source',
+  })
+  await waitForAnswer(test.agentId, 'mcp-invalid-result')
+  expect(test.remoteCalls()).toBe(1)
+  expect(test.observedOutput()).not.toContain('invalid-fixture-value')
+  await runInDurableObject(env.AGENTS.getByName(test.agentId), async (_agent, state) => {
+    expect(listAllMcpCalls(await openLocalDb(state.storage))).toMatchObject([
+      { state: 'failed', failure: 'mcp_result_invalid' },
+    ])
+  })
 })
 
 it('presents a write-capable selection to the model as write-capable', async () => {

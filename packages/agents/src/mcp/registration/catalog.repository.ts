@@ -321,7 +321,21 @@ export async function moveMcpRevocationCursor(
   await queries.insertMcpRevocationCursor.run(db, { agentId, credentialId })
 }
 
-/** List agents holding assignments on `serverId` (or all servers when `null`). */
-export async function listMcpNoticeRecipients(db: ManagementDb, serverId: string | null) {
+/** The next daily page of distinct assignment holders, ordered by (server, agent). */
+export async function listMcpCatalogRecipientPage(db: ManagementDb, limit: number) {
+  return queries.listMcpCatalogRecipientPage.run(db, { limit })
+}
+
+/** Persist the last attempted catalog pair independently of credential revocations. */
+export async function moveMcpCatalogNoticeCursor(
+  db: ManagementDb,
+  serverId: string,
+  agentId: string,
+) {
+  await queries.insertMcpCatalogNoticeCursor.run(db, { serverId, agentId })
+}
+
+/** All assignment holders for an immediate server-specific notification. */
+export async function listMcpNoticeRecipients(db: ManagementDb, serverId: string) {
   return queries.listMcpNoticeRecipients.run(db, { serverId })
 }

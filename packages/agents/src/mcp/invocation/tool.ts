@@ -23,6 +23,10 @@ export function validateMcpResult(definition: unknown, value: unknown) {
   const response = record(value)
   if (
     !Array.isArray(response.content) ||
+    (response.structuredContent !== undefined &&
+      (response.structuredContent === null ||
+        typeof response.structuredContent !== 'object' ||
+        Array.isArray(response.structuredContent))) ||
     (response.isError !== undefined && typeof response.isError !== 'boolean')
   )
     throw new Error('mcp_result_invalid')

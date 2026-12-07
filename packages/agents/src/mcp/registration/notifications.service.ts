@@ -8,7 +8,6 @@ import type { CompletionNotice } from '../../extensions.ts'
 import {
   findMcpCredentialNotice,
   listMcpCatalogNotices,
-  listMcpNoticeRecipients,
   markMcpServerStale,
 } from './catalog.repository.ts'
 
@@ -64,9 +63,4 @@ export async function mcpCredentialNotice(
     summary: `MCP credential ${credentialId} is unavailable (${row.mcpAuthState ?? row.status}). The operator must reconnect or remove its selections; no call was retried.`,
     artifactIds: [],
   }
-}
-
-/** Recipients are explicit assignment holders, never all registered agents. */
-export async function mcpNoticeRecipients(db: ManagementDb, serverId?: string) {
-  return listMcpNoticeRecipients(db, serverId ?? null)
 }

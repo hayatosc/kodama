@@ -271,6 +271,20 @@ describe('CLI entrypoint', () => {
     },
   )
 
+  it('rejects malformed UTF-8 inside an otherwise valid MCP JSON string before fetch', async () => {
+    vi.spyOn(process.stdin, Symbol.asyncIterator).mockReturnValueOnce(
+      Readable.from([
+        Buffer.from('{"name":"private-fixture'),
+        Buffer.from([0xff]),
+        Buffer.from('"}'),
+      ])[Symbol.asyncIterator](),
+    )
+    await run('mcp', 'add')
+    expect(process.exitCode).toBe(1)
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('MCP input must be valid UTF-8')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('accepts 65536 raw MCP bytes with a UTF-8 character split across chunks', async () => {
     const json = '{"name":"茶"}'
     const bytes = Buffer.from(json + ' '.repeat(65_536 - Buffer.byteLength(json)))

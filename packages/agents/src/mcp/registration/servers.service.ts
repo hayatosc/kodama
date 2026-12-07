@@ -25,9 +25,12 @@ import {
   findWorkingAgent,
   insertMcpAssignmentStatement,
   insertMcpDefinitionIgnoreStatement,
+  listMcpCatalogRecipientPage,
+  listMcpNoticeRecipients,
   listMcpToolsByServer,
   markMcpToolsAbsentStatement,
   listMcpRevocationRecipients,
+  moveMcpCatalogNoticeCursor,
   moveMcpRevocationCursor,
   publishMcpServerStatement,
   recordMcpInspectionError,
@@ -38,7 +41,6 @@ import { mcpCatalogTools, mcpServer } from './catalog.service.ts'
 import { inspectMcpTool, mcpDigest } from './definitions.ts'
 import { consumeMcpIntent, mcpIntentAudit } from './intents.service.ts'
 import type { McpIntent } from './intents.service.ts'
-import { mcpNoticeRecipients } from './notifications.service.ts'
 import {
   awaitMcpOwnerAuthStatement,
   commitMcpProposalStatement,
@@ -48,8 +50,8 @@ import {
 
 /** Reconciliation and mutations project invalid selections into the existing durable inbox. */
 export async function notifyMcpAssignments(call: ManagementCall, serverId?: string) {
-  if (!serverId) {
-    const pageSize = 100
+  const pageSize = 100
+  if (serverId === undefined) {
     const recipients = await listMcpRevocationRecipients(call.db, pageSize)
     for (const recipient of recipients) {
       try {
@@ -63,12 +65,20 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
     const last = recipients.length === pageSize ? recipients.at(-1) : undefined
     await moveMcpRevocationCursor(call.db, last?.agentId ?? '', last?.credentialId ?? '')
   }
-  for (const recipient of await mcpNoticeRecipients(call.db, serverId)) {
+  const recipients =
+    serverId === undefined
+      ? await listMcpCatalogRecipientPage(call.db, pageSize)
+      : await listMcpNoticeRecipients(call.db, serverId)
+  for (const recipient of recipients) {
     try {
       await call.env.AGENTS.getByName(recipient.agentId).mcpCatalogNotice(recipient.serverId)
     } catch {
       /* Daily reconciliation retries notification delivery, never the tool call. */
     }
+  }
+  if (serverId === undefined) {
+    const last = recipients.length === pageSize ? recipients.at(-1) : undefined
+    await moveMcpCatalogNoticeCursor(call.db, last?.serverId ?? '', last?.agentId ?? '')
   }
 }
 

@@ -29,6 +29,7 @@ import insertCommitMcpServerRevision from './insert_commit_mcp_server_revision.s
 import insertCommitMcpServerState from './insert_commit_mcp_server_state.sql'
 import insertCommitMcpTransition from './insert_commit_mcp_transition.sql'
 import insertMcpAssignment from './insert_mcp_assignment.sql'
+import insertMcpCatalogNoticeCursor from './insert_mcp_catalog_notice_cursor.sql'
 import insertMcpCommit from './insert_mcp_commit.sql'
 import insertMcpDefinitionIgnore from './insert_mcp_definition_ignore.sql'
 import insertMcpIntentIgnore from './insert_mcp_intent_ignore.sql'
@@ -39,6 +40,7 @@ import insertMcpServer from './insert_mcp_server.sql'
 import insertMcpToolUpsert from './insert_mcp_tool_upsert.sql'
 import listMcpAssignmentAgentIds from './list_mcp_assignment_agent_ids.sql'
 import listMcpCatalogNotices from './list_mcp_catalog_notices.sql'
+import listMcpCatalogRecipientPage from './list_mcp_catalog_recipient_page.sql'
 import listMcpNoticeRecipients from './list_mcp_notice_recipients.sql'
 import listMcpRevocationRecipients from './list_mcp_revocation_recipients.sql'
 import listMcpServers from './list_mcp_servers.sql'
@@ -90,6 +92,7 @@ export const queries = {
   insertCommitMcpServerState,
   insertCommitMcpTransition,
   insertMcpAssignment,
+  insertMcpCatalogNoticeCursor,
   insertMcpCommit,
   insertMcpDefinitionIgnore,
   insertMcpIntentIgnore,
@@ -100,6 +103,7 @@ export const queries = {
   insertMcpToolUpsert,
   listMcpAssignmentAgentIds,
   listMcpCatalogNotices,
+  listMcpCatalogRecipientPage,
   listMcpNoticeRecipients,
   listMcpRevocationRecipients,
   listMcpServers,

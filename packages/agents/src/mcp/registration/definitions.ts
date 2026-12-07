@@ -180,7 +180,11 @@ export async function inspectMcpTool(value: unknown) {
       throw new Error('mcp_description_invalid')
     if (inspectMcpSchema(definition.inputSchema).type !== 'object')
       throw new Error('mcp_input_not_object')
-    if (definition.outputSchema !== undefined) inspectMcpSchema(definition.outputSchema)
+    if (
+      definition.outputSchema !== undefined &&
+      inspectMcpSchema(definition.outputSchema).type !== 'object'
+    )
+      throw new Error('mcp_output_not_object')
   } catch {
     rejection = 'unsupported_definition'
   }

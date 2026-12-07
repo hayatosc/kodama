@@ -23,13 +23,14 @@ import { mcpAgentGrant, putMcpBearer } from '../authorization/vault.service.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
 import {
   findMcpToolById,
+  insertMcpAssignmentStatement,
   listMcpRevocationRecipients,
   moveMcpRevocationCursor,
 } from './catalog.repository.ts'
 import { guardMcpSelection, mcpServer, registerMcpCatalog } from './catalog.service.ts'
 import { mcpCatalogNotices } from './notifications.service.ts'
 import { manageMcp, unassignMcp } from './operations.service.ts'
-import { assignMcp, disableMcp, discoverMcp } from './servers.service.ts'
+import { assignMcp, disableMcp, discoverMcp, notifyMcpAssignments } from './servers.service.ts'
 
 async function fixture() {
   const agentId = await newAgentId()
@@ -115,6 +116,46 @@ async function fixture() {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('MCP assignments', () => {
+  it('bounds daily catalog delivery, advances across failed pairs and wraps for retries', async () => {
+    const a = await fixture()
+    const b = await fixture()
+    const [first, second] = a.server.serverId < b.server.serverId ? [a, b] : [b, a]
+    const ids = []
+    for (let i = 0; i < 101; i++) ids.push(await newAgentId(undefined, false))
+    ids.sort()
+    const boundary = ids[99]
+    if (!boundary) throw new Error('Missing page boundary')
+    const assignment = (agentId: string, { tool, credential }: typeof first) =>
+      insertMcpAssignmentStatement(management, {
+        agentId,
+        ...tool,
+        credentialId: credential.credentialId,
+      })
+    await management.batch([
+      ...ids.map((id) => assignment(id, first)),
+      assignment(boundary, second),
+    ])
+    const locate = vi.spyOn(env.AGENTS, 'getByName').mockImplementation(() => {
+      throw new Error('Object unavailable')
+    })
+    try {
+      await notifyMcpAssignments(first.call)
+      expect(locate.mock.calls.map(([id]) => id)).toEqual(ids.slice(0, 100))
+      locate.mockClear()
+      // Immediate, server-specific invalidation is complete and does not consume the daily cursor.
+      await notifyMcpAssignments(first.call, first.server.serverId)
+      expect(locate.mock.calls.map(([id]) => id).sort()).toEqual(ids)
+      locate.mockClear()
+      await notifyMcpAssignments(first.call)
+      expect(locate.mock.calls.map(([id]) => id)).toEqual([...ids.slice(100), boundary])
+      locate.mockClear()
+      await notifyMcpAssignments(first.call)
+      expect(locate.mock.calls.map(([id]) => id)).toEqual(ids.slice(0, 100))
+    } finally {
+      locate.mockRestore()
+    }
+  })
+
   it('cannot write a version after a purge racing unassignment', async () => {
     const { call, agentId, selection, server } = await fixture()
     const assigned = await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)

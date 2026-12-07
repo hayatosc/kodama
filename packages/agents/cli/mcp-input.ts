@@ -14,5 +14,11 @@ export async function readMcpInput(source: AsyncIterable<Uint8Array>): Promise<s
     throw new Error('Cannot read MCP input')
   }
   if (size > bytes.length) throw new Error('MCP request exceeds 64 KiB')
-  return new TextDecoder().decode(bytes.subarray(0, size))
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(
+      bytes.subarray(0, size),
+    )
+  } catch {
+    throw new Error('MCP input must be valid UTF-8')
+  }
 }

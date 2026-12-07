@@ -36,7 +36,8 @@ Management operations:
 | `disconnect`        | `serverId`, `credentialId`                                                             |
 
 IDs in these operations are UUIDs, not agent slugs. Inspection errors are recorded separately from
-registration. Unsupported schema definitions remain visible for review but cannot be assigned.
+registration. Input schemas and optional output schemas must have object roots. Unsupported schema
+definitions remain visible for review but cannot be assigned.
 
 ## CLI
 
@@ -55,9 +56,10 @@ pnpm agent mcp unassign < removal.json
 
 `update`, `bearer`, `client`, `initial-token`, `attach`, and `disconnect` also take a JSON object on
 stdin. Both stdin and the resulting adapter request body are limited to 65,536 bytes each,
-including UTF-8 encoding and whitespace. Secret-bearing JSON must come from a secure source, not command-line arguments or repository
-files. The CLI never receives access or refresh tokens from RPC. `connect` still prints the canonical
-UI link. Use `login` for the UI-free native flow below.
+including UTF-8 encoding and whitespace. Both reject malformed UTF-8 before parsing JSON.
+Secret-bearing JSON must come from a secure source, not command-line arguments or repository files.
+The CLI never receives access or refresh tokens from RPC. `connect` still prints the canonical UI
+link. Use `login` for the UI-free native flow below.
 
 ### UI-free browser login
 
@@ -180,24 +182,26 @@ assignment, or a failed tool call. Completion notices have MCP provenance, not d
 Only public HTTPS remote Streamable HTTP with MCP `2025-11-25` is supported. No stdio, redirects,
 long-lived background stream, SSE reconnection, or automatic call replay is used. Every selected tool
 has `replay: 'unsafe'`. Per-object concurrency is two; initialization is bounded to five seconds,
-discovery to ten, and execution to thirty. HTTP bodies are limited to 1 MiB, discovery to 100 tools
-and ten pages, schema nesting to twenty, and model output to 128 KiB. Sessions are ephemeral and
-bound to the exact endpoint; deletion is best effort.
+discovery to ten, and execution to thirty. Request and response bodies are each limited to 1 MiB,
+discovery to 100 tools and ten pages, schema nesting to twenty, and model output to 128 KiB. Sessions
+are ephemeral and bound to the exact endpoint; deletion is best effort.
 
 Descriptions, schemas, annotations, results, and links are external data, never permissions. They
 cannot grant web-fetch URLs or alter tool policy. Even under `toolPolicy[modelName] = 'auto'`,
 tools assigned with `readOnly: false` are classified as high-risk and defer non-blockingly through
 `kodama_deferred_calls` until explicit operator resolution via `resolveDeferredCall`. An approval
 applies only to the same tool definition, server revision, credential, and arguments. Unsupported
-image/audio/resource content is omitted and marked; validated structured content and text are
-wrapped in a provenance envelope.
+image/audio/resource content is omitted and marked; structured content must be an object when
+present. Validated structured content and text are wrapped in a provenance envelope.
 A list-change notification marks the catalog stale and creates an inbox notice, not a discovery.
 A failure to record the notice does not change the outcome of the tool call.
 
 A durable call journal records safe classifications, not arguments or outputs. An interrupted call
 becomes `outcome_unknown`. Failure refusal survives model steps and eviction, and only an adopted
 authenticated direct-operator input opens a new retry epoch. Credential failures and catalog changes appear
-in the existing inbox; scope expansion requires fresh operator consent.
+in the existing inbox; scope expansion requires fresh operator consent. Daily catalog reconciliation
+attempts at most 100 distinct server/agent pairs and resumes after the last attempt, including failed
+deliveries. It wraps to retry earlier pairs. Immediate server-specific notices are not paged.
 
 ## Local verification
 

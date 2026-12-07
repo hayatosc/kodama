@@ -86,9 +86,17 @@ export async function mcpRequest(
   notification = false,
 ): Promise<unknown> {
   signal.throwIfAborted()
+  const id = notification ? undefined : session.nextId++
+  let body: string
+  try {
+    body = JSON.stringify({ jsonrpc: '2.0', id, method, params })
+  } catch {
+    throw new Error('mcp_request_invalid')
+  }
+  if (body.length > MCP_MAX_BYTES || new TextEncoder().encode(body).byteLength > MCP_MAX_BYTES)
+    throw new Error('mcp_request_limit')
   const token = await authorize(signal)
   signal.throwIfAborted()
-  const id = notification ? undefined : session.nextId++
   const headers = new Headers({
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
@@ -103,7 +111,7 @@ export async function mcpRequest(
       headers,
       redirect: 'error',
       signal,
-      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+      body,
     })
   } catch {
     throw new Error(signal.aborted ? 'mcp_interrupted' : 'mcp_outcome_unknown')

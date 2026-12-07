@@ -170,7 +170,7 @@ it('rejects oversized upload streams before multipart decoding', async () => {
   expect(await exports.default.listArtifacts(owner)).toEqual([])
 })
 
-it('bounds authenticated MCP streams by raw bytes and cancels before reading the rest', async () => {
+it('rejects malformed UTF-8 and bounds authenticated MCP streams before parsing JSON', async () => {
   const json = JSON.stringify({ operation: 'add', name: '茶', endpoint: 'https://example.com/mcp' })
   const encoder = new TextEncoder()
   const bytes = encoder.encode(json + ' '.repeat(65_536 - encoder.encode(json).byteLength))
@@ -185,6 +185,11 @@ it('bounds authenticated MCP streams by raw bytes and cancels before reading the
       exports.default,
       exports.default,
     )
+  const malformed = bytes.slice()
+  malformed[encoder.encode(json.slice(0, json.indexOf('茶'))).byteLength] = 0xff
+  const rejected = await post(malformed)
+  expect(rejected.status).toBe(400)
+  expect(await rejected.json()).toEqual({ error: 'mcp_management_failed' })
   expect((await post(bytes)).status).toBe(200)
   let reads = 0
   let cancelled = false

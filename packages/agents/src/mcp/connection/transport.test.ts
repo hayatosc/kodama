@@ -5,6 +5,7 @@ import {
   listMcpTools,
   mcpEndpoint,
   mcpRequest,
+  MCP_MAX_BYTES,
   MCP_PROTOCOL,
   openMcpSession,
 } from './transport.ts'
@@ -200,6 +201,37 @@ describe('MCP Streamable HTTP', () => {
     await expect(mcpRequest(session(), 'tools/call', {}, authorize, signal())).rejects.toThrow(
       /^mcp_/u,
     )
+  })
+
+  it.each([0, 1])('checks serialized UTF-8 request bytes (1 MiB + %i)', async (extra) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(1, {}))
+    vi.stubGlobal('fetch', fetcher)
+    const prefix = '茶"'
+    const serialize = (text: string) =>
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { text } })
+    const text =
+      prefix +
+      'x'.repeat(MCP_MAX_BYTES + extra - new TextEncoder().encode(serialize(prefix)).length)
+    const result = mcpRequest(session(), 'tools/call', { text }, authorize, signal())
+    if (extra === 0) {
+      await expect(result).resolves.toEqual({})
+      expect(fetcher.mock.calls[0]?.[1]?.body).toBe(serialize(text))
+    } else {
+      await expect(result).rejects.toThrow(/^mcp_request_limit$/u)
+      expect(fetcher).not.toHaveBeenCalled()
+    }
+  })
+
+  it('does not POST a cursor that fits the response but exceeds the next request limit', async () => {
+    const result = { tools: [], nextCursor: '' }
+    const overhead = JSON.stringify({ jsonrpc: '2.0', id: 1, result }).length
+    result.nextCursor = 'c'.repeat(MCP_MAX_BYTES - overhead)
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(1, result))
+    vi.stubGlobal('fetch', fetcher)
+    await expect(listMcpTools(session(), authorize, signal())).rejects.toThrow(
+      /^mcp_request_limit$/u,
+    )
+    expect(fetcher).toHaveBeenCalledOnce()
   })
 
   it('rejects repeated discovery cursors', async () => {
