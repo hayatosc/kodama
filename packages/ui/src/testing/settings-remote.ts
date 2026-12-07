@@ -7,6 +7,7 @@
  * @module
  */
 
+import { fn } from 'storybook/test'
 import {
   consistencyReport,
   coverageOf,
@@ -51,13 +52,14 @@ function agentOf(agentId: string): AgentSummary {
 
 export const adminAgents = () => read('adminAgents', () => scenario.agents)
 
-export const agentConfig = (agentId: string) =>
+export const agentConfig = fn((agentId: string) =>
   read('agentConfig', () => {
     const agent = agentOf(agentId)
     const removed = agent.status === 'deleting' || agent.status === 'deleted'
     const [config] = history
     return { agent, config: removed ? undefined : config, history: removed ? [] : history }
-  })
+  }),
+)
 
 export const configHistoryPage = (request: { agentId: string; before: number }) =>
   read('configHistoryPage', () => history.filter((version) => version.version < request.before))

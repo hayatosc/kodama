@@ -25,7 +25,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
-  import { adminAgents } from '../api/settings.remote.js'
+  import { adminAgents, agentConfig } from '../api/settings.remote.js'
   import { SECTION_WORDS } from '../model/sections.js'
   import AgentDetail from './AgentDetail.svelte'
   import AgentsPanel from './AgentsPanel.svelte'
@@ -48,10 +48,6 @@
 
   const route = $derived(parseSettingsHash(page.url.hash))
   const open = $derived(route !== undefined)
-  // The panel can stay mounted while workspace edits and new agents change its registry.
-  $effect(() => {
-    if (open) untrack(() => void readAgain(adminAgents()))
-  })
   /** The place last open, kept while the dialog plays its closing transition. */
   let last: SettingsRoute | undefined = $state.raw()
   $effect(() => {
@@ -63,6 +59,25 @@
   const section = $derived(place?.section ?? (wide.current ? SECTIONS[0] : undefined))
   const agentId = $derived(place?.section === 'agents' ? place.agentId : undefined)
   const titleId = $props.id()
+  let dialog: HTMLDialogElement | null = $state(null)
+
+  // Forward can restore a mounted editor after the workspace wrote a newer version.
+  $effect(() => {
+    if (open) {
+      untrack(() => {
+        void readAgain(adminAgents())
+        if (agentId) void readAgain(agentConfig(agentId))
+      })
+    }
+  })
+
+  // Native confirmations have their own top-layer entries even when their parent closes.
+  $effect.pre(() => {
+    if (!open && dialog) {
+      for (const nested of dialog.querySelectorAll<HTMLDialogElement>('dialog[open]'))
+        nested.close()
+    }
+  })
 
   /** Move within the dialog; the history entry is replaced, so Back leaves the dialog. */
   function show(next: SettingsRoute): void {
@@ -70,6 +85,7 @@
       reset: false,
       replace: true,
       state: page.state,
+      persistState: true,
     })
   }
 
@@ -103,7 +119,12 @@
     }
   }
 >
-  <Dialog.Content presentation="large" class="open:flex-row" closeLabel="設定を閉じる">
+  <Dialog.Content
+    bind:ref={dialog}
+    presentation="large"
+    class="open:flex-row"
+    closeLabel="設定を閉じる"
+  >
     <nav
       aria-label="設定の項目"
       class={cn(

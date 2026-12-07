@@ -304,6 +304,7 @@
     await goto(resolve(`/${settingsHash(route)}`), {
       reset: false,
       state: { settingsOpened: true },
+      persistState: true,
     })
   }
 

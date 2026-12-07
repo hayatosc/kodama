@@ -1,13 +1,14 @@
 <script module lang="ts">
   import { page } from '$app/state'
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import { userEvent } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor } from 'storybook/test'
   import {
     parseSettingsHash,
     settingsHash,
     type SettingsRoute,
   } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { agentConfig } from '#testing/settings-remote.js'
   import {
     agentRows,
     reauthCredentialRows,
@@ -101,6 +102,51 @@
           'One agent: its name and slug, lifecycle actions, the settings as JSON, and its versions, any of which it can roll back to.',
       },
     },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Leave and restore agent detail"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas, canvasElement }) => {
+    const detail = new URL(page.url.href)
+    const editor = await canvas.findByRole('textbox', { name: '設定（JSON）' })
+    await userEvent.clear(editor)
+    await userEvent.type(editor, 'unsaved')
+    await userEvent.click(canvas.getByRole('button', { name: 'アーカイブ' }))
+    await canvas.findByRole('alertdialog')
+
+    // The mock URL follows Back and then Forward, as it does in the workspace.
+    const outer = canvas.getByRole('dialog', { hidden: true })
+    const closed = new Promise((resolve) =>
+      outer.addEventListener('close', resolve, { once: true }),
+    )
+    page.url = new URL('/', detail)
+    await closed
+    await waitFor(() => expect(canvasElement.querySelector('dialog:modal')).toBeNull())
+    const workspace = await canvas.findByRole('button', { name: '設定を開く' })
+    workspace.focus()
+    await expect(workspace).toHaveFocus()
+    const query = agentConfig(ids.kodama)
+    const refresh = fn(query.refresh)
+    agentConfig.mockClear()
+    await agentConfig.withImplementation(
+      () => ({ ...query, refresh }),
+      async () => {
+        page.url = detail
+        await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+        await expect(agentConfig).toHaveBeenCalledWith(ids.kodama)
+        await expect(await canvas.findByRole('textbox', { name: '設定（JSON）' })).toHaveValue(
+          'unsaved',
+        )
+      },
+    )
+    await waitFor(() => expect(canvasElement.querySelectorAll('dialog:modal')).toHaveLength(1))
+    await expect(canvasElement.querySelector('dialog[role="alertdialog"]:modal')).toBeNull()
   }}
 >
   {@render screen()}
