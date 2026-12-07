@@ -123,7 +123,7 @@ export async function writeTaskProgress(
       ),
       bumpScope(db, context, agentScope(write.agentId)),
     ]
-    return { result, statements }
+    return { result, statements, claim: { target: 'task', id: key } }
   })
 }
 

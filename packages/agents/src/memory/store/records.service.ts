@@ -120,24 +120,42 @@ export async function applyPlan(
   const earlier = await appliedResult(db, context.opId)
   if (earlier !== undefined) return { ...earlier, replayed: true }
 
-  const { result, statements, claim } = await makePlan()
+  const plan = await makePlan()
   await context.beforeBatch?.()
   try {
-    await runBatch(db, statements)
+    return { ...(await commitPlan(db, context, plan)), replayed: false }
   } catch (error) {
-    const key = /UNIQUE constraint failed: ([\w., ]+)/.exec(errorText(error))?.[1]?.trim()
-    if (key === 'memory_ops.op_id') {
+    if (uniqueKey(error) === 'memory_ops.op_id') {
       const applied = await appliedResult(db, context.opId)
       if (applied !== undefined) return { ...applied, replayed: true }
     }
+    throw error
+  }
+}
+
+function uniqueKey(error: unknown): string | undefined {
+  return /UNIQUE constraint failed: ([\w., ]+)/.exec(errorText(error))?.[1]?.trim()
+}
+
+async function commitPlan(
+  db: MemoryDb,
+  context: OperationContext,
+  { result, statements, claim }: Plan,
+): Promise<OperationResult> {
+  try {
+    await runBatch(db, statements)
+    return result
+  } catch (error) {
     if (result.status !== 'applied') throw error
+    const key = uniqueKey(error)
     const revisionClaim =
       key === 'revision_claims.target, revision_claims.target_id, revision_claims.revision'
     const duplicate = key === 'memory_records.id'
     const skillCollision = key === 'skills.agent_id, skills.name'
+    const taskCollision = key === 'task_progress.agent_id, task_progress.slug'
     const target = duplicate
       ? { target: 'record' as const, id: result.recordId }
-      : revisionClaim || skillCollision
+      : revisionClaim || skillCollision || (taskCollision && claim?.target === 'task')
         ? claim
         : undefined
     if (target !== undefined) {
@@ -148,16 +166,15 @@ export async function applyPlan(
         duplicate ? 'duplicate' : 'changed_during_write',
         target.target,
       )
+      if (target.target === 'task') {
+        // task_write need not name a revision. Pin its result so replay cannot overwrite the winner.
+        audit.statements.unshift(insertOp(db, context, 'task_write', audit.result))
+      }
       await runBatch(db, audit.statements)
-      return { ...audit.result, replayed: false }
+      return audit.result
     }
-    if (
-      revisionClaim ||
-      key === 'task_progress.agent_id, task_progress.slug' ||
-      key === 'extraction_checkpoints.agent_id'
-    )
-      return { status: 'conflict', reason: 'changed_during_write', replayed: false }
+    if (revisionClaim || key === 'extraction_checkpoints.agent_id')
+      return { status: 'conflict', reason: 'changed_during_write' }
     throw error
   }
-  return { ...result, replayed: false }
 }

@@ -127,7 +127,7 @@ export type Plan = {
   result: OperationResult
   statements: Statements
   /** Target whose revision is claimed, not the replacement record being inserted. */
-  claim?: { target: 'record' | 'skill'; id: string }
+  claim?: { target: 'record' | 'skill' | 'task'; id: string }
 }
 
 /** A ledger row for an operation. */

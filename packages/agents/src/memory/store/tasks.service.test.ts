@@ -86,6 +86,58 @@ describe('task progress store', () => {
     ).rejects.toThrow('Invalid task slug')
   })
 
+  it.each(['archive', 'create'] as const)(
+    'replays the conflict when a concurrent %s commits before task_write',
+    async (winner) => {
+      const agentId = uuidv7()
+      const slug = 'deploy-v2'
+      const now = -40 * DAY
+      const completed = {
+        agentId,
+        slug,
+        title: 'Deploy v2',
+        status: 'completed',
+        summary: 'Done',
+        body: 'Deployed.',
+      } as const
+      const pending = { ...completed, status: 'in_progress', body: 'Still deploying.' } as const
+      const op = context(now)
+      if (winner === 'archive') {
+        await writeTaskProgress(db, context(now - (TASK_ARCHIVE_DAYS + 1) * DAY), completed)
+      }
+
+      const first = await writeTaskProgress(
+        db,
+        {
+          ...op,
+          beforeBatch: async () => {
+            if (winner === 'archive') {
+              expect(await curateTasks(db, 'archive-before-write', now)).toBe(1)
+            } else {
+              expect((await writeTaskProgress(db, context(now), completed)).status).toBe('applied')
+            }
+          },
+        },
+        pending,
+      )
+      expect(first).toEqual({ status: 'conflict', reason: 'changed_during_write', replayed: false })
+      expect(await writeTaskProgress(db, op, pending)).toEqual({ ...first, replayed: true })
+      expect(await readTaskProgress(db, agentId, slug)).toMatchObject({
+        body: completed.body,
+        status: winner === 'archive' ? 'archived' : 'completed',
+        revision: winner === 'archive' ? 2 : 1,
+      })
+      expect(await listMemoryLedgerByOp(db, { opId: op.opId })).toMatchObject([
+        {
+          action: 'conflict',
+          target: 'task',
+          targetId: `${agentId}/${slug}`,
+          detailJson: '{"reason":"changed_during_write"}',
+        },
+      ])
+    },
+  )
+
   it('orders active visibleTasks deterministically by slug and excludes completed/archived tasks', async () => {
     const agentId = uuidv7()
     for (let index = 0; index <= TASK_LIST_LIMIT; index++) {
