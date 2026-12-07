@@ -22,10 +22,18 @@ const positionNumber = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
 const cursorSchema = v.object({
   lastAt: positionNumber,
   lastEntry: positionNumber,
+  // Older cursors skipped chunks by entry ID. Keep that upper bound until the segment is done.
   nextEntry: v.optional(positionNumber),
+  nextChunk: v.optional(v.object({ at: v.number(), first: positionNumber })),
   before: v.optional(positionNumber),
 })
 type Cursor = v.InferOutput<typeof cursorSchema>
+
+type ChunkPosition = NonNullable<Cursor['nextChunk']>
+
+function newestChunkFirst(a: ChunkPosition, b: ChunkPosition): number {
+  return b.at - a.at || b.first - a.first
+}
 
 function readCursor(value: string): Cursor {
   try {
@@ -116,24 +124,31 @@ export async function searchHistory(
   const visited = (at: number) => {
     result.searchedBefore = Math.min(result.searchedBefore ?? at, at)
   }
-  const pause = (segment: (typeof segments)[number], nextEntry?: number): HistoryResult => ({
+  const pause = (
+    segment: (typeof segments)[number],
+    nextEntry?: number,
+    nextChunk?: ChunkPosition,
+  ): HistoryResult => ({
     ...result,
     complete: false,
     nextCursor: encodeCursor({
       lastAt: segment.lastAt,
       lastEntry: segment.lastEntry,
       nextEntry,
+      nextChunk,
       before,
     }),
   })
   let read = 0
   for (const [position, segment] of segments.entries()) {
-    const nextEntry =
+    const resume =
       cursor?.lastEntry === segment.lastEntry && cursor.lastAt === segment.lastAt
-        ? cursor.nextEntry
+        ? cursor
         : undefined
+    const nextEntry = resume?.nextEntry
+    const nextChunk = resume?.nextChunk
     if (position === SEGMENTS_PER_SEARCH || read >= budget || result.hits.length >= limit) {
-      return pause(segment, nextEntry)
+      return pause(segment, nextEntry, nextChunk)
     }
     const index = await readJson(bucket, `${segment.r2Prefix}.index.json`, indexSchema)
     if (index === undefined) {
@@ -145,9 +160,11 @@ export async function searchHistory(
       .map((chunkIndex) => index.value.chunks[chunkIndex])
       .filter((chunk) => chunk !== undefined)
       .filter((chunk) => nextEntry === undefined || chunk.first <= nextEntry)
-      .sort((a, b) => b.first - a.first)
+      .filter((chunk) => nextChunk === undefined || newestChunkFirst(chunk, nextChunk) >= 0)
+      .sort(newestChunkFirst)
     for (const chunk of chunks) {
-      if (result.hits.length >= limit) return pause(segment, chunk.first)
+      if (result.hits.length >= limit)
+        return pause(segment, nextEntry, { at: chunk.at, first: chunk.first })
       const entries = await readSegment(bucket, segment.r2Prefix, chunk)
       const text = entries
         .flatMap(({ entry }) => {

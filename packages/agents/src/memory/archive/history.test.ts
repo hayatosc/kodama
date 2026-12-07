@@ -126,6 +126,38 @@ describe('archive pagination', () => {
     expect(next.nextCursor).toBeUndefined()
   })
 
+  it('pages nonmonotonic chunk times newest first, breaking ties by descending entry ID', async () => {
+    const agentId = await newAgentId()
+    await archiveChunks(agentId, 1, [200, 100, 200, 300])
+    let cursor: string | undefined
+    for (const [index, entry] of [3, 1, 2].entries()) {
+      const page = await searchHistory(db, env.ARCHIVE, agentId, 'needle', {
+        cursor,
+        limit: 1,
+        ...(index === 0 && { before: 300 }),
+      })
+      expect(page.hits.map((hit) => hit.firstEntry)).toEqual([entry])
+      expect(page.complete).toBe(index === 2)
+      cursor = page.nextCursor
+    }
+    expect(cursor).toBeUndefined()
+  })
+
+  it('keeps the remaining entry-ID range of a legacy in-segment cursor across pages', async () => {
+    const agentId = await newAgentId()
+    await archiveChunks(agentId, 1, [200, 100, 150])
+    // An old page already returned entry 3. It must not reappear after entry 1.
+    const cursor = btoa(JSON.stringify({ lastAt: 200, lastEntry: 3, nextEntry: 2 }))
+    const first = await searchHistory(db, env.ARCHIVE, agentId, 'needle', { cursor, limit: 1 })
+    expect(first.hits.map((hit) => hit.firstEntry)).toEqual([1])
+    expect(first.complete).toBe(false)
+    const next = await searchHistory(db, env.ARCHIVE, agentId, 'needle', {
+      cursor: first.nextCursor,
+    })
+    expect(next.hits.map((hit) => hit.firstEntry)).toEqual([2])
+    expect(next.complete).toBe(true)
+  })
+
   it('applies a time bound inside a segment and carries it through continuation', async () => {
     const agentId = await newAgentId()
     await archiveChunks(agentId, 1, [1_000, 2_000, 3_000, 4_000, 5_000, 6_000])

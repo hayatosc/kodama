@@ -675,7 +675,9 @@ them.
    start another index. The last index is read in full, so a call can exceed 4 MiB.
 3. Match the query against the chunks. A chunk matches when it contains every query word, tried
    in the same order as in [Search text](#search-text): the merged words, then the original
-   segments, then each merged word as a prefix. At most five matches are returned, newest first.
+   segments, then each merged word as a prefix. Return at most five matches in catalog order.
+   Within each segment, return the newest chunk timestamps first, breaking ties by descending
+   first entry ID. Overlapping segments are not merged into a single timestamp order.
 4. Read the matched byte ranges from the `.jsonl` objects and return them with their entry IDs and
    times. When a result, read, or catalog-page limit stops the search, return an opaque `cursor`
    for the next unvisited segment or chunk. Pass it with the same query to continue; it preserves
