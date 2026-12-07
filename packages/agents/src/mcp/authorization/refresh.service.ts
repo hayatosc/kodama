@@ -7,6 +7,7 @@
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { credentialFingerprint, encryptCredential } from '../../credentials/encryption.ts'
+import { releaseCredentialLease } from '../../credentials/vault.repository.ts'
 import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { requireMcpTransition } from '../registration/catalog.repository.ts'
@@ -88,9 +89,12 @@ export async function authorizeMcp(
     await waitForRefresh(signal)
     return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, agentId)
   }
+  let exchangeStarted = false
   try {
+    signal.throwIfAborted()
     const secret = await mcpClientSecret(db, kek, serverId, value.clientSecretId, value.client)
     signal.throwIfAborted()
+    exchangeStarted = true
     const tokens = await exchangeMcpToken(
       value.tokenEndpoint,
       value.client,
@@ -135,6 +139,10 @@ export async function authorizeMcp(
     signal.throwIfAborted()
     return { access: current.value.access, revision: current.row.revision }
   } catch (error) {
+    if (!exchangeStarted && signal.aborted) {
+      await releaseCredentialLease(db, credentialId, leaseId)
+      signal.throwIfAborted()
+    }
     if (error instanceof Error && error.message === 'mcp_assignment_revoked') throw error
     const reason =
       error instanceof Error && error.message === 'mcp_scope_required'

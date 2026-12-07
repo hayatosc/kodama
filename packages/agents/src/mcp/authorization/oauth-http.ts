@@ -110,6 +110,34 @@ async function metadata(url: string, signal: AbortSignal): Promise<unknown> {
   return parseJson(decodeUtf8(await readBody(response, 65_536, signal)))
 }
 
+// RFC 9110 challenges share one comma-delimited list; commas in quoted values are data.
+// Read parameters from a single Bearer challenge, never from another scheme or its realm.
+function bearerParameters(header: string) {
+  const parameters = new Map<string, string>()
+  let bearer = false
+  for (const [, item] of header.matchAll(/((?:[^",]|"(?:[^"\\]|\\.)*")*)(?:,|$)/guy)) {
+    let field = item?.trim()
+    if (!field) continue
+    if (!/^[^= \t]+[ \t]*=/u.test(field)) {
+      if (bearer) break
+      const scheme = /^Bearer(?:[ \t]+|$)/iu.exec(field)
+      if (!scheme) continue
+      bearer = true
+      field = field.slice(scheme[0].length)
+    }
+    if (!bearer) continue
+    const param =
+      /^(scope|resource_metadata)[ \t]*=[ \t]*(?:"((?:[^"\\]|\\.)*)"|([!#$%&'*+.\-^_`|~\w]+))$/iu.exec(
+        field,
+      )
+    const name = param?.[1]?.toLowerCase()
+    if (!name) continue
+    if (parameters.has(name)) throw new Error('mcp_auth_discovery_failed')
+    parameters.set(name, param?.[2]?.replace(/\\(.)/gu, '$1') ?? param?.[3] ?? '')
+  }
+  return parameters
+}
+
 /** Discover resource and AS metadata with exact resource and issuer pinning. */
 export async function discoverMcpOAuth(
   endpoint: string,
@@ -128,7 +156,10 @@ export async function discoverMcpOAuth(
     })
     const header = challenge.headers.get('WWW-Authenticate')
     await challenge.body?.cancel().catch(() => undefined)
-    const hint = header?.match(/\bresource_metadata="([^"\r\n]+)"/iu)?.[1]
+    const parameters = bearerParameters(header ?? '')
+    const hint = parameters.get('resource_metadata')
+    const challengedScope =
+      challenge.status === 401 || challenge.status === 403 ? parameters.get('scope') : undefined
     const paths = hint
       ? [mcpOAuthEndpoint(hint)]
       : [
@@ -169,7 +200,7 @@ export async function discoverMcpOAuth(
           !server.grant_types_supported.includes('authorization_code'))
       )
         throw new Error('mcp_oauth_unsupported')
-      return { resource: resource.resource, metadata: server }
+      return { resource: resource.resource, metadata: server, challengedScope }
     }
     throw new Error('mcp_auth_discovery_failed')
   } catch (error) {

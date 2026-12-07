@@ -16,6 +16,8 @@ import {
 import { closeMcpSession, mcpRequest } from '../connection/transport.ts'
 import { registerMcpCatalog } from '../registration/catalog.service.ts'
 import { mcpLoopbackRedirect } from './oauth-http.ts'
+import * as oauthRepository from './oauth.repository.ts'
+import * as vaultRepository from './vault.repository.ts'
 import { completeMcpOAuth, startMcpOAuth } from './oauth.service.ts'
 import {
   claimMcpOAuthTransaction,
@@ -119,6 +121,76 @@ afterEach(() => {
 })
 
 describe('MCP OAuth transactions', () => {
+  it.each([
+    { override: undefined, grant: 'read write', scope: 'read write', accepted: true },
+    { override: undefined, grant: 'read write admin', scope: 'read write', accepted: false },
+    { override: 'read', grant: 'read', scope: 'read', accepted: true },
+    { override: 'read', grant: 'write', scope: 'read', accepted: false },
+    { override: '', grant: 'read', scope: '', accepted: false },
+  ])(
+    'binds and displays $scope (override: $override) before exchanging a $grant grant',
+    async ({ override, grant, scope, accepted }) => {
+      const { server, fetcher } = await setup()
+      fetcher.mockResolvedValueOnce(
+        new Response(null, {
+          status: 401,
+          headers: {
+            'WWW-Authenticate': `Basic realm="other, scope=admin", scope="admin", Bearer scope="read write", resource_metadata="${new URL(server.endpoint).origin}/metadata", Basic scope="later"`,
+          },
+        }),
+      )
+      const started = await startMcpOAuth(
+        management,
+        kek,
+        origin,
+        server.serverId,
+        browserNonce,
+        undefined,
+        override,
+      )
+      const authorization = new URL(started.authorizationUrl)
+      expect(started.consent.scope).toBe(scope)
+      expect(authorization.searchParams.get('scope')).toBe(scope)
+      fetcher.mockResolvedValueOnce(
+        Response.json({ access_token: 'access-fixture', token_type: 'Bearer', scope: grant }),
+      )
+      const completion = completeMcpOAuth(management, kek, origin, {
+        state: authorization.searchParams.get('state') ?? '',
+        browserNonce,
+        code: 'code',
+      })
+      if (accepted) {
+        const result = await completion
+        if (result.status !== 'completed') throw new Error('Fixture authorization failed')
+        const stored = await mcpToken(management, kek, server.serverId, result.credentialId)
+        expect(stored.value).toMatchObject({ kind: 'mcp_oauth', scope: grant })
+      } else {
+        await expect(completion).rejects.toThrow('mcp_reauth_required')
+        expect(await listMcpServerCredentials(management, server.serverId)).toEqual([])
+      }
+      expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+    },
+  )
+
+  it.each(['read  write', 'x'.repeat(2_049)])(
+    'rejects an invalid or oversized default scope before DCR',
+    async (scope) => {
+      const { server, fetcher } = await setup('', true)
+      fetcher.mockResolvedValueOnce(
+        new Response(null, {
+          status: 401,
+          headers: {
+            'WWW-Authenticate': `Bearer resource_metadata="${new URL(server.endpoint).origin}/metadata", scope="${scope}"`,
+          },
+        }),
+      )
+      await expect(
+        startMcpOAuth(management, kek, origin, server.serverId, browserNonce),
+      ).rejects.toThrow('mcp_auth_discovery_failed')
+      expect(fetcher.mock.calls.some(([url]) => url === `${issuer}register`)).toBe(false)
+    },
+  )
+
   it('requires an advertised response issuer before claiming a code or denial', async () => {
     const { server, fetcher } = await setup('', false, {}, true)
     const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
@@ -273,6 +345,44 @@ describe('MCP OAuth transactions', () => {
       await expect(start()).rejects.toThrow(/^mcp_client_registration_required$/u)
       expect(fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)).toHaveLength(1)
       expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
+    },
+  )
+
+  it.each(['before', 'after'] as const)(
+    'keeps the DCR fence only for a deadline %s dispatch',
+    async (phase) => {
+      const { server, fetcher } = await setup('', true)
+      const deadline = new AbortController()
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal)
+      if (phase === 'before') {
+        const insert = oauthRepository.insertMcpOAuthClientRegistering
+        vi.spyOn(oauthRepository, 'insertMcpOAuthClientRegistering').mockImplementationOnce(
+          async (...args) => {
+            await insert(...args)
+            deadline.abort()
+          },
+        )
+      } else {
+        const original = fetcher.getMockImplementation()
+        if (!original) throw new Error('Missing fixture')
+        fetcher.mockImplementation(async (url, options) => {
+          if (url !== `${issuer}register`) return original(url, options)
+          deadline.abort()
+          throw new Error('Registration acknowledgement lost')
+        })
+      }
+      const start = () => startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+      await expect(start()).rejects.toThrow(
+        phase === 'before' ? 'mcp_timeout' : 'mcp_client_registration_required',
+      )
+      const requests = () => fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)
+      expect(requests()).toHaveLength(phase === 'before' ? 0 : 1)
+      if (phase === 'before')
+        await expect(start()).resolves.toMatchObject({
+          consent: { clientId: 'registered-fixture' },
+        })
+      else await expect(start()).rejects.toThrow('mcp_client_registration_required')
+      expect(requests()).toHaveLength(1)
     },
   )
 
@@ -783,6 +893,48 @@ describe('MCP OAuth transactions', () => {
     const audit = await listAuditByTarget(management, { targetId: server.serverId })
     expect(audit.filter((event) => event.action === 'mcp.disconnect')).toHaveLength(1)
   })
+
+  it.each(['before', 'after'] as const)(
+    'cancelling %s refresh dispatch preserves only the safe retry',
+    async (phase) => {
+      const { server, fetcher, credentialId } = await connectedFixture()
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+      const caller = new AbortController()
+      fetcher.mockClear()
+      if (phase === 'before') {
+        const claim = vaultRepository.claimMcpCredentialLease
+        vi.spyOn(vaultRepository, 'claimMcpCredentialLease').mockImplementationOnce(
+          async (...args) => {
+            const result = await claim(...args)
+            caller.abort(new Error('cancelled'))
+            return result
+          },
+        )
+      } else {
+        fetcher.mockImplementationOnce(async () => {
+          caller.abort()
+          throw new Error('Refresh acknowledgement lost')
+        })
+      }
+      const authorize = (signal: AbortSignal) =>
+        authorizeMcp(management, kek, server.serverId, credentialId, server.endpoint, signal)
+      await expect(authorize(caller.signal)).rejects.toThrow(
+        phase === 'before' ? 'cancelled' : 'mcp_reauth_required',
+      )
+      expect(await findCredentialById(management, credentialId)).toMatchObject({
+        status: phase === 'before' ? 'active' : 'needs_reauth',
+        revision: 1,
+        leaseId: null,
+      })
+      expect(tokenCalls(fetcher.mock.calls)).toHaveLength(phase === 'before' ? 0 : 1)
+      if (phase === 'before')
+        await expect(authorize(new AbortController().signal)).resolves.toMatchObject({
+          revision: 2,
+        })
+      else await expect(authorize(new AbortController().signal)).rejects.toThrow()
+      expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+    },
+  )
 
   it('an expired refresh lease requires reauthorization rather than replay, and remains disconnectable', async () => {
     const { server, fetcher } = await setup()

@@ -23,6 +23,7 @@ import {
 import {
   claimMcpOAuthTransaction,
   completeMcpOAuthTransactionStatement,
+  deleteUndispatchedMcpOAuthClient,
   failMcpOAuthTransactionStatement,
   findCompletedMcpOAuthResult,
   findMcpOAuthClient,
@@ -128,7 +129,7 @@ export async function startMcpOAuth(
   serverId: string,
   browserNonce: string,
   selectedIssuer?: string,
-  scope = '',
+  requestedScope?: string,
   initialTokenId?: string,
   now = Date.now(),
   requestId?: string,
@@ -137,8 +138,8 @@ export async function startMcpOAuth(
   if (
     browserNonce.length < 32 ||
     browserNonce.length > 256 ||
-    scope.length > 2_048 ||
-    /[\r\n]/u.test(scope)
+    (requestedScope !== undefined &&
+      (requestedScope.length > 2_048 || /[\r\n]/u.test(requestedScope)))
   )
     throw new TypeError('mcp_auth_request_invalid')
   const server = await mcpServer(db, serverId)
@@ -149,6 +150,15 @@ export async function startMcpOAuth(
   if (!redirectUri) throw new Error('mcp_ui_origin_invalid')
   const signal = AbortSignal.timeout(10_000)
   const discovered = await discoverMcpOAuth(server.endpoint, selectedIssuer, signal)
+  const scope = requestedScope ?? discovered.challengedScope ?? ''
+  // RFC 6749 §3.3 scope-tokens; never present arbitrary challenge text as requested permission.
+  if (
+    requestedScope === undefined &&
+    scope &&
+    (scope.length > 2_048 ||
+      !scope.split(' ').every((token) => /^[\x21\x23-\x5b\x5d-\x7e]+$/u.test(token)))
+  )
+    throw new Error('mcp_auth_discovery_failed')
   const metadata = discovered.metadata
   const existing = await findMcpOAuthClient(db, serverId, metadata.issuer, redirectUri)
   let client: v.InferOutput<typeof mcpClientSchema>
@@ -199,6 +209,11 @@ export async function startMcpOAuth(
       redirectUri,
       createdAt: now,
     })
+    // No DCR call has started. Only this registering row is safe to discard on timeout.
+    if (signal.aborted) {
+      await deleteUndispatchedMcpOAuthClient(db, registrationId)
+      throw new Error('mcp_timeout')
+    }
     try {
       const result = await registerMcpOAuthClient(
         metadata.registration_endpoint,

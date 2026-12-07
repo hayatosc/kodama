@@ -92,11 +92,21 @@ export async function discoverMcp(
 ) {
   const server = await mcpServer(call.db, serverId)
   const signal = AbortSignal.timeout(10_000)
-  const authorize = async () => {
+  const authorize = async (sendSignal: AbortSignal) => {
+    const authorizationSignal = AbortSignal.any([signal, sendSignal])
     const current = await mcpServer(call.db, serverId)
     if (current.revision !== server.revision) throw new Error('mcp_server_changed')
+    authorizationSignal.throwIfAborted()
     if (!credentialId) return undefined
-    const token = await authorizeMcp(call.db, kek, serverId, credentialId, server.endpoint, signal)
+    const token = await authorizeMcp(
+      call.db,
+      kek,
+      serverId,
+      credentialId,
+      server.endpoint,
+      authorizationSignal,
+    )
+    authorizationSignal.throwIfAborted()
     return {
       ...token,
       onAuthenticationFailure: (failure: string, revision: number) =>

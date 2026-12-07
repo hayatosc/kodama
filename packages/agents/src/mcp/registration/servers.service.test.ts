@@ -17,8 +17,10 @@ import {
 import {
   listMcpAssignmentsByAgent,
   listMcpAssignmentsByAgentServer,
+  updateCredentialLease,
 } from '../../testing/test-db.repository.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
+import * as vaultService from '../authorization/vault.service.ts'
 import { mcpAgentGrant, putMcpBearer } from '../authorization/vault.service.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
 import {
@@ -116,6 +118,40 @@ async function fixture() {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('MCP assignments', () => {
+  it('stops waiting on a held refresh lease at the initialization deadline', async () => {
+    const { call, credential, server, fetcher } = await fixture()
+    fetcher.mockClear()
+    await updateCredentialLease(management, {
+      credentialId: credential.credentialId,
+      leaseId: uuidv7(),
+      leaseExpiresAt: Date.now() + 30_000,
+    })
+    const phase = new AbortController()
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    const deadlines = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) => (ms === 5_000 ? phase.signal : timeout(ms)))
+    const read = vaultService.mcpToken
+    const reads = vi
+      .spyOn(vaultService, 'mcpToken')
+      .mockImplementationOnce(async (...args) => {
+        const stored = await read(...args)
+        phase.abort(new Error('mcp_interrupted'))
+        return stored
+      })
+      .mockRejectedValueOnce(new Error('mcp_lease_wait_exceeded_phase'))
+    try {
+      await expect(
+        discoverMcp(call, env.CREDENTIAL_KEK_V1, server.serverId, credential.credentialId),
+      ).rejects.toThrow('mcp_interrupted')
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(fetcher).not.toHaveBeenCalled()
+    } finally {
+      deadlines.mockRestore()
+      reads.mockRestore()
+    }
+  })
+
   it('bounds daily catalog delivery, advances across failed pairs and wraps for retries', async () => {
     const a = await fixture()
     const b = await fixture()

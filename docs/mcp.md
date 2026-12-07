@@ -98,7 +98,9 @@ cannot support this native flow, login stops rather than weakening redirect chec
 
 Optional login flags are `--issuer URL`, `--scope "space separated scopes"`,
 `--initial-token-id CREDENTIAL_UUID`, and `--request-id CHAT_REQUEST_UUID`. The last option resumes
-only the original chat discovery. Without a chat request, use `mcp discover` with the returned
+only the original chat discovery. Unless the operator supplies `--scope`, login requests the scope
+in the resource's Bearer challenge (or none if absent). The consent summary shows this exact scope;
+a broader token grant is rejected. Without a chat request, use `mcp discover` with the returned
 credential ID, review the catalog, and explicitly `mcp assign`; consent alone exposes no tools.
 Do not share callback URLs or paste them into chat. Access tokens, refresh tokens, client secrets,
 and PKCE verifiers never pass through this listener or the terminal.
@@ -145,8 +147,10 @@ page without external content. These UI routes are intentionally not implemented
 MCP tokens, client secrets, initial registration tokens, and verifiers extend the existing encrypted
 vault under a separate MCP purpose. They never enter provider credential references. Refresh uses
 an exclusive persisted lease and revision checks; concurrent callers wait for its result. Uncertain
-exchange or rotation requires reauthentication rather than replay. Disconnect invalidates locally
-before best-effort AS revocation. The result distinguishes unconfirmed external revocation.
+exchange or rotation requires reauthentication rather than replay. A cancellation before refresh
+dispatch releases only that caller's lease. Similarly, a registration deadline before DCR dispatch
+releases the registration claim; a lost response after dispatch does not. Disconnect invalidates
+locally before best-effort AS revocation. The result distinguishes unconfirmed external revocation.
 
 ## Chat registration
 

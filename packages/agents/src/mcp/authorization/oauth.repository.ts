@@ -47,6 +47,11 @@ export async function insertMcpOAuthClientRegistering(
   await queries.insertMcpOauthClientRegistering.run(db, params)
 }
 
+/** Remove only this caller's registration claim when the DCR request was never dispatched. */
+export async function deleteUndispatchedMcpOAuthClient(db: ManagementDb, registrationId: string) {
+  await queries.deleteUndispatchedMcpOauthClient.run(db, { registrationId })
+}
+
 /** Prepare a statement marking a dynamic OAuth client registration ready. */
 export function updateMcpOAuthClientReadyStatement(
   db: ManagementDb,
