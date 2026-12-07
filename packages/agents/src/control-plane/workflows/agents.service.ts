@@ -80,10 +80,14 @@ function configVersionOf(row: VersionRow): ConfigVersion {
   }
 }
 
-async function storedSettings(call: ManagementCall, agentId: string, version: number) {
-  const row = await versionRow(call.db, agentId, version)
+async function readVersionSettings(
+  db: ManagementDb,
+  agentId: string,
+  version: number,
+): Promise<unknown> {
+  const row = await versionRow(db, agentId, version)
   if (row === undefined) throw new TypeError(`Unknown version ${version} of agent ${agentId}`)
-  return parseSettings(call.models, JSON.parse(row.settingsJson))
+  return JSON.parse(row.settingsJson)
 }
 
 const StoredProviderSchema = v.object({ model: v.object({ provider: v.string() }) })
@@ -93,9 +97,8 @@ const StoredProviderSchema = v.object({ model: v.object({ provider: v.string() }
  * so a catalog that no longer has that model does not block writing a replacement.
  */
 async function storedProvider(call: ManagementCall, agentId: string, version: number) {
-  const row = await versionRow(call.db, agentId, version)
-  if (row === undefined) throw new TypeError(`Unknown version ${version} of agent ${agentId}`)
-  return v.parse(StoredProviderSchema, JSON.parse(row.settingsJson)).model.provider
+  return v.parse(StoredProviderSchema, await readVersionSettings(call.db, agentId, version)).model
+    .provider
 }
 
 /**
@@ -138,7 +141,10 @@ export async function pushDesired(call: ManagementCall, agentId: string): Promis
   }
   // A removed agent never applies its desired version.
   if (isRemoved(row)) return { state: 'failed', appliedVersion: row.appliedVersion }
-  const settings = await storedSettings(call, agentId, row.currentVersion)
+  const settings = parseSettings(
+    call.models,
+    await readVersionSettings(call.db, agentId, row.currentVersion),
+  )
   return pushVersion(call.env, call.db, row, row.currentVersion, settings)
 }
 
@@ -150,7 +156,10 @@ export async function pushDesired(call: ManagementCall, agentId: string): Promis
 export async function finishProvisioning(call: ManagementCall, agentId: string): Promise<AgentRow> {
   const row = await agentRow(call.db, agentId)
   if (row.status !== 'provisioning') return row
-  const settings = await storedSettings(call, agentId, row.currentVersion)
+  const settings = parseSettings(
+    call.models,
+    await readVersionSettings(call.db, agentId, row.currentVersion),
+  )
   const apply = await pushVersion(call.env, call.db, row, row.currentVersion, settings)
   if (apply.appliedVersion < row.currentVersion) return agentRow(call.db, agentId)
   const active: AgentStatus = 'active'
@@ -361,7 +370,7 @@ async function writeVersion(
   write: {
     opId: string
     expected: number
-    settings: AgentSettings
+    settings: unknown
     comment?: string
     rollbackOf?: number
   },
@@ -378,11 +387,11 @@ async function writeVersion(
       JSON.parse(audit.detailJson),
     )
     if (version !== write.expected + 1) throw versionConflict(agentId, write.expected)
-    const settings = await storedSettings(call, agentId, version)
+    const settings = parseStoredSettings(await readVersionSettings(call.db, agentId, version))
     if (
       comment !== write.comment ||
       rollbackOf !== write.rollbackOf ||
-      stableArgsJson(settings) !== stableArgsJson(write.settings)
+      stableArgsJson(settings) !== stableArgsJson(parseStoredSettings(write.settings))
     )
       throw new TypeError('Request ID already used for a different configuration edit')
     const row = await agentRow(call.db, agentId)
@@ -392,18 +401,22 @@ async function writeVersion(
   const earlier = await replayed()
   if (earlier !== undefined) return earlier
   const row = await agentRow(call.db, agentId)
-  if (row.currentVersion !== write.expected) throw versionConflict(agentId, write.expected)
+  if (row.currentVersion !== write.expected) {
+    // An identical edit may have committed between the receipt and registry reads.
+    const replay = await replayed()
+    if (replay !== undefined) return replay
+    throw versionConflict(agentId, write.expected)
+  }
+  const settings = parseSettings(call.models, write.settings)
   if (
     row.kind === 'dedicated' &&
-    Object.values(write.settings.toolPolicy ?? {}).some(
-      (policy) => policy === 'ask' || policy === 'auto',
-    )
+    Object.values(settings.toolPolicy ?? {}).some((policy) => policy === 'ask' || policy === 'auto')
   ) {
     throw new TypeError('Dedicated agent tool policies must be allow or deny')
   }
   const changesProvider =
-    (await storedProvider(call, agentId, row.currentVersion)) !== write.settings.model.provider
-  const mcpFences = (write.settings.mcp ?? []).map((selected) => {
+    (await storedProvider(call, agentId, row.currentVersion)) !== settings.model.provider
+  const mcpFences = (settings.mcp ?? []).map((selected) => {
     if (row.kind !== 'working') throw new Error('mcp_agent_unavailable')
     return commitMcpFenceAgentAssignmentStatement(call.db, {
       operationId: uuidv7(),
@@ -424,13 +437,13 @@ async function writeVersion(
   try {
     await runBatch(call.db, [
       fence,
-      ...(changesProvider ? providerWriteFence(call.db, write.settings.model.provider) : []),
+      ...(changesProvider ? providerWriteFence(call.db, settings.model.provider) : []),
       ...writeVersionStatements(
         call.db,
         { source: call.source, now: call.now, opId: write.opId },
         agentId,
         write.expected,
-        write.settings,
+        settings,
         detail,
       ),
       ...mcpFences,
@@ -443,7 +456,7 @@ async function writeVersion(
     if (replay !== undefined) return replay
     if (/mcp_commit_authorized/u.test(errorText(error)))
       throw new Error('mcp_assignment_invalid: remove or reassign the unavailable MCP selection')
-    if (changesProvider) await requireProviderCredential(call.db, write.settings.model.provider)
+    if (changesProvider) await requireProviderCredential(call.db, settings.model.provider)
     throw versionConflict(agentId, write.expected)
   }
   const version = write.expected + 1
@@ -451,7 +464,7 @@ async function writeVersion(
   const written = await agentRow(call.db, agentId)
   if (isRemoved(written))
     return { version, apply: { state: 'failed', appliedVersion: written.appliedVersion } }
-  return { version, apply: await pushVersion(call.env, call.db, written, version, write.settings) }
+  return { version, apply: await pushVersion(call.env, call.db, written, version, settings) }
 }
 
 /**
@@ -468,7 +481,7 @@ export function updateConfig(
   return writeVersion(call, agentId, {
     opId: `agent.config:${agentId}:${request.requestId}`,
     expected: request.expectedVersion,
-    settings: parseSettings(call.models, request.settings),
+    settings: request.settings,
     ...(request.comment === undefined ? {} : { comment: request.comment }),
   })
 }
@@ -487,7 +500,7 @@ export async function rollbackConfig(
   return writeVersion(call, agentId, {
     opId: `agent.config:${agentId}:${request.requestId}`,
     expected: request.expectedVersion,
-    settings: await storedSettings(call, agentId, request.toVersion),
+    settings: await readVersionSettings(call.db, agentId, request.toVersion),
     comment: request.comment ?? `rollback to version ${request.toVersion}`,
     rollbackOf: request.toVersion,
   })

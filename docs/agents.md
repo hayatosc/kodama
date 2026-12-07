@@ -600,11 +600,13 @@ and `send_outbox` enabled, `sharedSpaces` `["global"]`, and both memory policies
 
 - `updateConfig(agentId, { requestId, settings, expectedVersion, comment })` writes version
   `expectedVersion + 1`. One `batch()` inserts the version, moves `current_version`, and appends the
-  audit row. The version's primary key is the optimistic lock: of two updates from the same
+  audit row. The version's primary key is the optimistic lock: of two different edits from the same
   version, exactly one succeeds, and the other fails with `version_conflict:` and leaves nothing
   behind. A retry must retain both `requestId` and the original `expectedVersion`; it then returns
-  the first write even if later versions exist. Reusing the ID for a different configuration edit is
-  rejected. Give each new edit its own `requestId`.
+  the committed version even if later versions exist or its model has left the catalog. Replays
+  must match the original settings and comment; new edits and rollbacks must select an available
+  model. Reusing the ID for a different configuration edit is rejected. Give each new edit its own
+  `requestId`.
 - `rollbackConfig(agentId, { requestId, toVersion, expectedVersion })` writes the content of
   `toVersion` as a new version; versions are never changed or removed.
 - `configHistory(agentId, { before, limit })` lists versions newest first, with provenance,
