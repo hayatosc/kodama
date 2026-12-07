@@ -119,12 +119,15 @@ export function rememberTool(
       content: Type.String({ minLength: 1, maxLength: 2_000 }),
     }),
     replay: 'safe',
-    execute: async ({ content }, _api, context) => {
-      const inputs = await currentRunInputs(await harness(), context)
-      if (!inputs) throw new Error('Remember requires an active execution')
-      // Prefer the latest operator input as the quota/evidence anchor so mixed turns keep operator context.
-      const anchor = inputs.findLast((entry) => operatorInput(entry) !== undefined) ?? inputs.at(-1)
-      const status = await requestRemember(deps, anchor?.id, content)
+    execute: async ({ content }, api, context) => {
+      const status = await requestRemember(deps, String(api.taskId), content, async () => {
+        const inputs = await currentRunInputs(await harness(), context)
+        if (!inputs) throw new Error('Remember requires an active execution')
+        const anchor =
+          inputs.findLast((entry) => operatorInput(entry) !== undefined) ?? inputs.at(-1)
+        if (!anchor) throw new Error('Not saved: no user message to attribute it to')
+        return anchor.id
+      })
       return {
         output: [{ type: 'text', text: `accepted (job ${status.jobId})` }],
         details: { jobId: status.jobId },

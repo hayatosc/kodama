@@ -22,7 +22,7 @@ import type { ToolCall } from '../../testing/model.ts'
 import { REMEMBER_LIMIT_PER_TURN } from '../../memory/working/remember.service.ts'
 import * as checkpoints from '../../memory/store/tasks.repository.ts'
 import { memoryRevisions } from '../../memory/store/records.repository.ts'
-import { taskWriteTool } from './working.ts'
+import * as working from './working.ts'
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
@@ -164,7 +164,22 @@ describe('working memory tools', () => {
     expect(last).toContain('No skill named Not A Name')
   })
 
-  it(`accepts at most ${REMEMBER_LIMIT_PER_TURN} remember requests in one turn`, async () => {
+  it('accepts replay of all three Pi remember tasks but rejects a fourth distinct task', async () => {
+    const register = working.rememberTool
+    let replays = 0
+    vi.spyOn(working, 'rememberTool').mockImplementation((...params) => {
+      const tool = register(...params)
+      return {
+        ...tool,
+        execute: async (...call) => {
+          const accepted = await tool.execute(...call)
+          const replay = await tool.execute(...call)
+          expect(replay).toEqual(accepted)
+          replays++
+          return replay
+        },
+      }
+    })
     const agentId = await newAgentId()
     const calls = Array.from({ length: REMEMBER_LIMIT_PER_TURN + 1 }, (_, i) => ({
       name: 'remember',
@@ -175,6 +190,7 @@ describe('working memory tools', () => {
     await say(agentId, 'remember-many', 'Remember all of these')
 
     const last = bodies.at(-1) ?? ''
+    expect(replays).toBe(REMEMBER_LIMIT_PER_TURN)
     expect(last.split('accepted (job ')).toHaveLength(REMEMBER_LIMIT_PER_TURN + 1)
     expect(last).toContain(`Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`)
   })
@@ -264,7 +280,7 @@ describe('working memory tools', () => {
     expect(secondTurn[0]).toContain('- [in_progress] migrate-db — Migrate DB: Step 1 complete')
     expect(secondTurn.at(-1)).toContain('Run step 2 after verifying checksums.')
 
-    const tool = taskWriteTool(
+    const tool = working.taskWriteTool(
       {
         env,
         agentId: () => agentId,

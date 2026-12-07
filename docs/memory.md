@@ -401,7 +401,10 @@ and follow-up loops survive `session_mode: 'new'` context resets:
 - Daily consolidation archives `completed` tasks older than 30 days.
 
 `remember` returns `accepted` with the job ID once the job is enqueued; it does not wait for the
-memory model. At most three calls are accepted per anchor entry, counted in `kodama_remember_turns`.
+memory model. At most three distinct tool tasks can claim slots per anchor entry, counted in
+`kodama_remember_turns`. Each claim records the Pi task ID and its original anchor in
+`kodama_remember_claims` in the same local transaction as the increment. Replay uses that anchor
+and the original tool arguments to retry the same job without consuming another slot.
 The active execution's last adopted owner input anchors both the quota and the job's evidence
 range. If the execution adopted no owner input, its last adopted input serves as the anchor instead.
 For example, a peer-only turn uses its last peer input, not an owner message from an earlier turn.

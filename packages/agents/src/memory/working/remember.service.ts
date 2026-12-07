@@ -5,7 +5,7 @@
  *
  * @module
  */
-import { claimRememberTurn } from '../../agent/local-db/memory.repository.ts'
+import { claimRememberTurn, rememberClaimEntry } from '../../agent/local-db/memory.repository.ts'
 import type { JobStatus } from '../jobs.ts'
 import { MEMORY_AGENT_NAME } from '../jobs.ts'
 import type { WorkingMemoryDeps } from './deps.ts'
@@ -14,30 +14,29 @@ import type { WorkingMemoryDeps } from './deps.ts'
 export const REMEMBER_LIMIT_PER_TURN = 3
 
 /**
- * Attribute a request to the user turn, consume the quota, and enqueue it for the memory agent.
- * The quota remains consumed if enqueue fails, as it does for a replayed tool call.
- *
- * @throws {@link Error} When there is no user entry or the turn has exhausted its quota.
+ * Reserve one slot for this Pi task and retry its original enqueue even if later inputs were adopted.
+ * A replay can recover the committed anchor without consulting live execution provenance.
  */
 export async function requestRemember(
   deps: WorkingMemoryDeps,
-  userEntry: number | undefined,
+  taskId: string,
   content: string,
+  resolveAnchor: () => Promise<number>,
 ): Promise<JobStatus> {
-  if (deps.serialize)
-    return deps.serialize(() =>
-      requestRemember({ ...deps, serialize: undefined }, userEntry, content),
-    )
-  if (userEntry === undefined) throw new Error('Not saved: no user message to attribute it to')
   const local = await deps.local()
-  deps.checkToolCall?.()
-  if (!claimRememberTurn(local, userEntry, REMEMBER_LIMIT_PER_TURN)) {
-    throw new Error(`Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`)
+  const entry = rememberClaimEntry(local, taskId) ?? (await resolveAnchor())
+  const enqueue = async () => {
+    deps.checkToolCall?.()
+    const anchor = claimRememberTurn(local, taskId, entry, REMEMBER_LIMIT_PER_TURN)
+    if (anchor === undefined) {
+      throw new Error(`Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`)
+    }
+    return deps.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+      kind: 'remember',
+      sourceAgentId: deps.agentId(),
+      content: content.trim(),
+      sourceEntries: { from: anchor, to: anchor },
+    })
   }
-  return deps.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
-    kind: 'remember',
-    sourceAgentId: deps.agentId(),
-    content: content.trim(),
-    sourceEntries: { from: userEntry, to: userEntry },
-  })
+  return deps.serialize ? deps.serialize(enqueue) : enqueue()
 }

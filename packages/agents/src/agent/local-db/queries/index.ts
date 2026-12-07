@@ -53,6 +53,7 @@ import getPendingContactsCount from './get_pending_contacts_count.sql'
 import getPiConversationsCount from './get_pi_conversations_count.sql'
 import getPrunablePiEntry from './get_prunable_pi_entry.sql'
 import getPrunedThrough from './get_pruned_through.sql'
+import getRememberClaim from './get_remember_claim.sql'
 import getRememberTurn from './get_remember_turn.sql'
 import getReservedInboxMarker from './get_reserved_inbox_marker.sql'
 import getRunningMemoryJob from './get_running_memory_job.sql'
@@ -76,6 +77,7 @@ import insertMemoryJob from './insert_memory_job.sql'
 import insertNotification from './insert_notification.sql'
 import insertOutboxReceipt from './insert_outbox_receipt.sql'
 import insertPruneRun from './insert_prune_run.sql'
+import insertRememberClaim from './insert_remember_claim.sql'
 import insertRememberTurnUpsert from './insert_remember_turn_upsert.sql'
 import insertScheduledOccurrence from './insert_scheduled_occurrence.sql'
 import insertScheduledTask from './insert_scheduled_task.sql'
@@ -203,6 +205,7 @@ export const queries = {
   getPiConversationsCount,
   getPrunablePiEntry,
   getPrunedThrough,
+  getRememberClaim,
   getRememberTurn,
   getReservedInboxMarker,
   getRunningMemoryJob,
@@ -226,6 +229,7 @@ export const queries = {
   insertNotification,
   insertOutboxReceipt,
   insertPruneRun,
+  insertRememberClaim,
   insertRememberTurnUpsert,
   insertScheduledOccurrence,
   insertScheduledTask,

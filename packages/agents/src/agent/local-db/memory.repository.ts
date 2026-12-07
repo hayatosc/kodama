@@ -51,15 +51,27 @@ export function advanceExtractionProgress(
   })
 }
 
-/** Consume a turn's quota synchronously; nothing can interleave between the read and write. */
-export function claimRememberTurn(local: LocalDb, entryId: number, limit: number): boolean {
-  const turn = queries.getRememberTurn.runSync(local.sql, { entryId })
-  if ((turn?.count ?? 0) >= limit) return false
-  queries.insertRememberTurnUpsert.runSync(local.sql, {
-    entryId,
-    count: (turn?.count ?? 0) + 1,
+/** The evidence and quota anchor already committed for this Pi tool task, if any. */
+export function rememberClaimEntry(local: LocalDb, taskId: string): number | undefined {
+  return queries.getRememberClaim.runSync(local.sql, { taskId })?.entryId
+}
+
+/** Recover this task's anchor, or atomically claim a remaining slot against the proposed entry. */
+export function claimRememberTurn(
+  local: LocalDb,
+  taskId: string,
+  entryId: number,
+  limit: number,
+): number | undefined {
+  return local.transactionSync(() => {
+    const existing = rememberClaimEntry(local, taskId)
+    if (existing !== undefined) return existing
+    const turn = queries.getRememberTurn.runSync(local.sql, { entryId })
+    if ((turn?.count ?? 0) >= limit) return undefined
+    queries.insertRememberTurnUpsert.runSync(local.sql, { entryId, count: (turn?.count ?? 0) + 1 })
+    queries.insertRememberClaim.runSync(local.sql, { taskId, entryId })
+    return entryId
   })
-  return true
 }
 
 /** The most recent cached prompt copy, if it has been built. */

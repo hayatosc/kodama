@@ -10,6 +10,7 @@ import {
   insertNotificationRow,
   retainNotifications,
 } from './notifications.repository.ts'
+import { claimRememberTurn } from './memory.repository.ts'
 import { getReservation, insertReservation } from './scheduled-tasks.repository.ts'
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
@@ -75,6 +76,26 @@ describe('local Durable Object SQLite migrations', () => {
       await openLocalDb(state.storage)
       retainNotifications(db, row.expiresAt)
       expect(claimOutboxReceipt(db, row.sourceId)).toBe(false)
+    })
+  })
+
+  it('preserves pre-migration quota and rolls back a slot if its claim cannot commit', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      local.sql.exec('DROP TABLE kodama_remember_claims')
+      local.sql.exec(
+        `DELETE FROM "${LOCAL_MIGRATIONS_TABLE}" WHERE name = ?`,
+        '0003_remember_claims.sql',
+      )
+      local.sql.exec('INSERT INTO kodama_remember_turns (entry_id, count) VALUES (1, 2)')
+      await openLocalDb(state.storage)
+      local.sql.exec(`CREATE TRIGGER fail_claim BEFORE INSERT ON kodama_remember_claims
+        BEGIN SELECT RAISE(ABORT, 'claim write interrupted'); END`)
+      expect(() => claimRememberTurn(local, 'third', 1, 3)).toThrow('claim write interrupted')
+      local.sql.exec('DROP TRIGGER fail_claim')
+      expect(claimRememberTurn(local, 'third', 1, 3)).toBe(1)
+      expect(claimRememberTurn(local, 'third', 2, 3)).toBe(1)
+      expect(claimRememberTurn(local, 'fourth', 1, 3)).toBeUndefined()
     })
   })
 
