@@ -116,6 +116,15 @@ describe('toCommand', () => {
       JSON.stringify({ tools: [], requestId: 'generated' }),
     )
   })
+  it('requires an explicit tools request ID and its original positive version together', () => {
+    const args = ['tools', 'assistant']
+    expect(() => command(args, { 'request-id': 'edit' })).toThrow('together')
+    expect(() => command(args, { 'expected-version': '1' })).toThrow('together')
+    for (const version of ['', '0', '-1', '1.5', 'bogus', '9007199254740993'])
+      expect(() => command(args, { 'request-id': 'edit', 'expected-version': version })).toThrow(
+        '--expected-version',
+      )
+  })
   it('parses agent visibility, creation and credential management commands', () => {
     expect(command(['list'])).toEqual({ action: 'list' })
     expect(command(['create', 'second'], { name: 'Second agent' })).toEqual({

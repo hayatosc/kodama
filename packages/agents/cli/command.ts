@@ -38,7 +38,7 @@ export const USAGE = `Usage:
   pnpm agent mcp connect|status|auth-status <server-id>
   pnpm agent mcp add|update|discover|assign|unassign|bearer|client|initial-token|attach|disconnect < request.json
   pnpm agent create <slug> [--name NAME]
-  pnpm agent tools <agent> [tool ...]   Replace enabled optional tools; omit names to disable all
+  pnpm agent tools <agent> [tool ...] [--request-id ID --expected-version N]
   pnpm agent credentials add --provider PROVIDER_ID [--key-from-env ENV_NAME]
   pnpm agent credentials login --provider openai
   pnpm agent credentials list
@@ -60,7 +60,9 @@ Start pnpm dev:agents in another terminal first (localhost:5173).
 <agent> is a UUID, a slug, or a unique UUID prefix; the seed creates the
 first agent, slug assistant. Register a key or log in, then seed before sending.
 The same agent continues its conversation. --events prints JSON events.
-Retry with the same request ID and content to avoid duplicate input.
+Retry a send with the same request ID and content to avoid duplicate input.
+Tools replaces the optional tool list; omit names to disable all. For retryable edits,
+use both flags from the first attempt (N is desiredVersion from list) and repeat unchanged.
 Ctrl+C disconnects; use cancel to stop the agent's work.
 Credentials add reads the key from stdin when --key-from-env is absent.
 Never pass a key as an argument. Login prints the ChatGPT authorization URL
@@ -101,7 +103,13 @@ export type Command =
   | { action: 'consistency' | 'consistency/check' }
   | { action: 'seed' }
   | { action: 'create'; request: CreateAgentRequest }
-  | { action: 'tools'; agentRef: string; tools: string[]; requestId: string }
+  | {
+      action: 'tools'
+      agentRef: string
+      tools: string[]
+      requestId: string
+      expectedVersion?: number
+    }
   | { action: 'credentials/add'; provider: string; keyFromEnv?: string; requestId: string }
   | { action: 'credentials/login'; provider: 'openai'; requestId: string }
   | { action: 'credentials/revoke'; credentialId: string }
@@ -120,6 +128,7 @@ export const CLI_OPTIONS = {
   scope: { type: 'string' },
   'initial-token-id': { type: 'string' },
   'request-id': { type: 'string' },
+  'expected-version': { type: 'string' },
   steer: { type: 'boolean' },
   events: { type: 'boolean' },
   before: { type: 'string' },
@@ -141,6 +150,7 @@ export interface ParsedArgs {
     scope?: string
     'initial-token-id'?: string
     'request-id'?: string
+    'expected-version'?: string
     steer?: boolean
     events?: boolean
     before?: string
@@ -230,13 +240,24 @@ export function toCommand(
   if (action === 'consistency' && positionals.length === 1) return { action }
   if (action === 'consistency' && rawAgentRef === 'check' && positionals.length === 2)
     return { action: 'consistency/check' }
-  if (action === 'tools' && rawAgentRef)
+  if (action === 'tools' && rawAgentRef) {
+    const version = values['expected-version']
+    if ((version === undefined) !== (values['request-id'] === undefined))
+      throw new Error('Use --request-id and --expected-version together for tools edits')
+    const expectedVersion = Number(version)
+    if (
+      version !== undefined &&
+      (!/^[1-9][0-9]*$/u.test(version) || !Number.isSafeInteger(expectedVersion))
+    )
+      throw new Error('--expected-version must be a positive safe integer')
     return {
       action,
       agentRef: parseAgentRef(rawAgentRef),
       tools: positionals.slice(2),
-      requestId: values['request-id'] ?? newRequestId(),
+      requestId: parseRequestId(values['request-id'] ?? newRequestId()),
+      ...(version === undefined ? {} : { expectedVersion }),
     }
+  }
   if (action === 'create' && positionals.length === 2 && rawAgentRef)
     return {
       action,
@@ -416,7 +437,11 @@ export function commandRequest(
                   : command.action === 'create'
                     ? JSON.stringify(command.request)
                     : command.action === 'tools'
-                      ? JSON.stringify({ tools: command.tools, requestId: command.requestId })
+                      ? JSON.stringify({
+                          tools: command.tools,
+                          requestId: command.requestId,
+                          expectedVersion: command.expectedVersion,
+                        })
                       : credentialJson,
       redirect: 'error',
     },

@@ -7,6 +7,7 @@ import { expect, it } from 'vite-plus/test'
 import { newAgentId } from '../src/testing/management.ts'
 import { seedOnce } from '../src/testing/management.ts'
 import { waitForAnswer } from '../src/testing/rpc.ts'
+import { commandRequest, toCommand } from './command.ts'
 import { handleCli } from './handler.ts'
 import { decodeEvents, useMockModel } from '../src/testing/rpc.ts'
 // Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
@@ -230,6 +231,40 @@ it('enables and disables optional tools through versioned configuration without 
     expect(current.settings.tools).toEqual(tools)
     expect(current.settings.model).toEqual(before.settings.model)
   }
+})
+
+it('replays the exact tools edit from its original version, even after a later config change', async () => {
+  const id = await newAgentId()
+  const post = (tools: string[], requestId = 'tools-retry') => {
+    const command = toCommand({
+      positionals: ['tools', id, ...tools],
+      values: { 'request-id': requestId, 'expected-version': '1' },
+    })
+    if (command.action !== 'tools') throw new Error('Expected tools command')
+    const { url, init } = commandRequest(command, 'test-token')
+    return handleCli(
+      new Request(url, { ...init, redirect: 'manual' }),
+      'test-token',
+      exports.default,
+      exports.default,
+    )
+  }
+  const edit = ['contact_agent']
+  expect(await (await post(edit)).json()).toMatchObject({ version: 2 })
+  expect(await (await post(edit)).json()).toMatchObject({ version: 2 })
+  const v2 = await exports.default.getConfig(id)
+  await exports.default.updateConfig(id, {
+    requestId: 'later-config',
+    expectedVersion: 2,
+    settings: { ...v2.settings, description: 'Changed later' },
+  })
+  expect(await (await post(edit)).json()).toMatchObject({ version: 2 })
+  expect((await post([])).ok).toBe(false)
+  expect(await (await post(edit, 'new-stale-edit')).text()).toContain('version_conflict:')
+  expect(await exports.default.getConfig(id)).toMatchObject({
+    version: 3,
+    settings: { tools: edit, description: 'Changed later' },
+  })
 })
 
 it('authenticates the CLI adapter and sends through real Durable Object RPC', async () => {

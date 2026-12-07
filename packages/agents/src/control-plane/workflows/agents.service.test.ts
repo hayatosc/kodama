@@ -474,6 +474,31 @@ describe('configuration versions', () => {
     expect((await agentService().getAgent(agentId)).desiredVersion).toBe(2)
   })
 
+  it('does not accept a changed payload as a replay of a configuration edit', async () => {
+    const { agentId } = await create()
+    const { settings } = await agentService().getConfig(agentId)
+    const request = { requestId: uuidv7(), expectedVersion: 1, settings, comment: 'First' }
+    await agentService().updateConfig(agentId, request)
+    for (const change of [
+      { comment: 'Other' },
+      { settings: { ...settings, systemPrompt: 'Other' } },
+    ])
+      await expect(
+        Promise.resolve(agentService().updateConfig(agentId, { ...request, ...change })),
+      ).rejects.toThrow('different configuration edit')
+    await expect(
+      Promise.resolve(
+        agentService().rollbackConfig(agentId, {
+          requestId: request.requestId,
+          expectedVersion: 1,
+          toVersion: 1,
+          comment: request.comment,
+        }),
+      ),
+    ).rejects.toThrow('different configuration edit')
+    expect((await agentService().getConfig(agentId)).version).toBe(2)
+  })
+
   it.each(['update', 'rollback'] as const)(
     'rejects a %s replay whose expected version differs from the recorded write',
     async (kind) => {

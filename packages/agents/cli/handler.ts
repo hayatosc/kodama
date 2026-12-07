@@ -57,6 +57,7 @@ type Management = Pick<
   | 'resolveAgent'
   | 'listAgents'
   | 'createAgent'
+  | 'configHistory'
   | 'getConfig'
   | 'updateConfig'
   | 'putCredential'
@@ -132,15 +133,29 @@ export async function handleCli(
     if (action === 'attention') return Response.json(await service.attention(agentId))
     if (action === 'tools') {
       const input = parseInput(
-        v.object({ requestId: RequestIdSchema, tools: v.array(v.string()) }),
+        v.strictObject({
+          requestId: RequestIdSchema,
+          tools: v.array(v.string()),
+          expectedVersion: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+        }),
         await request.json(),
       )
-      const current = await management.getConfig(agentId)
+      const base =
+        input.expectedVersion === undefined
+          ? await management.getConfig(agentId)
+          : (
+              await management.configHistory(agentId, {
+                before: input.expectedVersion + 1,
+                limit: 1,
+              })
+            )[0]
+      if (!base || (input.expectedVersion !== undefined && base.version !== input.expectedVersion))
+        throw new TypeError('Unknown expected configuration version')
       return Response.json(
         await management.updateConfig(agentId, {
           requestId: input.requestId,
-          expectedVersion: current.version,
-          settings: { ...current.settings, tools: input.tools },
+          expectedVersion: base.version,
+          settings: { ...base.settings, tools: input.tools },
         }),
       )
     }

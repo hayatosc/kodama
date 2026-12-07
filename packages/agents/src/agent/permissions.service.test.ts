@@ -35,10 +35,10 @@ import { EXTENSION_RETENTION_MS } from '../extensions.ts'
 import { reserveContact } from './local-db/contacts.repository.ts'
 import {
   classifyToolRisk,
-  stableArgsJson,
   wrapToolWithPermissions,
   type PermissionDeps,
 } from './permissions.service.ts'
+import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { setAlarm } from './runtime/alarms.ts'
 import '@earendil-works/pi-ai/api/openai-responses'
 

@@ -13,6 +13,7 @@ import { toolRefusal } from './runtime/restrictions.ts'
 import type { JsonValue } from '@earendil-works/chord'
 import type { TSchema } from '@earendil-works/pi-ai'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
+import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import {
   approvedCall,
@@ -128,24 +129,6 @@ const HIGH_RISK_TOOLS = new Set([
   'mcp_registration',
   'create_agent',
 ])
-
-function normalizeForJson(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(normalizeForJson)
-  if (value !== null && typeof value === 'object') {
-    const entries: [string, unknown][] = []
-    for (const key of Object.keys(value).sort()) {
-      const entry = Object.getOwnPropertyDescriptor(value, key)?.value
-      if (entry !== undefined) entries.push([key, normalizeForJson(entry)])
-    }
-    return Object.fromEntries(entries)
-  }
-  return value
-}
-
-/** Deterministic canonical JSON string for matching a deferred request to a single-use approval. */
-export function stableArgsJson(args: unknown): string {
-  return JSON.stringify(normalizeForJson(args)) ?? 'null'
-}
 
 /**
  * Pure risk classifier for `toolPolicy: { [tool]: 'auto' }`:

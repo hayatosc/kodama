@@ -603,7 +603,8 @@ and `send_outbox` enabled, `sharedSpaces` `["global"]`, and both memory policies
   audit row. The version's primary key is the optimistic lock: of two updates from the same
   version, exactly one succeeds, and the other fails with `version_conflict:` and leaves nothing
   behind. A retry must retain both `requestId` and the original `expectedVersion`; it then returns
-  the first write even if later versions exist. Give each new edit its own `requestId`.
+  the first write even if later versions exist. Reusing the ID for a different configuration edit is
+  rejected. Give each new edit its own `requestId`.
 - `rollbackConfig(agentId, { requestId, toVersion, expectedVersion })` writes the content of
   `toVersion` as a new version; versions are never changed or removed.
 - `configHistory(agentId, { before, limit })` lists versions newest first, with provenance,
@@ -717,7 +718,17 @@ permits `sendTo`.
 
 Locally, `pnpm agent tools assistant current_time contact_agent` replaces the optional tool selection
 through the versioned configuration API, preserving the other settings.
-Omit tool names to disable all optional tools.
+Omit tool names to disable all optional tools. With no flags, this is a one-off edit of the
+current version with a generated request ID. For a retryable edit, read the agent's `desiredVersion`
+from `pnpm agent list` and supply both flags **on the first attempt**:
+
+```sh
+pnpm agent tools assistant current_time contact_agent --request-id tools-edit-1 --expected-version 3
+```
+
+If the response is lost, repeat the exact command, including the original version, ID, and tool list.
+Do not refresh the version for a retry. If a different edit won that version, inspect the current
+configuration and start a new edit with a fresh ID and version.
 
 ### Tool approvals
 

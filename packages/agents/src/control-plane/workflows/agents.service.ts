@@ -13,6 +13,7 @@ import { requireProviderCredential } from '../../credentials/validation.ts'
 import type { AgentEnv } from '../../env.ts'
 import { errorText, isConstraintError, safeFailure } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
+import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import type {
   AgentSettings,
@@ -368,10 +369,23 @@ async function writeVersion(
   const replayed = async (): Promise<ConfigWriteResult | undefined> => {
     const audit = await auditByOpId(call.db, write.opId)
     if (audit === undefined) return undefined
-    const { version } = v.parse(v.object({ version: VersionSchema }), JSON.parse(audit.detailJson))
+    const { version, comment, rollbackOf } = v.parse(
+      v.object({
+        version: VersionSchema,
+        comment: v.optional(v.string()),
+        rollbackOf: v.optional(VersionSchema),
+      }),
+      JSON.parse(audit.detailJson),
+    )
     if (version !== write.expected + 1) throw versionConflict(agentId, write.expected)
-    const row = await agentRow(call.db, agentId)
     const settings = await storedSettings(call, agentId, version)
+    if (
+      comment !== write.comment ||
+      rollbackOf !== write.rollbackOf ||
+      stableArgsJson(settings) !== stableArgsJson(write.settings)
+    )
+      throw new TypeError('Request ID already used for a different configuration edit')
+    const row = await agentRow(call.db, agentId)
     return { version, apply: await pushVersion(call.env, call.db, row, version, settings) }
   }
   assertNotRemoved(await agentRow(call.db, agentId))

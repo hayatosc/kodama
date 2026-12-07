@@ -20,7 +20,7 @@ import { sha256Hex } from '../lib/hash.ts'
 import type { AgentSettings } from '../protocol.ts'
 import type { CreateAgentInput } from '../tools/create-agent.ts'
 import { DisplayNameSchema, parseInput, SlugSchema } from '../validation.ts'
-import { stableArgsJson } from './permissions.service.ts'
+import { stableArgsJson } from '../lib/stable-args-json.ts'
 
 const InputSchema = v.strictObject({
   displayName: DisplayNameSchema,
