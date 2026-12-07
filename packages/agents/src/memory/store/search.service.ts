@@ -7,11 +7,7 @@
  */
 import { searchTermSets } from '../../lib/search-text.ts'
 import type { MemoryDb, MemoryRecord, Scope } from './db.ts'
-import {
-  incrementMemoryRecordUses,
-  listMatchingRecordIds,
-  listMemoryRecordsByIds,
-} from './search.repository.ts'
+import { incrementMemoryRecordUses, listMatchingRecords } from './search.repository.ts'
 
 /** What to search, and where. */
 export interface SearchOptions {
@@ -35,11 +31,8 @@ function score(record: MemoryRecord, now: number): number {
   return (0.5 + record.importance) * recency * (1 + Math.log1p(record.useCount) / 10)
 }
 
-/** Maximum fully matching candidates to hydrate and rank. */
+/** Maximum fully matching candidates to rank. */
 const MAX_MATCHES = 500
-/** Fetch batch size, keeping memory overhead bounded per round-trip. */
-const RECORDS_PER_FETCH = 100
-
 /**
  * Search the active records of the given scopes for every word of the query.
  *
@@ -53,13 +46,8 @@ export async function searchMemory(
 ): Promise<MemoryRecord[]> {
   if (scopes.length === 0) return []
   for (const { terms, prefix } of searchTermSets(query)) {
-    const ids = await listMatchingRecordIds(db, terms, prefix, scopes, forAgent, MAX_MATCHES)
-    if (ids.length === 0) continue
-    const records: MemoryRecord[] = []
-    for (let offset = 0; offset < ids.length; offset += RECORDS_PER_FETCH) {
-      const chunk = ids.slice(offset, offset + RECORDS_PER_FETCH)
-      records.push(...(await listMemoryRecordsByIds(db, chunk)))
-    }
+    const records = await listMatchingRecords(db, terms, prefix, scopes, forAgent, MAX_MATCHES)
+    if (records.length === 0) continue
     const ranked = records
       .map((record) => ({ record, score: score(record, now) }))
       .sort(

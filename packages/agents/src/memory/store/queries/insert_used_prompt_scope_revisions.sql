@@ -5,5 +5,6 @@ SELECT DISTINCT scope, :revision::int, input.used_at
 FROM memory_records
 CROSS JOIN input
 WHERE id IN (SELECT CAST(value AS TEXT) FROM json_each(:idsJson::text))
-  AND kind IN ('fact', 'instruction') AND status = 'active' AND last_used_at IS NOT input.used_at
+  AND kind IN ('fact', 'instruction') AND status = 'active'
+  AND (last_used_at IS NULL OR last_used_at < input.used_at)
 ON CONFLICT (scope) DO UPDATE SET revision = excluded.revision, updated_at = excluded.updated_at;

@@ -237,9 +237,9 @@ records that say 「使います」, 「リポジトリ」, and 「サーバー�
 - **`memory_search`**
   ([`store/search.service.ts`](../packages/agents/src/memory/store/search.service.ts)):
   1. In D1, find active, visible records that match every query word in `memory_terms`, then
-     return up to 500 matching IDs in ID order.
+     select the first 500 candidates by ID and read their fields in the same statement.
   2. Rank these candidates by importance and use, and events also by recency.
-  3. Raise `use_count` and set `last_used_at` of the returned rows in one batch.
+  3. Raise `use_count` and advance `last_used_at` only for newer uses in one batch.
 - **`history_search`**: see [Archive index](#archive-index).
 - **`AgentService.memories`**: one page of the active records of one agent's own scope, newest
   written first; an operator read that leaves `use_count` and `last_used_at` alone.

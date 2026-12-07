@@ -9,9 +9,19 @@ import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import { runBatch } from '../../lib/reylo.ts'
 import type { Scope } from './db.ts'
 import { readableScopes } from './db.ts'
-import { findMemoryRecordById, insertMemoryRecordStatement } from './records.repository.ts'
+import {
+  findMemoryRecordById,
+  insertMemoryRecordStatement,
+  memoryRevisions,
+} from './records.repository.ts'
 import { termStatements } from './statements.repository.ts'
-import { db, parameterLimitedDb, record, write } from '../../testing/memory.ts'
+import {
+  afterNextMemoryRecordsRead,
+  db,
+  parameterLimitedDb,
+  record,
+  write,
+} from '../../testing/memory.ts'
 import {
   listMemoryRecordsByScopeUseCount,
   updateMemoryRecordStatus,
@@ -62,6 +72,58 @@ async function seedCandidates(agentId: string, size: number): Promise<void> {
 }
 
 describe('working-agent search precedence', () => {
+  it.each([
+    { query: 'checksum', skip: 0 },
+    { query: 'checks', skip: 1 },
+  ])(
+    'returns the visible snapshot if invalidated after matching $query',
+    async ({ query, skip }) => {
+      const { scope, agentId } = agentScope()
+      const id = await write({
+        scope,
+        kind: 'fact',
+        content: 'Verify checksum',
+        sourceAgentId: agentId,
+      })
+      const options = { query, scopes: [scope], forAgent: agentId, now: NOW, countUse: false }
+      afterNextMemoryRecordsRead(
+        db,
+        async () => {
+          await updateMemoryRecordStatus(db, { id, status: 'invalid' })
+        },
+        skip,
+      )
+      const found = await searchMemory(db, options)
+      expect(found.map(({ id, status }) => ({ id, status }))).toEqual([{ id, status: 'active' }])
+      expect(await record(id)).toMatchObject({ status: 'invalid' })
+      expect(await searchMemory(db, options)).toEqual([])
+    },
+  )
+
+  it('counts overlapping uses without rewinding recency or changing the prompt revision twice', async () => {
+    const scope: Scope = `shared:${uuidv7()}`
+    const id = await write({
+      scope,
+      kind: 'instruction',
+      content: 'Verify checksum',
+      sourceAgentId: 'memory',
+    })
+    const options = { query: 'checksum', scopes: [scope], now: NOW }
+    const initial = await memoryRevisions(db, [scope])
+    let advanced = initial
+    afterNextMemoryRecordsRead(db, async () => {
+      await searchMemory(db, { ...options, now: NOW + 1 })
+      advanced = await memoryRevisions(db, [scope])
+    })
+    await searchMemory(db, options)
+    expect(advanced).not.toEqual(initial)
+    expect(await memoryRevisions(db, [scope])).toEqual(advanced)
+    expect(await record(id)).toMatchObject({ useCount: 2, lastUsedAt: NOW + 1, revision: 1 })
+    await searchMemory(db, { ...options, now: NOW + 1 })
+    expect(await memoryRevisions(db, [scope])).toEqual(advanced)
+    expect(await record(id)).toMatchObject({ useCount: 3, lastUsedAt: NOW + 1, revision: 1 })
+  })
+
   it('excludes prohibited overrides before ranking, limiting, and counting use', async () => {
     const agentId = uuidv7()
     const space = uuidv7()

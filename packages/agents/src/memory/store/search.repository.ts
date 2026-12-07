@@ -9,15 +9,15 @@ import type { MemoryDb, MemoryRecord, Scope } from './db.ts'
 import { newScopeRevision } from './statements.repository.ts'
 import { queries } from './queries/index.ts'
 
-/** Active record IDs matching every search term either exactly or by prefix range. */
-export async function listMatchingRecordIds(
+/** Visible active records matching every search term either exactly or by prefix range. */
+export async function listMatchingRecords(
   db: MemoryDb,
   terms: readonly string[],
   prefix: boolean,
   scopes: readonly Scope[],
   forAgent: string | undefined,
   limit: number,
-): Promise<string[]> {
+): Promise<MemoryRecord[]> {
   const own = forAgent === undefined ? null : agentScope(forAgent)
   const params = {
     own,
@@ -28,16 +28,6 @@ export async function listMatchingRecordIds(
   const rows = prefix
     ? await queries.listRecordsWithTermPrefix.run(db, params)
     : await queries.listRecordsWithTermExact.run(db, params)
-  return rows.map((row) => row.id)
-}
-
-/** Hydrate memory records for a chunk of matched IDs. */
-export async function listMemoryRecordsByIds(
-  db: MemoryDb,
-  ids: readonly string[],
-): Promise<MemoryRecord[]> {
-  if (ids.length === 0) return []
-  const rows = await queries.listMemoryRecordsByIds.run(db, { idsJson: JSON.stringify(ids) })
   return rows.map(parseMemoryRecord)
 }
 
