@@ -98,8 +98,10 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
 - `src/features/resolve-tool-call/`: `ui/ApprovalRequest.svelte`, a tool call the agent deferred
   for approval (`pendingApprovals`, with paging), with 承認 and 拒否 for `resolveDeferredCall`.
 - `src/widgets/agent-sidebar/`: `ui/Sidebar.svelte`, the agent list in the left pane, from the
-  registry rows (`listAgents`): the main agent the operator picked, the working agents, and the
-  dedicated ones. Its rows are buttons that choose an agent by ID until the app has a route for
+  registry rows (`listAgents`): the main agent, the other working agents, and the dedicated
+  ones. The main agent is the listed working agent with slug `assistant`, or the first listed working
+  agent if none has that slug. Choosing a row switches the current conversation, not the main agent.
+  Rows are buttons that choose an agent by ID until the app has a route for
   each agent, when they become links through `resolve()`. `model/sidebar.ts` orders the agents
   and writes a row's time and unread count. With `mobile` it
   is the phone's list screen under a 「Kodama」 heading.
