@@ -223,6 +223,7 @@
                 }
               : row,
           )
+        else visible = scenario.agents
       },
     })
     renameAgent.mockClear()
@@ -1632,6 +1633,38 @@
       displayName: 'New name',
       slug: 'writer-two',
     })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Whitespace does not preserve an obsolete name"
+  asChild
+  beforeEach={changingNames}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const name = await canvas.findByRole('textbox', { name: '名前' })
+    const slug = canvas.getByRole('textbox', { name: 'スラッグ' })
+    const submit = canvas.getByRole('button', { name: '変更' })
+    await userEvent.type(name, ' ')
+    await expect(submit).toBeDisabled()
+    scenario.agents = agentRows.map((row) =>
+      row.agentId === ids.kodama
+        ? { ...row, displayName: 'Notes', updatedAt: row.updatedAt + 1 }
+        : row,
+    )
+    workspaceSaves++
+    await waitFor(() => expect(name).toHaveValue('Notes'))
+    await userEvent.type(slug, '-notes')
+    await userEvent.click(submit)
+    await waitFor(() =>
+      expect(renameAgent).toHaveBeenCalledExactlyOnceWith({
+        agentId: ids.kodama,
+        slug: 'assistant-notes',
+      }),
+    )
+    await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
   }}
 >
   {@render screen()}

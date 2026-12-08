@@ -86,9 +86,9 @@
   const canRename = $derived(Object.keys(renameFields).length > 0)
 
   function loadName(next: { displayName: string; slug: string }, force: boolean): void {
-    if (force || !name.base || name.displayName === name.base.displayName)
-      name.displayName = next.displayName
-    if (force || !name.base || name.slug === name.base.slug) name.slug = next.slug
+    const changes = renameFields
+    if (force || changes.displayName === undefined) name.displayName = next.displayName
+    if (force || changes.slug === undefined) name.slug = next.slug
     name.base = next
   }
 
