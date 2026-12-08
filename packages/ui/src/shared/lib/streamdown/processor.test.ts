@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, test } from 'vite-plus/test'
+import { parseMarkdownIntoBlocks } from './blocks.js'
 import { htmlIds, markdownToHast } from './processor.js'
 import type { Element, Nodes } from 'hast'
 
@@ -78,10 +79,33 @@ describe('markdownToHast', () => {
     }
   })
 
-  test('points in-page links at raw HTML IDs', () => {
-    const markdown = '<a id="top"></a>\n\n[上へ](#top)'
-    const tree = markdownToHast(markdown, htmlIds(markdown))
-    expect(find(tree, 'a').map((link) => link.properties['href'])).toContain('#user-content-top')
+  test.each(['id', 'ID', 'Id', 'iD'])('links across blocks to a raw HTML %s attribute', (attr) => {
+    const markdown = `<a ${attr}="Top"></a>\n\n[Back](#Top)`
+    const blocks = parseMarkdownIntoBlocks(markdown)
+    expect(blocks).toHaveLength(2)
+    const ids = htmlIds(markdown)
+    const trees = blocks.map((block) => markdownToHast(block, ids, 'reply-'))
+    expect(trees.flatMap((tree) => find(tree, 'span'))[0]?.properties['id']).toBe(
+      'reply-user-content-Top',
+    )
+    expect(trees.flatMap((tree) => find(tree, 'a'))[0]?.properties['href']).toBe(
+      '#reply-user-content-Top',
+    )
+  })
+
+  test('keeps the contents of a fragment target but strips its event handler', () => {
+    const tree = markdownToHast('<a ID="top" onclick="x()"><em>Top</em></a>', new Set())
+    const [target] = find(tree, 'span')
+    expect(target?.properties).toEqual({ id: 'user-content-top' })
+    expect(target?.children[0]).toMatchObject({ type: 'element', tagName: 'em' })
+  })
+
+  test.each(['javascript:x()', ''])('still blocks a link with an ID and href="%s"', (href) => {
+    const tree = markdownToHast(`<a ID="bad" href="${href}">Bad</a>`, new Set())
+    expect(elements(tree).map(({ properties }) => properties['id'])).not.toContain(
+      'user-content-bad',
+    )
+    expect(find(tree, 'a')).toHaveLength(0)
   })
 })
 

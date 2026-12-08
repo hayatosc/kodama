@@ -51,12 +51,28 @@ function remarkCodeMeta() {
   }
 }
 
+/** An anchor with an ID but no href is a fragment target, not a URL for harden to block. */
+function rehypeFragmentTargets() {
+  return (tree: Root) => {
+    visit(tree, 'element', (node) => {
+      if (
+        node.tagName === 'a' &&
+        typeof node.properties['id'] === 'string' &&
+        node.properties['href'] === undefined
+      ) {
+        node.tagName = 'span'
+      }
+    })
+  }
+}
+
 const processor = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkCodeMeta)
   .use(remarkRehype, { allowDangerousHtml: true })
   .use(rehypeRaw)
+  .use(rehypeFragmentTargets)
   .use(rehypeSanitize, schema)
   .use(harden, {
     allowedImagePrefixes: ['*'],
@@ -87,7 +103,6 @@ function decodeFragment(fragment: string): string {
 /** The `id`s written in the text's raw HTML, which in-page links may point to. */
 export function htmlIds(markdown: string): Set<string> {
   const ids = new Set<string>()
-  if (!markdown.includes('id')) return ids
   for (const match of markdown.matchAll(ID_ATTRIBUTE)) {
     const id = match[1] ?? match[2] ?? match[3]
     if (id) ids.add(decodeCharacterReferences(id))
