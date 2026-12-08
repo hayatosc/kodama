@@ -1,0 +1,9 @@
+diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.js
+--- a/dist/auth/oauth/openai-chatgpt.js
++++ b/dist/auth/oauth/openai-chatgpt.js
+@@ -164,2 +164,5 @@
+     }), signal);
++    if (typeof token.token_type !== "string" || token.token_type.toLowerCase() !== "bearer") {
++        throw new Error("OpenAI OAuth token response did not contain a Bearer token type");
++    }
+     // Pi does not use the ID token to identify the user or read profile data.
