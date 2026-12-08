@@ -13,6 +13,8 @@ import { searchHistory } from '../../memory/archive/history.ts'
 import type { HistoryResult } from '../../memory/archive/history.ts'
 import { isSkillName } from '../../memory/skills.ts'
 import { useSkill } from '../../memory/store/skills.service.ts'
+import { appliedResult } from '../../memory/store/statements.repository.ts'
+import type { OperationResult } from '../../memory/store/statements.repository.ts'
 import { isTaskSlug } from '../../memory/tasks.ts'
 import {
   listTaskProgress,
@@ -158,6 +160,37 @@ export function skillReadTool(deps: WorkingMemoryDeps): ToolRegistration {
   })
 }
 
+function taskWriteOpId(agentId: string, slug: string, taskId: string): string {
+  return `task:${agentId}:${slug}:${taskId}`
+}
+
+async function taskWriteText(
+  deps: WorkingMemoryDeps,
+  result: OperationResult & { replayed: boolean },
+): Promise<string> {
+  if (result.status === 'applied') {
+    const syncLocalTasks = async () => {
+      await updateLocalTasks(deps, await visibleTasks(memoryDb(deps.env.MEMORY_DB), deps.agentId()))
+    }
+    await (deps.serialize ? deps.serialize(syncLocalTasks) : syncLocalTasks())
+  }
+  return JSON.stringify(result)
+}
+
+/** Resume a committed task_write, including its local prompt refresh, without executing a write. */
+export async function taskWriteReceipt(
+  deps: WorkingMemoryDeps,
+  slug: string,
+  taskId: string,
+): Promise<string | undefined> {
+  if (!isTaskSlug(slug)) return undefined
+  const result = await appliedResult(
+    memoryDb(deps.env.MEMORY_DB),
+    taskWriteOpId(deps.agentId(), slug, taskId),
+  )
+  return result === undefined ? undefined : taskWriteText(deps, { ...result, replayed: true })
+}
+
 /** `task_write`: creates or updates a durable task progress checkpoint across session resets. */
 export function taskWriteTool(
   deps: WorkingMemoryDeps,
@@ -201,7 +234,7 @@ export function taskWriteTool(
       const result = await writeTaskProgress(
         db,
         {
-          opId: `task:${deps.agentId()}:${slug}:${taskId}`,
+          opId: taskWriteOpId(deps.agentId(), slug, taskId),
           jobId: taskId,
           runId: String(inputs?.at(-1)?.id ?? taskId),
           actor: deps.agentId(),
@@ -218,14 +251,7 @@ export function taskWriteTool(
           ...(revision === undefined ? {} : { revision }),
         },
       )
-      if (result.status !== 'applied') {
-        return { output: [{ type: 'text', text: JSON.stringify(result) }] }
-      }
-      const syncLocalTasks = async () => {
-        await updateLocalTasks(deps, await visibleTasks(db, deps.agentId()))
-      }
-      await (deps.serialize ? deps.serialize(syncLocalTasks) : syncLocalTasks())
-      return { output: [{ type: 'text', text: JSON.stringify(result) }] }
+      return { output: [{ type: 'text', text: await taskWriteText(deps, result) }] }
     },
   })
 }

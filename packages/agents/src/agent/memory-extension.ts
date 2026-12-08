@@ -24,6 +24,7 @@ import {
   rememberTool,
   skillReadTool,
   taskReadTool,
+  taskWriteReceipt,
   taskWriteTool,
 } from '../tools/memory/working.ts'
 
@@ -69,7 +70,12 @@ export function createWorkingMemoryExtension(
   ]
   return defineExtension({
     name: 'kodama-memory',
-    tools: permissions ? wrapToolsWithPermissions(rawTools, permissions) : rawTools,
+    tools: permissions
+      ? wrapToolsWithPermissions(rawTools, {
+          ...permissions,
+          taskWriteReceipt: (slug, taskId) => taskWriteReceipt(deps, slug, taskId),
+        })
+      : rawTools,
     sections: [
       section('memory', async () => {
         const text = await storedMemoryText(deps)

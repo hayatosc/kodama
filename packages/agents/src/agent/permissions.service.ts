@@ -37,6 +37,8 @@ export interface PermissionDeps {
   serialize: <T>(operation: () => Promise<T>) => Promise<T>
   settings: ReadToolSettings
   onDeferred?: () => Promise<void>
+  /** Read the exact committed task checkpoint result, never permission to perform a write. */
+  taskWriteReceipt?: (slug: string, taskId: string) => Promise<string | undefined>
   toolDigest?: string
   /**
    * Checks a call before it is deferred, so one that cannot succeed fails without asking the
@@ -204,6 +206,10 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
           return { output: [{ type: 'text', text: JSON.stringify(receipt) }] }
       }
       if (!needsApproval(applied, tool.name)) return run(false)
+      if (tool.name === 'task_write' && typeof args.slug === 'string') {
+        const receipt = await deps.taskWriteReceipt?.(args.slug, String(api.taskId))
+        if (receipt !== undefined) return { output: [{ type: 'text', text: receipt }] }
+      }
       const check = await deps.precheck?.(tool.name, args, api)
       if (check?.committed === true) return run(true)
       const base =
