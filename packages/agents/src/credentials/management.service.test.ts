@@ -437,6 +437,36 @@ it('reports unconditional revocation coverage from the batch that erased the cre
   expect(await listAuditByTarget(db, { targetId: credentialId })).toHaveLength(2)
 })
 
+it('returns committed revocation coverage even when invalidation recipients cannot be read', async () => {
+  const { call } = caller()
+  const agentId = await newAgentId()
+  const { credentialId } = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider: 'openai',
+    secret: 'notification-test-fixture',
+  })
+  const { agents } = await credentialCoverage(call, credentialId)
+  expect(agents).toContain(agentId)
+  vi.spyOn(db, 'batch').mockRejectedValueOnce(new Error('mutation failed'))
+  await expect(revokeCredential(call, credentialId)).rejects.toThrow('mutation failed')
+  expect(await findCredentialById(db, credentialId)).toMatchObject({ status: 'active' })
+
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    const result = await batch(statements)
+    vi.spyOn(db, 'prepare').mockImplementationOnce(() => {
+      throw new Error('recipient lookup failed')
+    })
+    return result
+  })
+  expect(await revokeCredential(call, credentialId)).toEqual({
+    credentialId,
+    status: 'revoked',
+    affectedAgents: agents,
+  })
+  expect(await findCredentialById(db, credentialId)).toMatchObject({ status: 'revoked' })
+})
+
 it('admits a reviewed add or replacement only against the same identity at write time', async () => {
   const { call } = caller()
   const provider = 'review-test'

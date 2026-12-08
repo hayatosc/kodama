@@ -4,7 +4,7 @@ import { listProviderAgents } from './vault.repository.ts'
 
 /** Await each notification before acknowledging the change; live store checks also protect failed pushes. */
 export async function invalidateProvider(call: ManagementCall, provider: string) {
-  const rows = await listProviderAgents(call.db, provider)
+  const rows = await listProviderAgents(call.db, provider).catch(() => [])
   return Promise.all(
     rows.map(async ({ objectName }) => {
       try {
