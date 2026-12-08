@@ -130,7 +130,7 @@
         {/if}
       </Callout.Root>
     {:else}
-      {@const progress = live.tools[item.toolCallId]}
+      {@const progress = live.tools[item.key]}
       {#if progress?.state === 'done'}
         <ToolCall
           class="w-full max-w-message"

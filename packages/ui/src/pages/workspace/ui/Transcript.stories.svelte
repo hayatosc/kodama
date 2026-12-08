@@ -52,11 +52,18 @@
     event.snapshot([call], { running: true, tools: [['timed', 'web_fetch']] }),
     31_000,
   )
-  const finished = applyEvent(
-    reconnected,
-    event.entry(toolResultEntry(3, 'timed', 'web_fetch', 'ok')),
-    33_000,
+  const result = toolResultEntry(3, 'timed', 'web_fetch', 'First page')
+  const finished = applyEvent(reconnected, event.entry(result), 33_000)
+  const nextCall = assistantEntry(4, [block.toolCall('timed', 'web_fetch', {})])
+  const history = [call, result, nextCall]
+  const now = Date.now()
+  const reused = applyEvent(
+    finished,
+    event.snapshot(history, { running: true, tools: [['timed', 'web_fetch']] }),
+    now,
   )
+  const nextResult = toolResultEntry(5, 'timed', 'web_fetch', 'Second page')
+  const completed = applyEvent(reused, event.toolEnd('timed', 'web_fetch', nextResult), now + 4000)
 
   /** A reply the provider refused because the key was wrong. */
   const attempt = applyEvent(
@@ -142,8 +149,31 @@
 
 <Story
   name="Elapsed time includes reconnect"
-  args={{ live: finished }}
+  args={{ live: applyEvent(completed, event.snapshot([...history, nextResult]), now + 5000) }}
   play={async ({ canvas }) => {
+    await expect(canvas.getByText('32s')).toBeVisible()
+    await expect(canvas.getByText('4.0s')).toBeVisible()
+    await expect(canvas.getByText('First page').closest('details')).toContainElement(
+      canvas.getByText('32s'),
+    )
+    await expect(canvas.getByText('Second page').closest('details')).toContainElement(
+      canvas.getByText('4.0s'),
+    )
+  }}
+/>
+
+<Story
+  name="Reused call still running"
+  args={{ live: reused }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('First page').closest('details')).toHaveAttribute(
+      'data-state',
+      'done',
+    )
+    await expect(canvas.getByText('実行中').closest('details')).toHaveAttribute(
+      'data-state',
+      'running',
+    )
     await expect(canvas.getByText('32s')).toBeVisible()
   }}
 />

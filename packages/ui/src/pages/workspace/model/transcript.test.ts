@@ -127,6 +127,10 @@ describe('applyEvent', () => {
     const marker = { ...userEntry(5, 'summary'), head: kept.id }
     const live = play([event.snapshot([old, oldResult, kept, result]), event.messageEnd(marker)])
     expect(live).toEqual(play([event.snapshot([marker, kept, result])]))
+    const resultOnly = { ...userEntry(6, 'summary'), head: result.id }
+    expect(applyEvent(live, event.entry(resultOnly), 2000)).toEqual(
+      play([event.snapshot([resultOnly, result])]),
+    )
     const reset = userEntry(6, '')
     const boundary = { ...reset, kind: 'pi.reset', head: reset.id }
     const next = userEntry(7, 'new session')
@@ -142,7 +146,7 @@ describe('applyEvent', () => {
       event.messageEnd(call),
       event.toolStart('t1', 'web_search', { query: 'alarm' }),
     ])
-    expect(running.tools['t1']).toMatchObject({ state: 'running', startedAt: 1002 })
+    expect(running.tools['e2.0']).toMatchObject({ state: 'running', startedAt: 1002 })
     const done = applyEvent(
       running,
       event.toolEnd(
@@ -152,7 +156,7 @@ describe('applyEvent', () => {
       ),
       4000,
     )
-    expect(done.tools['t1']).toEqual({
+    expect(done.tools['e2.0']).toEqual({
       state: 'done',
       result: '5 件',
       resultEntryId: 3,
@@ -204,12 +208,12 @@ describe('applyEvent on a snapshot mid-tool', () => {
     const snapshot = play([
       event.snapshot([call], { running: true, tools: [['t1', 'web_fetch', 'pending']] }),
     ])
-    expect(live.tools['t1']).toMatchObject({ state: 'pending' })
+    expect(live.tools['e2.0']).toMatchObject({ state: 'pending' })
     expect(snapshot.tools).toEqual(live.tools)
-    expect(play([event.toolStart('t1', 'web_fetch', {})], 2000, live).tools['t1']?.state).toBe(
+    expect(play([event.toolStart('t1', 'web_fetch', {})], 2000, live).tools['e2.0']?.state).toBe(
       'running',
     )
-    expect(play([event.runEnd(1)], 2000, live).tools['t1']?.state).toBe('error')
+    expect(play([event.runEnd(1)], 2000, live).tools['e2.0']?.state).toBe('error')
   })
 
   test('reconnection preserves a running call’s elapsed time through a result without duration', () => {
@@ -217,19 +221,25 @@ describe('applyEvent on a snapshot mid-tool', () => {
     const running = play([event.messageEnd(call), event.toolStart('t1', 'web_fetch', {})], 999)
     const snapshot = event.snapshot([call], { running: true, tools: [['t1', 'web_fetch']] })
     const reconnected = applyEvent(running, snapshot, 31_000)
-    expect(reconnected.tools['t1']?.startedAt).toBe(1000)
+    expect(reconnected.tools['e2.0']?.startedAt).toBe(1000)
     const again = applyEvent(reconnected, snapshot, 32_000)
     const result = toolResultEntry(3, 't1', 'web_fetch', 'ok')
-    expect(applyEvent(again, event.entry(result), 33_000).tools['t1']?.durationMs).toBe(32_000)
-    expect(applyEvent(emptyLive(), snapshot, 31_000).tools['t1']?.startedAt).toBe(31_000)
+    const finished = applyEvent(again, event.entry(result), 33_000)
+    expect(finished.tools['e2.0']?.durationMs).toBe(32_000)
+    const history = event.snapshot([call, result])
+    expect(applyEvent(finished, history, 50_000).tools['e2.0']?.durationMs).toBe(32_000)
+    expect(applyEvent(emptyLive(), history, 50_000).tools['e2.0']?.durationMs).toBe(0)
+    const replaced = event.snapshot([call, toolResultEntry(4, 't1', 'web_fetch', 'different')])
+    expect(applyEvent(finished, replaced, 50_000).tools['e2.0']?.durationMs).toBe(0)
+    expect(applyEvent(emptyLive(), snapshot, 31_000).tools['e2.0']?.startedAt).toBe(31_000)
   })
 
   test('a running slot without an assistant entry still requires the observed tool name', () => {
     const running = play([event.toolStart('t1', 'web_fetch', {})])
     const reconnect = (name: string) =>
       applyEvent(running, event.snapshot([], { running: true, tools: [['t1', name]] }), 31_000)
-    expect(reconnect('web_fetch').tools['t1']?.startedAt).toBe(1000)
-    expect(reconnect('web_search').tools['t1']?.startedAt).toBe(31_000)
+    expect(reconnect('web_fetch').tools['slot:t1']?.startedAt).toBe(1000)
+    expect(reconnect('web_search').tools['slot:t1']?.startedAt).toBe(31_000)
   })
 
   test('a reused call ID or a call no longer running cannot supply the snapshot start', () => {
@@ -239,19 +249,63 @@ describe('applyEvent on a snapshot mid-tool', () => {
         tools: [['t1', name]],
       })
     const running = play([snapshot(2, 'web_fetch')])
-    for (const other of [snapshot(3, 'web_fetch'), snapshot(2, 'web_search')]) {
-      expect(applyEvent(running, other, 31_000).tools['t1']?.startedAt).toBe(31_000)
-    }
-    const stopped = applyEvent(running, event.runEnd(1), 5000)
-    expect(applyEvent(stopped, snapshot(2, 'web_fetch'), 31_000).tools['t1']?.startedAt).toBe(
+    expect(applyEvent(running, snapshot(3, 'web_fetch'), 31_000).tools['e3.0']?.startedAt).toBe(
       31_000,
     )
+    expect(applyEvent(running, snapshot(2, 'web_search'), 31_000).tools['e2.0']?.startedAt).toBe(
+      31_000,
+    )
+    const stopped = applyEvent(running, event.runEnd(1), 5000)
+    expect(applyEvent(stopped, snapshot(2, 'web_fetch'), 31_000).tools['e2.0']?.startedAt).toBe(
+      31_000,
+    )
+  })
+
+  test('a reused provider ID keeps both rows independent through live events and snapshots', () => {
+    const first = assistantEntry(2, [block.toolCall('t1', 'web_fetch', {})])
+    const firstResult = toolResultEntry(3, 't1', 'web_fetch', 'first result', { durationMs: 250 })
+    const second = assistantEntry(4, [
+      block.text('Next'),
+      block.toolCall('t1', 'contact_agent', { target: 'research' }),
+    ])
+    const entries = [first, firstResult, second]
+    const pending = play([
+      event.runStart(1),
+      event.messageEnd(first),
+      event.entry(firstResult),
+      event.messageEnd(second),
+    ])
+    const rows = (live: AgentLive) =>
+      live.items.flatMap((item) => (item.kind === 'tool' ? [live.tools[item.key]] : []))
+    expect(rows(pending)).toMatchObject([
+      { state: 'done', result: 'first result' },
+      { state: 'pending' },
+    ])
+    const snapshot = event.snapshot(entries, { running: true, tools: [['t1', 'contact_agent']] })
+    const running = applyEvent(pending, event.toolStart('t1', 'contact_agent', {}), 2000)
+    for (const midCall of [running, applyEvent(running, snapshot, 5000), play([snapshot], 2000)]) {
+      expect(rows(midCall)).toMatchObject([
+        { state: 'done', result: 'first result', durationMs: 250 },
+        { state: 'running', result: '', startedAt: 2000 },
+      ])
+      expect(activityOf(midCall)).toBe('research の返信待ち')
+      expect(lookOf(midCall, 5000)).toEqual({ pose: 'idle', prop: 'letter' })
+      const replay = applyEvent(midCall, event.entry(firstResult), 5100)
+      expect(rows(replay)).toEqual(rows(midCall))
+      const result = toolResultEntry(5, 't1', 'contact_agent', 'second result')
+      const done = applyEvent(replay, event.toolEnd('t1', 'contact_agent', result), 6000)
+      expect(rows(done)).toMatchObject([
+        { state: 'done', result: 'first result', durationMs: 250 },
+        { state: 'done', result: 'second result', durationMs: 4000 },
+      ])
+      expect(rows(applyEvent(done, event.snapshot([...entries, result]), 7000))).toEqual(rows(done))
+    }
   })
 
   test('keeps a historical call without a result failed during another run', () => {
     const call = assistantEntry(2, [block.toolCall('old', 'web_search', {})])
     const live = play([event.snapshot([call, userEntry(3, 'Next')], { running: true })])
-    expect(live.tools['old']?.state).toBe('error')
+    expect(live.tools['e2.0']?.state).toBe('error')
   })
 
   test('keeps the calls still running, so the agent is not shown thinking', () => {
@@ -266,7 +320,7 @@ describe('applyEvent on a snapshot mid-tool', () => {
       }),
       1000,
     )
-    expect(live.tools['t1']).toMatchObject({ state: 'running' })
+    expect(live.tools['e2.0']).toMatchObject({ state: 'running' })
     expect(lookOf(live, 1000)).toEqual({ pose: 'work' })
     expect(activityOf(live)).toBe('web_fetch を実行中')
   })
@@ -291,7 +345,7 @@ describe('tool calls', () => {
       ],
       1000,
     )
-    expect(live.tools['t1']?.durationMs).toBe(1)
+    expect(live.tools['slot:t1']?.durationMs).toBe(1)
   })
 })
 
@@ -303,7 +357,7 @@ describe('tool_execution_end without a result', () => {
       event.toolStart('t1', 'web_search', {}),
       event.toolEnd('t1', 'web_search'),
     ])
-    expect(live.tools['t1']?.state).toBe('error')
+    expect(live.tools['e2.0']?.state).toBe('error')
     expect(live.flash).toBeUndefined()
   })
 })

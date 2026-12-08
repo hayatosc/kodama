@@ -54,7 +54,7 @@ export type Flash = { look: Omit<AgentLook, 'color'>; until: number }
 export type AgentLive = {
   items: (TurnItem & { entryId: number })[]
   headId?: number
-  /** Tool calls by call ID. */
+  /** Progress by assistant block key, or an unbound slot key when its entry is absent. */
   tools: Record<string, ToolProgress>
   /** The assistant message being generated, until `message_end` commits it. */
   draft: DraftBlock[] | undefined
@@ -236,45 +236,56 @@ function toolResultOf(
   }
 }
 
+/** A result belongs to the matching block preceding it, even when replayed after a newer call. */
+function toolKey(live: AgentLive, callId: string, beforeEntryId = Infinity): string {
+  const item = live.items.findLast(
+    (item) => item.kind === 'tool' && item.toolCallId === callId && item.entryId < beforeEntryId,
+  )
+  return item?.key ?? `slot:${callId}`
+}
+
 /** Adds an entry's items, once: an entry can come by `message_end` and `entry_appended`. */
-function append(live: AgentLive, entry: EntryRecord, at: number, pending = false): AgentLive {
+function append(
+  live: AgentLive,
+  entry: EntryRecord,
+  at: number,
+  pending = false,
+  observed = live.tools,
+): AgentLive {
   if (entry.head !== undefined) {
     if (live.headId === entry.id) return live
     const head = entry.head
     const items = live.items.filter((item) => item.entryId !== live.headId && item.entryId >= head)
-    const calls = new Set(items.flatMap((item) => (item.kind === 'tool' ? [item.toolCallId] : [])))
+    const calls = new Set(items.flatMap((item) => (item.kind === 'tool' ? [item.key] : [])))
     live = {
       ...live,
       headId: entry.id,
       items,
       flash: undefined,
       outcome: undefined,
-      tools: Object.fromEntries(
-        Object.entries(live.tools).filter(
-          ([id, progress]) =>
-            calls.has(id) ||
-            (progress.resultEntryId !== undefined &&
-              progress.resultEntryId >= head &&
-              progress.resultEntryId !== live.headId),
-        ),
-      ),
+      tools: Object.fromEntries(Object.entries(live.tools).filter(([key]) => calls.has(key))),
     }
   }
   const result = toolResultOf(entry)
   if (result) {
-    const before = live.tools[result.toolCallId]
+    const key = toolKey(live, result.toolCallId, entry.id)
+    const before = live.tools[key]
+    // A retained result without its call does not describe a current unbound slot.
+    if (!before && key.startsWith('slot:')) return live
+    const prior = observed[key]
     return {
       ...live,
       tools: {
         ...live.tools,
-        [result.toolCallId]: {
+        [key]: {
           state: result.error ? 'error' : 'done',
           resultEntryId: entry.id,
           result: result.result,
           // A repeated delivery without a duration keeps the one already recorded.
           durationMs:
             result.durationMs ??
-            (before?.startedAt === undefined ? (before?.durationMs ?? 0) : at - before.startedAt),
+            (prior?.resultEntryId === entry.id ? prior.durationMs : undefined) ??
+            (before?.startedAt === undefined ? 0 : at - before.startedAt),
         },
       },
     }
@@ -289,7 +300,7 @@ function append(live: AgentLive, entry: EntryRecord, at: number, pending = false
           ...Object.fromEntries(
             added.flatMap((item) =>
               item.kind === 'tool'
-                ? [[item.toolCallId, { state: 'pending' as const, result: '', durationMs: 0 }]]
+                ? [[item.key, { state: 'pending' as const, result: '', durationMs: 0 }]]
                 : [],
             ),
           ),
@@ -299,19 +310,6 @@ function append(live: AgentLive, entry: EntryRecord, at: number, pending = false
   }
 }
 
-/** A reused provider call ID in another assistant entry is not the call we timed. */
-function observedStart(
-  previous: AgentLive,
-  current: AgentLive,
-  slot: SnapshotEvent['tools'][number],
-): number | undefined {
-  const before = previous.tools[slot.callId]
-  if (before?.state !== 'running' || before.toolName !== slot.name) return
-  const key = (live: AgentLive) =>
-    live.items.findLast((item) => item.kind === 'tool' && item.toolCallId === slot.callId)?.key
-  return key(previous) === key(current) ? before.startedAt : undefined
-}
-
 /** The state a snapshot describes, replacing everything before it. */
 function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): AgentLive {
   let live: AgentLive = {
@@ -319,19 +317,27 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
     running: event.run !== undefined,
     inbox: event.inbox,
   }
-  for (const entry of event.entries) live = append(live, entry, at)
+  for (const entry of event.entries) live = append(live, entry, at, false, previous.tools)
   // The calls of the current round still running; finished ones have their result entry above.
   for (const slot of event.tools) {
-    if (slot.status === 'done' || live.tools[slot.callId]) continue
+    const key = toolKey(live, slot.callId)
+    if (slot.status === 'done' || live.tools[key]) continue
+    const prior = previous.tools[key]
     live = {
       ...live,
       tools: {
         ...live.tools,
-        [slot.callId]: {
+        [key]: {
           state: slot.status,
           result: '',
           ...(slot.status === 'running'
-            ? { toolName: slot.name, startedAt: observedStart(previous, live, slot) ?? at }
+            ? {
+                toolName: slot.name,
+                startedAt:
+                  prior?.state === 'running' && prior.toolName === slot.name
+                    ? (prior.startedAt ?? at)
+                    : at,
+              }
             : {}),
           durationMs: 0,
         },
@@ -339,8 +345,8 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
     }
   }
   for (const item of live.items) {
-    if (item.kind === 'tool' && !live.tools[item.toolCallId])
-      live.tools[item.toolCallId] = { state: 'error', result: '', durationMs: 0 }
+    if (item.kind === 'tool' && !live.tools[item.key])
+      live.tools[item.key] = { state: 'error', result: '', durationMs: 0 }
   }
   // A replacement snapshot has no receipts. Keep only confirmations this tab actually saw
   // for entries still in the transcript; a cold snapshot cannot establish a terminal outcome.
@@ -504,7 +510,7 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
         ...live,
         tools: {
           ...live.tools,
-          [event.toolCallId]: {
+          [toolKey(live, event.toolCallId)]: {
             state: 'running',
             result: '',
             toolName: event.toolName,
@@ -513,25 +519,27 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
           },
         },
       }
-    case 'tool_execution_end':
+    case 'tool_execution_end': {
       if (event.entry) {
         return {
           ...append(live, event.entry, at),
           flash: { look: { pose: 'happy' }, until: at + FLASH_MS },
         }
       }
+      const key = toolKey(live, event.toolCallId)
       // No result entry: the tool task faulted or was orphaned, which is nothing to be happy about.
       return {
         ...live,
         tools: {
           ...live.tools,
-          [event.toolCallId]: {
+          [key]: {
             state: 'error',
             result: '',
-            durationMs: at - (live.tools[event.toolCallId]?.startedAt ?? at),
+            durationMs: at - (live.tools[key]?.startedAt ?? at),
           },
         },
       }
+    }
     case 'inbox_update':
       return { ...live, inbox: event.items }
     case 'submission': {
@@ -579,17 +587,9 @@ export function failed(live: AgentLive): boolean {
   return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
 }
 
-/** The tool calls still running, oldest first. */
-function runningTools(live: AgentLive): string[] {
-  return Object.entries(live.tools).flatMap(([id, tool]) => (tool.state === 'running' ? [id] : []))
-}
-
-/** The name of a tool call by its ID, from the committed items. */
-export function toolName(live: AgentLive, toolCallId: string): string | undefined {
-  for (const item of live.items) {
-    if (item.kind === 'tool' && item.toolCallId === toolCallId) return item.name
-  }
-  return undefined
+/** The key of the oldest running tool. */
+function runningTool(live: AgentLive): string | undefined {
+  return Object.entries(live.tools).find(([, tool]) => tool.state === 'running')?.[0]
 }
 
 /**
@@ -603,9 +603,9 @@ export function lookOf(
   rest: AgentPose = 'idle',
 ): Omit<AgentLook, 'color'> {
   if (live.running) {
-    const [tool] = runningTools(live)
+    const tool = runningTool(live)
     if (tool !== undefined) {
-      return toolName(live, tool) === 'contact_agent'
+      return live.tools[tool]?.toolName === 'contact_agent'
         ? { pose: 'idle', prop: 'letter' }
         : { pose: 'work' }
     }
@@ -630,9 +630,9 @@ export function activityOf(
   nameOf: (target: string) => string = (target) => target,
 ): string | undefined {
   if (!live.running) return failed(live) ? '応答できませんでした' : undefined
-  const [tool] = runningTools(live)
+  const tool = runningTool(live)
   if (tool !== undefined) {
-    const call = live.items.find((item) => item.kind === 'tool' && item.toolCallId === tool)
+    const call = live.items.find((item) => item.key === tool)
     if (call?.kind !== 'tool') return 'ツールを実行中'
     const target = call.args['target']
     if (call.name === 'contact_agent' && typeof target === 'string')
