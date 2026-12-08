@@ -13,6 +13,7 @@ import { requestBody, textResponse, toolCallResponse, toolResults } from '../tes
 import {
   countRevisionClaims,
   deleteMemoryLedgerByRun,
+  insertTestLegacyRecord,
   insertTestRevisionClaims,
   listAllRevisionClaims,
   listMemoryLedgerByAction,
@@ -52,7 +53,8 @@ describe('consolidation', () => {
     'drains up to 20 bounded batches of $expired expired rows and continues maintenance',
     async ({ expired, remaining }) => {
       const runId = uuidv7()
-      const now = Date.now()
+      // Keep both retention runs in the past so the shared D1 cutoff does not move into tomorrow.
+      const now = Date.now() - 2 * 86_400_000
       const inserts = Array.from({ length: expired }, () =>
         recordLedger(
           db,
@@ -226,7 +228,7 @@ describe('consolidation', () => {
       return textResponse('Consolidated.')
     })
 
-    const result = await memoryAgent().consolidate(now + 1)
+    const result = await memoryAgent().consolidate(Date.now() + 1)
 
     expect(result.scopes).toBeGreaterThanOrEqual(1)
     await expect
@@ -298,10 +300,10 @@ describe('consolidation', () => {
   it('finishes a 201-scope window and picks up intervening changes without gaps', async () => {
     const day = 86_400_000
     const firstRun = Date.now() + 10 * day
-    // The successor includes names below the pending cursor. Its first change falls
-    // exactly on the prior window's upper bound; its last arrives during a missed day.
-    const older = await seedChangedScopes('older', 201, firstRun - 1)
+    // The successor includes names below the pending cursor and starts exactly at its upper bound.
     const daily = changedScopeRun()
+    expect(await daily.run(firstRun - 1)).toEqual([])
+    const older = await seedChangedScopes('older', 201, firstRun - 1)
     expect(await daily.run(firstRun)).toEqual(older.slice(0, 200))
     const newer = await seedChangedScopes('intervening', 200, firstRun)
     const missed = await seedChangedScopes('missed', 1, firstRun + day + 1)
@@ -314,17 +316,72 @@ describe('consolidation', () => {
     expect(await daily.run(firstRun + 4 * day)).toEqual([])
   })
 
+  it('schedules a record whose pre-cutoff write batch commits after the scan', async () => {
+    const day = 86_400_000
+    const cutoff = Date.now() + 30 * day
+    const startedAt = cutoff - 1
+    const agentId = uuidv7()
+    const scope: Scope = `agent:${agentId}`
+    const daily = changedScopeRun()
+    const result = await applyOperation(
+      db,
+      {
+        opId: uuidv7(),
+        jobId: 'late-write',
+        runId: 'late-write',
+        actor: 'test',
+        now: startedAt,
+        beforeBatch: async () => {
+          expect(await daily.run(cutoff)).toEqual([])
+        },
+      },
+      {
+        type: 'write',
+        record: {
+          scope,
+          kind: 'event',
+          content: 'Committed after the scan',
+          origin: 'extraction',
+          sourceAgentId: agentId,
+          observedAt: startedAt,
+        },
+      },
+    )
+    if (result.status !== 'applied') throw new Error(`Unexpected write result: ${result.status}`)
+    expect(await findMemoryRecordById(db, result.recordId)).toMatchObject({ updatedAt: startedAt })
+    expect(await daily.run(cutoff + day)).toEqual([scope])
+    expect(await daily.run(cutoff + 2 * day)).toEqual([])
+  })
+
   it('recovers undated overflow when upgrading a legacy scope cursor', async () => {
     const before = Date.UTC(2000, 0, 10)
-    const older = await seedChangedScopes('legacy', 2, before - 3 * 86_400_000)
+    const updatedAt = before - 3 * 86_400_000
+    const older: Scope[] = []
+    for (const agentId of ['legacy-a', 'legacy-b']) {
+      const scope: Scope = `agent:${agentId}`
+      older.push(scope)
+      await insertTestLegacyRecord(db, {
+        id: uuidv7(),
+        scope,
+        agentId,
+        searchVersion: SEARCH_VERSION,
+        updatedAt,
+      })
+    }
     const daily = changedScopeRun('agent:zzzz')
     expect(await daily.run(before)).toEqual(older)
     expect(await daily.run(before + 86_400_000)).toEqual([])
+    const pending = changedScopeRun({
+      since: updatedAt,
+      pending: { before, after: 'agent:legacy-a' },
+    })
+    expect(await pending.run(before + 86_400_000)).toEqual(['agent:legacy-b'])
+    expect(await pending.run(before + 2 * 86_400_000)).toEqual([])
   })
 })
 
 /** Use real D1 but collect queue admissions instead of triggering hundreds of model calls. */
-function changedScopeRun(initial?: Scope) {
+function changedScopeRun(initial?: Scope | ConsolidationCursor) {
   let cursor: ConsolidationCursor | Scope | undefined = initial
   return {
     async run(now: number) {

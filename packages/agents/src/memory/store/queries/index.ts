@@ -27,6 +27,7 @@ import getNextArchiveSegment from './get_next_archive_segment.sql'
 import getSkill from './get_skill.sql'
 import getTaskProgress from './get_task_progress.sql'
 import insertArchiveSegment from './insert_archive_segment.sql'
+import insertConsolidationCutoff from './insert_consolidation_cutoff.sql'
 import insertExtractionCheckpoint from './insert_extraction_checkpoint.sql'
 import insertJobFailure from './insert_job_failure.sql'
 import insertMemoryConflict from './insert_memory_conflict.sql'
@@ -101,6 +102,7 @@ export const queries = {
   getSkill,
   getTaskProgress,
   insertArchiveSegment,
+  insertConsolidationCutoff,
   insertExtractionCheckpoint,
   insertJobFailure,
   insertMemoryConflict,

@@ -464,7 +464,11 @@ In code, it does the following, deleting in small batches:
   even past ineligible rows. Cleanup invalidates only when the owner's applied subscriptions
   include the required record's space, rechecking the target at commit;
 - archives skills unused for 30 days and completed `task_progress` checkpoints older than 30 days;
-- enqueues up to 200 changed scopes in scope order. The first run looks back one day. An unfinished
+- enqueues up to 200 changed scopes in scope order. The first run looks back one day. Each
+  window is closed in D1 before its first page is read. Record inserts and revisions take their
+  consolidation marker in the write batch, never earlier than the latest cutoff. A queued write
+  that commits after the scan therefore stays eligible; prompt use and search reindexing do not
+  mark records. Records predating the marker keep their `updated_at` position. An unfinished
   time window keeps both endpoints and the last scope across runs. The next window starts at the
   previous window's exclusive end, including when cron runs late; finishing a backlog can use the
   remaining budget for newer changes. A legacy scope-only cursor has no time bound, so the first

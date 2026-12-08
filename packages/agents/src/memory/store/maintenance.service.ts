@@ -8,6 +8,7 @@
 import { parseScope } from './db.ts'
 import type { MemoryDb } from './db.ts'
 import {
+  advanceConsolidationCutoff,
   changedScopes,
   CONSOLIDATION_RECORD_LIMIT,
   consolidationRecords,
@@ -23,6 +24,7 @@ import { sharedSourceChanged, sharedSourceFence } from './records.repository.ts'
 import { applyPlan } from './records.service.ts'
 
 export {
+  advanceConsolidationCutoff,
   changedScopes,
   CONSOLIDATION_RECORD_LIMIT,
   consolidationRecords,

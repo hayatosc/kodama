@@ -8,6 +8,7 @@
 import type { MemoryJob } from './jobs.ts'
 import type { MemoryDb, Scope } from './store/db.ts'
 import {
+  advanceConsolidationCutoff,
   changedScopes,
   SCOPES_PER_DAY,
   forgetOldClaims,
@@ -84,6 +85,7 @@ async function enqueueChangedScopes(deps: DailyConsolidationDeps): Promise<numbe
     typeof stored === 'string' ? { since: 0 } : (stored ?? { since: now - DAY_MS })
   // A failed first enqueue must not reset the starting time to tomorrow's moving window.
   if (stored === undefined) await deps.writeCursor(cursor)
+  await advanceConsolidationCutoff(db, Math.max(now, cursor.pending?.before ?? cursor.since))
   const scopes = new Set<Scope>()
   // At most the unfinished window and its successor, with one shared daily budget.
   while (cursor.since < now) {

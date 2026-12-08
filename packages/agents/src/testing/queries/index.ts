@@ -21,6 +21,7 @@ import insertLeasedCredential from './insert_leased_credential.sql'
 import insertMcpOauthTransactionWithStatus from './insert_mcp_oauth_transaction_with_status.sql'
 import insertMcpRequestWithStatus from './insert_mcp_request_with_status.sql'
 import insertTestLedgerRows from './insert_test_ledger_rows.sql'
+import insertTestLegacyRecord from './insert_test_legacy_record.sql'
 import insertTestRevisionClaims from './insert_test_revision_claims.sql'
 import insertTestSkills from './insert_test_skills.sql'
 import listActiveRecordsByScope from './list_active_records_by_scope.sql'
@@ -124,6 +125,7 @@ export const queries = {
   insertMcpOauthTransactionWithStatus,
   insertMcpRequestWithStatus,
   insertTestLedgerRows,
+  insertTestLegacyRecord,
   insertTestRevisionClaims,
   insertTestSkills,
   listActiveRecordsByScope,

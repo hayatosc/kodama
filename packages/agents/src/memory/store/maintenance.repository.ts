@@ -21,6 +21,11 @@ const RESEGMENT_ROWS = 50
 /** Rows one maintenance step touches to stay within D1 invocation limits. */
 const BATCH_ROWS = 500
 
+/** Fence the scan in D1 before reading its first page; subsequent writes cannot enter it. */
+export async function advanceConsolidationCutoff(db: MemoryDb, before: number): Promise<void> {
+  await queries.insertConsolidationCutoff.run(db, { before })
+}
+
 /** One ordered page of scopes changed in the fixed half-open interval [since, before). */
 export async function changedScopes(
   db: MemoryDb,
