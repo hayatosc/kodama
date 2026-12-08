@@ -72,11 +72,9 @@ export async function resegmentRecords(db: MemoryDb): Promise<number> {
   return rows.length
 }
 
-/**
- * Delete revision claims older than the rollback window.
- */
-export async function forgetOldClaims(db: MemoryDb, before: number): Promise<void> {
-  await queries.deleteOldRevisionClaims.run(db, { before })
+/** Delete one batch of revision claims older than `before` and return its size. */
+export function forgetOldClaims(db: MemoryDb, before: number): Promise<number> {
+  return runChanges(db, queries.deleteOldRevisionClaims, { before, limit: BATCH_ROWS })
 }
 
 /**

@@ -11,7 +11,9 @@ import { seedOnce } from '../testing/management.ts'
 import { activeContents, db, memoryAgent, parameterLimitedDb } from '../testing/memory.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from '../testing/model.ts'
 import {
+  countRevisionClaims,
   deleteMemoryLedgerByRun,
+  insertTestRevisionClaims,
   listAllRevisionClaims,
   listMemoryLedgerByAction,
   listMemoryLedgerByRun,
@@ -19,7 +21,7 @@ import {
 } from '../testing/test-db.repository.ts'
 import { consolidateDaily, LEDGER_RETENTION_MS } from './consolidation.service.ts'
 import type { Scope } from './store/db.ts'
-import { changedScopes } from './store/maintenance.service.ts'
+import { changedScopes, forgetOldClaims } from './store/maintenance.service.ts'
 import { findMemoryRecordById, insertMemoryRecordStatement } from './store/records.repository.ts'
 import { applyOperation } from './store/records.service.ts'
 import { searchMemory } from './store/search.service.ts'
@@ -99,6 +101,44 @@ describe('consolidation', () => {
       }
     },
   )
+
+  it('pages expired revision claims across daily runs without deleting retained claims', async () => {
+    const expired = uuidv7()
+    const retained = uuidv7()
+    const now = LEDGER_RETENTION_MS + 1
+    const nextDay = now + 86_400_000
+    // Bulk fixture claims have claimed_at = 0. The retained claim reaches (but does not
+    // cross) the rollback boundary on the second day.
+    await insertTestRevisionClaims(db, { target: 'record', targetId: expired, count: 10_501 })
+    await claimRevision(
+      db,
+      {
+        opId: uuidv7(),
+        jobId: 'seed',
+        runId: 'seed',
+        actor: 'test',
+        now: nextDay - LEDGER_RETENTION_MS,
+      },
+      'record',
+      retained,
+      1,
+    ).run()
+    const consolidate = (at: number) =>
+      consolidateDaily({
+        db: parameterLimitedDb,
+        now: at,
+        forgetSettledJobs: async () => 0,
+        enqueue: async () => {},
+        ...noCursor,
+      })
+    expect(await forgetOldClaims(parameterLimitedDb, now - LEDGER_RETENTION_MS)).toBe(500)
+    await consolidate(now)
+    expect(await countRevisionClaims(db, expired)).toBe(1)
+    expect(await countRevisionClaims(db, retained)).toBe(1)
+    await consolidate(nextDay)
+    expect(await countRevisionClaims(db, expired)).toBe(0)
+    expect(await countRevisionClaims(db, retained)).toBe(1)
+  })
 
   it('drains settled jobs until empty but caps work when a backlog remains', async () => {
     const now = Date.now()

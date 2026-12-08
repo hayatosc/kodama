@@ -1,2 +1,7 @@
 DELETE FROM revision_claims
-WHERE claimed_at < :before;
+WHERE rowid IN (
+  SELECT rowid FROM revision_claims
+  WHERE claimed_at < :before
+  ORDER BY claimed_at
+  LIMIT :limit
+);

@@ -57,7 +57,9 @@ export async function consolidateDaily(deps: DailyConsolidationDeps): Promise<{ 
   for (let batch = 0; batch < RETENTION_BATCHES_PER_DAY; batch += 1) {
     if ((await forgetOldLedger(db, now - LEDGER_RETENTION_MS)) === 0) break
   }
-  await forgetOldClaims(db, now - LEDGER_RETENTION_MS)
+  for (let batch = 0; batch < RETENTION_BATCHES_PER_DAY; batch += 1) {
+    if ((await forgetOldClaims(db, now - LEDGER_RETENTION_MS)) === 0) break
+  }
   await resegmentRecords(db)
   await invalidateOverridesOfRequired(db, runId, now)
   await curateSkills(db, runId, now)
