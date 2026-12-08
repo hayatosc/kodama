@@ -4,7 +4,13 @@
  */
 import * as v from 'valibot'
 import { oauthTokenExpiry } from '../../lib/oauth-token-expiry.ts'
-import { MCP_INITIALIZE_PARAMS, MCP_REQUEST_HEADERS, mcpEndpoint } from '../connection/transport.ts'
+import {
+  MCP_INITIALIZE_PARAMS,
+  MCP_REQUEST_HEADERS,
+  closeMcpSession,
+  mcpEndpoint,
+  validMcpSessionId,
+} from '../connection/transport.ts'
 import { decodeUtf8, parseJson, readBody } from '../../tools/web/stream.ts'
 
 const https = v.pipe(
@@ -162,6 +168,13 @@ export async function discoverMcpOAuth(
     })
     const header = challenge.headers.get('WWW-Authenticate')
     await challenge.body?.cancel().catch(() => undefined)
+    const sessionId = challenge.headers.get('MCP-Session-Id')
+    if (challenge.ok && validMcpSessionId(sessionId))
+      await closeMcpSession(
+        { endpoint: resourceUrl.href, sessionId },
+        async () => undefined,
+        bounded,
+      )
     const parameters = bearerParameters(header ?? '')
     const hint = parameters.get('resource_metadata')
     const challengedScope =
@@ -290,6 +303,7 @@ export async function exchangeMcpToken(
     const { body, headers } = mcpClientAuthentication(client, secret)
     for (const [key, value] of Object.entries(fields)) body.set(key, value)
     signal.throwIfAborted()
+    const startedAt = Date.now()
     const response = await fetch(mcpOAuthEndpoint(endpoint), {
       method: 'POST',
       redirect: 'error',
@@ -304,7 +318,7 @@ export async function exchangeMcpToken(
     }
     const token = v.parse(tokenSchema, parseJson(decodeUtf8(bytes)))
     const expiresAt =
-      token.expires_in === undefined ? null : oauthTokenExpiry(Date.now(), token.expires_in)
+      token.expires_in === undefined ? null : oauthTokenExpiry(startedAt, token.expires_in)
     if (expiresAt === undefined) throw new Error('mcp_auth_outcome_unknown')
     return { ...token, expiresAt }
   } catch (error) {

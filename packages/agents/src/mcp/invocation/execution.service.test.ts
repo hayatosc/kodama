@@ -17,6 +17,8 @@ import {
 } from '../../testing/management.ts'
 import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
+import * as refresh from '../authorization/refresh.service.ts'
+import * as catalog from '../registration/catalog.service.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
 import { putMcpBearer } from '../authorization/vault.service.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
@@ -127,6 +129,53 @@ it('loads only assigned pinned definitions after eviction and envelopes external
   expect(test.observedOutput()).toContain('External fixture data')
   expect(test.observedOutput()).not.toContain('fixture-token')
 })
+
+it.each(['POST', 'DELETE'])(
+  'does not dispatch a bearer expiring during the final %s selection guard',
+  async (method) => {
+    const test = await fixture()
+    const now = Date.now()
+    using clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    const authorize = refresh.authorizeMcp
+    const guard = catalog.guardMcpSelection
+    using selection = vi.spyOn(catalog, 'guardMcpSelection')
+    let reachedFinalGuard = false
+    using authorization = vi.spyOn(refresh, 'authorizeMcp').mockImplementation(async (...args) => {
+      const token = await authorize(...args)
+      if ((method === 'DELETE') !== (args[6] === 'cleanup')) return token
+      selection.mockImplementationOnce(async (...check) => {
+        const target = await guard(...check)
+        clock.mockReturnValue(now + 1)
+        reachedFinalGuard = true
+        return target
+      })
+      return { ...token, expiresAt: now + 1 }
+    })
+    vi.mocked(fetch).mockClear()
+    const requestId = `final-guard-${method}`
+    await exports.default.sendMessage(test.agentId, {
+      requestId,
+      content: 'Read the selected source',
+    })
+    await waitForAnswer(test.agentId, requestId)
+    expect(authorization).toHaveBeenCalled()
+    expect(reachedFinalGuard).toBe(true)
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(
+          ([url, options]) => url === test.server.endpoint && options?.method === method,
+        ),
+    ).toEqual([])
+    await runInDurableObject(env.AGENTS.getByName(test.agentId), async (_agent, state) => {
+      expect(listAllMcpCalls(await openLocalDb(state.storage))).toMatchObject([
+        method === 'POST'
+          ? { state: 'failed', failure: 'mcp_unavailable' }
+          : { state: 'succeeded' },
+      ])
+    })
+  },
+)
 
 it('journals malformed structured content as failed without presenting the remote value', async () => {
   const test = await fixture(false, 1, { content: [], structuredContent: 'invalid-fixture-value' })

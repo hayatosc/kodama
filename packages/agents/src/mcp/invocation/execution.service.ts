@@ -15,6 +15,7 @@ import type { ManagementDb } from '../../control-plane/db.ts'
 import type { AgentSettings, McpToolSelection } from '../../protocol.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
 import { closeMcpSession, mcpRequest, openMcpSession } from '../connection/transport.ts'
+import type { McpAuthorization } from '../connection/transport.ts'
 import { guardMcpSelection, mcpDefinition } from '../registration/catalog.service.ts'
 import { markMcpStale, mcpCatalogNotices } from '../registration/notifications.service.ts'
 import { beginMcpCall, finishMcpCall, mcpRecoveryEpoch, pruneMcpCalls } from './calls.service.ts'
@@ -109,7 +110,7 @@ export function createMcpCall(
       }
       const target = await check()
       const runId = mcpRecoveryEpoch(store, operatorEntry ? String(operatorEntry.id) : undefined)
-      const authorize = async (sendSignal: AbortSignal) => {
+      const authorize: McpAuthorization = async (sendSignal, purpose) => {
         const current = await check()
         if (current.endpoint !== target.endpoint) throw new Error('mcp_auth_binding_changed')
         const token = await authorizeMcp(
@@ -119,6 +120,7 @@ export function createMcpCall(
           selected.credentialId,
           target.endpoint,
           sendSignal,
+          purpose,
           agentId,
         )
         // A refresh can yield; check again immediately before transport sends the token.

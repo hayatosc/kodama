@@ -10,6 +10,7 @@ import { credentialFingerprint, encryptCredential } from '../../credentials/encr
 import { releaseCredentialLease } from '../../credentials/vault.repository.ts'
 import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
+import type { McpAuthorizationPurpose } from '../connection/transport.ts'
 import { requireMcpTransition } from '../registration/catalog.repository.ts'
 import { exchangeMcpToken, mcpClientAuthentication } from './oauth-http.ts'
 import {
@@ -50,25 +51,31 @@ export async function authorizeMcp(
   credentialId: string,
   endpoint: string,
   signal: AbortSignal,
+  purpose: McpAuthorizationPurpose = 'request',
   agentId?: string,
-): Promise<{ access: string; revision: number }> {
+): Promise<{ access: string; expiresAt: number | null; revision: number }> {
   signal.throwIfAborted()
   if (agentId) await mcpAgentGrant(db, agentId, credentialId)
   const stored = await mcpToken(db, kek, serverId, credentialId)
   if (endpoint !== stored.value.endpoint) throw new Error('mcp_auth_binding_changed')
   const { row, value } = stored
   const now = Date.now()
+  const token = { access: value.access, expiresAt: value.expiresAt, revision: row.revision }
+  if (purpose === 'cleanup') {
+    if (row.leaseId || (value.expiresAt !== null && value.expiresAt <= now))
+      throw new Error('mcp_unavailable')
+    return token
+  }
   if (row.leaseId) {
     if (row.leaseExpiresAt === null || row.leaseExpiresAt <= now) {
       await markMcpCredentialsStaleLease(db, credentialId, row.revision, row.leaseId)
       throw new Error('mcp_reauth_required')
     }
     await waitForRefresh(signal)
-    return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, agentId)
+    return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, purpose, agentId)
   }
   const refreshWindow = value.kind === 'mcp_oauth' && value.refresh ? 30_000 : 0
-  if (value.expiresAt === null || value.expiresAt > now + refreshWindow)
-    return { access: value.access, revision: row.revision }
+  if (value.expiresAt === null || value.expiresAt > now + refreshWindow) return token
   if (value.kind !== 'mcp_oauth' || !value.refresh) {
     await markMcpAuthFailure(db, {
       reason: 'reauth_required',
@@ -87,7 +94,7 @@ export async function authorizeMcp(
   })
   if (claimedChanges === 0) {
     await waitForRefresh(signal)
-    return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, agentId)
+    return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, purpose, agentId)
   }
   let current: Awaited<ReturnType<typeof mcpToken>>
   let exchangeStarted = false
@@ -161,7 +168,11 @@ export async function authorizeMcp(
   // Persistence can outlast a short access token. A later call can use the saved rotation.
   if (current.value.expiresAt !== null && current.value.expiresAt <= Date.now())
     throw new Error('mcp_unavailable')
-  return { access: current.value.access, revision: current.row.revision }
+  return {
+    access: current.value.access,
+    expiresAt: current.value.expiresAt,
+    revision: current.row.revision,
+  }
 }
 
 /** A failed resource request never triggers consent or replay; persist only its safe auth classification. */

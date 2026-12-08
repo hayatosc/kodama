@@ -13,6 +13,7 @@ import {
   updateCredentialLease,
   updateMcpServerRevision,
 } from '../../testing/test-db.repository.ts'
+import type { McpAuthorization } from '../connection/transport.ts'
 import { closeMcpSession, MCP_PROTOCOL, mcpRequest } from '../connection/transport.ts'
 import { registerMcpCatalog } from '../registration/catalog.service.ts'
 import { mcpLoopbackRedirect } from './oauth-http.ts'
@@ -121,6 +122,51 @@ afterEach(() => {
 })
 
 describe('MCP OAuth transactions', () => {
+  it.each([
+    { status: 200, id: 'probe-session', cleanup: true },
+    { status: 200, id: 'x'.repeat(257), cleanup: false },
+    { status: 200, id: 'invalid space', cleanup: false },
+    { status: 401, id: 'untrusted', cleanup: false },
+  ])(
+    'only closes a successful probe with a valid session (status=$status, cleanup=$cleanup)',
+    async ({ status, id, cleanup }) => {
+      const { server, fetcher } = await setup()
+      fetcher.mockResolvedValueOnce(
+        new Response(null, {
+          status,
+          headers: {
+            'MCP-Session-Id': id,
+            'WWW-Authenticate': `Bearer resource_metadata="${new URL(server.endpoint).origin}/metadata"`,
+          },
+        }),
+      )
+      // Drive the cleanup deadline without waiting a real second or aborting discovery.
+      const deadline = new AbortController()
+      const timeout = AbortSignal.timeout.bind(AbortSignal)
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
+        ms === 1_000 ? deadline.signal : timeout(ms),
+      )
+      if (cleanup)
+        fetcher.mockImplementationOnce(async (_url, options) => {
+          deadline.abort()
+          options?.signal?.throwIfAborted()
+          throw new Error('Unexpected live cleanup signal')
+        })
+      const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+      expect(started.authorizationUrl).toBeTruthy()
+      const deletes = fetcher.mock.calls.filter(([, options]) => options?.method === 'DELETE')
+      expect(deletes).toHaveLength(cleanup ? 1 : 0)
+      if (cleanup) {
+        expect(deletes[0]?.[0]).toBe(server.endpoint)
+        const options = deletes[0]?.[1]
+        expect(options?.redirect).toBe('error')
+        expect(options?.signal?.aborted).toBe(true)
+        expect(new Headers(options?.headers).get('MCP-Session-Id')).toBe(id)
+        expect(new Headers(options?.headers).has('Authorization')).toBe(false)
+      }
+    },
+  )
+
   it.each([
     { override: undefined, grant: 'read write', scope: 'read write', accepted: true },
     { override: undefined, grant: 'read write admin', scope: 'read write', accepted: false },
@@ -662,41 +708,106 @@ describe('MCP OAuth transactions', () => {
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(2)
   })
 
-  it('keeps a committed rotation but does not send an access token expired during persistence', async () => {
-    const { server, fetcher, credentialId } = await connectedFixture()
-    const now = Date.now() + 3_600_000
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
-    const save = vaultRepository.saveMcpCredentialRefresh
-    vi.spyOn(vaultRepository, 'saveMcpCredentialRefresh').mockImplementationOnce(
-      async (...args) => {
-        const changes = await save(...args)
-        clock.mockReturnValue(now + 1000)
-        return changes
-      },
-    )
-    fetcher.mockClear().mockResolvedValueOnce(
-      Response.json({
-        access_token: 'short-access',
-        refresh_token: 'rotated-refresh',
-        token_type: 'Bearer',
-        expires_in: 1,
-      }),
-    )
-    const authorize = (signal: AbortSignal) =>
-      authorizeMcp(management, kek, server.serverId, credentialId, server.endpoint, signal)
-    const session = { endpoint: server.endpoint, nextId: 1, bytes: 0, stale: false }
-    const signal = new AbortController().signal
-    await expect(mcpRequest(session, 'tools/list', {}, authorize, signal)).rejects.toThrow(
-      'mcp_unavailable',
-    )
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([`${issuer}token`])
-    const stored = await mcpToken(management, kek, server.serverId, credentialId)
-    expect(stored.row).toMatchObject({ status: 'active', revision: 2, leaseId: null })
-    expect(stored.value).toMatchObject({ refresh: 'rotated-refresh', expiresAt: now + 1000 })
-    await expect(authorize(signal)).resolves.toMatchObject({ revision: 3 })
-    const form = fetcher.mock.calls[1]?.[1]?.body
-    expect(form instanceof URLSearchParams && form.get('refresh_token')).toBe('rotated-refresh')
-  })
+  it.each(['response body', 'persistence'])(
+    'keeps a committed rotation but does not send an access token expired during %s',
+    async (delay) => {
+      const { server, fetcher, credentialId } = await connectedFixture()
+      const now = Date.now() + 3_600_000
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+      if (delay === 'persistence') {
+        const save = vaultRepository.saveMcpCredentialRefresh
+        vi.spyOn(vaultRepository, 'saveMcpCredentialRefresh').mockImplementationOnce(
+          async (...args) => {
+            const changes = await save(...args)
+            clock.mockReturnValue(now + 1000)
+            return changes
+          },
+        )
+      }
+      fetcher.mockClear().mockImplementationOnce(
+        async () =>
+          new Response(
+            new ReadableStream({
+              pull(controller) {
+                if (delay === 'response body') clock.mockReturnValue(now + 2000)
+                controller.enqueue(
+                  new TextEncoder().encode(
+                    JSON.stringify({
+                      access_token: 'short-access',
+                      refresh_token: 'rotated-refresh',
+                      token_type: 'Bearer',
+                      expires_in: 1,
+                    }),
+                  ),
+                )
+                controller.close()
+              },
+            }),
+          ),
+      )
+      const authorize = (signal: AbortSignal) =>
+        authorizeMcp(management, kek, server.serverId, credentialId, server.endpoint, signal)
+      const session = { endpoint: server.endpoint, nextId: 1, bytes: 0, stale: false }
+      const signal = new AbortController().signal
+      await expect(mcpRequest(session, 'tools/list', {}, authorize, signal)).rejects.toThrow(
+        'mcp_unavailable',
+      )
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual([`${issuer}token`])
+      const stored = await mcpToken(management, kek, server.serverId, credentialId)
+      expect(stored.row).toMatchObject({ status: 'active', revision: 2, leaseId: null })
+      expect(stored.value).toMatchObject({ refresh: 'rotated-refresh', expiresAt: now + 1000 })
+      await expect(authorize(signal)).resolves.toMatchObject({ revision: 3 })
+      const form = fetcher.mock.calls[1]?.[1]?.body
+      expect(form instanceof URLSearchParams && form.get('refresh_token')).toBe('rotated-refresh')
+    },
+  )
+
+  it.each(['refresh window', 'expired', 'active lease', 'stale lease'])(
+    'never mutates credentials when closing a session during %s',
+    async (state) => {
+      const { server, fetcher, credentialId } = await connectedFixture()
+      const { value } = await mcpToken(management, kek, server.serverId, credentialId)
+      if (value.expiresAt === null) throw new Error('Expected expiry')
+      const now = state === 'expired' ? value.expiresAt : value.expiresAt - 1
+      vi.spyOn(Date, 'now').mockReturnValue(now)
+      const leaseId = state.endsWith('lease') ? 'rotation' : null
+      if (leaseId)
+        await updateCredentialLease(management, {
+          credentialId,
+          leaseId,
+          leaseExpiresAt: state === 'stale lease' ? now - 1 : now + 1,
+        })
+      fetcher.mockClear()
+      await closeMcpSession(
+        { endpoint: server.endpoint, sessionId: 'cleanup' },
+        (signal, purpose) =>
+          authorizeMcp(
+            management,
+            kek,
+            server.serverId,
+            credentialId,
+            server.endpoint,
+            signal,
+            purpose,
+          ),
+      )
+      expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
+      expect(
+        fetcher.mock.calls.map(([url, options]) => [
+          url,
+          options?.method,
+          new Headers(options?.headers).get('Authorization'),
+        ]),
+      ).toEqual(
+        state === 'refresh window' ? [[server.endpoint, 'DELETE', 'Bearer access-fixture']] : [],
+      )
+      expect(await findCredentialById(management, credentialId)).toMatchObject({
+        status: 'active',
+        revision: 1,
+        leaseId,
+      })
+    },
+  )
 
   it('uses a short-lived non-refreshable token until actual expiry without refreshing', async () => {
     const { server, fetcher } = await setup()
@@ -722,7 +833,10 @@ describe('MCP OAuth transactions', () => {
         server.endpoint,
         new AbortController().signal,
       )
-    await expect(authorize()).resolves.toMatchObject({ access: 'short-lived' })
+    await expect(authorize()).resolves.toMatchObject({
+      access: 'short-lived',
+      expiresAt: value.expiresAt,
+    })
     clock.mockReturnValue(value.expiresAt)
     await expect(authorize()).rejects.toThrow('mcp_reauth_required')
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
@@ -771,8 +885,8 @@ describe('MCP OAuth transactions', () => {
       ),
     )
     expect(values).toEqual([
-      { access: 'rotated-access', revision: 2 },
-      { access: 'rotated-access', revision: 2 },
+      { access: 'rotated-access', revision: 2, expiresAt: expect.any(Number) },
+      { access: 'rotated-access', revision: 2, expiresAt: expect.any(Number) },
     ])
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(2)
     const stored = await mcpToken(management, kek, server.serverId, completed.credentialId)
@@ -826,7 +940,7 @@ describe('MCP OAuth transactions', () => {
         if (!original) throw new Error('Missing fixture')
         return original(input, options)
       })
-      const authorize = async (signal: AbortSignal) => ({
+      const authorize: McpAuthorization = async (signal, purpose) => ({
         ...(await authorizeMcp(
           management,
           kek,
@@ -834,6 +948,7 @@ describe('MCP OAuth transactions', () => {
           completed.credentialId,
           server.endpoint,
           signal,
+          purpose,
         )),
         onAuthenticationFailure: (failure: string, revision: number) =>
           markMcpAuthenticationFailure(
@@ -858,7 +973,7 @@ describe('MCP OAuth transactions', () => {
       await sent.promise
       // A concurrent caller refreshes while the resource still owes revision 1 a response.
       vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
-      const rotation = authorize(AbortSignal.timeout(5_000))
+      const rotation = authorize(AbortSignal.timeout(5_000), 'request')
       await exchangeStarted.promise
       if (order === 'before') {
         response.resolve(new Response(null, { status }))
@@ -931,7 +1046,11 @@ describe('MCP OAuth transactions', () => {
           return erased
         }
         allowRotation.resolve()
-        expect(await refreshing).toEqual({ access: 'rotated-access', revision: 2 })
+        expect(await refreshing).toEqual({
+          access: 'rotated-access',
+          revision: 2,
+          expiresAt: expect.any(Number),
+        })
         return batch(statements)
       })
       expect(await disconnectMcp(management, kek, server.serverId, credentialId)).toEqual({
@@ -1364,7 +1483,7 @@ describe('MCP OAuth transactions', () => {
         server.endpoint,
         AbortSignal.timeout(1000),
       ),
-    ).toEqual({ access: 'bearer-fixture', revision: 1 })
+    ).toEqual({ access: 'bearer-fixture', revision: 1, expiresAt: null })
     expect(await disconnectMcp(management, kek, server.serverId, created.credentialId)).toEqual({
       status: 'revoked',
       externalRevocation: 'unavailable',

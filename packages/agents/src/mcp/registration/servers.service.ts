@@ -15,6 +15,7 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
 import { mcpToken } from '../authorization/vault.service.ts'
 import { closeMcpSession, listMcpTools, openMcpSession } from '../connection/transport.ts'
+import type { McpAuthorization } from '../connection/transport.ts'
 import {
   commitMcpAssignStatement,
   commitMcpServerRevisionStatement,
@@ -92,7 +93,7 @@ export async function discoverMcp(
 ) {
   const server = await mcpServer(call.db, serverId)
   const signal = AbortSignal.timeout(10_000)
-  const authorize = async (sendSignal: AbortSignal) => {
+  const authorize: McpAuthorization = async (sendSignal, purpose) => {
     const authorizationSignal = AbortSignal.any([signal, sendSignal])
     const current = await mcpServer(call.db, serverId)
     if (current.revision !== server.revision) throw new Error('mcp_server_changed')
@@ -105,6 +106,7 @@ export async function discoverMcp(
       credentialId,
       server.endpoint,
       authorizationSignal,
+      purpose,
     )
     authorizationSignal.throwIfAborted()
     return {

@@ -40,15 +40,33 @@ export interface McpSession {
   bytes: number
 }
 
+/** Cleanup must not rotate or change the state of a credential. */
+export type McpAuthorizationPurpose = 'request' | 'cleanup'
+
 /** Reauthorize immediately before every send; the callback must check the live grant and binding. */
-export type McpAuthorization = (signal: AbortSignal) => Promise<
+export type McpAuthorization = (
+  signal: AbortSignal,
+  purpose: McpAuthorizationPurpose,
+) => Promise<
   | {
       access: string
+      expiresAt: number | null
       revision: number
       onAuthenticationFailure?: (failure: string, revision: number) => Promise<void>
     }
   | undefined
 >
+
+function setMcpBearer(headers: Headers, token: Awaited<ReturnType<McpAuthorization>>) {
+  if (token === undefined) return
+  if (token.expiresAt !== null && token.expiresAt <= Date.now()) throw new Error('mcp_unavailable')
+  headers.set('Authorization', `Bearer ${token.access}`)
+}
+
+/** Session IDs from initialization are bounded visible ASCII before reuse as a header. */
+export function validMcpSessionId(value: string | null): value is string {
+  return value !== null && /^[\x21-\x7e]{1,256}$/u.test(value)
+}
 
 /** Initialize with no sampling, roots, elicitation, or other client capabilities. */
 export async function openMcpSession(
@@ -99,11 +117,11 @@ export async function mcpRequest(
   }
   if (body.length > MCP_MAX_BYTES || new TextEncoder().encode(body).byteLength > MCP_MAX_BYTES)
     throw new Error('mcp_request_limit')
-  const token = await authorize(signal)
+  const token = await authorize(signal, 'request')
   signal.throwIfAborted()
   const headers = new Headers(MCP_REQUEST_HEADERS)
-  if (token !== undefined) headers.set('Authorization', `Bearer ${token.access}`)
   if (session.sessionId !== undefined) headers.set('MCP-Session-Id', session.sessionId)
+  setMcpBearer(headers, token)
   let response: Response
   try {
     response = await fetch(session.endpoint, {
@@ -133,7 +151,7 @@ export async function mcpRequest(
   const receivedSession = response.headers.get('MCP-Session-Id')
   if (receivedSession !== null) {
     if (
-      !/^[\x21-\x7e]{1,256}$/u.test(receivedSession) ||
+      !validMcpSessionId(receivedSession) ||
       (session.sessionId !== undefined && session.sessionId !== receivedSession)
     ) {
       await response.body?.cancel().catch(() => undefined)
@@ -277,19 +295,21 @@ export async function listMcpTools(
 
 /** Best-effort cleanup cannot change a completed call's outcome and never retries a call. */
 export async function closeMcpSession(
-  session: McpSession,
+  session: Pick<McpSession, 'endpoint' | 'sessionId'>,
   authorize: McpAuthorization,
+  parentSignal?: AbortSignal,
 ): Promise<void> {
   if (!session.sessionId) return
   try {
-    const signal = AbortSignal.timeout(1_000)
-    const token = await authorize(signal)
+    const timeout = AbortSignal.timeout(1_000)
+    const signal = parentSignal ? AbortSignal.any([parentSignal, timeout]) : timeout
+    const token = await authorize(signal, 'cleanup')
     signal.throwIfAborted()
     const headers = new Headers({
       'MCP-Session-Id': session.sessionId,
       'MCP-Protocol-Version': MCP_PROTOCOL,
     })
-    if (token !== undefined) headers.set('Authorization', `Bearer ${token.access}`)
+    setMcpBearer(headers, token)
     const response = await fetch(session.endpoint, {
       method: 'DELETE',
       headers,
