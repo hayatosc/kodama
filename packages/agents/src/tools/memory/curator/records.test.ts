@@ -331,7 +331,48 @@ describe('consolidation tools', () => {
     })
   })
 
-  it('validates and preserves a shared override when superseding the local instruction', async () => {
+  it.each([false, true])(
+    'inherits an omitted override on a content edit (shared instruction required=%s)',
+    async (required) => {
+      const owner = uuidv7()
+      const scope = `agent:${owner}` as const
+      const space = `team-${owner}`
+      const sharedText = 'Reply in English'
+      const content = 'Reply in formal Japanese'
+      const overrides = await write({
+        scope: `shared:${space}`,
+        sourceAgentId: 'memory',
+        kind: 'instruction',
+        content: sharedText,
+        required,
+      })
+      const oldId = await write({
+        scope,
+        sourceAgentId: owner,
+        kind: 'instruction',
+        content: 'Reply in Japanese',
+        overrides,
+      })
+      const { outputs } = await runScriptedJob({ kind: 'consolidate', scope, day }, [
+        {
+          name: 'memory_supersede',
+          arguments: { oldId, oldRevision: 1, kind: 'instruction', content },
+        },
+      ])
+      const replacement = (await record(oldId))?.supersededBy
+      expect(outputs).toEqual([`applied ${replacement}`])
+      expect(await record(replacement ?? '')).toMatchObject({
+        status: 'active',
+        content,
+        overrides,
+      })
+      const prompt = await renderedAlwaysLoaded(owner, [space])
+      expect(prompt).toContain(required ? sharedText : content)
+      expect(prompt).not.toContain(required ? content : sharedText)
+    },
+  )
+
+  it('validates an explicit retarget when superseding the local instruction', async () => {
     const owner = uuidv7()
     const scope = `agent:${owner}` as const
     const space = `team-${owner}`
@@ -339,6 +380,12 @@ describe('consolidation tools', () => {
       scope: `shared:${space}`,
       kind: 'instruction',
       content: 'Use the team default',
+      sourceAgentId: 'memory',
+    })
+    const revisedTarget = await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: 'Use the alternate default',
       sourceAgentId: 'memory',
     })
     const oldId = await write({
@@ -351,16 +398,17 @@ describe('consolidation tools', () => {
     const args = { oldId, oldRevision: 1, kind: 'instruction', content: 'Keep the local exception' }
     const { outputs } = await runScriptedJob({ kind: 'consolidate', scope, day }, [
       { name: 'memory_supersede', arguments: { ...args, overrides: '' } },
-      { name: 'memory_supersede', arguments: { ...args, overrides: shared } },
+      { name: 'memory_supersede', arguments: { ...args, overrides: revisedTarget } },
     ])
     expect(outputs[0]).toContain('overrides')
     expect(outputs[1]).toMatch(/^applied /)
     const replaced = await record(oldId)
     expect(replaced?.status).toBe('superseded')
-    expect(await record(replaced?.supersededBy ?? '')).toMatchObject({ overrides: shared })
+    expect(await record(replaced?.supersededBy ?? '')).toMatchObject({ overrides: revisedTarget })
     const prompt = await renderedAlwaysLoaded(owner, [space])
     expect(prompt).toContain(args.content)
-    expect(prompt).not.toContain('Use the team default')
+    expect(prompt).toContain('Use the team default')
+    expect(prompt).not.toContain('Use the alternate default')
   })
 
   it('refuses list_records and shared_write outside a consolidate job', async () => {

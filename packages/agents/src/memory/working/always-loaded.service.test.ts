@@ -121,6 +121,13 @@ describe('always-loaded cache revisions', () => {
       content,
       sourceAgentId: agentId,
     })
+    const alternate = 'Use the shared test procedure'
+    const alternateId = await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: alternate,
+      sourceAgentId: agentId,
+    })
     await runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
       let clock = Date.now()
@@ -154,10 +161,12 @@ describe('always-loaded cache revisions', () => {
         type: 'supersede',
         oldId: first.recordId,
         oldRevision: 1,
-        record: { ...event, content: 'Second event' },
+        record: { ...event, content: 'Second event', overrides: alternateId },
       })
       if (second.status !== 'applied') throw new Error('Expected replacement')
-      expect(await prompt()).toContain(content)
+      const retargeted = await prompt()
+      expect(retargeted).toContain(content)
+      expect(retargeted).not.toContain(alternate)
       const third = await applyOperation(db, context(clock), {
         type: 'supersede',
         oldId: second.recordId,

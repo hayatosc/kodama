@@ -232,16 +232,20 @@ export async function planSupersede(
     if (affectsAlwaysLoaded(old)) statements.push(bumpScope(db, context, old.scope))
     return { result, statements, claim: { target: 'record', id } }
   }
+  const replacement =
+    record.scope.startsWith('agent:') && record.overrides === undefined && old.overrides !== null
+      ? { ...record, overrides: old.overrides }
+      : record
   const statements: Statements = [
     insertOp(db, context, op.type, result),
     ...guardedStatusUpdate(db, context, op.oldId, op.oldRevision, {
       status: 'superseded',
       supersededBy: id,
     }),
-    ...insertRecord(db, context, id, record),
+    ...insertRecord(db, context, id, replacement),
     recordLedger(db, context, 'supersede', id, { replaces: op.oldId }),
   ]
-  if (affectsAlwaysLoaded(record) || affectsAlwaysLoaded(old)) {
+  if (affectsAlwaysLoaded(replacement) || affectsAlwaysLoaded(old)) {
     statements.push(bumpScope(db, context, record.scope))
   }
   return { result, statements, claim: { target: 'record', id: op.oldId } }
