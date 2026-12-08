@@ -127,6 +127,8 @@ describe('archive pagination', () => {
   it.each([
     ['deployment', 'dep', 'dep', 3_990],
     ['ﬃeldwork', 'ffiel', 'ﬃel', 3_992],
+    ['a\u0315\u0300bc', 'à', 'a\u0315\u0300', 3_992],
+    ['a\u0315\u0300\u0315bc', 'à\u0315', 'a\u0315\u0300', 3_992],
     ['ｻｰﾊﾞｰﾓﾃﾞﾙ', 'サバモ', 'ｻｰﾊﾞｰﾓ', 3_989],
   ] as const)(
     'fits the original span of a prefix of %s at the excerpt boundary',

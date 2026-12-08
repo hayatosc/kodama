@@ -21,8 +21,9 @@ const LONG_VOWEL_AFTER_KATAKANA = /([ァ-ヴ])ー+/g
  */
 export type Words = { segments: string[]; merged: string[] }
 
-function normalizedText(text: string): string {
-  return text.normalize('NFKC').toLowerCase()
+function normalizedText(text: string) {
+  const composed = text.normalize('NFKC')
+  return { composed, normalized: composed.toLowerCase() }
 }
 
 function* wordSegments(normalized: string) {
@@ -48,7 +49,7 @@ function* wordSegments(normalized: string) {
 function words(text: string): Words {
   const segments: string[] = []
   const merged: string[] = []
-  for (const { word, joinsPrevious } of wordSegments(normalizedText(text))) {
+  for (const { word, joinsPrevious } of wordSegments(normalizedText(text).normalized)) {
     segments.push(word)
     if (joinsPrevious) merged[merged.length - 1] += word
     else merged.push(word)
@@ -56,26 +57,59 @@ function words(text: string): Words {
   return { segments, merged }
 }
 
-/** Map successive normalized boundaries back to the original text, even inside an expanded ligature. */
-function sourceOffset(text: string, normalized: string) {
-  if (text === normalized) return (index: number) => index
-  const characters = text[Symbol.iterator]()
-  let previous = 0
-  let remaining = 0
+/** Source offsets of decomposed units before canonical reordering. */
+function* sourceUnits(text: string) {
   let start = 0
+  for (const character of text) {
+    const end = start + character.length
+    for (const unit of character.normalize('NFKD')) yield { unit, start, end }
+    start = end
+  }
+}
+
+/** Original start of each NFKC character and furthest source end needed by its prefix. */
+function* composedRanges(text: string, composed: string) {
+  const source = sourceUnits(text)
+  // Canonical ordering preserves the order of identical units. Buffer only units passed
+  // while looking ahead for a match; the read cursor avoids shifting a long run of marks.
+  const pending = new Map<string, { starts: number[]; read: number }>()
   let end = 0
-  return (index: number, edge: 'start' | 'end') => {
-    // Count decomposed units on both sides: e.g. ﬁ is two, and either spelling of é is two.
-    remaining -= normalized.slice(previous, index).normalize('NFD').length
-    previous = index
-    while (remaining < 0) {
-      const next = characters.next()
-      if (next.done) break
-      start = end
-      end += next.value.length
-      remaining += next.value.normalize('NFKD').length
+  let normalizedEnd = 0
+  for (const character of composed) {
+    let start = text.length
+    for (const unit of character.normalize('NFD')) {
+      const queued = pending.get(unit)
+      if (queued) {
+        start = Math.min(start, queued.starts[queued.read] ?? start)
+        if (++queued.read === queued.starts.length) pending.delete(unit)
+        continue
+      }
+      for (let next = source.next(); !next.done; next = source.next()) {
+        const part = next.value
+        end = part.end
+        if (part.unit === unit) {
+          start = Math.min(start, part.start)
+          break
+        }
+        const skipped = pending.get(part.unit)
+        if (skipped) skipped.starts.push(part.start)
+        else pending.set(part.unit, { starts: [part.start], read: 0 })
+      }
     }
-    return edge === 'start' && remaining > 0 ? start : end
+    normalizedEnd += character.toLowerCase().length
+    yield { start, end, normalizedEnd }
+  }
+}
+
+/** Map successive normalized boundaries back to the original text, even inside an expansion. */
+function sourceOffset(text: string, composed: string, normalized: string) {
+  if (text === normalized) return (index: number) => index
+  const ranges = composedRanges(text, composed)
+  let current = ranges.next()
+  return (index: number, edge: 'start' | 'end') => {
+    const inside = edge === 'start' ? index : index - 1
+    while (!current.done && current.value.normalizedEnd <= inside) current = ranges.next()
+    return current.done ? text.length : current.value[edge]
   }
 }
 
@@ -90,8 +124,8 @@ function segmentPrefixLength(segment: string, length: number): number {
 
 /** Original ranges of matching terms, in ending-offset order for bounded archive windows. */
 export function* indexedTermRanges(text: string, { terms, prefix }: TermSet) {
-  const normalized = normalizedText(text)
-  const offset = sourceOffset(text, normalized)
+  const { composed, normalized } = normalizedText(text)
+  const offset = sourceOffset(text, composed, normalized)
   const parts = wordSegments(normalized)
   let next = parts.next()
   let merged = ''
