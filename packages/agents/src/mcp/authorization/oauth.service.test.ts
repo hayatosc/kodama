@@ -277,6 +277,29 @@ describe('MCP OAuth transactions', () => {
     },
   )
 
+  it('leaves the callback pending unless it supplies exactly one outcome', async () => {
+    const { server, fetcher } = await setup()
+    const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const callback = {
+      operation: 'complete',
+      state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
+      browserNonce,
+      issuer,
+    }
+    for (const outcome of [{}, { denied: false }, { code: 'code', denied: true }]) {
+      await expect(
+        manageMcpOAuth(management, kek, origin, { ...callback, ...outcome }),
+      ).rejects.toThrow('mcp_auth_callback_invalid')
+    }
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
+    await expect(
+      manageMcpOAuth(management, kek, origin, { ...callback, code: 'code' }),
+    ).resolves.toMatchObject({
+      status: 'completed',
+    })
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
   it('requires an advertised response issuer before claiming a code or denial', async () => {
     const { server, fetcher } = await setup(
       '',

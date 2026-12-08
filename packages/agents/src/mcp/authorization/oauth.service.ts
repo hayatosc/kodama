@@ -403,6 +403,7 @@ export async function completeMcpOAuth(
     input.state.length > 256 ||
     input.browserNonce.length < 32 ||
     input.browserNonce.length > 256 ||
+    (input.code !== undefined) === (input.denied === true) ||
     (input.code !== undefined && (!input.code || input.code.length > 8_192))
   )
     throw new Error('mcp_auth_callback_invalid')
@@ -436,12 +437,11 @@ export async function completeMcpOAuth(
     input.denied ? 'denied' : 'exchanging',
   )
   if (claimedChanges === 0) throw new Error('mcp_auth_callback_consumed')
-  if (input.denied) {
+  if (input.code === undefined) {
     await eraseMcpSecret(db, transaction.verifierId, now)
     return { status: 'denied' as const }
   }
   try {
-    if (!input.code) throw new Error('mcp_auth_callback_invalid')
     const verifier = await mcpSecret(db, kek, server.serverId, transaction.verifierId)
     if (verifier.row.kind !== 'mcp_transaction') throw new Error('mcp_auth_binding_invalid')
     const secret = await mcpClientSecret(
