@@ -97,7 +97,7 @@ export function mcpClientDocument(origin: string) {
     redirect_uris: [`${base}/auth/mcp/callback`],
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
-    token_endpoint_auth_method: 'none',
+    token_endpoint_auth_method: 'none' as const,
   }
 }
 

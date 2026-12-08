@@ -112,6 +112,10 @@ origin before enabling the future UI's browser authorization. Its checked-in emp
 closed for that flow; no production origin is assumed. The UI flow's only redirect URI is `${KODAMA_UI_ORIGIN}/auth/mcp/callback`, and the client
 metadata document URL is `${KODAMA_UI_ORIGIN}/oauth/mcp-client.json`.
 
+A preregistered client takes priority. Otherwise, the UI uses its metadata document only if the
+issuer supports both client ID metadata documents and `none` token endpoint authentication.
+If the document is incompatible, the UI can still use dynamic registration when advertised.
+
 Dynamic registration requests `authorization_code` and adds `refresh_token` only if the issuer
 advertises it. Web registration requests `none` if supported, then `client_secret_basic` or
 `client_secret_post` in that order. Native registration requests only `none`. Omitted issuer auth

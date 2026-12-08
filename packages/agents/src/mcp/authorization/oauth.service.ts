@@ -170,11 +170,15 @@ export async function startMcpOAuth(
       throw new Error('mcp_client_registration_required')
     client = v.parse(mcpClientSchema, json(existing.metadataJson))
     clientSecretId = existing.secretId ?? undefined
-  } else if (document && metadata.client_id_metadata_document_supported) {
+  } else if (
+    document &&
+    metadata.client_id_metadata_document_supported &&
+    metadata.token_endpoint_auth_methods_supported.includes(document.token_endpoint_auth_method)
+  ) {
     client = {
       issuer: metadata.issuer,
       clientId: document.client_id,
-      method: 'none',
+      method: document.token_endpoint_auth_method,
       redirectUri,
       registration: 'metadata',
     }

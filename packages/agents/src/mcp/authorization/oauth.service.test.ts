@@ -45,6 +45,7 @@ async function setup(
   registration: Record<string, unknown> = {},
   metadata: {
     authorization_response_iss_parameter_supported?: boolean
+    client_id_metadata_document_supported?: boolean
     grant_types_supported?: string[]
     token_endpoint_auth_methods_supported?: string[]
   } = {},
@@ -81,8 +82,8 @@ async function setup(
         revocation_endpoint: `https://auth.example.com/revoke${query}`,
         code_challenge_methods_supported: ['S256'],
         response_types_supported: ['code'],
-        ...discovery,
         client_id_metadata_document_supported: !dynamicClient,
+        ...discovery,
         registration_endpoint: dynamicClient ? `${issuer}register` : undefined,
       })
     if (url === `${issuer}register` && dynamicClient) {
@@ -458,7 +459,11 @@ describe('MCP OAuth transactions', () => {
             ? { client_secret: undefined, client_secret_expires_at: undefined }
             : {}),
         },
-        { token_endpoint_auth_methods_supported: methods, grant_types_supported: grants },
+        {
+          client_id_metadata_document_supported: selected !== 'none',
+          token_endpoint_auth_methods_supported: methods,
+          grant_types_supported: grants,
+        },
       )
       const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
       const requests = fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)
@@ -484,6 +489,31 @@ describe('MCP OAuth transactions', () => {
       )
     },
   )
+
+  it('prefers a compatible metadata document over DCR but not over a preregistered client', async () => {
+    const { server, fetcher } = await setup(
+      '',
+      true,
+      {},
+      { client_id_metadata_document_supported: true },
+    )
+    const start = () => startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const { consent } = await start()
+    expect(consent.clientId).toBe(`${origin}/oauth/mcp-client.json`)
+    await manageMcpOAuth(management, kek, origin, {
+      operation: 'client',
+      serverId: server.serverId,
+      client: {
+        issuer,
+        clientId: 'preregistered-fixture',
+        method: 'none',
+        redirectUri: consent.redirectUri,
+        registration: 'preregistered',
+      },
+    })
+    expect((await start()).consent.clientId).toBe('preregistered-fixture')
+    expect(fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)).toHaveLength(0)
+  })
 
   it.each([
     { methods: ['private_key_jwt'], loopback: undefined, grants: undefined },
