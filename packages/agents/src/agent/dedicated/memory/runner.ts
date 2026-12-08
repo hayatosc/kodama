@@ -17,6 +17,7 @@ import type { Harness, Submission, SubmissionDraft } from '@earendil-works/pi-du
 import type { FailedJobAudit } from '../../../memory/store/job-results.repository.ts'
 import { jobOutcome, recordJobFailure } from '../../../memory/store/job-results.repository.ts'
 import type { AgentEnv } from '../../../env.ts'
+import type { ConsolidationCursor } from '../../../memory/consolidation.service.ts'
 import { consolidateDaily } from '../../../memory/consolidation.service.ts'
 import { parseMemoryJob, MEMORY_AGENT_ID } from '../../../memory/jobs.ts'
 import { waitForAllTasks } from '../../runtime/harness.ts'
@@ -57,7 +58,7 @@ export const JOB_RETRY_DELAYS_MS: readonly number[] = [60_000, 10 * 60_000, 60 *
  * forever. An attempt over its limit is stopped and retried like a failure.
  */
 export const JOB_TIME_LIMIT_MS = 15 * 60_000
-/** Where the daily consolidation continues: the last scope it consolidated. */
+/** The changed-scope window checkpoint (or a scope string from before window checkpoints). */
 const CONSOLIDATE_CURSOR_KEY = 'kodama:consolidate-cursor'
 const REQUIRED_OVERRIDE_CURSOR_KEY = 'kodama:required-override-cursor'
 const FAILED_JOB_AUDIT_KEY = 'kodama:failed-job-audit'
@@ -118,8 +119,8 @@ export function consolidate(
     },
     forgetSettledJobs: async (before) => forgetSettledJobs(await ctx.local(), before),
     enqueue,
-    readCursor: () => ctx.storage.get<Scope>(CONSOLIDATE_CURSOR_KEY),
-    writeCursor: (scope) => ctx.storage.put(CONSOLIDATE_CURSOR_KEY, scope),
+    readCursor: () => ctx.storage.get<ConsolidationCursor | Scope>(CONSOLIDATE_CURSOR_KEY),
+    writeCursor: (cursor) => ctx.storage.put(CONSOLIDATE_CURSOR_KEY, cursor),
     now,
   })
 }

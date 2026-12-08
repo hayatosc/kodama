@@ -464,9 +464,11 @@ In code, it does the following, deleting in small batches:
   even past ineligible rows. Cleanup invalidates only when the owner's applied subscriptions
   include the required record's space, rechecking the target at commit;
 - archives skills unused for 30 days and completed `task_progress` checkpoints older than 30 days;
-- enqueues one `consolidate` job for each scope changed in the last day, up to 200 scopes, in
-  scope order starting after the last scope of the previous run and wrapping around, so the same
-  scopes are not taken every day when more change;
+- enqueues up to 200 changed scopes in scope order. The first run looks back one day. An unfinished
+  time window keeps both endpoints and the last scope across runs. The next window starts at the
+  previous window's exclusive end, including when cron runs late; finishing a backlog can use the
+  remaining budget for newer changes. A legacy scope-only cursor has no time bound, so the first
+  scan after upgrading it rechecks existing records in bounded pages;
 - records the database size and the active records per scope in the ledger.
 
 Settled-job and ledger deletion each repeat until no expired rows remain, up to 20 batches of

@@ -21,26 +21,16 @@ const RESEGMENT_ROWS = 50
 /** Rows one maintenance step touches to stay within D1 invocation limits. */
 const BATCH_ROWS = 500
 
-/**
- * Up to `limit` scopes with a record written or changed since `since`, in scope order, starting
- * after `after` and wrapping around to the first.
- */
+/** One ordered page of scopes changed in the fixed half-open interval [since, before). */
 export async function changedScopes(
   db: MemoryDb,
   since: number,
+  before: number,
   after: Scope | undefined,
-  limit = SCOPES_PER_DAY,
+  limit: number,
 ): Promise<Scope[]> {
-  if (after === undefined) {
-    const rows = await queries.listChangedScopesAll.run(db, { since, limit })
-    return rows.map((row) => parseScope(row.scope))
-  }
-  const rest = await queries.listChangedScopesAfter.run(db, { since, after, limit })
-  const wrapped =
-    rest.length === limit
-      ? []
-      : await queries.listChangedScopesWrap.run(db, { since, after, limit: limit - rest.length })
-  return [...rest, ...wrapped].map((row) => parseScope(row.scope))
+  const rows = await queries.listChangedScopes.run(db, { since, before, after: after ?? '', limit })
+  return rows.map((row) => parseScope(row.scope))
 }
 
 /** Active records of a scope for a `consolidate` job, most used first within each kind. */

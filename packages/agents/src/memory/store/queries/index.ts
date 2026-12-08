@@ -44,9 +44,7 @@ import insertUsedPromptScopeRevisions from './insert_used_prompt_scope_revisions
 import listActiveRecordContents from './list_active_record_contents.sql'
 import listActiveRecordsById from './list_active_records_by_id.sql'
 import listAgentMemories from './list_agent_memories.sql'
-import listChangedScopesAfter from './list_changed_scopes_after.sql'
-import listChangedScopesAll from './list_changed_scopes_all.sql'
-import listChangedScopesWrap from './list_changed_scopes_wrap.sql'
+import listChangedScopes from './list_changed_scopes.sql'
 import listCompletedTasksBefore from './list_completed_tasks_before.sql'
 import listConsolidationRecords from './list_consolidation_records.sql'
 import listCountActiveRecordsByScope from './list_count_active_records_by_scope.sql'
@@ -120,9 +118,7 @@ export const queries = {
   listActiveRecordContents,
   listActiveRecordsById,
   listAgentMemories,
-  listChangedScopesAfter,
-  listChangedScopesAll,
-  listChangedScopesWrap,
+  listChangedScopes,
   listCompletedTasksBefore,
   listConsolidationRecords,
   listCountActiveRecordsByScope,

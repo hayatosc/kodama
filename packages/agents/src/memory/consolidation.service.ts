@@ -9,6 +9,7 @@ import type { MemoryJob } from './jobs.ts'
 import type { MemoryDb, Scope } from './store/db.ts'
 import {
   changedScopes,
+  SCOPES_PER_DAY,
   forgetOldClaims,
   forgetOldLedger,
   recordSizes,
@@ -30,6 +31,12 @@ export function consolidationDay(now: number): string {
   return new Date(now).toISOString().slice(0, 10)
 }
 
+/** Earliest unscanned time, plus the window and scope key of an unfinished page scan. */
+export interface ConsolidationCursor {
+  since: number
+  pending?: { before: number; after: Scope }
+}
+
 /** What the daily consolidation needs from the memory agent. */
 export interface DailyConsolidationDeps {
   db: MemoryDb
@@ -37,14 +44,14 @@ export interface DailyConsolidationDeps {
   /** Remove settled jobs older than the time given. */
   forgetSettledJobs: (before: number) => Promise<number>
   enqueue: (job: MemoryJob) => Promise<unknown>
-  /** The last scope the previous run consolidated, if any. */
-  readCursor: () => Promise<Scope | undefined>
-  writeCursor: (scope: Scope) => Promise<void>
+  /** Older installations stored just a scope, without a timestamp. */
+  readCursor: () => Promise<ConsolidationCursor | Scope | undefined>
+  writeCursor: (cursor: ConsolidationCursor) => Promise<void>
   now: number
 }
 
 /**
- * Run maintenance, then queue one consolidation per scope changed in the last day.
+ * Run maintenance, then resume any backlog before discovering newer changed scopes.
  *
  * @returns How many scopes got a job, at most 200.
  */
@@ -64,12 +71,36 @@ export async function consolidateDaily(deps: DailyConsolidationDeps): Promise<{ 
   await deps.cleanupRequiredOverrides(runId, now)
   await curateSkills(db, runId, now)
   await curateTasks(db, runId, now)
-  const scopes = await changedScopes(db, now - DAY_MS, await deps.readCursor())
+  const scopes = await enqueueChangedScopes(deps)
+  await recordSizes(db, runId, now)
+  return { scopes }
+}
+
+async function enqueueChangedScopes(deps: DailyConsolidationDeps): Promise<number> {
+  const { db, now } = deps
+  const stored = await deps.readCursor()
+  // A legacy scope key has no time bound. Replay existing records once, in bounded pages.
+  let cursor: ConsolidationCursor =
+    typeof stored === 'string' ? { since: 0 } : (stored ?? { since: now - DAY_MS })
+  // A failed first enqueue must not reset the starting time to tomorrow's moving window.
+  if (stored === undefined) await deps.writeCursor(cursor)
+  const scopes = new Set<Scope>()
+  // At most the unfinished window and its successor, with one shared daily budget.
+  while (cursor.since < now) {
+    const before = cursor.pending?.before ?? now
+    const limit = SCOPES_PER_DAY - scopes.size
+    const page = await changedScopes(db, cursor.since, before, cursor.pending?.after, limit)
+    for (const scope of page) scopes.add(scope)
+    const last = page.at(-1)
+    if (last !== undefined && page.length === limit) {
+      cursor = { since: cursor.since, pending: { before, after: last } }
+      break
+    }
+    cursor = { since: before }
+  }
   for (const scope of scopes) {
     await deps.enqueue({ kind: 'consolidate', scope, day: consolidationDay(now) })
   }
-  const last = scopes.at(-1)
-  if (last !== undefined) await deps.writeCursor(last)
-  await recordSizes(db, runId, now)
-  return { scopes: scopes.length }
+  await deps.writeCursor(cursor)
+  return scopes.size
 }

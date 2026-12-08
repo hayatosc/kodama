@@ -20,8 +20,9 @@ import {
   listMemoryTermsByRecord,
 } from '../testing/test-db.repository.ts'
 import { consolidateDaily, LEDGER_RETENTION_MS } from './consolidation.service.ts'
+import type { ConsolidationCursor } from './consolidation.service.ts'
 import type { Scope } from './store/db.ts'
-import { changedScopes, forgetOldClaims } from './store/maintenance.service.ts'
+import { forgetOldClaims } from './store/maintenance.service.ts'
 import { findMemoryRecordById, insertMemoryRecordStatement } from './store/records.repository.ts'
 import { applyOperation } from './store/records.service.ts'
 import { searchMemory } from './store/search.service.ts'
@@ -225,7 +226,7 @@ describe('consolidation', () => {
       return textResponse('Consolidated.')
     })
 
-    const result = await memoryAgent().consolidate(now)
+    const result = await memoryAgent().consolidate(now + 1)
 
     expect(result.scopes).toBeGreaterThanOrEqual(1)
     await expect
@@ -294,54 +295,85 @@ describe('consolidation', () => {
     expect(found.map((record) => record.id)).toEqual([agentId])
   })
 
-  it('continues from the scope where the previous run stopped and wraps around', async () => {
-    // A window in the future holds only this test's changes.
-    const at = Date.now() + 10 * 86400000
-    const scopes: Scope[] = []
-    for (let index = 0; index < 3; index++) {
-      const agentId = uuidv7()
-      scopes.push(`agent:${agentId}`)
-      await applyOperation(
-        db,
-        { opId: uuidv7(), jobId: 'cursor', runId: 'cursor', actor: 'test', now: at },
-        {
-          type: 'write',
-          record: {
-            scope: `agent:${agentId}`,
-            kind: 'fact',
-            content: `Changed scope ${index}`,
-            origin: 'remember',
-            sourceAgentId: agentId,
-            sourceEntries: { from: 1, to: 1 },
-            observedAt: at,
-          },
-        },
-      )
-    }
-    const [first, second, third] = scopes.sort()
-    if (first === undefined || second === undefined || third === undefined) {
-      throw new Error('Missing scopes')
-    }
+  it('finishes a 201-scope window and picks up intervening changes without gaps', async () => {
+    const day = 86_400_000
+    const firstRun = Date.now() + 10 * day
+    // The successor includes names below the pending cursor. Its first change falls
+    // exactly on the prior window's upper bound; its last arrives during a missed day.
+    const older = await seedChangedScopes('older', 201, firstRun - 1)
+    const daily = changedScopeRun()
+    expect(await daily.run(firstRun)).toEqual(older.slice(0, 200))
+    const newer = await seedChangedScopes('intervening', 200, firstRun)
+    const missed = await seedChangedScopes('missed', 1, firstRun + day + 1)
+    expect(await daily.run(firstRun + 2 * day)).toEqual([
+      ...older.slice(200),
+      ...newer.slice(0, 199),
+    ])
+    const latest = await seedChangedScopes('latest', 1, firstRun + 2 * day)
+    expect(await daily.run(firstRun + 3 * day)).toEqual([...newer.slice(199), ...missed, ...latest])
+    expect(await daily.run(firstRun + 4 * day)).toEqual([])
+  })
 
-    expect(await changedScopes(db, at, undefined, 2)).toEqual([first, second])
-    expect(await changedScopes(db, at, second, 2)).toEqual([third, first])
-
-    const enqueued: string[] = []
-    let cursor: Scope | undefined = first
-    await consolidateDaily({
-      db,
-      now: at,
-      forgetSettledJobs: async () => 0,
-      enqueue: async (job) => {
-        if (job.kind === 'consolidate' && scopes.includes(job.scope)) enqueued.push(job.scope)
-      },
-      cleanupRequiredOverrides: async () => {},
-      readCursor: async () => cursor,
-      writeCursor: async (scope) => {
-        cursor = scope
-      },
-    })
-    expect(enqueued).toEqual([second, third, first])
-    expect(cursor).toBe(first)
+  it('recovers undated overflow when upgrading a legacy scope cursor', async () => {
+    const before = Date.UTC(2000, 0, 10)
+    const older = await seedChangedScopes('legacy', 2, before - 3 * 86_400_000)
+    const daily = changedScopeRun('agent:zzzz')
+    expect(await daily.run(before)).toEqual(older)
+    expect(await daily.run(before + 86_400_000)).toEqual([])
   })
 })
+
+/** Use real D1 but collect queue admissions instead of triggering hundreds of model calls. */
+function changedScopeRun(initial?: Scope) {
+  let cursor: ConsolidationCursor | Scope | undefined = initial
+  return {
+    async run(now: number) {
+      const scopes: Scope[] = []
+      const result = await consolidateDaily({
+        db: parameterLimitedDb,
+        now,
+        forgetSettledJobs: async () => 0,
+        cleanupRequiredOverrides: async () => {},
+        enqueue: async (job) => {
+          if (job.kind !== 'consolidate') throw new Error('Expected a consolidation job')
+          scopes.push(job.scope)
+        },
+        readCursor: async () => cursor,
+        writeCursor: async (next) => {
+          cursor = next
+        },
+      })
+      expect(result.scopes).toBe(scopes.length)
+      return scopes
+    },
+  }
+}
+
+async function seedChangedScopes(prefix: string, count: number, at: number) {
+  const scopes: Scope[] = []
+  const inserts = Array.from({ length: count }, (_, index) => {
+    const agent = `${prefix}-${String(index).padStart(3, '0')}`
+    const scope: Scope = `agent:${agent}`
+    scopes.push(scope)
+    return insertMemoryRecordStatement(db, {
+      id: uuidv7(),
+      scope,
+      kind: 'fact',
+      content: 'A change',
+      searchVersion: SEARCH_VERSION,
+      origin: 'remember',
+      sourceAgentId: agent,
+      sourceEntryFrom: null,
+      sourceEntryTo: null,
+      runId: 'cursor',
+      importance: 0.5,
+      required: false,
+      overrides: null,
+      observedAt: at,
+      createdAt: at,
+      updatedAt: at,
+    })
+  })
+  for (let i = 0; i < inserts.length; i += 100) await runBatch(db, inserts.slice(i, i + 100))
+  return scopes
+}
