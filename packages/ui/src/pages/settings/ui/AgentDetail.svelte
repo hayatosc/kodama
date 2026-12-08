@@ -47,7 +47,7 @@
     configDraft: ReturnType<typeof createConfigDrafts>
     onchanged: (id: string) => Promise<void>
   } = $props()
-  const { draft, writes } = untrack(() => configDraft(agentId))
+  const { draft, name, writes } = untrack(() => configDraft(agentId))
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
@@ -81,18 +81,14 @@
     return last.current === undefined ? undefined : olderHistoryBefore(last.current)
   })
 
-  let displayName = $state('')
-  let slug = $state('')
-  /** The name and slug as last loaded, so a refresh replaces only a field left unedited. */
-  let named: { displayName: string; slug: string } | undefined = $state.raw()
-  const renameFields = $derived(named ? changedName(named, { displayName, slug }) : {})
+  const renameFields = $derived(name.base ? changedName(name.base, name) : {})
   const canRename = $derived(Object.keys(renameFields).length > 0)
-  let renaming = $state(false)
 
   function loadName(next: { displayName: string; slug: string }, force: boolean): void {
-    if (force || !named || displayName === named.displayName) displayName = next.displayName
-    if (force || !named || slug === named.slug) slug = next.slug
-    named = next
+    if (force || !name.base || name.displayName === name.base.displayName)
+      name.displayName = next.displayName
+    if (force || !name.base || name.slug === name.base.slug) name.slug = next.slug
+    name.base = next
   }
 
   $effect(() => {
@@ -117,9 +113,9 @@
 
   async function rename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    if (renaming || !canRename) return
+    if (name.saving || !canRename) return
     const target = agentId
-    renaming = true
+    name.saving = true
     try {
       const receipt = await report(
         {
@@ -136,7 +132,7 @@
           receipt !== undefined,
         )
     } finally {
-      renaming = false
+      name.saving = false
     }
   }
 
@@ -274,25 +270,25 @@
               <Field.Label>名前</Field.Label>
               <Input
                 name="displayName"
-                bind:value={displayName}
+                bind:value={name.displayName}
                 required
                 maxlength={100}
-                readonly={renaming}
+                readonly={name.saving}
               />
             </Field.Root>
             <Field.Root>
               <Field.Label>スラッグ</Field.Label>
               <Input
                 name="slug"
-                bind:value={slug}
+                bind:value={name.slug}
                 pattern={SLUG_PATTERN}
                 maxlength={48}
-                readonly={renaming}
+                readonly={name.saving}
               />
               <Field.Description>空欄にするとスラッグを削除します</Field.Description>
             </Field.Root>
             <div class="sm:col-span-2">
-              <Button type="submit" variant="secondary" disabled={renaming || !canRename}
+              <Button type="submit" variant="secondary" disabled={name.saving || !canRename}
                 >変更</Button
               >
             </div>

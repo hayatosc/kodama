@@ -2,7 +2,14 @@
 import { requestIds } from './admin.js'
 import type { RollbackConfigRequest } from '@kodama/agents/protocol'
 
+type Name = { displayName: string; slug: string }
+
 function createDraft() {
+  const name = $state<Name & { base?: Name; saving: boolean }>({
+    displayName: '',
+    slug: '',
+    saving: false,
+  })
   const draft = $state<{
     base: { version: number; json: string } | undefined
     json: string
@@ -18,7 +25,7 @@ function createDraft() {
     saving: false,
     reloading: false,
   })
-  return { draft, writes: requestIds() }
+  return { draft, name, writes: requestIds() }
 }
 
 /** Keep each draft, its base version and any in-flight save tied to its agent. */
