@@ -19,6 +19,7 @@ import { invalidateProvider } from './invalidation.service.ts'
 import {
   findCredentialById,
   findProviderCredential,
+  insertCredentialStatement,
   listProviderAgents,
   listProviderCredentials,
   registrationAuditStatement,
@@ -26,7 +27,7 @@ import {
   revokeCredentialStatement,
   revokeWithCoverage,
 } from './vault.repository.ts'
-import { credentialInsert, credentialMetadata } from './vault.service.ts'
+import { credentialMetadata, encryptedCredentialRow } from './vault.service.ts'
 
 /** Keep storage diagnostics (which can contain ciphertext bindings) out of RPC exceptions. */
 export async function credentialRpc<T>(run: () => Promise<T>): Promise<T> {
@@ -83,8 +84,7 @@ export async function putCredential(
   const previous = await replay()
   if (previous) return previous
   const credentialId = uuidv7(call.now)
-  const { statement } = await credentialInsert(
-    call.db,
+  const insert = await encryptedCredentialRow(
     {
       credentialId,
       kind: input.kind,
@@ -94,10 +94,9 @@ export async function putCredential(
     input.secret,
     env.CREDENTIAL_KEK_V1,
     call.now,
-    typeof input.expectedCredentialId === 'string',
   )
   await installationId(call.db, call.now)
-  for (let attempt = 1; ; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     const replaced = await findProviderCredential(call.db, input.provider)
     if (
       input.expectedCredentialId !== undefined &&
@@ -109,11 +108,11 @@ export async function putCredential(
     }
     // The prepared insert contains ciphertext only. The audit never includes an input object.
     try {
-      // A reviewed replacement inserts only if the immediately preceding revoke won. A reviewed
-      // add relies on the provider’s unique index; a retry must still match the reviewed vacancy.
+      // Only a winning revoke can authorize an insert whose audit names a replacement.
+      // A vacant-slot insert instead relies on the provider’s unique index.
       const batch = await runBatch(call.db, [
         ...(replaced ? [revokeCredentialStatement(call.db, replaced.credentialId, call.now)] : []),
-        statement,
+        insertCredentialStatement(call.db, insert, replaced !== undefined),
         registrationAuditStatement(call.db, {
           opId,
           at: call.now,
@@ -130,7 +129,8 @@ export async function putCredential(
       if (!batch.at(-1)?.meta.changes) {
         const previous = await replay()
         if (previous) return previous
-        throw new Error('credential_changed')
+        if (input.expectedCredentialId !== undefined) throw new Error('credential_changed')
+        continue
       }
       const row = await findCredentialById(call.db, credentialId)
       if (!row) throw new Error('credential_unavailable: registration failed')
@@ -140,9 +140,9 @@ export async function putCredential(
       if (!isConstraintError(error)) throw error
       const previous = await replay()
       if (previous) return previous
-      if (attempt === 3) throw new Error('credential_conflict: concurrent registrations')
     }
   }
+  throw new Error('credential_conflict: concurrent registrations')
 }
 
 /**

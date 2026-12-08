@@ -19,8 +19,12 @@ import { credentialFingerprint } from './encryption.ts'
 import { putCredential, revokeCredential } from './management.service.ts'
 import { createCredentialStore } from './store.service.ts'
 import * as vaultRepository from './vault.repository.ts'
-import { findCredentialById, revokeProviderCredentialsStatement } from './vault.repository.ts'
-import { credentialInsert } from './vault.service.ts'
+import {
+  findCredentialById,
+  insertCredentialStatement,
+  revokeProviderCredentialsStatement,
+} from './vault.repository.ts'
+import { encryptedCredentialRow } from './vault.service.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
 const kek = () => env.CREDENTIAL_KEK_V1
@@ -30,8 +34,7 @@ afterEach(() => vi.restoreAllMocks())
 async function fixture(kind: 'api_key' | 'oauth_subscription' = 'api_key') {
   const agentId = await newAgentId()
   const primary = uuidv7()
-  const { statement } = await credentialInsert(
-    db,
+  const row = await encryptedCredentialRow(
     { credentialId: primary, kind, provider: 'openai', revision: 1 },
     kind === 'api_key'
       ? 'sk-primary-test-key'
@@ -46,7 +49,10 @@ async function fixture(kind: 'api_key' | 'oauth_subscription' = 'api_key') {
     kek(),
     Date.now(),
   )
-  await runBatch(db, [revokeProviderCredentialsStatement(db, 'openai', Date.now()), statement])
+  await runBatch(db, [
+    revokeProviderCredentialsStatement(db, 'openai', Date.now()),
+    insertCredentialStatement(db, row),
+  ])
   let now = 1000
   const open = () =>
     createCredentialStore(

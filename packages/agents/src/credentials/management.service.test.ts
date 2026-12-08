@@ -228,6 +228,31 @@ it.each([
   },
 )
 
+it('omits replaces when a concurrent revocation vacates the slot before registration commits', async () => {
+  const { call } = caller()
+  const provider = 'race-revoke'
+  const first = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider,
+    secret: 'first-key-fixture',
+  })
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    await revokeCredential(call, first.credentialId)
+    return batch(statements)
+  })
+  const request = { requestId: uuidv7(), provider, secret: 'next-key-fixture' }
+  const next = await putCredential(call, env, request)
+  expect(await putCredential(call, env, request)).toEqual(next)
+  const audit = await findAuditByOpId(db, `credential.put:${request.requestId}`)
+  expect(audit?.targetId).toBe(next.credentialId)
+  expect(JSON.parse(audit?.detailJson ?? 'null')).toEqual({
+    kind: 'api_key',
+    provider,
+    fingerprint: next.fingerprint,
+  })
+})
+
 it('records the credential each concurrent registration actually replaced', async () => {
   const { call } = caller()
   const provider = `race-${uuidv7().slice(-12)}`
