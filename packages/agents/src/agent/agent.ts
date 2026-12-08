@@ -1291,8 +1291,8 @@ export class Agent extends DurableObject<AgentEnv> {
         await rearmInbox(local, this.ctx.storage)
         return { approvalId: existing.approvalId, state: 'expired' }
       }
-      const resumeRequestId = `approval-${existing.approvalId}-${input.decision}`
-      const outcome = local.transactionSync(() => {
+      const resumeRequestId = `approval:${existing.approvalId}:${input.decision}`
+      const outcome = local.transactionSync((): ResolveDeferredCallResponse => {
         const { row, alreadyDecided } = decideDeferredCallInTx(
           local,
           input.approvalId,
@@ -1306,12 +1306,10 @@ export class Agent extends DurableObject<AgentEnv> {
             : row.state === 'approved' || row.state === 'denied'
               ? row.state
               : 'expired'
-        if (finalState === 'expired') {
-          return { row, finalState, alreadyDecided: true, inboxRow: undefined }
-        }
-        const existingResume = inboxEventByRequest(local, resumeRequestId)
-        if (alreadyDecided && (existingResume !== undefined || row.state === 'consumed')) {
-          return { row, finalState, alreadyDecided: true, inboxRow: existingResume }
+        // The decision and its initial resume commit together. Retention of the inbox row
+        // (or its older public-compatible key) does not affect decision replay.
+        if (alreadyDecided || finalState === 'expired') {
+          return { approvalId: row.approvalId, state: finalState }
         }
         const effectiveNote = row.operatorNote ?? input.note
         const noteText = effectiveNote ? ` Operator note: ${effectiveNote}.` : ''
@@ -1333,17 +1331,10 @@ export class Agent extends DurableObject<AgentEnv> {
           },
           now,
         )
-        return { row, finalState, alreadyDecided: false, inboxRow }
+        return { approvalId: row.approvalId, state: finalState, resumeEventId: inboxRow.id }
       })
       await rearmInbox(local, this.ctx.storage)
-      if (outcome.alreadyDecided) {
-        return { approvalId: outcome.row.approvalId, state: outcome.finalState }
-      }
-      return {
-        approvalId: outcome.row.approvalId,
-        state: outcome.finalState,
-        ...(outcome.inboxRow ? { resumeEventId: outcome.inboxRow.id } : {}),
-      }
+      return outcome
     })
   }
 

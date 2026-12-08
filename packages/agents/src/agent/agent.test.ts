@@ -23,6 +23,7 @@ import {
   readEvents,
   rejectionInObject,
   useMockModel,
+  waitForAssistantText,
   waitForAnswer,
   waitForScheduledRun,
 } from '../testing/rpc.ts'
@@ -543,7 +544,7 @@ describe('always-on proactive behavior', () => {
       await setAlarm(state.storage, 'inbox', Date.now() - 1)
       await instance.alarm()
     })
-    await waitForAnswer(id, `approval-${pending.approvalId}-approve`)
+    await waitForAssistantText(id, 'Saved incident-report.txt.')
 
     using artifacts = await exports.default.listArtifacts(id, {})
     expect(artifacts.map((item) => item.filename)).toEqual(['incident-report.txt'])

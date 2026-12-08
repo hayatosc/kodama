@@ -16,8 +16,12 @@ import { discoverMcp } from '../mcp/registration/servers.service.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
-import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
-import { insertDeferredCallRaw, listAllDeferredCalls } from '../testing/test-db.repository.ts'
+import { useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
+import {
+  insertDeferredCallRaw,
+  listAllDeferredCalls,
+  listAllEventInbox,
+} from '../testing/test-db.repository.ts'
 import { Type } from '@earendil-works/pi-ai'
 import { defineExtension, defineTool, Harness } from '@earendil-works/pi-durable'
 import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/cloudflare'
@@ -26,6 +30,8 @@ import { createAgentOptions } from './config.ts'
 import { defaultAgentSettings } from '../control-plane/config.ts'
 import { testCredentialStore } from '../testing/credentials.ts'
 import { invalidateMcpDeferredCalls } from './local-db/deferred.repository.ts'
+import { retainInbox, settleInboxEvents, INBOX_RETENTION_MS } from './local-db/inbox.repository.ts'
+import { parseRequestId } from '../validation.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { insertReservation, cancelReservation } from './local-db/scheduled-tasks.repository.ts'
 import { createOutboxTool } from '../tools/outbox.ts'
@@ -52,6 +58,50 @@ async function wakeInbox(id: string) {
 }
 
 describe('tool permissions and deferred approvals', () => {
+  it('keeps approval resumes separate from public events and never redelivers retained decisions', async () => {
+    const id = await newAgentId()
+    await runInDurableObject(env.AGENTS.getByName(id), async (agent, state) => {
+      const local = await openLocalDb(state.storage)
+      const now = Date.now()
+      const approvalId = uuidv7()
+      const legacyId = uuidv7()
+      for (const key of [approvalId, legacyId]) {
+        insertDeferredCallRaw(local.sql, {
+          approvalId: key,
+          toolName: 'create_artifact',
+          argumentsJson: '{}',
+          reason: 'Ask',
+          sourceTask: key,
+          state: key === legacyId ? 'denied' : 'pending',
+          createdAt: now,
+          expiresAt: now + 60_000,
+          decidedAt: key === legacyId ? now : null,
+        })
+      }
+      const external = await agent.ingestEvent({
+        requestId: `approval-${approvalId}-deny`,
+        source: 'webhook',
+        content: 'Unrelated update',
+      })
+      const decision = { approvalId, decision: 'deny' } as const
+      const first = await agent.resolveDeferredCall(decision)
+      expect(first.resumeEventId).not.toBe(external.eventId)
+      const resume = listAllEventInbox(local.sql).find((row) => row.id === first.resumeEventId)
+      if (!resume) throw new Error('Missing approval event')
+      expect(resume.source).toBe('approval')
+      expect(() => parseRequestId(resume.requestId)).toThrow()
+      settleInboxEvents(local, [resume.id], now)
+      retainInbox(local, now + INBOX_RETENTION_MS)
+      for (const key of [approvalId, legacyId]) {
+        expect(await agent.resolveDeferredCall({ ...decision, approvalId: key })).toEqual({
+          approvalId: key,
+          state: 'denied',
+        })
+      }
+      expect(listAllEventInbox(local.sql).map((row) => row.id)).toEqual([external.eventId])
+    })
+  })
+
   it('pages all pending approvals independently of newer settled decisions', async () => {
     const id = await newAgentId()
     const expected = await runInDurableObject(env.AGENTS.getByName(id), async (_agent, state) => {
@@ -206,7 +256,7 @@ describe('tool permissions and deferred approvals', () => {
       })
 
     await wakeInbox(id)
-    await waitForAnswer(id, `approval-${pending.approvalId}-approve`)
+    await waitForAssistantText(id, 'Created note.txt after approval.')
 
     using afterApprove = await exports.default.listArtifacts(id, {})
     expect(afterApprove).toHaveLength(1)
@@ -243,23 +293,23 @@ describe('tool permissions and deferred approvals', () => {
       name: 'schedule_task',
       arguments: { instruction: 'Poll', schedule: { kind: 'interval', every_seconds: 3600 } },
     }
-    const turn = () =>
+    const turn = (answer = 'Finished') =>
       vi
         .mocked(fetch)
         .mockImplementationOnce(async () => toolCallResponse(call))
-        .mockImplementationOnce(async () => textResponse('Finished'))
+        .mockImplementationOnce(async () => textResponse(answer))
     turn()
     await exports.default.sendMessage(id, { requestId: 'ask', content: 'Set a timer' })
     await waitForAnswer(id, 'ask')
     const [row] = await exports.default.deferredCalls(id)
     if (!row) throw new Error('Expected deferred schedule')
-    turn()
+    turn('Finished resume')
     await exports.default.resolveDeferredCall(id, {
       approvalId: row.approvalId,
       decision: 'approve',
     })
     await wakeInbox(id)
-    await waitForAnswer(id, `approval-${row.approvalId}-approve`)
+    await waitForAssistantText(id, 'Finished resume')
     expect((await exports.default.deferredCalls(id))[0]?.state).toBe('approved')
     expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(0)
     const existing = await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
@@ -335,7 +385,7 @@ describe('tool permissions and deferred approvals', () => {
       return textResponse('Understood, skipped creating denied.txt.')
     })
     await wakeInbox(id)
-    await waitForAnswer(id, `approval-${call.approvalId}-deny`)
+    await waitForAssistantText(id, 'Understood, skipped creating denied.txt.')
 
     using artifacts = await exports.default.listArtifacts(id, {})
     expect(artifacts).toHaveLength(0)
@@ -540,7 +590,7 @@ describe('tool permissions and deferred approvals', () => {
     })
 
     await wakeInbox(id)
-    await waitForAnswer(id, `approval-${deferred.approvalId}-approve`)
+    await waitForAssistantText(id, 'Issue created via MCP.')
     expect(remoteExecutions).toBe(1)
     expect(observedMcpOutput).toContain('Issue #42 created')
   })

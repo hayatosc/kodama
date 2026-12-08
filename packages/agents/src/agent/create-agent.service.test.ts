@@ -9,7 +9,7 @@ import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
-import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
+import { useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
 import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
 import * as audit from '../control-plane/audit.service.ts'
 import { classifyToolRisk } from './permissions.service.ts'
@@ -81,7 +81,7 @@ describe('create_agent', () => {
         return textResponse('Created Researcher.')
       })
     await wakeInbox(id)
-    await waitForAnswer(id, `approval-${pending.approvalId}-approve`)
+    await waitForAssistantText(id, 'Created Researcher.')
 
     const agent = (await exports.default.listAgents()).find((row) => row.slug === slug)
     if (!agent) throw new Error('Expected the new agent')
@@ -163,7 +163,9 @@ describe('create_agent', () => {
         .mockImplementationOnce(async () =>
           toolCallResponse({ name: 'create_agent', arguments: args }),
         )
-        .mockImplementationOnce(async () => textResponse('Done.'))
+        .mockImplementationOnce(async () =>
+          textResponse(requestId === 'retry' ? 'After model change.' : 'Done.'),
+        )
       return requestId
     }
     await exports.default.sendMessage(id, {
@@ -181,7 +183,7 @@ describe('create_agent', () => {
     await updateSettings(id, { model: { provider: 'openai', modelId: 'gpt-6-sol' } })
     turn('retry')
     await wakeInbox(id)
-    await waitForAnswer(id, `approval-${approved.approvalId}-approve`)
+    await waitForAssistantText(id, 'After model change.')
 
     expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
     const calls = await exports.default.deferredCalls(id)

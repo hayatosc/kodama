@@ -93,6 +93,19 @@ export async function waitForAnswer(agentId: string, requestId: string) {
     .toBe('done')
 }
 
+/** Observe an internal inbox turn by its committed answer, not a public request ID. */
+export async function waitForAssistantText(agentId: string, text: string) {
+  await expect
+    .poll(
+      async () => {
+        using result = await exports.default.snapshot(agentId)
+        return result.snapshot.messages.at(-1)
+      },
+      { timeout: 10_000 },
+    )
+    .toMatchObject({ role: 'assistant', text })
+}
+
 /** Wait for the scheduled execution receipt without using a public message key. */
 export async function waitForScheduledRun(agentId: string, taskId: string, nominalAt: number) {
   await expect
