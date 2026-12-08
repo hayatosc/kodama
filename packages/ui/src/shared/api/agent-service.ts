@@ -18,6 +18,7 @@ import type {
   CredentialCoverage,
   CredentialMetadata,
   RenameAgentRequest,
+  ReviewedCredentialRevocation,
   RollbackConfigRequest,
   SubscriptionLoginStart,
   UsageQuery,
@@ -88,9 +89,10 @@ export interface AgentServiceRpc {
     login: string
     callbackUrl: string
   }): Promise<CredentialMetadata>
-  revokeCredential(
+  revokeReviewedCredential(
     credentialId: string,
-  ): Promise<{ credentialId: string; status: 'revoked'; affectedAgents: string[] }>
+    reviewedAgents: string[],
+  ): Promise<ReviewedCredentialRevocation>
   usage(query: UsageQuery): Promise<UsageReport>
   audit(query: AuditQuery): Promise<AuditPage>
   consistencyReport(): Promise<ConsistencyReport | undefined>

@@ -551,6 +551,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     )
   }
 
+  /** Revoke only if the agents affected still match those the operator confirmed. */
+  async revokeReviewedCredential(credentialId: string, reviewedAgents: string[]) {
+    return credentialFlows.credentialRpc(async () =>
+      credentialFlows.revokeReviewedCredential(this.#call(), credentialId, reviewedAgents),
+    )
+  }
+
   /** Store arbitrary bytes under the admitted working agent; no public URL is created. */
   async uploadArtifact(agentId: string, input: ArtifactUpload): Promise<ArtifactMetadata> {
     using result = await (await this.#agent(agentId, 'chat')).uploadArtifact(input)

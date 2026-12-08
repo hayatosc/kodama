@@ -15,7 +15,7 @@
     readCoverage,
     readCredentials,
     registerCredential,
-    revokeCredential,
+    revokeReviewedCredential,
   } from '../api/settings.remote.js'
   import {
     CREDENTIAL_STATUS_WORDS,
@@ -68,9 +68,7 @@
   const needsReauth = $derived(current.filter((c) => c.status === 'needs_reauth'))
 
   function nameList(ids: readonly string[]): string {
-    const known = ids.flatMap((id) => names.get(id) ?? [])
-    const unnamed = ids.length - known.length
-    return [...known, ...(unnamed > 0 ? [`ほか ${unnamed} 件`] : [])].join('、')
+    return ids.map((id) => (names.has(id) ? `${names.get(id)} (${id})` : id)).join('、')
   }
 
   async function register(
@@ -102,8 +100,8 @@
   async function revoke(credential: CredentialMetadata): Promise<void> {
     revokingNow = true
     try {
-      await revokeCredential(credential.credentialId)
-      toast('失効させました', { variant: 'success', duration: 4000 })
+      const status = await review.confirm(credential.credentialId, revokeReviewedCredential)
+      if (status === 'revoked') toast('失効させました', { variant: 'success', duration: 4000 })
     } catch (error) {
       // A later step can fail after the key is erased; the metadata confirms revocation, not cache cleanup.
       const now = await readCredentials().then(
@@ -242,6 +240,9 @@
                   </AlertDialog.Title>
                   <AlertDialog.Description>
                     {formatTime(credential.createdAt)} に登録した認証情報です。
+                    {#if review.changed}
+                      影響するエージェントが変わったため失効しませんでした。新しい対象を確認してください。
+                    {/if}
                     {#if review.credentialId !== credential.credentialId || (review.agents === undefined && review.failure === undefined)}
                       影響するエージェントを確認しています…
                     {:else if review.failure !== undefined}
@@ -270,7 +271,10 @@
                     disabled={revokingNow ||
                       review.credentialId !== credential.credentialId ||
                       review.agents === undefined}
-                    onclick={() => void revoke(credential)}
+                    onclick={(event) => {
+                      event.preventDefault()
+                      void revoke(credential)
+                    }}
                   >
                     失効
                   </AlertDialog.Action>

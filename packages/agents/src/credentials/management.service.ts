@@ -5,19 +5,15 @@
  * @module
  */
 import * as v from 'valibot'
-import {
-  auditByOpId,
-  auditIgnoreStatement,
-  auditStatement,
-} from '../control-plane/audit.service.ts'
+import { auditByOpId, auditStatement } from '../control-plane/audit.service.ts'
 import { installationId } from '../control-plane/installation.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
-import type { CredentialCoverage } from '../protocol.ts'
+import type { CredentialCoverage, ReviewedCredentialRevocation } from '../protocol.ts'
 import { isConstraintError } from '../lib/errors.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { UUID_PATTERN, uuidv7 } from '../lib/uuid.ts'
-import { ProviderIdSchema, RequestIdSchema } from '../validation.ts'
+import { AgentIdSchema, parseInput, ProviderIdSchema, RequestIdSchema } from '../validation.ts'
 import { credentialFingerprint } from './encryption.ts'
 import { invalidateProvider } from './invalidation.service.ts'
 import {
@@ -25,6 +21,7 @@ import {
   findProviderCredential,
   listProviderAgents,
   listProviderCredentials,
+  revocationAuditStatement,
   revokeCredentialStatement,
 } from './vault.repository.ts'
 import { credentialInsert, credentialMetadata } from './vault.service.ts'
@@ -166,23 +163,42 @@ export async function credentialCoverage(
   return { credential: credentialMetadata(row), agents: agents.map((agent) => agent.agentId) }
 }
 
-/** Revoke and clear the envelope atomically with audit; repeated calls preserve the first revocation. */
+async function commitRevocation(
+  call: ManagementCall,
+  credential: CredentialCoverage['credential'],
+  reviewedAgents?: readonly string[],
+) {
+  const { credentialId } = credential
+  const [update] = await runBatch(call.db, [
+    revokeCredentialStatement(call.db, credentialId, call.now, reviewedAgents),
+    revocationAuditStatement(call.db, { credentialId, at: call.now, source: call.source }),
+  ])
+  if (!update?.meta.changes) return false
+  await invalidateProvider(call, credential.provider)
+  return true
+}
+
+/** Revoke without an impact precondition (CLI); repeating a revocation is a no-op. */
 export async function revokeCredential(call: ManagementCall, credentialId: string) {
-  const row = await credentialRow(call, credentialId)
   const coverage = await credentialCoverage(call, credentialId)
-  if (row.status !== 'revoked')
-    await runBatch(call.db, [
-      revokeCredentialStatement(call.db, credentialId, call.now),
-      auditIgnoreStatement(call.db, {
-        opId: `credential.revoke:${credentialId}`,
-        at: call.now,
-        source: call.source,
-        action: 'credential.revoke',
-        targetKind: 'system',
-        targetId: credentialId,
-        detail: { kind: row.kind, provider: row.provider, fingerprint: row.fingerprint },
-      }),
-    ])
-  if (row.status !== 'revoked') await invalidateProvider(call, row.provider)
+  if (coverage.credential.status !== 'revoked') await commitRevocation(call, coverage.credential)
   return { credentialId, status: 'revoked' as const, affectedAgents: coverage.agents }
+}
+
+/** Only the reviewed agent set authorizes this write. A mismatch returns a new review, not a retry. */
+export async function revokeReviewedCredential(
+  call: ManagementCall,
+  credentialId: string,
+  reviewedAgents: string[],
+): Promise<ReviewedCredentialRevocation> {
+  const agents = parseInput(v.array(AgentIdSchema), reviewedAgents)
+  const row = await credentialRow(call, credentialId)
+  if (row.status !== 'revoked') {
+    if (await commitRevocation(call, credentialMetadata(row), agents))
+      return { credentialId, status: 'revoked', affectedAgents: agents }
+    const fresh = await credentialCoverage(call, credentialId)
+    if (fresh.credential.status !== 'revoked')
+      return { credentialId, status: 'coverage_changed', affectedAgents: fresh.agents }
+  }
+  return { credentialId, status: 'revoked', affectedAgents: [] }
 }

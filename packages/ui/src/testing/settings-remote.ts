@@ -22,6 +22,7 @@ import type {
   AgentSummary,
   ConfigWriteResult,
   CredentialMetadata,
+  ReviewedCredentialRevocation,
   RollbackConfigRequest,
   UsageQuery,
 } from '@kodama/agents/protocol'
@@ -162,12 +163,23 @@ export const finishSubscriptionLogin = fn(
   },
 )
 
-export const revokeCredential = fn((credentialId: string) =>
-  answer({
+export const revokeReviewedCredential = fn(
+  ({
     credentialId,
-    status: 'revoked' as const,
-    affectedAgents: coverageOf(credentialId).agents,
-  }),
+    reviewedAgents,
+  }: {
+    credentialId: string
+    reviewedAgents: string[]
+  }): Promise<ReviewedCredentialRevocation> => {
+    const affectedAgents = coverageOf(credentialId).agents
+    const matches =
+      JSON.stringify(affectedAgents.toSorted()) === JSON.stringify(reviewedAgents.toSorted())
+    return answer({
+      credentialId,
+      status: matches ? 'revoked' : 'coverage_changed',
+      affectedAgents,
+    })
+  },
 )
 
 export const usage = fn((_request: UsageQuery) =>

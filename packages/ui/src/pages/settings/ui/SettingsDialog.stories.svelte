@@ -26,7 +26,7 @@
     runConsistency,
     usage,
     writeConfig,
-    revokeCredential,
+    revokeReviewedCredential,
   } from '#testing/settings-remote.js'
   import {
     agentRows,
@@ -95,7 +95,7 @@
         visible = answer
       },
     })
-    revokeCredential.mockImplementationOnce(async (credentialId) => {
+    revokeReviewedCredential.mockImplementationOnce(async ({ credentialId }) => {
       rows = rows.filter((row) => row.credentialId !== credentialId)
       return { credentialId, status: 'revoked', affectedAgents: [] }
     })
@@ -109,7 +109,7 @@
     credentialChanged.mockClear()
     return () => {
       credentials.mockReset()
-      revokeCredential.mockReset()
+      revokeReviewedCredential.mockReset()
       registerCredential.mockReset()
     }
   }
@@ -117,7 +117,7 @@
   /** The stale list stays mounted until the revoked coverage response triggers a reread. */
   function replacedCredential() {
     useSettings({})
-    revokeCredential.mockClear()
+    revokeReviewedCredential.mockClear()
     const query = credentials()
     let visible = $state.raw(credentialRows)
     credentials.mockReturnValue({
@@ -824,7 +824,7 @@
   beforeEach={data()}
   parameters={at({ section: 'credentials' })}
   play={async ({ canvas }) => {
-    revokeCredential.mockClear()
+    revokeReviewedCredential.mockClear()
     const trigger = (provider: RegExp) =>
       within(canvas.getByRole('row', { name: provider })).getByRole('button', {
         name: '失効',
@@ -842,10 +842,13 @@
     const second = await canvas.findByRole('alertdialog', { name: /openai/ })
     const confirm = within(second).getByRole('button', { name: '失効' })
     await waitFor(() => expect(confirm).toBeEnabled())
-    await expect(revokeCredential).not.toHaveBeenCalled()
+    await expect(revokeReviewedCredential).not.toHaveBeenCalled()
     await userEvent.click(confirm)
-    await expect(revokeCredential).toHaveBeenCalledOnce()
-    await expect(revokeCredential).toHaveBeenCalledWith(credentialIds.openai)
+    await expect(revokeReviewedCredential).toHaveBeenCalledOnce()
+    await expect(revokeReviewedCredential).toHaveBeenCalledWith({
+      credentialId: credentialIds.openai,
+      reviewedAgents: [ids.kodama, ids.research, ids.writer],
+    })
   }}
 >
   {@render screen()}
@@ -889,7 +892,7 @@
     await waitFor(() =>
       expect(canvas.getByText('この認証情報はすでに失効しています')).toBeVisible(),
     )
-    await expect(revokeCredential).not.toHaveBeenCalled()
+    await expect(revokeReviewedCredential).not.toHaveBeenCalled()
     const fresh = await list.findByRole('row', { name: /anthropic/ })
     await userEvent.click(within(fresh).getByRole('button', { name: '失効' }))
     const confirm = within(await canvas.findByRole('alertdialog')).getByRole('button', {
@@ -897,8 +900,11 @@
     })
     await waitFor(() => expect(confirm).toBeEnabled())
     await userEvent.click(confirm)
-    await expect(revokeCredential).toHaveBeenCalledOnce()
-    await expect(revokeCredential).toHaveBeenCalledWith(replacement.credentialId)
+    await expect(revokeReviewedCredential).toHaveBeenCalledOnce()
+    await expect(revokeReviewedCredential).toHaveBeenCalledWith({
+      credentialId: replacement.credentialId,
+      reviewedAgents: [],
+    })
   }}
 >
   {@render screen()}
@@ -1597,7 +1603,7 @@
   play={async ({ canvas }) => {
     const row = credentialRows.find((item) => item.provider === 'anthropic')
     if (!row) throw new Error('Missing credential')
-    revokeCredential.mockRejectedValueOnce(new Error('Lost revocation receipt'))
+    revokeReviewedCredential.mockRejectedValueOnce(new Error('Lost revocation receipt'))
     readCredentials.mockResolvedValueOnce([{ ...row, status: 'revoked' }])
     const table = within(await canvas.findByRole('region', { name: '登録済みの認証情報' }))
     await userEvent.click(

@@ -1,7 +1,8 @@
 /** Registered callers, write-only registration that replaces a provider's credential, and atomic D1 revocation. @module */
 import { env, exports } from 'cloudflare:workers'
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { findAuditByOpId } from '../control-plane/audit.repository.ts'
+import { defaultAgentSettings } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { uuidv7 } from '../lib/uuid.ts'
@@ -11,6 +12,7 @@ import {
   listAllCredentials,
   listAuditByAction,
   listAuditByTarget,
+  updateAgentStatus,
   updateCredentialHealthFields,
   updateCredentialLease,
 } from '../testing/test-db.repository.ts'
@@ -20,6 +22,7 @@ import {
   credentialRow,
   putCredential,
   revokeCredential,
+  revokeReviewedCredential,
 } from './management.service.ts'
 import { findCredentialById } from './vault.repository.ts'
 
@@ -355,3 +358,49 @@ it.each(['api_key', 'oauth_subscription'] as const)(
     expect(await listAuditByTarget(db, { targetId: credential.credentialId })).toHaveLength(2)
   },
 )
+
+it('refuses a reviewed revocation when agent identities swap immediately before its D1 batch', async () => {
+  const { call } = caller()
+  const provider = 'xai'
+  const settings = defaultAgentSettings(env)
+  settings.model = { provider, modelId: 'test-model' }
+  const first = await newAgentId(uuidv7(), settings)
+  const second = await newAgentId(uuidv7(), settings)
+  const unchanged = await newAgentId(uuidv7(), settings)
+  await updateAgentStatus(db, { agentId: second, status: 'deleting' })
+  const { credentialId } = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider,
+    secret: 'review-test-fixture',
+  })
+  const reviewed = (await credentialCoverage(call, credentialId)).agents
+  expect(reviewed).toEqual(expect.arrayContaining([first, unchanged]))
+  expect(reviewed).not.toContain(second)
+  const before = await findCredentialById(db, credentialId)
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    await updateAgentStatus(db, { agentId: first, status: 'deleting' })
+    await updateAgentStatus(db, { agentId: second, status: 'active' })
+    return batch(statements)
+  })
+  const current = reviewed.map((id) => (id === first ? second : id)).sort()
+  expect(await revokeReviewedCredential(call, credentialId, reviewed)).toEqual({
+    credentialId,
+    status: 'coverage_changed',
+    affectedAgents: current,
+  })
+  expect(await findCredentialById(db, credentialId)).toEqual(before)
+  expect(await findAuditByOpId(db, `credential.revoke:${credentialId}`)).toBeUndefined()
+  expect(
+    await exports.default.revokeReviewedCredential(credentialId, current.toReversed()),
+  ).toMatchObject({ status: 'revoked' })
+  const after = await findCredentialById(db, credentialId)
+  expect(after).toMatchObject({ status: 'revoked', ciphertext: null })
+  expect(await exports.default.revokeReviewedCredential(credentialId, reviewed)).toEqual({
+    credentialId,
+    status: 'revoked',
+    affectedAgents: [],
+  })
+  expect(await findCredentialById(db, credentialId)).toEqual(after)
+  expect(await listAuditByTarget(db, { targetId: credentialId })).toHaveLength(2)
+})

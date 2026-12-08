@@ -222,8 +222,21 @@ export function revokeCredentialStatement(
   db: ManagementDb,
   credentialId: string,
   revokedAt: number,
+  reviewedAgents?: readonly string[],
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.updateRevokeCredential, { credentialId, revokedAt })
+  return prepareQuery(db, queries.updateRevokeCredential, {
+    credentialId,
+    revokedAt,
+    reviewedAgents: reviewedAgents ? JSON.stringify(reviewedAgents.toSorted()) : null,
+  })
+}
+
+/** Audit only the immediately preceding credential update, never a refused or replayed one. */
+export function revocationAuditStatement(
+  db: ManagementDb,
+  params: { credentialId: string; at: number; source: 'operator' | 'system' },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertRevocationAudit, params)
 }
 
 /** Prepare a statement revoking whatever credential `provider` has, so a new one can replace it. */

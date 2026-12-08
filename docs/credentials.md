@@ -221,7 +221,9 @@ Do not change the KEK as a routine application operation.
 Revoke a leaked credential at the provider first, then revoke it in Kodama. Every credential
 resolution checks live D1 state, so revoked rows cannot be selected even with a warm cache.
 Inspect audit and coverage results; `credentialCoverage` lists the agents whose model uses the
-credential's provider, and the settings dialog shows them before it revokes. Audit detail excludes resolved credential values, but operation
+credential's provider, and the settings dialog confirms both the credential ID and that exact set. If membership changed
+at the D1 write, no key or audit row is changed and the new set needs a fresh confirmation. The
+CLI's explicit revocation by credential ID does not require a coverage preview. Audit detail excludes resolved credential values, but operation
 IDs retain caller-supplied request IDs unchanged; never use a secret as a request ID.
 Revoke exposed credentials; output filtering is not
 part of the credential boundary. A combined leak of the KEK and D1 database is an accepted residual risk; no additional

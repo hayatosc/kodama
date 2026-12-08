@@ -495,6 +495,13 @@ export interface CredentialCoverage {
   agents: string[]
 }
 
+/** A confirmed revocation, or the new affected set the operator must review before another attempt. */
+export interface ReviewedCredentialRevocation {
+  credentialId: string
+  status: 'revoked' | 'coverage_changed'
+  affectedAgents: string[]
+}
+
 /** Token counters and catalog amounts of one usage bucket. */
 export interface UsageTotals {
   attempts: number

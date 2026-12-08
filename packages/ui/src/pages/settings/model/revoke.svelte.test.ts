@@ -69,6 +69,40 @@ describe('createRevokeReview', () => {
     expect(review.agents).toEqual(['c'])
   })
 
+  test('a refused confirmation requires a second click with the new agent identities', async () => {
+    const review = createRevokeReview({ coverage: async () => coverage }, vi.fn())
+    const revoke = vi.fn(
+      async ({ credentialId }: { credentialId: string; reviewedAgents: string[] }) => ({
+        credentialId,
+        status: 'coverage_changed' as const,
+        affectedAgents: ['b', 'c'],
+      }),
+    )
+    await review.open('k')
+    await review.confirm('k', revoke)
+    expect(revoke.mock.calls).toEqual([[{ credentialId: 'k', reviewedAgents: ['a', 'b'] }]])
+    expect(review.changed).toBe(true)
+    expect(review.agents).toEqual(['b', 'c'])
+    await review.confirm('k', revoke)
+    expect(revoke).toHaveBeenLastCalledWith({ credentialId: 'k', reviewedAgents: ['b', 'c'] })
+  })
+
+  test('a refused confirmation arriving after reopen cannot overwrite the newer review', async () => {
+    const review = createRevokeReview({ coverage: async () => coverage }, vi.fn())
+    await review.open('k')
+    const held = Promise.withResolvers<void>()
+    const confirming = review.confirm('k', async ({ credentialId }) => {
+      await held.promise
+      return { credentialId, status: 'coverage_changed', affectedAgents: ['obsolete'] }
+    })
+    review.close('k')
+    await review.open('k')
+    held.resolve()
+    await confirming
+    expect(review.changed).toBe(false)
+    expect(review.agents).toEqual(['a', 'b'])
+  })
+
   test('shows nothing to confirm while closed, even when a read finishes later', async () => {
     const { reads, coverageReads } = heldReads()
     const review = createRevokeReview(reads, vi.fn())

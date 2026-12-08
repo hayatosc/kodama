@@ -14,6 +14,7 @@ import getSubscriptionLogin from './get_subscription_login.sql'
 import insertCredential from './insert_credential.sql'
 import insertCredentialGrantIgnore from './insert_credential_grant_ignore.sql'
 import insertRefreshFailureAudit from './insert_refresh_failure_audit.sql'
+import insertRevocationAudit from './insert_revocation_audit.sql'
 import insertSubscriptionClient from './insert_subscription_client.sql'
 import insertSubscriptionLoginClaim from './insert_subscription_login_claim.sql'
 import listProviderAgents from './list_provider_agents.sql'
@@ -44,6 +45,7 @@ export const queries = {
   insertCredential,
   insertCredentialGrantIgnore,
   insertRefreshFailureAudit,
+  insertRevocationAudit,
   insertSubscriptionClient,
   insertSubscriptionLoginClaim,
   listProviderAgents,

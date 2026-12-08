@@ -217,13 +217,18 @@ export const finishSubscriptionLogin = command(
  * Revoke a credential; the agents whose model uses its provider stop until one is registered
  * again. The client rereads the list even on failure: the key may already be erased.
  */
-export const revokeCredential = command(CredentialId, async (credentialId) => {
-  try {
-    return await attempt(() => agentService().revokeCredential(credentialId))
-  } finally {
-    void credentialCoverage(credentialId).refresh()
-  }
-})
+export const revokeReviewedCredential = command(
+  v.object({ credentialId: CredentialId, reviewedAgents: v.array(AgentId) }),
+  async ({ credentialId, reviewedAgents }) => {
+    try {
+      return await attempt(() =>
+        agentService().revokeReviewedCredential(credentialId, reviewedAgents),
+      )
+    } finally {
+      void credentialCoverage(credentialId).refresh()
+    }
+  },
+)
 
 const UsageRange = v.object({
   from: v.pipe(v.string(), v.isoDate()),
