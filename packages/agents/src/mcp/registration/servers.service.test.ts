@@ -216,6 +216,28 @@ describe('MCP assignments', () => {
     expect(await versionRow(management, agentId, assigned.version + 1)).toBeUndefined()
   })
 
+  it('reports only the current endpoint catalog, even after a revision change', async () => {
+    const { call, server, tool, change } = await fixture()
+    const { serverId } = server
+    const status = () =>
+      manageMcp(call, env.CREDENTIAL_KEK_V1, '', { operation: 'status', serverId })
+    await disableMcp(call, serverId)
+    expect(await status()).toMatchObject({
+      server: { revision: server.revision + 1 },
+      tools: [{ toolId: tool.toolId }],
+    })
+    const endpoint = `https://${uuidv7()}.example.com/moved`
+    await manageMcp(call, env.CREDENTIAL_KEK_V1, '', { operation: 'update', serverId, endpoint })
+    expect(await status()).toMatchObject({ server: { endpoint, catalogDigest: null }, tools: [] })
+
+    change([{ name: 'new_tool', description: 'New endpoint', inputSchema: { type: 'object' } }])
+    await discoverMcp(call, env.CREDENTIAL_KEK_V1, serverId, undefined)
+    expect(await status()).toMatchObject({
+      server: { endpoint },
+      tools: [{ remoteName: 'new_tool' }],
+    })
+  })
+
   it('does not re-enable an explicitly disabled server when discovery publishes again', async () => {
     const { call, agentId, server, selection } = await fixture()
     await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
