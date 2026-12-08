@@ -269,6 +269,10 @@ function authorization(
   const expected = new URL(REDIRECT_URI)
   if (url.origin !== expected.origin || url.pathname !== expected.pathname)
     throw failed('wrong_redirect')
+  if (
+    ['state', 'code', 'client_id', 'error'].some((key) => url.searchParams.getAll(key).length > 1)
+  )
+    throw failed('invalid_url')
   if (url.searchParams.get('state') !== pending.state) throw failed('state_mismatch')
   if (url.searchParams.has('error')) throw failed('authorization_rejected')
   const code = url.searchParams.get('code')
@@ -375,7 +379,8 @@ async function exchange(
     }
   }
   const parsed = v.safeParse(tokenSchema, body)
-  if (!parsed.success) return { error: failed('invalid_token_response'), spent: true }
+  if (response.status !== 200 || !parsed.success)
+    return { error: failed('invalid_token_response'), spent: true }
   // Match Pi's login payload: keep three minutes of clock/network margin.
   const expires = oauthTokenExpiry(now, parsed.output.expires_in, 3 * 60_000)
   if (expires === undefined) return { error: failed('invalid_token_response'), spent: true }

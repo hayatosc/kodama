@@ -252,7 +252,7 @@ export async function disconnectMcp(
         body,
         signal: AbortSignal.timeout(5_000),
       })
-      externalRevocation = response.ok ? 'succeeded' : 'failed'
+      externalRevocation = response.status === 200 ? 'succeeded' : 'failed'
       await response.body?.cancel().catch(() => undefined)
     } catch {
       externalRevocation = 'failed'

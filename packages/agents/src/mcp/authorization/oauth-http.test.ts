@@ -101,11 +101,14 @@ it('encodes Basic client credentials and keeps POST secrets out of headers and U
 it('registers a native client with only the exact loopback redirect and no UI metadata', async () => {
   const redirectUri = 'http://127.0.0.1:49152/auth/mcp/callback'
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
-    Response.json({
-      client_id: 'native',
-      redirect_uris: [redirectUri],
-      token_endpoint_auth_method: 'none',
-    }),
+    Response.json(
+      {
+        client_id: 'native',
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: 'none',
+      },
+      { status: 201 },
+    ),
   )
   vi.stubGlobal('fetch', fetcher)
   await registerMcpOAuthClient(
@@ -131,11 +134,14 @@ it('registers a native client with only the exact loopback redirect and no UI me
 
 it('does not retry uncertain dynamic registration or accept another callback', async () => {
   const fetcher = vi.fn().mockResolvedValue(
-    Response.json({
-      client_id: 'id',
-      redirect_uris: ['https://other.example.com/callback'],
-      token_endpoint_auth_method: 'none',
-    }),
+    Response.json(
+      {
+        client_id: 'id',
+        redirect_uris: ['https://other.example.com/callback'],
+        token_endpoint_auth_method: 'none',
+      },
+      { status: 201 },
+    ),
   )
   vi.stubGlobal('fetch', fetcher)
   await expect(

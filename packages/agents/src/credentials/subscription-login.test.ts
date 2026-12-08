@@ -149,6 +149,31 @@ it.each([
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it.each(['state', 'code', 'client_id', 'error'])(
+  'rejects duplicate %s before claiming and accepts the corrected callback',
+  async (key) => {
+    const { start, callback } = await started()
+    const ambiguous = new URL(callback)
+    if (key === 'error') ambiguous.searchParams.set('error', 'denied')
+    ambiguous.searchParams.append(key, 'duplicate')
+    const fetch = provider(token)
+    const unclaimed = intercepting('INSERT INTO subscription_logins', () => {
+      throw new Error('Unexpected login claim')
+    })
+    await expect(
+      finishSubscriptionLogin({ ...call(), db: unclaimed }, env, {
+        login: start.login,
+        callbackUrl: ambiguous.href,
+      }),
+    ).rejects.toThrow('credential_login: invalid_url')
+    expect(fetch).not.toHaveBeenCalled()
+    await expect(
+      finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.href }),
+    ).resolves.toMatchObject({ kind: 'oauth_subscription' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  },
+)
+
 it('keeps the current login usable after a denial with missing or stale state', async () => {
   const { start, callback } = await started()
   const fetch = provider(token)
@@ -253,6 +278,22 @@ it.each([
       finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.toString() })
     await expect(finish()).rejects.toThrow(`credential_login: ${category}`)
     await expect(finish()).rejects.toThrow('credential_login: sign_in_again')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  },
+)
+
+it.each([201, 202])(
+  'does not register tokens or repeat an exchange after HTTP %i',
+  async (status) => {
+    const { start, callback } = await started()
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json(token, { status }))
+    const finish = () =>
+      finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.href })
+    await expect(finish()).rejects.toThrow('credential_login: invalid_token_response')
+    await expect(finish()).rejects.toThrow('credential_login: sign_in_again')
+    expect(await current()).toBeUndefined()
     expect(fetch).toHaveBeenCalledTimes(1)
   },
 )

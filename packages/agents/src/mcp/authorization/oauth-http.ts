@@ -314,7 +314,7 @@ export async function exchangeMcpToken(
       signal,
     })
     const bytes = await readBody(response, 65_536, signal)
-    if (!response.ok) {
+    if (response.status !== 200) {
       if (response.status === 400 || response.status === 401) throw new Error('mcp_reauth_required')
       throw new Error('mcp_auth_outcome_unknown')
     }
@@ -363,7 +363,7 @@ export async function registerMcpOAuthClient(
         token_endpoint_auth_method: registration.method,
       }),
     })
-    if (!response.ok) {
+    if (response.status !== 201) {
       await response.body?.cancel().catch(() => undefined)
       if (response.status === 401 || response.status === 403)
         return 'authorization_rejected' as const

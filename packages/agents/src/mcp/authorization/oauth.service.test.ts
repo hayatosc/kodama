@@ -101,14 +101,17 @@ async function setup(
         !methods.includes(body.token_endpoint_auth_method)
       )
         return Response.json({ error: 'invalid_client_metadata' }, { status: 400 })
-      return Response.json({
-        client_id: 'registered-fixture',
-        client_secret: 'fixture-client-secret',
-        client_secret_expires_at: 0,
-        redirect_uris: [`${origin}/auth/mcp/callback`],
-        token_endpoint_auth_method: 'client_secret_post',
-        ...registration,
-      })
+      return Response.json(
+        {
+          client_id: 'registered-fixture',
+          client_secret: 'fixture-client-secret',
+          client_secret_expires_at: 0,
+          redirect_uris: [`${origin}/auth/mcp/callback`],
+          token_endpoint_auth_method: 'client_secret_post',
+          ...registration,
+        },
+        { status: 201 },
+      )
     }
     if (issuers.some((id) => url === `${id}token${query}`)) {
       expect(options?.redirect).toBe('error')
@@ -927,7 +930,7 @@ describe('MCP OAuth transactions', () => {
     expect(new Headers(requests[0]?.[1]?.headers).get('Authorization')).toBe('Bearer fixture')
   })
 
-  it.each([401, 403, 503])(
+  it.each([200, 202, 401, 403, 503])(
     'allows a fresh begin with a corrected initial token only after an authorization rejection (HTTP %i)',
     async (status) => {
       const { server, fetcher } = await setup('', true)
@@ -938,8 +941,10 @@ describe('MCP OAuth transactions', () => {
         if (
           url === endpoint &&
           new Headers(options?.headers).get('Authorization') !== 'Bearer corrected-fixture'
-        )
+        ) {
+          if (status < 300) return new Response((await original(url, options)).body, { status })
           return new Response('private fixture diagnostic', { status })
+        }
         return original(url, options)
       })
       const begin = async (secret: string) => {
@@ -963,12 +968,22 @@ describe('MCP OAuth transactions', () => {
       await expect(begin('rejected-fixture')).rejects.toThrow(/^mcp_client_registration_required$/u)
       expect(requests()).toHaveLength(1)
       expect(await listMcpOAuthTransactionsByServer(management, server.serverId)).toEqual([])
-      const retry = begin('corrected-fixture')
-      if (status === 503) {
-        await expect(retry).rejects.toThrow(/^mcp_client_registration_required$/u)
+      const retry = () => begin('corrected-fixture')
+      if (status !== 401 && status !== 403) {
+        expect(
+          await findMcpOAuthClient(
+            management,
+            server.serverId,
+            issuer,
+            `${origin}/auth/mcp/callback`,
+          ),
+        ).toMatchObject({ status: 'reauth_required', secretId: null, metadataJson: null })
+        await expect(retry()).rejects.toThrow(/^mcp_client_registration_required$/u)
         expect(requests()).toHaveLength(1)
       } else {
-        await expect(retry).resolves.toMatchObject({ consent: { clientId: 'registered-fixture' } })
+        await expect(retry()).resolves.toMatchObject({
+          consent: { clientId: 'registered-fixture' },
+        })
         expect(requests()).toHaveLength(2)
       }
     },
@@ -1036,51 +1051,76 @@ describe('MCP OAuth transactions', () => {
   ])('rejects noncanonical native redirect %s', (redirect) => {
     expect(() => mcpLoopbackRedirect(redirect)).toThrow()
   })
-  it('rejects an overflowing token deadline on exchange without persisting a credential', async () => {
-    const { server, fetcher } = await setup()
-    const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
-    fetcher.mockResolvedValueOnce(
-      Response.json({ access_token: 'overflow', token_type: 'Bearer', expires_in: 1e308 }),
-    )
-    const callback = {
-      state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
-      browserNonce,
-      code: 'code',
-      issuer,
-    }
-    await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
-      'mcp_reauth_required',
-    )
-    await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
-      'mcp_auth_callback_invalid',
-    )
-    expect(await listMcpServerCredentials(management, server.serverId)).toEqual([])
-    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
-  })
+  const unusableTokenResponses = [
+    { status: 200, expiresIn: 1e308 },
+    { status: 201, expiresIn: 3600 },
+    { status: 202, expiresIn: 3600 },
+  ]
 
-  it('does not save or replay a refresh with an overflowing deadline', async () => {
-    const { server, fetcher, credentialId } = await connectedFixture()
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
-    fetcher.mockResolvedValueOnce(
-      Response.json({ access_token: 'overflow', token_type: 'Bearer', expires_in: 1e308 }),
-    )
-    const authorize = () =>
-      authorizeMcp(
-        management,
-        kek,
-        server.serverId,
-        credentialId,
-        server.endpoint,
-        new AbortController().signal,
+  it.each(unusableTokenResponses)(
+    'does not persist or replay an exchange with HTTP $status and expires_in=$expiresIn',
+    async ({ status, expiresIn }) => {
+      const { server, fetcher } = await setup()
+      const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+      fetcher.mockResolvedValueOnce(
+        Response.json(
+          { access_token: 'unconfirmed-fixture', token_type: 'Bearer', expires_in: expiresIn },
+          { status },
+        ),
       )
-    await expect(authorize()).rejects.toThrow('mcp_reauth_required')
-    expect(await findCredentialById(management, credentialId)).toMatchObject({
-      status: 'needs_reauth',
-      revision: 1,
-    })
-    await expect(authorize()).rejects.toThrow()
-    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(2)
-  })
+      const callback = {
+        state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
+        browserNonce,
+        code: 'code',
+        issuer,
+      }
+      await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
+        'mcp_reauth_required',
+      )
+      await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
+        'mcp_auth_callback_invalid',
+      )
+      const row = await getMcpOauthTransactionById(management, start)
+      if (!row) throw new Error('Missing transaction')
+      expect(row).toMatchObject({ status: 'reauth_required', credentialId: null })
+      expect(await findCredentialById(management, row.verifierId)).toMatchObject({
+        ciphertext: null,
+      })
+      expect(await listMcpServerCredentials(management, server.serverId)).toEqual([])
+      expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+    },
+  )
+
+  it.each(unusableTokenResponses)(
+    'does not save or replay a refresh with HTTP $status and expires_in=$expiresIn',
+    async ({ status, expiresIn }) => {
+      const { server, fetcher, credentialId } = await connectedFixture()
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+      fetcher.mockResolvedValueOnce(
+        Response.json(
+          { access_token: 'unconfirmed-fixture', token_type: 'Bearer', expires_in: expiresIn },
+          { status },
+        ),
+      )
+      const authorize = () =>
+        authorizeMcp(
+          management,
+          kek,
+          server.serverId,
+          credentialId,
+          server.endpoint,
+          new AbortController().signal,
+        )
+      await expect(authorize()).rejects.toThrow('mcp_reauth_required')
+      expect(await findCredentialById(management, credentialId)).toMatchObject({
+        status: 'needs_reauth',
+        mcpAuthState: 'outcome_unknown',
+        revision: 1,
+      })
+      await expect(authorize()).rejects.toThrow()
+      expect(tokenCalls(fetcher.mock.calls)).toHaveLength(2)
+    },
+  )
 
   it.each(['response body', 'persistence'])(
     'keeps a committed rotation but does not send an access token expired during %s',
@@ -1441,6 +1481,26 @@ describe('MCP OAuth transactions', () => {
       })
       expect(fetcher.mock.calls.filter(([url]) => url === `${issuer}revoke`)).toHaveLength(0)
       expect(tokenCalls(fetcher.mock.calls)).toHaveLength(2)
+    },
+  )
+
+  it.each([
+    [200, 'succeeded'],
+    [202, 'failed'],
+    [204, 'failed'],
+  ] as const)(
+    'disconnects locally and classifies HTTP %i revocation as %s',
+    async (status, externalRevocation) => {
+      const { server, credentialId, fetcher } = await connectedFixture()
+      fetcher.mockResolvedValueOnce(new Response(null, { status }))
+      const disconnect = () => disconnectMcp(management, kek, server.serverId, credentialId)
+      expect(await disconnect()).toEqual({ status: 'revoked', externalRevocation })
+      expect(await findCredentialById(management, credentialId)).toMatchObject({
+        status: 'revoked',
+        ciphertext: null,
+      })
+      expect(await disconnect()).toEqual({ status: 'revoked', externalRevocation: 'unavailable' })
+      expect(fetcher.mock.calls.filter(([url]) => url === `${issuer}revoke`)).toHaveLength(1)
     },
   )
 
