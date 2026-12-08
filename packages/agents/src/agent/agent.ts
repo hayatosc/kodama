@@ -271,6 +271,8 @@ export class Agent extends DurableObject<AgentEnv> {
   readonly #statusSerial = serialQueue()
   /** Tasks the recovery alarm already watches. */
   readonly #watching = new Set<TaskId>()
+  /** Host admissions may hold a harness before Pi records any task or submission. */
+  #admissions = 0
   /** The pruning pass in progress; concurrent calls share it. */
   #pruning: Promise<PruneOutcome> | undefined
   /** Concurrent alarm/recovery callbacks share one bounded scheduling pass. */
@@ -997,6 +999,10 @@ export class Agent extends DurableObject<AgentEnv> {
       (id) =>
         archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
     )
+    // No await between this fence and publication: a later admission awaits the replacement.
+    // Do not drain an admission under the input gate; it may be waiting on external I/O.
+    if (this.#admissions || this.#scheduling || this.#inboxDispatch || this.#receiving.size)
+      return false
     const section = exclusiveSection(
       this.ctx,
       current,
@@ -1070,6 +1076,15 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
+  #holdAdmission() {
+    this.#admissions++
+    return {
+      [Symbol.dispose]: () => {
+        this.#admissions--
+      },
+    }
+  }
+
   /**
    * Durably admit input to the root conversation.
    *
@@ -1082,6 +1097,7 @@ export class Agent extends DurableObject<AgentEnv> {
     actorKind?: 'user' | 'agent' | 'system',
     options?: AdmitOptions,
   ): Promise<Submission> {
+    using _admission = this.#holdAdmission()
     const harness = await this.#harness
     const conversation = await harness.root(context)
     const submission = await this.#serial(async () => {
@@ -1262,7 +1278,10 @@ export class Agent extends DurableObject<AgentEnv> {
   /** Stream working-agent input through the overridable admission path. */
   protected async onSend(request: SendMessageRequest): Promise<ReadableStream<Uint8Array>> {
     const message = parseMessage(request)
-    return sendEvents(await this.#harness, message.requestId, () => this.onSendMessage(message))
+    using _admission = this.#holdAdmission()
+    return await sendEvents(await this.#harness, message.requestId, () =>
+      this.onSendMessage(message),
+    )
   }
 
   /** Project existing execution, contact, and approval waits without changing execution or notifying. */

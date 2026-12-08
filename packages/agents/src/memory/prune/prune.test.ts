@@ -12,6 +12,8 @@ import {
 } from '../../agent/local-db/scheduled-tasks.repository.ts'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
 import { refuseWhenFull, STORAGE_MAINTENANCE_ERROR } from '../../agent/runtime/pruning.ts'
+import * as registry from '../../control-plane/registry.service.ts'
+import { waitForAnswer } from '../../testing/rpc.ts'
 import { insertConfigVersionStatement } from '../../control-plane/versions.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
@@ -148,6 +150,34 @@ describe('pruning', () => {
     expect(excluded.entries).toEqual(page.entries)
     expect(excluded.through).toBe(page.through)
     expect(excluded.end).toBe(false)
+  })
+
+  it('defers harness replacement while an incoming message waits for its credential', async () => {
+    const agentId = await newAgentId()
+    await updateSettings(agentId, { memoryPolicy: { extract: false, remember: true } })
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(agentId, 'admission-fence')
+    const stub = env.AGENTS.getByName(agentId)
+    await runInDurableObject(stub, async (agent) => {
+      const reached = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const lookup = registry.agentRowByObjectName
+      vi.spyOn(registry, 'agentRowByObjectName').mockImplementationOnce(async (...args) => {
+        reached.resolve()
+        await release.promise
+        return lookup(...args)
+      })
+      const sending = agent.sendMessage({ requestId: 'held-admission', content: 'Still there?' })
+      try {
+        await reached.promise
+        expect(await agent.prune({ force: true })).toBe('deferred')
+      } finally {
+        release.resolve()
+        await sending
+      }
+    })
+    await waitForAnswer(agentId, 'held-admission')
+    expect(await stub.prune({ force: true })).toBe('pruned')
   })
 
   it('serves local RPCs during registry catch-up but publishes only the prepared harness', async () => {
