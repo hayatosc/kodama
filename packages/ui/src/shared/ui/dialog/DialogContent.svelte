@@ -143,6 +143,8 @@
   data-closable={showCloseButton || undefined}
   class={dialogVariants({ presentation, class: className })}
   onclose={(event) => {
+    // A native close event can arrive after the same dialog has reopened.
+    if (event.currentTarget.open) return
     close()
     onclose?.(event)
   }}
