@@ -40,6 +40,24 @@
     event.thinking('出典のページを開いている'),
   ].reduce((state, item, index) => applyEvent(state, item, Date.now() + index), emptyLive())
 
+  /** The result has no duration: its displayed time includes the period before reconnection. */
+  const call = assistantEntry(2, [block.toolCall('timed', 'web_fetch', {})])
+  const started = applyEvent(
+    applyEvent(emptyLive(), event.messageEnd(call), 0),
+    event.toolStart('timed', 'web_fetch', {}),
+    1000,
+  )
+  const reconnected = applyEvent(
+    started,
+    event.snapshot([call], { running: true, tools: [['timed', 'web_fetch']] }),
+    31_000,
+  )
+  const finished = applyEvent(
+    reconnected,
+    event.entry(toolResultEntry(3, 'timed', 'web_fetch', 'ok')),
+    33_000,
+  )
+
   /** A reply the provider refused because the key was wrong. */
   const attempt = applyEvent(
     emptyLive(),
@@ -119,6 +137,14 @@
     await expect(canvas.getByText('mailer · 承認待ち')).toBeVisible()
     await expect(canvas.getByText('assistant · 承認待ち')).toBeVisible()
     await expect(canvas.queryByText('Kodama · 承認待ち')).not.toBeInTheDocument()
+  }}
+/>
+
+<Story
+  name="Elapsed time includes reconnect"
+  args={{ live: finished }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('32s')).toBeVisible()
   }}
 />
 

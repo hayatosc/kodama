@@ -38,6 +38,8 @@ export type ToolProgress = {
   result: string
   /** When it started by the caller's clock, while it runs. */
   startedAt?: number
+  /** The running slot’s name, even when its assistant entry is absent. */
+  toolName?: string
   resultEntryId?: number
   durationMs: number
 }
@@ -297,6 +299,19 @@ function append(live: AgentLive, entry: EntryRecord, at: number, pending = false
   }
 }
 
+/** A reused provider call ID in another assistant entry is not the call we timed. */
+function observedStart(
+  previous: AgentLive,
+  current: AgentLive,
+  slot: SnapshotEvent['tools'][number],
+): number | undefined {
+  const before = previous.tools[slot.callId]
+  if (before?.state !== 'running' || before.toolName !== slot.name) return
+  const key = (live: AgentLive) =>
+    live.items.findLast((item) => item.kind === 'tool' && item.toolCallId === slot.callId)?.key
+  return key(previous) === key(current) ? before.startedAt : undefined
+}
+
 /** The state a snapshot describes, replacing everything before it. */
 function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): AgentLive {
   let live: AgentLive = {
@@ -315,7 +330,9 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
         [slot.callId]: {
           state: slot.status,
           result: '',
-          ...(slot.status === 'running' ? { startedAt: at } : {}),
+          ...(slot.status === 'running'
+            ? { toolName: slot.name, startedAt: observedStart(previous, live, slot) ?? at }
+            : {}),
           durationMs: 0,
         },
       },
@@ -487,7 +504,13 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
         ...live,
         tools: {
           ...live.tools,
-          [event.toolCallId]: { state: 'running', result: '', startedAt: at, durationMs: 0 },
+          [event.toolCallId]: {
+            state: 'running',
+            result: '',
+            toolName: event.toolName,
+            startedAt: at,
+            durationMs: 0,
+          },
         },
       }
     case 'tool_execution_end':

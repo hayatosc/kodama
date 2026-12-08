@@ -212,6 +212,42 @@ describe('applyEvent on a snapshot mid-tool', () => {
     expect(play([event.runEnd(1)], 2000, live).tools['t1']?.state).toBe('error')
   })
 
+  test('reconnection preserves a running call’s elapsed time through a result without duration', () => {
+    const call = assistantEntry(2, [block.toolCall('t1', 'web_fetch', {})])
+    const running = play([event.messageEnd(call), event.toolStart('t1', 'web_fetch', {})], 999)
+    const snapshot = event.snapshot([call], { running: true, tools: [['t1', 'web_fetch']] })
+    const reconnected = applyEvent(running, snapshot, 31_000)
+    expect(reconnected.tools['t1']?.startedAt).toBe(1000)
+    const again = applyEvent(reconnected, snapshot, 32_000)
+    const result = toolResultEntry(3, 't1', 'web_fetch', 'ok')
+    expect(applyEvent(again, event.entry(result), 33_000).tools['t1']?.durationMs).toBe(32_000)
+    expect(applyEvent(emptyLive(), snapshot, 31_000).tools['t1']?.startedAt).toBe(31_000)
+  })
+
+  test('a running slot without an assistant entry still requires the observed tool name', () => {
+    const running = play([event.toolStart('t1', 'web_fetch', {})])
+    const reconnect = (name: string) =>
+      applyEvent(running, event.snapshot([], { running: true, tools: [['t1', name]] }), 31_000)
+    expect(reconnect('web_fetch').tools['t1']?.startedAt).toBe(1000)
+    expect(reconnect('web_search').tools['t1']?.startedAt).toBe(31_000)
+  })
+
+  test('a reused call ID or a call no longer running cannot supply the snapshot start', () => {
+    const snapshot = (entryId: number, name: string) =>
+      event.snapshot([assistantEntry(entryId, [block.toolCall('t1', name, {})])], {
+        running: true,
+        tools: [['t1', name]],
+      })
+    const running = play([snapshot(2, 'web_fetch')])
+    for (const other of [snapshot(3, 'web_fetch'), snapshot(2, 'web_search')]) {
+      expect(applyEvent(running, other, 31_000).tools['t1']?.startedAt).toBe(31_000)
+    }
+    const stopped = applyEvent(running, event.runEnd(1), 5000)
+    expect(applyEvent(stopped, snapshot(2, 'web_fetch'), 31_000).tools['t1']?.startedAt).toBe(
+      31_000,
+    )
+  })
+
   test('keeps a historical call without a result failed during another run', () => {
     const call = assistantEntry(2, [block.toolCall('old', 'web_search', {})])
     const live = play([event.snapshot([call, userEntry(3, 'Next')], { running: true })])
