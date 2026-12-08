@@ -52,6 +52,76 @@ it('produces a ChatGPT URL, accepts a pasted redirect, and registers the OAuth r
   expect(fetch).toHaveBeenCalledOnce()
 })
 
+it('keeps the loopback login open after unbound denials until the current callback arrives', async () => {
+  const callback = new URL('http://127.0.0.1:1455/auth/callback')
+  const loopback = globalThis.fetch
+  const exchange = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({
+      access_token: 'fixture-access',
+      token_type: 'Bearer',
+      refresh_token: 'fixture-refresh',
+      id_token: 'fixture-id',
+      expires_in: 3600,
+      scope: 'chatgpt.tokens.use.direct',
+    }),
+  )
+  const registration = await loginRegistration(installId, 'browser-callback', {
+    notify(event) {
+      if (event.type === 'auth_url')
+        callback.searchParams.set('state', new URL(event.url).searchParams.get('state') ?? '')
+    },
+    async prompt() {
+      const denial = new URL(callback)
+      denial.search = '?error=access_denied'
+      for (const state of [undefined, 'stale']) {
+        if (state) denial.searchParams.set('state', state)
+        const response = await loopback(denial)
+        expect(response.status).toBe(400)
+        expect(await response.text()).toContain(
+          state ? 'OAuth state mismatch' : 'Missing OAuth state',
+        )
+      }
+      expect(exchange).not.toHaveBeenCalled()
+      callback.searchParams.set('code', 'fixture-code')
+      callback.searchParams.set('client_id', 'fixture-client')
+      await loopback(callback)
+      return ''
+    },
+  })
+  expect(JSON.parse(registration)).toMatchObject({ kind: 'oauth_subscription' })
+  expect(exchange).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['manual', undefined, 'missing_state'],
+  ['manual', 'stale', 'state_mismatch'],
+  ['manual', 'current', 'authorization_rejected'],
+  ['browser', 'current', 'authorization_rejected'],
+])('validates a %s denial with %s state', async (channel, state, category) => {
+  const callback = new URL('http://127.0.0.1:1455/auth/callback?error=access_denied')
+  const loopback = globalThis.fetch
+  const exchange = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('Unexpected token request'))
+  await expect(
+    loginRegistration(installId, 'denied', {
+      notify(event) {
+        if (event.type === 'auth_url' && state)
+          callback.searchParams.set(
+            'state',
+            state === 'current' ? (new URL(event.url).searchParams.get('state') ?? '') : state,
+          )
+      },
+      async prompt() {
+        if (channel === 'manual') return callback.href
+        await loopback(callback)
+        return ''
+      },
+    }),
+  ).rejects.toThrow(`category=${category}`)
+  expect(exchange).not.toHaveBeenCalled()
+})
+
 it.each([
   ['private-provider-token', 500, 'http_500_unclassified'],
   [

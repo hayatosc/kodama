@@ -1,7 +1,52 @@
 diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.js
 --- a/dist/auth/oauth/openai-chatgpt.js
 +++ b/dist/auth/oauth/openai-chatgpt.js
-@@ -164,2 +164,5 @@
+@@ -29,6 +29,3 @@
+ }
+-function authorizationResultFromCallback(url, expectedState) {
+-    const code = url.searchParams.get("code");
+-    if (!code)
+-        throw new Error("Missing authorization code");
++function requireCallbackState(url, expectedState) {
+     const state = url.searchParams.get("state");
+@@ -38,2 +35,7 @@
+         throw new Error("OAuth state mismatch");
++}
++function authorizationResultFromCallback(url) {
++    const code = url.searchParams.get("code");
++    if (!code)
++        throw new Error("Missing authorization code");
+     const clientId = url.searchParams.get("client_id")?.trim();
+@@ -55,2 +57,3 @@
+     }
++    requireCallbackState(url, expectedState);
+     const error = url.searchParams.get("error");
+@@ -58,3 +61,3 @@
+         throw new Error(`ChatGPT authorization failed: ${error}`);
+-    return authorizationResultFromCallback(url, expectedState);
++    return authorizationResultFromCallback(url);
+ }
+@@ -79,11 +82,12 @@
+                 }
+-                const error = url.searchParams.get("error");
+-                if (error) {
+-                    sendHtml(response, 400, oauthErrorHtml("ChatGPT was not connected.", `Error: ${error}`));
+-                    rejectResult(new Error(`ChatGPT authorization failed: ${error}`));
+-                    return;
+-                }
+                 let authorizationResult;
+                 try {
+-                    authorizationResult = authorizationResultFromCallback(url, expectedState);
++                    requireCallbackState(url, expectedState);
++                    const error = url.searchParams.get("error");
++                    if (error) {
++                        sendHtml(response, 400, oauthErrorHtml("ChatGPT was not connected.", `Error: ${error}`));
++                        rejectResult(new Error(`ChatGPT authorization failed: ${error}`));
++                        return;
++                    }
++                    authorizationResult = authorizationResultFromCallback(url);
+                 }
+@@ -164,2 +168,5 @@
      }), signal);
 +    if (typeof token.token_type !== "string" || token.token_type.toLowerCase() !== "bearer") {
 +        throw new Error("OpenAI OAuth token response did not contain a Bearer token type");
