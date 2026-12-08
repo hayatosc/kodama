@@ -110,6 +110,20 @@ describe('archive pagination', () => {
     }
   })
 
+  it('shows separated matches that fit only between the fixed window boundaries', async () => {
+    const agentId = await newAgentId()
+    // The ligatures expand under NFKC: excerpt offsets must refer to the original entry.
+    const content = `${'ﬃ '.repeat(945)}ＥＶＩＤＥＮＣＥ ${'z '.repeat(1_100)}サーバー deployment`
+    await archiveChunks(agentId, 1, [100], content)
+    for (const query of ['evidence サーバ', 'evid deploy']) {
+      const { hits } = await searchHistory(db, env.ARCHIVE, agentId, query)
+      expect(hits).toHaveLength(1)
+      expect(hits[0]?.text).toContain('ＥＶＩＤＥＮＣＥ')
+      expect(hits[0]?.text).toContain(query === 'evid deploy' ? 'deployment' : 'サーバー')
+      expect(hits[0]?.text.length).toBeLessThanOrEqual(4_000)
+    }
+  })
+
   it('falls back to a prefix when the only exact match is outside the time bound', async () => {
     const agentId = await newAgentId()
     await archiveChunks(agentId, 1, [100, 200], ['deployment', 'deploy'])

@@ -8,7 +8,7 @@
 import * as v from 'valibot'
 import type { MemoryDb } from '../store/db.ts'
 import { historySegments } from '../store/archive.repository.ts'
-import { searchTermSets, storedTerms } from '../../lib/search-text.ts'
+import { indexedWordRanges, searchTermSets } from '../../lib/search-text.ts'
 import type { TermSet } from '../../lib/search-text.ts'
 import { entryText } from '../transcript.ts'
 import type { EntryText } from '../transcript.ts'
@@ -84,17 +84,19 @@ function hitExcerpt(lines: EntryText[], { terms, prefix }: TermSet): string {
   const text = lines.map((line) => `${line.role}: ${line.text}`).join('\n')
   let bestStart = 0
   let bestCount = 0
-  // Overlap windows so a word crossing one cut is still visible in the next excerpt.
-  for (let start = 0; start < text.length; start += HIT_TEXT_LIMIT / 2) {
-    const words = storedTerms(text.slice(start, start + HIT_TEXT_LIMIT))
-    const count = terms.filter((term) =>
-      prefix ? words.some((word) => word.startsWith(term)) : words.includes(term),
-    ).length
-    if (count > bestCount) {
-      bestStart = start
-      bestCount = count
-      if (count === terms.length) break
-    }
+  const latest = new Map<string, number>()
+  for (const { word, start, end } of indexedWordRanges(text)) {
+    const matches = terms.filter((term) => (prefix ? word.startsWith(term) : word === term))
+    if (!matches.length) continue
+    for (const term of matches) latest.set(term, Math.max(start, latest.get(term) ?? 0))
+    // For a window ending at this word only the latest start of each term matters.
+    const fitting = [...latest.values()].filter((at) => at >= end - HIT_TEXT_LIMIT)
+    if (fitting.length > bestCount) {
+      const first = Math.min(...fitting)
+      bestStart = Math.max(0, Math.floor((first + end - HIT_TEXT_LIMIT) / 2))
+      bestCount = fitting.length
+      if (bestCount === terms.length) break
+    } else if (!bestCount) bestStart = start // A single oversized word: show its beginning.
   }
   return text.slice(bestStart, bestStart + HIT_TEXT_LIMIT)
 }

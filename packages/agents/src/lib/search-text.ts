@@ -21,25 +21,87 @@ const LONG_VOWEL_AFTER_KATAKANA = /([ァ-ヴ])ー+/g
  */
 export type Words = { segments: string[]; merged: string[] }
 
-/** Word-like segments, normalized; and the same with adjacent katakana segments merged. */
-function words(text: string): Words {
-  const segments: string[] = []
-  const merged: string[] = []
+function normalizedText(text: string): string {
+  return text.normalize('NFKC').toLowerCase()
+}
+
+function* wordSegments(normalized: string) {
   let previousWasKatakana = false
-  for (const { segment, isWordLike } of segmenter.segment(text.normalize('NFKC').toLowerCase())) {
+  for (const { segment, index, isWordLike } of segmenter.segment(normalized)) {
     if (!isWordLike) {
       previousWasKatakana = false
       continue
     }
     const word = segment.replace(LONG_VOWEL_AFTER_KATAKANA, '$1')
     const katakana = KATAKANA_WORD.test(word)
-    segments.push(word)
-    const last = merged.length - 1
-    if (katakana && previousWasKatakana && last >= 0) merged[last] = `${merged[last]}${word}`
-    else merged.push(word)
+    yield {
+      word,
+      start: index,
+      end: index + segment.length,
+      joinsPrevious: katakana && previousWasKatakana,
+    }
     previousWasKatakana = katakana
   }
+}
+
+/** Word-like segments, normalized; and the same with adjacent katakana segments merged. */
+function words(text: string): Words {
+  const segments: string[] = []
+  const merged: string[] = []
+  for (const { word, joinsPrevious } of wordSegments(normalizedText(text))) {
+    segments.push(word)
+    if (joinsPrevious) merged[merged.length - 1] += word
+    else merged.push(word)
+  }
   return { segments, merged }
+}
+
+/** Map successive normalized boundaries back to the original text, even inside an expanded ligature. */
+function sourceOffset(text: string, normalized: string) {
+  if (text === normalized) return (index: number) => index
+  const characters = text[Symbol.iterator]()
+  let previous = 0
+  let remaining = 0
+  let start = 0
+  let end = 0
+  return (index: number, edge: 'start' | 'end') => {
+    // Count decomposed units on both sides: e.g. ﬁ is two, and either spelling of é is two.
+    remaining -= normalized.slice(previous, index).normalize('NFD').length
+    previous = index
+    while (remaining < 0) {
+      const next = characters.next()
+      if (next.done) break
+      start = end
+      end += next.value.length
+      remaining += next.value.normalize('NFKD').length
+    }
+    return edge === 'start' && remaining > 0 ? start : end
+  }
+}
+
+/** Original ranges of the indexed words (including merged katakana), in ending-offset order. */
+export function* indexedWordRanges(text: string) {
+  const normalized = normalizedText(text)
+  const offset = sourceOffset(text, normalized)
+  let previous: { word: string; start: number; end: number } | undefined
+  let joined = false
+  for (const part of wordSegments(normalized)) {
+    const range = {
+      word: part.word,
+      start: offset(part.start, 'start'),
+      end: offset(part.end, 'end'),
+    }
+    if (part.joinsPrevious && previous) {
+      previous = { word: previous.word + range.word, start: previous.start, end: range.end }
+      joined = true
+    } else {
+      if (joined && previous) yield previous
+      previous = range
+      joined = false
+    }
+    yield range
+  }
+  if (joined && previous) yield previous
 }
 
 /** The words of a query or of stored text: merged words and the original segments. */
