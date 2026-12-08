@@ -98,8 +98,8 @@ export async function waitForAllTasks(harness: Harness): Promise<void> {
  * With every other event held back, run `check` against the open harness; if it passes, close
  * the harness, run `mutate` in one storage transaction, and reopen it.
  *
- * @param current - The harness in use now.
- * @param reopen - Opens and prepares the harness again.
+ * @param harness - The harness in use now.
+ * @param reopen - Opens from local storage; external preparation must wait until the gate opens.
  * @returns The harness to use from now on, and whether `mutate` ran.
  *
  * @remarks
@@ -108,13 +108,12 @@ export async function waitForAllTasks(harness: Harness): Promise<void> {
  */
 export function exclusiveSection(
   ctx: DurableObjectState,
-  current: Promise<Harness>,
+  harness: Harness,
   check: (harness: Harness) => Promise<boolean>,
   mutate: () => void,
   reopen: () => Promise<Harness>,
 ): Promise<{ harness: Harness; mutated: boolean }> {
   return ctx.blockConcurrencyWhile(async () => {
-    const harness = await current
     if (!(await check(harness))) return { harness, mutated: false }
     await harness.close(context)
     // A failure here throws out of blockConcurrencyWhile, which resets the object.

@@ -12,6 +12,7 @@ import {
 } from '../../agent/local-db/scheduled-tasks.repository.ts'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
 import { refuseWhenFull, STORAGE_MAINTENANCE_ERROR } from '../../agent/runtime/pruning.ts'
+import { insertConfigVersionStatement } from '../../control-plane/versions.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
   BACKGROUND_USAGE,
@@ -30,6 +31,7 @@ import {
   listAllPruneRuns,
   listArchiveSegmentsByAgent,
   updateAgentStatus,
+  updateAgentVersions,
   updateScheduledOccurrencesRetryAt,
   updateScheduledOccurrencesState,
 } from '../../testing/test-db.repository.ts'
@@ -146,6 +148,71 @@ describe('pruning', () => {
     expect(excluded.entries).toEqual(page.entries)
     expect(excluded.through).toBe(page.through)
     expect(excluded.end).toBe(false)
+  })
+
+  it('serves local RPCs during registry catch-up but publishes only the prepared harness', async () => {
+    const agentId = await newAgentId()
+    await updateSettings(agentId, { memoryPolicy: { extract: false, remember: true } })
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(agentId, 'warm-reopen')
+    const settings = { ...(await desiredSettings(agentId)), systemPrompt: 'Missed registry push.' }
+    await insertConfigVersionStatement(management, {
+      agentId,
+      version: 3,
+      settingsJson: JSON.stringify(settings),
+      schemaVersion: settings.schemaVersion,
+      source: 'operator',
+      comment: null,
+      createdAt: Date.now(),
+    }).run()
+    await updateAgentVersions(management, { agentId, currentVersion: 3, appliedVersion: 2 })
+    const stub = env.AGENTS.getByName(agentId)
+    await runInDurableObject(stub, async (agent, state) => {
+      let gated = false
+      const block = state.blockConcurrencyWhile.bind(state)
+      vi.spyOn(state, 'blockConcurrencyWhile').mockImplementation(<T>(run: () => Promise<T>) =>
+        block(async () => {
+          gated = true
+          try {
+            return await run()
+          } finally {
+            gated = false
+          }
+        }),
+      )
+      const reached = Promise.withResolvers<boolean>()
+      const release = Promise.withResolvers<void>()
+      const prepare = env.MANAGEMENT_DB.prepare.bind(env.MANAGEMENT_DB)
+      vi.spyOn(env.MANAGEMENT_DB, 'prepare').mockImplementation((sql) => {
+        const statement = prepare(sql)
+        if (!sql.includes('WHERE object_name =')) return statement
+        const bind = statement.bind.bind(statement)
+        vi.spyOn(statement, 'bind').mockImplementation((...values) => {
+          const bound = bind(...values)
+          const all = bound.all.bind(bound)
+          vi.spyOn(bound, 'all').mockImplementation(async <T = Record<string, unknown>>() => {
+            reached.resolve(gated)
+            await release.promise
+            return all<T>()
+          })
+          return bound
+        })
+        return statement
+      })
+      const prune = agent.prune({ force: true })
+      try {
+        expect(await reached.promise).toBe(false)
+        const reading = agent.getConfig()
+        // An unrelated RPC can finish even though the registry read has not returned.
+        using local = await env.AGENTS.getByName(agentId).deferredCalls()
+        expect(local).toHaveLength(0)
+        release.resolve()
+        expect((await reading).systemPrompt).toBe(settings.systemPrompt)
+      } finally {
+        release.resolve()
+        expect(await prune).toBe('pruned')
+      }
+    })
   })
 
   it('hands pruned entries to extraction only while the memory policy extracts', async () => {

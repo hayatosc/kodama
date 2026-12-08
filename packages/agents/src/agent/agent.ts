@@ -319,11 +319,18 @@ export class Agent extends DurableObject<AgentEnv> {
       this.#refusal,
     )
     // Every request waits until the harness is open and prepared. The await comes first, so a
-    // subclass has initialized its fields before `#open` calls its hooks.
+    // subclass has initialized its fields before opening calls its hooks.
     this.#harness = ctx.blockConcurrencyWhile(async () => {
       await this.#local
       await this.#refuseIfPurged()
-      const harness = await this.#open()
+      this.#mcpExtension = await mcpExtension(
+        managementDb(this.env.MANAGEMENT_DB),
+        await appliedSettings(this.ctx.storage),
+        this.#mcpCall,
+        this.#permissions(),
+      )
+      const harness = await this.#openLocal()
+      await this.#prepareOpen(harness)
       await this.#refreshRecovery(harness)
       return harness
     })
@@ -343,20 +350,11 @@ export class Agent extends DurableObject<AgentEnv> {
     throw new Error(`agent_unavailable: ${row.agentId} is purged`)
   }
 
-  /**
-   * Open and prepare the harness: the root conversation, the configuration and the registry's
-   * desired version, and {@link Agent.prepare}. The caller refreshes recovery separately.
-   */
-  async #open(): Promise<Harness> {
+  /** Open from local applied state, reusing the installed MCP definitions on a warm reopen. */
+  async #openLocal(): Promise<Harness> {
     const local = await this.#local
     interruptUsage(local)
     interruptMcpCalls(local)
-    this.#mcpExtension = await mcpExtension(
-      managementDb(this.env.MANAGEMENT_DB),
-      await appliedSettings(this.ctx.storage),
-      this.#mcpCall,
-      this.#permissions(),
-    )
     const options = this.harnessOptions()
     const models = guardedModels(
       usageModels(
@@ -420,17 +418,14 @@ export class Agent extends DurableObject<AgentEnv> {
         this.defaultConfig(),
         await appliedSettings(this.ctx.storage),
       )
-      await this.#catchUp(harness)
-      await this.prepare(harness)
     })
   }
 
   /**
-   * Apply or hold the registry's desired version if it is newer than the applied one. Opening
-   * holds every other request, so this runs outside the serial queue. A failure is logged, and
-   * reconciliation retries.
+   * Catch up and run the subclass hook before publishing the harness. Harness users wait on the
+   * open promise, not on an input gate during a warm reopen. Reconciliation retries failed pulls.
    */
-  async #catchUp(harness: Harness): Promise<void> {
+  async #prepareOpen(harness: Harness): Promise<void> {
     try {
       await pullIfBehind(this.#applyDeps(harness), {
         db: managementDb(this.env.MANAGEMENT_DB),
@@ -440,6 +435,7 @@ export class Agent extends DurableObject<AgentEnv> {
     } catch (error) {
       console.error('Catching up with the registry failed', safeFailure(error))
     }
+    await this.prepare(harness)
   }
 
   /** Why the next external call must not happen; checked before each one. */
@@ -952,10 +948,11 @@ export class Agent extends DurableObject<AgentEnv> {
 
   /** The stored configuration's location and defaults. */
   async #config(): Promise<ConfigStore> {
+    const harness = await this.#harness
     const settings = await appliedSettings(this.ctx.storage)
     return {
       mcp: settings?.mcp?.filter((tool) => settings.tools.includes(tool.modelName)),
-      harness: await this.#harness,
+      harness,
       storage: this.ctx.storage,
       defaults: this.defaultConfig(),
     }
@@ -990,21 +987,22 @@ export class Agent extends DurableObject<AgentEnv> {
 
   /** Close the harness for `mutate` if `check` passes, then reopen it; see `exclusiveSection`. */
   async #exclusive(check: (harness: Harness) => Promise<boolean>, mutate: () => void) {
+    const local = await this.#local
+    const current = await this.#harness
+    await retireOrphanReceipts(
+      local,
+      current,
+      managementDb(this.env.MANAGEMENT_DB),
+      (sender) => [...this.#receiving.values()].includes(sender),
+      (id) =>
+        archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
+    )
     const section = exclusiveSection(
       this.ctx,
-      this.#harness,
+      current,
       async (harness) => {
-        const local = await this.#local
         await reconcileSchedules(local, harness)
         await reconcileContactReceipts(local, harness)
-        await retireOrphanReceipts(
-          local,
-          harness,
-          managementDb(this.env.MANAGEMENT_DB),
-          new Set(this.#receiving.values()),
-          (id) =>
-            archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
-        )
         if (pendingContactReceipts(local).length > 0) return false
         // Never-admitted claims need pruning to recover from storage pressure. Preserve evidence
         // only after admission may have started or an accepted submission remains unresolved.
@@ -1017,10 +1015,21 @@ export class Agent extends DurableObject<AgentEnv> {
         return check(harness)
       },
       mutate,
-      () => this.#open(),
+      () => this.#openLocal(),
     )
-    this.#harness = section.then((result) => result.harness)
-    const { harness, mutated } = await section
+    this.#harness = section.then(async ({ harness, mutated }) => {
+      if (mutated) {
+        try {
+          await this.#prepareOpen(harness)
+        } catch (error) {
+          this.ctx.abort('Agent reopen failed')
+          throw error
+        }
+      }
+      return harness
+    })
+    const harness = await this.#harness
+    const { mutated } = await section
     // A queued idle refresh may be awaiting an alarm transaction held back by the input gate.
     // Release that gate before waiting for the serial queue again.
     if (mutated) await this.#refreshRecovery(harness)

@@ -7,6 +7,7 @@ import type { LocalDb } from './local-db/local.ts'
 import {
   acceptContact,
   acknowledgeReceipt,
+  contactReceipt,
   contactReplay,
   contactRequest,
   deferContact,
@@ -245,11 +246,11 @@ export async function retireOrphanReceipts(
   local: LocalDb,
   harness: Harness,
   db: ManagementDb,
-  receivingFrom: ReadonlySet<string>,
+  receivingFrom: (senderAgentId: string) => boolean,
   archivedEntry: (id: number) => Promise<EntryRecord | undefined>,
 ): Promise<void> {
   const candidates = pendingContactReceipts(local).filter(
-    (row) => row.submissionId === 0 && !receivingFrom.has(row.senderAgentId),
+    (row) => row.submissionId === 0 && !receivingFrom(row.senderAgentId),
   )
   if (!candidates.length) return
   const senders = await listAgentStatuses(db, [
@@ -259,7 +260,8 @@ export async function retireOrphanReceipts(
     senders.filter((row) => row.status === 'deleted').map((row) => row.agentId),
   )
   for (const receipt of candidates) {
-    if (!purged.has(receipt.senderAgentId)) continue
+    // A delivery already verifying the sender during the registry read can still be admitted.
+    if (!purged.has(receipt.senderAgentId) || receivingFrom(receipt.senderAgentId)) continue
     const key = trackedKey(receipt.requestId)
     if (await submissionOf(harness, key)) continue
     if (key !== receipt.requestId) {
@@ -279,6 +281,13 @@ export async function retireOrphanReceipts(
     }
     const now = Date.now()
     local.transactionSync(() => {
+      const current = contactReceipt(local, receipt.senderAgentId, receipt.requestId)
+      if (
+        current?.submissionId !== 0 ||
+        current.settledAt !== null ||
+        receivingFrom(receipt.senderAgentId)
+      )
+        return
       updateReceipt(local, receipt, 0, boundedContactResult('failed', 'sender_purged'), now)
       acknowledgeReceipt(local, receipt, now)
     })
