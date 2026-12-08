@@ -6,7 +6,14 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { adminAgents } from '../api/settings.remote.js'
-  import { LIFECYCLE_WORDS, MOVE_WORDS, confirms, formatTime, movesOf } from '../model/admin.js'
+  import {
+    LIFECYCLE_WORDS,
+    MOVE_CONFIRMATION,
+    MOVE_WORDS,
+    confirms,
+    formatTime,
+    movesOf,
+  } from '../model/admin.js'
   import { reportMove } from '../model/lifecycle.js'
   import { registryReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
@@ -98,9 +105,7 @@
                           >{agent.displayName} を{MOVE_WORDS[action]}しますか？</AlertDialog.Title
                         >
                         <AlertDialog.Description>
-                          {action === 'delete'
-                            ? '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
-                            : '実行を止めます。履歴・記憶・設定は残り、あとで復元できます。'}
+                          {MOVE_CONFIRMATION[action]}
                         </AlertDialog.Description>
                       </AlertDialog.Header>
                       <AlertDialog.Footer>

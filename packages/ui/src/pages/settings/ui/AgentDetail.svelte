@@ -20,6 +20,7 @@
   } from '../api/settings.remote.js'
   import {
     LIFECYCLE_WORDS,
+    MOVE_CONFIRMATION,
     MOVE_WORDS,
     changedName,
     confirms,
@@ -235,9 +236,7 @@
                   >{agent.displayName} を{MOVE_WORDS[action]}しますか？</AlertDialog.Title
                 >
                 <AlertDialog.Description>
-                  {action === 'delete'
-                    ? '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
-                    : '実行を止めます。履歴・記憶・設定は残り、あとで復元できます。'}
+                  {MOVE_CONFIRMATION[action]}
                 </AlertDialog.Description>
               </AlertDialog.Header>
               <AlertDialog.Footer>

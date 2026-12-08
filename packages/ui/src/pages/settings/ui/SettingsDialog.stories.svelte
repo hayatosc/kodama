@@ -72,6 +72,21 @@
     await userEvent.click(within(dialog).getByRole('button', { name: '置き換える' }))
   }
 
+  async function confirmPause(canvas: ReturnType<typeof within>, trigger: HTMLElement) {
+    const dialog = () => canvas.findByRole('alertdialog', { name: 'Kodama を一時停止しますか？' })
+    await userEvent.click(trigger)
+    await expect(await dialog()).toHaveAccessibleDescription(
+      /実行中の処理を止め、待機中の入力を取り下げます。再開しても/,
+    )
+    await userEvent.click(within(await dialog()).getByRole('button', { name: 'キャンセル' }))
+    await expect(moveAgent).not.toHaveBeenCalled()
+    await userEvent.click(trigger)
+    await userEvent.click(within(await dialog()).getByRole('button', { name: '一時停止' }))
+    await waitFor(() =>
+      expect(moveAgent).toHaveBeenCalledExactlyOnceWith({ agentId: ids.kodama, action: 'pause' }),
+    )
+  }
+
   /** Complete registration only when the operator has left its form. */
   function pendingRegistration() {
     const { promise, resolve } = Promise.withResolvers<void>()
@@ -1502,6 +1517,25 @@
 </Story>
 
 <Story
+  name="Confirm pause from list"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    moveAgent.mockClear()
+  }}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    const row = await canvas.findByRole('row', { name: /^Kodama / })
+    await confirmPause(canvas, within(row).getByRole('button', { name: '一時停止' }))
+    await canvas.findByText('Kodama を一時停止しました')
+    await userEvent.click(canvas.getByRole('button', { name: '設定を閉じる' }))
+    await canvas.findByRole('button', { name: '設定を開く' })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Pause superseded after settings close"
   asChild
   beforeEach={() => {
@@ -1519,8 +1553,7 @@
       if (!row) throw new Error('Missing agent')
       return { ...row, status: 'active' }
     })
-    await userEvent.click(await canvas.findByRole('button', { name: '一時停止' }))
-    await waitFor(() => expect(moveAgent).toHaveBeenCalledOnce())
+    await confirmPause(canvas, await canvas.findByRole('button', { name: '一時停止' }))
     page.url = new URL('/', page.url.href)
     await canvas.findByRole('button', { name: '設定を開く' })
     await expect(registryChanged).not.toHaveBeenCalled()

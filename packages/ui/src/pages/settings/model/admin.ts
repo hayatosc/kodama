@@ -114,9 +114,17 @@ export function movesOf(
   return another ? moves : moves.filter((move) => move !== 'delete')
 }
 
+/** Irreversible effects of moves that need confirmation in both lifecycle controls. */
+export const MOVE_CONFIRMATION = {
+  pause:
+    '実行中の処理を止め、待機中の入力を取り下げます。再開しても、取り下げた入力は元に戻りません。',
+  archive: '実行を止めます。履歴・記憶・設定は残り、あとで復元できます。',
+  delete: '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。',
+}
+
 /** Whether a move needs the operator to confirm it first. */
-export function confirms(move: LifecycleMove): boolean {
-  return move === 'delete' || move === 'archive'
+export function confirms(move: LifecycleMove): move is keyof typeof MOVE_CONFIRMATION {
+  return move in MOVE_CONFIRMATION
 }
 
 const pad = (value: number) => String(value).padStart(2, '0')

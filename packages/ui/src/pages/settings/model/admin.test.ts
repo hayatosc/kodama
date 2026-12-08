@@ -82,7 +82,7 @@ describe('movesOf', () => {
     expect(moves(row('deleting'))).toEqual([])
     expect(moves(row('active', 'dedicated'))).toEqual([])
     expect(confirms('delete')).toBe(true)
-    expect(confirms('pause')).toBe(false)
+    expect(confirms('pause')).toBe(true)
   })
 
   it('does not offer to delete the last working agent', () => {
