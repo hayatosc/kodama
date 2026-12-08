@@ -124,7 +124,7 @@ export function enqueueOutboxNotification(
         (latestDispatchedAt !== undefined && latestDispatchedAt > now - OUTBOX_PACING_WINDOW_MS))
     const deliverAfter = inCooldown
       ? latest.deliveryState === 'pending' && latest.deliverAfter !== null
-        ? Math.max(now + 1, latest.deliverAfter)
+        ? latest.deliverAfter
         : (latestDispatchedAt ?? now) + OUTBOX_PACING_WINDOW_MS
       : now
 

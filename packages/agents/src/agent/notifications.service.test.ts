@@ -315,6 +315,29 @@ describe('outbox pacing and coalescing', () => {
     })
   })
 
+  it('coalesces a new normal alert with an overdue batch when the alarm wakes late', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+      const db = await openLocalDb(state.storage)
+      const enqueue = (sourceId: string, now: number) =>
+        enqueueOutboxNotification(
+          db,
+          { sourceId, summary: sourceId, artifactIds: [], urgency: 'normal' },
+          now,
+        )
+      enqueue('A', 10_000)
+      enqueue('B', 20_000)
+      const dueAt = 10_000 + OUTBOX_PACING_WINDOW_MS
+      const late = dueAt + 5_000
+      expect(enqueue('C', late)).toMatchObject({ deliveryState: 'pending', deliverAfter: dueAt })
+      expect(dispatchDueOutbox(db, late)).toBe(2)
+      expect(dispatchDueOutbox(db, late + 1)).toBe(0)
+      expect(listNotifications(db, {}, late).notifications.map((row) => row.summary)).toEqual([
+        'B\n• C',
+        'A',
+      ])
+    })
+  })
+
   it('flushes pending alerts immediately when urgency is immediate', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
       const db = await openLocalDb(state.storage)
