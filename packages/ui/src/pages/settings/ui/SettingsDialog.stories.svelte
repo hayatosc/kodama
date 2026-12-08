@@ -298,14 +298,10 @@
         },
       }
     }
-    const cache = new Map<string, ReturnType<typeof resource>>()
+    const cache: Record<string, ReturnType<typeof resource> | undefined> = {}
     usage.mockImplementation((request) => {
       const key = JSON.stringify(request)
-      const cached = cache.get(key)
-      if (cached) return cached
-      const page = resource(request)
-      cache.set(key, page)
-      return page
+      return (cache[key] ??= resource(request))
     })
     return () => usage.mockReset()
   }
@@ -798,7 +794,9 @@
     await userEvent.click(within(row).getByRole('button', { name: '失効' }))
     await waitFor(() => expect(row).not.toBeInTheDocument())
     await expect(canvas.queryByRole('alertdialog')).toBeNull()
-    await expect(await canvas.findByText('この認証情報はすでに失効しています')).toBeVisible()
+    await waitFor(() =>
+      expect(canvas.getByText('この認証情報はすでに失効しています')).toBeVisible(),
+    )
     await expect(revokeCredential).not.toHaveBeenCalled()
     const fresh = await list.findByRole('row', { name: /anthropic/ })
     await userEvent.click(within(fresh).getByRole('button', { name: '失効' }))
