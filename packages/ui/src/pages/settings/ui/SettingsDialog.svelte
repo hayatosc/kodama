@@ -117,6 +117,7 @@
   })
 
   $effect(() => {
+    if (open && section === 'credentials') untrack(() => void credentialReads.refresh())
     if (open && section === 'consistency') untrack(() => void consistencyReads.refresh())
   })
 

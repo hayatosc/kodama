@@ -792,6 +792,26 @@
 </Story>
 
 <Story
+  name="Refresh a pinned credential list on entry from audit"
+  asChild
+  beforeEach={replacedCredential}
+  parameters={at({ section: 'audit' })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('credential.put')
+    const template = credentialRows[1]
+    if (!template) throw new Error('Missing credential')
+    scenario.credentials = [
+      ...credentialRows,
+      { ...template, provider: 'another', credentialId: crypto.randomUUID() },
+    ]
+    await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
+    await waitFor(() => expect(canvas.getByRole('row', { name: /another/ })).toBeVisible())
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Review a replacement before revoking"
   asChild
   beforeEach={replacedCredential}
