@@ -46,15 +46,13 @@
 
   let {
     workspaceSaves = 0,
-    observedAgent,
+    observedAgents,
     onregistrychange,
     oncredentialchange,
     onconfigchange,
   }: {
     workspaceSaves?: number
-    observedAgent?: (
-      id: string,
-    ) => Pick<AgentSummary, 'desiredVersion' | 'appliedVersion'> | undefined
+    observedAgents?: readonly AgentSummary[] | undefined
     onregistrychange?: () => void
     oncredentialchange?: () => void
     onconfigchange?: (id: string) => void
@@ -111,16 +109,18 @@
   let dialog: HTMLDialogElement | null = $state(null)
 
   // Forward can restore the mounted editor before a flushed workspace save has finished.
-  const visibleRevision = $derived(open ? workspaceSaves : undefined)
+  // The workspace replaces the rows even on an unchanged poll. Compare their values, not the array.
+  const registryRevision = $derived(
+    open ? JSON.stringify([workspaceSaves, observedAgents]) : undefined,
+  )
   $effect(() => {
-    if (visibleRevision !== undefined) untrack(() => void registryReads.refresh())
+    if (registryRevision !== undefined) untrack(() => void registryReads.refresh())
   })
-  const observed = $derived(open && agentId ? observedAgent?.(agentId) : undefined)
-  // A poll with unchanged versions must not trigger another detail read.
+  const observed = $derived(
+    open && agentId ? observedAgents?.find((row) => row.agentId === agentId) : undefined,
+  )
   const detailRevision = $derived(
-    visibleRevision === undefined
-      ? undefined
-      : `${visibleRevision}:${observed?.desiredVersion}:${observed?.appliedVersion}`,
+    open && agentId ? JSON.stringify([workspaceSaves, observed]) : undefined,
   )
   $effect(() => {
     const id = detailRevision !== undefined ? agentId : undefined

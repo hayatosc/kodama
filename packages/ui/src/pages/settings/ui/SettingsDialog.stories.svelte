@@ -44,7 +44,15 @@
   import SettingsDialog from './SettingsDialog.svelte'
   import type { AgentSummary, UsageQuery } from '@kodama/agents/protocol'
 
-  let polled = $state.raw<Pick<AgentSummary, 'desiredVersion' | 'appliedVersion'>>()
+  let polled = $state.raw<AgentSummary[]>()
+
+  function observedKodama() {
+    return polled?.find((row) => row.agentId === ids.kodama)
+  }
+
+  function pollChange(id: string, changes: Partial<AgentSummary>) {
+    polled = (polled ?? agentRows).map((row) => (row.agentId === id ? { ...row, ...changes } : row))
+  }
   let workspaceSaves = $state(0)
 
   let nextRead: (() => Promise<void>) | undefined
@@ -155,7 +163,7 @@
   }
 
   /** The mounted query publishes a new version only when read after the simulated save. */
-  function versionAfterSave(committed: () => boolean, versions?: () => typeof polled) {
+  function versionAfterSave(committed: () => boolean, versions?: () => AgentSummary | undefined) {
     useSettings({})
     const query = agentConfig(ids.kodama)
     const initial = query.current
@@ -181,6 +189,47 @@
       },
     })
     return () => agentConfig.mockReset()
+  }
+
+  const pollListRead = fn()
+  const pollDetailRead = fn()
+
+  function observedRegistry() {
+    useSettings({})
+    polled = agentRows
+    pollListRead.mockClear()
+    pollDetailRead.mockClear()
+    const list = adminAgents()
+    const detail = agentConfig(ids.kodama)
+    const initial = detail.current
+    if (!initial) throw new Error('Missing working agent')
+    let rows = $state.raw(agentRows)
+    let current = $state.raw(initial)
+    adminAgents.mockReturnValue({
+      ...list,
+      get current() {
+        return rows
+      },
+      refresh: async () => {
+        pollListRead()
+        rows = polled ?? []
+      },
+    })
+    agentConfig.mockReturnValue({
+      ...detail,
+      get current() {
+        return current
+      },
+      refresh: async () => {
+        pollDetailRead()
+        current = { ...initial, agent: observedKodama() ?? initial.agent }
+      },
+    })
+    return () => {
+      polled = undefined
+      adminAgents.mockReset()
+      agentConfig.mockReset()
+    }
   }
 
   function pendingWorkspaceSave() {
@@ -434,7 +483,7 @@
       </Button>
     {/if}
     <SettingsDialog
-      observedAgent={(id) => (id === ids.kodama ? polled : undefined)}
+      observedAgents={polled}
       {workspaceSaves}
       oncredentialchange={credentialChanged}
       onconfigchange={configChanged}
@@ -533,14 +582,51 @@
 </Story>
 
 <Story
+  name="Observed registry refreshes list and lifecycle actions"
+  asChild
+  beforeEach={observedRegistry}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    const research = within(await canvas.findByRole('row', { name: /^research / }))
+    await waitFor(() => expect(research.getByText('1 / 2（適用待ち）')).toBeVisible())
+    pollChange(ids.research, { appliedVersion: 2, pending: false })
+    await research.findByText('2 / 2')
+    await userEvent.click(canvas.getByRole('link', { name: 'Kodama' }))
+    const name = await canvas.findByRole('textbox', { name: '名前' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Rename draft')
+    const editor = canvas.getByRole('textbox', { name: '設定（JSON）' })
+    await userEvent.clear(editor)
+    await userEvent.type(editor, 'Config draft')
+    const memo = canvas.getByRole('textbox', { name: 'メモ' })
+    await userEvent.type(memo, 'Memo draft')
+    pollDetailRead.mockClear()
+    pollChange(ids.kodama, { status: 'paused', updatedAt: Date.now() })
+    await canvas.findByRole('button', { name: '再開' })
+    await expect(canvas.queryByRole('button', { name: '一時停止' })).not.toBeInTheDocument()
+    await expect(pollDetailRead).toHaveBeenCalledOnce()
+    await expect(name).toHaveValue('Rename draft')
+    await expect(editor).toHaveValue('Config draft')
+    await expect(memo).toHaveValue('Memo draft')
+    pollChange(ids.writer, { status: 'active' })
+    await tick()
+    await expect(pollDetailRead).toHaveBeenCalledOnce()
+    pollListRead.mockClear()
+    polled = polled?.map((row) => ({ ...row }))
+    await tick()
+    await expect(pollListRead).not.toHaveBeenCalled()
+    await expect(pollDetailRead).toHaveBeenCalledOnce()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Observed versions refresh a dirty detail"
   asChild
   beforeEach={() => {
-    polled = { desiredVersion: 3, appliedVersion: 3 }
-    const reset = versionAfterSave(
-      () => polled?.desiredVersion === 4,
-      () => polled,
-    )
+    polled = agentRows
+    const reset = versionAfterSave(() => observedKodama()?.desiredVersion === 4, observedKodama)
     return () => {
       polled = undefined
       reset()
@@ -555,9 +641,9 @@
     await userEvent.type(memo, 'operator memo')
     const desired = holdNextRead()
     try {
-      polled = { desiredVersion: 4, appliedVersion: 3 }
+      pollChange(ids.kodama, { desiredVersion: 4, appliedVersion: 3 })
       await waitFor(() => expect(desired.waiting).toHaveBeenCalledOnce())
-      polled = { desiredVersion: 4, appliedVersion: 4 }
+      pollChange(ids.kodama, { desiredVersion: 4, appliedVersion: 4 })
       await tick()
     } finally {
       desired.release()
@@ -1572,7 +1658,9 @@
   play={async ({ canvas }) => {
     const review = async (trigger: HTMLElement) => {
       await userEvent.click(trigger)
-      const dialog = await canvas.findByRole('alertdialog', { name: 'Kodama をアーカイブしますか？' })
+      const dialog = await canvas.findByRole('alertdialog', {
+        name: 'Kodama をアーカイブしますか？',
+      })
       await expect(dialog).toHaveAccessibleDescription(
         /待機中の入力を取り下げます。.*復元しても、取り下げた入力は元に戻りません。/,
       )
