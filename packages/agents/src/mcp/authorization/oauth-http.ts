@@ -108,7 +108,7 @@ async function metadata(url: string, signal: AbortSignal): Promise<unknown> {
     signal,
     headers: { Accept: 'application/json' },
   })
-  if (!response.ok) {
+  if (response.status !== 200) {
     await response.body?.cancel().catch(() => undefined)
     if (response.status === 404) return undefined
     throw new Error('mcp_auth_discovery_failed')

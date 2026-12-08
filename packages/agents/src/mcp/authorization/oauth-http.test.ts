@@ -55,6 +55,20 @@ it('uses challenge metadata and OIDC fallback without leaking credentials or fol
   }
 })
 
+it.each(['resource', 'issuer'])('requires HTTP 200 for %s metadata', async (document) => {
+  const resource = { resource: endpoint, authorization_servers: [issuer] }
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(Response.json(resource, { status: document === 'resource' ? 202 : 200 }))
+    .mockResolvedValueOnce(Response.json(metadata, { status: 202 }))
+  vi.stubGlobal('fetch', fetcher)
+  await expect(discoverMcpOAuth(endpoint, undefined, AbortSignal.timeout(5_000))).rejects.toThrow(
+    'mcp_auth_discovery_failed',
+  )
+  expect(fetcher).toHaveBeenCalledTimes(document === 'resource' ? 2 : 3)
+})
+
 it.each([
   { ...metadata, issuer: 'https://other.example.com/tenant' },
   { ...metadata, issuer: `${issuer}?tenant=one` },
