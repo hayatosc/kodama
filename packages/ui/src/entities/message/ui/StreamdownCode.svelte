@@ -1,16 +1,15 @@
 <script lang="ts">
   import { highlight, styleOf, type Highlighted } from '#shared/lib/streamdown/highlight.js'
   import ProseCodeBlock from './ProseCodeBlock.svelte'
+  import type { CodeBlock } from '#shared/lib/streamdown/hast.js'
 
   let {
     code,
     language,
+    preId,
+    codeId,
     incomplete = false,
-  }: {
-    /** The block's text, without its trailing line breaks. */
-    code: string
-    /** The fence's language; empty when it names none. */
-    language: string
+  }: CodeBlock & {
     /** The fence has not closed yet, so more code is coming. */
     incomplete?: boolean
   } = $props()
@@ -55,7 +54,11 @@
   it highlights the lines as they arrive, the newest plain until Shiki catches up. Line breaks are
   text, so copying the block keeps its lines.
 -->
-<ProseCodeBlock language={language || 'text'} data-incomplete={incomplete || undefined}
+<ProseCodeBlock
+  {preId}
+  {codeId}
+  language={language || 'text'}
+  data-incomplete={incomplete || undefined}
   >{#each runs as run, index (index)}<span style={run.style || undefined}>{run.content}</span
     >{/each}</ProseCodeBlock
 >

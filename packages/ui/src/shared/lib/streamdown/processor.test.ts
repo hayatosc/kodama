@@ -93,6 +93,34 @@ describe('markdownToHast', () => {
     )
   })
 
+  test('preserves raw prefixes without redirecting footnote links to raw targets', () => {
+    const names = ['intro', 'user-content-intro', 'user-content-fn-1', 'user-content-fnref-1']
+    const sections = names.map((id) => `<b id="${id}">${id}</b>`)
+    const links = names.map((id) => `[${id}](#${id})`)
+    const markdown = [...sections, ...links, '本文[^1]', '[^1]: note'].join('\n\n')
+    const tree = markdownToHast(markdown, htmlIds(markdown), 'reply-')
+    const targets = find(tree, 'b').map(({ properties }) => properties['id'])
+    expect(new Set(targets).size).toBe(names.length)
+    const anchors = find(tree, 'a').map(({ properties }) => properties['href'])
+    expect(anchors.slice(0, names.length)).toEqual(targets.map((id) => `#${id}`))
+    expect(anchors.slice(names.length)).toEqual([
+      '#reply-user-content-fn-1',
+      '#reply-user-content-fnref-1',
+    ])
+    expect(new Set(anchors).size).toBe(anchors.length)
+  })
+
+  test('a raw footnote-like ID does not take the generated destination', () => {
+    const markdown = '<i id="fn-1">Raw</i> [Raw](#fn-1) note[^1]\n\n[^1]: body'
+    const tree = markdownToHast(markdown, htmlIds(markdown), 'reply-')
+    const [raw, note] = find(tree, 'a')
+    const rawId = find(tree, 'i')[0]?.properties['id']
+    const noteId = find(tree, 'li')[0]?.properties['id']
+    expect(rawId).not.toBe(noteId)
+    expect(raw?.properties['href']).toBe(`#${rawId}`)
+    expect(note?.properties['href']).toBe(`#${noteId}`)
+  })
+
   test('keeps the contents of a fragment target but strips its event handler', () => {
     const tree = markdownToHast('<a ID="top" onclick="x()"><em>Top</em></a>', new Set())
     const [target] = find(tree, 'span')

@@ -9,20 +9,14 @@
  * @module
  */
 
-import { Lexer, type Token } from 'marked'
+import { Lexer, type Token, type Tokens } from 'marked'
 
-const FOOTNOTE_DEFINITION = /\[\^[\w-]{1,200}\]:/
-const FOOTNOTE_REFERENCE = /\[\^[\w-]{1,200}\][^:]/
-const TRAILING_FOOTNOTE_REFERENCE = /\[\^[\w-]{1,200}\]$/
 const LINK_DEFINITION = /^ {0,3}\[[^\]]+\]:/m
 const HTML_OPEN_TAG = /<([A-Za-z][\w:-]*)[\s>/]/
 const LINE_BREAKS = /\r\n|\r/g
 const OPENING_FENCE = /^[ \t]{0,3}(`{3,}|~{3,})/
 const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 const TABLE_DELIMITER_ROW = /^\|?[ \t]*:?-{1,}:?[ \t]*(\|[ \t]*:?-{1,}:?[ \t]*)*\|?$/
-
-/** How much of a grown text is searched again: a footnote label is at most 200 characters. */
-const RESCAN_CHARS = 205
 
 /** Elements with no closing tag, which never hold the blocks after them. */
 const VOID_TAGS = new Set([
@@ -53,8 +47,6 @@ type Split = {
   verifiedLength: number
 }
 
-let referenceScan: Scan | undefined
-let definitionScan: Scan | undefined
 let linkScan: Scan | undefined
 let lastSplit: Split | undefined
 
@@ -64,30 +56,6 @@ function grew(previous: Scan | undefined, input: string): previous is Scan {
     input.length >= previous.input.length &&
     input.startsWith(previous.input)
   )
-}
-
-function rescanned(previous: Scan, input: string): string {
-  return input.slice(Math.max(0, previous.input.length - RESCAN_CHARS))
-}
-
-/** Whether the text cites a footnote (`[^1]`), counting one being typed at its end. */
-function hasFootnoteReference(input: string): boolean {
-  const previous = referenceScan
-  const found = grew(previous, input)
-    ? previous.found || FOOTNOTE_REFERENCE.test(rescanned(previous, input))
-    : FOOTNOTE_REFERENCE.test(input)
-  referenceScan = { input, found }
-  return found || TRAILING_FOOTNOTE_REFERENCE.test(input.slice(-RESCAN_CHARS))
-}
-
-/** Whether the text defines a footnote (`[^1]: …`). */
-function hasFootnoteDefinition(input: string): boolean {
-  const previous = definitionScan
-  const found = grew(previous, input)
-    ? previous.found || FOOTNOTE_DEFINITION.test(rescanned(previous, input))
-    : FOOTNOTE_DEFINITION.test(input)
-  definitionScan = { input, found }
-  return found
 }
 
 /** Whether the text defines a link reference (`[label]: url`), searched from the last `]`. */
@@ -246,9 +214,7 @@ function extend(previous: Split, input: string): Split | undefined {
  * definitions. The result of the last call is reused while the text only grows.
  */
 export function parseMarkdownIntoBlocks(markdown: string): readonly string[] {
-  const cites = hasFootnoteReference(markdown)
-  const defines = hasFootnoteDefinition(markdown)
-  if (cites || defines) return [markdown]
+  if (markdown.includes('[^')) return [markdown]
   const input = markdown.includes('\r') ? markdown.replace(LINE_BREAKS, '\n') : markdown
   if (lastSplit?.input === input) return lastSplit.blocks
   let split = lastSplit ? extend(lastSplit, input) : undefined
@@ -265,22 +231,25 @@ export function parseMarkdownIntoBlocks(markdown: string): readonly string[] {
   return split.blocks
 }
 
+/** Only the last token can still grow. Container child tokens have their quote/list markers removed. */
+function trailingFence(token: Token | undefined): string | undefined {
+  if (token?.type === 'blockquote') return trailingFence(token.tokens?.at(-1))
+  if (token?.type === 'list') {
+    const items: Tokens.ListItem[] = token.items
+    return trailingFence(items.at(-1)?.tokens.at(-1))
+  }
+  return token?.type === 'code' && token.codeBlockStyle !== 'indented' ? token.raw : undefined
+}
+
 /** Whether the block ends inside a code fence that has not closed yet. */
 export function hasIncompleteCodeFence(block: string): boolean {
-  let marker: string | undefined
-  let length = 0
-  for (const line of block.split(/\r\n?|\n/)) {
-    const fence = (marker === undefined ? OPENING_FENCE : CLOSING_FENCE).exec(line)?.[1]
-    if (fence === undefined) continue
-    if (marker === undefined) {
-      marker = fence[0]
-      length = fence.length
-    } else if (fence[0] === marker && fence.length >= length) {
-      marker = undefined
-      length = 0
-    }
-  }
-  return marker !== undefined
+  if (!block.includes('```') && !block.includes('~~~')) return false
+  const raw = trailingFence(lex(block.replace(LINE_BREAKS, '\n')).tokens.at(-1))
+  if (!raw) return false
+  const [first, ...body] = raw.split('\n')
+  const opening = OPENING_FENCE.exec(first ?? '')?.[1]
+  if (!opening) return false
+  return !body.some((line) => CLOSING_FENCE.exec(line)?.[1]?.startsWith(opening))
 }
 
 /** Whether the block holds a table, found by its delimiter row (`| --- | :-: |`). */

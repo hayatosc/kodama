@@ -32,6 +32,10 @@
   let lastRepair: Repair | undefined
 
   const repaired = $derived.by(() => {
+    if (!streaming) {
+      lastRepair = undefined
+      return content
+    }
     const state = repair(lastRepair, content)
     lastRepair = state
     return state.repaired
@@ -51,10 +55,10 @@
   const scope = `${replyId}-`
   const last = $derived(blocks.at(-1))
 
+  const incomplete = $derived(streaming && last !== undefined && hasIncompleteCodeFence(last))
+
   /** An open fence or a table at the end draws its own progress, so the caret stays away. */
-  const caretHidden = $derived(
-    streaming && last !== undefined && (hasIncompleteCodeFence(last) || hasTable(last)),
-  )
+  const caretHidden = $derived(incomplete || (streaming && last !== undefined && hasTable(last)))
 </script>
 
 {#snippet nodes(list: readonly (RootContent | ElementContent)[], incomplete: boolean)}
@@ -64,7 +68,7 @@
     {:else if node.type === 'element'}
       {@const code = codeBlockOf(node)}
       {#if code}
-        <StreamdownCode code={code.code} language={code.language} {incomplete} />
+        <StreamdownCode {...code} {incomplete} />
       {:else if node.tagName === 'table'}
         <ProseTable {...attributesOf(node.properties)}>
           {@render nodes(node.children, incomplete)}
@@ -104,10 +108,7 @@
 -->
 {#each blocks as block, index (index)}
   {@const tree = markdownToHast(block, ids, scope)}
-  {@render nodes(
-    tree.children,
-    streaming && index === blocks.length - 1 && hasIncompleteCodeFence(block),
-  )}
+  {@render nodes(tree.children, incomplete && index === blocks.length - 1)}
 {/each}
 {#if streaming && blocks.length === 0}
   <span></span>

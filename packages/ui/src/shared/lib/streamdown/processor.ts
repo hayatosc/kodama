@@ -15,9 +15,9 @@ import rehypeSanitize, { defaultSchema, type Options as Schema } from 'rehype-sa
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
-import { unified } from 'unified'
+import { unified, type Plugin } from 'unified'
 import { visit } from 'unist-util-visit'
-import type { Nodes, Root } from 'hast'
+import type { Root } from 'hast'
 import type { Root as MarkdownRoot } from 'mdast'
 
 const CLOBBER_PREFIX = 'user-content-'
@@ -51,6 +51,33 @@ function remarkCodeMeta() {
   }
 }
 
+/** Before raw HTML is parsed, only remark's footnotes have IDs and footnote links. */
+const rehypeFootnoteTargets: Plugin<[], Root> = () => (tree, file) => {
+  const footer = tree.children.at(-1)
+  if (footer?.type !== 'element' || !('dataFootnotes' in footer.properties)) return
+  const rawIds = htmlIds(String(file))
+  // A raw target keeps its authored name. Move a generated target if it would take that name.
+  function noteId(id: string): string {
+    while (rawIds.has(id)) id = `note-${id}`
+    return id
+  }
+  visit(tree, 'element', ({ properties }) => {
+    const id = properties['id']
+    if (typeof id === 'string') properties['id'] = noteId(id)
+    const description = properties['ariaDescribedBy']
+    if (Array.isArray(description))
+      properties['ariaDescribedBy'] = description.map(String).map(noteId)
+    const href = properties['href']
+    if (
+      typeof href === 'string' &&
+      ('dataFootnoteRef' in properties || 'dataFootnoteBackref' in properties)
+    ) {
+      // GFM IDs can themselves contain percent escapes. Encode the literal ID for navigation.
+      properties['href'] = `#${encodeURIComponent(noteId(href.slice(1)))}`
+    }
+  })
+}
+
 /** An anchor with an ID but no href is a fragment target, not a URL for harden to block. */
 function rehypeFragmentTargets() {
   return (tree: Root) => {
@@ -70,7 +97,8 @@ const processor = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkCodeMeta)
-  .use(remarkRehype, { allowDangerousHtml: true })
+  .use(remarkRehype, { allowDangerousHtml: true, clobberPrefix: '' })
+  .use(rehypeFootnoteTargets)
   .use(rehypeRaw)
   .use(rehypeFragmentTargets)
   .use(rehypeSanitize, schema)
@@ -110,18 +138,6 @@ export function htmlIds(markdown: string): Set<string> {
   return ids
 }
 
-/** Drops the second prefix from IDs remark-rehype and the sanitizer both prefixed. */
-function undoublePrefixes(node: Nodes, prefixed: Set<string>): void {
-  if (node.type === 'element' && typeof node.properties['id'] === 'string') {
-    const id = node.properties['id'].startsWith(CLOBBER_PREFIX + CLOBBER_PREFIX)
-      ? node.properties['id'].slice(CLOBBER_PREFIX.length)
-      : node.properties['id']
-    node.properties['id'] = id
-    if (id.startsWith(CLOBBER_PREFIX)) prefixed.add(id.slice(CLOBBER_PREFIX.length))
-  }
-  if ('children' in node) for (const child of node.children) undoublePrefixes(child, prefixed)
-}
-
 /** Keeps each reply's anchors and their ID references within its own rendered instance. */
 function scopeReferences(
   tree: Root,
@@ -140,10 +156,7 @@ function scopeReferences(
     if (typeof href !== 'string' || !href.startsWith('#')) return
     const fragment = href.slice(1)
     const target = decodeFragment(fragment)
-    const prefix =
-      !fragment.startsWith(CLOBBER_PREFIX) && (prefixed.has(target) || rawIds.has(target))
-        ? CLOBBER_PREFIX
-        : ''
+    const prefix = prefixed.has(target) || rawIds.has(target) ? CLOBBER_PREFIX : ''
     properties['href'] = `#${scope}${prefix}${fragment}`
     delete properties['target']
   })
@@ -159,7 +172,12 @@ function scopeReferences(
 export function markdownToHast(markdown: string, rawIds: ReadonlySet<string>, scope = ''): Root {
   const tree = processor.runSync(processor.parse(markdown), markdown)
   const prefixed = new Set<string>()
-  undoublePrefixes(tree, prefixed)
+  visit(tree, 'element', ({ properties }) => {
+    const id = properties['id']
+    if (typeof id === 'string' && id.startsWith(CLOBBER_PREFIX)) {
+      prefixed.add(id.slice(CLOBBER_PREFIX.length))
+    }
+  })
   scopeReferences(tree, prefixed, rawIds, scope)
   return tree
 }
