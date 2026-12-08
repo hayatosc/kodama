@@ -49,6 +49,7 @@ async function setup(
     grant_types_supported?: string[]
     token_endpoint_auth_methods_supported?: string[]
   } = {},
+  issuers = [issuer],
 ) {
   const now = Date.now()
   const server = await registerMcpCatalog(
@@ -73,13 +74,16 @@ async function setup(
         },
       })
     if (url.endsWith('/metadata'))
-      return Response.json({ resource: server.endpoint, authorization_servers: [issuer] })
-    if (url === 'https://auth.example.com/.well-known/oauth-authorization-server')
+      return Response.json({ resource: server.endpoint, authorization_servers: issuers })
+    const metadataIssuer = issuers.find(
+      (id) => url === `${id}.well-known/oauth-authorization-server`,
+    )
+    if (metadataIssuer)
       return Response.json({
-        issuer,
-        authorization_endpoint: `https://auth.example.com/authorize${query}`,
-        token_endpoint: `https://auth.example.com/token${query}`,
-        revocation_endpoint: `https://auth.example.com/revoke${query}`,
+        issuer: metadataIssuer,
+        authorization_endpoint: `${metadataIssuer}authorize${query}`,
+        token_endpoint: `${metadataIssuer}token${query}`,
+        revocation_endpoint: `${metadataIssuer}revoke${query}`,
         code_challenge_methods_supported: ['S256'],
         response_types_supported: ['code'],
         client_id_metadata_document_supported: !dynamicClient,
@@ -105,7 +109,7 @@ async function setup(
         ...registration,
       })
     }
-    if (url === `https://auth.example.com/token${query}`) {
+    if (issuers.some((id) => url === `${id}token${query}`)) {
       expect(options?.redirect).toBe('error')
       return Response.json({
         access_token: 'access-fixture',
@@ -129,6 +133,7 @@ async function connectedFixture() {
     state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
     browserNonce,
     code: 'code',
+    issuer,
   })
   if (completed.status !== 'completed') throw new Error('Fixture authorization failed')
   return { server, fetcher, credentialId: completed.credentialId }
@@ -238,6 +243,7 @@ describe('MCP OAuth transactions', () => {
         state: authorization.searchParams.get('state') ?? '',
         browserNonce,
         code: 'code',
+        issuer,
       })
       if (accepted) {
         const result = await completion
@@ -297,6 +303,35 @@ describe('MCP OAuth transactions', () => {
       completeMcpOAuth(management, kek, origin, { ...callback, code: 'code', issuer }),
     ).resolves.toMatchObject({ status: 'completed' })
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
+  it('binds the shared web callback to the selected issuer even without advertised iss support', async () => {
+    const otherIssuer = 'https://other.example.com/'
+    const { server, fetcher } = await setup('', false, {}, {}, [issuer, otherIssuer])
+    const start = (selected: string) =>
+      startMcpOAuth(management, kek, origin, server.serverId, browserNonce, selected)
+    const first = await start(issuer)
+    const second = await start(otherIssuer)
+    for (const transaction of [first, second]) {
+      expect(new URL(transaction.authorizationUrl).searchParams.get('redirect_uri')).toBe(
+        `${origin}/auth/mcp/callback`,
+      )
+    }
+    const callback = {
+      state: new URL(second.authorizationUrl).searchParams.get('state') ?? '',
+      browserNonce,
+      code: 'code',
+    }
+    for (const fields of [{}, { issuer }, { issuer: otherIssuer.slice(0, -1) }]) {
+      await expect(
+        completeMcpOAuth(management, kek, origin, { ...callback, ...fields }),
+      ).rejects.toThrow('mcp_auth_binding_changed')
+    }
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
+    await expect(
+      completeMcpOAuth(management, kek, origin, { ...callback, issuer: otherIssuer }),
+    ).resolves.toMatchObject({ status: 'completed' })
+    expect(tokenCalls(fetcher.mock.calls).map(([url]) => url)).toEqual([`${otherIssuer}token`])
   })
 
   it('retains endpoint routing queries through authorization, exchange and revocation', async () => {
@@ -478,6 +513,7 @@ describe('MCP OAuth transactions', () => {
           state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
           browserNonce,
           code: 'code',
+          issuer,
         }),
       ).toMatchObject({ status: 'completed' })
       const exchange = tokenCalls(fetcher.mock.calls)[0]?.[1]
@@ -664,6 +700,7 @@ describe('MCP OAuth transactions', () => {
         state: new URL(authorizationUrl).searchParams.get('state') ?? '',
         browserNonce,
         code: 'code',
+        issuer,
       })
     const connected = await complete((await start()).authorizationUrl)
     if (connected.status !== 'completed') throw new Error('Expected completion')
@@ -730,6 +767,7 @@ describe('MCP OAuth transactions', () => {
         state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
         browserNonce,
         code: 'code',
+        issuer,
       }),
     ).toMatchObject({ status: 'completed' })
   })
@@ -874,6 +912,7 @@ describe('MCP OAuth transactions', () => {
       state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
       browserNonce,
       code: 'code',
+      issuer,
     })
     expect(completed.status).toBe('completed')
     const form = tokenCalls(fetcher.mock.calls)[0]?.[1]?.body
@@ -923,6 +962,7 @@ describe('MCP OAuth transactions', () => {
       state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
       browserNonce,
       code: 'code',
+      issuer,
     }
     await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
       'mcp_reauth_required',
@@ -1069,6 +1109,7 @@ describe('MCP OAuth transactions', () => {
       state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
       browserNonce,
       code: 'code',
+      issuer,
     })
     if (completed.status !== 'completed') throw new Error('Expected completion')
     const { value } = await mcpToken(management, kek, server.serverId, completed.credentialId)
@@ -1120,6 +1161,7 @@ describe('MCP OAuth transactions', () => {
       state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
       browserNonce,
       code: 'code',
+      issuer,
     })
     if (completed.status !== 'completed') throw new Error('Fixture authorization failed')
     const values = await Promise.all(
@@ -1157,6 +1199,7 @@ describe('MCP OAuth transactions', () => {
         state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
         browserNonce,
         code: 'code',
+        issuer,
       })
       if (completed.status !== 'completed') throw new Error('Fixture authorization failed')
       const sent = Promise.withResolvers<void>()
@@ -1383,6 +1426,7 @@ describe('MCP OAuth transactions', () => {
       state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
       browserNonce,
       code: 'code',
+      issuer,
     })
     if (completed.status !== 'completed') throw new Error('Fixture authorization failed')
     await updateCredentialLease(management, {
@@ -1423,6 +1467,7 @@ describe('MCP OAuth transactions', () => {
         state,
         browserNonce: 'different-browser-nonce-at-least-32-chars',
         code: 'code',
+        issuer,
       }),
     ).rejects.toThrow('mcp_auth_callback_invalid')
     await expect(
@@ -1462,7 +1507,7 @@ describe('MCP OAuth transactions', () => {
       .replace(/=+$/u, '')
     expect(challenge).toBe(authorization.searchParams.get('code_challenge'))
     await expect(
-      completeMcpOAuth(management, kek, origin, { state, browserNonce, code: 'code' }),
+      completeMcpOAuth(management, kek, origin, { state, browserNonce, code: 'code', issuer }),
     ).rejects.toThrow('mcp_auth_callback_invalid')
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
     const transaction = await getMcpOauthTransactionById(management, {
@@ -1485,6 +1530,7 @@ describe('MCP OAuth transactions', () => {
       state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
       browserNonce,
       code: 'code',
+      issuer,
     })
     await entered.promise
     vi.spyOn(Date, 'now').mockReturnValue(started.expiresAt + 1)
@@ -1525,6 +1571,7 @@ describe('MCP OAuth transactions', () => {
       state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
       browserNonce,
       code: 'code',
+      issuer,
     }
     await expect(completeMcpOAuth(management, kek, origin, callback)).rejects.toThrow(
       'mcp_reauth_required',
@@ -1560,6 +1607,7 @@ describe('MCP OAuth transactions', () => {
       state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
       browserNonce,
       code: 'code',
+      issuer,
     }
     const result = await completeMcpOAuth(management, kek, origin, callback)
     const tx = await getMcpOauthTransactionById(management, {
@@ -1592,10 +1640,10 @@ describe('MCP OAuth transactions', () => {
     const state = new URL(started.authorizationUrl).searchParams.get('state') ?? ''
     fetcher.mockRejectedValue(new Error('secret upstream diagnostic'))
     await expect(
-      completeMcpOAuth(management, kek, origin, { state, browserNonce, code: 'code' }),
+      completeMcpOAuth(management, kek, origin, { state, browserNonce, code: 'code', issuer }),
     ).rejects.toThrow('mcp_reauth_required')
     await expect(
-      completeMcpOAuth(management, kek, origin, { state, browserNonce, code: 'code' }),
+      completeMcpOAuth(management, kek, origin, { state, browserNonce, code: 'code', issuer }),
     ).rejects.toThrow('mcp_auth_callback_invalid')
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
   })
@@ -1702,6 +1750,7 @@ describe('MCP OAuth transactions', () => {
         state,
         browserNonce,
         denied: true,
+        issuer,
       }),
     ).toEqual({ status: 'denied' })
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)

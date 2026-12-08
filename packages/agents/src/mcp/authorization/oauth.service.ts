@@ -416,14 +416,15 @@ export async function completeMcpOAuth(
   if (!transaction) throw new Error('mcp_auth_callback_invalid')
   const binding = v.parse(bindingSchema, json(transaction.bindingJson))
   const server = await mcpServer(db, transaction.serverId)
+  // The shared web redirect cannot identify the responding issuer on its own.
+  const responseIssuerRequired = !input.loopbackRedirectUri || binding.responseIssuerRequired
   if (
     binding.client.redirectUri !==
       (input.loopbackRedirectUri
         ? mcpLoopbackRedirect(input.loopbackRedirectUri)
         : mcpClientDocument(origin).redirect_uris[0]) ||
     binding.client.issuer !== binding.issuer ||
-    ((binding.responseIssuerRequired || input.issuer !== undefined) &&
-      input.issuer !== binding.issuer) ||
+    ((responseIssuerRequired || input.issuer !== undefined) && input.issuer !== binding.issuer) ||
     server.revision !== transaction.serverRevision ||
     server.endpoint !== binding.endpoint ||
     binding.resource !== server.endpoint

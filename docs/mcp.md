@@ -136,9 +136,12 @@ maintain a Secure, HttpOnly, SameSite=Lax browser-binding cookie. It calls
 - `initial-token`: save an operator-supplied DCR `secret`, bound to `serverId`, `issuer`, and `registrationEndpoint`.
 - `begin`: supply `serverId`, server-side `browserNonce`, optional `issuer`, `scope`, `initialTokenId`,
   and chat `requestId`. The result contains a consent summary and authorization URL, not tokens.
-- `complete`: supply the same browser binding, returned `state`, and `code` or `denied: true`. Forward the
-  response `issuer` when present; it is required if advertised by the authorization server.
-  A transaction can be claimed only once.
+- `complete`: supply the same browser binding, returned `state`, and `code` or `denied: true`.
+  Forward the authorization response's `iss` parameter as `issuer`; never substitute the issuer
+  from the consent summary. On the shared Web callback, `iss` must exactly match the issuer selected
+  at initiation, whether or not its metadata advertises support. A missing or mismatched `iss`
+  rejects the callback before the transaction is claimed or the code exchanged. Issuers that omit
+  `iss` in their responses are incompatible with this Web flow. A transaction can be claimed only once.
 - `attach`: bind an existing server-bound `credentialId` to its original chat `requestId`, then resume only
   initial discovery. This is also the secure Bearer-input path for chat registration.
 - `status`: supply `serverId`; receive only credential metadata and the 100 most recent transactions for that server, newest first. No secrets are returned.
@@ -146,7 +149,8 @@ maintain a Secure, HttpOnly, SameSite=Lax browser-binding cookie. It calls
 The CLI-only counterparts `client-loopback`, `begin-loopback`, and `complete-loopback` retain these
 private-host and vault boundaries. Begin/complete require an exact validated `loopbackRedirectUri`
 and a process-local random `browserNonce`. A native transaction cannot be completed through the UI
-callback, or at another loopback port. The normal UI operations reject loopback overrides.
+callback, or at another loopback port. Loopback requires `iss` when advertised and checks it
+whenever present. The normal UI operations reject loopback overrides.
 
 Discovery supports protected-resource metadata, RFC 8414 and OIDC metadata, exact issuer pinning,
 preregistration, metadata-document clients, and explicit dynamic registration. Authorization Code

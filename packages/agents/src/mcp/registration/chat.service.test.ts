@@ -310,7 +310,7 @@ it.each(['attach', 'oauth', 'loopback OAuth with pending discovery'])(
       const completed = await auth({
         ...(loopback
           ? { operation: 'complete-loopback', loopbackRedirectUri }
-          : { operation: 'complete' }),
+          : { operation: 'complete', issuer }),
         state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
         browserNonce,
         code: 'code',
