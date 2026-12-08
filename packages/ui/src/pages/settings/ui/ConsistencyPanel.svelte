@@ -94,7 +94,10 @@
             <Table.Row>
               <Table.Cell class="whitespace-nowrap">{CHECK_WORDS[finding.check]}</Table.Cell>
               <Table.Cell class="whitespace-nowrap"
-                >{name(finding.agentId) ?? '未登録のエージェント'}</Table.Cell
+                >{name(finding.agentId) ??
+                  (finding.facts?.agentStatus === 'unregistered'
+                    ? '未登録のエージェント'
+                    : '名前を取得できません')}</Table.Cell
               >
               <Table.Cell class="min-w-64">{findingWords(finding)}</Table.Cell>
               <Table.Cell class="whitespace-nowrap">{ACTION_WORDS[finding.action]}</Table.Cell>

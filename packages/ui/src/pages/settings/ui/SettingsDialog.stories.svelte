@@ -1082,6 +1082,37 @@
 </Story>
 
 <Story
+  name="Report facts distinguish unregistered agents from unavailable names"
+  asChild
+  beforeEach={data({
+    failing: ['adminAgents'],
+    consistency: {
+      ...consistencyReport,
+      counts: { ...consistencyReport.counts, orphan_memory: 1 },
+      findings: [
+        ...consistencyReport.findings,
+        {
+          agentId: 'missing-owner',
+          check: 'orphan_memory',
+          detail: 'unregistered',
+          facts: { agentStatus: 'unregistered' },
+          action: 'reported',
+        },
+      ],
+    },
+  })}
+  parameters={at({ section: 'consistency' })}
+  play={async ({ canvas }) => {
+    const drift = await canvas.findByRole('row', { name: /再適用済み/ })
+    await waitFor(() => expect(within(drift).getByText('名前を取得できません')).toBeVisible())
+    const orphan = canvas.getByRole('row', { name: /所有者のいない記憶/ })
+    await expect(within(orphan).getByText('未登録のエージェント')).toBeVisible()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Distinguish a failed check from a clean result"
   asChild
   beforeEach={changingReport}
