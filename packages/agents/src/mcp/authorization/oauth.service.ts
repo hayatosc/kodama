@@ -24,7 +24,7 @@ import {
 import {
   claimMcpOAuthTransaction,
   completeMcpOAuthTransactionStatement,
-  deleteUndispatchedMcpOAuthClient,
+  deleteRegisteringMcpOAuthClient,
   failMcpOAuthTransactionStatement,
   findCompletedMcpOAuthResult,
   findMcpOAuthClient,
@@ -226,18 +226,25 @@ export async function startMcpOAuth(
     })
     // No DCR call has started. Only this registering row is safe to discard on timeout.
     if (signal.aborted) {
-      await deleteUndispatchedMcpOAuthClient(db, registrationId)
+      await deleteRegisteringMcpOAuthClient(db, registrationId)
       throw new Error('mcp_timeout')
     }
+    const result = await registerMcpOAuthClient(
+      metadata.registration_endpoint,
+      origin,
+      initialToken,
+      { grantTypes, method },
+      signal,
+      loopbackRedirectUri,
+    ).catch(async () => {
+      await markMcpOAuthClientFailed(db, registrationId)
+      throw new Error('mcp_client_registration_required')
+    })
+    if (result === 'authorization_rejected') {
+      await deleteRegisteringMcpOAuthClient(db, registrationId)
+      throw new Error('mcp_client_registration_required')
+    }
     try {
-      const result = await registerMcpOAuthClient(
-        metadata.registration_endpoint,
-        origin,
-        initialToken,
-        { grantTypes, method },
-        signal,
-        loopbackRedirectUri,
-      )
       client = {
         issuer: metadata.issuer,
         clientId: result.client_id,

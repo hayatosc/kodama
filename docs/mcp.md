@@ -161,7 +161,9 @@ vault under a separate MCP purpose. They never enter provider credential referen
 an exclusive persisted lease and revision checks; concurrent callers wait for its result. Uncertain
 exchange or rotation requires reauthentication rather than replay. A cancellation before refresh
 dispatch releases only that caller's lease. Similarly, a registration deadline before DCR dispatch
-releases the registration claim; a lost response after dispatch does not. Disconnect invalidates
+releases the registration claim. If the registration endpoint rejects authorization (HTTP 401 or
+403), the operator may save a corrected initial token and begin again. An uncertain response,
+including a network or server failure, keeps the claim and prevents replay. Disconnect invalidates
 locally before best-effort AS revocation. The result distinguishes unconfirmed external revocation.
 
 ## Chat registration

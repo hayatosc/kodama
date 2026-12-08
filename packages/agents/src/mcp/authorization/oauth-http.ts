@@ -361,7 +361,9 @@ export async function registerMcpOAuthClient(
       }),
     })
     if (!response.ok) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
+      if (response.status === 401 || response.status === 403)
+        return 'authorization_rejected' as const
       throw new Error('mcp_client_registration_failed')
     }
     const result = v.parse(

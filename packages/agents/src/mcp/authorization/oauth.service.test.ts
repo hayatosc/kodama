@@ -805,6 +805,53 @@ describe('MCP OAuth transactions', () => {
     expect(new Headers(requests[0]?.[1]?.headers).get('Authorization')).toBe('Bearer fixture')
   })
 
+  it.each([401, 403, 503])(
+    'allows a fresh begin with a corrected initial token only after an authorization rejection (HTTP %i)',
+    async (status) => {
+      const { server, fetcher } = await setup('', true)
+      const endpoint = `${issuer}register`
+      const original = fetcher.getMockImplementation()
+      if (!original) throw new Error('Missing fixture')
+      fetcher.mockImplementation(async (url, options) => {
+        if (
+          url === endpoint &&
+          new Headers(options?.headers).get('Authorization') !== 'Bearer corrected-fixture'
+        )
+          return new Response('private fixture diagnostic', { status })
+        return original(url, options)
+      })
+      const begin = async (secret: string) => {
+        const initial = await manageMcpOAuth(management, kek, origin, {
+          operation: 'initial-token',
+          serverId: server.serverId,
+          issuer,
+          registrationEndpoint: endpoint,
+          secret,
+        })
+        if (!initial || typeof initial !== 'object' || !('credentialId' in initial))
+          throw new Error('Missing initial token')
+        return manageMcpOAuth(management, kek, origin, {
+          operation: 'begin',
+          serverId: server.serverId,
+          browserNonce,
+          initialTokenId: initial.credentialId,
+        })
+      }
+      const requests = () => fetcher.mock.calls.filter(([url]) => url === endpoint)
+      await expect(begin('rejected-fixture')).rejects.toThrow(/^mcp_client_registration_required$/u)
+      expect(requests()).toHaveLength(1)
+      expect(await listMcpOAuthTransactionsByServer(management, server.serverId)).toEqual([])
+      const retry = begin('corrected-fixture')
+      if (status === 503) {
+        await expect(retry).rejects.toThrow(/^mcp_client_registration_required$/u)
+        expect(requests()).toHaveLength(1)
+      } else {
+        await expect(retry).resolves.toMatchObject({ consent: { clientId: 'registered-fixture' } })
+        expect(requests()).toHaveLength(2)
+      }
+    },
+  )
+
   it('uses the committed client and secret after a lost registration acknowledgement without replay', async () => {
     const { server, fetcher } = await setup('', true)
     const batch = management.batch.bind(management)
