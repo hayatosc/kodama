@@ -1010,6 +1010,35 @@
 </Story>
 
 <Story
+  name="Distinguish a failed check from a clean result"
+  asChild
+  beforeEach={changingReport}
+  parameters={at({ section: 'consistency' })}
+  play={async ({ canvas }) => {
+    const clean = {
+      ...consistencyReport,
+      counts: { ...consistencyReport.counts, credential_status: 0, version_drift: 0 },
+      findings: [],
+    }
+    const url = await leaveSettings(await canvas.findByRole('dialog'))
+    scenario.consistency = { ...clean, complete: false, failed: ['orphan_memory'] }
+    page.url = url
+    await canvas.findByText('失敗したチェックがあります')
+    await waitFor(() => expect(canvas.getByText('所有者のいない記憶 不明')).toBeVisible())
+    await expect(canvas.queryByText('所有者のいない記憶 0')).toBeNull()
+    await expect(canvas.getByText('未適用の設定 0')).toBeVisible()
+    await expect(canvas.queryByText('不整合は見つかりませんでした。')).toBeNull()
+    await leaveSettings(canvas.getByRole('dialog'))
+    scenario.consistency = clean
+    page.url = url
+    await waitFor(() => expect(canvas.getByText('不整合は見つかりませんでした。')).toBeVisible())
+    await expect(canvas.getByText('所有者のいない記憶 0')).toBeVisible()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Restore report after an external consistency check"
   asChild
   beforeEach={changingReport}

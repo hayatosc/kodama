@@ -72,9 +72,10 @@
     </p>
     <div class="flex flex-wrap gap-2">
       {#each CHECKS as check (check)}
-        <Badge variant={current.counts[check] > 0 ? 'destructive' : 'neutral'}>
+        {@const failed = current.failed.includes(check)}
+        <Badge variant={failed || current.counts[check] > 0 ? 'destructive' : 'neutral'}>
           {CHECK_WORDS[check]}
-          {current.counts[check]}
+          {failed ? '不明' : current.counts[check]}
         </Badge>
       {/each}
     </div>
@@ -101,7 +102,7 @@
           {/each}
         </Table.Body>
       </Table.Root>
-    {:else}
+    {:else if current.complete}
       <p class="text-sm text-muted-foreground">不整合は見つかりませんでした。</p>
     {/if}
   {:else}
