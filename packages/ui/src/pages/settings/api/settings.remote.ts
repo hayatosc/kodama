@@ -12,7 +12,7 @@ import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { HISTORY_PAGE, isSlug } from '../model/admin.js'
-import type { AgentSettings } from '@kodama/agents/protocol'
+import type { AgentSettings, UsageQuery } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
 const CredentialId = v.pipe(v.string(), v.uuid())
@@ -225,26 +225,24 @@ export const revokeCredential = command(CredentialId, async (credentialId) => {
   }
 })
 
-/** Daily usage for a UTC day range, grouped one way, one page of groups after `cursor`. */
-export const usage = query(
-  v.object({
-    from: v.pipe(v.string(), v.isoDate()),
-    to: v.pipe(v.string(), v.isoDate()),
-    groupBy: v.picklist(['day', 'agent', 'credential', 'model']),
-    agentId: v.optional(AgentId),
-    cursor: v.optional(v.string()),
-  }),
-  async (request) =>
-    attempt(() =>
-      agentService().usage({
-        from: request.from,
-        to: request.to,
-        groupBy: request.groupBy,
-        limit: 200,
-        ...(request.agentId ? { agentId: request.agentId } : {}),
-        ...(request.cursor ? { cursor: request.cursor } : {}),
-      }),
-    ),
+const UsageRange = v.object({
+  from: v.pipe(v.string(), v.isoDate()),
+  to: v.pipe(v.string(), v.isoDate()),
+  groupBy: v.picklist(['day', 'agent', 'credential', 'model']),
+  agentId: v.optional(AgentId),
+})
+
+function readUsage(request: UsageQuery) {
+  return attempt(() => agentService().usage({ ...request, limit: 200 }))
+}
+
+/** First page of daily usage for a UTC day range, grouped one way. */
+export const usage = query(UsageRange, readUsage)
+
+/** A continuation belongs to the caller that requested it, not a shared query cache entry. */
+export const readUsagePage = command(
+  v.object({ ...UsageRange.entries, cursor: v.string() }),
+  readUsage,
 )
 
 /** Management audit, newest first. */

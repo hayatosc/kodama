@@ -19,6 +19,7 @@
     finishSubscriptionLogin,
     moveAgent,
     readCredentials,
+    readUsagePage,
     registerCredential,
     renameAgent,
     rollbackConfig,
@@ -270,31 +271,39 @@
     const [group] = usagePage(true).groups
     if (!group) throw new Error('Missing usage group')
     const base = group
-    function resource({ from, groupBy, cursor }: UsageQuery) {
-      function report() {
-        const incomplete = scenario.usageIncomplete
-        const key = `${from}/${groupBy}/${cursor ?? (incomplete ? 'previous' : 'current')}`
-        return {
-          groups: [{ ...base, key, attempts: incomplete ? 10 : 20 }],
-          nextCursor: !cursor
-            ? 'boundary'
-            : cursor === 'boundary' && incomplete
-              ? 'old tail'
-              : null,
-          freshness: usagePage(incomplete).freshness,
-        }
+    function report({ from, groupBy, cursor }: UsageQuery) {
+      const incomplete = scenario.usageIncomplete
+      const key = `${from}/${groupBy}/${cursor ?? (incomplete ? 'previous' : 'current')}`
+      return {
+        groups: [{ ...base, key, attempts: incomplete ? 10 : 20 }],
+        nextCursor: !cursor ? 'boundary' : cursor === 'boundary' && incomplete ? 'old tail' : null,
+        freshness: usagePage(incomplete).freshness,
       }
-      let current = $state.raw(report())
+    }
+    async function readPage(request: UsageQuery) {
+      const answer = report(request)
+      await deliver()
+      return answer
+    }
+    readUsagePage.mockImplementation(readPage)
+    function resource(request: UsageQuery) {
+      let current = $state.raw(report(request))
+      // SvelteKit refreshes sharing a cache entry settle on its next delivered value.
+      let pending: ReturnType<typeof Promise.withResolvers<void>> | undefined
       return {
         get current() {
           return current
         },
         error: undefined,
         loading: false,
-        refresh: async () => {
-          const answer = report()
-          await deliver()
-          current = answer
+        refresh: () => {
+          pending ??= Promise.withResolvers<void>()
+          void readPage(request).then((answer) => {
+            current = answer
+            pending?.resolve()
+            pending = undefined
+          })
+          return pending.promise
         },
       }
     }
@@ -303,7 +312,10 @@
       const key = JSON.stringify(request)
       return (cache[key] ??= resource(request))
     })
-    return () => usage.mockReset()
+    return () => {
+      usage.mockReset()
+      readUsagePage.mockReset()
+    }
   }
 
   /** Two rows per read, with one new entry after a workspace save. */
@@ -912,6 +924,46 @@
     await expect(canvas.getAllByRole('row')).toHaveLength(4)
     await expect(canvas.queryByRole('row', { name: /day\/boundary/ })).toBeNull()
     await leaveSettings(canvas.getByRole('dialog'))
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Overlapping reads of the same usage cursor across reopen"
+  asChild
+  beforeEach={pagedUsage}
+  parameters={at({ section: 'usage' })}
+  play={async ({ canvas }) => {
+    const more = () => canvas.getByRole('button', { name: 'さらに読み込む' })
+    await waitFor(() => expect(more()).toBeEnabled())
+    const old = holdNextRead()
+    try {
+      await userEvent.click(more())
+      await waitFor(() => expect(old.waiting).toHaveBeenCalledOnce())
+      const url = await leaveSettings(canvas.getByRole('dialog'))
+      scenario.usageIncomplete = false
+      page.url = url
+      await canvas.findByRole('row', { name: /day\/current/ })
+      await waitFor(() => expect(more()).toBeEnabled())
+      const fresh = holdNextRead()
+      try {
+        await userEvent.click(more())
+        await waitFor(() => expect(fresh.waiting).toHaveBeenCalledOnce())
+        old.release()
+        // Flush the old response and all of its continuations while the new response is held.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        await expect(canvas.queryByRole('row', { name: /day\/boundary/ })).toBeNull()
+        await expect(more()).toBeDisabled()
+      } finally {
+        fresh.release()
+      }
+      const row = await canvas.findByRole('row', { name: /day\/boundary/ })
+      await waitFor(() => expect(within(row).getByRole('cell', { name: '20' })).toBeVisible())
+      await expect(canvas.queryByRole('button', { name: 'さらに読み込む' })).toBeNull()
+    } finally {
+      old.release()
+    }
   }}
 >
   {@render screen()}

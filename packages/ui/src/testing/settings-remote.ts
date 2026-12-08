@@ -174,6 +174,10 @@ export const usage = fn((_request: UsageQuery) =>
   read('usage', () => usagePage(scenario.usageIncomplete)),
 )
 
+export const readUsagePage = fn((_request: UsageQuery & { cursor: string }) =>
+  readNow('usage', () => usagePage(scenario.usageIncomplete)),
+)
+
 export const audit = fn((_request: { before?: number }) => read('audit', () => scenario.audit))
 
 export const consistency = fn(() => read('consistency', () => scenario.consistency))

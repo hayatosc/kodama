@@ -7,7 +7,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, usage } from '../api/settings.remote.js'
+  import { adminAgents, readUsagePage, usage } from '../api/settings.remote.js'
   import {
     defaultUsageRange,
     formatTime,
@@ -58,9 +58,8 @@
     view.loading = true
     view.error = undefined
     try {
-      const page = usage({ ...query, cursor })
-      await page.refresh()
-      if (page.current) view.pages.push(page.current)
+      const page = await readUsagePage({ ...query, cursor })
+      view.pages.push(page)
     } catch (error) {
       view.error = error
     } finally {
@@ -119,7 +118,7 @@
   {/if}
 
   {#if validRange}
-    <Table.Root label="使用量">
+    <Table.Root label="使用量の集計">
       <Table.Header>
         <Table.Row>
           <Table.Head>区分</Table.Head>
