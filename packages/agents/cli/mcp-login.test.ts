@@ -1,4 +1,6 @@
 /** Real loopback HTTP fixtures for CLI OAuth, without a browser or external services. @module */
+import { once } from 'node:events'
+import { createConnection } from 'node:net'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import * as v from 'valibot'
 import { loginMcp } from './mcp-login.ts'
@@ -43,6 +45,18 @@ function callback(authorizationUrl: string) {
   url.searchParams.set('state', authorization.searchParams.get('state') ?? '')
   url.searchParams.set('code', 'single-use-code')
   return url
+}
+
+/** Probe a new TCP connection, not a reused browser keep-alive socket. */
+function connect(url: URL): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection(Number(url.port), url.hostname)
+    socket.once('error', reject)
+    socket.once('connect', () => {
+      socket.destroy()
+      resolve()
+    })
+  })
 }
 
 describe('CLI MCP login', () => {
@@ -137,12 +151,8 @@ describe('CLI MCP login', () => {
     const url = await opened.promise
     try {
       controller.abort()
-      // Browser launch still has control, so cleanup has not yet started.
-      const accepted = await fetch(url).then(
-        (res) => res.ok,
-        () => false,
-      )
-      expect(accepted).toBe(false)
+      // Browser launch still has control; the listener must already be closed.
+      await expect(connect(url)).rejects.toMatchObject({ code: 'ECONNREFUSED' })
       releaseBrowser.resolve()
       await denying.promise
       await expect(fetch(url)).rejects.toThrow()
@@ -159,15 +169,15 @@ describe('CLI MCP login', () => {
     })
   })
 
-  it('reports the already claimed completion when cancellation arrives during its RPC', async () => {
+  it('stops listening at the ten-minute deadline but finishes the claimed callback', async () => {
     const options = fixture()
     const controller = new AbortController()
     const opened = Promise.withResolvers<URL>()
     const completing = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
+    const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(controller.signal)
     const login = loginMcp({
       ...options,
-      signal: controller.signal,
       async open(url) {
         opened.resolve(callback(url))
       },
@@ -180,14 +190,29 @@ describe('CLI MCP login', () => {
         return result
       },
     })
-    const callbackResult = fetch(await opened.promise)
+    const url = await opened.promise
+    const other = createConnection(Number(url.port), url.hostname)
+    await once(other, 'connect')
+    other.write('GET / HTTP/1.1\r\n')
+    const otherClosed = once(other, 'close')
+    const callbackResult = fetch(url)
     await completing.promise
-    controller.abort()
-    release.resolve()
-    const [result, response] = await Promise.all([login, callbackResult])
-    expect(result).toEqual({ status: 'completed', credentialId: 'vault-id' })
-    expect(response.status).toBe(200)
-    expect(options.auth.mock.calls).toHaveLength(2)
+    try {
+      expect(deadline).toHaveBeenCalledWith(600_000)
+      controller.abort()
+      await expect(connect(url)).rejects.toMatchObject({ code: 'ECONNREFUSED' })
+      release.resolve()
+      const [result, response] = await Promise.all([login, callbackResult])
+      expect(result).toEqual({ status: 'completed', credentialId: 'vault-id' })
+      expect(response.status).toBe(200)
+      expect(await response.text()).toContain('Authorization processed')
+      expect(options.auth.mock.calls).toHaveLength(2)
+      await otherClosed
+    } finally {
+      deadline.mockRestore()
+      release.resolve()
+      other.destroy()
+    }
   })
 
   it('does not retry an uncertain completion or leak its diagnostic', async () => {

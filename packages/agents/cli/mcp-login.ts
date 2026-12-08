@@ -1,5 +1,5 @@
 /** Native OAuth loopback receiver; credentials and PKCE verifiers stay in the agents vault. @module */
-import { createServer } from 'node:http'
+import { createServer, type ServerResponse } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import * as v from 'valibot'
@@ -56,7 +56,7 @@ export async function loginMcp(options: {
   let expectedState = ''
   let consentIssuer: string | undefined
   let redirectUri = ''
-  let claimed = false
+  let claimedResponse: ServerResponse | undefined
   let resolveResult: (value: unknown) => void = () => undefined
   let rejectResult: (error: Error) => void = () => undefined
   const result = new Promise<unknown>((resolve, reject) => {
@@ -92,7 +92,7 @@ export async function loginMcp(options: {
     if (
       url.origin !== new URL(redirectUri).origin ||
       url.pathname !== '/auth/mcp/callback' ||
-      claimed ||
+      claimedResponse ||
       !expectedState
     )
       return reject()
@@ -115,7 +115,7 @@ export async function loginMcp(options: {
       ['code', 'error', 'iss'].some((key) => url.searchParams.getAll(key).length > 1)
     )
       return reject()
-    claimed = true
+    claimedResponse = response
     void options
       .auth({
         operation: 'complete-loopback',
@@ -146,7 +146,12 @@ export async function loginMcp(options: {
   server.requestTimeout = 10_000
   server.headersTimeout = 10_000
   const abort = () => {
-    if (!claimed) rejectResult(new Error('MCP login cancelled or expired'))
+    // Stop accepting connections now, even if a claimed callback still awaits its RPC.
+    if (server.listening) server.close()
+    if (claimedResponse && !claimedResponse.closed)
+      claimedResponse.once('close', () => server.closeAllConnections())
+    else server.closeAllConnections()
+    if (!claimedResponse) rejectResult(new Error('MCP login cancelled or expired'))
   }
   signal.addEventListener('abort', abort, { once: true })
   try {
@@ -155,6 +160,7 @@ export async function loginMcp(options: {
       server.once('error', () => reject(new Error('Cannot bind the MCP loopback callback port')))
       server.listen(options.port ?? 0, '127.0.0.1', resolve)
     })
+    signal.throwIfAborted()
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('Missing loopback listener')
     redirectUri = `http://127.0.0.1:${address.port}/auth/mcp/callback`
@@ -199,7 +205,7 @@ export async function loginMcp(options: {
         server.close(() => resolve())
         server.closeAllConnections()
       })
-    if (expectedState && !claimed) {
+    if (expectedState && !claimedResponse) {
       try {
         await options.auth({
           operation: 'complete-loopback',
