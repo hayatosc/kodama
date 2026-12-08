@@ -111,6 +111,7 @@ it('registers a native client with only the exact loopback redirect and no UI me
     `${issuer}/register?tenant=a%2Fb`,
     '',
     undefined,
+    undefined,
     AbortSignal.timeout(5_000),
     redirectUri,
   )
@@ -137,7 +138,13 @@ it('does not retry uncertain dynamic registration or accept another callback', a
   )
   vi.stubGlobal('fetch', fetcher)
   await expect(
-    registerMcpOAuthClient(`${issuer}/register`, origin, undefined, AbortSignal.timeout(5_000)),
+    registerMcpOAuthClient(
+      `${issuer}/register`,
+      origin,
+      undefined,
+      undefined,
+      AbortSignal.timeout(5_000),
+    ),
   ).rejects.toThrow()
   expect(fetcher).toHaveBeenCalledTimes(1)
 })

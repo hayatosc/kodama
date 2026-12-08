@@ -220,6 +220,7 @@ export async function startMcpOAuth(
         metadata.registration_endpoint,
         origin,
         initialToken,
+        metadata.grant_types_supported,
         signal,
         loopbackRedirectUri,
       )

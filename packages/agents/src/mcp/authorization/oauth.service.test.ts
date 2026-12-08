@@ -43,7 +43,10 @@ async function setup(
   query = '',
   dynamicClient = false,
   registration: Record<string, unknown> = {},
-  responseIssuerRequired?: boolean,
+  metadata: {
+    authorization_response_iss_parameter_supported?: boolean
+    grant_types_supported?: string[]
+  } = {},
 ) {
   const now = Date.now()
   const server = await registerMcpCatalog(
@@ -74,11 +77,21 @@ async function setup(
         token_endpoint_auth_methods_supported: dynamicClient
           ? ['client_secret_post', 'none']
           : ['none'],
-        authorization_response_iss_parameter_supported: responseIssuerRequired,
+        ...metadata,
         client_id_metadata_document_supported: !dynamicClient,
         registration_endpoint: dynamicClient ? `${issuer}register` : undefined,
       })
-    if (url === `${issuer}register` && dynamicClient)
+    if (url === `${issuer}register` && dynamicClient) {
+      if (metadata.grant_types_supported) {
+        const body = typeof options?.body === 'string' ? JSON.parse(options.body) : undefined
+        if (
+          !Array.isArray(body?.grant_types) ||
+          !body.grant_types.every((grant: string) =>
+            metadata.grant_types_supported?.includes(grant),
+          )
+        )
+          return Response.json({ error: 'invalid_client_metadata' }, { status: 400 })
+      }
       return Response.json({
         client_id: 'registered-fixture',
         client_secret: 'fixture-client-secret',
@@ -87,6 +100,7 @@ async function setup(
         token_endpoint_auth_method: 'client_secret_post',
         ...registration,
       })
+    }
     if (url === `https://auth.example.com/token${query}`) {
       expect(options?.redirect).toBe('error')
       return Response.json({
@@ -254,7 +268,12 @@ describe('MCP OAuth transactions', () => {
   )
 
   it('requires an advertised response issuer before claiming a code or denial', async () => {
-    const { server, fetcher } = await setup('', false, {}, true)
+    const { server, fetcher } = await setup(
+      '',
+      false,
+      {},
+      { authorization_response_iss_parameter_supported: true },
+    )
     const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
     const callback = {
       state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
@@ -372,6 +391,42 @@ describe('MCP OAuth transactions', () => {
     ).rejects.toThrow('mcp_auth_callback_invalid')
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
   })
+
+  it.each(['web', 'native'])(
+    'registers a %s client with a code-only issuer',
+    async (applicationType) => {
+      const loopback =
+        applicationType === 'native' ? 'http://127.0.0.1:49152/auth/mcp/callback' : undefined
+      const redirectUri = loopback ?? `${origin}/auth/mcp/callback`
+      const { server, fetcher } = await setup(
+        '',
+        true,
+        { redirect_uris: [redirectUri] },
+        { grant_types_supported: ['authorization_code'] },
+      )
+      const started = await startMcpOAuth(
+        management,
+        kek,
+        loopback ? '' : origin,
+        server.serverId,
+        browserNonce,
+        undefined,
+        undefined,
+        undefined,
+        Date.now(),
+        undefined,
+        loopback,
+      )
+      expect(started.consent.redirectUri).toBe(redirectUri)
+      const requests = fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)
+      expect(requests).toHaveLength(1)
+      const body = requests[0]?.[1]?.body
+      expect(typeof body === 'string' && JSON.parse(body)).toMatchObject({
+        application_type: applicationType,
+        grant_types: ['authorization_code'],
+      })
+    },
+  )
 
   it.each([
     ['incompatible grant types', { grant_types: ['client_credentials'] }],

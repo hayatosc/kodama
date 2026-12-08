@@ -332,6 +332,7 @@ export async function registerMcpOAuthClient(
   endpoint: string,
   origin: string,
   initialToken: string | undefined,
+  supportedGrantTypes: readonly string[] | undefined,
   signal: AbortSignal,
   loopbackRedirectUri?: string,
 ) {
@@ -340,7 +341,6 @@ export async function registerMcpOAuthClient(
       ? {
           client_name: 'Kodama CLI',
           redirect_uris: [mcpLoopbackRedirect(loopbackRedirectUri)],
-          grant_types: ['authorization_code', 'refresh_token'],
           response_types: ['code'],
         }
       : mcpClientDocument(origin)
@@ -356,7 +356,10 @@ export async function registerMcpOAuthClient(
         client_name: document.client_name,
         application_type: loopbackRedirectUri ? 'native' : 'web',
         redirect_uris: document.redirect_uris,
-        grant_types: document.grant_types,
+        grant_types:
+          supportedGrantTypes && !supportedGrantTypes.includes('refresh_token')
+            ? ['authorization_code']
+            : ['authorization_code', 'refresh_token'],
         response_types: document.response_types,
         token_endpoint_auth_method: 'none',
       }),
