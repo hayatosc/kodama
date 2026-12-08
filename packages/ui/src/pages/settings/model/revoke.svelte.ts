@@ -56,7 +56,9 @@ export function createRevokeReview(reads: RevokeReads, onrevoked: () => void) {
         if (runs.isLatest(run)) failure = error
       }
     },
-    close(): void {
+    /** A native close can arrive after another credential's dialog has opened. */
+    close(id: string): void {
+      if (credentialId !== id) return
       runs.start()
       credentialId = undefined
       agents = undefined

@@ -38,7 +38,7 @@ describe('createRevokeReview', () => {
     const onrevoked = vi.fn()
     const review = createRevokeReview(reads, onrevoked)
     const first = review.open('k')
-    review.close()
+    review.close('k')
     const second = review.open('k')
     expect(review.agents).toBeUndefined()
 
@@ -54,11 +54,26 @@ describe('createRevokeReview', () => {
     expect(review.agents).toEqual(['a', 'b'])
   })
 
+  test('a late close from the previous credential leaves the current coverage read intact', async () => {
+    const { reads, coverageReads } = heldReads()
+    const review = createRevokeReview(reads, vi.fn())
+    const first = review.open('first')
+    const second = review.open('second')
+    review.close('first')
+    coverageReads[0]?.resolve(coverage)
+    await first
+    expect(review.credentialId).toBe('second')
+    expect(review.agents).toBeUndefined()
+    coverageReads[1]?.resolve({ credential: { status: 'active' }, agents: ['c'] })
+    await second
+    expect(review.agents).toEqual(['c'])
+  })
+
   test('shows nothing to confirm while closed, even when a read finishes later', async () => {
     const { reads, coverageReads } = heldReads()
     const review = createRevokeReview(reads, vi.fn())
     const opened = review.open('k')
-    review.close()
+    review.close('k')
     coverageReads[0]?.resolve(coverage)
     await opened
     expect(review.credentialId).toBeUndefined()

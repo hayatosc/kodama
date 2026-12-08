@@ -32,6 +32,7 @@
     agentRows,
     auditPage,
     consistencyReport,
+    credentialIds,
     credentialRows,
     reauthCredentialRows,
     scenario,
@@ -812,6 +813,39 @@
     const [first] = await canvas.findAllByRole('button', { name: '失効' })
     if (first === undefined) throw new Error('No revoke button')
     await userEvent.click(first)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Switch credential review before the previous close arrives"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    revokeCredential.mockClear()
+    const trigger = (provider: RegExp) =>
+      within(canvas.getByRole('row', { name: provider })).getByRole('button', {
+        name: '失効',
+      })
+    const next = trigger(/openai/)
+    await userEvent.click(trigger(/anthropic/))
+    const first = await canvas.findByRole('alertdialog', { name: /anthropic/ })
+    const closed = new Promise((resolve) =>
+      first.addEventListener('close', resolve, { once: true }),
+    )
+    // Dispatch both commands in the same task, before the native close event can run.
+    within(first).getByRole('button', { name: 'キャンセル' }).click()
+    next.click()
+    await closed
+    const second = await canvas.findByRole('alertdialog', { name: /openai/ })
+    const confirm = within(second).getByRole('button', { name: '失効' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await expect(revokeCredential).not.toHaveBeenCalled()
+    await userEvent.click(confirm)
+    await expect(revokeCredential).toHaveBeenCalledOnce()
+    await expect(revokeCredential).toHaveBeenCalledWith(credentialIds.openai)
   }}
 >
   {@render screen()}

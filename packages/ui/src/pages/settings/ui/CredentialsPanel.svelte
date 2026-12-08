@@ -228,7 +228,10 @@
             <AlertDialog.Root
               bind:open={
                 () => review.credentialId === credential.credentialId,
-                (next) => (next ? void review.open(credential.credentialId) : review.close())
+                (next) =>
+                  next
+                    ? void review.open(credential.credentialId)
+                    : review.close(credential.credentialId)
               }
             >
               <AlertDialog.Trigger>失効</AlertDialog.Trigger>
