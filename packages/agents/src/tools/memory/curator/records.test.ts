@@ -9,19 +9,22 @@ import { runInDurableObject } from 'cloudflare:test'
 import { jobId } from '../../../memory/jobs.ts'
 import { EXTRACTION_READ_KEY } from '../../../agent/local-db/memory.repository.ts'
 import {
+  activeContents,
   context,
   db,
   memoryAgent,
   record,
   renderedAlwaysLoaded,
   runScriptedJob,
+  storedAlwaysLoaded,
   write,
 } from '../../../testing/memory.ts'
 import { listMemoryRecordsByContent } from '../../../testing/test-db.repository.ts'
 import { applyOperation } from '../../../memory/store/records.service.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from '../../../testing/model.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
-import { seedOnce } from '../../../testing/management.ts'
+import { newAgentId, seedOnce, updateSettings } from '../../../testing/management.ts'
+import { mockModel, say } from '../../../testing/conversation.ts'
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
@@ -66,6 +69,72 @@ function job(kind: 'remember' | 'extract', sourceAgentId: string): MemoryJob {
       }
     : { kind, sourceAgentId, afterEntry: 0 }
 }
+
+describe.each(['remember', 'extract'] as const)('%s duplicate decisions', (kind) => {
+  it.each([false, true])(
+    'uses only the records the requester can read (subscribed=%s)',
+    async (subscribed) => {
+      const owner = await newAgentId()
+      const peer = uuidv7()
+      const space = `team-${owner}`
+      const content = `Staging uses mirror ${owner}`
+      const published = { kind: 'fact', content, sourceAgentId: 'memory' } as const
+      const team = await write({ ...published, scope: `shared:${space}` })
+      const global = await write({ ...published, scope: 'shared:global' })
+      const privatePeer = await write({ ...published, scope: `agent:${peer}`, sourceAgentId: peer })
+      await updateSettings(owner, { sharedSpaces: subscribed ? [space] : [] })
+
+      let searchResponse = ''
+      const searchStep = kind === 'extract' ? 1 : 0
+      mockModel({
+        usage: () => 5,
+        memory: (body) => {
+          const step = toolResults(body)
+          if (step < searchStep) return toolCallResponse({ name: 'read_entries', arguments: {} })
+          if (step === searchStep)
+            return toolCallResponse({ name: 'memory_search', arguments: { query: content } })
+          if (step === searchStep + 1) {
+            searchResponse = body
+            return toolCallResponse(
+              body.includes('No matching records.')
+                ? {
+                    name: 'memory_write',
+                    arguments: {
+                      kind: 'fact',
+                      content,
+                      sourceEntryFrom:
+                        kind === 'extract'
+                          ? Number(/#(\d+) user: Staging/.exec(body)?.[1])
+                          : undefined,
+                    },
+                  }
+                : { name: 'memory_decline', arguments: { reason: 'Duplicate' } },
+            )
+          }
+          return textResponse('Finished.')
+        },
+      })
+      if (kind === 'extract') await say(owner, 'source', content)
+      const job: MemoryJob =
+        kind === 'extract'
+          ? { kind, sourceAgentId: owner, afterEntry: 0 }
+          : { kind, sourceAgentId: owner, content, sourceEntries: { from: 1, to: 1 } }
+      const queued = await memoryAgent().enqueue(job)
+      await expect
+        .poll(() => memoryAgent().jobStatus(queued.jobId), { timeout: 10_000 })
+        .toMatchObject({ status: 'settled', outcome: subscribed ? 'declined' : 'persisted' })
+
+      expect(searchResponse).not.toContain(`id=${privatePeer}`)
+      expect(searchResponse).not.toContain(`id=${global}`)
+      expect(searchResponse).toContain(subscribed ? `id=${team}` : 'No matching records.')
+      expect(await activeContents(owner)).toEqual(subscribed ? [] : [content])
+      expect((await record(team))?.useCount).toBe(0)
+      expect(await storedAlwaysLoaded(owner)).toContain(
+        `${subscribed ? 'SHARED' : 'NOTES'}\n- ${content}`,
+      )
+    },
+  )
+})
 
 describe('memory_invalidate', () => {
   it.each(['remember', 'extract'] as const)(

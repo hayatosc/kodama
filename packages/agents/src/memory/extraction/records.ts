@@ -79,9 +79,3 @@ export function recordFor(job: MemoryJob, args: RecordArgs, now: number): NewRec
     observedAt: now,
   }
 }
-
-/** Scopes a job searches: its own scope and the global shared space. */
-export function searchScopes(job: MemoryJob): Scope[] {
-  const own = jobScope(job)
-  return own === 'shared:global' ? [own] : [own, 'shared:global']
-}
