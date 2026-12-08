@@ -204,6 +204,19 @@ describe('usageAmount', () => {
     ).toBe('不明')
   })
 
+  it.each([
+    [0.019, '$0.01', '$0.02'],
+    [0.00019, '$0.0001', '$0.0002'],
+  ] as const)('does not round a $%s lower bound above its measurement', (cost, bound, exact) => {
+    const charged = { ...totals(1, 0), payAsYouGoCatalogCostUsd: cost }
+    const zero = totals(0, 0)
+    const usd = (reported: UsageTotals, partial: UsageTotals, unknown: number) =>
+      usageAmount({ reported, partial, unknown }, (row) => row.payAsYouGoCatalogCostUsd, formatUsd)
+    expect(usd(zero, charged, 0)).toBe(`${bound} 以上`)
+    expect(usd(charged, zero, 1)).toBe(`${bound} 以上`)
+    expect(usd(charged, zero, 0)).toBe(exact)
+  })
+
   it('marks a total with partial or unknown attempts as a lower bound', () => {
     expect(tokens({ unknown: 0, reported: totals(3, 900), partial: totals(0, 0) })).toBe('900')
     expect(tokens({ unknown: 0, reported: totals(3, 900), partial: totals(1, 40) })).toBe(

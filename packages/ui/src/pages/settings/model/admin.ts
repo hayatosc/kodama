@@ -128,9 +128,23 @@ export function formatTime(at: number | null | undefined): string {
   return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())} ${pad(time.getHours())}:${pad(time.getMinutes())}`
 }
 
-/** A catalog amount in US dollars, to the cent below one dollar's hundredth. */
-export function formatUsd(amount: number): string {
-  return `$${amount < 0.01 && amount > 0 ? amount.toFixed(4) : amount.toFixed(2)}`
+const lowerBoundUsd = (digits: number) =>
+  new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    useGrouping: false,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    roundingMode: 'floor',
+  })
+const centLowerBound = lowerBoundUsd(2)
+const subCentLowerBound = lowerBoundUsd(4)
+
+/** Display sub-cent amounts to four places; never round a monetary lower bound up. */
+export function formatUsd(amount: number, lowerBound = false): string {
+  const subCent = amount < 0.01 && amount > 0
+  if (lowerBound) return (subCent ? subCentLowerBound : centLowerBound).format(amount)
+  return `$${amount.toFixed(subCent ? 4 : 2)}`
 }
 
 /**
@@ -141,12 +155,13 @@ export function formatUsd(amount: number): string {
 export function usageAmount(
   group: Pick<UsageGroup, 'unknown' | 'reported' | 'partial'>,
   pick: (totals: UsageTotals) => number,
-  format: (value: number) => string,
+  format: (value: number, lowerBound: boolean) => string,
 ): string {
   const measured = group.reported.attempts + group.partial.attempts
   if (measured === 0 && group.unknown > 0) return '不明'
-  const value = format(pick(group.reported) + pick(group.partial))
-  return group.partial.attempts > 0 || group.unknown > 0 ? `${value} 以上` : value
+  const lowerBound = group.partial.attempts > 0 || group.unknown > 0
+  const value = format(pick(group.reported) + pick(group.partial), lowerBound)
+  return lowerBound ? `${value} 以上` : value
 }
 
 /** Configuration versions read per page of the history. */
