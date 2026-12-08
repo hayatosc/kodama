@@ -300,6 +300,7 @@ export function createCredentialStore(
           ])
           if ((updateResult?.meta.changes ?? 0) === 0)
             throw new Error('credential_unavailable: credential changed during refresh')
+          leaseReleased = true
           invalidate()
           return next
         } catch (error) {
@@ -310,7 +311,8 @@ export function createCredentialStore(
           }
           throw new Error('credential_unavailable: credential modification failed')
         } finally {
-          if (!leaseReleased) await releaseCredentialLease(db, id, leaseId)
+          // A failed cleanup may leave a lease until expiry, but cannot replace the operation’s error.
+          if (!leaseReleased) await releaseCredentialLease(db, id, leaseId).catch(() => undefined)
         }
       },
       async delete() {

@@ -168,7 +168,11 @@ describe('OAuth resolution', () => {
           expires_in: 3600,
         })
       })
+      const release = vi
+        .spyOn(vaultRepository, 'releaseCredentialLease')
+        .mockRejectedValue(new Error('cleanup failed'))
       const value = await store.read('openai')
+      expect(release).not.toHaveBeenCalled()
       expect(value).toEqual({
         type: 'oauth',
         access: 'access12',
@@ -334,6 +338,33 @@ describe('OAuth resolution', () => {
     expect(await findCredentialById(db, primary)).toMatchObject({
       revision: 2,
       leaseId: null,
+    })
+  })
+
+  it('preserves the structured refresh rejection if lease cleanup fails', async () => {
+    const { store, advance, primary, agentId } = await fixture('oauth_subscription')
+    advance(600_000)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ error: 'invalid_grant' }, { status: 400 }),
+    )
+    const release = vi
+      .spyOn(vaultRepository, 'releaseCredentialLease')
+      .mockRejectedValue(new Error('cleanup failed'))
+    await expect(store.read('openai')).rejects.toMatchObject({
+      message: 'credential_unavailable: openai: needs_reauth',
+      cause: {
+        code: 'credential_unavailable',
+        status: 'needs_reauth',
+        provider: 'openai',
+        credentialId: primary,
+        agentId,
+      },
+    })
+    expect(release).toHaveBeenCalledOnce()
+    expect(await findCredentialById(db, primary)).toMatchObject({
+      status: 'needs_reauth',
+      revision: 1,
+      refreshFailures: 1,
     })
   })
 
@@ -603,6 +634,9 @@ it('cancels a waiting modifier without releasing the current holder lease', asyn
 
 it('releases the lease on failure without leaking callback errors', async () => {
   const { store, primary } = await fixture()
+  const release = vi
+    .spyOn(vaultRepository, 'releaseCredentialLease')
+    .mockRejectedValue(new Error('cleanup failed'))
   await store.modify('openai', async (current) => {
     expect(current).toEqual({ type: 'api_key', key: 'sk-primary-test-key' })
     const held = await findCredentialById(db, primary)
@@ -610,6 +644,8 @@ it('releases the lease on failure without leaking callback errors', async () => 
     expect(held?.leaseExpiresAt).toBeGreaterThan(1000)
     return { type: 'api_key', key: 'sk-modified-test-key' }
   })
+  expect(release).not.toHaveBeenCalled()
+  release.mockRestore()
   expect(await store.read('openai')).toEqual({ type: 'api_key', key: 'sk-modified-test-key' })
   expect(await findCredentialById(db, primary)).toMatchObject({
     leaseId: null,
