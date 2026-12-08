@@ -23,6 +23,7 @@ import type {
   ConfigWriteResult,
   CredentialMetadata,
   RollbackConfigRequest,
+  UsageQuery,
 } from '@kodama/agents/protocol'
 
 /** What a remote query offers the dialog. */
@@ -169,10 +170,12 @@ export const revokeCredential = fn((credentialId: string) =>
   }),
 )
 
-export const usage = () => read('usage', () => usagePage(scenario.usageIncomplete))
+export const usage = fn((_request: UsageQuery) =>
+  read('usage', () => usagePage(scenario.usageIncomplete)),
+)
 
 export const audit = fn((_request: { before?: number }) => read('audit', () => scenario.audit))
 
-export const consistency = () => read('consistency', () => scenario.consistency)
+export const consistency = fn(() => read('consistency', () => scenario.consistency))
 
 export const runConsistency = fn(() => answer(consistencyReport))

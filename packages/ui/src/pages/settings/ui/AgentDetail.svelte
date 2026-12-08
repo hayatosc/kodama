@@ -263,7 +263,7 @@
       {/each}
     </div>
 
-    {#if config}
+    {#if config && agent.status !== 'deleting' && agent.status !== 'deleted'}
       <Card.Root>
         <Card.Header>
           <Card.Title>名前とスラッグ</Card.Title>

@@ -269,8 +269,4 @@ export const consistency = query(() =>
 )
 
 /** Run the consistency check now. */
-export const runConsistency = command(async () => {
-  const report = await attempt(() => agentService().checkConsistency())
-  void consistency().refresh()
-  return report
-})
+export const runConsistency = command(() => attempt(() => agentService().checkConsistency()))

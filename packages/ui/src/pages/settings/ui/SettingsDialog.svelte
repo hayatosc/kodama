@@ -29,6 +29,7 @@
   import { SECTION_WORDS } from '../model/sections.js'
   import {
     configReads,
+    consistencyReads,
     credentialReads,
     readChangedAgent,
     registryReads,
@@ -67,10 +68,10 @@
     onconfigchange?.(id)
     return agentChanged(id)
   }
-  function consistencyCommitted(): void {
+  async function consistencySettled(): Promise<void> {
     settingsWrites++
-    void registryReads.refresh()
     onregistrychange?.()
+    await Promise.all([consistencyReads.refresh(), registryReads.refresh()])
   }
   function credentialSettled(): void {
     settingsWrites++
@@ -113,6 +114,10 @@
         if (agentId) void configReads.refresh(agentId)
       })
     }
+  })
+
+  $effect(() => {
+    if (open && section === 'consistency') untrack(() => void consistencyReads.refresh())
   })
 
   // Native confirmations have their own top-layer entries even when their parent closes.
@@ -250,11 +255,11 @@
           {:else if section === 'credentials' && open}
             <CredentialsPanel {session} {registrationId} onsettled={credentialSettled} />
           {:else if section === 'usage'}
-            <UsagePanel />
+            <UsagePanel visible={open} />
           {:else if section === 'audit'}
             <AuditPanel visibleRevision={open ? workspaceSaves + settingsWrites : undefined} />
           {:else if section === 'consistency'}
-            <ConsistencyPanel oncommitted={consistencyCommitted} />
+            <ConsistencyPanel onsettled={consistencySettled} />
           {/if}
         {/if}
       </div>

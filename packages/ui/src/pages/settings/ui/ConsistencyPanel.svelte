@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { readAgain } from '#shared/lib/read-again.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
@@ -8,9 +7,10 @@
   import { adminAgents, consistency, runConsistency } from '../api/settings.remote.js'
   import { CHECKS, CHECK_WORDS, findingWords, formatTime, namesOf } from '../model/admin.js'
   import { report } from '../model/feedback.js'
+  import { consistencyReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
 
-  let { oncommitted }: { oncommitted: () => void } = $props()
+  let { onsettled }: { onsettled: () => Promise<void> } = $props()
 
   const latest = consistency()
   const agents = adminAgents()
@@ -27,10 +27,10 @@
     running = true
     try {
       await report(
-        { done: 'チェックしました', failed: 'チェックできませんでした' },
+        { done: 'チェックしました', failed: 'チェックの完了を確認できませんでした' },
         () => runConsistency(),
-        oncommitted,
       )
+      await onsettled()
     } finally {
       running = false
     }
@@ -47,7 +47,7 @@
     <ReadFailed
       title="チェック結果を読み込めませんでした"
       error={latest.error}
-      onretry={() => readAgain(latest)}
+      onretry={() => consistencyReads.refresh()}
     />
   {:else if latest.current === undefined}
     <p class="text-sm text-muted-foreground">読み込み中…</p>

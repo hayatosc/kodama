@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
+  import { createQueryRefresh } from '#shared/lib/query-refresh.js'
   import { readAgain } from '#shared/lib/read-again.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
@@ -17,6 +19,8 @@
   } from '../model/admin.js'
   import ReadFailed from './ReadFailed.svelte'
 
+  let { visible }: { visible: boolean } = $props()
+
   const initial = defaultUsageRange(new Date())
   let from = $state(initial.from)
   let to = $state(initial.to)
@@ -27,7 +31,9 @@
   const agents = adminAgents()
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const query = $derived({ from, to, groupBy })
-  const pages = $derived([usage(query), ...cursors.map((cursor) => usage({ ...query, cursor }))])
+  const firstReads = createQueryRefresh(usage)
+  const first = $derived(usage(query))
+  const pages = $derived([first, ...cursors.map((cursor) => usage({ ...query, cursor }))])
   const last = $derived(pages.at(-1))
   const failed = $derived(pages.find((page) => page.error !== undefined))
   const stale = $derived(usageFreshness(pages.map((page) => page.current)))
@@ -36,6 +42,15 @@
     return days >= 1 && days <= 366
   })
   const count = new Intl.NumberFormat('ja-JP')
+
+  $effect(() => {
+    if (visible) {
+      cursors = []
+      untrack(() => {
+        if (validRange) void firstReads.refresh(query)
+      })
+    }
+  })
 
   function readMore(cursor: string): void {
     cursors = [...cursors, cursor]
@@ -152,13 +167,17 @@
       <ReadFailed
         title="使用量を読み込めませんでした"
         error={failed.error}
-        onretry={() => readAgain(failed)}
+        onretry={() => (failed === first ? firstReads.refresh(query) : readAgain(failed))}
       />
     {:else if last?.current?.nextCursor}
       {@const next = last.current.nextCursor}
       <div class="flex items-center gap-3">
         <p class="text-sm text-muted-foreground">この期間のデータには続きがあります。</p>
-        <Button variant="secondary" onclick={() => readMore(next)}>さらに読み込む</Button>
+        <Button
+          variant="secondary"
+          disabled={firstReads.pending(query) || first.loading}
+          onclick={() => readMore(next)}>さらに読み込む</Button
+        >
       </div>
     {:else if last?.current && pages.every((page) => (page.current?.groups.length ?? 0) === 0)}
       <p class="text-sm text-muted-foreground">

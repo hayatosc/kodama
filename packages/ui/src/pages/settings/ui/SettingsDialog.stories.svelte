@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { page } from '$app/state'
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+  import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
   import { tick } from 'svelte'
   import {
     parseSettingsHash,
@@ -14,6 +14,7 @@
     adminAgents,
     agentConfig,
     audit,
+    consistency,
     credentials,
     finishSubscriptionLogin,
     moveAgent,
@@ -22,6 +23,7 @@
     renameAgent,
     rollbackConfig,
     runConsistency,
+    usage,
     writeConfig,
     revokeCredential,
   } from '#testing/settings-remote.js'
@@ -31,7 +33,9 @@
     consistencyReport,
     credentialRows,
     reauthCredentialRows,
+    scenario,
     useSettings,
+    usagePage,
     type SettingsScenario,
   } from '#testing/settings.js'
   import { ids } from '#testing/workspace.js'
@@ -178,6 +182,93 @@
       adminAgents.mockReset()
       renameAgent.mockReset()
     }
+  }
+
+  /** A report stored by this check or another tab is visible only after a read. */
+  function changingReport() {
+    useSettings({ consistency: null })
+    const query = consistency()
+    let visible = $state.raw<SettingsScenario['consistency']>(null)
+    consistency.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        visible = scenario.consistency
+      },
+    })
+    return () => consistency.mockReset()
+  }
+
+  function consistencyRepair(loseReceipt: boolean) {
+    const resetReport = changingReport()
+    runConsistency.mockClear()
+    registryChanged.mockClear()
+    const query = adminAgents()
+    let stored = agentRows
+    let visible = $state.raw(agentRows)
+    adminAgents.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        visible = stored
+      },
+    })
+    runConsistency.mockImplementationOnce(async () => {
+      stored = agentRows.map((row) =>
+        row.agentId === ids.research
+          ? { ...row, appliedVersion: row.desiredVersion, pending: false }
+          : row,
+      )
+      scenario.consistency = consistencyReport
+      if (loseReceipt) throw new Error('Lost check receipt')
+      return consistencyReport
+    })
+    return () => {
+      resetReport()
+      adminAgents.mockReset()
+      runConsistency.mockReset()
+    }
+  }
+
+  /** Simulate Back and wait for the native dialog before Forward restores its URL. */
+  async function leaveSettings(dialog: HTMLElement): Promise<URL> {
+    const url = new URL(page.url.href)
+    const closed = new Promise((resolve) =>
+      dialog.addEventListener('close', resolve, { once: true }),
+    )
+    page.url = new URL('/', url)
+    await closed
+    return url
+  }
+
+  /** Completing ingestion changes the boundary between the first and second pages. */
+  function pagedUsage() {
+    useSettings({ usageIncomplete: true })
+    const initial = usagePage(true)
+    const [group] = initial.groups
+    if (!group) throw new Error('Missing usage group')
+    let incomplete = $state(true)
+    usage.mockImplementation(({ from, groupBy, cursor }) => ({
+      get current() {
+        const key = `${from}/${groupBy}/${cursor ?? (incomplete ? 'previous' : 'current')}`
+        return {
+          groups: [{ ...group, key }],
+          nextCursor: cursor ? null : incomplete ? 'old boundary' : 'new boundary',
+          freshness: { ...initial.freshness, incomplete },
+        }
+      },
+      error: undefined,
+      loading: false,
+      refresh: async () => {
+        await deliver()
+        incomplete = scenario.usageIncomplete
+      },
+    }))
+    return () => usage.mockReset()
   }
 
   /** Two rows per read, with one new entry after a workspace save. */
@@ -401,6 +492,43 @@
         story: 'An agent being deleted has no settings left to edit, only when it is purged.',
       },
     },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Registry deletion hides stale configuration"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    const query = adminAgents()
+    let visible = $state.raw(agentRows)
+    adminAgents.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        visible = scenario.agents
+      },
+    })
+    return () => adminAgents.mockReset()
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    await canvas.findByLabelText('設定（JSON）')
+    for (const status of ['deleting', 'deleted'] as const) {
+      const url = await leaveSettings(canvas.getByRole('dialog'))
+      scenario.agents = agentRows.map((row) =>
+        row.agentId === ids.kodama ? { ...row, status, updatedAt: row.updatedAt + 1 } : row,
+      )
+      page.url = url
+      await canvas.findByText(status === 'deleting' ? '削除予定です' : '削除済み')
+      await expect(canvas.queryByLabelText('名前')).toBeNull()
+      await expect(canvas.queryByLabelText('設定（JSON）')).toBeNull()
+      await expect(canvas.queryByRole('button', { name: 'この内容に戻す' })).toBeNull()
+    }
   }}
 >
   {@render screen()}
@@ -643,6 +771,45 @@
 </Story>
 
 <Story
+  name="Restore paged usage after ingestion"
+  asChild
+  beforeEach={pagedUsage}
+  parameters={at({ section: 'usage' })}
+  play={async ({ canvas }) => {
+    await fireEvent.input(await canvas.findByLabelText('開始日（UTC）'), {
+      target: { value: '2026-11-01' },
+    })
+    await fireEvent.input(canvas.getByLabelText('終了日（UTC、この日を含まない）'), {
+      target: { value: '2026-12-01' },
+    })
+    await userEvent.selectOptions(canvas.getByRole('combobox'), 'model')
+    const more = () => canvas.getByRole('button', { name: 'さらに読み込む' })
+    await userEvent.click(more())
+    await canvas.findByText('2026-11-01/model/old boundary')
+    const url = await leaveSettings(canvas.getByRole('dialog'))
+    scenario.usageIncomplete = false
+    const forward = holdNextRead()
+    page.url = url
+    try {
+      await waitFor(() => expect(forward.waiting).toHaveBeenCalledOnce())
+      await expect(more()).toBeDisabled()
+      await expect(canvas.queryByText('2026-11-01/model/old boundary')).toBeNull()
+    } finally {
+      forward.release()
+    }
+    await canvas.findByText('2026-11-01/model/current')
+    await expect(canvas.getByLabelText('終了日（UTC、この日を含まない）')).toHaveValue('2026-12-01')
+    await expect(canvas.queryByText('集計が完了していません')).toBeNull()
+    await userEvent.click(more())
+    await canvas.findByText('2026-11-01/model/new boundary')
+    await expect(canvas.getAllByRole('row')).toHaveLength(3)
+    await leaveSettings(canvas.getByRole('dialog'))
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Usage incomplete"
   asChild
   beforeEach={data({ usageIncomplete: true })}
@@ -735,36 +902,26 @@
 </Story>
 
 <Story
+  name="Restore report after an external consistency check"
+  asChild
+  beforeEach={changingReport}
+  parameters={at({ section: 'consistency' })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('まだチェックしていません')
+    const url = await leaveSettings(canvas.getByRole('dialog'))
+    scenario.consistency = consistencyReport
+    page.url = url
+    await canvas.findByText('再適用済み')
+    await expect(runConsistency).not.toHaveBeenCalled()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Consistency repair refreshes agent versions"
   asChild
-  beforeEach={() => {
-    useSettings({})
-    registryChanged.mockClear()
-    const query = adminAgents()
-    let stored = agentRows
-    let visible = $state.raw(agentRows)
-    adminAgents.mockReturnValue({
-      ...query,
-      get current() {
-        return visible
-      },
-      refresh: async () => {
-        visible = stored
-      },
-    })
-    runConsistency.mockImplementationOnce(async () => {
-      stored = agentRows.map((row) =>
-        row.agentId === ids.research
-          ? { ...row, appliedVersion: row.desiredVersion, pending: false }
-          : row,
-      )
-      return consistencyReport
-    })
-    return () => {
-      adminAgents.mockReset()
-      runConsistency.mockReset()
-    }
-  }}
+  beforeEach={() => consistencyRepair(false)}
   parameters={at({ section: 'agents' })}
   play={async ({ canvas }) => {
     await canvas.findByText('1 / 2（適用待ち）')
@@ -778,6 +935,28 @@
     await userEvent.click(within(row).getByRole('link', { name: 'research' }))
     // The detail query still has 1/2 at the identical timestamp and desired version.
     await canvas.findByText('適用済み 2 / 最新 2')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Lost consistency receipt reconciles the repair"
+  asChild
+  beforeEach={() => consistencyRepair(true)}
+  parameters={at({ section: 'consistency' })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('まだチェックしていません')
+    await userEvent.click(canvas.getByRole('button', { name: '今すぐチェック' }))
+    await canvas.findByText('チェックの完了を確認できませんでした')
+    await canvas.findByText('再適用済み')
+    await expect(registryChanged).toHaveBeenCalledOnce()
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    const row = await canvas.findByRole('row', { name: /research/ })
+    await expect(within(row).getByText('2 / 2')).toBeVisible()
+    await userEvent.click(within(row).getByRole('link', { name: 'research' }))
+    await canvas.findByText('適用済み 2 / 最新 2')
+    await expect(runConsistency).toHaveBeenCalledOnce()
   }}
 >
   {@render screen()}
