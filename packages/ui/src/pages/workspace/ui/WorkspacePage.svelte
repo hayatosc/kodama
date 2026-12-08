@@ -319,6 +319,14 @@
   )
   onDestroy(() => reloads.dispose())
 
+  // Track the version, not the detail object: a reread at the same version must not loop.
+  const detailVersion = $derived(details?.current?.config.version)
+  $effect(() => {
+    const row = selected
+    if (row && detailVersion !== undefined && detailVersion < row.desiredVersion)
+      untrack(() => reloads.reload(row.agentId))
+  })
+
   /** A lifecycle command can settle after the close-time registry read has started. */
   export function registryChanged(): void {
     void registryReads.refresh()

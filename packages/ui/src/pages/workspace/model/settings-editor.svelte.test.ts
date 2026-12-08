@@ -39,6 +39,20 @@ function setup() {
   }
 }
 
+test('a registry-triggered detail read advances a clean editor but preserves a dirty draft', async () => {
+  const clean = setup()
+  const dirty = setup()
+  dirty.editor.change('mine')
+  const newer = { version: 2, edit: 'theirs' }
+  for (const { editor } of [clean, dirty]) editor.loaded(newer)
+  expect(clean.editor.base).toEqual(newer)
+  expect(clean.editor.draft).toBe('theirs')
+  expect(dirty.editor.conflict).toBe(true)
+  expect(dirty.editor.draft).toBe('mine')
+  await vi.advanceTimersByTimeAsync(600)
+  expect(dirty.write).not.toHaveBeenCalled()
+})
+
 test.each(['initial', 'newer'])(
   'a committed save with a lost response preserves %s',
   async (later) => {
