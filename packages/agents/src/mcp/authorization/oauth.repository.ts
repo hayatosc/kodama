@@ -111,7 +111,11 @@ export async function claimMcpOAuthTransaction(
   transactionId: string,
   status: string,
 ): Promise<number> {
-  return runChanges(db, queries.updateClaimMcpOauthTransaction, { status, transactionId })
+  return runChanges(db, queries.updateClaimMcpOauthTransaction, {
+    status,
+    transactionId,
+    now: Date.now(),
+  })
 }
 
 /** Prepare a statement marking a PKCE transaction completed with its issued credential ID. */

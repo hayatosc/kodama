@@ -19,6 +19,7 @@ import { registerMcpCatalog } from '../registration/catalog.service.ts'
 import { mcpLoopbackRedirect } from './oauth-http.ts'
 import * as oauthRepository from './oauth.repository.ts'
 import * as vaultRepository from './vault.repository.ts'
+import * as vaultService from './vault.service.ts'
 import { completeMcpOAuth, startMcpOAuth } from './oauth.service.ts'
 import {
   claimMcpOAuthTransaction,
@@ -298,6 +299,66 @@ describe('MCP OAuth transactions', () => {
       status: 'completed',
     })
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+  })
+
+  it.each([{ code: 'code' }, { denied: true }])(
+    'cannot claim %j when the transaction expires after lookup',
+    async (outcome) => {
+      const { server, fetcher } = await setup()
+      const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+      const lookup = oauthRepository.findPendingMcpOAuthTransaction
+      vi.spyOn(oauthRepository, 'findPendingMcpOAuthTransaction').mockImplementationOnce(
+        async (...args) => {
+          const row = await lookup(...args)
+          vi.spyOn(Date, 'now').mockReturnValue(started.expiresAt)
+          return row
+        },
+      )
+      await expect(
+        completeMcpOAuth(management, kek, origin, {
+          state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
+          browserNonce,
+          issuer,
+          ...outcome,
+        }),
+      ).rejects.toThrow('mcp_auth_callback_consumed')
+      expect(await getMcpOauthTransactionById(management, started)).toMatchObject({
+        status: 'pending',
+        credentialId: null,
+      })
+      expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
+    },
+  )
+
+  it('cannot claim an expired transaction with a stale Worker clock', async () => {
+    const { server } = await setup()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 601_000)
+    const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    expect(await claimMcpOAuthTransaction(management, started.transactionId, 'denied')).toBe(0)
+  })
+
+  it('does not dispatch a token request when client secret retrieval reaches the deadline', async () => {
+    const { server, fetcher } = await setup('', true)
+    const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+    const readSecret = vaultService.mcpClientSecret
+    vi.spyOn(vaultService, 'mcpClientSecret').mockImplementationOnce(async (...args) => {
+      const secret = await readSecret(...args)
+      vi.spyOn(Date, 'now').mockReturnValue(started.expiresAt)
+      return secret
+    })
+    await expect(
+      completeMcpOAuth(management, kek, origin, {
+        state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
+        browserNonce,
+        code: 'code',
+        issuer,
+      }),
+    ).rejects.toThrow('mcp_reauth_required')
+    const row = await getMcpOauthTransactionById(management, started)
+    if (!row) throw new Error('Missing transaction')
+    expect(row).toMatchObject({ status: 'reauth_required', credentialId: null })
+    expect(await findCredentialById(management, row.verifierId)).toMatchObject({ ciphertext: null })
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
   })
 
   it('requires an advertised response issuer before claiming a code or denial', async () => {

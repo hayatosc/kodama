@@ -297,12 +297,15 @@ export async function exchangeMcpToken(
   secret: string | undefined,
   fields: Record<string, string>,
   signal: AbortSignal,
+  transactionExpiresAt?: number,
 ) {
   try {
     const { body, headers } = mcpClientAuthentication(client, secret)
     for (const [key, value] of Object.entries(fields)) body.set(key, value)
     signal.throwIfAborted()
     const startedAt = Date.now()
+    if (transactionExpiresAt !== undefined && startedAt >= transactionExpiresAt)
+      throw new Error('mcp_reauth_required')
     const response = await fetch(mcpOAuthEndpoint(endpoint), {
       method: 'POST',
       redirect: 'error',

@@ -463,6 +463,7 @@ export async function completeMcpOAuth(
         code_verifier: verifier.secret,
       },
       AbortSignal.timeout(10_000),
+      transaction.expiresAt,
     )
     const current = await mcpServer(db, server.serverId)
     if (current.revision !== transaction.serverRevision) throw new Error('mcp_auth_binding_changed')
