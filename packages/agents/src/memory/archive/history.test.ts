@@ -110,6 +110,20 @@ describe('archive pagination', () => {
     }
   })
 
+  it.each([
+    ['end', `ＮＥＥＤＬＥ ${'😀'.repeat(2_100)}`],
+    ['start and end', `${'😀'.repeat(2_100)}  ＮＥＥＤＬＥ  ${'😀'.repeat(2_100)}`],
+  ])('keeps whole surrogate pairs at the %s of an excerpt', async (_, content) => {
+    const agentId = await newAgentId()
+    await archiveChunks(agentId, 1, [100], content)
+    const { hits } = await searchHistory(db, env.ARCHIVE, agentId, 'needle')
+    const text = hits[0]?.text
+    expect(text).toContain('ＮＥＥＤＬＥ')
+    expect(text?.isWellFormed()).toBe(true)
+    expect(`user: ${content}`).toContain(text)
+    expect(text?.length).toBeLessThanOrEqual(4_000)
+  })
+
   it('shows separated matches that fit only between the fixed window boundaries', async () => {
     const agentId = await newAgentId()
     // The ligatures expand under NFKC: excerpt offsets must refer to the original entry.

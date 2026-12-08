@@ -9,6 +9,7 @@
 import type { EntryRecord, EntryId, Harness } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { sliceCodePoints } from '../lib/slice-code-points.ts'
 import { readArchivedText } from './archive/reader.ts'
 import { prunedThrough } from '../agent/local-db/pruning.repository.ts'
 import type { MemoryDb } from './store/db.ts'
@@ -53,7 +54,7 @@ function contentText(content: unknown, limit: number | undefined): string {
     }
   }
   const text = parts.join('\n')
-  return limit === undefined ? text : text.slice(0, limit)
+  return limit === undefined ? text : sliceCodePoints(text, 0, limit)
 }
 
 function roleOf(kind: string): EntryRole {

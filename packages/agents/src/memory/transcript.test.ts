@@ -116,8 +116,11 @@ describe('entryText', () => {
     })
   })
 
-  it('cuts tool output to the text limit but keeps a summary whole', () => {
-    const long = 'x'.repeat(TOOL_RESULT_TEXT_LIMIT + 500)
+  it.each([
+    ['ASCII', 'x'.repeat(TOOL_RESULT_TEXT_LIMIT), 'x'],
+    ['a surrogate pair', 'x'.repeat(TOOL_RESULT_TEXT_LIMIT - 1), '😀'],
+  ])('cuts tool output before %s at the text limit but keeps a summary whole', (_, kept, cut) => {
+    const long = kept + cut.repeat(500)
     const tool = entryText(
       entry('pi.tool-result', [
         {
@@ -136,7 +139,8 @@ describe('entryText', () => {
       ]),
     )
 
-    expect(tool).toMatchObject({ role: 'tool', text: long.slice(0, TOOL_RESULT_TEXT_LIMIT) })
+    expect(tool?.text.isWellFormed()).toBe(true)
+    expect(tool).toMatchObject({ role: 'tool', text: kept })
     expect(summary).toMatchObject({ role: 'summary', text: long })
   })
 

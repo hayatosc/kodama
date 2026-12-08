@@ -10,6 +10,7 @@ import type { MemoryDb } from '../store/db.ts'
 import { historySegments } from '../store/archive.repository.ts'
 import { indexedTermRanges, searchTermSets } from '../../lib/search-text.ts'
 import type { TermSet } from '../../lib/search-text.ts'
+import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { entryText } from '../transcript.ts'
 import type { EntryText } from '../transcript.ts'
 import { indexSchema, readJson, readSegment } from './reader.ts'
@@ -96,7 +97,7 @@ function hitExcerpt(lines: EntryText[], set: TermSet): string {
       if (bestCount === set.terms.length) break
     } else if (!bestCount) bestStart = start // A single oversized word: show its beginning.
   }
-  return text.slice(bestStart, bestStart + HIT_TEXT_LIMIT)
+  return sliceCodePoints(text, bestStart, bestStart + HIT_TEXT_LIMIT)
 }
 
 /** A matching chunk of archived text. */
