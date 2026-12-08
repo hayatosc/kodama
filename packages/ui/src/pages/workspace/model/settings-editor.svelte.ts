@@ -23,6 +23,8 @@ export function createSettingsEditor<Edit>(
   let conflict = $state(false)
   let retryNeeded = $state(false)
   let writing = false
+  let retired = false
+  let withdraw: (() => void) | undefined
   let pending: { base: number; edit: Edit; requestId: string } | undefined
   let retries = 0
   let decision = 0
@@ -46,12 +48,12 @@ export function createSettingsEditor<Edit>(
   }
 
   function schedule() {
-    if (writing || conflict || retryNeeded || (!pending && !dirty())) return
-    queue.schedule(save, delay)
+    if (retired || writing || conflict || retryNeeded || (!pending && !dirty())) return
+    withdraw = queue.schedule(save, delay)
   }
 
   async function save(): Promise<SaveResult> {
-    if (conflict || retryNeeded) return 'unsaved'
+    if (retired || conflict || retryNeeded) return 'unsaved'
     if (!pending && !dirty()) return 'saved'
     writing = true
     const attempt = pending ?? { base: base.version, edit: draft, requestId: crypto.randomUUID() }
@@ -59,6 +61,7 @@ export function createSettingsEditor<Edit>(
     try {
       const stored = await write(attempt.base, attempt.edit, attempt.requestId)
       pending = undefined
+      if (retired) return 'unsaved'
       if (stored === 'conflict') {
         conflict = true
         loaded(await read())
@@ -73,6 +76,7 @@ export function createSettingsEditor<Edit>(
       retries = 0
       return stored.result
     } catch (error) {
+      if (retired) return 'unsaved'
       failed(error)
       // A lost response is not a rejection. Replay the same operation before reconciling reads.
       if (++retries > 1) retryNeeded = true
@@ -122,6 +126,11 @@ export function createSettingsEditor<Edit>(
       return writing || Boolean(pending) || conflict || dirty()
     },
     loaded,
+    retire() {
+      retired = true
+      decision++
+      withdraw?.()
+    },
     change(edit: Edit) {
       decision++
       draft = edit

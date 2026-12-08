@@ -34,6 +34,7 @@
     workspace,
   } from '../api/workspace.remote.js'
   import {
+    isListed,
     isSavable,
     mainAgentOf,
     modelFor,
@@ -133,6 +134,14 @@
   type Edit = { provider: string; modelId: string; tools: AgentTool[] }
   const editors = new SvelteMap<string, ReturnType<typeof createSettingsEditor<Edit>>>()
   const editing = $derived(currentAgentId ? editors.get(currentAgentId) : undefined)
+
+  $effect(() => {
+    for (const row of summaries) {
+      if (isListed(row)) continue
+      editors.get(row.agentId)?.retire()
+      editors.delete(row.agentId)
+    }
+  })
 
   // Every working agent's events arrive on one stream; a new set of agents opens a new one.
   const streamKey = $derived(streamKeyOf(summaries))

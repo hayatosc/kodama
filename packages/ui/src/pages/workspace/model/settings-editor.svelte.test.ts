@@ -39,6 +39,28 @@ function setup() {
   }
 }
 
+test.each(['waiting', 'flushed'])('retiring withdraws a %s save', async (state) => {
+  const { editor, write } = setup()
+  editor.change('mine')
+  if (state === 'flushed') editor.flush()
+  editor.retire()
+  await vi.runAllTimersAsync()
+  expect(write).not.toHaveBeenCalled()
+})
+
+test('retiring does not retry a late failure or write a later draft', async () => {
+  const { editor, write } = setup()
+  const first = Promise.withResolvers<never>()
+  write.mockImplementationOnce(() => first.promise)
+  editor.change('first')
+  await vi.advanceTimersByTimeAsync(600)
+  editor.change('later')
+  editor.retire()
+  first.reject(new Error('offline'))
+  await vi.runAllTimersAsync()
+  expect(write).toHaveBeenCalledTimes(1)
+})
+
 test('a registry-triggered detail read advances a clean editor but preserves a dirty draft', async () => {
   const clean = setup()
   const dirty = setup()
