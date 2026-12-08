@@ -1562,6 +1562,38 @@
 </Story>
 
 <Story
+  name="Archive discloses withdrawn inputs in list and detail"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    moveAgent.mockClear()
+  }}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    const review = async (trigger: HTMLElement) => {
+      await userEvent.click(trigger)
+      const dialog = await canvas.findByRole('alertdialog', { name: 'Kodama をアーカイブしますか？' })
+      await expect(dialog).toHaveAccessibleDescription(
+        /待機中の入力を取り下げます。.*復元しても、取り下げた入力は元に戻りません。/,
+      )
+      return within(dialog)
+    }
+    const row = await canvas.findByRole('row', { name: /^Kodama / })
+    const list = await review(within(row).getByRole('button', { name: 'アーカイブ' }))
+    await userEvent.click(list.getByRole('button', { name: 'キャンセル' }))
+    await userEvent.click(within(row).getByRole('link', { name: 'Kodama' }))
+    const detail = await review(await canvas.findByRole('button', { name: 'アーカイブ' }))
+    await expect(moveAgent).not.toHaveBeenCalled()
+    await userEvent.click(detail.getByRole('button', { name: 'アーカイブ' }))
+    await waitFor(() =>
+      expect(moveAgent.mock.calls).toEqual([[{ agentId: ids.kodama, action: 'archive' }]]),
+    )
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Confirm pause from list"
   asChild
   beforeEach={() => {
