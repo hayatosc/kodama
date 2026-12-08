@@ -9,7 +9,7 @@
  * @module
  */
 import { managementDb } from '../../../control-plane/db.ts'
-import { isRemovedAgent } from '../../../control-plane/registry.service.ts'
+import { admitAgent, isRemovedAgent } from '../../../control-plane/registry.service.ts'
 import { safeFailure } from '../../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -24,6 +24,7 @@ import { USAGE_CONTEXT_KEY } from '../../runtime/usage.ts'
 import type { UsageAttribution } from '../../local-db/usage.repository.ts'
 import type { JobOutcome, JobStatus, MemoryJob } from '../../../memory/jobs.ts'
 import { needsPrune } from '../../../memory/prune/runs.ts'
+import { visitRequiredOverrides } from '../../../memory/store/maintenance.service.ts'
 import { memoryDb } from '../../../memory/store/db.ts'
 import { extractionCheckpoint } from '../../../memory/store/checkpoint.repository.ts'
 import type { MemoryDb, Scope } from '../../../memory/store/db.ts'
@@ -58,6 +59,7 @@ export const JOB_RETRY_DELAYS_MS: readonly number[] = [60_000, 10 * 60_000, 60 *
 export const JOB_TIME_LIMIT_MS = 15 * 60_000
 /** Where the daily consolidation continues: the last scope it consolidated. */
 const CONSOLIDATE_CURSOR_KEY = 'kodama:consolidate-cursor'
+const REQUIRED_OVERRIDE_CURSOR_KEY = 'kodama:required-override-cursor'
 const FAILED_JOB_AUDIT_KEY = 'kodama:failed-job-audit'
 
 /** What the job functions need from the `MemoryAgent` object they run in. */
@@ -97,8 +99,23 @@ export function consolidate(
   now: number,
   enqueue: (job: MemoryJob) => Promise<unknown>,
 ): Promise<{ scopes: number }> {
+  const db = memoryDb(ctx.env.MEMORY_DB)
   return consolidateDaily({
-    db: memoryDb(ctx.env.MEMORY_DB),
+    db,
+    cleanupRequiredOverrides: async (runId, at) => {
+      const after = (await ctx.storage.get<string>(REQUIRED_OVERRIDE_CURSOR_KEY)) ?? ''
+      const next = await visitRequiredOverrides(db, after, async (row) => {
+        const owner = row.scope.slice('agent:'.length)
+        try {
+          const name = await admitAgent(managementDb(ctx.env.MANAGEMENT_DB), owner, 'read')
+          await ctx.env.AGENTS.getByName(name).cleanupRequiredOverride(row, runId, at)
+        } catch (error) {
+          // Unavailable owners stay untouched. Retry on the next pass without blocking this page.
+          console.warn('Required override cleanup deferred', row.id, safeFailure(error))
+        }
+      })
+      await ctx.storage.put(REQUIRED_OVERRIDE_CURSOR_KEY, next)
+    },
     forgetSettledJobs: async (before) => forgetSettledJobs(await ctx.local(), before),
     enqueue,
     readCursor: () => ctx.storage.get<Scope>(CONSOLIDATE_CURSOR_KEY),

@@ -11,7 +11,6 @@ import {
   changedScopes,
   forgetOldClaims,
   forgetOldLedger,
-  invalidateOverridesOfRequired,
   recordSizes,
   resegmentRecords,
 } from './store/maintenance.service.ts'
@@ -34,6 +33,7 @@ export function consolidationDay(now: number): string {
 /** What the daily consolidation needs from the memory agent. */
 export interface DailyConsolidationDeps {
   db: MemoryDb
+  cleanupRequiredOverrides: (runId: string, now: number) => Promise<void>
   /** Remove settled jobs older than the time given. */
   forgetSettledJobs: (before: number) => Promise<number>
   enqueue: (job: MemoryJob) => Promise<unknown>
@@ -61,7 +61,7 @@ export async function consolidateDaily(deps: DailyConsolidationDeps): Promise<{ 
     if ((await forgetOldClaims(db, now - LEDGER_RETENTION_MS)) === 0) break
   }
   await resegmentRecords(db)
-  await invalidateOverridesOfRequired(db, runId, now)
+  await deps.cleanupRequiredOverrides(runId, now)
   await curateSkills(db, runId, now)
   await curateTasks(db, runId, now)
   const scopes = await changedScopes(db, now - DAY_MS, await deps.readCursor())

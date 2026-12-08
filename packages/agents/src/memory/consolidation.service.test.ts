@@ -34,7 +34,11 @@ import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 
-const noCursor = { readCursor: async () => undefined, writeCursor: async () => {} }
+const noCursor = {
+  cleanupRequiredOverrides: async () => {},
+  readCursor: async () => undefined,
+  writeCursor: async () => {},
+}
 
 describe('consolidation', () => {
   it.each([
@@ -331,6 +335,7 @@ describe('consolidation', () => {
       enqueue: async (job) => {
         if (job.kind === 'consolidate' && scopes.includes(job.scope)) enqueued.push(job.scope)
       },
+      cleanupRequiredOverrides: async () => {},
       readCursor: async () => cursor,
       writeCursor: async (scope) => {
         cursor = scope

@@ -91,8 +91,8 @@ the shared spaces it reads; see [Shared memory](#shared-memory).
 
 An agent record may set `overrides` to the ID of a shared record. For that agent, the agent record
 replaces the shared one, unless the shared record is `required` (a team rule): then the agent
-record is not loaded, and consolidation marks it `invalid` with a ledger row. Other agents keep the
-shared record.
+record is not loaded, and consolidation marks it `invalid` with a ledger row only while that
+space is subscribed. An unreadable team rule does not displace a personal record.
 
 ### Kinds
 
@@ -460,7 +460,9 @@ In code, it does the following, deleting in small batches:
 - deletes settled jobs older than 30 days;
 - deletes ledger rows and revision claims older than 90 days;
 - rebuilds the terms of records with an old `search_version`;
-- invalidates agent records that override a `required` shared record;
+- checks up to 25 local overrides of active `required` shared records, resuming by record ID
+  even past ineligible rows. Cleanup invalidates only when the owner's applied subscriptions
+  include the required record's space, rechecking the target at commit;
 - archives skills unused for 30 days and completed `task_progress` checkpoints older than 30 days;
 - enqueues one `consolidate` job for each scope changed in the last day, up to 200 scopes, in
   scope order starting after the last scope of the previous run and wrapping around, so the same

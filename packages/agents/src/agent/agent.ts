@@ -20,6 +20,8 @@ import { createWebState, executeWeb } from '../tools/web/execute.ts'
 import { reconcileOwnerUrls, submitOwnerInput } from './owner-urls.service.ts'
 import type { MemoryJob } from '../memory/jobs.ts'
 import { applyOperation } from '../memory/store/records.service.ts'
+import { invalidateRequiredOverride } from '../memory/store/maintenance.service.ts'
+import type { RequiredOverride } from '../memory/store/maintenance.service.ts'
 import type { Operation } from '../memory/store/records.service.ts'
 import type { OperationContext } from '../memory/store/statements.repository.ts'
 import { safeFailure } from '../lib/errors.ts'
@@ -1792,6 +1794,17 @@ export class Agent extends DurableObject<AgentEnv> {
     if (!receipt || receipt.settledAt === null) throw new Error('contact_receipt_not_settled')
     acknowledgeReceipt(local, receipt, Date.now())
     await this.#rearmContacts()
+  }
+
+  /** Internal daily cleanup: do not let a config apply race the eligibility check and D1 commit. */
+  async cleanupRequiredOverride(row: RequiredOverride, runId: string, now: number): Promise<void> {
+    return this.#serial(async () => {
+      if (row.scope !== `agent:${this.#agentId()}`) return
+      // No defaults: absent or corrupt applied evidence never authorizes a permanent write.
+      const spaces = await readSharedSpaces(this.ctx.storage, [])
+      if (!spaces.some((space) => row.sharedScope === `shared:${space}`)) return
+      await invalidateRequiredOverride(memoryDb(this.env.MEMORY_DB), row, runId, now)
+    })
   }
 
   /** Serialize memory commits and check the job's source identity; memory cannot change settings. */

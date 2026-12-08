@@ -105,6 +105,6 @@ export async function recordSizes(db: MemoryDb, runId: string, now: number): Pro
 }
 
 /** List agent records that override a required shared record, bounded to one maintenance batch. */
-export async function listOverridesOfRequired(db: MemoryDb) {
-  return queries.listOverridesOfRequired.run(db, { limit: BATCH_ROWS })
+export async function listOverridesOfRequired(db: MemoryDb, after: string, limit: number) {
+  return queries.listOverridesOfRequired.run(db, { after, limit })
 }

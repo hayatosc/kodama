@@ -1,11 +1,15 @@
-import { evictDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { SHARED_SPACES_KEY } from '../control-plane/config.ts'
+import { writeVersionStatements } from '../control-plane/versions.service.ts'
+import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import {
   afterNextMemoryRecordsRead,
   context,
   db,
+  memoryAgent,
   record,
   renderedAlwaysLoaded,
   write,
@@ -16,10 +20,16 @@ import { appliedResult } from './store/statements.repository.ts'
 import { memoryRevisions } from './store/records.repository.ts'
 import { writeShared } from './shared.service.ts'
 import type { Scope } from './store/db.ts'
-import { invalidateOverridesOfRequired } from './store/maintenance.service.ts'
+import { invalidateRequiredOverride, visitRequiredOverrides } from './store/maintenance.service.ts'
 // Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
 import '@earendil-works/pi-ai/api/openai-responses'
-import { newAgentId, seedOnce, updateSettings } from '../testing/management.ts'
+import {
+  desiredSettings,
+  management,
+  newAgentId,
+  seedOnce,
+  updateSettings,
+} from '../testing/management.ts'
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
@@ -98,12 +108,133 @@ describe('overrides', () => {
       ).toMatchObject({ status: 'applied' })
       return batch(statements)
     })
-    expect(await invalidateOverridesOfRequired(db, uuidv7(), Date.now())).toBe(0)
+    await visitRequiredOverrides(db, '', async (row) => {
+      if (row.id === id) await invalidateRequiredOverride(db, row, uuidv7(), Date.now())
+    })
     const opId = `required:${id}@1`
     expect(await record(id)).toMatchObject({ revision: 1, status: 'active' })
     expect(await appliedResult(db, opId)).toBeUndefined()
     expect(await listMemoryLedgerByOp(db, { opId })).toEqual([])
     expect(await memoryRevisions(db, [own])).toEqual(before)
+  })
+
+  it('keeps a local override after unsubscribe, even when the next desired version resubscribes', async () => {
+    const agent = await newAgentId()
+    const space = newSpace()
+    await updateSettings(agent, { sharedSpaces: [space] })
+    const rule = await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: 'Team convention',
+      sourceAgentId: 'memory',
+      required: true,
+    })
+    const own = `agent:${agent}` as const
+    const id = await write({
+      scope: own,
+      kind: 'instruction',
+      content: 'Personal convention',
+      sourceAgentId: agent,
+      overrides: rule,
+    })
+    const removed = await updateSettings(agent, { sharedSpaces: [] })
+    expect(removed.apply.state).toBe('applied')
+    // Commit the desired version in D1 without pushing it to the already-open owner.
+    await runBatch(
+      management,
+      writeVersionStatements(
+        management,
+        { source: 'operator', now: Date.now(), opId: uuidv7() },
+        agent,
+        removed.version,
+        { ...(await desiredSettings(agent)), sharedSpaces: [space] },
+        {},
+      ),
+    )
+    const revisions = await memoryRevisions(db, [own])
+    await memoryAgent().consolidate(Date.now() + 7 * 86_400_000)
+    expect(await record(id)).toMatchObject({ status: 'active', revision: 1 })
+    expect(await appliedResult(db, `required:${id}@1`)).toBeUndefined()
+    expect(await listMemoryLedgerByOp(db, { opId: `required:${id}@1` })).toEqual([])
+    expect(await memoryRevisions(db, [own])).toEqual(revisions)
+    expect(await renderedAlwaysLoaded(agent, [])).toContain('Personal convention')
+  })
+
+  it('does not substitute default subscriptions for missing or malformed applied evidence', async () => {
+    const rule = await write({
+      scope: 'shared:global',
+      kind: 'instruction',
+      content: 'Required default',
+      sourceAgentId: 'memory',
+      required: true,
+    })
+    const agent = await newAgentId()
+    const id = await write({
+      scope: `agent:${agent}`,
+      kind: 'instruction',
+      content: 'Private instruction',
+      sourceAgentId: agent,
+      overrides: rule,
+    })
+    const owner = env.AGENTS.getByName(agent)
+    for (const value of [undefined, 'global']) {
+      await runInDurableObject(owner, async (_, state) => {
+        if (value === undefined) await state.storage.delete(SHARED_SPACES_KEY)
+        else await state.storage.put(SHARED_SPACES_KEY, value)
+      })
+      await visitRequiredOverrides(db, '', async (row) => {
+        if (row.id === id) await owner.cleanupRequiredOverride(row, 'test-run', Date.now())
+      })
+      expect(await record(id)).toMatchObject({ status: 'active', revision: 1 })
+    }
+  })
+
+  it('advances a bounded cleanup page past an override its owner cannot read', async () => {
+    const space = newSpace()
+    const rule = await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: 'Team standard',
+      sourceAgentId: 'memory',
+      required: true,
+    })
+    const locals: { id: string; agent: string }[] = []
+    for (let i = 0; i < 2; i++) {
+      const agent = await newAgentId()
+      const id = await write({
+        scope: `agent:${agent}`,
+        kind: 'instruction',
+        content: 'My standard',
+        sourceAgentId: agent,
+        overrides: rule,
+      })
+      locals.push({ id, agent })
+    }
+    const [hiddenRule, readableRule] = locals.sort((a, b) => a.id.localeCompare(b.id))
+    if (!hiddenRule || !readableRule) throw new Error('Missing cleanup candidates')
+    await updateSettings(readableRule.agent, { sharedSpaces: [space] })
+    const visited: string[] = []
+    let cursor = ''
+    do {
+      cursor = await visitRequiredOverrides(
+        db,
+        cursor,
+        async (row) => {
+          const local = locals.find(({ id }) => row.id === id)
+          if (!local) return
+          visited.push(local.id)
+          await env.AGENTS.getByName(local.agent).cleanupRequiredOverride(
+            row,
+            'test-run',
+            Date.now(),
+          )
+        },
+        1,
+      )
+    } while (cursor !== '' && visited.length < 2)
+    expect(visited).toEqual([hiddenRule.id, readableRule.id])
+    expect(await record(hiddenRule.id)).toMatchObject({ status: 'active', revision: 1 })
+    expect(await record(readableRule.id)).toMatchObject({ status: 'invalid', revision: 2 })
   })
 
   it('lets an agent record replace a shared record for that agent, unless the shared one is required', async () => {
@@ -148,7 +279,11 @@ describe('overrides', () => {
     expect(mine).not.toContain('Pushing to main is fine')
     expect(theirs).toContain('Reply in English')
 
-    await invalidateOverridesOfRequired(db, 'test-run', Date.now())
+    await updateSettings(agentId, { sharedSpaces: [space] })
+    await visitRequiredOverrides(db, '', async (row) => {
+      if (row.id === breaking)
+        await env.AGENTS.getByName(agentId).cleanupRequiredOverride(row, 'test-run', Date.now())
+    })
     expect((await record(breaking))?.status).toBe('invalid')
   })
 })
