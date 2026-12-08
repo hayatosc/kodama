@@ -89,6 +89,7 @@ export async function authorizeMcp(
     await waitForRefresh(signal)
     return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, agentId)
   }
+  let current: Awaited<ReturnType<typeof mcpToken>>
   let exchangeStarted = false
   try {
     signal.throwIfAborted()
@@ -135,9 +136,8 @@ export async function authorizeMcp(
     if (savedChanges === 0) throw new Error('mcp_reauth_required')
     // Reread the live grant and server binding after the external exchange, before sending anything.
     if (agentId) await mcpAgentGrant(db, agentId, credentialId)
-    const current = await mcpToken(db, kek, serverId, credentialId)
+    current = await mcpToken(db, kek, serverId, credentialId)
     signal.throwIfAborted()
-    return { access: current.value.access, revision: current.row.revision }
   } catch (error) {
     if (!exchangeStarted && signal.aborted) {
       await releaseCredentialLease(db, credentialId, leaseId)
@@ -158,6 +158,10 @@ export async function authorizeMcp(
     })
     throw new Error('mcp_reauth_required')
   }
+  // Persistence can outlast a short access token. A later call can use the saved rotation.
+  if (current.value.expiresAt !== null && current.value.expiresAt <= Date.now())
+    throw new Error('mcp_unavailable')
+  return { access: current.value.access, revision: current.row.revision }
 }
 
 /** A failed resource request never triggers consent or replay; persist only its safe auth classification. */

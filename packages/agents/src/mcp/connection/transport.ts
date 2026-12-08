@@ -6,6 +6,20 @@ import { array, decodeUtf8, parseJson, readBody, record, sseData } from '../../t
 
 /** The only negotiated transport revision supported by this client. */
 export const MCP_PROTOCOL = '2025-11-25'
+/** Initialization and discovery advertise the same version and empty client capabilities. */
+export const MCP_INITIALIZE_PARAMS = {
+  protocolVersion: MCP_PROTOCOL,
+  capabilities: {},
+  clientInfo: { name: 'kodama', version: '1' },
+} as const
+
+/** Media types and protocol revision for Streamable HTTP JSON-RPC requests. */
+export const MCP_REQUEST_HEADERS = {
+  'Content-Type': 'application/json',
+  Accept: 'application/json, text/event-stream',
+  'MCP-Protocol-Version': MCP_PROTOCOL,
+} as const
+
 /** Hard transfer limit, also applied cumulatively to discovery pages. */
 export const MCP_MAX_BYTES = 1_048_576
 
@@ -46,17 +60,7 @@ export async function openMcpSession(
   const initialization = AbortSignal.any([signal, AbortSignal.timeout(5_000)])
   try {
     const result = record(
-      await mcpRequest(
-        session,
-        'initialize',
-        {
-          protocolVersion: MCP_PROTOCOL,
-          capabilities: {},
-          clientInfo: { name: 'kodama', version: '1' },
-        },
-        authorize,
-        initialization,
-      ),
+      await mcpRequest(session, 'initialize', MCP_INITIALIZE_PARAMS, authorize, initialization),
     )
     if (result.protocolVersion !== MCP_PROTOCOL || !record(result.capabilities).tools)
       throw new Error('mcp_protocol_unsupported')
@@ -97,11 +101,7 @@ export async function mcpRequest(
     throw new Error('mcp_request_limit')
   const token = await authorize(signal)
   signal.throwIfAborted()
-  const headers = new Headers({
-    'Content-Type': 'application/json',
-    Accept: 'application/json, text/event-stream',
-    'MCP-Protocol-Version': MCP_PROTOCOL,
-  })
+  const headers = new Headers(MCP_REQUEST_HEADERS)
   if (token !== undefined) headers.set('Authorization', `Bearer ${token.access}`)
   if (session.sessionId !== undefined) headers.set('MCP-Session-Id', session.sessionId)
   let response: Response

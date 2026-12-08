@@ -4,7 +4,7 @@
  */
 import * as v from 'valibot'
 import { oauthTokenExpiry } from '../../lib/oauth-token-expiry.ts'
-import { mcpEndpoint } from '../connection/transport.ts'
+import { MCP_INITIALIZE_PARAMS, MCP_REQUEST_HEADERS, mcpEndpoint } from '../connection/transport.ts'
 import { decodeUtf8, parseJson, readBody } from '../../tools/web/stream.ts'
 
 const https = v.pipe(
@@ -149,10 +149,16 @@ export async function discoverMcpOAuth(
   try {
     bounded.throwIfAborted()
     const challenge = await fetch(resourceUrl.href, {
-      method: 'GET',
+      method: 'POST',
       redirect: 'error',
       signal: bounded,
-      headers: { Accept: 'application/json' },
+      headers: MCP_REQUEST_HEADERS,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: MCP_INITIALIZE_PARAMS,
+      }),
     })
     const header = challenge.headers.get('WWW-Authenticate')
     await challenge.body?.cancel().catch(() => undefined)
@@ -208,6 +214,13 @@ export async function discoverMcpOAuth(
     throw new Error(bounded.aborted ? 'mcp_timeout' : 'mcp_auth_discovery_failed')
   }
 }
+
+/** An initial registration token must fit a single printable Bearer header value. */
+export const mcpInitialTokenSchema = v.pipe(
+  v.string(),
+  v.maxLength(16_384),
+  v.regex(/^[\x21-\x7e]+$/u),
+)
 
 /** Client secret bounds apply both at registration and when opening its vault envelope. */
 export const mcpClientSecretSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(16_384))

@@ -13,7 +13,7 @@ import {
   updateCredentialLease,
   updateMcpServerRevision,
 } from '../../testing/test-db.repository.ts'
-import { closeMcpSession, mcpRequest } from '../connection/transport.ts'
+import { closeMcpSession, MCP_PROTOCOL, mcpRequest } from '../connection/transport.ts'
 import { registerMcpCatalog } from '../registration/catalog.service.ts'
 import { mcpLoopbackRedirect } from './oauth-http.ts'
 import * as oauthRepository from './oauth.repository.ts'
@@ -131,14 +131,30 @@ describe('MCP OAuth transactions', () => {
     'binds and displays $scope (override: $override) before exchanging a $grant grant',
     async ({ override, grant, scope, accepted }) => {
       const { server, fetcher } = await setup()
-      fetcher.mockResolvedValueOnce(
-        new Response(null, {
+      fetcher.mockImplementationOnce(async (input, options) => {
+        if (options?.method !== 'POST') return new Response(null, { status: 405 })
+        expect(input).toBe(server.endpoint)
+        const headers = new Headers(options.headers)
+        expect(headers.has('Authorization')).toBe(false)
+        expect(headers.get('Content-Type')).toBe('application/json')
+        expect(headers.get('Accept')).toBe('application/json, text/event-stream')
+        expect(typeof options.body === 'string' && JSON.parse(options.body)).toEqual({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: MCP_PROTOCOL,
+            capabilities: {},
+            clientInfo: { name: 'kodama', version: '1' },
+          },
+        })
+        return new Response(null, {
           status: 401,
           headers: {
             'WWW-Authenticate': `Basic realm="other, scope=admin", scope="admin", Bearer scope="read write", resource_metadata="${new URL(server.endpoint).origin}/metadata", Basic scope="later"`,
           },
-        }),
-      )
+        })
+      })
       const started = await startMcpOAuth(
         management,
         kek,
@@ -481,6 +497,25 @@ describe('MCP OAuth transactions', () => {
     ).toMatchObject({ status: 'ready', secretId: null })
   })
 
+  it('rejects invalid initial tokens at intake without echoing or storing them', async () => {
+    const { server, fetcher } = await setup('', true)
+    const insert = vi.spyOn(vaultRepository, 'insertMcpCredentialStatement')
+    const intake = (secret: string) =>
+      manageMcpOAuth(management, kek, origin, {
+        operation: 'initial-token',
+        serverId: server.serverId,
+        issuer,
+        registrationEndpoint: `${issuer}register`,
+        secret,
+      })
+    for (const secret of ['fixture\n', '', 'a'.repeat(16_385)])
+      await expect(intake(secret)).rejects.toThrow(/^mcp_auth_request_invalid$/u)
+    expect(insert).not.toHaveBeenCalled()
+    expect(fetcher).not.toHaveBeenCalled()
+    await expect(intake('valid-fixture')).resolves.toEqual({ credentialId: expect.any(String) })
+    expect(insert).toHaveBeenCalledTimes(1)
+  })
+
   it('allows a corrected local initial token without replaying registration', async () => {
     const { server, fetcher } = await setup('', true)
     const initial = async (endpoint: string, secret: string) => {
@@ -625,6 +660,42 @@ describe('MCP OAuth transactions', () => {
     })
     await expect(authorize()).rejects.toThrow()
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(2)
+  })
+
+  it('keeps a committed rotation but does not send an access token expired during persistence', async () => {
+    const { server, fetcher, credentialId } = await connectedFixture()
+    const now = Date.now() + 3_600_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    const save = vaultRepository.saveMcpCredentialRefresh
+    vi.spyOn(vaultRepository, 'saveMcpCredentialRefresh').mockImplementationOnce(
+      async (...args) => {
+        const changes = await save(...args)
+        clock.mockReturnValue(now + 1000)
+        return changes
+      },
+    )
+    fetcher.mockClear().mockResolvedValueOnce(
+      Response.json({
+        access_token: 'short-access',
+        refresh_token: 'rotated-refresh',
+        token_type: 'Bearer',
+        expires_in: 1,
+      }),
+    )
+    const authorize = (signal: AbortSignal) =>
+      authorizeMcp(management, kek, server.serverId, credentialId, server.endpoint, signal)
+    const session = { endpoint: server.endpoint, nextId: 1, bytes: 0, stale: false }
+    const signal = new AbortController().signal
+    await expect(mcpRequest(session, 'tools/list', {}, authorize, signal)).rejects.toThrow(
+      'mcp_unavailable',
+    )
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([`${issuer}token`])
+    const stored = await mcpToken(management, kek, server.serverId, credentialId)
+    expect(stored.row).toMatchObject({ status: 'active', revision: 2, leaseId: null })
+    expect(stored.value).toMatchObject({ refresh: 'rotated-refresh', expiresAt: now + 1000 })
+    await expect(authorize(signal)).resolves.toMatchObject({ revision: 3 })
+    const form = fetcher.mock.calls[1]?.[1]?.body
+    expect(form instanceof URLSearchParams && form.get('refresh_token')).toBe('rotated-refresh')
   })
 
   it('uses a short-lived non-refreshable token until actual expiry without refreshing', async () => {

@@ -17,6 +17,7 @@ import {
   exchangeMcpToken,
   mcpClientDocument,
   mcpClientSchema,
+  mcpInitialTokenSchema,
   mcpLoopbackRedirect,
   registerMcpOAuthClient,
 } from './oauth-http.ts'
@@ -187,7 +188,7 @@ export async function startMcpOAuth(
           kind: v.literal('initial'),
           issuer: v.string(),
           endpoint: v.string(),
-          secret: v.pipe(v.string(), v.maxLength(16_384), v.regex(/^[\x21-\x7e]+$/u)),
+          secret: mcpInitialTokenSchema,
         }),
         json(stored.secret),
       )
