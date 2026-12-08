@@ -112,6 +112,14 @@ origin before enabling the future UI's browser authorization. Its checked-in emp
 closed for that flow; no production origin is assumed. The UI flow's only redirect URI is `${KODAMA_UI_ORIGIN}/auth/mcp/callback`, and the client
 metadata document URL is `${KODAMA_UI_ORIGIN}/oauth/mcp-client.json`.
 
+Dynamic registration requests `authorization_code` and adds `refresh_token` only if the issuer
+advertises it. Web registration requests `none` if supported, then `client_secret_basic` or
+`client_secret_post` in that order. Native registration requests only `none`. Omitted issuer auth
+methods mean Basic, not public access (RFC 8414 §2). A new registration response that omits
+`token_endpoint_auth_method` also means Basic (RFC 7591 §2) and needs a usable issued secret.
+Providers that register a public client must explicitly return `none`; existing registrations
+are not rewritten.
+
 The future UI Worker must authenticate the installation operator through Access, verifying JWT
 signatures, issuer, audience, and its access policy; protect initiation with origin/CSRF checks; and
 maintain a Secure, HttpOnly, SameSite=Lax browser-binding cookie. It calls

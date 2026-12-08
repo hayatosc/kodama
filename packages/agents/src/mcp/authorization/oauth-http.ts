@@ -54,7 +54,7 @@ const metadataSchema = v.looseObject({
   revocation_endpoint: v.optional(endpoint),
   code_challenge_methods_supported: stringList,
   response_types_supported: stringList,
-  grant_types_supported: v.optional(stringList),
+  grant_types_supported: v.optional(stringList, ['authorization_code', 'implicit']),
   token_endpoint_auth_methods_supported: v.optional(stringList, ['client_secret_basic']),
   authorization_response_iss_parameter_supported: v.optional(v.boolean(), false),
   client_id_metadata_document_supported: v.optional(v.boolean(), false),
@@ -215,8 +215,7 @@ export async function discoverMcpOAuth(
       if (
         !server.code_challenge_methods_supported.includes('S256') ||
         !server.response_types_supported.includes('code') ||
-        (server.grant_types_supported &&
-          !server.grant_types_supported.includes('authorization_code'))
+        !server.grant_types_supported.includes('authorization_code')
       )
         throw new Error('mcp_oauth_unsupported')
       return { resource: resource.resource, metadata: server, challengedScope }
@@ -332,7 +331,7 @@ export async function registerMcpOAuthClient(
   endpoint: string,
   origin: string,
   initialToken: string | undefined,
-  supportedGrantTypes: readonly string[] | undefined,
+  registration: { grantTypes: readonly string[]; method: McpOAuthClient['method'] },
   signal: AbortSignal,
   loopbackRedirectUri?: string,
 ) {
@@ -356,12 +355,9 @@ export async function registerMcpOAuthClient(
         client_name: document.client_name,
         application_type: loopbackRedirectUri ? 'native' : 'web',
         redirect_uris: document.redirect_uris,
-        grant_types:
-          supportedGrantTypes && !supportedGrantTypes.includes('refresh_token')
-            ? ['authorization_code']
-            : ['authorization_code', 'refresh_token'],
+        grant_types: registration.grantTypes,
         response_types: document.response_types,
-        token_endpoint_auth_method: 'none',
+        token_endpoint_auth_method: registration.method,
       }),
     })
     if (!response.ok) {
@@ -380,7 +376,10 @@ export async function registerMcpOAuthClient(
             v.maxValue(Math.floor(Number.MAX_SAFE_INTEGER / 1_000)),
           ),
         ),
-        token_endpoint_auth_method: v.optional(mcpClientSchema.entries.method, 'none'),
+        token_endpoint_auth_method: v.optional(
+          mcpClientSchema.entries.method,
+          'client_secret_basic',
+        ),
         redirect_uris: v.array(v.string()),
         grant_types: v.optional(v.pipe(stringList, v.includes('authorization_code'))),
         response_types: v.optional(v.pipe(stringList, v.includes('code'))),

@@ -39,6 +39,7 @@ it('uses challenge metadata and OIDC fallback without leaking credentials or fol
     resource: endpoint,
     metadata: {
       ...metadata,
+      grant_types_supported: ['authorization_code', 'implicit'],
       authorization_response_iss_parameter_supported: false,
       token_endpoint_auth_methods_supported: ['client_secret_basic'],
       client_id_metadata_document_supported: false,
@@ -111,7 +112,7 @@ it('registers a native client with only the exact loopback redirect and no UI me
     `${issuer}/register?tenant=a%2Fb`,
     '',
     undefined,
-    undefined,
+    { grantTypes: ['authorization_code'], method: 'none' },
     AbortSignal.timeout(5_000),
     redirectUri,
   )
@@ -122,7 +123,7 @@ it('registers a native client with only the exact loopback redirect and no UI me
     client_name: 'Kodama CLI',
     application_type: 'native',
     redirect_uris: [redirectUri],
-    grant_types: ['authorization_code', 'refresh_token'],
+    grant_types: ['authorization_code'],
     response_types: ['code'],
     token_endpoint_auth_method: 'none',
   })
@@ -142,7 +143,7 @@ it('does not retry uncertain dynamic registration or accept another callback', a
       `${issuer}/register`,
       origin,
       undefined,
-      undefined,
+      { grantTypes: ['authorization_code'], method: 'none' },
       AbortSignal.timeout(5_000),
     ),
   ).rejects.toThrow()

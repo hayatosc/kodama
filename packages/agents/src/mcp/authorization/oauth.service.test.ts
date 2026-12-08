@@ -46,6 +46,7 @@ async function setup(
   metadata: {
     authorization_response_iss_parameter_supported?: boolean
     grant_types_supported?: string[]
+    token_endpoint_auth_methods_supported?: string[]
   } = {},
 ) {
   const now = Date.now()
@@ -55,6 +56,12 @@ async function setup(
     `https://${uuidv7()}.example.com/mcp`,
     now,
   )
+  const discovery = {
+    token_endpoint_auth_methods_supported: dynamicClient
+      ? ['client_secret_post', 'none']
+      : ['none'],
+    ...metadata,
+  }
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     if (url === server.endpoint)
@@ -74,24 +81,20 @@ async function setup(
         revocation_endpoint: `https://auth.example.com/revoke${query}`,
         code_challenge_methods_supported: ['S256'],
         response_types_supported: ['code'],
-        token_endpoint_auth_methods_supported: dynamicClient
-          ? ['client_secret_post', 'none']
-          : ['none'],
-        ...metadata,
+        ...discovery,
         client_id_metadata_document_supported: !dynamicClient,
         registration_endpoint: dynamicClient ? `${issuer}register` : undefined,
       })
     if (url === `${issuer}register` && dynamicClient) {
-      if (metadata.grant_types_supported) {
-        const body = typeof options?.body === 'string' ? JSON.parse(options.body) : undefined
-        if (
-          !Array.isArray(body?.grant_types) ||
-          !body.grant_types.every((grant: string) =>
-            metadata.grant_types_supported?.includes(grant),
-          )
-        )
-          return Response.json({ error: 'invalid_client_metadata' }, { status: 400 })
-      }
+      const grants = discovery.grant_types_supported ?? ['authorization_code', 'implicit']
+      const methods = discovery.token_endpoint_auth_methods_supported ?? ['client_secret_basic']
+      const body = typeof options?.body === 'string' ? JSON.parse(options.body) : undefined
+      if (
+        !Array.isArray(body?.grant_types) ||
+        !body.grant_types.every((grant: string) => grants.includes(grant)) ||
+        !methods.includes(body.token_endpoint_auth_method)
+      )
+        return Response.json({ error: 'invalid_client_metadata' }, { status: 400 })
       return Response.json({
         client_id: 'registered-fixture',
         client_secret: 'fixture-client-secret',
@@ -423,10 +426,125 @@ describe('MCP OAuth transactions', () => {
       const body = requests[0]?.[1]?.body
       expect(typeof body === 'string' && JSON.parse(body)).toMatchObject({
         application_type: applicationType,
+        token_endpoint_auth_method: 'none',
         grant_types: ['authorization_code'],
       })
     },
   )
+
+  it.each([
+    { methods: undefined, selected: 'client_secret_basic', returned: undefined },
+    {
+      methods: ['client_secret_post', 'client_secret_basic'],
+      selected: 'client_secret_basic',
+      returned: 'client_secret_basic',
+    },
+    {
+      methods: ['client_secret_post'],
+      selected: 'client_secret_post',
+      returned: 'client_secret_post',
+      grants: ['authorization_code', 'refresh_token'],
+    },
+    { methods: ['client_secret_post', 'none'], selected: 'none', returned: 'none' },
+  ])(
+    'registers a web client using $selected for issuer methods $methods',
+    async ({ methods, selected, returned, grants }) => {
+      const { server, fetcher } = await setup(
+        '',
+        true,
+        {
+          token_endpoint_auth_method: returned,
+          ...(returned === 'none'
+            ? { client_secret: undefined, client_secret_expires_at: undefined }
+            : {}),
+        },
+        { token_endpoint_auth_methods_supported: methods, grant_types_supported: grants },
+      )
+      const started = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+      const requests = fetcher.mock.calls.filter(([url]) => url === `${issuer}register`)
+      expect(requests).toHaveLength(1)
+      const body = requests[0]?.[1]?.body
+      expect(typeof body === 'string' && JSON.parse(body)).toMatchObject({
+        grant_types: grants ?? ['authorization_code'],
+        token_endpoint_auth_method: selected,
+      })
+      expect(
+        await completeMcpOAuth(management, kek, origin, {
+          state: new URL(started.authorizationUrl).searchParams.get('state') ?? '',
+          browserNonce,
+          code: 'code',
+        }),
+      ).toMatchObject({ status: 'completed' })
+      const exchange = tokenCalls(fetcher.mock.calls)[0]?.[1]
+      expect(new Headers(exchange?.headers).has('Authorization')).toBe(
+        selected === 'client_secret_basic',
+      )
+      expect(exchange?.body instanceof URLSearchParams && exchange.body.has('client_secret')).toBe(
+        selected === 'client_secret_post',
+      )
+    },
+  )
+
+  it.each([
+    { methods: ['private_key_jwt'], loopback: undefined, grants: undefined },
+    {
+      methods: ['client_secret_basic'],
+      loopback: 'http://127.0.0.1:49152/auth/mcp/callback',
+      grants: undefined,
+    },
+    { methods: ['none'], loopback: undefined, grants: ['implicit'] },
+  ])(
+    'refuses unsupported issuer methods or grants before the registration claim: %j',
+    async ({ methods, loopback, grants }) => {
+      const { server, fetcher } = await setup(
+        '',
+        true,
+        {},
+        {
+          token_endpoint_auth_methods_supported: methods,
+          grant_types_supported: grants,
+        },
+      )
+      const claim = vi.spyOn(oauthRepository, 'insertMcpOAuthClientRegistering')
+      await expect(
+        startMcpOAuth(
+          management,
+          kek,
+          origin,
+          server.serverId,
+          browserNonce,
+          undefined,
+          undefined,
+          undefined,
+          Date.now(),
+          undefined,
+          loopback,
+        ),
+      ).rejects.toThrow('mcp_oauth_unsupported')
+      expect(claim).not.toHaveBeenCalled()
+      expect(fetcher.mock.calls.some(([url]) => url === `${issuer}register`)).toBe(false)
+      expect(await listMcpOAuthTransactionsByServer(management, server.serverId)).toEqual([])
+    },
+  )
+
+  it('does not treat an omitted DCR response method as public', async () => {
+    const { server } = await setup(
+      '',
+      true,
+      {
+        token_endpoint_auth_method: undefined,
+        client_secret: undefined,
+        client_secret_expires_at: undefined,
+      },
+      { token_endpoint_auth_methods_supported: ['none', 'client_secret_basic'] },
+    )
+    await expect(
+      startMcpOAuth(management, kek, origin, server.serverId, browserNonce),
+    ).rejects.toThrow('mcp_client_registration_required')
+    expect(
+      await findMcpOAuthClient(management, server.serverId, issuer, `${origin}/auth/mcp/callback`),
+    ).toMatchObject({ status: 'reauth_required', metadataJson: null, secretId: null })
+  })
 
   it.each([
     ['incompatible grant types', { grant_types: ['client_credentials'] }],

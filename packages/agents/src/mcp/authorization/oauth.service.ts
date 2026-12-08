@@ -179,6 +179,16 @@ export async function startMcpOAuth(
       registration: 'metadata',
     }
   } else if (metadata.registration_endpoint) {
+    // Prefer a public client. Only web registrations request client secret authentication.
+    const method = mcpClientSchema.entries.method.options.find(
+      (method) =>
+        (!loopbackRedirectUri || method === 'none') &&
+        metadata.token_endpoint_auth_methods_supported.includes(method),
+    )
+    if (!method) throw new Error('mcp_oauth_unsupported')
+    const grantTypes = metadata.grant_types_supported.includes('refresh_token')
+      ? ['authorization_code', 'refresh_token']
+      : ['authorization_code']
     let initialToken: string | undefined
     if (initialTokenId) {
       const stored = await mcpSecret(db, kek, serverId, initialTokenId)
@@ -220,7 +230,7 @@ export async function startMcpOAuth(
         metadata.registration_endpoint,
         origin,
         initialToken,
-        metadata.grant_types_supported,
+        { grantTypes, method },
         signal,
         loopbackRedirectUri,
       )
