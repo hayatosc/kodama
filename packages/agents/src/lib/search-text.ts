@@ -79,29 +79,54 @@ function sourceOffset(text: string, normalized: string) {
   }
 }
 
-/** Original ranges of the indexed words (including merged katakana), in ending-offset order. */
-export function* indexedWordRanges(text: string) {
+/** Undo the long-vowel folding up to (but not beyond) a matching prefix. */
+function segmentPrefixLength(segment: string, length: number): number {
+  for (const match of segment.matchAll(LONG_VOWEL_AFTER_KATAKANA)) {
+    if (match.index + 1 >= length) break
+    length += match[0].length - 1
+  }
+  return length
+}
+
+/** Original ranges of matching terms, in ending-offset order for bounded archive windows. */
+export function* indexedTermRanges(text: string, { terms, prefix }: TermSet) {
   const normalized = normalizedText(text)
   const offset = sourceOffset(text, normalized)
-  let previous: { word: string; start: number; end: number } | undefined
-  let joined = false
-  for (const part of wordSegments(normalized)) {
-    const range = {
-      word: part.word,
-      start: offset(part.start, 'start'),
-      end: offset(part.end, 'end'),
+  const parts = wordSegments(normalized)
+  let next = parts.next()
+  let merged = ''
+  let mergedStart = 0
+  while (!next.done) {
+    const part = next.value
+    next = parts.next()
+    const start = offset(part.start, 'start')
+    if (!part.joinsPrevious) {
+      merged = ''
+      mergedStart = start
     }
-    if (part.joinsPrevious && previous) {
-      previous = { word: previous.word + range.word, start: previous.start, end: range.end }
-      joined = true
-    } else {
-      if (joined && previous) yield previous
-      previous = range
-      joined = false
+    const before = merged.length
+    merged += part.word
+    const matches: { term: string; start: number; length: number }[] = []
+    for (const term of terms) {
+      if (prefix ? part.word.startsWith(term) : part.word === term)
+        matches.push({ term, start, length: term.length })
+      // A merged prefix is complete in the first segment that reaches its end. An exact
+      // merged term is complete only in the final segment of the run.
+      if (
+        before > 0 &&
+        (prefix
+          ? term.length > before && merged.startsWith(term)
+          : merged === term && !next.value?.joinsPrevious)
+      )
+        matches.push({ term, start: mergedStart, length: term.length - before })
     }
-    yield range
+    for (const match of matches.sort((a, b) => a.length - b.length)) {
+      const end = prefix
+        ? part.start + segmentPrefixLength(normalized.slice(part.start, part.end), match.length)
+        : part.end
+      yield { term: match.term, start: match.start, end: offset(end, 'end') }
+    }
   }
-  if (joined && previous) yield previous
 }
 
 /** The words of a query or of stored text: merged words and the original segments. */

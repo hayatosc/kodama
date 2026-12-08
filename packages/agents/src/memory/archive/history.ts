@@ -8,7 +8,7 @@
 import * as v from 'valibot'
 import type { MemoryDb } from '../store/db.ts'
 import { historySegments } from '../store/archive.repository.ts'
-import { indexedWordRanges, searchTermSets } from '../../lib/search-text.ts'
+import { indexedTermRanges, searchTermSets } from '../../lib/search-text.ts'
 import type { TermSet } from '../../lib/search-text.ts'
 import { entryText } from '../transcript.ts'
 import type { EntryText } from '../transcript.ts'
@@ -77,7 +77,7 @@ function matchChunks(index: SegmentIndex, termSets: TermSet[], before: number | 
 }
 
 /** Choose an original-text window with as many of the indexed query words as fit. */
-function hitExcerpt(lines: EntryText[], { terms, prefix }: TermSet): string {
+function hitExcerpt(lines: EntryText[], set: TermSet): string {
   const display = lines.map((line) => `#${line.id} ${line.role}: ${line.text}`).join('\n')
   if (display.length <= HIT_TEXT_LIMIT) return display
   // IDs label the result, but aren't indexed words. Search only the text the indexer saw.
@@ -85,17 +85,15 @@ function hitExcerpt(lines: EntryText[], { terms, prefix }: TermSet): string {
   let bestStart = 0
   let bestCount = 0
   const latest = new Map<string, number>()
-  for (const { word, start, end } of indexedWordRanges(text)) {
-    const matches = terms.filter((term) => (prefix ? word.startsWith(term) : word === term))
-    if (!matches.length) continue
-    for (const term of matches) latest.set(term, Math.max(start, latest.get(term) ?? 0))
-    // For a window ending at this word only the latest start of each term matters.
+  for (const { term, start, end } of indexedTermRanges(text, set)) {
+    latest.set(term, Math.max(start, latest.get(term) ?? 0))
+    // For a window ending at this match only the latest start of each term matters.
     const fitting = [...latest.values()].filter((at) => at >= end - HIT_TEXT_LIMIT)
     if (fitting.length > bestCount) {
       const first = Math.min(...fitting)
       bestStart = Math.max(0, Math.floor((first + end - HIT_TEXT_LIMIT) / 2))
       bestCount = fitting.length
-      if (bestCount === terms.length) break
+      if (bestCount === set.terms.length) break
     } else if (!bestCount) bestStart = start // A single oversized word: show its beginning.
   }
   return text.slice(bestStart, bestStart + HIT_TEXT_LIMIT)

@@ -124,6 +124,22 @@ describe('archive pagination', () => {
     }
   })
 
+  it.each([
+    ['deployment', 'dep', 'dep', 3_990],
+    ['ﬃeldwork', 'ffiel', 'ﬃel', 3_992],
+    ['ｻｰﾊﾞｰﾓﾃﾞﾙ', 'サバモ', 'ｻｰﾊﾞｰﾓ', 3_989],
+  ] as const)(
+    'fits the original span of a prefix of %s at the excerpt boundary',
+    async (word, query, matched, gap) => {
+      const agentId = await newAgentId()
+      await archiveChunks(agentId, 1, [100], `alpha${' '.repeat(gap)}${word}`)
+      const { hits } = await searchHistory(db, env.ARCHIVE, agentId, `alpha ${query}`)
+      expect(hits).toHaveLength(1)
+      expect(hits[0]?.text).toContain(`alpha${' '.repeat(gap)}${matched}`)
+      expect(hits[0]?.text.length).toBeLessThanOrEqual(4_000)
+    },
+  )
+
   it('falls back to a prefix when the only exact match is outside the time bound', async () => {
     const agentId = await newAgentId()
     await archiveChunks(agentId, 1, [100, 200], ['deployment', 'deploy'])
