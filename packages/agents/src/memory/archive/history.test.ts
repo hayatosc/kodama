@@ -98,6 +98,18 @@ describe('archive pagination', () => {
     expect(files.manifest).toMatchObject({ firstAt: 100, lastAt: 100 })
   })
 
+  it('includes late matches in bounded excerpts of oversized archive entries', async () => {
+    const agentId = await newAgentId()
+    const tail = 'ＥＶＩＤＥＮＣＥ deployment サーバー 1'
+    await archiveChunks(agentId, 1, [100], `${'filler '.repeat(800)}${tail}`)
+    for (const query of ['evidence', 'deploy', 'サーバ', '1', 'evidence deployment']) {
+      const result = await searchHistory(db, env.ARCHIVE, agentId, query)
+      expect(result).toMatchObject({ complete: true, hits: [{ firstEntry: 1, lastEntry: 1 }] })
+      expect(result.hits[0]?.text).toContain(tail)
+      expect(result.hits[0]?.text.length).toBeLessThanOrEqual(4_000)
+    }
+  })
+
   it('falls back to a prefix when the only exact match is outside the time bound', async () => {
     const agentId = await newAgentId()
     await archiveChunks(agentId, 1, [100, 200], ['deployment', 'deploy'])

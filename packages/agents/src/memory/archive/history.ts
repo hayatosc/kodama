@@ -8,8 +8,10 @@
 import * as v from 'valibot'
 import type { MemoryDb } from '../store/db.ts'
 import { historySegments } from '../store/archive.repository.ts'
-import { searchWords } from '../../lib/search-text.ts'
+import { searchTermSets, storedTerms } from '../../lib/search-text.ts'
+import type { TermSet } from '../../lib/search-text.ts'
 import { entryText } from '../transcript.ts'
+import type { EntryText } from '../transcript.ts'
 import { indexSchema, readJson, readSegment } from './reader.ts'
 import type { SegmentIndex } from './segment.ts'
 
@@ -49,29 +51,52 @@ function encodeCursor(cursor: Cursor): string {
 }
 
 /** Chunks containing every word: merged words, then original segments, then prefixes. */
-function matchChunks(index: SegmentIndex, query: string, before: number | undefined): number[] {
-  const { merged, segments } = searchWords(query)
+function matchChunks(index: SegmentIndex, termSets: TermSet[], before: number | undefined) {
   const containing = (list: readonly string[], lookup: (word: string) => number[]) => {
     if (list.length === 0) return []
     const sets = list.map((word) => new Set(lookup(word)))
     const [firstSet, ...rest] = sets
-    return [...(firstSet ?? [])].filter((chunk) => {
+    return [...(firstSet ?? [])].flatMap((chunk) => {
       const range = index.chunks[chunk]
-      return (
-        range !== undefined &&
+      return range !== undefined &&
         (before === undefined || range.at < before) &&
         rest.every((set) => set.has(chunk))
-      )
+        ? [range]
+        : []
     })
   }
   const exact = (word: string) =>
     Object.hasOwn(index.words, word) ? (index.words[word] ?? []) : []
   const prefix = (word: string) =>
     Object.entries(index.words).flatMap(([key, chunks]) => (key.startsWith(word) ? chunks : []))
-  for (const attempt of [containing(merged, exact), containing(segments, exact)]) {
-    if (attempt.length > 0) return attempt
+  for (const set of termSets) {
+    const matches = containing(set.terms, set.prefix ? prefix : exact)
+    if (matches.length) return matches.map((chunk) => ({ chunk, set }))
   }
-  return containing(merged, prefix)
+  return []
+}
+
+/** Choose an original-text window with as many of the indexed query words as fit. */
+function hitExcerpt(lines: EntryText[], { terms, prefix }: TermSet): string {
+  const display = lines.map((line) => `#${line.id} ${line.role}: ${line.text}`).join('\n')
+  if (display.length <= HIT_TEXT_LIMIT) return display
+  // IDs label the result, but aren't indexed words. Search only the text the indexer saw.
+  const text = lines.map((line) => `${line.role}: ${line.text}`).join('\n')
+  let bestStart = 0
+  let bestCount = 0
+  // Overlap windows so a word crossing one cut is still visible in the next excerpt.
+  for (let start = 0; start < text.length; start += HIT_TEXT_LIMIT / 2) {
+    const words = storedTerms(text.slice(start, start + HIT_TEXT_LIMIT))
+    const count = terms.filter((term) =>
+      prefix ? words.some((word) => word.startsWith(term)) : words.includes(term),
+    ).length
+    if (count > bestCount) {
+      bestStart = start
+      bestCount = count
+      if (count === terms.length) break
+    }
+  }
+  return text.slice(bestStart, bestStart + HIT_TEXT_LIMIT)
 }
 
 /** A matching chunk of archived text. */
@@ -139,6 +164,7 @@ export async function searchHistory(
       before,
     }),
   })
+  const sets = searchTermSets(query)
   let read = 0
   for (const [position, segment] of segments.entries()) {
     const resume =
@@ -156,24 +182,23 @@ export async function searchHistory(
       continue
     }
     read += index.bytes
-    const chunks = matchChunks(index.value, query, before)
-      .map((chunkIndex) => index.value.chunks[chunkIndex])
-      .filter((chunk) => chunk !== undefined)
-      .filter((chunk) => nextEntry === undefined || chunk.first <= nextEntry)
-      .filter((chunk) => nextChunk === undefined || newestChunkFirst(chunk, nextChunk) >= 0)
-      .sort(newestChunkFirst)
-    for (const chunk of chunks) {
+    const chunks = matchChunks(index.value, sets, before)
+      .filter(({ chunk }) => nextEntry === undefined || chunk.first <= nextEntry)
+      .filter(({ chunk }) => nextChunk === undefined || newestChunkFirst(chunk, nextChunk) >= 0)
+      .sort((a, b) => newestChunkFirst(a.chunk, b.chunk))
+    for (const { chunk, set } of chunks) {
       if (result.hits.length >= limit)
         return pause(segment, nextEntry, { at: chunk.at, first: chunk.first })
       const entries = await readSegment(bucket, segment.r2Prefix, chunk)
-      const text = entries
-        .flatMap(({ entry }) => {
-          const line = entry === undefined ? undefined : entryText(entry)
-          return line === undefined ? [] : [`#${line.id} ${line.role}: ${line.text}`]
-        })
-        .join('\n')
-        .slice(0, HIT_TEXT_LIMIT)
-      result.hits.push({ firstEntry: chunk.first, lastEntry: chunk.last, at: chunk.at, text })
+      const lines = entries.flatMap(({ entry }) =>
+        entry === undefined ? [] : (entryText(entry) ?? []),
+      )
+      result.hits.push({
+        firstEntry: chunk.first,
+        lastEntry: chunk.last,
+        at: chunk.at,
+        text: hitExcerpt(lines, set),
+      })
       visited(chunk.at)
     }
     if (index.value.chunks.length === 0) visited(segment.firstAt)
