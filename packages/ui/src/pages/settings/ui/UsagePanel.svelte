@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { createQueryRefresh } from '#shared/lib/query-refresh.js'
-  import { readAgain } from '#shared/lib/read-again.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -18,6 +17,7 @@
     usageLabel,
   } from '../model/admin.js'
   import ReadFailed from './ReadFailed.svelte'
+  import type { UsageReport } from '@kodama/agents/protocol'
 
   let { visible }: { visible: boolean } = $props()
 
@@ -25,45 +25,47 @@
   let from = $state(initial.from)
   let to = $state(initial.to)
   let groupBy: 'day' | 'agent' | 'credential' | 'model' = $state('day')
-  /** The cursors of the further pages read; another range or grouping starts from its first page. */
-  let cursors: string[] = $state([])
+  /** Replaced on reopen or filter change; a late response can only update its own view. */
+  let continuation = $state<{ pages: UsageReport[]; loading: boolean; error?: unknown }>({
+    pages: [],
+    loading: false,
+  })
 
   const agents = adminAgents()
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const query = $derived({ from, to, groupBy })
   const firstReads = createQueryRefresh(usage)
   const first = $derived(usage(query))
-  const pages = $derived([first, ...cursors.map((cursor) => usage({ ...query, cursor }))])
+  const pages = $derived([first.current, ...continuation.pages])
   const last = $derived(pages.at(-1))
-  const failed = $derived(pages.find((page) => page.error !== undefined))
-  const stale = $derived(usageFreshness(pages.map((page) => page.current)))
+  const stale = $derived(usageFreshness(pages))
   const validRange = $derived.by(() => {
     const days = (Date.parse(to) - Date.parse(from)) / 86_400_000
     return days >= 1 && days <= 366
   })
   const count = new Intl.NumberFormat('ja-JP')
 
-  $effect(() => {
-    if (visible) {
-      cursors = []
-      untrack(() => {
-        if (validRange) void firstReads.refresh(query)
-      })
-    }
+  $effect.pre(() => {
+    const request = query
+    continuation = { pages: [], loading: false }
+    if (visible && validRange) untrack(() => void firstReads.refresh(request))
   })
 
-  function readMore(cursor: string): void {
-    cursors = [...cursors, cursor]
-  }
-
-  // Each change drops the further pages, so returning to earlier values reads them afresh.
-  function setFrom(value: string): void {
-    from = value
-    cursors = []
-  }
-  function setTo(value: string): void {
-    to = value
-    cursors = []
+  async function readMore(cursor: string): Promise<void> {
+    const view = continuation
+    if (view.loading || firstReads.pending(query) || first.loading || last?.nextCursor !== cursor)
+      return
+    view.loading = true
+    view.error = undefined
+    try {
+      const page = usage({ ...query, cursor })
+      await page.refresh()
+      if (page.current) view.pages.push(page.current)
+    } catch (error) {
+      view.error = error
+    } finally {
+      view.loading = false
+    }
   }
 </script>
 
@@ -71,11 +73,11 @@
   <div class="grid gap-4 sm:grid-cols-3">
     <Field.Root>
       <Field.Label>開始日（UTC）</Field.Label>
-      <Input type="date" bind:value={() => from, setFrom} />
+      <Input type="date" bind:value={from} />
     </Field.Root>
     <Field.Root>
       <Field.Label>終了日（UTC、この日を含まない）</Field.Label>
-      <Input type="date" bind:value={() => to, setTo} />
+      <Input type="date" bind:value={to} />
     </Field.Root>
     <Field.Root>
       <Field.Label>集計単位</Field.Label>
@@ -86,7 +88,6 @@
           const value = event.currentTarget.value
           if (value === 'day' || value === 'agent' || value === 'credential' || value === 'model') {
             groupBy = value
-            cursors = []
           }
         }}
       >
@@ -132,7 +133,7 @@
       </Table.Header>
       <Table.Body>
         {#each pages as page, index (index)}
-          {#each page.current?.groups ?? [] as group (group.key)}
+          {#each page?.groups ?? [] as group (group.key)}
             <Table.Row>
               <Table.Cell class="whitespace-nowrap">{usageLabel(group, names)}</Table.Cell>
               <Table.Cell class="text-end whitespace-nowrap tabular-nums"
@@ -163,23 +164,31 @@
       </Table.Body>
     </Table.Root>
 
-    {#if failed}
+    {#if first.error}
       <ReadFailed
         title="使用量を読み込めませんでした"
-        error={failed.error}
-        onretry={() => (failed === first ? firstReads.refresh(query) : readAgain(failed))}
+        error={first.error}
+        onretry={() => firstReads.refresh(query)}
       />
-    {:else if last?.current?.nextCursor}
-      {@const next = last.current.nextCursor}
-      <div class="flex items-center gap-3">
-        <p class="text-sm text-muted-foreground">この期間のデータには続きがあります。</p>
-        <Button
-          variant="secondary"
-          disabled={firstReads.pending(query) || first.loading}
-          onclick={() => readMore(next)}>さらに読み込む</Button
-        >
-      </div>
-    {:else if last?.current && pages.every((page) => (page.current?.groups.length ?? 0) === 0)}
+    {:else if last?.nextCursor}
+      {@const next = last.nextCursor}
+      {#if continuation.error !== undefined}
+        <ReadFailed
+          title="使用量を読み込めませんでした"
+          error={continuation.error}
+          onretry={() => void readMore(next)}
+        />
+      {:else}
+        <div class="flex items-center gap-3">
+          <p class="text-sm text-muted-foreground">この期間のデータには続きがあります。</p>
+          <Button
+            variant="secondary"
+            disabled={firstReads.pending(query) || first.loading || continuation.loading}
+            onclick={() => void readMore(next)}>さらに読み込む</Button
+          >
+        </div>
+      {/if}
+    {:else if last && pages.every((page) => (page?.groups.length ?? 0) === 0)}
       <p class="text-sm text-muted-foreground">
         {stale ? 'この期間の使用量はまだ集計されていません。' : 'この期間の使用量はありません。'}
       </p>

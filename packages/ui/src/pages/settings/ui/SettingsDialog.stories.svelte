@@ -40,6 +40,7 @@
   } from '#testing/settings.js'
   import { ids } from '#testing/workspace.js'
   import SettingsDialog from './SettingsDialog.svelte'
+  import type { UsageQuery } from '@kodama/agents/protocol'
 
   let workspaceSaves = $state(0)
 
@@ -263,29 +264,49 @@
     return url
   }
 
-  /** Completing ingestion changes the boundary between the first and second pages. */
+  /** A settled page is reused by argument until that particular page is refreshed. */
   function pagedUsage() {
     useSettings({ usageIncomplete: true })
-    const initial = usagePage(true)
-    const [group] = initial.groups
+    const [group] = usagePage(true).groups
     if (!group) throw new Error('Missing usage group')
-    let incomplete = $state(true)
-    usage.mockImplementation(({ from, groupBy, cursor }) => ({
-      get current() {
+    const base = group
+    function resource({ from, groupBy, cursor }: UsageQuery) {
+      function report() {
+        const incomplete = scenario.usageIncomplete
         const key = `${from}/${groupBy}/${cursor ?? (incomplete ? 'previous' : 'current')}`
         return {
-          groups: [{ ...group, key }],
-          nextCursor: cursor ? null : incomplete ? 'old boundary' : 'new boundary',
-          freshness: { ...initial.freshness, incomplete },
+          groups: [{ ...base, key, attempts: incomplete ? 10 : 20 }],
+          nextCursor: !cursor
+            ? 'boundary'
+            : cursor === 'boundary' && incomplete
+              ? 'old tail'
+              : null,
+          freshness: usagePage(incomplete).freshness,
         }
-      },
-      error: undefined,
-      loading: false,
-      refresh: async () => {
-        await deliver()
-        incomplete = scenario.usageIncomplete
-      },
-    }))
+      }
+      let current = $state.raw(report())
+      return {
+        get current() {
+          return current
+        },
+        error: undefined,
+        loading: false,
+        refresh: async () => {
+          const answer = report()
+          await deliver()
+          current = answer
+        },
+      }
+    }
+    const cache = new Map<string, ReturnType<typeof resource>>()
+    usage.mockImplementation((request) => {
+      const key = JSON.stringify(request)
+      const cached = cache.get(key)
+      if (cached) return cached
+      const page = resource(request)
+      cache.set(key, page)
+      return page
+    })
     return () => usage.mockReset()
   }
 
@@ -834,7 +855,9 @@
     await userEvent.selectOptions(canvas.getByRole('combobox'), 'model')
     const more = () => canvas.getByRole('button', { name: 'さらに読み込む' })
     await userEvent.click(more())
-    await canvas.findByText('2026-11-01/model/old boundary')
+    await expect(await canvas.findByRole('row', { name: /model\/boundary/ })).toHaveTextContent(
+      '10',
+    )
     const url = await leaveSettings(canvas.getByRole('dialog'))
     scenario.usageIncomplete = false
     const forward = holdNextRead()
@@ -842,16 +865,54 @@
     try {
       await waitFor(() => expect(forward.waiting).toHaveBeenCalledOnce())
       await expect(more()).toBeDisabled()
-      await expect(canvas.queryByText('2026-11-01/model/old boundary')).toBeNull()
+      await expect(canvas.queryByText('2026-11-01/model/boundary')).toBeNull()
     } finally {
       forward.release()
     }
     await canvas.findByText('2026-11-01/model/current')
     await expect(canvas.getByLabelText('終了日（UTC、この日を含まない）')).toHaveValue('2026-12-01')
     await expect(canvas.queryByText('集計が完了していません')).toBeNull()
-    await userEvent.click(more())
-    await canvas.findByText('2026-11-01/model/new boundary')
+    const continuation = holdNextRead()
+    try {
+      await userEvent.click(more())
+      await waitFor(() => expect(continuation.waiting).toHaveBeenCalledOnce())
+      await expect(canvas.queryByText('2026-11-01/model/boundary')).toBeNull()
+      await expect(more()).toBeDisabled()
+    } finally {
+      continuation.release()
+    }
+    const refreshed = await canvas.findByRole('row', { name: /model\/boundary/ })
+    await expect(within(refreshed).getByRole('cell', { name: '20' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'さらに読み込む' })).toBeNull()
     await expect(canvas.getAllByRole('row')).toHaveLength(3)
+    await leaveSettings(canvas.getByRole('dialog'))
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Ignore a late usage page after a filter change"
+  asChild
+  beforeEach={pagedUsage}
+  parameters={at({ section: 'usage' })}
+  play={async ({ canvas }) => {
+    const more = await canvas.findByRole('button', { name: 'さらに読み込む' })
+    await waitFor(() => expect(more).toBeEnabled())
+    const old = holdNextRead()
+    try {
+      await userEvent.click(more)
+      await waitFor(() => expect(old.waiting).toHaveBeenCalledOnce())
+      await userEvent.selectOptions(canvas.getByRole('combobox'), 'model')
+      await userEvent.click(canvas.getByRole('button', { name: 'さらに読み込む' }))
+      await canvas.findByRole('row', { name: /model\/boundary/ })
+    } finally {
+      old.release()
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'さらに読み込む' }))
+    await canvas.findByRole('row', { name: /model\/old tail/ })
+    await expect(canvas.getAllByRole('row')).toHaveLength(4)
+    await expect(canvas.queryByRole('row', { name: /day\/boundary/ })).toBeNull()
     await leaveSettings(canvas.getByRole('dialog'))
   }}
 >
