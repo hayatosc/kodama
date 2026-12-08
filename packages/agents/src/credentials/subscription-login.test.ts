@@ -7,6 +7,7 @@ import { createAgentModels } from '../control-plane/models.ts'
 import { auditStatement } from '../control-plane/audit.service.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
+import { endpointToken } from '../testing/endpoint-token.ts'
 import {
   credentialRpc,
   listCredentials,
@@ -35,17 +36,6 @@ const token = {
 /** Answer the token request with `body`. */
 function provider(body: unknown) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(body))
-}
-
-function endpointToken(
-  nonce: string | null,
-  audience: string | null,
-  claims: Record<string, unknown> = {},
-) {
-  const encode = (value: unknown) =>
-    btoa(JSON.stringify(value)).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_')
-  const now = Math.floor(Date.now() / 1000)
-  return `${encode({ alg: 'RS256' })}.${encode({ iss: 'https://auth.openai.com', sub: 'subject', aud: audience, nonce, exp: now + 3600, iat: now, ...claims })}.c2ln`
 }
 
 async function started(options: { clientId?: string | null } = {}) {

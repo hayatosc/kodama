@@ -16,6 +16,7 @@ function failureCategory(error: unknown): string {
   const known: Record<string, string> = {
     'Paste the full callback URL from the browser': 'invalid_url',
     'The pasted callback URL must start with http://127.0.0.1:1455/auth/callback': 'wrong_redirect',
+    'Invalid OAuth callback parameters': 'invalid_url',
     'Missing authorization code': 'missing_code',
     'Missing OAuth state': 'missing_state',
     'OAuth state mismatch': 'state_mismatch',

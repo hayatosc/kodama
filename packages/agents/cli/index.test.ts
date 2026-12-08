@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { Readable } from 'node:stream'
 import { text } from 'node:stream/consumers'
 import { join } from 'node:path'
+import { endpointToken } from '../src/testing/endpoint-token.ts'
 import { USAGE } from './command.ts'
 import { readLocalToken } from './token.ts'
 
@@ -154,26 +155,33 @@ describe('CLI entrypoint', () => {
 
   it.each([
     { type: 'bEaReR', accepted: true },
+    { type: 'Bearer', status: 201, accepted: false },
+    { type: 'Bearer', status: 202, accepted: false },
+    { type: 'Bearer', wrongNonce: true, accepted: false },
     { type: undefined, accepted: false },
     { type: 'MAC', accepted: false },
     { type: 17, accepted: false },
   ])(
-    'registers OAuth before seed only for a raw Bearer grant (type=$type)',
-    async ({ type, accepted }) => {
+    'registers only a completed and bound Bearer grant (%j)',
+    async ({ type, accepted, status = 200, wrongNonce = false }) => {
       const id = '019a0000-0000-7000-8000-000000000001'
+      let nonce: string | null = null
       fetchMock.mockImplementation(async (input) => {
         const url = input instanceof Request ? input.url : input.toString()
         if (url.endsWith('/credentials/installation')) return Response.json({ installId: id })
         if (url.endsWith('/credentials/add')) return Response.json({ credentialId: id })
         if (url.startsWith('https://auth.openai.com/'))
-          return Response.json({
-            access_token: 'oauth-only-access',
-            token_type: type,
-            refresh_token: 'oauth-only-refresh',
-            id_token: 'test-id-token',
-            expires_in: 3600,
-            scope: 'openid chatgpt.tokens.use.direct',
-          })
+          return Response.json(
+            {
+              access_token: 'oauth-only-access',
+              token_type: type,
+              refresh_token: 'oauth-only-refresh',
+              id_token: endpointToken(wrongNonce ? 'other-login' : nonce, 'issued-client'),
+              expires_in: 3600,
+              scope: 'openid chatgpt.tokens.use.direct',
+            },
+            { status },
+          )
         throw new Error('Unexpected endpoint')
       })
       prompt.mockImplementation(async () => {
@@ -184,6 +192,8 @@ describe('CLI entrypoint', () => {
           )?.[0]
         if (typeof message !== 'string') throw new Error('Missing authorization URL')
         const url = new URL(message.replace('Open in your browser: ', ''))
+        nonce = url.searchParams.get('nonce')
+        expect(nonce).toBeTruthy()
         expect(url.searchParams.get('ext_agent_host_id')).toBe(`urn:uuid:${id}`)
         return `http://127.0.0.1:1455/auth/callback?code=test-code&state=${url.searchParams.get('state')}&client_id=issued-client`
       })
