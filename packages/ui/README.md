@@ -153,8 +153,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   and one with partial or unknown attempts ends in 「以上」), the audit log, and the consistency
   report. `model/admin.ts` holds their words, the moves each state allows (mirroring
   the agents' lifecycle table), and formatting. The workspace's settings button opens it. There is
-  no form to create an agent: the operator asks an agent in chat, and its `create_agent` call waits
-  on the approval card.
+  no form to create an agent: the operator asks an agent in chat, and by default its `create_agent` call
+  waits for approval. A tool policy of `allow` skips the approval card.
 - `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
   and the tests; production code never imports it. `settings-remote.ts` and `app-paths.ts` stand
   in for the settings dialog's remote functions and `$app/paths` in Storybook, which has no server.
