@@ -287,6 +287,18 @@ export function parseAgentFrame(data: string): AgentFrame | undefined {
   return { agentId: value.agentId, event: value.event }
 }
 
+/** Measures time spent open on this attempt, excluding its handshake. */
+export function streamOpenDuration(
+  source: EventTarget,
+  now = () => performance.now(),
+): () => number {
+  let openedAt: number | undefined
+  source.addEventListener('open', () => {
+    openedAt = now()
+  })
+  return () => (openedAt === undefined ? 0 : now() - openedAt)
+}
+
 /** The first and the longest wait before the event stream is opened again. */
 export const RECONNECT_MIN_MS = 1_000
 export const RECONNECT_MAX_MS = 30_000

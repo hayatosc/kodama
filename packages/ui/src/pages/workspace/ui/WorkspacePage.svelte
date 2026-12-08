@@ -48,6 +48,7 @@
     sendRefusal,
     sidebarRows,
     streamKeyOf,
+    streamOpenDuration,
     toolRows,
   } from '../model/connect.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
@@ -156,8 +157,8 @@
     let retry: ReturnType<typeof setTimeout> | undefined
     let wait = 0
     const open = () => {
-      const openedAt = Date.now()
       const opened = new EventSource('/api/events')
+      const openDuration = streamOpenDuration(opened)
       source = opened
       opened.addEventListener('agent', (message) => {
         const frame = parseAgentFrame(message.data)
@@ -172,7 +173,7 @@
         source = undefined
         snapshots.clear()
         disconnected = true
-        wait = reconnectDelay(wait, Date.now() - openedAt)
+        wait = reconnectDelay(wait, openDuration())
         retry = setTimeout(open, wait)
       })
     }

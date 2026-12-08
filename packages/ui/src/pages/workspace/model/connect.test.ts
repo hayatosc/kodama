@@ -18,6 +18,7 @@ import {
   shownSettings,
   sidebarRows,
   streamKeyOf,
+  streamOpenDuration,
   toolRows,
 } from './connect.js'
 import type { AgentCatalog, AgentSettings, AgentSummary } from '@kodama/agents/protocol'
@@ -351,8 +352,23 @@ describe('reconnectDelay', () => {
     expect(Math.max(...waits)).toBe(RECONNECT_MAX_MS)
   })
 
-  it('starts over after a connection that stayed open', () => {
-    expect(reconnectDelay(16_000, HEALTHY_STREAM_MS)).toBe(1000)
+  it('backs off through slow handshakes until a stream actually stays open', () => {
+    let time = 0
+    let wait = 0
+    const failAfter = (openMs?: number) => {
+      const source = new EventTarget()
+      const openDuration = streamOpenDuration(source, () => time)
+      time += HEALTHY_STREAM_MS
+      if (openMs !== undefined) {
+        source.dispatchEvent(new Event('open'))
+        time += openMs
+      }
+      wait = reconnectDelay(wait, openDuration())
+      return wait
+    }
+    expect([failAfter(), failAfter(), failAfter(1), failAfter(HEALTHY_STREAM_MS)]).toEqual([
+      1000, 2000, 4000, 1000,
+    ])
   })
 })
 
