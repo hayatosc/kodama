@@ -139,8 +139,26 @@ export function insertCredentialStatement(
     createdAt: number
     expiresAt: number | null
   },
+  requireRevocation = false,
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.insertCredential, params)
+  return prepareQuery(db, queries.insertCredential, {
+    ...params,
+    requireRevocation: requireRevocation ? 1 : 0,
+  })
+}
+
+/** Audit a registration only if the preceding guarded insert created its credential. */
+export function registrationAuditStatement(
+  db: ManagementDb,
+  params: {
+    opId: string
+    at: number
+    source: 'operator' | 'system'
+    credentialId: string
+    detailJson: string
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertRegistrationAudit, params)
 }
 
 /** Attempt to claim an exclusive refresh/modification lease on a credential row. */

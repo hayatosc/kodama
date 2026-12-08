@@ -436,3 +436,44 @@ it('reports unconditional revocation coverage from the batch that erased the cre
   expect(await revokeCredential(call, credentialId)).toMatchObject({ affectedAgents: [] })
   expect(await listAuditByTarget(db, { targetId: credentialId })).toHaveLength(2)
 })
+
+it('admits a reviewed add or replacement only against the same identity at write time', async () => {
+  const { call } = caller()
+  const provider = 'review-test'
+  const add = {
+    requestId: uuidv7(),
+    provider,
+    secret: 'reviewed-add-fixture',
+    expectedCredentialId: null,
+  }
+  const first = await putCredential(call, env, add)
+  const replace = { ...add, requestId: uuidv7(), expectedCredentialId: first.credentialId }
+  const next = await putCredential(call, env, replace)
+  expect((await putCredential(call, env, add)).status).toBe('revoked')
+  expect(await putCredential(call, env, replace)).toEqual(next)
+  await expect(putCredential(call, env, { ...add, requestId: uuidv7() })).rejects.toThrow(
+    'credential_changed',
+  )
+  const stale = { ...replace, requestId: uuidv7(), expectedCredentialId: next.credentialId }
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    await putCredential(call, env, { requestId: uuidv7(), provider, secret: 'other-cli-fixture' })
+    return batch(statements)
+  })
+  await expect(putCredential(call, env, stale)).rejects.toThrow('credential_changed')
+  expect(await findAuditByOpId(db, `credential.put:${stale.requestId}`)).toBeUndefined()
+  const rows = (await listAllCredentials(db)).filter((row) => row.provider === provider)
+  expect(rows).toHaveLength(3)
+  expect(rows.filter((row) => row.status === 'active')).toHaveLength(1)
+  const current = rows.find((row) => row.status === 'active')
+  if (!current) throw new Error('Expected CLI credential')
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    await revokeCredential(call, current.credentialId)
+    return batch(statements)
+  })
+  await expect(
+    putCredential(call, env, { ...stale, expectedCredentialId: current.credentialId }),
+  ).rejects.toThrow('credential_changed')
+  expect(await findAuditByOpId(db, `credential.put:${stale.requestId}`)).toBeUndefined()
+  expect((await listAllCredentials(db)).filter((row) => row.provider === provider)).toHaveLength(3)
+})

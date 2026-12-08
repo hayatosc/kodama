@@ -929,3 +929,27 @@ it('keeps its failure categories through the RPC boundary', async () => {
     ),
   ).rejects.toThrow('credential_login: invalid_url')
 })
+
+it('requires a fresh replacement review for kept tokens without exchanging the code again', async () => {
+  const { start, callback } = await started()
+  const fetch = provider(token)
+  const changed = await putCredential(call(), env, {
+    provider: 'openai',
+    requestId: uuidv7(),
+    secret: 'interleaved-cli-fixture',
+  })
+  const request = { login: start.login, callbackUrl: callback.href, expectedCredentialId: null }
+  // The originally empty slot became occupied. Neither the exchange nor a kept-token retry may replace it.
+  await expect(finishSubscriptionLogin(call(), env, request)).rejects.toThrow('credential_changed')
+  await expect(finishSubscriptionLogin(call(), env, request)).rejects.toThrow('credential_changed')
+  expect(await current()).toEqual(changed)
+  const reviewed = { ...request, expectedCredentialId: changed.credentialId }
+  const registered = await finishSubscriptionLogin(call(), env, reviewed)
+  expect(registered.kind).toBe('oauth_subscription')
+  await revokeCredential(call(), registered.credentialId)
+  expect(await finishSubscriptionLogin(call(), env, reviewed)).toMatchObject({
+    credentialId: registered.credentialId,
+    status: 'revoked',
+  })
+  expect(fetch).toHaveBeenCalledTimes(1)
+})

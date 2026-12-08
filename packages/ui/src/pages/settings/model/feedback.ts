@@ -63,3 +63,11 @@ export function reportRegistration(receipt: CredentialMetadata, activeTitle: str
   else if (receipt.status === 'needs_reauth') toast('登録済みですが、再ログインが必要です')
   else toast(activeTitle, { variant: 'success', duration: 4000 })
 }
+
+/** A different provider credential needs its own review; the submitted change did not commit. */
+export function reportCredentialChanged(): void {
+  toast('認証情報が変わったため登録しませんでした', {
+    description: '現在の認証情報を確認してから、もう一度お試しください。',
+    variant: 'destructive',
+  })
+}

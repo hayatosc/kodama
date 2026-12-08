@@ -5,7 +5,7 @@
  * @module
  */
 import * as v from 'valibot'
-import { auditByOpId, auditStatement } from '../control-plane/audit.service.ts'
+import { auditByOpId } from '../control-plane/audit.service.ts'
 import { installationId } from '../control-plane/installation.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
@@ -21,6 +21,7 @@ import {
   findProviderCredential,
   listProviderAgents,
   listProviderCredentials,
+  registrationAuditStatement,
   revocationAuditStatement,
   revokeCredentialStatement,
   revokeWithCoverage,
@@ -39,7 +40,13 @@ export async function credentialRpc<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Omitted by unconditional CLI callers; null means the operator saw an empty provider slot. */
+export const ExpectedCredentialIdSchema = v.optional(
+  v.nullable(v.pipe(v.string(), v.regex(UUID_PATTERN))),
+)
+
 const putSchema = v.strictObject({
+  expectedCredentialId: ExpectedCredentialIdSchema,
   kind: v.optional(v.picklist(['api_key', 'oauth_subscription']), 'api_key'),
   requestId: RequestIdSchema,
   provider: ProviderIdSchema,
@@ -87,32 +94,44 @@ export async function putCredential(
     input.secret,
     env.CREDENTIAL_KEK_V1,
     call.now,
+    typeof input.expectedCredentialId === 'string',
   )
   await installationId(call.db, call.now)
   for (let attempt = 1; ; attempt++) {
     const replaced = await findProviderCredential(call.db, input.provider)
+    if (
+      input.expectedCredentialId !== undefined &&
+      input.expectedCredentialId !== (replaced?.credentialId ?? null)
+    ) {
+      const previous = await replay()
+      if (previous) return previous
+      throw new Error('credential_changed')
+    }
     // The prepared insert contains ciphertext only. The audit never includes an input object.
     try {
-      // The new credential replaces exactly the one read above: if another registration replaced
-      // it first, the provider's unique index refuses the insert and the read is taken again.
-      await runBatch(call.db, [
+      // A reviewed replacement inserts only if the immediately preceding revoke won. A reviewed
+      // add relies on the provider’s unique index; a retry must still match the reviewed vacancy.
+      const batch = await runBatch(call.db, [
         ...(replaced ? [revokeCredentialStatement(call.db, replaced.credentialId, call.now)] : []),
         statement,
-        auditStatement(call.db, {
+        registrationAuditStatement(call.db, {
           opId,
           at: call.now,
           source: call.source,
-          action: 'credential.put',
-          targetKind: 'system',
-          targetId: credentialId,
-          detail: {
+          credentialId,
+          detailJson: JSON.stringify({
             kind: input.kind,
             provider: input.provider,
             fingerprint,
             ...(replaced ? { replaces: replaced.credentialId } : {}),
-          },
+          }),
         }),
       ])
+      if (!batch.at(-1)?.meta.changes) {
+        const previous = await replay()
+        if (previous) return previous
+        throw new Error('credential_changed')
+      }
       const row = await findCredentialById(call.db, credentialId)
       if (!row) throw new Error('credential_unavailable: registration failed')
       if (replaced) await invalidateProvider(call, input.provider)

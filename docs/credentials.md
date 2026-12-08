@@ -23,8 +23,10 @@ it. Agents choose only a provider and a model; their settings hold no credential
 per-agent grants exist. Register a credential with `putCredential` through a trusted private service
 binding. Registering an API key or signing in with ChatGPT for a provider that already has a
 credential revokes the previous one in the same D1 transaction, so the provider switches to the new
-credential for every agent at once. API keys and OAuth subscriptions use the same encrypted storage
-and metadata-only results. Subscription registration requires the `openai` provider, its issued
+credential for every agent at once. Settings asks for confirmation of that credential’s ID before
+replacement; a change to the provider’s credential requires a new review. Adding through Settings
+requires an empty slot. CLI registration remains unconditional. API keys and OAuth subscriptions
+use the same encrypted storage and metadata-only results. Subscription registration requires the `openai` provider, its issued
 client ID and the `chatgpt.tokens.use.direct` scope so the vault can refresh the credential.
 An identical registration retry returns the credential's current metadata, even after token rotation. OAuth access and refresh tokens are opaque,
 strings with at least eight non-padding characters, an application policy rather than an RFC token-size rule. Metadata includes a last-four suffix only for tokens
@@ -35,7 +37,8 @@ leases.
 Creating an agent, or writing a version that moves it to another provider, requires that provider
 to have an active credential. Revocation atomically clears the encrypted envelope and lease while
 appending audit, and leaves the provider without a credential until a new one is registered.
-Metadata remains; no separate revocation journal is written. Every read looks up the provider's
+An unconditional CLI revocation reports the provider’s affected agents from that transaction; a
+no-op reports none. Metadata remains; no separate revocation journal is written. Every read looks up the provider's
 current credential in D1, even with a warm plaintext cache. A provider without a credential, or
 with a revoked or `needs_reauth` one, stops with `credential_unavailable`; expired OAuth
 credentials first attempt a lease-serialized refresh. No alternate credential or environment key is

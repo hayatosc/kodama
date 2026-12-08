@@ -183,12 +183,12 @@ export const readCredentials = command(() => attempt(() => agentService().listCr
  */
 export const registerCredential = command(
   v.object({
+    expectedCredentialId: v.nullable(CredentialId),
     requestId: RequestId,
     provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
     secret: v.pipe(v.string(), v.trim(), v.minLength(8), v.maxLength(16_384)),
   }),
-  ({ requestId, provider, secret }) =>
-    attempt(() => agentService().putCredential({ requestId, provider, secret })),
+  (request) => attempt(() => agentService().putCredential(request)),
 )
 
 /**
@@ -206,11 +206,11 @@ export const startSubscriptionLogin = command(
  */
 export const finishSubscriptionLogin = command(
   v.object({
+    expectedCredentialId: v.nullable(CredentialId),
     login: v.pipe(v.string(), v.maxLength(4096)),
     callbackUrl: v.pipe(v.string(), v.trim(), v.maxLength(8192)),
   }),
-  ({ login, callbackUrl }) =>
-    attempt(() => agentService().finishSubscriptionLogin({ login, callbackUrl })),
+  (request) => attempt(() => agentService().finishSubscriptionLogin(request)),
 )
 
 /**

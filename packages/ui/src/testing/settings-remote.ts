@@ -133,6 +133,7 @@ export const registerCredential = fn(
   (request: {
     requestId: string
     provider: string
+    expectedCredentialId: string | null
     secret: string
   }): Promise<CredentialMetadata> => {
     const template = credentialRows.find((row) => row.kind === 'api_key')
@@ -156,7 +157,11 @@ export const startSubscriptionLogin = (_request: { provider: 'openai' }) =>
   })
 
 export const finishSubscriptionLogin = fn(
-  (_request: { login: string; callbackUrl: string }): Promise<CredentialMetadata> => {
+  (_request: {
+    login: string
+    callbackUrl: string
+    expectedCredentialId: string | null
+  }): Promise<CredentialMetadata> => {
     const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
     if (!template) throw new Error('No mock subscription')
     return answer({ ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() })

@@ -77,6 +77,7 @@ export async function credentialInsert(
   secret: string,
   kek: string,
   now: number,
+  requireRevocation = false,
 ) {
   if (secret.length < 8 || secret.length > 16384) throw new TypeError('Invalid credential length')
   const value = parseCredential(identity.kind, secret)
@@ -92,21 +93,25 @@ export async function credentialInsert(
   const envelope = await encryptCredential(identity, secret, kek)
   const token = value.type === 'api_key' ? value.key : value.access
   return {
-    statement: insertCredentialStatement(db, {
-      credentialId: identity.credentialId,
-      kind: identity.kind,
-      purpose: 'model_provider',
-      provider: identity.provider,
-      status: 'active',
-      revision: identity.revision,
-      ciphertext: envelope.ciphertext,
-      iv: envelope.iv,
-      wrappedDek: envelope.wrappedDek,
-      wrapIv: envelope.wrapIv,
-      fingerprint: await credentialFingerprint(secret, kek),
-      last4: token.length >= 16 ? token.slice(-4) : '',
-      createdAt: now,
-      expiresAt: value.type === 'oauth' ? value.expires : null,
-    }),
+    statement: insertCredentialStatement(
+      db,
+      {
+        credentialId: identity.credentialId,
+        kind: identity.kind,
+        purpose: 'model_provider',
+        provider: identity.provider,
+        status: 'active',
+        revision: identity.revision,
+        ciphertext: envelope.ciphertext,
+        iv: envelope.iv,
+        wrappedDek: envelope.wrappedDek,
+        wrapIv: envelope.wrapIv,
+        fingerprint: await credentialFingerprint(secret, kek),
+        last4: token.length >= 16 ? token.slice(-4) : '',
+        createdAt: now,
+        expiresAt: value.type === 'oauth' ? value.expires : null,
+      },
+      requireRevocation,
+    ),
   }
 }

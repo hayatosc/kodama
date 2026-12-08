@@ -23,9 +23,10 @@
     PROVIDER_PATTERN,
     reauthCommand,
   } from '../model/admin.js'
-  import { reportRegistration } from '../model/feedback.js'
+  import { reportCredentialChanged, reportRegistration } from '../model/feedback.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import { credentialReads } from '../model/settings-reads.js'
+  import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
   import ReadFailed from './ReadFailed.svelte'
   import SubscriptionLogin from './SubscriptionLogin.svelte'
   import type { createRegistrationIds } from '../model/registration-ids.js'
@@ -64,6 +65,9 @@
       .filter((c) => c.status !== 'revoked')
       .toSorted((a, b) => a.provider.localeCompare(b.provider)),
   )
+  const readable = $derived(list.current !== undefined && !list.error)
+  const providerCredential = $derived(current.find((c) => c.provider === provider.trim()))
+  const registerDisabled = $derived(!readable || registering || secret.trim().length < 8)
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const needsReauth = $derived(current.filter((c) => c.status === 'needs_reauth'))
 
@@ -71,26 +75,27 @@
     return ids.map((id) => (names.has(id) ? `${names.get(id)} (${id})` : id)).join('、')
   }
 
-  async function register(
-    event: SubmitEvent & { currentTarget: EventTarget & HTMLFormElement },
-  ): Promise<void> {
-    event.preventDefault()
-    const form = event.currentTarget
+  async function register(expectedCredentialId: string | null): Promise<void> {
     registering = true
     try {
       const inputs = { provider, secret }
       const attempt = await registrationId(provider, secret)
-      const receipt = await registerCredential({ requestId: attempt.requestId, ...inputs })
+      const receipt = await registerCredential({
+        requestId: attempt.requestId,
+        expectedCredentialId,
+        ...inputs,
+      })
       attempt.done()
       // Only a confirmed registration clears the form and its retry identity.
-      form.reset()
       secret = ''
       reportRegistration(receipt, '認証情報を登録しました')
     } catch (error) {
-      toast('認証情報の登録を確認できませんでした', {
-        description: reasonOf(error),
-        variant: 'destructive',
-      })
+      if (reasonOf(error) === 'credential_changed') reportCredentialChanged()
+      else
+        toast('認証情報の登録を確認できませんでした', {
+          description: reasonOf(error),
+          variant: 'destructive',
+        })
     } finally {
       onsettled()
       registering = false
@@ -143,14 +148,28 @@
     </Callout.Root>
   {/each}
 
-  <SubscriptionLogin {session} bind:this={login} {onsettled} />
+  <p class="text-sm text-muted-foreground">
+    認証情報は提供元ごとに 1 件だけ登録できます。API キーとサブスクリプションは併用できません。
+  </p>
+  <SubscriptionLogin
+    {session}
+    bind:this={login}
+    {onsettled}
+    {readable}
+    current={current.find((c) => c.provider === 'openai')}
+  />
 
   <Card.Root>
     <Card.Header>
       <Card.Title>API キーを登録</Card.Title>
     </Card.Header>
     <Card.Content>
-      <form class="grid gap-4 sm:grid-cols-[12rem_1fr_auto] sm:items-end" onsubmit={register}>
+      <CredentialRegistrationForm
+        class="grid gap-4 sm:grid-cols-[12rem_1fr_auto] sm:items-end"
+        current={providerCredential}
+        disabled={registerDisabled}
+        onregister={register}
+      >
         <Field.Root>
           <Field.Label>提供元</Field.Label>
           <Input
@@ -174,8 +193,10 @@
             readonly={registering}
           />
         </Field.Root>
-        <Button type="submit" disabled={registering || secret.trim().length < 8}>登録</Button>
-      </form>
+        <Button type="submit" disabled={registerDisabled}
+          >{providerCredential ? 'API キーで置き換える' : '登録'}</Button
+        >
+      </CredentialRegistrationForm>
     </Card.Content>
   </Card.Root>
 

@@ -7,18 +7,25 @@
   import { toast } from '#shared/ui/toast/index.js'
   import { finishSubscriptionLogin, startSubscriptionLogin } from '../api/settings.remote.js'
   import { CALLBACK_PREFIX, isCallbackAddress, loginFailure } from '../model/admin.js'
-  import { reportRegistration } from '../model/feedback.js'
+  import { reportCredentialChanged, reportRegistration } from '../model/feedback.js'
+  import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
   import type { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
+  import type { CredentialMetadata } from '@kodama/agents/protocol'
 
   let {
+    current,
+    readable,
     session,
     onsettled,
   }: {
     session: ReturnType<typeof createSubscriptionLogin>
+    current: CredentialMetadata | undefined
+    readable: boolean
     onsettled: () => void
   } = $props()
 
   let callbackUrl = $state('')
+  const finishDisabled = $derived(!readable || session.finishing || !isCallbackAddress(callbackUrl))
   let card: HTMLElement | null = $state(null)
 
   // A start can settle in another instance after this form mounts. Its callback must be repasted.
@@ -54,21 +61,28 @@
     callbackUrl = ''
   }
 
-  async function finish(event: SubmitEvent): Promise<void> {
-    event.preventDefault()
+  async function finish(expectedCredentialId: string | null): Promise<void> {
     if (!session.pending || session.finishing) return
-    const current = session.pending
+    const pending = session.pending
     session.finishing = true
     try {
-      const receipt = await finishSubscriptionLogin({ login: current.login, callbackUrl })
+      const receipt = await finishSubscriptionLogin({
+        login: pending.login,
+        callbackUrl,
+        expectedCredentialId,
+      })
       // A sign-in started while this one was finishing stays on the form.
-      if (session.pending === current) {
+      if (session.pending === pending) {
         session.pending = undefined
         callbackUrl = ''
       }
       reportRegistration(receipt, 'ChatGPT でログインしました')
     } catch (failure) {
       const reason = reasonOf(failure)
+      if (reason === 'credential_changed') {
+        reportCredentialChanged()
+        return
+      }
       const categorized = reason.startsWith('credential_login: ')
       toast(
         categorized && reason !== 'credential_login: in_progress'
@@ -98,7 +112,12 @@
   </Card.Header>
   <Card.Content>
     {#if session.pending}
-      <form class="flex flex-col gap-4" onsubmit={finish}>
+      <CredentialRegistrationForm
+        class="flex flex-col gap-4"
+        {current}
+        disabled={finishDisabled}
+        onregister={finish}
+      >
         <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
           <li>
             <Button
@@ -126,12 +145,12 @@
           </li>
         </ol>
         <div class="flex gap-2">
-          <Button type="submit" disabled={session.finishing || !isCallbackAddress(callbackUrl)}>
-            ログインを完了
+          <Button type="submit" disabled={finishDisabled}>
+            {current ? 'ログインして置き換える' : 'ログインを完了'}
           </Button>
           <Button variant="ghost" disabled={session.finishing} onclick={cancel}>キャンセル</Button>
         </div>
-      </form>
+      </CredentialRegistrationForm>
     {:else}
       <Button disabled={session.starting} onclick={() => void begin()}>ログイン</Button>
     {/if}

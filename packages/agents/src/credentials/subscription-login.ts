@@ -18,7 +18,11 @@ import { installationId } from '../control-plane/installation.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
 import type { CredentialMetadata, SubscriptionLoginStart } from '../protocol.ts'
-import { putCredential, registeredCredential } from './management.service.ts'
+import {
+  ExpectedCredentialIdSchema,
+  putCredential,
+  registeredCredential,
+} from './management.service.ts'
 import {
   abandonSubscriptionLogin,
   claimSubscriptionLogin,
@@ -76,6 +80,7 @@ const pendingSchema = v.strictObject({
 type PendingLogin = v.InferOutput<typeof pendingSchema>
 
 const finishSchema = v.strictObject({
+  expectedCredentialId: ExpectedCredentialIdSchema,
   login: v.pipe(v.string(), v.maxLength(4096)),
   callbackUrl: v.pipe(v.string(), v.maxLength(8192)),
 })
@@ -395,12 +400,14 @@ async function register(
   env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
   pending: PendingLogin,
   kept: v.InferOutput<typeof keptSchema>,
+  expectedCredentialId: string | null | undefined,
 ): Promise<CredentialMetadata> {
   const registered = await putCredential(call, env, {
     provider: pending.provider,
     requestId: pending.requestId,
     kind: 'oauth_subscription',
     secret: kept.secret,
+    expectedCredentialId,
   })
   try {
     await recordSubscriptionClient(call.db, {
@@ -433,6 +440,7 @@ async function finishClaimed(
   pending: PendingLogin,
   code: { code: string; clientId: string },
   claim: { claimId: string; claimedAt: number },
+  expectedCredentialId: string | null | undefined,
 ): Promise<CredentialMetadata | undefined> {
   const { requestId } = pending
   /**
@@ -523,7 +531,7 @@ async function finishClaimed(
     }
   }
   try {
-    return await register(call, env, pending, kept)
+    return await register(call, env, pending, kept, expectedCredentialId)
   } catch (error) {
     // The registration may have committed before a later step of it failed, and a keep whose
     // answer was lost may have committed too. Finishing again finds either one first, so the
@@ -587,7 +595,7 @@ export async function finishSubscriptionLogin(
       } catch {
         throw failed('invalid_login')
       }
-      return register(call, env, pending, kept)
+      return register(call, env, pending, kept, input.output.expectedCredentialId)
     }
     // Its holder spent the code, or may have, and stopped before keeping or registering tokens.
     if (
@@ -605,7 +613,14 @@ export async function finishSubscriptionLogin(
       keepUntil: pending.expiresAt + KEEP_MS,
     })
     if (claimed) {
-      const finished = await finishClaimed(call, env, pending, code, claim)
+      const finished = await finishClaimed(
+        call,
+        env,
+        pending,
+        code,
+        claim,
+        input.output.expectedCredentialId,
+      )
       if (finished) return finished
     }
     if (Date.now() >= deadline) throw failed('in_progress')

@@ -79,6 +79,7 @@ export interface AgentServiceRpc {
   deleteAgent(agentId: string): Promise<AgentSummary>
   listCredentials(): Promise<CredentialMetadata[]>
   putCredential(request: {
+    expectedCredentialId: string | null
     requestId: string
     provider: string
     secret: string
@@ -86,6 +87,7 @@ export interface AgentServiceRpc {
   credentialCoverage(credentialId: string): Promise<CredentialCoverage>
   startSubscriptionLogin(provider: 'openai'): Promise<SubscriptionLoginStart>
   finishSubscriptionLogin(request: {
+    expectedCredentialId: string | null
     login: string
     callbackUrl: string
   }): Promise<CredentialMetadata>

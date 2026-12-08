@@ -66,6 +66,12 @@
   const configChanged = fn()
   const registryChanged = fn()
 
+  async function approveReplacement(canvas: ReturnType<typeof within>, trigger: string) {
+    await userEvent.click(canvas.getByRole('button', { name: trigger }))
+    const dialog = await canvas.findByRole('alertdialog', { name: /置き換えますか/ })
+    await userEvent.click(within(dialog).getByRole('button', { name: '置き換える' }))
+  }
+
   /** Complete registration only when the operator has left its form. */
   function pendingRegistration() {
     const { promise, resolve } = Promise.withResolvers<void>()
@@ -657,12 +663,68 @@
       await userEvent.type(provider, 'another')
       await userEvent.type(canvas.getByLabelText('キー'), 'storybook-only')
       await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+      await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBeNull()
       await waitFor(() => expect(credentialChanged).toHaveBeenCalledTimes(2))
     } finally {
       old.release()
     }
     await expect(await list.findByRole('row', { name: /another/ })).toBeVisible()
     await expect(list.queryByRole('row', { name: /anthropic/ })).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Approve the credential reviewed before a concurrent replacement"
+  asChild
+  beforeEach={() => {
+    const reset = replacedCredential()
+    registerCredential.mockClear()
+    return () => {
+      registerCredential.mockReset()
+      reset()
+    }
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const key = await canvas.findByLabelText('キー')
+    await userEvent.type(key, 'storybook-only')
+    const trigger = canvas.getByRole('button', { name: 'API キーで置き換える' })
+    await userEvent.click(trigger)
+    const review = within(await canvas.findByRole('alertdialog', { name: /openai/ }))
+    await expect(review.getByText(/サブスクリプション（ID:/)).toHaveTextContent(
+      credentialIds.openai,
+    )
+    await expect(review.queryByText(/storybook-only/)).toBeNull()
+    await expect(registerCredential).not.toHaveBeenCalled()
+    await userEvent.click(review.getByRole('button', { name: 'キャンセル' }))
+    await expect(key).toHaveValue('storybook-only')
+    await expect(registerCredential).not.toHaveBeenCalled()
+    await userEvent.click(trigger)
+    const original = await canvas.findByRole('alertdialog', { name: /openai/ })
+    const changed = '019abf00-0000-7000-8000-0000000000ca'
+    scenario.credentials = credentialRows.map((row) =>
+      row.credentialId === credentialIds.openai
+        ? { ...row, credentialId: changed, kind: 'api_key' }
+        : row,
+    )
+    await credentials().refresh()
+    await expect(original).toHaveTextContent(credentialIds.openai)
+    registerCredential.mockRejectedValueOnce(new Error('credential_changed'))
+    await userEvent.click(within(original).getByRole('button', { name: '置き換える' }))
+    await canvas.findByText('認証情報が変わったため登録しませんでした')
+    await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBe(
+      credentialIds.openai,
+    )
+    await expect(key).toHaveValue('storybook-only')
+    await userEvent.click(trigger)
+    const fresh = await canvas.findByRole('alertdialog', { name: /openai/ })
+    await expect(fresh).toHaveTextContent(changed)
+    await expect(fresh).toHaveTextContent('API キー')
+    await userEvent.click(within(fresh).getByRole('button', { name: '置き換える' }))
+    await canvas.findByText('認証情報を登録しました')
+    await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBe(changed)
   }}
 >
   {@render screen()}
@@ -679,7 +741,7 @@
   play={async ({ canvas }) => {
     const commit = pendingRegistration()
     await userEvent.type(await canvas.findByLabelText('キー'), 'storybook-only')
-    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await approveReplacement(canvas, 'API キーで置き換える')
     page.url = new URL('/', page.url.href)
     await canvas.findByRole('button', { name: '設定を開く' })
     await expect(credentialChanged).not.toHaveBeenCalled()
@@ -705,7 +767,7 @@
     registerCredential.mockReturnValueOnce(pending.promise)
     const key = () => canvas.findByLabelText('キー')
     await userEvent.type(await key(), 'storybook-only')
-    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await approveReplacement(canvas, 'API キーで置き換える')
     await waitFor(() => expect(registerCredential).toHaveBeenCalledOnce())
     await userEvent.click(canvas.getByRole('button', { name: '監査' }))
     pending.reject(new Error('Registration response lost'))
@@ -716,7 +778,7 @@
     if (!revoked) throw new Error('Missing revoked receipt')
     registerCredential.mockResolvedValueOnce(revoked)
     await userEvent.type(await key(), 'storybook-only')
-    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await approveReplacement(canvas, 'API キーで置き換える')
     await waitFor(() => expect(credentialChanged).toHaveBeenCalledTimes(2))
     await canvas.findByText('以前に登録しましたが、すでに置き換えられたか失効しています')
     await expect(canvas.queryByText('認証情報を登録しました')).toBeNull()
@@ -744,11 +806,11 @@
     const callback = () => canvas.findByRole('textbox', { name: /リダイレクト/ })
     registerCredential.mockRejectedValueOnce(new Error('Lost registration receipt'))
     await userEvent.type(await key(), 'storybook-only')
-    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await approveReplacement(canvas, 'API キーで置き換える')
     await canvas.findByText('認証情報の登録を確認できませんでした')
     await userEvent.click(canvas.getByRole('button', { name: 'ログイン' }))
     await userEvent.type(await callback(), 'http://127.0.0.1:1455/auth/callback?code=storybook')
-    await expect(canvas.getByRole('button', { name: 'ログインを完了' })).toBeEnabled()
+    await expect(canvas.getByRole('button', { name: 'ログインして置き換える' })).toBeEnabled()
     // Back and Forward change the URL without calling the dialog's close handler.
     page.url = new URL('/', credentialsUrl)
     await waitFor(() => expect(canvasElement.querySelector('input[name="secret"]')).toBeNull())
@@ -756,10 +818,10 @@
     page.url = credentialsUrl
     await expect(await callback()).toHaveValue('')
     await expect(await key()).toHaveValue('')
-    await expect(canvas.getByRole('button', { name: 'ログインを完了' })).toBeDisabled()
-    await expect(canvas.getByRole('button', { name: '登録' })).toBeDisabled()
+    await expect(canvas.getByRole('button', { name: 'ログインして置き換える' })).toBeDisabled()
+    await expect(canvas.getByRole('button', { name: 'API キーで置き換える' })).toBeDisabled()
     await userEvent.type(await key(), 'storybook-only')
-    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await approveReplacement(canvas, 'API キーで置き換える')
     await canvas.findByText('認証情報を登録しました')
     const [first, retry] = registerCredential.mock.calls
     await expect(retry).toEqual(first)
@@ -1138,7 +1200,7 @@
   play={async ({ canvas }) => {
     const commit = pendingRegistration()
     await userEvent.type(await canvas.findByLabelText('キー'), 'storybook-only')
-    await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+    await approveReplacement(canvas, 'API キーで置き換える')
     await userEvent.click(canvas.getByRole('button', { name: '監査' }))
     await userEvent.click(await canvas.findByRole('button', { name: 'さらに読み込む' }))
     await expect(await canvas.findByText('credential.put')).toBeVisible()
@@ -1474,7 +1536,11 @@
 <Story
   name="Subscription finish returns a revoked receipt"
   asChild
-  beforeEach={data()}
+  beforeEach={() => {
+    useSettings({})
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
   parameters={at({ section: 'credentials' })}
   play={async ({ canvas }) => {
     const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
@@ -1485,7 +1551,17 @@
       await canvas.findByRole('textbox', { name: /リダイレクト/ }),
       'http://127.0.0.1:1455/auth/callback?code=storybook',
     )
-    await userEvent.click(canvas.getByRole('button', { name: 'ログインを完了' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'ログインして置き換える' }))
+    const review = await canvas.findByRole('alertdialog', { name: /openai/ })
+    await expect(review).toHaveTextContent(credentialIds.openai)
+    await expect(review).not.toHaveTextContent('code=storybook')
+    await expect(finishSubscriptionLogin).not.toHaveBeenCalled()
+    await userEvent.click(within(review).getByRole('button', { name: 'キャンセル' }))
+    await expect(finishSubscriptionLogin).not.toHaveBeenCalled()
+    await approveReplacement(canvas, 'ログインして置き換える')
+    await expect(finishSubscriptionLogin.mock.lastCall?.[0].expectedCredentialId).toBe(
+      credentialIds.openai,
+    )
     await canvas.findByText('以前に登録しましたが、すでに置き換えられたか失効しています')
     await expect(canvas.queryByText('ChatGPT でログインしました')).toBeNull()
   }}
@@ -1570,7 +1646,7 @@
   name="Replay subscription finish after leaving credentials"
   asChild
   beforeEach={() => {
-    useSettings({})
+    useSettings({ credentials: [] })
     credentialChanged.mockClear()
     finishSubscriptionLogin.mockClear()
     return () => finishSubscriptionLogin.mockReset()
@@ -1597,6 +1673,7 @@
     await userEvent.click(submit())
     await canvas.findByText('ChatGPT でログインしました')
     const [first, retry] = finishSubscriptionLogin.mock.calls
+    await expect(first?.[0].expectedCredentialId).toBeNull()
     await expect(retry).toEqual(first)
     await expect(finishSubscriptionLogin).toHaveBeenCalledTimes(2)
     await expect(canvas.queryByRole('textbox', { name: /リダイレクト/ })).toBeNull()
