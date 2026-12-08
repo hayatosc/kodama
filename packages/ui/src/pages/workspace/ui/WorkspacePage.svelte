@@ -57,6 +57,7 @@
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
+  import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
     onsettingssaved,
@@ -335,6 +336,11 @@
     if (row && detailVersion !== undefined && detailVersion < row.desiredVersion)
       untrack(() => reloads.reload(row.agentId))
   })
+
+  /** Settings can be open on an agent other than the one selected in the workspace. */
+  export function observedAgent(agentId: string): AgentSummary | undefined {
+    return summaries.find((row) => row.agentId === agentId)
+  }
 
   /** A lifecycle command can settle after the close-time registry read has started. */
   export function registryChanged(): void {

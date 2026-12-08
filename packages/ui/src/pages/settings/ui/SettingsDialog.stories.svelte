@@ -42,8 +42,9 @@
   } from '#testing/settings.js'
   import { ids } from '#testing/workspace.js'
   import SettingsDialog from './SettingsDialog.svelte'
-  import type { UsageQuery } from '@kodama/agents/protocol'
+  import type { AgentSummary, UsageQuery } from '@kodama/agents/protocol'
 
+  let polled = $state.raw<Pick<AgentSummary, 'desiredVersion' | 'appliedVersion'>>()
   let workspaceSaves = $state(0)
 
   let nextRead: (() => Promise<void>) | undefined
@@ -83,7 +84,7 @@
     await userEvent.click(trigger)
     await userEvent.click(within(await dialog()).getByRole('button', { name: '一時停止' }))
     await waitFor(() =>
-      expect(moveAgent).toHaveBeenCalledExactlyOnceWith({ agentId: ids.kodama, action: 'pause' }),
+      expect(moveAgent.mock.calls).toEqual([[{ agentId: ids.kodama, action: 'pause' }]]),
     )
   }
 
@@ -154,7 +155,7 @@
   }
 
   /** The mounted query publishes a new version only when read after the simulated save. */
-  function versionAfterSave(committed: () => boolean) {
+  function versionAfterSave(committed: () => boolean, versions?: () => typeof polled) {
     useSettings({})
     const query = agentConfig(ids.kodama)
     const initial = query.current
@@ -173,7 +174,8 @@
         return current
       },
       refresh: async () => {
-        const answer = committed() ? saved : initial
+        const next = committed() ? saved : initial
+        const answer = { ...next, agent: { ...next.agent, ...versions?.() } }
         await deliver()
         current = answer
       },
@@ -432,6 +434,7 @@
       </Button>
     {/if}
     <SettingsDialog
+      observedAgent={(id) => (id === ids.kodama ? polled : undefined)}
       {workspaceSaves}
       oncredentialchange={credentialChanged}
       onconfigchange={configChanged}
@@ -524,6 +527,47 @@
     await canvas.findByText('設定（バージョン 4）')
     await expect(canvas.getByDisplayValue(/Updated prompt/)).toHaveAccessibleName('設定（JSON）')
     await expect(canvas.getByRole('row', { name: /^4 .*Workspace save/ })).toBeVisible()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Observed versions refresh a dirty detail"
+  asChild
+  beforeEach={() => {
+    polled = { desiredVersion: 3, appliedVersion: 3 }
+    const reset = versionAfterSave(
+      () => polled?.desiredVersion === 4,
+      () => polled,
+    )
+    return () => {
+      polled = undefined
+      reset()
+    }
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const editor = await canvas.findByRole('textbox', { name: '設定（JSON）' })
+    const memo = canvas.getByRole('textbox', { name: 'メモ' })
+    await userEvent.clear(editor)
+    await userEvent.type(editor, 'unsaved')
+    await userEvent.type(memo, 'operator memo')
+    const desired = holdNextRead()
+    try {
+      polled = { desiredVersion: 4, appliedVersion: 3 }
+      await waitFor(() => expect(desired.waiting).toHaveBeenCalledOnce())
+      polled = { desiredVersion: 4, appliedVersion: 4 }
+      await tick()
+    } finally {
+      desired.release()
+    }
+    await canvas.findByText('適用済み 4 / 最新 4')
+    await canvas.findByText('最新の設定はバージョン 4 です')
+    await canvas.findByRole('row', { name: /^4 .*Workspace save/ })
+    await expect(editor).toHaveValue('unsaved')
+    await expect(memo).toHaveValue('operator memo')
+    await canvas.findByText('設定（バージョン 3）')
   }}
 >
   {@render screen()}
@@ -1659,10 +1703,7 @@
     await userEvent.type(slug, '-notes')
     await userEvent.click(submit)
     await waitFor(() =>
-      expect(renameAgent).toHaveBeenCalledExactlyOnceWith({
-        agentId: ids.kodama,
-        slug: 'assistant-notes',
-      }),
+      expect(renameAgent.mock.calls).toEqual([[{ agentId: ids.kodama, slug: 'assistant-notes' }]]),
     )
     await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
   }}

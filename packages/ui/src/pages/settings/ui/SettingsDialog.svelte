@@ -41,15 +41,20 @@
   import ConsistencyPanel from './ConsistencyPanel.svelte'
   import CredentialsPanel from './CredentialsPanel.svelte'
   import UsagePanel from './UsagePanel.svelte'
+  import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
 
   let {
     workspaceSaves = 0,
+    observedAgent,
     onregistrychange,
     oncredentialchange,
     onconfigchange,
   }: {
     workspaceSaves?: number
+    observedAgent?: (
+      id: string,
+    ) => Pick<AgentSummary, 'desiredVersion' | 'appliedVersion'> | undefined
     onregistrychange?: () => void
     oncredentialchange?: () => void
     onconfigchange?: (id: string) => void
@@ -110,8 +115,15 @@
   $effect(() => {
     if (visibleRevision !== undefined) untrack(() => void registryReads.refresh())
   })
+  const observed = $derived(open && agentId ? observedAgent?.(agentId) : undefined)
+  // A poll with unchanged versions must not trigger another detail read.
+  const detailRevision = $derived(
+    visibleRevision === undefined
+      ? undefined
+      : `${visibleRevision}:${observed?.desiredVersion}:${observed?.appliedVersion}`,
+  )
   $effect(() => {
-    const id = visibleRevision !== undefined ? agentId : undefined
+    const id = detailRevision !== undefined ? agentId : undefined
     if (id) untrack(() => void configReads.refresh(id))
   })
 
