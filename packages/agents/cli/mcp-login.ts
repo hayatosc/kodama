@@ -106,8 +106,10 @@ export async function loginMcp(options: {
     )
       return reject()
     const code = url.searchParams.get('code')
-    const denied = url.searchParams.has('error')
+    const error = url.searchParams.get('error')
+    const denied = error !== null
     if (
+      error === '' ||
       (denied && code !== null) ||
       (!denied && (!code || code.length > 8_192)) ||
       ['code', 'error', 'iss'].some((key) => url.searchParams.getAll(key).length > 1)
