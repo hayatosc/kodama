@@ -149,6 +149,24 @@ it.each([
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it('keeps the current login usable after a denial with missing or stale state', async () => {
+  const { start, callback } = await started()
+  const fetch = provider(token)
+  const denial = new URL(callback)
+  denial.search = '?error=access_denied'
+  for (const state of [undefined, 'earlier-login']) {
+    if (state) denial.searchParams.set('state', state)
+    await expect(
+      finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: denial.href }),
+    ).rejects.toThrow('credential_login: state_mismatch')
+  }
+  expect(fetch).not.toHaveBeenCalled()
+  await expect(
+    finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.href }),
+  ).resolves.toMatchObject({ kind: 'oauth_subscription' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
 it.each([{ nonce: 'wrong' }, { exp: 0 }, { iss: 'other' }, { aud: 'other' }, { azp: 'other' }])(
   'preserves the current credential after invalid ID-token claims %j',
   async (change) => {

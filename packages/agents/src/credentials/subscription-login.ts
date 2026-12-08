@@ -264,10 +264,10 @@ function authorization(
   const expected = new URL(REDIRECT_URI)
   if (url.origin !== expected.origin || url.pathname !== expected.pathname)
     throw failed('wrong_redirect')
+  if (url.searchParams.get('state') !== pending.state) throw failed('state_mismatch')
   if (url.searchParams.has('error')) throw failed('authorization_rejected')
   const code = url.searchParams.get('code')
   if (!code) throw failed('missing_code')
-  if (url.searchParams.get('state') !== pending.state) throw failed('state_mismatch')
   const clientId = url.searchParams.get('client_id')?.trim() || pending.clientId
   if (!clientId) throw failed('missing_client_id')
   if (pending.clientId !== undefined && clientId !== pending.clientId)
