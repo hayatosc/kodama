@@ -299,11 +299,14 @@ it('preserves the first revocation and one audit for concurrent retries', async 
     provider: 'openai',
     secret: 'sk-concurrent-test-1234',
   })
+  const { agents } = await credentialCoverage(call, credential.credentialId)
   const results = await Promise.all([
     revokeCredential(call, credential.credentialId),
     revokeCredential({ ...call, now: call.now + 1000 }, credential.credentialId),
   ])
-  expect(results[0]).toEqual(results[1])
+  expect(results.map((result) => result.affectedAgents)).toEqual(
+    expect.arrayContaining([[], agents]),
+  )
   const row = await findCredentialById(db, credential.credentialId)
   expect([call.now, call.now + 1000]).toContain(row?.revokedAt)
   await revokeCredential({ ...call, now: call.now + 2000 }, credential.credentialId)
@@ -402,5 +405,34 @@ it('refuses a reviewed revocation when agent identities swap immediately before 
     affectedAgents: [],
   })
   expect(await findCredentialById(db, credentialId)).toEqual(after)
+  expect(await listAuditByTarget(db, { targetId: credentialId })).toHaveLength(2)
+})
+
+it('reports unconditional revocation coverage from the batch that erased the credential', async () => {
+  const { call } = caller()
+  const provider = 'xai'
+  const settings = defaultAgentSettings(env)
+  settings.model = { provider, modelId: 'test-model' }
+  const first = await newAgentId(uuidv7(), settings)
+  const second = await newAgentId(uuidv7(), settings)
+  await updateAgentStatus(db, { agentId: second, status: 'deleting' })
+  const { credentialId } = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider,
+    secret: 'cli-review-fixture',
+  })
+  const before = (await credentialCoverage(call, credentialId)).agents
+  expect(before).toContain(first)
+  expect(before).not.toContain(second)
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    await updateAgentStatus(db, { agentId: first, status: 'deleting' })
+    await updateAgentStatus(db, { agentId: second, status: 'active' })
+    return batch(statements)
+  })
+  expect(await revokeCredential(call, credentialId)).toMatchObject({
+    affectedAgents: before.map((id) => (id === first ? second : id)).sort(),
+  })
+  expect(await revokeCredential(call, credentialId)).toMatchObject({ affectedAgents: [] })
   expect(await listAuditByTarget(db, { targetId: credentialId })).toHaveLength(2)
 })

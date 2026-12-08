@@ -23,6 +23,7 @@ import {
   listProviderCredentials,
   revocationAuditStatement,
   revokeCredentialStatement,
+  revokeWithCoverage,
 } from './vault.repository.ts'
 import { credentialInsert, credentialMetadata } from './vault.service.ts'
 
@@ -166,7 +167,7 @@ export async function credentialCoverage(
 async function commitRevocation(
   call: ManagementCall,
   credential: CredentialCoverage['credential'],
-  reviewedAgents?: readonly string[],
+  reviewedAgents: readonly string[],
 ) {
   const { credentialId } = credential
   const [update] = await runBatch(call.db, [
@@ -180,9 +181,17 @@ async function commitRevocation(
 
 /** Revoke without an impact precondition (CLI); repeating a revocation is a no-op. */
 export async function revokeCredential(call: ManagementCall, credentialId: string) {
-  const coverage = await credentialCoverage(call, credentialId)
-  if (coverage.credential.status !== 'revoked') await commitRevocation(call, coverage.credential)
-  return { credentialId, status: 'revoked' as const, affectedAgents: coverage.agents }
+  const row = await credentialRow(call, credentialId)
+  const affectedAgents =
+    row.status === 'revoked'
+      ? undefined
+      : await revokeWithCoverage(call.db, row.provider, {
+          credentialId,
+          at: call.now,
+          source: call.source,
+        })
+  if (affectedAgents) await invalidateProvider(call, row.provider)
+  return { credentialId, status: 'revoked' as const, affectedAgents: affectedAgents ?? [] }
 }
 
 /** Only the reviewed agent set authorizes this write. A mismatch returns a new review, not a retry. */

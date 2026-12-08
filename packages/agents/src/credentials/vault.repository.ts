@@ -239,6 +239,20 @@ export function revocationAuditStatement(
   return prepareQuery(db, queries.insertRevocationAudit, params)
 }
 
+/** Unconditional CLI revocation reports only the agents affected by the winning write. */
+export async function revokeWithCoverage(
+  db: ManagementDb,
+  provider: string,
+  params: { credentialId: string; at: number; source: 'operator' | 'system' },
+): Promise<string[] | undefined> {
+  const [coverage, update] = await db.batch<{ agentId: string }>([
+    prepareQuery(db, queries.listProviderAgents, { provider }),
+    revokeCredentialStatement(db, params.credentialId, params.at),
+    revocationAuditStatement(db, params),
+  ])
+  return update?.meta.changes ? coverage?.results.map((row) => row.agentId) : undefined
+}
+
 /** Prepare a statement revoking whatever credential `provider` has, so a new one can replace it. */
 export function revokeProviderCredentialsStatement(
   db: ManagementDb,
