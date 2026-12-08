@@ -63,7 +63,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
   const supersede = writingTool(deps, {
     name: 'memory_supersede',
     description:
-      'Replace an active record by id and revision. Agent consolidation may keep kind and content unchanged to adjust only importance.',
+      'Replace an active record in the job scope by id and revision. Agent consolidation may keep kind and content unchanged to adjust only importance.',
     parameters: Type.Object({
       oldId: Type.String(),
       oldRevision: Type.Integer({ minimum: 1 }),

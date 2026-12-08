@@ -29,7 +29,8 @@ export const IMPORTANCE = Type.Optional(Type.Number({ minimum: 0, maximum: 1 }))
 export const OVERRIDES = Type.Optional(
   Type.String({
     minLength: 1,
-    description: 'ID of a shared record this agent record replaces for the agent only',
+    description:
+      'ID of a shared default with required=false that this record replaces for this agent only',
   }),
 )
 /** An entry ID an extract job cites as evidence. */
@@ -49,7 +50,7 @@ export function formatRecords(records: readonly MemoryRecord[]): string {
     .map(
       (record) =>
         `- id=${record.id} revision=${record.revision} scope=${record.scope} kind=${record.kind}` +
-        ` entries<=${record.sourceEntryTo ?? '-'}: ${record.content}`,
+        ` required=${record.required} entries<=${record.sourceEntryTo ?? '-'}: ${record.content}`,
     )
     .join('\n')
 }
@@ -64,6 +65,9 @@ export function describe(result: OperationResult & { replayed: boolean }): strin
     case 'stale':
       return 'stale: the record rests on newer entries; the candidate was declined'
     case 'conflict':
+      if (result.reason === 'other_scope') {
+        return 'conflict (other_scope): do not retry against this record. For an agent-specific exception to a shared default returned by memory_search with required=false, use memory_write with overrides set to its id. Never override a required shared record.'
+      }
       return `conflict (${result.reason}): search again and retry against the current record`
   }
 }

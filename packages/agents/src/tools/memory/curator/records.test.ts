@@ -214,6 +214,50 @@ describe('memory_invalidate', () => {
   })
 })
 
+it('recovers from other_scope by writing a private exception to an optional shared default', async () => {
+  const owner = uuidv7()
+  const shared = { scope: 'shared:global', kind: 'instruction', sourceAgentId: 'memory' } as const
+  const defaultText = 'Write the changelog in English'
+  const requiredText = 'Include the date in the changelog'
+  const content = 'Write the changelog in Japanese'
+  const optional = await write({ ...shared, content: defaultText })
+  const required = await write({ ...shared, content: requiredText, required: true })
+
+  const { outputs } = await runScriptedJob(
+    { kind: 'remember', sourceAgentId: owner, sourceEntries: { from: 1, to: 1 }, content },
+    [
+      { name: 'memory_search', arguments: { query: 'changelog' } },
+      {
+        name: 'memory_supersede',
+        arguments: { oldId: optional, oldRevision: 1, kind: 'instruction', content },
+      },
+      { name: 'memory_write', arguments: { kind: 'instruction', content, overrides: optional } },
+    ],
+  )
+  const lines = outputs[0]?.split('\n') ?? []
+  expect(lines.find((line) => line.includes(`id=${optional}`))).toContain('required=false')
+  expect(lines.find((line) => line.includes(`id=${required}`))).toContain('required=true')
+  expect(outputs[1]).toContain('other_scope')
+  expect(outputs[1]).toContain('memory_write')
+  expect(outputs[1]).toContain('overrides')
+  expect(outputs[1]).toContain('required=false')
+  expect(outputs[1]).not.toContain('search again and retry')
+  expect(outputs[2]).toMatch(/^applied /)
+  expect(await record(outputs[2]?.slice('applied '.length) ?? '')).toMatchObject({
+    scope: `agent:${owner}`,
+    content,
+    overrides: optional,
+  })
+  expect(await record(optional)).toMatchObject({ status: 'active', revision: 1 })
+  const local = await renderedAlwaysLoaded(owner, ['global'])
+  expect(local).toContain(content)
+  expect(local).toContain(requiredText)
+  expect(local).not.toContain(defaultText)
+  const peer = await renderedAlwaysLoaded(uuidv7(), ['global'])
+  expect(peer).toContain(defaultText)
+  expect(peer).not.toContain(content)
+})
+
 describe('consolidation tools', () => {
   const day = '2026-10-02'
   const remember = (sourceAgentId: string): MemoryJob => ({
