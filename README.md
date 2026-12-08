@@ -119,11 +119,13 @@ default models' providers.
 its slug, or a unique UUID prefix, and it retains its
 conversation in local Durable Object storage.
 `send` prints assistant text as it arrives and exits nonzero on model failure or
-an interrupted stream. Request IDs appear on stderr. To retry a delivery without
-duplicating input, pass the original ID and identical content:
+an interrupted stream. Request IDs appear on stderr. For a retryable send, use the full agent UUID
+and choose an explicit request ID before the first attempt. Repeat the command unchanged; a slug
+can be reassigned:
 
 ```sh
-pnpm agent send assistant "Hello!" --request-id my-test-1
+# Set agentId to the full UUID from pnpm agent list.
+pnpm agent send "$agentId" "Hello!" --request-id my-test-1
 pnpm agent send assistant "Change direction." --steer
 pnpm agent send assistant "Hello!" --events
 pnpm agent --help

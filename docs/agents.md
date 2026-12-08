@@ -1411,7 +1411,8 @@ pnpm agent resume second
 pnpm agent archive second
 pnpm agent restore second
 pnpm agent delete second
-pnpm agent send assistant "Hello!" --request-id my-test-1
+# Set agentId to the full UUID from pnpm agent list.
+pnpm agent send "$agentId" "Hello!" --request-id my-test-1
 pnpm agent send assistant "Change direction." --steer
 pnpm agent send assistant "Hello!" --events
 pnpm agent --help
@@ -1447,7 +1448,9 @@ The CLI works like this:
   credential unless the provider already uses that key, before seeding. Keep input files outside the repository with mode 0600.
 - The same agent keeps its conversation in local Durable Object storage.
 - `send` prints assistant text as it arrives, prints request IDs on stderr, and exits nonzero on a
-  model failure or an interrupted stream. `--events` prints the JSON events instead.
+  model failure or an interrupted stream. `--events` prints the JSON events instead. To retry
+  safely, use a full agent UUID and `--request-id` from the first attempt, then repeat the
+  command unchanged. Request IDs are per agent; a slug can be reassigned.
 - `notifications` returns newest-first JSON pages, with an exclusive `nextBefore` cursor for
   `--before`. `--unread` filters agent-wide unread metadata; `--limit` is 1–100 (default 50).
   `notification-read <agent> <seq>` acknowledges exactly one sequence, idempotently, without

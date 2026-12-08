@@ -269,10 +269,10 @@ describe('toCommand', () => {
 
   it('reads a message with its request ID, steering, and event output', () => {
     expect(
-      command(['send', 'assistant', 'Hello'], { 'request-id': 'r1', steer: true, events: true }),
+      command(['send', agentId, 'Hello'], { 'request-id': 'r1', steer: true, events: true }),
     ).toEqual({
       action: 'send',
-      agentRef: 'assistant',
+      agentRef: agentId,
       message: { requestId: 'r1', content: 'Hello', whenBusy: 'steer' },
       events: true,
     })

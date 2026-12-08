@@ -44,7 +44,8 @@ export const USAGE = `Usage:
   pnpm agent credentials login --provider openai
   pnpm agent credentials list
   pnpm agent credentials revoke <credential-id>
-  pnpm agent send <agent> "message" [--request-id ID] [--steer] [--events]
+  pnpm agent send <agent> "message" [--steer] [--events]
+  pnpm agent send <agent-uuid> "message" --request-id ID [--steer] [--events]
   pnpm agent attention <agent>
   pnpm agent snapshot <agent>
   pnpm agent notifications <agent> [--before SEQ] [--limit N] [--unread]
@@ -61,7 +62,8 @@ Start pnpm dev:agents in another terminal first (localhost:5173).
 <agent> is a UUID, a slug, or a unique UUID prefix; the seed creates the
 first agent, slug assistant. Register a key or log in, then seed before sending.
 The same agent continues its conversation. --events prints JSON events.
-Retry a send with the same request ID and content to avoid duplicate input.
+For a retryable send, use the full agentId from list and --request-id from the first
+attempt. Repeat the command unchanged; a slug may later name a different agent.
 Tools replaces the optional tool list; omit names to disable all. For retryable edits,
 use the full agentId and both flags from the first attempt (N is desiredVersion from list).
 Repeat the command unchanged.
@@ -353,8 +355,9 @@ export function toCommand(
     throw new Error('Unexpected arguments; quote the message and see pnpm agent --help')
   }
   if (action === 'seed') return { action }
-  const agentRef = parseAgentRef(rawAgentRef)
-  if (action !== 'send') return { action, agentRef }
+  if (action !== 'send') return { action, agentRef: parseAgentRef(rawAgentRef) }
+  const agentRef =
+    values['request-id'] === undefined ? parseAgentRef(rawAgentRef) : parseAgentId(rawAgentRef)
   const message = parseMessage({
     requestId: values['request-id'] ?? newRequestId(),
     content,

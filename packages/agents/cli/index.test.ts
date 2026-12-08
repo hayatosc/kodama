@@ -361,9 +361,16 @@ describe('CLI entrypoint', () => {
     expect(process.exitCode).toBe(1)
   })
 
+  it.each(['assistant', '0190a8e2'])('rejects retryable sends to %s before HTTP', async (ref) => {
+    await run('send', ref, 'Hello', '--request-id', 'r1')
+    expect(process.exitCode).toBe(1)
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('UUID'))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('rejects a missing stream', async () => {
     fetchMock.mockResolvedValue(new Response(null))
-    await run('send', 'assistant', 'Hello', '--request-id', 'r1')
+    await run('send', 'assistant', 'Hello')
     expect(console.error).toHaveBeenCalledWith('Missing agent response stream')
     expect(process.exitCode).toBe(1)
   })
@@ -371,15 +378,16 @@ describe('CLI entrypoint', () => {
   it('sends the message and prints streamed events', async () => {
     const event = { type: 'submission', record: { status: 'done' } }
     fetchMock.mockResolvedValue(new Response(`data: ${JSON.stringify(event)}\n\n`))
-    await run('send', 'assistant', 'Hello', '--request-id', 'r1', '--steer', '--events')
+    const id = '0190a8e2-5f1c-7a3b-8c4d-123456789abc'
+    await run('send', id, 'Hello', '--request-id', 'r1', '--steer', '--events')
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://127.0.0.1:5173/cli/send/assistant',
+      `http://127.0.0.1:5173/cli/send/${id}`,
       expect.objectContaining({
         body: JSON.stringify({ requestId: 'r1', content: 'Hello', whenBusy: 'steer' }),
       }),
     )
     expect(writeMock).toHaveBeenCalledWith(`${JSON.stringify(event)}\n`)
-    expect(console.error).toHaveBeenCalledWith('Completed. History: pnpm agent snapshot assistant')
+    expect(console.error).toHaveBeenCalledWith(`Completed. History: pnpm agent snapshot ${id}`)
     expect(process.exitCode).toBeUndefined()
   })
 })
