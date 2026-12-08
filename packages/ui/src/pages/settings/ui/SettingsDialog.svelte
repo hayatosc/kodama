@@ -108,12 +108,11 @@
   // Forward can restore the mounted editor before a flushed workspace save has finished.
   const visibleRevision = $derived(open ? workspaceSaves : undefined)
   $effect(() => {
-    if (visibleRevision !== undefined) {
-      untrack(() => {
-        void registryReads.refresh()
-        if (agentId) void configReads.refresh(agentId)
-      })
-    }
+    if (visibleRevision !== undefined) untrack(() => void registryReads.refresh())
+  })
+  $effect(() => {
+    const id = visibleRevision !== undefined ? agentId : undefined
+    if (id) untrack(() => void configReads.refresh(id))
   })
 
   $effect(() => {

@@ -137,7 +137,13 @@
     const query = agentConfig(ids.kodama)
     const initial = query.current
     if (!initial?.config) throw new Error('Missing working agent config')
-    const saved = { ...initial, config: { ...initial.config, version: initial.config.version + 1 } }
+    const config = {
+      ...initial.config,
+      version: initial.config.version + 1,
+      settings: { ...initial.config.settings, systemPrompt: 'Updated prompt' },
+      comment: 'Workspace save',
+    }
+    const saved = { ...initial, config, history: [config, ...initial.history] }
     let current = $state.raw(initial)
     agentConfig.mockReturnValue({
       ...query,
@@ -465,6 +471,26 @@
     await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
     await expect(await editor()).toHaveValue('unfinished')
     await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('operator memo')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Refresh cached agent detail from the list"
+  asChild
+  beforeEach={pendingWorkspaceSave}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('設定（バージョン 3）')
+    await leaveSettings(canvas.getByRole('dialog'))
+    workspaceSaves++
+    await userEvent.click(await canvas.findByRole('button', { name: '設定を開く' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
+    await canvas.findByText('設定（バージョン 4）')
+    await expect(canvas.getByDisplayValue(/Updated prompt/)).toHaveAccessibleName('設定（JSON）')
+    await expect(canvas.getByRole('row', { name: /^4 .*Workspace save/ })).toBeVisible()
   }}
 >
   {@render screen()}
