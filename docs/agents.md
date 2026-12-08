@@ -592,8 +592,9 @@ interface AgentSettings {
 
 A new agent's version 1 holds the defaults of its creation: the model `DEFAULT_MODEL_PROVIDER` and
 `DEFAULT_MODEL_ID` from `cloudflare.config.ts`, the prompt `DEFAULT_SYSTEM_PROMPT` in
-`src/control-plane/config.ts`, thinking off, `web_search`, `web_fetch`, `mcp_registration`,
-and `send_outbox` enabled, `sharedSpaces` `["global"]`, and both memory policies on. Changing the defaults later changes no existing agent.
+`src/control-plane/config.ts`, thinking off, `sharedSpaces` `["global"]`, and both memory policies on.
+The enabled tools are `web_search`, `web_fetch`, `mcp_registration`, `send_outbox`, and `create_agent`.
+`create_agent` defaults to `ask`. Changing the defaults later changes no existing agent.
 
 ### Configuration versions
 
