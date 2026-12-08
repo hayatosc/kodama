@@ -1,11 +1,11 @@
 /** The revocation dialog confirms only what its latest opening read. @module */
 
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test, vi } from 'vite-plus/test'
 import { createRevokeReview, type RevokeReads } from './revoke.svelte.js'
 
 type Coverage = Awaited<ReturnType<RevokeReads['coverage']>>
 
-const coverage: Coverage = { agents: ['a', 'b'] }
+const coverage: Coverage = { credential: { status: 'active' }, agents: ['a', 'b'] }
 
 /** Reads that answer only when the test says so, in the order the test chooses. */
 function heldReads() {
@@ -21,17 +21,31 @@ function heldReads() {
 }
 
 describe('createRevokeReview', () => {
+  test('dismisses an already revoked credential without offering any revocation', async () => {
+    const { reads, coverageReads } = heldReads()
+    const onrevoked = vi.fn()
+    const review = createRevokeReview(reads, onrevoked)
+    const opened = review.open('replaced')
+    coverageReads[0]?.resolve({ credential: { status: 'revoked' }, agents: [] })
+    await opened
+    expect(review.credentialId).toBeUndefined()
+    expect(review.agents).toBeUndefined()
+    expect(onrevoked).toHaveBeenCalledOnce()
+  })
+
   test('keeps confirmation off after a close and reopen until the second read finishes', async () => {
     const { reads, coverageReads } = heldReads()
-    const review = createRevokeReview(reads)
+    const onrevoked = vi.fn()
+    const review = createRevokeReview(reads, onrevoked)
     const first = review.open('k')
     review.close()
     const second = review.open('k')
     expect(review.agents).toBeUndefined()
 
     // The first opening's read finishes after the reopen.
-    coverageReads[0]?.resolve(coverage)
+    coverageReads[0]?.resolve({ credential: { status: 'revoked' }, agents: [] })
     await first
+    expect(onrevoked).not.toHaveBeenCalled()
     expect(review.credentialId).toBe('k')
     expect(review.agents).toBeUndefined()
 
@@ -42,7 +56,7 @@ describe('createRevokeReview', () => {
 
   test('shows nothing to confirm while closed, even when a read finishes later', async () => {
     const { reads, coverageReads } = heldReads()
-    const review = createRevokeReview(reads)
+    const review = createRevokeReview(reads, vi.fn())
     const opened = review.open('k')
     review.close()
     coverageReads[0]?.resolve(coverage)
@@ -52,11 +66,14 @@ describe('createRevokeReview', () => {
   })
 
   test('confirms nothing when the coverage cannot be read', async () => {
-    const review = createRevokeReview({
-      coverage: async () => {
-        throw new Error('unreachable')
+    const review = createRevokeReview(
+      {
+        coverage: async () => {
+          throw new Error('unreachable')
+        },
       },
-    })
+      vi.fn(),
+    )
     await review.open('k')
     expect(review.credentialId).toBe('k')
     expect(review.agents).toBeUndefined()
@@ -65,12 +82,15 @@ describe('createRevokeReview', () => {
 
   test('clears a failed read when the dialog opens again', async () => {
     let fail = true
-    const review = createRevokeReview({
-      coverage: async () => {
-        if (fail) throw new Error('unreachable')
-        return coverage
+    const review = createRevokeReview(
+      {
+        coverage: async () => {
+          if (fail) throw new Error('unreachable')
+          return coverage
+        },
       },
-    })
+      vi.fn(),
+    )
     await review.open('k')
     fail = false
     await review.open('k')

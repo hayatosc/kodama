@@ -161,7 +161,7 @@ export const reauthCredentialRows: CredentialMetadata[] = credentialRows.map((ro
 
 /** The agents whose model uses each credential's provider, as `credentialCoverage` returns it. */
 export function coverageOf(credentialId: string): CredentialCoverage {
-  const found = credentialRows.find((row) => row.credentialId === credentialId)
+  const found = scenario.credentials.find((row) => row.credentialId === credentialId)
   if (!found) throw new Error(`No mock credential ${credentialId}`)
   const agents =
     found.status === 'revoked'

@@ -48,7 +48,13 @@
   let provider = $state('openai')
   let secret = $state('')
   let registering = $state(false)
-  const review = createRevokeReview({ coverage: (credentialId) => readCoverage(credentialId) })
+  const review = createRevokeReview({ coverage: readCoverage }, () => {
+    void credentialReads.refresh().then(() => {
+      toast('この認証情報はすでに失効しています', {
+        description: '登録済みの認証情報をもう一度確認してください。',
+      })
+    })
+  })
   let revokingNow = $state(false)
   let login: SubscriptionLogin | undefined = $state()
 
@@ -258,7 +264,9 @@
                   <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
                   <AlertDialog.Action
                     variant="destructive"
-                    disabled={revokingNow || review.agents === undefined}
+                    disabled={revokingNow ||
+                      review.credentialId !== credential.credentialId ||
+                      review.agents === undefined}
                     onclick={() => void revoke(credential)}
                   >
                     失効

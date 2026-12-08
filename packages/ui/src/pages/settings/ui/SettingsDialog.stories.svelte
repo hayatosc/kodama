@@ -111,6 +111,24 @@
     }
   }
 
+  /** The stale list stays mounted until the revoked coverage response triggers a reread. */
+  function replacedCredential() {
+    useSettings({})
+    revokeCredential.mockClear()
+    const query = credentials()
+    let visible = $state.raw(credentialRows)
+    credentials.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        visible = scenario.credentials
+      },
+    })
+    return () => credentials.mockReset()
+  }
+
   /** The mounted query publishes a new version only when read after the simulated save. */
   function versionAfterSave(committed: () => boolean) {
     useSettings({})
@@ -739,6 +757,37 @@
     const [first] = await canvas.findAllByRole('button', { name: '失効' })
     if (first === undefined) throw new Error('No revoke button')
     await userEvent.click(first)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Review a replacement before revoking"
+  asChild
+  beforeEach={replacedCredential}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const list = within(await canvas.findByRole('region', { name: '登録済みの認証情報' }))
+    const row = await list.findByRole('row', { name: /anthropic/ })
+    const old = credentialRows.find((credential) => credential.provider === 'anthropic')
+    if (!old) throw new Error('Missing credential')
+    const replacement = { ...old, credentialId: crypto.randomUUID(), createdAt: Date.now() }
+    scenario.credentials = [replacement, { ...old, status: 'revoked' }]
+    await userEvent.click(within(row).getByRole('button', { name: '失効' }))
+    await waitFor(() => expect(row).not.toBeInTheDocument())
+    await expect(canvas.queryByRole('alertdialog')).toBeNull()
+    await expect(await canvas.findByText('この認証情報はすでに失効しています')).toBeVisible()
+    await expect(revokeCredential).not.toHaveBeenCalled()
+    const fresh = await list.findByRole('row', { name: /anthropic/ })
+    await userEvent.click(within(fresh).getByRole('button', { name: '失効' }))
+    const confirm = within(await canvas.findByRole('alertdialog')).getByRole('button', {
+      name: '失効',
+    })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await userEvent.click(confirm)
+    await expect(revokeCredential).toHaveBeenCalledOnce()
+    await expect(revokeCredential).toHaveBeenCalledWith(replacement.credentialId)
   }}
 >
   {@render screen()}

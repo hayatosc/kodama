@@ -11,11 +11,14 @@ import type { CredentialCoverage } from '@kodama/agents/protocol'
 
 /** A fresh read of the dialog's input, answering its own call only, never from a cache. */
 export interface RevokeReads {
-  coverage(credentialId: string): Promise<Pick<CredentialCoverage, 'agents'>>
+  coverage(credentialId: string): Promise<{
+    credential: Pick<CredentialCoverage['credential'], 'status'>
+    agents: CredentialCoverage['agents']
+  }>
 }
 
 /** The revocation dialog's state over `reads`. */
-export function createRevokeReview(reads: RevokeReads) {
+export function createRevokeReview(reads: RevokeReads, onrevoked: () => void) {
   const runs = latestOnly()
   let credentialId: string | undefined = $state()
   let agents: readonly string[] | undefined = $state()
@@ -44,7 +47,11 @@ export function createRevokeReview(reads: RevokeReads) {
       failure = undefined
       try {
         const coverage = await reads.coverage(id)
-        if (runs.isLatest(run)) agents = coverage.agents
+        if (!runs.isLatest(run)) return
+        if (coverage.credential.status === 'revoked') {
+          credentialId = undefined
+          onrevoked()
+        } else agents = coverage.agents
       } catch (error) {
         if (runs.isLatest(run)) failure = error
       }
