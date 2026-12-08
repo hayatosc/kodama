@@ -17,7 +17,8 @@ const TRAILING_FOOTNOTE_REFERENCE = /\[\^[\w-]{1,200}\]$/
 const LINK_DEFINITION = /^ {0,3}\[[^\]]+\]:/m
 const HTML_OPEN_TAG = /<([A-Za-z][\w:-]*)[\s>/]/
 const LINE_BREAKS = /\r\n|\r/g
-const FENCE = /^[ \t]{0,3}(`{3,}|~{3,})/
+const OPENING_FENCE = /^[ \t]{0,3}(`{3,}|~{3,})/
+const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 const TABLE_DELIMITER_ROW = /^\|?[ \t]*:?-{1,}:?[ \t]*(\|[ \t]*:?-{1,}:?[ \t]*)*\|?$/
 
 /** How much of a grown text is searched again: a footnote label is at most 200 characters. */
@@ -268,8 +269,8 @@ export function parseMarkdownIntoBlocks(markdown: string): readonly string[] {
 export function hasIncompleteCodeFence(block: string): boolean {
   let marker: string | undefined
   let length = 0
-  for (const line of block.split('\n')) {
-    const fence = FENCE.exec(line)?.[1]
+  for (const line of block.split(/\r\n?|\n/)) {
+    const fence = (marker === undefined ? OPENING_FENCE : CLOSING_FENCE).exec(line)?.[1]
     if (fence === undefined) continue
     if (marker === undefined) {
       marker = fence[0]

@@ -64,7 +64,16 @@ describe('hasIncompleteCodeFence', () => {
     expect(hasIncompleteCodeFence('```ts\nconst a\n```')).toBe(false)
     expect(hasIncompleteCodeFence('````\n```\n')).toBe(true)
     expect(hasIncompleteCodeFence('~~~\na\n~~~')).toBe(false)
+    expect(hasIncompleteCodeFence('~~~\r\na\r\n~~~ \t\r\n')).toBe(false)
     expect(hasIncompleteCodeFence('段落')).toBe(false)
+  })
+
+  test.each(['~~~', '```'])('only spaces and tabs may follow a closing %s fence', (fence) => {
+    for (const suffix of ['js', ' \tcontent', '\u00a0']) {
+      const partial = `${fence}markdown\n${fence}${suffix}`
+      expect(hasIncompleteCodeFence(partial)).toBe(true)
+      expect(hasIncompleteCodeFence(`${partial}\n${fence} \t`)).toBe(false)
+    }
   })
 })
 
