@@ -6,9 +6,8 @@ import type { UsageQuery, UsageReport } from '../protocol.ts'
 import type { ManagementDb } from './db.ts'
 import {
   findUsageIngestion,
-  getUsageFreshnessRow,
   insertUsageIngestionIgnoreStatement,
-  listUsageGroupRows,
+  readUsageSnapshot,
   updateUsageIngestionStatement,
   upsertUsageDailyStatement,
   usageIngestionFence,
@@ -62,8 +61,7 @@ export async function readUsage(
   query: UsageQuery & { limit: number },
   now: number,
 ): Promise<UsageReport> {
-  const rows = await listUsageGroupRows(db, query)
-  const freshness = await getUsageFreshnessRow(db, now - 26 * 3_600_000)
+  const { rows, freshness } = await readUsageSnapshot(db, query, now - 26 * 3_600_000)
   const groups = rows.slice(0, query.limit).map(toUsageGroup)
   return {
     groups,
