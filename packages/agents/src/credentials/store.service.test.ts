@@ -1,6 +1,7 @@
 /** Provider resolution, live revocation and replacement, and lease-protected modifications. @module */
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createAgentModels } from '../control-plane/models.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
@@ -87,6 +88,57 @@ it('resolves only the provider credential and checks status even with a warm cac
 })
 
 describe('OAuth resolution', () => {
+  it.each([undefined, 'next-refresh-token'])(
+    'authenticates a short-lived subscription with exactly one exchange (rotation: %s)',
+    async (refreshToken) => {
+      const { store, advance, primary } = await fixture('oauth_subscription')
+      advance(600_000)
+      vi.spyOn(Date, 'now').mockReturnValue(601_000)
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        Response.json({
+          access_token: 'short-lived-fixture',
+          token_type: 'Bearer',
+          expires_in: 420,
+          ...(refreshToken ? { refresh_token: refreshToken } : {}),
+        }),
+      )
+      const models = createAgentModels(store)
+      await expect(models.getAuth('openai')).resolves.toMatchObject({
+        source: 'OAuth',
+        auth: { apiKey: 'short-lived-fixture' },
+      })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(await findCredentialById(db, primary)).toMatchObject({
+        status: 'active',
+        revision: 2,
+        expiresAt: 841_000,
+        leaseId: null,
+      })
+      // Inspect the stored result under the lease without initiating another refresh.
+      await store.modify('openai', async (current) => {
+        expect(current).toMatchObject({ refresh: refreshToken ?? 'refresh-token' })
+        return undefined
+      })
+    },
+  )
+
+  it('retains rotation when the caller explicitly needs a longer-lived access token', async () => {
+    const { store, primary } = await fixture('oauth_subscription')
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        access_token: 'short-lived-fixture',
+        refresh_token: 'next-refresh-token',
+        token_type: 'Bearer',
+        expires_in: 420,
+      }),
+    )
+    await expect(
+      createAgentModels(store).getAuth('openai', { minOAuthValidityMs: 600_000 }),
+    ).rejects.toThrow('OAuth access token expires too soon')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await findCredentialById(db, primary)).toMatchObject({ status: 'active', revision: 2 })
+  })
+
   it.each([undefined, 'refresh1'])(
     'refreshes an expired cached subscription and persists refresh token %s',
     async (refreshToken) => {

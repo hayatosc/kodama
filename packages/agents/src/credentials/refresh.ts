@@ -52,8 +52,8 @@ const permanentErrors = new Set([
 export const REFRESH_REJECTED = 'credential_refresh_rejected'
 
 /** Keep refresh inside the vault lease, including Pi's five-minute preemptive auth window. */
-export function refreshDue(credential: OAuthCredential, now: number): boolean {
-  return credential.expires <= now + 5 * 60_000
+export function refreshDue(credential: OAuthCredential, now: number, minValidityMs = 0): boolean {
+  return credential.expires <= now + Math.max(5 * 60_000, minValidityMs)
 }
 
 /**

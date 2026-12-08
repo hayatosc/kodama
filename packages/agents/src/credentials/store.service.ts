@@ -5,9 +5,10 @@
  *
  * @module
  */
-import type { Credential, CredentialStore } from '@earendil-works/pi-ai'
+import type { AuthOperationOptions, Credential } from '@earendil-works/pi-ai'
 import { auditStatement } from '../control-plane/audit.service.ts'
 import type { ManagementDb } from '../control-plane/db.ts'
+import type { AgentCredentialStore } from '../control-plane/models.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { credentialFingerprint, decryptCredential, encryptCredential } from './encryption.ts'
@@ -130,9 +131,12 @@ export function createCredentialStore(
     }
   }
 
-  function scoped(observe: ObserveCredential): CredentialStore {
-    const store: CredentialStore = {
-      async read(provider, options) {
+  function scoped(observe: ObserveCredential): AgentCredentialStore {
+    const store: AgentCredentialStore = {
+      async read(
+        provider: string,
+        options?: AuthOperationOptions & { minOAuthValidityMs?: number },
+      ): Promise<Credential | undefined> {
         options?.signal?.throwIfAborted()
         const row = await selected(provider)
         if (row?.status !== 'active') throw await unavailable(provider, row)
@@ -141,7 +145,7 @@ export function createCredentialStore(
         if (cached && cached.revision !== row.revision) cache.delete(row.credentialId)
         const before = generation
         const value = cached?.revision === row.revision ? cached.value : await plaintext(row)
-        if (value.type === 'oauth' && refreshDue(value, now())) {
+        if (value.type === 'oauth' && refreshDue(value, now(), options?.minOAuthValidityMs)) {
           cache.delete(row.credentialId)
           const caller = options?.signal
           caller?.throwIfAborted()
@@ -153,7 +157,11 @@ export function createCredentialStore(
               provider,
               async (current) => {
                 // A previous lease holder may already have rotated the token.
-                if (current?.type !== 'oauth' || !refreshDue(current, now())) return undefined
+                if (
+                  current?.type !== 'oauth' ||
+                  !refreshDue(current, now(), options?.minOAuthValidityMs)
+                )
+                  return undefined
                 if (provider !== 'openai')
                   throw new Error('credential_unavailable: unsupported OAuth provider')
                 caller?.throwIfAborted()
@@ -307,6 +315,21 @@ export function createCredentialStore(
       },
       async delete() {
         throw new Error('forbidden: revoke credentials through management RPC')
+      },
+      async readOpenAIAuth(options) {
+        const value = await this.read('openai', options)
+        if (value?.type === 'oauth') {
+          // A rotation is already committed; never discard it or rotate twice for one request.
+          if (
+            options.minOAuthValidityMs === undefined
+              ? value.expires <= now()
+              : refreshDue(value, now(), options.minOAuthValidityMs)
+          )
+            throw new Error('credential_unavailable: OAuth access token expires too soon')
+          return { apiKey: value.access, source: 'OAuth' }
+        }
+        if (!value?.key) throw new Error('credential_unavailable: empty credential')
+        return { apiKey: value.key, source: 'stored credential' }
       },
     }
     return store
