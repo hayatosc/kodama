@@ -166,6 +166,18 @@ jobs:
             echo "expected revokedStays to be violated (exit 1 and 'Invariant violated'), got $refresh_await_status"
             exit 1
           fi
+          quint typecheck tools/formal/approval-await/await.qnt
+          quint test tools/formal/approval-await/await.qnt --main approval_await
+          quint run tools/formal/approval-await/await.qnt --main approval_await --backend rust --max-samples 400 --max-steps 8 --seed 1
+          set +e
+          approval_await_output=$(quint run tools/formal/approval-await/await.qnt --main approval_await_split --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant approvedWasFresh 2>&1)
+          approval_await_status=$?
+          set -e
+          printf '%s\n' "$approval_await_output"
+          if [ "$approval_await_status" -ne 1 ] || ! printf '%s\n' "$approval_await_output" | grep -q 'Invariant violated'; then
+            echo "expected approvedWasFresh to be violated (exit 1 and 'Invariant violated'), got $approval_await_status"
+            exit 1
+          fi
 
   # Keeps a single status for branch protection: it passes only when every job above passed.
   check:
