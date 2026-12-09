@@ -4,14 +4,14 @@ Model of one `mcp_oauth_transactions` row through `completeMcpOAuth`.
 
 Each action is one predicate from `packages/agents/src/mcp/authorization/queries/`:
 
-- `claimCode` and `claimDeny` are `update_claim_mcp_oauth_transaction.sql` (`status = 'pending'`).
+- `claimCode` and `claimDeny` are `update_claim_mcp_oauth_transaction.sql`. The row must be `pending`, and `expires_at` must still be in the future.
 - `send` is the token request that follows a claim. It posts the authorization code once.
 - `complete` is `update_complete_mcp_oauth_transaction.sql` (`status = 'exchanging'` and the server revision still matches).
 - `markFailed` is `update_fail_mcp_oauth_transaction.sql`.
-- `expire` is `update_expire_mcp_oauth_transaction.sql`.
+- `expire` is `update_expire_mcp_oauth_transaction.sql`. It is that time fence: a `pending` or `exchanging` row past its deadline becomes `reauth`, so a later claim does not match.
 - `rebind` is the server revision changing after the transaction was stored.
 
-A second claim does not match `pending`. A lost completion acknowledgement that finds the completed row is the `completed` state; it does not post the code again.
+A second claim does not match `pending`, and neither does a claim after `expire`. A lost completion acknowledgement that finds the completed row is the `completed` state; it does not post the code again.
 
 ## Invariants
 

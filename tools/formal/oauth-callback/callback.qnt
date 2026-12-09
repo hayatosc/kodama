@@ -26,7 +26,8 @@ module oauth_callback {
     claims' = claims,
   }
 
-  /// Claim the callback once, for a code exchange.
+  /// Claim the callback once, for a code exchange. The SQL also requires expires_at
+  /// still in the future. expire is that fence: afterwards the row is not pending.
   action claimCode: bool = all {
     phase == "pending",
     phase' = "exchanging",
@@ -35,7 +36,8 @@ module oauth_callback {
     claims' = claims + 1,
   }
 
-  /// Claim the callback once, for a denial. The code is not posted.
+  /// Claim the callback once, for a denial. The same pending and expiry fence as
+  /// claimCode. The code is not posted.
   action claimDeny: bool = all {
     phase == "pending",
     phase' = "denied",
