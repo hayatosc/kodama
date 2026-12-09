@@ -40,6 +40,46 @@ describe('normalizeUrl', () => {
   it('rejects excessive length without truncating destinations', () => {
     expect(() => normalizeUrl(`https://example.org/${'x'.repeat(4_096)}`)).toThrow('invalid_url')
   })
+
+  it('strips one trailing dot, an empty userinfo, and a host the URL parser decodes', () => {
+    expect(normalizeUrl('https://example.org./path')).toBe('https://example.org/path')
+    expect(normalizeUrl('https://@example.org/')).toBe('https://example.org/')
+    expect(normalizeUrl('https://ex%61mple.org/')).toBe('https://example.org/')
+    expect(normalizeUrl('https://example.org:0443/')).toBe('https://example.org/')
+    expect(normalizeUrl('http://example。org/')).toBe('http://example.org/')
+    expect(normalizeUrl('https://example.org\u200B.evil.com/')).toBe(
+      'https://example.org.evil.com/',
+    )
+    expect(normalizeUrl('https://example.org\uFEFF/')).toBe('https://example.org/')
+  })
+
+  it.each([
+    'http://[::]/',
+    'http://[::ffff:7f00:1]/',
+    'http://[0:0:0:0:0:ffff:169.254.169.254]/',
+    'http://[64:ff9b::7f00:1]/',
+    'http://[fe80::1%25eth0]/',
+    'http://127.1/',
+    'http://0177.0.0.1/',
+    'http://0x7f.0.0.1/',
+    'http://0/',
+    'http://8.8.8.8/',
+    'http://①②⑦.⓪.⓪.①/',
+    'http://１２７．０．０．１/',
+    'https://example.org../',
+    'http://localhost./',
+    'https://user@example.org/',
+    'https://user%40x@example.org/',
+    'http://127%2e0%2e0%2e1/',
+    'https://example.org%2eonion/',
+    'https://example.org%00.evil.com/',
+  ])('rejects the lexical form %s', (url) => {
+    expect(() => normalizeUrl(url)).toThrow('invalid_url')
+  })
+
+  it('does not treat a DNS rebinding name as a literal address', () => {
+    expect(normalizeUrl('http://127.0.0.1.nip.io/')).toBe('http://127.0.0.1.nip.io/')
+  })
 })
 
 describe('normalizeQuery', () => {

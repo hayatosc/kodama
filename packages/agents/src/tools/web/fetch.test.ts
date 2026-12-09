@@ -27,16 +27,58 @@ describe('fetchPage', () => {
       expect(result.text).not.toContain(value)
     expect(result.dnsCount).toBe(0)
   })
-  it.each(['http://example.org/', 'https://127.0.0.1/', 'https://service.internal/'])(
-    'rejects unsafe redirect to %s without a second send',
-    async (location) => {
+  it.each([
+    ['http://example.org/', 'redirect_downgrade'],
+    ['https://127.0.0.1/', 'invalid_url'],
+    ['https://service.internal/', 'invalid_url'],
+    ['//127.0.0.1/', 'invalid_url'],
+    ['http://[::1]/', 'invalid_url'],
+    ['http://[::ffff:127.0.0.1]/', 'invalid_url'],
+    ['http://2130706433/', 'invalid_url'],
+    ['http://127%2e0%2e0%2e1/', 'invalid_url'],
+  ] as const)(
+    'rejects redirect to %s as %s without a second send',
+    async (location, error) => {
       const request = vi
         .spyOn(globalThis, 'fetch')
         .mockResolvedValue(new Response(null, { status: 302, headers: { location } }))
-      await expect(fetchPage('https://example.org/')).rejects.toThrow()
+      await expect(fetchPage('https://example.org/')).rejects.toThrow(error)
       expect(request).toHaveBeenCalledTimes(1)
     },
   )
+  it('follows one public redirect and records the final URL', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(null, { status: 301, headers: { location: 'https://other.org/a#x' } }),
+      )
+      .mockResolvedValueOnce(new Response('Hello', { headers: { 'content-type': 'text/plain' } }))
+    const result = await fetchPage('https://example.org/start')
+    expect(result.finalUrl).toBe('https://other.org/a')
+    expect(result.requestedUrl).toBe('https://example.org/start')
+    expect(result.redirects).toBe(1)
+    expect(result.text).toBe('Hello')
+  })
+  it('does not follow a fourth redirect', async () => {
+    const hops = [
+      'https://a.example.org/',
+      'https://b.example.org/',
+      'https://c.example.org/',
+      'https://d.example.org/',
+    ]
+    let index = 0
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      const location = hops[index]
+      index += 1
+      return new Response(null, { status: 302, headers: location ? { location } : {} })
+    })
+    await expect(fetchPage('https://example.org/')).rejects.toThrow('too_many_redirects')
+    expect(request).toHaveBeenCalledTimes(4)
+    expect(request.mock.calls.map((call) => call[0])).not.toContain('https://d.example.org/')
+  })
+  it('rejects a redirect that names no location', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 302 }))
+    await expect(fetchPage('https://example.org/')).rejects.toThrow('invalid_redirect')
+  })
   it('returns normalized public links, without navigation or hidden ones', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
