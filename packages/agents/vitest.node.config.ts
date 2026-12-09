@@ -17,6 +17,8 @@ export const nodeTestFiles = [
   'src/credentials/refresh.test.ts',
   'src/lib/*.test.ts',
   'src/mcp/authorization/oauth-http.test.ts',
+  'src/mcp/authorization/oauth-scope.itf.test.ts',
+  'src/testing/itf-traces.test.ts',
   'src/mcp/connection/transport.test.ts',
   'src/mcp/registration/chat-tool.test.ts',
   'src/mcp/registration/definitions.test.ts',

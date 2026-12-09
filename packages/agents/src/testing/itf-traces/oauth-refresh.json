@@ -1,0 +1,2578 @@
+[
+  {
+    "seed": 1,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "send",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": true,
+          "status": "active"
+        }
+      },
+      {
+        "action": "needsReauth",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "reauth"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 2,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": false,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "stale",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "reauth"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "reauth"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 3,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 4,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "send",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": true,
+          "status": "active"
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": false,
+          "lease": "held",
+          "rotations": 0,
+          "sent": true,
+          "status": "active"
+        }
+      },
+      {
+        "action": "needsReauth",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "reauth"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "reauth"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "reauth"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 5,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 6,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "release",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 7,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 8,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 9,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 10,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 11,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 12,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "send",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": true,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": true,
+          "status": "active"
+        }
+      },
+      {
+        "action": "save",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 1,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 1,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 1,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 1,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 1,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 1,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 1,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 1,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 1,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 1,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 13,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": false,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "needsReauth",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "reauth"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "reauth"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "reauth"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 14,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 15,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "held",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "release",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 16,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "active"
+        }
+      },
+      {
+        "action": "revoke",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "exchanges": 0,
+          "fresh": true,
+          "lease": "none",
+          "rotations": 0,
+          "sent": false,
+          "status": "revoked"
+        }
+      }
+    ]
+  }
+]
