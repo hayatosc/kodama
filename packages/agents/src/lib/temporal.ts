@@ -1,9 +1,9 @@
 /**
  * Types for the native Temporal global.
  *
- * Workers expose it when the `temporal` compatibility flag is set, and by
- * default from compatibility date 2026-12-01. The agent Worker stays on
- * 2026-10-01 and sets the flag. Node 24 does not provide this global.
+ * Workers expose it by default from compatibility date 2026-12-01. The agent
+ * Worker uses 2026-12-07, the newest date workerd 1.20261207.1 supports.
+ * Node 24 does not provide this global.
  *
  * @module
  */

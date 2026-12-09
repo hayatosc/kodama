@@ -1237,9 +1237,10 @@ dates, not elapsed minutes or missed occurrences. Both directions validate the e
 round-tripping to the requested wall time, which skips DST gaps without silently shifting work.
 
 Datetime parsing and calendar/timezone operations use the Workers `Temporal` global. The agent
-Worker keeps compatibility date `2026-10-01` and sets the `temporal` flag. workerd `1.20261207.1`
-exposes the global when that flag is set; a compatibility date of `2026-12-01` or later turns it
-on without the flag. The types for the methods this code calls live in `lib/temporal.ts`.
+Worker and the UI Worker use compatibility date `2026-12-07`, the newest date workerd `1.20261207.1`
+supports. A date of `2026-12-01` or later turns the global on, so neither Worker sets the `temporal`
+flag. The agent Worker still sets `global_fetch_strictly_public`, which has no enable date. The types
+for the methods this code calls live in `lib/temporal.ts`.
 No cron parser dependency, Luxon, handwritten timezone tables, or system-timezone inference is used.
 
 The pure rules live in `agent/schedule-spec.ts`, orchestration in `agent/scheduling.service.ts`, queries in

@@ -11,10 +11,11 @@ import { createLocalToken } from './cli/token.ts'
 const agentWorker = defineWorker({
   name: 'kodama-agents',
   entrypoint,
-  compatibilityDate: '2026-10-01',
-  // `temporal` is off until compatibility date 2026-12-01. workerd 1.20261207.1
-  // exposes the native Temporal global when the flag is set.
-  compatibilityFlags: ['global_fetch_strictly_public', 'temporal'],
+  // Newest compatibility date workerd 1.20261207.1 supports. `temporal` is the
+  // default from 2026-12-01, so it is not set here. `global_fetch_strictly_public`
+  // has no enable date and stays explicit.
+  compatibilityDate: '2026-12-07',
+  compatibilityFlags: ['global_fetch_strictly_public'],
   exports: {
     Agent: exports.durableObject({ storage: 'sqlite' }),
   },
