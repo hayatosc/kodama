@@ -27,7 +27,7 @@ test.each([
   ['committed', /削除予定/],
   ['committed-detail-only', /削除予定/],
   ['refused', /削除できませんでした/],
-  ['unknown', /削除したか確認できませんでした/],
+  ['unknown', /削除できたか分かりません/],
 ] as const)('delete failure: %s', async (outcome, title) => {
   const [agent] = agentRows
   if (!agent) throw new Error('Missing agent')

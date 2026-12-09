@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { reasonOf } from '#shared/lib/failure.js'
+  import { isRefused, reasonOf } from '#shared/lib/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -83,18 +83,14 @@
         reportCredentialChanged()
         return
       }
-      const categorized = reason.startsWith('credential_login: ')
-      toast(
-        categorized && reason !== 'credential_login: in_progress'
-          ? 'ログインできませんでした'
-          : 'ログインの完了を確認できませんでした',
-        {
-          description: categorized
-            ? loginFailure(reason)
-            : '同じログインと URL で、もう一度完了をお試しください',
-          variant: 'destructive',
-        },
-      )
+      // A login still in progress elsewhere may yet finish; only a decided failure is final.
+      const decided = isRefused(failure) && reason !== 'credential_login: in_progress'
+      toast(decided ? 'ログインできませんでした' : 'ログインが完了したか分かりません', {
+        description: decided
+          ? loginFailure(reason)
+          : '同じ URL のまま、もう一度「ログインを完了」を押してください',
+        variant: 'destructive',
+      })
     } finally {
       onsettled()
       session.finishing = false

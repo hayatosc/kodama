@@ -27,7 +27,11 @@
     running = true
     try {
       await report(
-        { done: 'チェックしました', failed: 'チェックの完了を確認できませんでした' },
+        {
+          done: 'チェックしました',
+          refused: 'チェックできませんでした',
+          unknown: 'チェックが完了したか分かりません',
+        },
         () => runConsistency(),
       )
       await onsettled()

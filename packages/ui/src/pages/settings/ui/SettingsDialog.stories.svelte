@@ -35,6 +35,7 @@
     credentialIds,
     credentialRows,
     reauthCredentialRows,
+    refusal,
     scenario,
     useSettings,
     usagePage,
@@ -649,7 +650,7 @@
       desired.release()
     }
     await canvas.findByText('適用済み 4 / 最新 4')
-    await canvas.findByText('最新の設定はバージョン 4 です')
+    await canvas.findByText('設定がバージョン 4 に更新されています')
     await canvas.findByRole('row', { name: /^4 .*Workspace save/ })
     await expect(editor).toHaveValue('unsaved')
     await expect(memo).toHaveValue('operator memo')
@@ -697,7 +698,7 @@
       forward.release()
       committed.release()
     }
-    await canvas.findByText(/最新の設定はバージョン .* です/)
+    await canvas.findByText(/設定がバージョン .* に更新されています/)
     await expect(await canvas.findByRole('textbox', { name: '設定（JSON）' })).toHaveValue(
       'unsaved',
     )
@@ -839,9 +840,7 @@
     const trigger = canvas.getByRole('button', { name: 'API キーで置き換える' })
     await userEvent.click(trigger)
     const review = within(await canvas.findByRole('alertdialog', { name: /openai/ }))
-    await expect(review.getByText(/サブスクリプション（ID:/)).toHaveTextContent(
-      credentialIds.openai,
-    )
+    await expect(review.getByText(/サブスクリプションを失効させます/)).toBeVisible()
     await expect(review.queryByText(/storybook-only/)).toBeNull()
     await expect(registerCredential).not.toHaveBeenCalled()
     await userEvent.click(review.getByRole('button', { name: 'キャンセル' }))
@@ -856,7 +855,7 @@
         : row,
     )
     await credentials().refresh()
-    await expect(original).toHaveTextContent(credentialIds.openai)
+    await expect(original).toHaveTextContent('サブスクリプションを失効させます')
     registerCredential.mockRejectedValueOnce(new Error('credential_changed'))
     await userEvent.click(within(original).getByRole('button', { name: '置き換える' }))
     await canvas.findByText('認証情報が変わったため登録しませんでした')
@@ -866,8 +865,7 @@
     await expect(key).toHaveValue('storybook-only')
     await userEvent.click(trigger)
     const fresh = await canvas.findByRole('alertdialog', { name: /openai/ })
-    await expect(fresh).toHaveTextContent(changed)
-    await expect(fresh).toHaveTextContent('API キー')
+    await expect(fresh).toHaveTextContent('API キーを失効させます')
     await userEvent.click(within(fresh).getByRole('button', { name: '置き換える' }))
     await canvas.findByText('認証情報を登録しました')
     await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBe(changed)
@@ -953,7 +951,7 @@
     registerCredential.mockRejectedValueOnce(new Error('Lost registration receipt'))
     await userEvent.type(await key(), 'storybook-only')
     await approveReplacement(canvas, 'API キーで置き換える')
-    await canvas.findByText('認証情報の登録を確認できませんでした')
+    await canvas.findByText('認証情報を登録できたか分かりません')
     await userEvent.click(canvas.getByRole('button', { name: 'ログイン' }))
     await userEvent.type(await callback(), 'http://127.0.0.1:1455/auth/callback?code=storybook')
     await expect(canvas.getByRole('button', { name: 'ログインして置き換える' })).toBeEnabled()
@@ -1472,7 +1470,7 @@
   play={async ({ canvas }) => {
     await canvas.findByText('まだチェックしていません')
     await userEvent.click(canvas.getByRole('button', { name: '今すぐチェック' }))
-    await canvas.findByText('チェックの完了を確認できませんでした')
+    await canvas.findByText('チェックが完了したか分かりません')
     await canvas.findByText('再適用済み')
     await expect(registryChanged).toHaveBeenCalledOnce()
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
@@ -1578,7 +1576,7 @@
     pending.reject(new Error('Acknowledgement lost after storing v4'))
     await waitFor(() => expect(configChanged).toHaveBeenCalledWith(ids.kodama))
     await waitFor(() => expect(agentConfig(ids.kodama).current?.config?.version).toBe(4))
-    await canvas.findByText('設定を保存したか確認できませんでした')
+    await canvas.findByText('設定を保存できたか分かりません')
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
     await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
     await expect(await editor()).toHaveValue(json)
@@ -1630,7 +1628,7 @@
       version: 4,
       apply: { state: 'failed', appliedVersion: 3 },
     })
-    await userEvent.click(await canvas.findByRole('button', { name: '同じ操作を再送' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'もう一度実行' }))
     await canvas.findByText('バージョン 4 を保存しましたが、エージェントに反映できませんでした')
     await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('unfinished memo')
     const [first, retry] = rollbackConfig.mock.calls
@@ -1641,7 +1639,30 @@
       requestId: expect.any(String),
     })
     await expect(retry).toEqual(first)
-    await waitFor(() => expect(canvas.queryByRole('button', { name: '同じ操作を再送' })).toBeNull())
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'もう一度実行' })).toBeNull())
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="A refused rollback offers no replay"
+  asChild
+  beforeEach={uncertainConfig}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    rollbackConfig.mockRejectedValueOnce(
+      refusal('version_conflict: agent is no longer at version 3'),
+    )
+    const row = await canvas.findByRole('row', { name: /^2 / })
+    await userEvent.click(within(row).getByRole('button', { name: 'この内容に戻す' }))
+    await canvas.findByText('設定を保存できませんでした')
+    await expect(canvas.queryByRole('button', { name: 'もう一度実行' })).toBeNull()
+    await expect(
+      within(canvas.getByRole('row', { name: /^2 / })).getByRole('button', {
+        name: 'この内容に戻す',
+      }),
+    ).toBeEnabled()
   }}
 >
   {@render screen()}
@@ -1751,7 +1772,7 @@
     )
     await userEvent.click(canvas.getByRole('button', { name: 'ログインして置き換える' }))
     const review = await canvas.findByRole('alertdialog', { name: /openai/ })
-    await expect(review).toHaveTextContent(credentialIds.openai)
+    await expect(review).toHaveTextContent('サブスクリプションを失効させます')
     await expect(review).not.toHaveTextContent('code=storybook')
     await expect(finishSubscriptionLogin).not.toHaveBeenCalled()
     await userEvent.click(within(review).getByRole('button', { name: 'キャンセル' }))
@@ -1772,7 +1793,7 @@
   asChild
   beforeEach={() => {
     useSettings({})
-    renameAgent.mockRejectedValueOnce(new Error('Slug is already taken'))
+    renameAgent.mockRejectedValueOnce(refusal('slug is taken: writer'))
     return () => renameAgent.mockReset()
   }}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
@@ -1785,7 +1806,7 @@
     await userEvent.clear(slug)
     await userEvent.type(slug, 'writer')
     await userEvent.click(submit)
-    await canvas.findByText('名前とスラッグを変更したか確認できませんでした')
+    await canvas.findByText('名前とスラッグを変更できませんでした')
     await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
     await expect(name).toHaveValue('New name')
     await expect(slug).toHaveValue('writer')
@@ -1846,7 +1867,7 @@
     await userEvent.click(submit)
     await waitFor(() => expect(renameAgent).toHaveBeenCalledOnce())
     lost.reject(new Error('Lost rename receipt'))
-    await canvas.findByText('名前とスラッグを変更したか確認できませんでした')
+    await canvas.findByText('名前とスラッグを変更できたか分かりません')
     await waitFor(() => expect(registryChanged).toHaveBeenCalledOnce())
     await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
     await expect(name).toHaveValue('Confirmed')
@@ -1891,7 +1912,7 @@
     await waitFor(() => expect(finishSubscriptionLogin).toHaveBeenCalledOnce())
     await userEvent.click(canvas.getByRole('button', { name: '監査' }))
     lost.reject(new Error('Lost registration receipt'))
-    await canvas.findByText('ログインの完了を確認できませんでした')
+    await canvas.findByText('ログインが完了したか分かりません')
     await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
     await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
     await expect(await callback()).toHaveValue('')

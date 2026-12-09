@@ -48,7 +48,7 @@
     />
   {/if}
 
-  <Table.Root label="エージェント">
+  <Table.Root label="エージェント一覧">
     <Table.Header>
       <Table.Row>
         <Table.Head>名前</Table.Head>

@@ -23,7 +23,7 @@
     PROVIDER_PATTERN,
     reauthCommand,
   } from '../model/admin.js'
-  import { reportCredentialChanged, reportRegistration } from '../model/feedback.js'
+  import { reportCredentialChanged, reportRegistration, toastFailure } from '../model/feedback.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import { credentialReads } from '../model/settings-reads.js'
   import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
@@ -72,14 +72,20 @@
   const needsReauth = $derived(current.filter((c) => c.status === 'needs_reauth'))
 
   function nameList(ids: readonly string[]): string {
-    return ids.map((id) => (names.has(id) ? `${names.get(id)} (${id})` : id)).join('、')
+    const known = ids.flatMap((id) => names.get(id) ?? [])
+    const unnamed = ids.length - known.length
+    return [
+      ...known,
+      ...(unnamed > 0 ? [`名前を取得できないエージェント ${unnamed} 件`] : []),
+    ].join('、')
   }
 
   async function register(expectedCredentialId: string | null): Promise<void> {
     registering = true
+    let attempt: Awaited<ReturnType<typeof registrationId>> | undefined
     try {
       const inputs = { provider, secret }
-      const attempt = await registrationId(provider, secret)
+      attempt = await registrationId(provider, secret)
       const receipt = await registerCredential({
         requestId: attempt.requestId,
         expectedCredentialId,
@@ -91,11 +97,17 @@
       reportRegistration(receipt, '認証情報を登録しました')
     } catch (error) {
       if (reasonOf(error) === 'credential_changed') reportCredentialChanged()
-      else
-        toast('認証情報の登録を確認できませんでした', {
-          description: reasonOf(error),
-          variant: 'destructive',
-        })
+      else {
+        const outcome = toastFailure(
+          {
+            refused: '認証情報を登録できませんでした',
+            unknown: '認証情報を登録できたか分かりません',
+          },
+          error,
+        )
+        // A refused registration stored nothing, so its retry identity is not needed.
+        if (outcome === 'refused') attempt?.done()
+      }
     } finally {
       onsettled()
       registering = false
@@ -114,7 +126,7 @@
         () => undefined,
       )
       if (now === undefined)
-        toast('失効したか確認できませんでした', {
+        toast('失効できたか分かりません', {
           description: reasonOf(error),
           variant: 'destructive',
         })

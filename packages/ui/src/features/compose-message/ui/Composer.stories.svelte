@@ -102,7 +102,7 @@
     const input = canvas.getByRole('textbox')
     await userEvent.type(input, 'retain this draft')
     await expect(canvas.getByRole('button', { name: '送信' })).toBeEnabled()
-    await expect(canvas.getByText('フォローアップ')).toBeVisible()
+    await expect(canvas.getByText('1')).toBeVisible()
     await expect(canvas.getByText('割り込み')).toBeVisible()
     await userEvent.tab({ shift: true })
     await expect(canvas.getByRole('button', { name: '停止' })).toHaveFocus()

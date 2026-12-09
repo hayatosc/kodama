@@ -133,7 +133,7 @@
               <span class="flex items-baseline gap-2">
                 <span class="min-w-0 flex-1 truncate font-semibold">{agent.displayName}</span>
                 {#if agent.unread === null}
-                  <span title="未読件数を取得できませんでした">未読不明</span>
+                  <span class="shrink-0 text-xs text-muted-foreground">未読数不明</span>
                 {:else if agent.unread > 0}
                   <Badge
                     class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"

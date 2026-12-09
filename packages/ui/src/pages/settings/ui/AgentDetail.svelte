@@ -121,7 +121,8 @@
       const receipt = await report(
         {
           done: '名前とスラッグを変更しました',
-          failed: '名前とスラッグを変更したか確認できませんでした',
+          refused: '名前とスラッグを変更できませんでした',
+          unknown: '名前とスラッグを変更できたか分かりません',
         },
         () => renameAgent({ agentId: target, ...renameFields }),
       )
@@ -162,12 +163,13 @@
         settingsJson: draft.json,
         ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}),
       }
-      const saved = await reportConfigWrite(
+      const outcome = await reportConfigWrite(
         () => writeConfig({ requestId: writes.for(inputs), ...inputs }),
         () => onconfigsettled(inputs.agentId),
       )
-      if (saved) {
-        writes.done(inputs)
+      // Only an unknown outcome keeps the request ID, so saving again replays a stored write.
+      if (outcome !== 'unknown') writes.done(inputs)
+      if (outcome === 'done') {
         draft.base = undefined
         draft.comment = ''
       }
@@ -186,11 +188,11 @@
     }
     draft.saving = true
     try {
-      const confirmed = await reportConfigWrite(
+      const outcome = await reportConfigWrite(
         () => rollbackConfig(inputs),
         () => onconfigsettled(inputs.agentId),
       )
-      draft.rollback = confirmed ? undefined : inputs
+      draft.rollback = outcome === 'unknown' ? inputs : undefined
     } finally {
       draft.saving = false
     }
@@ -305,9 +307,9 @@
         <Card.Content class="flex flex-col gap-4">
           {#if stale}
             <Callout.Root>
-              <Callout.Title>最新の設定はバージョン {config.version} です</Callout.Title>
+              <Callout.Title>設定がバージョン {config.version} に更新されています</Callout.Title>
               <Callout.Description>
-                前の保存を確認できなかった場合は、同じ内容のまま再送できます。編集内容を破棄するには読み込み直してください。
+                編集中の内容はバージョン {draft.base?.version} をもとにしています。読み込み直すと最新の設定に置き換わります。
               </Callout.Description>
             </Callout.Root>
           {/if}
@@ -346,22 +348,23 @@
 
       {#if draft.rollback}
         {@const retry = draft.rollback}
-        <Callout.Root>
-          <Callout.Title
-            >バージョン {retry.toVersion} の内容に戻したか確認できませんでした</Callout.Title
-          >
-          <Callout.Description>
+        <Callout.Root variant="destructive">
+          <Callout.Title>バージョン {retry.toVersion} の内容に戻せたか分かりません</Callout.Title>
+          <Callout.Description>通信が途切れ、結果を受け取れませんでした。</Callout.Description>
+          <div class="col-start-2 mt-2 flex gap-2">
             <Button
+              size="sm"
               variant="secondary"
               disabled={draft.saving}
-              onclick={() => void rollback(retry.toVersion)}>同じ操作を再送</Button
+              onclick={() => void rollback(retry.toVersion)}>もう一度実行</Button
             >
             <Button
+              size="sm"
               variant="ghost"
               disabled={draft.saving}
-              onclick={() => (draft.rollback = undefined)}>再送を取りやめる</Button
+              onclick={() => (draft.rollback = undefined)}>閉じる</Button
             >
-          </Callout.Description>
+          </div>
         </Callout.Root>
       {/if}
       <Table.Root label="バージョン履歴">

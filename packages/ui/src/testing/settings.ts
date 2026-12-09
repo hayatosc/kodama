@@ -345,3 +345,11 @@ export const scenario: SettingsScenario = { ...initial }
 export function useSettings(change: Partial<SettingsScenario> = {}): void {
   Object.assign(scenario, initial, change)
 }
+
+/**
+ * What a remote command throws when `AgentService` refused it: SvelteKit's `HttpError` shape with
+ * a 400, so the page knows nothing was stored. A plain `Error` stands for a lost answer instead.
+ */
+export function refusal(message: string): { status: 400; body: { message: string } } {
+  return { status: 400, body: { message } }
+}

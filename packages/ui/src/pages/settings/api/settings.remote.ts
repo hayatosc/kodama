@@ -10,6 +10,7 @@
 import { command, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
+import { isServiceRefusal } from '#shared/lib/failure.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { HISTORY_PAGE, isSlug } from '../model/admin.js'
 import type { AgentSettings, UsageQuery } from '@kodama/agents/protocol'
@@ -26,12 +27,15 @@ function messageOf(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure)
 }
 
-/** Run an `AgentService` call, turning its refusal or failure into a 400 with its message. */
+/**
+ * Run an `AgentService` call. A refusal becomes a 400 and an unknown outcome a 502, both with
+ * the message, so the page can tell "not done" from "may have been done".
+ */
 async function attempt<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call()
   } catch (failure) {
-    error(400, messageOf(failure))
+    error(isServiceRefusal(failure) ? 400 : 502, messageOf(failure))
   }
 }
 

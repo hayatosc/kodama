@@ -35,9 +35,9 @@ export async function reportMove(
     await changed(agentId)
     const row = observedRow()
     let title: string
-    if (!row) title = `${label}したか確認できませんでした`
+    if (!row) title = `${label}できたか分かりません`
     else if (action === 'delete' && row.status === 'deleting')
-      title = `${displayName} は削除予定です。削除処理の完了を確認できませんでした`
+      title = `${displayName} は削除予定です。削除処理が完了したか分かりません`
     else if (action === 'delete' && row.status !== 'deleted') title = `${label}できませんでした`
     else title = `${label}の応答に失敗しました。現在の状態：${LIFECYCLE_WORDS[row.status]}`
     toast(title, { description: reasonOf(error), variant: 'destructive' })

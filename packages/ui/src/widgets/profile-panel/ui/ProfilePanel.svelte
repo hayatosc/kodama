@@ -5,6 +5,7 @@
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
+  import * as Callout from '#shared/ui/callout/index.js'
   import { Combobox, type ComboboxOption } from '#shared/ui/combobox/index.js'
   import * as InputGroup from '#shared/ui/input-group/index.js'
   import * as Select from '#shared/ui/select/index.js'
@@ -140,32 +141,48 @@
     </div>
   {/if}
 
-  {#if saveConflict}
-    <div class="flex flex-col items-start gap-2">
-      <p role="status">
-        設定が別の場所で更新されたため、自動保存を停止しました。編集中の内容は残っています。
-      </p>
-      <Button size="sm" variant="secondary" onclick={() => onresolveconflict?.(false)}
-        >最新の設定を読み直す</Button
-      >
-      <Button size="sm" onclick={() => onresolveconflict?.(true)}>自分の編集を再適用する</Button>
-    </div>
-  {:else if retrySave}
-    <Button size="sm" variant="secondary" onclick={retrySave}>設定の保存を再試行</Button>
-  {/if}
-
-  {#if modelUnavailable}
-    <p role="status">
-      現在のモデルは一覧にありません。ツールを編集する前に、詳細タブで別のモデルを選んでください。
+  <!-- A live region from the start, so a notice that appears later is read. -->
+  <div role="status" class="flex flex-col gap-3">
+    {#if saveConflict}
+      <Callout.Root>
+        <Callout.Title>設定が別の場所で更新されました</Callout.Title>
+        <Callout.Description
+          >自動保存を止めています。編集中の内容は残っています。</Callout.Description
+        >
+        <div class="col-start-2 mt-2 flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onclick={() => onresolveconflict?.(false)}
+            >最新の設定に戻す</Button
+          >
+          <Button size="sm" onclick={() => onresolveconflict?.(true)}>自分の編集で上書き</Button>
+        </div>
+      </Callout.Root>
+    {:else if retrySave}
+      <Callout.Root variant="destructive">
+        <Callout.Title>設定を自動保存できませんでした</Callout.Title>
+        <div class="col-start-2 mt-2">
+          <Button size="sm" variant="secondary" onclick={retrySave}>もう一度保存</Button>
+        </div>
+      </Callout.Root>
+    {/if}
+    {#if modelUnavailable}
+      <Callout.Root>
+        <Callout.Title>このモデルは現在選べません</Callout.Title>
+        <Callout.Description>別のモデルを選ぶまで、ツールは変更できません。</Callout.Description>
+      </Callout.Root>
+    {/if}
+    {#if operationsState === 'error'}
+      <Callout.Root variant="destructive">
+        <Callout.Title>予約・アクティビティ・記憶を読み込めませんでした</Callout.Title>
+        <div class="col-start-2 mt-2">
+          <Button size="sm" variant="secondary" onclick={retryOperations}>再読み込み</Button>
+        </div>
+      </Callout.Root>
+    {/if}
+  </div>
+  {#if operationsState === 'unsupported'}
+    <p class="px-1 text-sm text-muted-foreground">
+      このエージェントの予約・アクティビティ・記憶は表示できません。
     </p>
-  {/if}
-  {#if operationsState === 'error'}
-    <p role="status">
-      予約・アクティビティ・記憶を読み込めませんでした。
-      <Button size="sm" variant="secondary" onclick={retryOperations}>再試行</Button>
-    </p>
-  {:else if operationsState === 'unsupported'}
-    <p>このエージェントの予約・アクティビティ・記憶は表示できません。</p>
   {/if}
   <Tabs.Root bind:value={tab}>
     <Tabs.List aria-label="表示する内容">
@@ -214,7 +231,11 @@
 
     <Tabs.Content value="memory">
       {#if operationsState === 'ready'}
-        {#if moreMemories}<p>最新の {memories.length} 件を表示・検索しています。</p>{/if}
+        {#if moreMemories}
+          <p class="px-1 text-xs text-muted-foreground">
+            最新の {memories.length} 件を表示しています。検索もこの範囲が対象です。
+          </p>
+        {/if}
         <InputGroup.Root>
           <InputGroup.Addon><Search strokeWidth={1.75} aria-hidden="true" /></InputGroup.Addon>
           <InputGroup.Input

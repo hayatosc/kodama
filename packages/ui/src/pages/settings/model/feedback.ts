@@ -1,13 +1,31 @@
 /**
  * How an admin command reports back: a toast when it succeeds, and one with the server's reason
- * when it does not.
+ * when it does not. A refused command did nothing; a command whose answer was lost may have.
  *
  * @module
  */
 
-import { reasonOf } from '#shared/lib/failure.js'
+import { isRefused, reasonOf } from '#shared/lib/failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import type { ConfigWriteResult, CredentialMetadata } from '@kodama/agents/protocol'
+
+/** How a command ended: done, refused by the server, or with its outcome unknown. */
+export type Outcome = 'done' | 'refused' | 'unknown'
+
+/** The outcome a failed command leaves. */
+export function outcomeOf(failure: unknown): Exclude<Outcome, 'done'> {
+  return isRefused(failure) ? 'refused' : 'unknown'
+}
+
+/** Toast a failed command, by whether it was refused or its outcome is unknown. */
+export function toastFailure(
+  titles: { refused: string; unknown: string },
+  failure: unknown,
+): Exclude<Outcome, 'done'> {
+  const outcome = outcomeOf(failure)
+  toast(titles[outcome], { description: reasonOf(failure), variant: 'destructive' })
+  return outcome
+}
 
 /**
  * Run a command and toast its outcome.
@@ -15,27 +33,25 @@ import type { ConfigWriteResult, CredentialMetadata } from '@kodama/agents/proto
  * @returns The command's result, or `undefined` when it failed.
  */
 export async function report<T>(
-  titles: { done: string; failed: string },
+  titles: { done: string; refused: string; unknown: string },
   action: () => Promise<T>,
-  oncommitted?: () => void | Promise<void>,
 ): Promise<T | undefined> {
   let result: T
   try {
     result = await action()
   } catch (failure) {
-    toast(titles.failed, { description: reasonOf(failure), variant: 'destructive' })
+    toastFailure(titles, failure)
     return undefined
   }
-  await oncommitted?.()
   toast(titles.done, { variant: 'success', duration: 4000 })
   return result
 }
 
-/** A lost acknowledgement is not proof that the version was not stored. */
+/** Write a configuration version and toast whether it was stored and applied. */
 export async function reportConfigWrite(
   action: () => Promise<ConfigWriteResult>,
   settled: () => Promise<void>,
-): Promise<boolean> {
+): Promise<Outcome> {
   try {
     const { version, apply } = await action()
     const stored = `バージョン ${version} を保存しました`
@@ -44,13 +60,12 @@ export async function reportConfigWrite(
     else if (apply.state === 'pending' && apply.appliedVersion < version)
       toast(`${stored}。エージェントへの反映待ちです`)
     else toast(stored, { variant: 'success', duration: 4000 })
-    return true
-  } catch (error) {
-    toast('設定を保存したか確認できませんでした', {
-      description: reasonOf(error),
-      variant: 'destructive',
-    })
-    return false
+    return 'done'
+  } catch (failure) {
+    return toastFailure(
+      { refused: '設定を保存できませんでした', unknown: '設定を保存できたか分かりません' },
+      failure,
+    )
   } finally {
     await settled()
   }

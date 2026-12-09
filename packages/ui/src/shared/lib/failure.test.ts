@@ -1,5 +1,29 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { reasonOf } from './failure.js'
+import { isRefused, isServiceRefusal, reasonOf } from './failure.js'
+
+describe('isServiceRefusal', () => {
+  it('treats validation and coded refusals as decided', () => {
+    expect(isServiceRefusal(new TypeError('slug is taken: helper'))).toBe(true)
+    expect(isServiceRefusal(new Error('version_conflict: agent a is no longer at version 3'))).toBe(
+      true,
+    )
+    expect(isServiceRefusal(new Error('credential_changed'))).toBe(true)
+  })
+
+  it('treats transport and storage failures as unknown outcomes', () => {
+    expect(isServiceRefusal(new Error('Network connection lost.'))).toBe(false)
+    expect(isServiceRefusal(new Error('D1_ERROR: database is locked'))).toBe(false)
+    expect(isServiceRefusal('boom')).toBe(false)
+  })
+})
+
+describe('isRefused', () => {
+  it('reads only a client error status as a refusal', () => {
+    expect(isRefused({ status: 400, body: { message: 'x' } })).toBe(true)
+    expect(isRefused({ status: 502, body: { message: 'x' } })).toBe(false)
+    expect(isRefused(new TypeError('Failed to fetch'))).toBe(false)
+  })
+})
 
 describe('reasonOf', () => {
   it("reads a remote command's HttpError by its body, not as JSON", () => {

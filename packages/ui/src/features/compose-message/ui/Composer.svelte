@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowUp, Square } from '@lucide/svelte'
   import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
+  import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
@@ -71,6 +72,11 @@
 
   const typed = $derived(value.trim())
   const tooLong = $derived(typed.length > MESSAGE_CONTENT_MAX_LENGTH)
+  const maxLength = MESSAGE_CONTENT_MAX_LENGTH.toLocaleString('ja-JP')
+  /** Follow-ups run in admission order, so each is numbered; a steer joins the current run. */
+  function followUpNumber(item: QueuedMessage): number {
+    return queue.filter((each) => each.mode !== 'steer').indexOf(item) + 1
+  }
   const canQueue = $derived(running && typed !== '' && !tooLong && unavailable === undefined)
   const queueOpen = $derived(queue.length > 0 || canQueue)
   const placeholder = $derived(unavailable ?? `${agentName}にメッセージ`)
@@ -134,10 +140,15 @@
 -->
 <div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
-    <div class={sheet}>
+    <div
+      role="group"
+      aria-label="送信前のメッセージ"
+      class={sheet}
+      {@attach focusableWhileScrolling}
+    >
       {#if tooLong}
         <p id={`${id}-length`} role="status" class="px-2 pt-0.5 text-xs text-destructive">
-          送信するにはメッセージを16,000文字以内に短くしてください。
+          送信するにはメッセージを{maxLength}文字以内に短くしてください。
         </p>
       {/if}
       {#if unavailable !== undefined}
@@ -225,16 +236,16 @@
             {/if}
           </div>
           {#if queue.length > 0}
-            <ul class="flex flex-col gap-0.5">
+            <ol class="flex flex-col gap-0.5">
               {#each queue as item (item.submissionId)}
                 <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
-                  <span class="shrink-0 text-xs text-muted-foreground"
-                    >{item.mode === 'steer' ? '割り込み' : 'フォローアップ'}</span
+                  <span class="shrink-0 font-mono text-xs text-muted-foreground"
+                    >{item.mode === 'steer' ? '割り込み' : followUpNumber(item)}</span
                   >
                   <span class="min-w-0 flex-1 truncate">{item.text}</span>
                 </li>
               {/each}
-            </ul>
+            </ol>
           {/if}
         </div>
       {/if}
@@ -251,6 +262,7 @@
     }}
   >
     {#if running}
+      <!-- Before the input: Tab there queues a draft, so Shift+Tab is how the keyboard reaches Stop. -->
       <Button
         type="button"
         size="icon-sm"

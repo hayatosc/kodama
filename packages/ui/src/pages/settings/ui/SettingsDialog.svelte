@@ -26,6 +26,7 @@
   import { Toaster } from '#shared/ui/toast/index.js'
   import { createConfigDrafts } from '../model/config-drafts.svelte.js'
   import { createRegistrationIds } from '../model/registration-ids.js'
+  import { registryRevision } from '../model/revision.js'
   import { SECTION_WORDS } from '../model/sections.js'
   import {
     configReads,
@@ -109,18 +110,17 @@
   let dialog: HTMLDialogElement | null = $state(null)
 
   // Forward can restore the mounted editor before a flushed workspace save has finished.
-  // The workspace replaces the rows even on an unchanged poll. Compare their values, not the array.
-  const registryRevision = $derived(
-    open ? JSON.stringify([workspaceSaves, observedAgents]) : undefined,
+  const registry = $derived(
+    open ? registryRevision(workspaceSaves, observedAgents ?? []) : undefined,
   )
   $effect(() => {
-    if (registryRevision !== undefined) untrack(() => void registryReads.refresh())
+    if (registry !== undefined) untrack(() => void registryReads.refresh())
   })
   const observed = $derived(
     open && agentId ? observedAgents?.find((row) => row.agentId === agentId) : undefined,
   )
   const detailRevision = $derived(
-    open && agentId ? JSON.stringify([workspaceSaves, observed]) : undefined,
+    open && agentId ? registryRevision(workspaceSaves, [observed]) : undefined,
   )
   $effect(() => {
     const id = detailRevision !== undefined ? agentId : undefined
@@ -219,7 +219,7 @@
     </nav>
 
     <section
-      aria-labelledby={titleId}
+      aria-labelledby={section ? titleId : undefined}
       class={cn('flex min-w-0 flex-1 flex-col', section === undefined && 'max-md:hidden')}
     >
       <header class="flex h-14 shrink-0 items-center gap-2 border-b ps-3 pe-14 md:ps-6">
@@ -243,9 +243,9 @@
             <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
           </Button>
         {/if}
-        <h3 id={titleId} class="type-lg truncate font-semibold">
-          {section ? SECTION_WORDS[section] : ''}
-        </h3>
+        {#if section}
+          <h3 id={titleId} class="type-lg truncate font-semibold">{SECTION_WORDS[section]}</h3>
+        {/if}
       </header>
       <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
         {#if place}

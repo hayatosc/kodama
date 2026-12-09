@@ -17,6 +17,7 @@
     type SettingsRoute,
   } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
+  import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import {
@@ -60,10 +61,7 @@
   import type { AgentTool } from '#widgets/profile-panel/index.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
-  let {
-    onsettingssaved,
-    credentialChanges,
-  }: { onsettingssaved: () => void; credentialChanges: number } = $props()
+  let { onsettingssaved }: { onsettingssaved: () => void } = $props()
 
   /** How often the registry, visible approvals, and operations are read again. */
   const REGISTRY_REFRESH_MS = 30_000
@@ -87,11 +85,7 @@
   const readable = $derived(
     selected?.kind === 'working' && isReadable(selected.status) ? selected.agentId : undefined,
   )
-  const cursors = new SvelteMap<string, string>()
-  const cursor = $derived(readable ? cursors.get(readable) : undefined)
-  const approvals = $derived(
-    readable ? agentApprovals({ agentId: readable, ...(cursor ? { cursor } : {}) }) : undefined,
-  )
+  const approvals = $derived(readable ? agentApprovals({ agentId: readable }) : undefined)
   let approvalsCheckedAt = $state(Date.now())
   const pendingApprovals = $derived(
     approvals?.current?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
@@ -289,14 +283,11 @@
     else void seedReads.refresh()
   })
 
-  $effect(() => {
-    if (credentialChanges > 0) {
-      untrack(() => {
-        void catalogReads.refresh()
-        if (!mainAgentId) void seedReads.refresh()
-      })
-    }
-  })
+  /** A credential change in Settings can change the models offered and the first agent's seed. */
+  export function credentialsChanged(): void {
+    void catalogReads.refresh()
+    if (!mainAgentId) void seedReads.refresh()
+  }
 
   let creatingFirst = $state(false)
 
@@ -692,46 +683,6 @@
     onsettings={() => void openSettings()}
   >
     {#if currentAgentId}
-      {#if details?.error || tools.error}
-        <p role="status">
-          エージェントの設定またはモデル・ツール一覧を読み込めませんでした。
-          <Button
-            size="sm"
-            variant="secondary"
-            onclick={() => {
-              if (currentAgentId && details?.error) void detailReads.refresh(currentAgentId)
-              if (tools.error) void catalogReads.refresh()
-            }}>再試行</Button
-          >
-        </p>
-      {/if}
-      {#if Object.values(registry.current?.unread ?? {}).includes(null)}
-        <p role="status">
-          未読件数を取得できないエージェントがあります。
-          <Button size="sm" variant="secondary" onclick={() => void registryReads.refresh()}
-            >再試行</Button
-          >
-        </p>
-      {/if}
-      {#if approvals?.error}
-        <p role="status">
-          承認待ちの操作を読み込めませんでした。
-          <Button
-            size="sm"
-            variant="secondary"
-            onclick={() => {
-              if (approvals) void readAgain(approvals)
-            }}>再試行</Button
-          >
-        </p>
-      {/if}
-      {#if readable && !snapshots.has(readable)}
-        <p role="status">
-          {disconnected
-            ? '会話の更新が途切れています。再接続を待っています。'
-            : '会話の最新状態を取得しています。'}
-        </p>
-      {/if}
       <Transcript
         live={live.live(currentAgentId)}
         agents={agentsNow}
@@ -739,25 +690,54 @@
         readOnly={selected?.status !== 'active'}
         onresolve={(approvalId, decision) => void decide(approvalId, decision)}
       />
-      {#if readable && cursor}
-        <Button
-          size="sm"
-          variant="secondary"
-          onclick={() => {
-            if (readable) cursors.delete(readable)
-          }}>承認待ちの先頭に戻る</Button
-        >
-      {/if}
       {#if approvals?.current?.nextCursor}
-        <Button
-          size="sm"
-          variant="secondary"
-          onclick={() => {
-            if (readable && approvals?.current?.nextCursor)
-              cursors.set(readable, approvals.current.nextCursor)
-          }}>次の承認待ちを表示</Button
-        >
+        <p class="mt-3 text-sm text-muted-foreground">
+          ほかにも承認待ちの操作があります。表示中の操作に応答すると続きが表示されます。
+        </p>
       {/if}
+      <!-- At the end, where the reader is; a live region from the start, so later notices are read. -->
+      <div role="status" class="mt-3 flex flex-col gap-3">
+        {#if disconnected && readable && !snapshots.has(readable)}
+          <Callout.Root>
+            <Unplug aria-hidden="true" />
+            <Callout.Title>会話の更新が途切れています</Callout.Title>
+            <Callout.Description>再接続を待っています。</Callout.Description>
+          </Callout.Root>
+        {/if}
+        {#if details?.error || tools.error}
+          <Callout.Root variant="destructive">
+            <Callout.Title>設定を読み込めませんでした</Callout.Title>
+            <Callout.Description>
+              読み込めるまで、モデルとツールは変更できません。
+            </Callout.Description>
+            <div class="col-start-2 mt-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => {
+                  if (currentAgentId && details?.error) void detailReads.refresh(currentAgentId)
+                  if (tools.error) void catalogReads.refresh()
+                }}>再読み込み</Button
+              >
+            </div>
+          </Callout.Root>
+        {/if}
+        {#if approvals?.error}
+          <Callout.Root variant="destructive">
+            <Callout.Title>承認待ちの操作を読み込めませんでした</Callout.Title>
+            <Callout.Description>{reasonOf(approvals.error)}</Callout.Description>
+            <div class="col-start-2 mt-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() => {
+                  if (approvals) void readAgain(approvals)
+                }}>再読み込み</Button
+              >
+            </div>
+          </Callout.Root>
+        {/if}
+      </div>
     {/if}
   </Workspace>
 {/if}
