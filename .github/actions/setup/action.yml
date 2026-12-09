@@ -1,5 +1,9 @@
 name: Set up the toolchain
-description: Install the tools pinned in mise.toml and the workspace dependencies through pnpm.
+description: Install the tools pinned in mise.toml, the workspace dependencies, and the Quint evaluator.
+inputs:
+  github-token:
+    description: Token for the Quint evaluator release. Quint's own downloader calls the GitHub API with no token.
+    required: true
 runs:
   using: composite
   steps:
@@ -17,3 +21,41 @@ runs:
     - name: Install dependencies
       shell: bash
       run: pnpm install --frozen-lockfile
+    - name: Resolve the Quint evaluator version
+      id: quint-evaluator
+      shell: bash
+      run: echo "version=$(node -p "require('@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")" >> "$GITHUB_OUTPUT"
+    # actions/cache does not restore a sibling pull request's cache, so a miss still has to
+    # download. gh uses the token; the binary is placed where quint looks, so quint never calls
+    # the GitHub API itself.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.quint/rust-evaluator-${{ steps.quint-evaluator.outputs.version }}
+        key: quint-evaluator-${{ runner.os }}-${{ steps.quint-evaluator.outputs.version }}
+    - name: Install the Quint evaluator
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        QUINT_EVALUATOR_VERSION: ${{ steps.quint-evaluator.outputs.version }}
+      run: |
+        version="${QUINT_EVALUATOR_VERSION:?}"
+        dest="${HOME}/.quint/rust-evaluator-${version}"
+        if [ -x "${dest}/quint_evaluator" ]; then
+          echo "Rust evaluator ${version} is already installed"
+          exit 0
+        fi
+        if [ -z "${GH_TOKEN}" ]; then
+          echo "GH_TOKEN is required to download the Quint evaluator"
+          exit 1
+        fi
+        mkdir -p "${dest}"
+        cpu=$(node -p "process.arch === 'arm64' ? 'aarch64' : 'x86_64'")
+        asset="quint_evaluator-${cpu}-unknown-linux-gnu.tar.gz"
+        gh release download "evaluator/${version}" \
+          --repo quint-co/quint \
+          --pattern "${asset}" \
+          --dir "${dest}" \
+          --clobber
+        tar -xzf "${dest}/${asset}" -C "${dest}"
+        chmod +x "${dest}/quint_evaluator"
+        rm -f "${dest}/${asset}"

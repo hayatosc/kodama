@@ -1,0 +1,2162 @@
+[
+  {
+    "seed": 1,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "deny",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 2,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "deny",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 3,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 4,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 5,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "approve",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "consume",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 6,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 7,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "expire",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "expired"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 8,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "deny",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 9,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "approve",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "consume",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 10,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "approve",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "consume",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 11,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "approve",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "consume",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 12,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "approve",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": true,
+          "phase": "approved"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 13,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "approve",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "consume",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 14,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "approve",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": true,
+          "phase": "approved"
+        }
+      },
+      {
+        "action": "consume",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": true,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 1,
+          "fresh": false,
+          "granted": true,
+          "phase": "consumed"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 15,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "deny",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      }
+    ]
+  },
+  {
+    "seed": 16,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "idle"
+        }
+      },
+      {
+        "action": "defer",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "pending"
+        }
+      },
+      {
+        "action": "deny",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": true,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "consumes": 0,
+          "fresh": false,
+          "granted": false,
+          "phase": "denied"
+        }
+      }
+    ]
+  }
+]

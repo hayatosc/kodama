@@ -20,20 +20,21 @@ The Vitest projects use different runtimes rather than different levels of cover
 The review covered every test file's imports, cases, timers, fixtures and runtime dependencies.
 Tests moved to Node retain their existing assertions and mocks. Production code is unchanged.
 
-| Test concern                                                           | Runtime | Reason                                                                            |
-| ---------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------- |
-| CLI command/request conversion and stream parsing                      | Node    | Standard JavaScript, Fetch, streams and FormData                                  |
-| Native CLI and OAuth callback listener                                 | Node    | Local filesystem, processes or actual loopback HTTP                               |
-| Cron and schedule normalization                                        | Node    | The application imports the shared Temporal ponyfill, not workerd-native Temporal |
-| Envelope crypto, refresh HTTP, validation and pure helpers             | Node    | Standard Web Crypto, mocked Fetch and pure functions                              |
-| Memory evidence construction and skill validation                      | Node    | No storage access; storage imports are type-only                                  |
-| Search/provider HTTP fixtures, URL and search-result normalization     | Node    | Standard Fetch with mocked external services                                      |
-| Agent, control-plane, credential-vault and memory workflows            | workerd | Real D1, object SQLite, R2 or Durable Object behavior                             |
-| Schema/migration comparisons                                           | workerd | Execute the generated migrations against the real storage adapters                |
-| Provider registration regression in `src/control-plane/models.test.ts` | workerd | Explicitly checks statically bundled OAuth registration in Workers                |
-| HTML extraction and fetch                                              | workerd | Cloudflare HTMLRewriter; do not replace it with a Node DOM implementation         |
-| Code execution                                                         | workerd | Real Dynamic Workers, compilation and binding/network isolation                   |
-| Mixed pure/storage test files                                          | workerd | Preserve their integration cases rather than weakening them to move the file      |
+| Test concern                                                           | Runtime | Reason                                                                       |
+| ---------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------- |
+| CLI command/request conversion and stream parsing                      | Node    | Standard JavaScript, Fetch, streams and FormData                             |
+| Native CLI and OAuth callback listener                                 | Node    | Local filesystem, processes or actual loopback HTTP                          |
+| Cron and calendar schedule                                             | workerd | Native `Temporal`; compatibility date 2026-12-07 turns the global on         |
+| Interval schedule arithmetic                                           | Node    | BigInt step walk; importing the module does not call `Temporal`              |
+| Envelope crypto, refresh HTTP, validation and pure helpers             | Node    | Standard Web Crypto, mocked Fetch and pure functions                         |
+| Memory evidence construction and skill validation                      | Node    | No storage access; storage imports are type-only                             |
+| Search/provider HTTP fixtures, URL and search-result normalization     | Node    | Standard Fetch with mocked external services                                 |
+| Agent, control-plane, credential-vault and memory workflows            | workerd | Real D1, object SQLite, R2 or Durable Object behavior                        |
+| Schema/migration comparisons                                           | workerd | Execute the generated migrations against the real storage adapters           |
+| Provider registration regression in `src/control-plane/models.test.ts` | workerd | Explicitly checks statically bundled OAuth registration in Workers           |
+| HTML extraction and fetch                                              | workerd | Cloudflare HTMLRewriter; do not replace it with a Node DOM implementation    |
+| Code execution                                                         | workerd | Real Dynamic Workers, compilation and binding/network isolation              |
+| Mixed pure/storage test files                                          | workerd | Preserve their integration cases rather than weakening them to move the file |
 
 The Workers filesystem cannot read Vitest's host-side transformed-module cache. Keep
 `fsModuleCache: false` for workerd: enabling it fails before collection with a missing

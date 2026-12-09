@@ -25,6 +25,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Typecheck compatibility (tsc)
         run: pnpm typecheck:compat
       - name: Lint
@@ -60,15 +62,140 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Test
         working-directory: packages/agents
         run: pnpm test --shard=${{ matrix.shard }}/4
+
+  quint:
+    name: Quint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check the OAuth scope model
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          version=$(node -p "require('@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")
+          dest="${HOME}/.quint/rust-evaluator-${version}"
+          if [ ! -x "${dest}/quint_evaluator" ]; then
+            echo "Quint evaluator ${version} was not installed at ${dest}"
+            exit 1
+          fi
+          quint typecheck tools/formal/oauth-scope/scope.qnt
+          quint test tools/formal/oauth-scope/scope.qnt --main oauth_scope
+          quint run tools/formal/oauth-scope/scope.qnt --main oauth_scope --backend rust --max-samples 200 --max-steps 8 --seed 1
+          set +e
+          historical_output=$(quint run tools/formal/oauth-scope/scope.qnt --main oauth_scope_historical --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant paddingIsNotEscalation 2>&1)
+          historical_status=$?
+          set -e
+          printf '%s\n' "$historical_output"
+          if [ "$historical_status" -ne 1 ] || ! printf '%s\n' "$historical_output" | grep -q 'Invariant violated'; then
+            echo "expected paddingIsNotEscalation to be violated (exit 1 and 'Invariant violated'), got $historical_status"
+            exit 1
+          fi
+          quint typecheck tools/formal/oauth-refresh/refresh.qnt
+          quint test tools/formal/oauth-refresh/refresh.qnt --main oauth_refresh
+          quint run tools/formal/oauth-refresh/refresh.qnt --main oauth_refresh --backend rust --max-samples 400 --max-steps 12 --seed 1
+          set +e
+          fence_output=$(quint run tools/formal/oauth-refresh/refresh.qnt --main oauth_refresh_unfenced --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant terminalClearsLease 2>&1)
+          fence_status=$?
+          set -e
+          printf '%s\n' "$fence_output"
+          if [ "$fence_status" -ne 1 ] || ! printf '%s\n' "$fence_output" | grep -q 'Invariant violated'; then
+            echo "expected terminalClearsLease to be violated (exit 1 and 'Invariant violated'), got $fence_status"
+            exit 1
+          fi
+          quint typecheck tools/formal/oauth-callback/callback.qnt
+          quint test tools/formal/oauth-callback/callback.qnt
+          quint run tools/formal/oauth-callback/callback.qnt --backend rust --max-samples 400 --max-steps 10 --seed 1
+          quint typecheck tools/formal/subscription-login/login.qnt
+          quint test tools/formal/subscription-login/login.qnt
+          quint run tools/formal/subscription-login/login.qnt --backend rust --max-samples 400 --max-steps 12 --seed 1
+          quint typecheck tools/formal/approval/approval.qnt
+          quint test tools/formal/approval/approval.qnt --main approval
+          quint run tools/formal/approval/approval.qnt --main approval --backend rust --max-samples 400 --max-steps 8 --seed 1
+          set +e
+          approval_output=$(quint run tools/formal/approval/approval.qnt --main approval_ungranted --backend rust --max-samples 200 --max-steps 6 --seed 1 --invariant grantedConsume 2>&1)
+          approval_status=$?
+          set -e
+          printf '%s\n' "$approval_output"
+          if [ "$approval_status" -ne 1 ] || ! printf '%s\n' "$approval_output" | grep -q 'Invariant violated'; then
+            echo "expected grantedConsume to be violated (exit 1 and 'Invariant violated'), got $approval_status"
+            exit 1
+          fi
+          quint typecheck tools/formal/alarm/alarm.qnt
+          quint test tools/formal/alarm/alarm.qnt --main alarm
+          quint run tools/formal/alarm/alarm.qnt --main alarm --backend rust --max-samples 400 --max-steps 8 --seed 1
+          set +e
+          alarm_output=$(quint run tools/formal/alarm/alarm.qnt --main alarm_dropping --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant survivorMeansPending 2>&1)
+          alarm_status=$?
+          set -e
+          printf '%s\n' "$alarm_output"
+          if [ "$alarm_status" -ne 1 ] || ! printf '%s\n' "$alarm_output" | grep -q 'Invariant violated'; then
+            echo "expected survivorMeansPending to be violated (exit 1 and 'Invariant violated'), got $alarm_status"
+            exit 1
+          fi
+          quint typecheck tools/formal/mcp-call/call.qnt
+          quint test tools/formal/mcp-call/call.qnt --main mcp_call
+          quint run tools/formal/mcp-call/call.qnt --main mcp_call --backend rust --max-samples 400 --max-steps 8 --seed 1
+          set +e
+          call_output=$(quint run tools/formal/mcp-call/call.qnt --main mcp_call_ungranted --backend rust --max-samples 200 --max-steps 6 --seed 1 --invariant noUngrantedCall 2>&1)
+          call_status=$?
+          set -e
+          printf '%s\n' "$call_output"
+          if [ "$call_status" -ne 1 ] || ! printf '%s\n' "$call_output" | grep -q 'Invariant violated'; then
+            echo "expected noUngrantedCall to be violated (exit 1 and 'Invariant violated'), got $call_status"
+            exit 1
+          fi
+          quint typecheck tools/formal/refresh-await/await.qnt
+          quint test tools/formal/refresh-await/await.qnt --main refresh_await
+          quint run tools/formal/refresh-await/await.qnt --main refresh_await --backend rust --max-samples 400 --max-steps 8 --seed 1
+          set +e
+          refresh_await_output=$(quint run tools/formal/refresh-await/await.qnt --main refresh_await_ignoring --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant revokedStays 2>&1)
+          refresh_await_status=$?
+          set -e
+          printf '%s\n' "$refresh_await_output"
+          if [ "$refresh_await_status" -ne 1 ] || ! printf '%s\n' "$refresh_await_output" | grep -q 'Invariant violated'; then
+            echo "expected revokedStays to be violated (exit 1 and 'Invariant violated'), got $refresh_await_status"
+            exit 1
+          fi
+          quint typecheck tools/formal/approval-await/await.qnt
+          quint test tools/formal/approval-await/await.qnt --main approval_await
+          quint run tools/formal/approval-await/await.qnt --main approval_await --backend rust --max-samples 400 --max-steps 8 --seed 1
+          set +e
+          approval_await_output=$(quint run tools/formal/approval-await/await.qnt --main approval_await_split --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant approvedWasFresh 2>&1)
+          approval_await_status=$?
+          set -e
+          printf '%s\n' "$approval_await_output"
+          if [ "$approval_await_status" -ne 1 ] || ! printf '%s\n' "$approval_await_output" | grep -q 'Invariant violated'; then
+            echo "expected approvedWasFresh to be violated (exit 1 and 'Invariant violated'), got $approval_await_status"
+            exit 1
+          fi
+          quint typecheck tools/formal/inbox-await/await.qnt
+          quint test tools/formal/inbox-await/await.qnt --main inbox_await
+          quint run tools/formal/inbox-await/await.qnt --main inbox_await --backend rust --max-samples 400 --max-steps 8 --seed 1
+          set +e
+          inbox_await_output=$(quint run tools/formal/inbox-await/await.qnt --main inbox_await_unfenced --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant heldWhileAwaiting 2>&1)
+          inbox_await_status=$?
+          set -e
+          printf '%s\n' "$inbox_await_output"
+          if [ "$inbox_await_status" -ne 1 ] || ! printf '%s\n' "$inbox_await_output" | grep -q 'Invariant violated'; then
+            echo "expected heldWhileAwaiting to be violated (exit 1 and 'Invariant violated'), got $inbox_await_status"
+            exit 1
+          fi
 
   # Keeps a single status for branch protection: it passes only when every job above passed.
   check:
     name: Check and build
     if: always()
-    needs: [static, test]
+    needs: [static, test, quint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

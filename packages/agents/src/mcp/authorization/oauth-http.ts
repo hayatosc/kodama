@@ -279,6 +279,37 @@ export function mcpClientAuthentication(client: McpOAuthClient, secret?: string)
   return { headers, body }
 }
 
+/**
+ * OAuth scope tokens. Spaces separate tokens; a leading, trailing, or repeated space is not one.
+ */
+export function oauthScopeTokens(scope: string): string[] {
+  return scope.split(/\s+/u).filter((token) => token.length > 0)
+}
+
+/**
+ * Whether `returned` names only scopes in `granted`.
+ *
+ * @remarks An omitted scope repeats the grant (RFC 6749 §5.1). A present scope is the list of
+ * tokens actually issued, and only a token outside the grant is a change.
+ */
+export function oauthScopeWithinGrant(granted: string, returned: string | undefined): boolean {
+  if (returned === undefined) return true
+  const allowed = new Set(oauthScopeTokens(granted))
+  return oauthScopeTokens(returned).every((token) => allowed.has(token))
+}
+
+const oauthScopeToken = /^[\x21\x23-\x5b\x5d-\x7e]+$/u
+
+/**
+ * Whether `scope` is RFC 6749 §3.3 scope-tokens separated by a single space.
+ *
+ * @remarks An empty token is invalid here. `oauthScopeTokens` drops empty tokens from a token
+ * response; a challenge that contains one is not a scope list.
+ */
+export function validOAuthScopeList(scope: string): boolean {
+  return scope.split(' ').every((token) => oauthScopeToken.test(token))
+}
+
 const tokenSchema = v.looseObject({
   access_token: v.pipe(v.string(), v.minLength(1), v.maxLength(16_384), v.regex(/^[\x21-\x7e]+$/u)),
   token_type: v.pipe(

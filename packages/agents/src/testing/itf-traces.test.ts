@@ -1,0 +1,135 @@
+/**
+ * Regenerates Quint ITF traces and checks the committed replay files.
+ *
+ * `quint run --out-itf --mbt` records the action and the state after each step.
+ * Replay tests perform those actions on the real code. Set `UPDATE_ITF=1` to
+ * rewrite the files after an intentional model change.
+ *
+ * @module
+ */
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vite-plus/test'
+import { readItf, readReplayTraces } from './itf.ts'
+import type { ItfTrace } from './itf.ts'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
+const quint = join(root, 'node_modules/.bin/quint')
+const traces = join(dirname(fileURLToPath(import.meta.url)), 'itf-traces')
+
+/** Seeds 1 through `count`, inclusive. */
+function seeds(count: number): number[] {
+  return Array.from({ length: count }, (_, index) => index + 1)
+}
+
+const models: {
+  name: string
+  spec: string
+  main: string
+  seeds: number[]
+  noInvariant?: boolean
+}[] = [
+  {
+    name: 'oauth-scope',
+    spec: 'tools/formal/oauth-scope/scope.qnt',
+    main: 'oauth_scope',
+    seeds: seeds(16),
+  },
+  {
+    name: 'oauth-scope-historical',
+    spec: 'tools/formal/oauth-scope/scope.qnt',
+    main: 'oauth_scope_historical',
+    seeds: seeds(16),
+    // The historical module violates its invariant; the trace is still the execution.
+    noInvariant: true,
+  },
+  {
+    name: 'oauth-refresh',
+    spec: 'tools/formal/oauth-refresh/refresh.qnt',
+    main: 'oauth_refresh',
+    seeds: seeds(16),
+  },
+  {
+    name: 'oauth-callback',
+    spec: 'tools/formal/oauth-callback/callback.qnt',
+    main: 'oauth_callback',
+    // Seed 32 is the first whose trace posts the code and completes.
+    seeds: [...seeds(16), 32],
+  },
+  {
+    name: 'subscription-login',
+    spec: 'tools/formal/subscription-login/login.qnt',
+    main: 'subscription_login',
+    seeds: seeds(16),
+  },
+  {
+    name: 'approval',
+    spec: 'tools/formal/approval/approval.qnt',
+    main: 'approval',
+    seeds: seeds(16),
+  },
+  {
+    name: 'alarm',
+    spec: 'tools/formal/alarm/alarm.qnt',
+    main: 'alarm',
+    seeds: seeds(16),
+  },
+  {
+    name: 'mcp-call',
+    spec: 'tools/formal/mcp-call/call.qnt',
+    main: 'mcp_call',
+    seeds: seeds(16),
+  },
+]
+
+function generate(model: (typeof models)[number]): ItfTrace[] {
+  const directory = mkdtempSync(join(tmpdir(), 'kodama-itf-'))
+  return model.seeds.map((seed) => {
+    const pattern = join(directory, `${seed}_{seq}.itf.json`)
+    execFileSync(
+      quint,
+      [
+        'run',
+        model.spec,
+        '--main',
+        model.main,
+        '--backend',
+        'rust',
+        '--max-steps',
+        '12',
+        '--seed',
+        String(seed),
+        '--n-traces',
+        '1',
+        '--mbt',
+        '--out-itf',
+        pattern,
+        '--verbosity',
+        '0',
+        ...(model.noInvariant ? ['--no-invariant'] : []),
+      ],
+      { cwd: root, stdio: 'pipe' },
+    )
+    const file = readFileSync(join(directory, `${seed}_0.itf.json`), 'utf8')
+    const document: unknown = JSON.parse(file)
+    return { seed, steps: readItf(document) }
+  })
+}
+
+describe('Quint ITF traces', () => {
+  for (const model of models) {
+    it(`matches the committed ${model.name} traces`, () => {
+      const generated = generate(model)
+      const path = join(traces, `${model.name}.json`)
+      if (process.env.UPDATE_ITF === '1') {
+        writeFileSync(path, `${JSON.stringify(generated, null, 2)}\n`)
+        return
+      }
+      const committed: unknown = JSON.parse(readFileSync(path, 'utf8'))
+      expect(generated).toEqual(readReplayTraces(committed))
+    }, 60_000)
+  }
+})

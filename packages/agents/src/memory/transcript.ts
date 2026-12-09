@@ -9,6 +9,7 @@
 import type { EntryRecord, EntryId, Harness } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { isRecord } from '../lib/record.ts'
 import { sliceCodePoints } from '../lib/slice-code-points.ts'
 import { readArchivedText } from './archive/reader.ts'
 import { prunedThrough } from '../agent/local-db/pruning.repository.ts'
@@ -35,10 +36,6 @@ export interface EntryText {
   id: number
   role: EntryRole
   text: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** Text of message content: a string, or text blocks and tool calls. */

@@ -5,6 +5,7 @@
  * @module
  */
 
+import { tick } from 'svelte'
 import { announce } from '#shared/lib/announce.js'
 
 /** A toast's look: `success` and `destructive` add an icon in that color. */
@@ -77,6 +78,10 @@ export function listToasts(): readonly Toast[] {
 /**
  * Shows a toast in the current Toaster, or holds it until the open modal dialog closes.
  *
+ * A dialog torn down by its parent does not fire `close`. A held toast is offered to the next
+ * Toaster after the following flush, which is when that dialog has left the document. A dialog
+ * that stays open keeps the toast held.
+ *
  * @returns The toast's id, for {@link dismissToast}.
  */
 export function toast(title: string, options: ToastOptions = {}): string {
@@ -92,6 +97,7 @@ export function toast(title: string, options: ToastOptions = {}): string {
   }
   toasts.push(item)
   if (item.host) announceToast(item)
+  else void tick().then(() => rehostToasts())
   return item.id
 }
 
@@ -109,13 +115,33 @@ export function rehostToasts(): void {
   }
 }
 
+/** Exit timers, so a story change can cancel one instead of leaving it to fire later. */
+const exitTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+/**
+ * Removes every toast at once and cancels its exit timer. Story navigation drops that timer, so
+ * waiting for it leaves the previous toast on screen, and a timer that does fire deletes the next
+ * story's toast.
+ */
+export function clearToasts(): void {
+  for (const timer of exitTimers.values()) clearTimeout(timer)
+  exitTimers.clear()
+  toasts.splice(0, toasts.length)
+}
+
 /** Plays a toast's exit, then removes it. */
 export function dismissToast(id: string): void {
   const item = toasts.find((candidate) => candidate.id === id)
   if (!item || item.closing) return
   item.closing = true
-  setTimeout(() => {
-    const index = toasts.findIndex((candidate) => candidate.id === id)
-    if (index >= 0) toasts.splice(index, 1)
-  }, EXIT_MS)
+  const pending = exitTimers.get(id)
+  if (pending !== undefined) clearTimeout(pending)
+  exitTimers.set(
+    id,
+    setTimeout(() => {
+      exitTimers.delete(id)
+      const index = toasts.findIndex((candidate) => candidate.id === id)
+      if (index >= 0) toasts.splice(index, 1)
+    }, EXIT_MS),
+  )
 }

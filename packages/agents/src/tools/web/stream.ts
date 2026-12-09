@@ -1,5 +1,7 @@
 /** Bounded, cancellable response readers; no provider bodies escape as errors. @module */
 
+import { isRecord } from '../../lib/record.ts'
+
 /** Read a complete response under a byte cap, cancelling the reader on every exit. */
 export async function readBody(
   response: Response,
@@ -74,10 +76,6 @@ export function sseData(text: string): string[] {
       .map((line) => line.slice(5).replace(/^ /u, ''))
     return data.length ? [data.join('\n')] : []
   })
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** Narrow untrusted records before examining provider-owned fields. */

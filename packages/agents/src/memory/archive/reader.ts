@@ -6,6 +6,7 @@
  * @module
  */
 import * as v from 'valibot'
+import { isRecord } from '../../lib/record.ts'
 import { entryText } from '../transcript.ts'
 import type { EntryText } from '../transcript.ts'
 import { nextArchivedSegment } from '../store/archive.repository.ts'
@@ -79,9 +80,7 @@ export async function archivedEntryById(
 // Validate entries instead of using v.record, which drops words such as `constructor`.
 // Object.fromEntries defines own properties even for `__proto__`, preserving format-one indexes.
 const wordIndexSchema = v.pipe(
-  v.custom<Record<string, unknown>>(
-    (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
-  ),
+  v.custom<Record<string, unknown>>(isRecord),
   v.transform((words) => Object.entries(words)),
   v.array(v.tuple([v.string(), v.array(v.number())])),
   v.transform((entries) => Object.fromEntries(entries)),

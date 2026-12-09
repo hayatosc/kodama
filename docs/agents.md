@@ -1236,11 +1236,11 @@ implemented in `agent/cron.ts`. Search walks calendar dates and allowed hours/mi
 dates, not elapsed minutes or missed occurrences. Both directions validate the earlier instant by
 round-tripping to the requested wall time, which skips DST gaps without silently shifting work.
 
-Datetime parsing and calendar/timezone operations import Temporal only through `lib/temporal.ts`.
-This boundary currently exports the Gregorian/ISO bundle of `temporal-polyfill-lite` without patching
-globals. It uses platform IANA data and works even when the Workers runtime does not expose native
-Temporal. Once native support is available, switch the implementation at this boundary rather than
-changing each caller.
+Datetime parsing and calendar/timezone operations use the Workers `Temporal` global. The agent
+Worker and the UI Worker use compatibility date `2026-12-07`, the newest date workerd `1.20261207.1`
+supports. A date of `2026-12-01` or later turns the global on, so neither Worker sets the `temporal`
+flag. The agent Worker still sets `global_fetch_strictly_public`, which has no enable date. The types
+for the methods this code calls live in `lib/temporal.ts`.
 No cron parser dependency, Luxon, handwritten timezone tables, or system-timezone inference is used.
 
 The pure rules live in `agent/schedule-spec.ts`, orchestration in `agent/scheduling.service.ts`, queries in

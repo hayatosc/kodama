@@ -15,6 +15,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
   },
   "devDependencies": {
+    "@informalsystems/quint": "0.35.0",
     "@rsvelte/oxlint-plugin": "0.2.6",
     "@types/node": "^26.6.5",
     "tsrs": "0.20.1-ts7.1.0-beta",

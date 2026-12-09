@@ -203,6 +203,33 @@ export default defineConfig({
         },
       },
       {
+        files: ['packages/agents/src/mcp/authorization/**/*.ts'],
+        rules: {
+          'no-restricted-properties': [
+            'error',
+            {
+              property: 'split',
+              message:
+                'Split OAuth scopes only in oauth-http.ts, via oauthScopeTokens() or validOAuthScopeList(). String.split keeps a leading, trailing, or repeated space as an empty scope token, which the grant check treats as a scope change.',
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/mcp/authorization/oauth-http.ts'],
+        rules: {
+          'no-restricted-properties': [
+            'error',
+            {
+              object: 'response',
+              property: 'ok',
+              message:
+                'Compare response.status with the status this call accepts (200 for metadata and tokens, 201 for registration). response.ok is true for every 2xx, which accepted non-200 discovery metadata.',
+            },
+          ],
+        },
+      },
+      {
         files: ['packages/agents/src/**/*.ts', 'packages/agents/cli/**/*.ts'],
         rules: {
           'no-restricted-imports': [

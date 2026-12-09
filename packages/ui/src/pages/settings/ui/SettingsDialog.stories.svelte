@@ -1065,6 +1065,10 @@
       credentialId: credentialIds.openai,
       reviewedAgents: [ids.kodama, ids.research, ids.writer],
     })
+    // The command's completion refreshes the shared credential list. Leaving it in flight lets
+    // that refresh land in a later story, after that story has pointed the list at a replacement,
+    // and the row disappears before its already-revoked toast can be shown.
+    await canvas.findByText('失効させました')
   }}
 >
   {@render screen()}
@@ -1105,8 +1109,9 @@
     await userEvent.click(within(row).getByRole('button', { name: '失効' }))
     await waitFor(() => expect(row).not.toBeInTheDocument())
     await expect(canvas.queryByRole('alertdialog')).toBeNull()
-    await waitFor(() =>
-      expect(canvas.getByText('この認証情報はすでに失効しています')).toBeVisible(),
+    await waitFor(
+      () => expect(canvas.getByText('この認証情報はすでに失効しています')).toBeVisible(),
+      { timeout: 5_000 },
     )
     await expect(revokeReviewedCredential).not.toHaveBeenCalled()
     const fresh = await list.findByRole('row', { name: /anthropic/ })
@@ -1121,6 +1126,7 @@
       credentialId: replacement.credentialId,
       reviewedAgents: [],
     })
+    await canvas.findByText('失効させました')
   }}
 >
   {@render screen()}

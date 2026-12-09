@@ -1,4 +1,4 @@
-/** Numeric cron grammar and bounded calendar search through the shared Temporal ponyfill. @module */
+/** Numeric cron grammar and bounded calendar search through native Temporal. @module */
 import { describe, expect, it } from 'vite-plus/test'
 import { cronTime, parseCron, validateCronZone } from './cron.ts'
 

@@ -200,6 +200,9 @@ describe('MCP OAuth transactions', () => {
     { override: 'read', grant: 'read', scope: 'read', accepted: true },
     { override: 'read', grant: 'write', scope: 'read', accepted: false },
     { override: '', grant: 'read', scope: '', accepted: false },
+    // A surrounding space is not a scope token, so it is not an escalation.
+    { override: 'read', grant: ' read ', scope: 'read', accepted: true },
+    { override: undefined, grant: 'read write ', scope: 'read write', accepted: true },
   ])(
     'binds and displays $scope (override: $override) before exchanging a $grant grant',
     async ({ override, grant, scope, accepted }) => {
@@ -1307,6 +1310,63 @@ describe('MCP OAuth transactions', () => {
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(2)
     const stored = await mcpToken(management, kek, server.serverId, completed.credentialId)
     expect(stored.value.kind === 'mcp_oauth' && stored.value.refresh).toBe('rotated-refresh')
+  })
+
+  it('saves a rotated refresh when the returned scope only adds surrounding spaces', async () => {
+    const { server, fetcher } = await setup()
+    const original = fetcher.getMockImplementation()
+    fetcher.mockImplementation(async (input, options) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.endsWith('/token')) {
+        const form = new URLSearchParams(
+          options?.body instanceof URLSearchParams || typeof options?.body === 'string'
+            ? options.body
+            : '',
+        )
+        const refreshing = form.get('grant_type') === 'refresh_token'
+        return Response.json({
+          access_token: refreshing ? 'rotated-access' : 'access-fixture',
+          refresh_token: refreshing ? 'rotated-refresh' : 'refresh-fixture',
+          token_type: 'Bearer',
+          expires_in: 3600,
+          scope: refreshing ? ' read write ' : 'read write',
+        })
+      }
+      if (!original) throw new Error('Missing fixture')
+      return original(input, options)
+    })
+    const start = await startMcpOAuth(
+      management,
+      kek,
+      origin,
+      server.serverId,
+      browserNonce,
+      undefined,
+      'read write',
+    )
+    const completed = await completeMcpOAuth(management, kek, origin, {
+      state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
+      browserNonce,
+      code: 'code',
+      issuer,
+    })
+    if (completed.status !== 'completed') throw new Error('Fixture authorization failed')
+    const before = await mcpToken(management, kek, server.serverId, completed.credentialId)
+    if (before.value.expiresAt === null) throw new Error('Expected expiry')
+    vi.spyOn(Date, 'now').mockReturnValue(before.value.expiresAt - 1_000)
+    await expect(
+      authorizeMcp(
+        management,
+        kek,
+        server.serverId,
+        completed.credentialId,
+        server.endpoint,
+        AbortSignal.timeout(5_000),
+      ),
+    ).resolves.toMatchObject({ access: 'rotated-access' })
+    const stored = await mcpToken(management, kek, server.serverId, completed.credentialId)
+    expect(stored.row).toMatchObject({ status: 'active' })
+    expect(stored.value).toMatchObject({ refresh: 'rotated-refresh', scope: ' read write ' })
   })
 
   it.each([

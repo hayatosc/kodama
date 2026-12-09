@@ -1,0 +1,3202 @@
+[
+  {
+    "seed": 1,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 2,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": true
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 3,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": true
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendSpent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "seal",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 4,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": true
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendRefused",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 5,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendSpent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "seal",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 6,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendRefused",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 7,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendSpent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "abandon",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "abandon",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "abandon",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "abandon",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 8,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendSpent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "seal",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 9,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 10,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 11,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": true
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendSpent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 12,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": true
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendSpent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "seal",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": true,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 13,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": true
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": true
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendRefused",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 14,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "age",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": true
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendRefused",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 15,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendRefused",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "releaseUnsent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      }
+    ]
+  },
+  {
+    "seed": 16,
+    "steps": [
+      {
+        "action": "init",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": false,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "claim",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": false,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "recordStart",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 0,
+          "recorded": true,
+          "sealed": false,
+          "sent": false,
+          "spent": false,
+          "spentPosts": 0,
+          "stale": false
+        }
+      },
+      {
+        "action": "sendSpent",
+        "picks": {},
+        "vars": {
+          "abandoned": false,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "abandon",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "abandon",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "abandon",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "abandon",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "unchanged",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      },
+      {
+        "action": "abandon",
+        "picks": {},
+        "vars": {
+          "abandoned": true,
+          "holder": true,
+          "posts": 1,
+          "recorded": true,
+          "sealed": false,
+          "sent": true,
+          "spent": true,
+          "spentPosts": 1,
+          "stale": false
+        }
+      }
+    ]
+  }
+]

@@ -10,8 +10,9 @@
  * dialog that stays open while the operator works in it.
  */
 export { default as Toaster } from './Toaster.svelte'
-/** Adds, dismisses, and lists toasts. */
+/** Adds, dismisses, clears, and lists toasts. */
 export {
+  clearToasts,
   dismissToast,
   listToasts,
   toast,

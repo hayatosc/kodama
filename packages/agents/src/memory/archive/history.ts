@@ -30,7 +30,9 @@ const cursorSchema = v.object({
   nextChunk: v.optional(v.object({ at: v.number(), first: positionNumber })),
   before: v.optional(positionNumber),
 })
-type Cursor = v.InferOutput<typeof cursorSchema>
+/** A history search position. Optional fields keep an older chunk bound. */
+export type HistoryCursor = v.InferOutput<typeof cursorSchema>
+type Cursor = HistoryCursor
 
 type ChunkPosition = NonNullable<Cursor['nextChunk']>
 
@@ -38,7 +40,8 @@ function newestChunkFirst(a: ChunkPosition, b: ChunkPosition): number {
   return b.at - a.at || b.first - a.first
 }
 
-function readCursor(value: string): Cursor {
+/** Decode a history search cursor. Anything outside the schema is rejected. */
+export function decodeHistoryCursor(value: string): HistoryCursor {
   try {
     const parsed: unknown = JSON.parse(atob(value.replaceAll('-', '+').replaceAll('_', '/')))
     return v.parse(cursorSchema, parsed)
@@ -47,7 +50,8 @@ function readCursor(value: string): Cursor {
   }
 }
 
-function encodeCursor(cursor: Cursor): string {
+/** Encode a history search position as a URL-safe cursor. */
+export function encodeHistoryCursor(cursor: HistoryCursor): string {
   return btoa(JSON.stringify(cursor)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 }
 
@@ -134,7 +138,7 @@ export async function searchHistory(
 ): Promise<HistoryResult> {
   const limit = options.limit ?? 5
   const budget = options.budgetBytes ?? HISTORY_READ_BUDGET_BYTES
-  const cursor = options.cursor === undefined ? undefined : readCursor(options.cursor)
+  const cursor = options.cursor === undefined ? undefined : decodeHistoryCursor(options.cursor)
   if (cursor !== undefined && options.before !== undefined && options.before !== cursor.before) {
     throw new TypeError('A history search cursor keeps its original before bound')
   }
@@ -157,7 +161,7 @@ export async function searchHistory(
   ): HistoryResult => ({
     ...result,
     complete: false,
-    nextCursor: encodeCursor({
+    nextCursor: encodeHistoryCursor({
       lastAt: segment.lastAt,
       lastEntry: segment.lastEntry,
       nextEntry,

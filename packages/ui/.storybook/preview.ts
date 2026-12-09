@@ -7,17 +7,13 @@
 
 import '../src/app/styles/index.css'
 import { withThemeByDataAttribute } from '@storybook/addon-themes'
-import { waitFor } from 'storybook/test'
-import { dismissToast, listToasts } from '#shared/ui/toast/index.js'
+import { clearToasts } from '#shared/ui/toast/index.js'
 import type { Preview } from '@storybook/sveltekit'
 
 const preview: Preview = {
-  // The toast list is module state, so it outlives the story that filled it.
-  async beforeEach() {
-    for (const item of listToasts()) dismissToast(item.id)
-    await waitFor(() => {
-      if (listToasts().length > 0) throw new Error('Toasts from the previous story remain')
-    })
+  // The toast list is module state. Waiting on dismissToast's timer fails when navigation drops it.
+  beforeEach() {
+    clearToasts()
   },
   decorators: [
     withThemeByDataAttribute({

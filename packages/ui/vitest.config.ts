@@ -21,9 +21,12 @@ export default defineConfig({
         plugins: [
           storybookTest({ configDir: fileURLToPath(new URL('.storybook', import.meta.url)) }),
         ],
-        // Without this, Vite discovers story dependencies mid-run and reloads the page under a
-        // running test.
-        optimizeDeps: { entries: ['src/**/*.stories.svelte', '.storybook/preview.ts'] },
+        // Without this, Vite discovers story dependencies mid-run and reloads the page to
+        // "No Preview" under a running test. Holding the crawl finishes that discovery first.
+        optimizeDeps: {
+          entries: ['src/**/*.stories.svelte', '.storybook/preview.ts'],
+          holdUntilCrawlEnd: true,
+        },
         test: {
           name: 'storybook',
           setupFiles: ['./.storybook/vitest.setup.ts'],

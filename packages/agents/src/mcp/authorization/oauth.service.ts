@@ -19,7 +19,9 @@ import {
   mcpClientSchema,
   mcpInitialTokenSchema,
   mcpLoopbackRedirect,
+  oauthScopeWithinGrant,
   registerMcpOAuthClient,
+  validOAuthScopeList,
 } from './oauth-http.ts'
 import {
   claimMcpOAuthTransaction,
@@ -152,12 +154,11 @@ export async function startMcpOAuth(
   const signal = AbortSignal.timeout(10_000)
   const discovered = await discoverMcpOAuth(server.endpoint, selectedIssuer, signal)
   const scope = requestedScope ?? discovered.challengedScope ?? ''
-  // RFC 6749 §3.3 scope-tokens; never present arbitrary challenge text as requested permission.
+  // Never present arbitrary challenge text as a requested permission.
   if (
     requestedScope === undefined &&
     scope &&
-    (scope.length > 2_048 ||
-      !scope.split(' ').every((token) => /^[\x21\x23-\x5b\x5d-\x7e]+$/u.test(token)))
+    (scope.length > 2_048 || !validOAuthScopeList(scope))
   )
     throw new Error('mcp_auth_discovery_failed')
   const metadata = discovered.metadata
@@ -467,11 +468,7 @@ export async function completeMcpOAuth(
     )
     const current = await mcpServer(db, server.serverId)
     if (current.revision !== transaction.serverRevision) throw new Error('mcp_auth_binding_changed')
-    if (
-      tokens.scope &&
-      tokens.scope.split(/\s+/u).some((scope) => !binding.scope.split(/\s+/u).includes(scope))
-    )
-      throw new Error('mcp_scope_changed')
+    if (!oauthScopeWithinGrant(binding.scope, tokens.scope)) throw new Error('mcp_scope_changed')
     const issuedAt = Date.now()
     const { expiresAt } = tokens
     const envelope = await mcpSecretInsert(

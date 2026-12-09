@@ -7,6 +7,7 @@
  * @module
  */
 
+import { isRecord } from '#shared/lib/record.js'
 import type { AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
@@ -76,10 +77,6 @@ export function emptyLive(): AgentLive {
     outcome: undefined,
     flash: undefined,
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** Text blocks of message content, joined; a string stays as it is. */

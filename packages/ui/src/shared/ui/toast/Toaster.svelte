@@ -24,12 +24,31 @@
 
   const shown = $derived(listToasts().filter((item) => item.host !== null && item.host === ref))
 
-  /** Shows the region while it holds a toast, and moves toasts on when a dialog closes. */
-  const followToasts: Attachment<HTMLElement> = (element) => {
-    const open = element.matches(':popover-open')
-    if (shown.length > 0 && !open) element.showPopover()
-    if (shown.length === 0 && open) element.hidePopover()
-  }
+  // Opening can throw while a dialog is still entering the top layer. Retry once on the next
+  // frame; otherwise the region stays closed and the toast is hidden from queries.
+  $effect(() => {
+    const element = ref
+    if (!element?.isConnected) return
+    const open = (): void => {
+      if (element.isConnected && shown.length > 0 && !element.matches(':popover-open'))
+        element.showPopover()
+    }
+    if (shown.length === 0) {
+      if (element.matches(':popover-open')) element.hidePopover()
+      return
+    }
+    try {
+      open()
+    } catch {
+      requestAnimationFrame(() => {
+        try {
+          open()
+        } catch {
+          // The region stays closed. The next toast run tries again.
+        }
+      })
+    }
+  })
 
   const releaseOnDialogClose: Attachment<HTMLElement> = () => {
     // `close` does not bubble, so listen in the capture phase.
@@ -115,7 +134,6 @@
     'sm:w-96',
     className,
   )}
-  {@attach followToasts}
   {@attach releaseOnDialogClose}
   {...restProps}
 >
