@@ -101,8 +101,17 @@ jobs:
             exit 1
           fi
           quint typecheck tools/formal/oauth-refresh/refresh.qnt
-          quint test tools/formal/oauth-refresh/refresh.qnt
-          quint run tools/formal/oauth-refresh/refresh.qnt --backend rust --max-samples 400 --max-steps 12 --seed 1
+          quint test tools/formal/oauth-refresh/refresh.qnt --main oauth_refresh
+          quint run tools/formal/oauth-refresh/refresh.qnt --main oauth_refresh --backend rust --max-samples 400 --max-steps 12 --seed 1
+          set +e
+          fence_output=$(quint run tools/formal/oauth-refresh/refresh.qnt --main oauth_refresh_unfenced --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant terminalClearsLease 2>&1)
+          fence_status=$?
+          set -e
+          printf '%s\n' "$fence_output"
+          if [ "$fence_status" -ne 1 ] || ! printf '%s\n' "$fence_output" | grep -q 'Invariant violated'; then
+            echo "expected terminalClearsLease to be violated (exit 1 and 'Invariant violated'), got $fence_status"
+            exit 1
+          fi
 
   # Keeps a single status for branch protection: it passes only when every job above passed.
   check:

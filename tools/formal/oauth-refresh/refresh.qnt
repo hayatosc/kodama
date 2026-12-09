@@ -9,7 +9,11 @@
 // race is an action that does not fire. Save does not read lease_expires_at;
 // the holder may still commit after the lease clock has passed, until a stale
 // mark or a revoke clears the lease.
-module oauth_refresh {
+//
+// REQUIRE_ACTIVE is the repaired claim. The SQL claim matches only an active
+// row. The unfenced module drops that conjunct.
+module refresh_logic {
+  const REQUIRE_ACTIVE: bool
   var status: str
   var lease: str
   var fresh: bool
@@ -35,9 +39,9 @@ module oauth_refresh {
     rotations' = rotations,
   }
 
-  /// Claim the row only while it is active and unleased.
+  /// Claim the row while it is unleased. The SQL also requires status = 'active'.
   action claim: bool = all {
-    status == "active" and lease == "none" and not(sent),
+    (not(REQUIRE_ACTIVE) or status == "active") and lease == "none" and not(sent),
     status' = status,
     lease' = "held",
     fresh' = true,
@@ -80,10 +84,11 @@ module oauth_refresh {
     rotations' = rotations + 1,
   }
 
-  /// The provider's scope is outside the grant, or the outcome is unknown.
-  /// The rotated refresh token is not stored.
+  /// The SQL matches an active row and the lease id. It does not require a send.
+  /// authorizeMcp marks needs_reauth for a held lease unless it aborted before
+  /// the request, or the agent grant was revoked.
   action needsReauth: bool = all {
-    status == "active" and lease == "held" and sent,
+    status == "active" and lease == "held",
     status' = "reauth",
     lease' = "none",
     fresh' = true,
@@ -92,7 +97,8 @@ module oauth_refresh {
     rotations' = rotations,
   }
 
-  /// The holder stopped before the token request. The lease is released.
+  /// Abort before the token request. The SQL matches the lease id only;
+  /// authorizeMcp calls it only while the row is still active and unsent.
   action release: bool = all {
     status == "active" and lease == "held" and not(sent),
     status' = status,
@@ -103,7 +109,8 @@ module oauth_refresh {
     rotations' = rotations,
   }
 
-  /// A waiter observes an expired lease and closes the row. No second send.
+  /// A waiter closes an expired lease. The SQL matches revision and lease id;
+  /// authorizeMcp checks lease_expires_at before calling it.
   action stale: bool = all {
     lease == "held" and not(fresh),
     status' = "reauth",
@@ -146,6 +153,10 @@ module oauth_refresh {
 
   /// A rotation is stored only from an active leased row, so a terminal row cannot gain one.
   invariant rotationFollowsSend = rotations <= exchanges
+}
+
+module oauth_refresh {
+  import refresh_logic(REQUIRE_ACTIVE = true).*
 
   run claimThenSaveTest = init.then(claim).then(send).then(save).then(all {
     assert(status == "active"),
@@ -193,4 +204,9 @@ module oauth_refresh {
     exchanges' = exchanges,
     rotations' = rotations,
   })
+}
+
+/// Claim no longer requires an active row, so a revoked row can take a lease.
+module oauth_refresh_unfenced {
+  import refresh_logic(REQUIRE_ACTIVE = false).*
 }
