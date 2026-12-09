@@ -165,15 +165,21 @@ export const event = {
     entries: Entry[],
     options: {
       running?: boolean
+      partial?: AssistantMessage
       inbox?: number[]
       /** Calls of the current round, by call ID and tool name, still running. */
-      tools?: [callId: string, name: string][]
+      tools?: [callId: string, name: string, status?: 'pending' | 'running'][]
     } = {},
   ): AgentEvent => ({
     type: 'snapshot',
     entries,
+    ...(options.partial ? { generation: { attempt: 1, message: options.partial } } : {}),
     ...(options.running ? { run: { inputs: [] } } : {}),
-    tools: (options.tools ?? []).map(([callId, name]) => ({ callId, name, status: 'running' })),
+    tools: (options.tools ?? []).map(([callId, name, status = 'running']) => ({
+      callId,
+      name,
+      status,
+    })),
     nestedTools: [],
     compactions: [],
     inbox: (options.inbox ?? []).map((value) => ({
@@ -219,6 +225,10 @@ export const event = {
   inbox: (...items: number[]): AgentEvent => ({
     type: 'inbox_update',
     items: items.map((value) => ({ id: id<SubmissionId>(value), mode: 'followUp' })),
+  }),
+  queued: (submission: number, mode: 'followUp' | 'steer' | 'write') => ({
+    id: id<SubmissionId>(submission),
+    mode,
   }),
   done: (submission: number, entry: number, answer: number): AgentEvent => ({
     type: 'submission',

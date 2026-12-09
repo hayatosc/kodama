@@ -6,7 +6,9 @@
  * @module
  */
 import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
-import type { VisibleSkill } from '../skills.ts'
+import { SKILL_LIST_LIMIT, type VisibleSkill } from '../skills.ts'
+import { agentScope } from './db.ts'
+import { newScopeRevision } from './statements.repository.ts'
 import type { MemoryDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
@@ -74,12 +76,21 @@ export async function listVisibleSkillRows(
   return queries.listVisibleSkills.run(db, { agentId, limit })
 }
 
-/** Increment a skill's use counter and record its last-used timestamp. */
+/** Count one use and return the body only if the skill is active when the update commits. */
 export async function incrementSkillUse(
   db: MemoryDb,
-  params: { agentId: string; name: string; nextUseCount: number; lastUsedAt: number },
-): Promise<void> {
-  await queries.updateIncrementSkillUse.run(db, params)
+  params: { agentId: string; name: string; lastUsedAt: number },
+): Promise<string | undefined> {
+  const [, used] = await db.batch<{ body: string }>([
+    prepareQuery(db, queries.updateSkillSelectionRevision, {
+      ...params,
+      scope: agentScope(params.agentId),
+      revision: newScopeRevision(),
+      cutoffOffset: SKILL_LIST_LIMIT - 1,
+    }),
+    prepareQuery(db, queries.updateIncrementSkillUse, params),
+  ])
+  return used?.results[0]?.body
 }
 
 /** Prepare a statement inserting a new skill row. */
@@ -130,6 +141,14 @@ export function updateSkillStatusStatement(
   },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updateSkillStatus, params)
+}
+
+/** Roll back the batch unless its candidate is still at the selected revision and inactive. */
+export function skillCurationFence(
+  db: MemoryDb,
+  params: { agentId: string; name: string; revision: number; before: number },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertSkillCurationFence, params)
 }
 
 /** List stale active skills unused since before `before`, bounded by `limit`. */

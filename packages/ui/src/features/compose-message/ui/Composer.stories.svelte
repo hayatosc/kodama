@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { expect, fn, userEvent } from 'storybook/test'
   import { Message } from '#entities/message/index.js'
   import Composer from './Composer.svelte'
 
@@ -27,7 +28,7 @@
       docs: {
         description: {
           component:
-            "The pill-shaped input floating at the bottom of a conversation, centered in its 720px column. Enter sends and Shift+Enter breaks the line; the input grows with its lines. While the agent runs, the right end is stop until something is typed, then send, which steers the run (`whenBusy: 'steer'`). Typing during a run opens a sheet above the input offering Tab to send the message to wait behind the run instead (`whenBusy: 'followUp'`); the sheet lists what the agent holds there, which it runs in order when the run ends. A queued message cannot be taken back alone: stop (`cancel`) ends the run and withdraws them all. Phones have no Tab, so the sheet shows a 「キューに追加」 button.",
+            "The pill-shaped input floating at the bottom of a conversation, centered in its 720px column. Enter sends and Shift+Enter breaks the line; the input grows with its lines. While the agent runs, stop remains available alongside send, which steers the run (`whenBusy: 'steer'`). Typing during a run opens a sheet above the input offering Tab to send the message to wait behind the run instead (`whenBusy: 'followUp'`); the sheet lists what the agent holds there, with the mode of each admitted input. A queued message cannot be taken back alone: stop (`cancel`) ends the run and withdraws them all. Phones have no Tab, so the sheet shows a 「キューに追加」 button.",
         },
       },
     },
@@ -88,6 +89,42 @@
 <Story name="Default" />
 
 <Story
+  name="Stop with a draft"
+  args={{
+    running: true,
+    oncancel: fn(),
+    queue: [
+      { submissionId: 1, mode: 'followUp', text: 'later' },
+      { submissionId: 2, mode: 'steer', text: 'sooner' },
+    ],
+  }}
+  play={async ({ canvas, args }) => {
+    const input = canvas.getByRole('textbox')
+    await userEvent.type(input, 'retain this draft')
+    await expect(canvas.getByRole('button', { name: '送信' })).toBeEnabled()
+    await expect(canvas.getByText('1')).toBeVisible()
+    await expect(canvas.getByText('割り込み')).toBeVisible()
+    await userEvent.tab({ shift: true })
+    await expect(canvas.getByRole('button', { name: '停止' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(args.oncancel).toHaveBeenCalledOnce()
+    await expect(input).toHaveValue('retain this draft')
+  }}
+/>
+
+<Story
+  name="Long queue"
+  args={{
+    running: true,
+    queue: Array.from({ length: 32 }, (_, i) => ({
+      submissionId: i + 1,
+      mode: 'followUp' as const,
+      text: `待機中 ${i + 1}`,
+    })),
+  }}
+/>
+
+<Story
   asChild
   name="States"
   parameters={{
@@ -114,8 +151,8 @@
       agentName="assistant"
       running
       queue={[
-        { submissionId: 3, text: '出典のURLも添えて' },
-        { submissionId: 4, text: '最後に3行で要約して' },
+        { submissionId: 3, mode: 'followUp', text: '出典のURLも添えて' },
+        { submissionId: 4, mode: 'steer', text: '最後に3行で要約して' },
       ]}
       onsend={noop}
       onqueue={noop}
@@ -262,7 +299,7 @@
       running
       mobile
       value="出典のURLも添えて"
-      queue={[{ submissionId: 3, text: '最後に3行で要約して' }]}
+      queue={[{ submissionId: 3, mode: 'followUp', text: '最後に3行で要約して' }]}
       onsend={noop}
       onqueue={noop}
       oncancel={noop}
@@ -299,7 +336,7 @@
       {running}
       {queue}
       onsend={send}
-      onqueue={(text) => queue.push({ submissionId: nextSubmission++, text })}
+      onqueue={(text) => queue.push({ submissionId: nextSubmission++, mode: 'followUp', text })}
       oncancel={cancel}
     />
   </div>

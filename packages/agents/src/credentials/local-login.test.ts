@@ -1,9 +1,35 @@
 /** Node's real Pi OAuth flow accepts a manual redirect without persisting credentials. @module */
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { endpointToken } from '../testing/endpoint-token.ts'
 import { apiKeyRegistration, loginRegistration } from './local-login.ts'
 
 const installId = '019a0000-0000-7000-8000-000000000001'
 afterEach(() => vi.restoreAllMocks())
+
+const callbackUrl = 'http://127.0.0.1:1455/auth/callback'
+const ambiguousFields = [
+  'code=code&code=code',
+  'code=code&client_id=issued-client',
+  'code=code&state=another-login',
+  'error=access_denied&error=access_denied',
+  'code=code&error=',
+  'code=code&error=access_denied',
+]
+
+function callback(state: string, fields: string) {
+  return `${callbackUrl}?state=${state}&client_id=issued-client&${fields}`
+}
+
+function tokenResponse(idToken: string) {
+  return Response.json({
+    access_token: 'fixture-access',
+    token_type: 'Bearer',
+    refresh_token: 'fixture-refresh',
+    id_token: idToken,
+    expires_in: 3600,
+    scope: 'openid chatgpt.tokens.use.direct',
+  })
+}
 
 it('accepts only nonempty API keys and never includes input in errors', () => {
   expect(JSON.parse(apiKeyRegistration('openai', 'request', 'sk-local-test'))).toMatchObject({
@@ -15,15 +41,13 @@ it('accepts only nonempty API keys and never includes input in errors', () => {
 
 it('produces a ChatGPT URL, accepts a pasted redirect, and registers the OAuth result in memory', async () => {
   let authorization: URL | undefined
-  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-    Response.json({
-      access_token: 'private-access',
-      token_type: 'Bearer',
-      refresh_token: 'private-refresh',
-      id_token: 'private-id',
-      expires_in: 3600,
-      scope: 'openid chatgpt.tokens.use.direct',
-    }),
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    tokenResponse(
+      endpointToken(authorization?.searchParams.get('nonce') ?? null, 'issued-client', {
+        aud: ['issued-client'],
+        azp: 'issued-client',
+      }),
+    ),
   )
   const json = await loginRegistration(installId, 'login-request', {
     notify(event) {
@@ -44,12 +68,137 @@ it('produces a ChatGPT URL, accepts a pasted redirect, and registers the OAuth r
   const body: { secret: string } = JSON.parse(json)
   expect(JSON.parse(body.secret)).toMatchObject({
     type: 'oauth',
-    access: 'private-access',
-    refresh: 'private-refresh',
+    access: 'fixture-access',
+    refresh: 'fixture-refresh',
     clientId: 'issued-client',
     scopes: ['openid', 'chatgpt.tokens.use.direct'],
   })
   expect(fetch).toHaveBeenCalledOnce()
+  expect(fetch).toHaveBeenCalledWith(
+    'https://auth.openai.com/api/accounts/oauth/token',
+    expect.objectContaining({ method: 'POST', redirect: 'error' }),
+  )
+})
+
+it('keeps the loopback login open after unbound denials and ambiguous callbacks', async () => {
+  let state = ''
+  let nonce: string | null = null
+  const statuses: number[] = []
+  const loopback = globalThis.fetch
+  const exchange = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => tokenResponse(endpointToken(nonce, 'issued-client')))
+  const registration = await loginRegistration(installId, 'browser-callback', {
+    notify(event) {
+      if (event.type === 'auth_url') {
+        const request = new URL(event.url)
+        state = request.searchParams.get('state') ?? ''
+        nonce = request.searchParams.get('nonce')
+      }
+    },
+    async prompt() {
+      const denial = new URL(callbackUrl)
+      denial.search = '?error=access_denied'
+      for (const denialState of [undefined, 'stale']) {
+        if (denialState) denial.searchParams.set('state', denialState)
+        const response = await loopback(denial)
+        expect(response.status).toBe(400)
+        expect(await response.text()).toContain(
+          denialState ? 'OAuth state mismatch' : 'Missing OAuth state',
+        )
+      }
+      for (const fields of ambiguousFields) {
+        const response = await loopback(callback(state, fields))
+        statuses.push(response.status)
+        await response.body?.cancel()
+      }
+      expect(exchange).not.toHaveBeenCalled()
+      await loopback(callback(state, 'code=fixture-code'))
+      return ''
+    },
+  })
+  expect(JSON.parse(registration)).toMatchObject({ kind: 'oauth_subscription' })
+  expect(exchange).toHaveBeenCalledOnce()
+  expect(statuses).toEqual(ambiguousFields.map(() => 400))
+})
+
+it.each(ambiguousFields)('rejects ambiguous pasted fields %s before exchange', async (fields) => {
+  let state = ''
+  const exchange = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected exchange'))
+  await expect(
+    loginRegistration(installId, 'ambiguous', {
+      notify(event) {
+        if (event.type === 'auth_url') state = new URL(event.url).searchParams.get('state') ?? ''
+      },
+      async prompt() {
+        return callback(state, fields)
+      },
+    }),
+  ).rejects.toThrow('stage=redirect_validation; category=invalid_url')
+  expect(exchange).not.toHaveBeenCalled()
+})
+
+it.each([
+  { raw: 'not-a-jwt' },
+  { alg: 'none' },
+  { claims: { iss: 'other' } },
+  { claims: { sub: '' } },
+  { claims: { aud: 'another-client' } },
+  { claims: { aud: ['issued-client', 'another-client'] } },
+  { claims: { azp: 'another-client' } },
+  { claims: { exp: 0 } },
+  { claims: { iat: null } },
+  { claims: { nonce: null } },
+])('rejects an invalid endpoint ID token (%j)', async ({ raw, alg, claims }) => {
+  let state = ''
+  let nonce: string | null = null
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    tokenResponse(raw ?? endpointToken(nonce, 'issued-client', claims, alg)),
+  )
+  await expect(
+    loginRegistration(installId, 'invalid-id-token', {
+      notify(event) {
+        if (event.type === 'auth_url') {
+          const request = new URL(event.url)
+          state = request.searchParams.get('state') ?? ''
+          nonce = request.searchParams.get('nonce')
+        }
+      },
+      async prompt() {
+        return callback(state, 'code=fixture-code')
+      },
+    }),
+  ).rejects.toThrow('stage=token_exchange; category=invalid_token_response')
+})
+
+it.each([
+  ['manual', undefined, 'missing_state'],
+  ['manual', 'stale', 'state_mismatch'],
+  ['manual', 'current', 'authorization_rejected'],
+  ['browser', 'current', 'authorization_rejected'],
+])('validates a %s denial with %s state', async (channel, state, category) => {
+  const callback = new URL('http://127.0.0.1:1455/auth/callback?error=access_denied')
+  const loopback = globalThis.fetch
+  const exchange = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('Unexpected token request'))
+  await expect(
+    loginRegistration(installId, 'denied', {
+      notify(event) {
+        if (event.type === 'auth_url' && state)
+          callback.searchParams.set(
+            'state',
+            state === 'current' ? (new URL(event.url).searchParams.get('state') ?? '') : state,
+          )
+      },
+      async prompt() {
+        if (channel === 'manual') return callback.href
+        await loopback(callback)
+        return ''
+      },
+    }),
+  ).rejects.toThrow(`category=${category}`)
+  expect(exchange).not.toHaveBeenCalled()
 })
 
 it.each([

@@ -11,7 +11,7 @@ import type { ArtifactMetadata, ArtifactUpload } from './extensions.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
 import {
-  completeMcpRegistration,
+  resumeAuthenticatedMcpDiscovery,
   recoverMcpRegistrations,
 } from './mcp/registration/chat.service.ts'
 import { manageMcpOAuth, recoverMcpOAuth } from './mcp/authorization/operations.service.ts'
@@ -61,13 +61,13 @@ import type { UsageQuery, AuditQuery } from './protocol.ts'
 import { readAudit } from './control-plane/audit.service.ts'
 import { managementDb } from './control-plane/db.ts'
 import type { AgentUse } from './control-plane/lifecycle.ts'
-import { admitAgent, isRemovedAgent } from './control-plane/registry.service.ts'
+import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { agentScope, memoryDb } from './memory/store/db.ts'
 import { listScopeMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
-import { defaultToolPolicy } from './agent/permissions.service.ts'
+import { defaultToolPolicy } from './agent/runtime/tool-permissions.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed, seedProviders } from './control-plane/workflows/seed.service.ts'
@@ -89,6 +89,7 @@ import {
   NotificationReadSchema,
   MemoryQuerySchema,
   ScheduledTaskQuerySchema,
+  ExtensionPageSchema,
   parseAgentId,
   parseAgentRef,
   parseIngestEvent,
@@ -211,16 +212,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       'credentialId' in result &&
       typeof result.credentialId === 'string'
     ) {
-      const request = await completeMcpRegistration(
+      const discovery = await resumeAuthenticatedMcpDiscovery(
         call,
         this.env.CREDENTIAL_KEK_V1,
         result.requestId,
         result.credentialId,
       )
-      if (!(await isRemovedAgent(call.db, request.sourceAgentId)))
-        await this.env.AGENTS.getByName(request.sourceAgentId).mcpRegistrationNotice(
-          request.requestId,
-        )
+      return { ...result, discovery }
     }
     return result
   }
@@ -253,6 +251,14 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const agent = await this.#agent(agentId, 'read')
     using result = await agent.deferredCalls()
     return Array.from(result)
+  }
+
+  /** Page pending approvals independently of the retained decision history. */
+  async pendingApprovals(agentId: string, page: { cursor?: string; limit?: number } = {}) {
+    const input = parseInput(ExtensionPageSchema, page)
+    const agent = await this.#agent(agentId, 'read')
+    using result = await agent.pendingApprovals(input)
+    return { calls: result.calls, ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}) }
   }
 
   /** Approve or deny a pending deferred tool call and queue a follow-up resume event. */
@@ -347,7 +353,6 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       displayName: input.displayName,
       ...(input.slug === undefined ? {} : { slug: input.slug }),
       ...(input.settings === undefined ? {} : { settings: input.settings }),
-      ...(input.credentials === undefined ? {} : { credentials: input.credentials }),
     })
   }
 
@@ -543,6 +548,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   async revokeCredential(credentialId: string) {
     return credentialFlows.credentialRpc(async () =>
       credentialFlows.revokeCredential(this.#call(), credentialId),
+    )
+  }
+
+  /** Revoke only if the agents affected still match those the operator confirmed. */
+  async revokeReviewedCredential(credentialId: string, reviewedAgents: string[]) {
+    return credentialFlows.credentialRpc(async () =>
+      credentialFlows.revokeReviewedCredential(this.#call(), credentialId, reviewedAgents),
     )
   }
 

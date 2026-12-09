@@ -1,16 +1,14 @@
 # Credential operations
 
 Provider credentials belong to the management D1 vault. The only Worker encryption secret is
-`CREDENTIAL_KEK_V1`. The default `AgentService` uses the common registered-caller contract, including
-registered agents; credential ownership is metadata, not an extra administration role. Results
+`CREDENTIAL_KEK_V1`. The private service binding is the management boundary; its caller authenticates the operator before forwarding requests. Results
 contain metadata, fingerprints and last four characters only. Never paste secrets into a conversation,
 configuration, shell argument or log. There is no public management HTTP endpoint.
 
-Ownership is stored only as `owner_id`: NULL means installation, otherwise principal. Both outward
-`ownerScope` and encryption AAD derive that scope from the ID. `lastUsedAt` is the latest start time
+Credentials belong to the installation, with no per-user ownership field. `lastUsedAt` is the latest start time
 of a credential-associated outer model invocation, updated by daily usage ingestion; null means
 none has been aggregated. It is not an exact per-HTTP-dispatch timestamp. Coverage lists the
-agents whose current version uses the credential's provider.
+agents whose desired or applied version uses the credential's provider.
 
 The schemas do not duplicate application invariants as SQL CHECK constraints. Primary keys,
 foreign keys, uniqueness and required columns remain database constraints. Behavioral tests cover
@@ -25,8 +23,12 @@ it. Agents choose only a provider and a model; their settings hold no credential
 per-agent grants exist. Register a credential with `putCredential` through a trusted private service
 binding. Registering an API key or signing in with ChatGPT for a provider that already has a
 credential revokes the previous one in the same D1 transaction, so the provider switches to the new
-credential for every agent at once. API keys and OAuth subscriptions use the same encrypted storage
-and metadata-only results. OAuth access and refresh tokens are opaque,
+credential for every agent at once. Settings asks for confirmation of that credential’s ID before
+replacement; a change to the provider’s credential requires a new review. Adding through Settings
+requires an empty slot. CLI registration remains unconditional. API keys and OAuth subscriptions
+use the same encrypted storage and metadata-only results. Subscription registration requires the `openai` provider, its issued
+client ID and the `chatgpt.tokens.use.direct` scope so the vault can refresh the credential.
+An identical registration retry returns the credential's current metadata, even after token rotation. OAuth access and refresh tokens are opaque,
 strings with at least eight non-padding characters, an application policy rather than an RFC token-size rule. Metadata includes a last-four suffix only for tokens
 with at least sixteen characters. The local CLI implements OAuth login through Pi, and the settings
 UI through the Worker (below); the credential runtime refreshes ChatGPT tokens under D1-backed
@@ -35,7 +37,8 @@ leases.
 Creating an agent, or writing a version that moves it to another provider, requires that provider
 to have an active credential. Revocation atomically clears the encrypted envelope and lease while
 appending audit, and leaves the provider without a credential until a new one is registered.
-Metadata remains; no separate revocation journal is written. Every read looks up the provider's
+An unconditional CLI revocation reports the provider’s affected agents from that transaction; a
+no-op reports none. Metadata remains; no separate revocation journal is written. Every read looks up the provider's
 current credential in D1, even with a warm plaintext cache. A provider without a credential, or
 with a revoked or `needs_reauth` one, stops with `credential_unavailable`; expired OAuth
 credentials first attempt a lease-serialized refresh. No alternate credential or environment key is
@@ -47,7 +50,9 @@ revoked value is never served from a stale cache. Cross-object modifications acq
 lease; contending callers wait up to 30 seconds, honor cancellation, and recheck that the credential
 is still the provider's before acquiring the lease. The callback reads the newest committed value,
 so a concurrent OAuth refresh can observe the first caller's update rather than refresh the same
-token twice.
+token twice. A caller can cancel before refresh dispatch. After dispatch the lease holder finishes
+the bounded refresh and persists any rotation under the same revision/lease checks; an aborted
+caller receives no credential.
 
 ## Signing in from the UI
 
@@ -68,7 +73,8 @@ one whose record failed) signs in as a first sign-in.
 After signing in, the browser fails to open the `127.0.0.1:1455` callback; the operator pastes that
 address into the UI, which calls `finishSubscriptionLogin({ login, callbackUrl })`. It checks the
 address's origin and path, the error parameter, the code, the state and the issued client ID, then
-exchanges the code (requiring an ID token, a case-insensitive Bearer `token_type`, and
+exchanges the code (checking the ID token from the fixed HTTPS token endpoint against the issuer,
+issued client, expiry and login nonce, and requiring a case-insensitive Bearer `token_type` and
 `chatgpt.tokens.use.direct`) and registers an
 `oauth_subscription` with `putCredential` under the sealed `requestId`, which replaces the
 provider's credential. Failures throw
@@ -128,6 +134,17 @@ A registered subscription records its issued client ID in `subscription_clients`
 kept with the sealed tokens, so a registration retried from them records it too; failing to record
 it is logged and leaves the credential without a record.
 
+### The CLI login patch
+
+`pnpm agent credentials login --provider openai` runs Pi's own loopback login, so the same checks
+are applied to Pi through [`patches/pi-ai-1.2.0-chatgpt-login.patch`](../patches/pi-ai-1.2.0-chatgpt-login.patch)
+(`patchedDependencies` in `pnpm-workspace.yaml`). It edits Pi's built `dist` file: a callback must
+carry each of `state`, `code`, `client_id` and `error` at most once and never a code with an
+error; the token request refuses redirects and any status but 200; and the token response must be
+a Bearer grant whose ID token names the issuer, the issued client, an unexpired time and the
+login's nonce. The patch pins Pi 1.2.0 exactly. When Pi ships these checks, or on any Pi upgrade,
+drop or regenerate it with `pnpm patch @earendil-works/pi-ai`.
+
 ## OAuth refresh contract
 
 The runtime follows [RFC 6749 §§5.1, 5.2 and 6](https://www.rfc-editor.org/rfc/rfc6749.html),
@@ -148,7 +165,11 @@ contract and Pi, although RFC 6749 only recommends the field. A returned `refres
 the old one; an omitted refresh token or unchanged scope retains its stored value, as allowed by
 the RFC. Unrecognized response fields are ignored. The grant must still include
 `chatgpt.tokens.use.direct`; expiry retains Pi's three-minute clock/network margin. Reads enter the
-lease within Pi's five-minute preemptive window and recheck the current row after acquisition.
+lease within Pi's five-minute preemptive window and recheck the current row after acquisition. If a
+delayed claim or decryption leaves too little time for the ten-second request and five seconds of
+persistence margin, the reader releases its lease and reads again under a fresh lease before
+contacting the provider. Model authentication receives only the resolved access key: a shorter-lived
+replacement can serve the current request without Pi starting a second exchange.
 
 All six RFC token-error codes (`invalid_request`, `invalid_client`, `invalid_grant`,
 `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`) are terminal for an unchanged
@@ -166,15 +187,14 @@ the runtime. Client/request configuration errors require repair, not merely anot
 
 ## Usage, audit and credential health
 
-`AgentService.usage(actor, query)` reads daily catalog-priced USD, keeping pay-as-you-go cost separate
+`AgentService.usage(query)` reads daily catalog-priced USD, keeping pay-as-you-go cost separate
 from subscription API-equivalent reference amounts. Unknown/partial measurements and daily freshness
 are explicit; these are not provider invoices. See [Usage accounting](usage.md).
 
-`AgentService.audit(actor, { targetId?, before?, limit? })` lists management events newest first.
+`AgentService.audit({ targetId?, before?, limit? })` lists management events newest first.
 `before` is an exclusive sequence cursor, default page size is 50, maximum 200. A returned
 `nextCursor` continues the same target filter; null ends the current page sequence. Audit reads use
-the same active registered-caller contract as other management methods, not per-owner ACLs, and do
-not append audit events. Human/agent actions carry a principal ID; system actions carry null.
+the same private binding as other management methods and do not append audit events. Events record `operator` or `system` provenance, not a principal ID.
 Registration (with the credential it replaced), revocation and configuration events retain their
 existing metadata-only detail. `credential.modify.attempt` denotes an attempted modification, not
 proof that its refresh committed. No rotation/KEK-replacement events exist.
@@ -215,7 +235,9 @@ Do not change the KEK as a routine application operation.
 Revoke a leaked credential at the provider first, then revoke it in Kodama. Every credential
 resolution checks live D1 state, so revoked rows cannot be selected even with a warm cache.
 Inspect audit and coverage results; `credentialCoverage` lists the agents whose model uses the
-credential's provider, and the settings dialog shows them before it revokes. Audit detail excludes resolved credential values, but operation
+credential's provider, and the settings dialog confirms both the credential ID and that exact set. If membership changed
+at the D1 write, no key or audit row is changed and the new set needs a fresh confirmation. The
+CLI's explicit revocation by credential ID does not require a coverage preview. Audit detail excludes resolved credential values, but operation
 IDs retain caller-supplied request IDs unchanged; never use a secret as a request ID.
 Revoke exposed credentials; output filtering is not
 part of the credential boundary. A combined leak of the KEK and D1 database is an accepted residual risk; no additional
@@ -269,7 +291,8 @@ not switched to another billing route. There is no search credential kind or amb
 
 An invocation-scoped D1 observer validates the selected credential kind before
 releasing plaintext. `Models.getAuth(model, {signal})` receives the tool's 15-second deadline,
-including lease wait and refresh; restriction/cancellation checks run again before sending.
+including lease wait. A dispatched refresh may finish under its own timeout after cancellation;
+restriction/cancellation checks run again before sending.
 Native requests use fixed official endpoints, never Codex, proxies or identity impersonation.
 API-key requests can incur both inference and search charges. Unknown costs remain null; there
 are no budgets, billing approvals or failure-triggered anonymous fallbacks. Anonymous providers

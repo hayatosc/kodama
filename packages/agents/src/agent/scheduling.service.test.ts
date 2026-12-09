@@ -4,18 +4,21 @@ import { env, exports } from 'cloudflare:workers'
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { withHarness } from '../testing/harness.ts'
+import { busyForNewSessionError } from './inbox.service.ts'
 import { dispatchSchedules, mutateSchedule, rearmScheduling } from './scheduling.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import { EXTENSION_RETENTION_MS } from '../extensions.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { management, newAgentId, updateSettings } from '../testing/management.ts'
-import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
+import { useMockModel, waitForAnswer, waitForScheduledRun } from '../testing/rpc.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { openLocalDb } from './local-db/local.ts'
 import {
   listReservations,
   insertReservation,
   claimOccurrence,
+  rekeyOccurrence,
+  markAdmissionStarted,
 } from './local-db/scheduled-tasks.repository.ts'
 import { isKnownUrl, markContact } from './local-db/external-data.repository.ts'
 import { setAlarm } from './runtime/alarms.ts'
@@ -219,6 +222,48 @@ describe('agent-managed reservations', () => {
     expect((await exports.default.notifications(id)).notifications).toEqual([])
   })
 
+  it('rejects peer creation, update and cancellation of one-time follow-ups', async () => {
+    const id = await enabled()
+    const taskId = await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
+      const start = Date.now() + 120_000
+      return insertReservation(
+        await openLocalDb(state.storage),
+        {
+          sourceTask: 'followup',
+          sourceEntry: 1,
+          arguments: '{}',
+          instruction: 'Original',
+          rule: { kind: 'once', start },
+          nextDue: start,
+          category: 'followup',
+          followupHop: 1,
+        },
+        Date.now(),
+      ).id
+    })
+    const peer = env.AGENTS.getByName(uuidv7())
+    for (const call of [
+      {
+        name: 'schedule_task',
+        arguments: { schedule: { kind: 'once', delay_seconds: 120 }, instruction: 'Peer timer' },
+      },
+      { name: 'update_scheduled_task', arguments: { task_id: taskId, instruction: 'Changed' } },
+      { name: 'cancel_scheduled_task', arguments: { task_id: taskId } },
+    ]) {
+      let answer = ''
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () => toolCallResponse(call))
+        .mockImplementationOnce(async (_input, init) => {
+          answer = requestBody(init)
+          return textResponse('Finished')
+        })
+      await peer.sendTo(id, { requestId: call.name, content: 'Change the timer.' })
+      await waitForAnswer(id, call.name)
+      expect(answer).toContain('schedule_owner_required')
+    }
+    expect((await rows(id)).tasks).toMatchObject([{ instruction: 'Original', state: 'active' }])
+  })
+
   it('rejects peer recurring creation, but a later owner-only run may create', async () => {
     const id = await enabled()
     const call = {
@@ -291,7 +336,7 @@ it.each(['kodama.agent-message', 'kodama.scheduled-message'])(
             harness,
             {
               operation: 'create',
-              schedule: { kind: 'interval', every_seconds: 60 },
+              schedule: { kind: 'once', delay_seconds: 60 },
               instruction: 'Forbidden',
             },
             { taskId: live.run.taskId, conversationId: ROOT_CONVERSATION_ID },
@@ -399,6 +444,53 @@ describe('scheduled dispatch and receipts', () => {
     })
   })
 
+  it('keeps a busy refusal before Pi admission unfenced and settles it when disabled', async () => {
+    await withHarness({}, async (harness, state) => {
+      const local = await openLocalDb(state.storage)
+      const start = Date.now() - 1000
+      insertReservation(
+        local,
+        {
+          sourceTask: 'busy-before-admission',
+          sourceEntry: 1,
+          arguments: '{}',
+          instruction: 'Work',
+          rule: { kind: 'once', start },
+          nextDue: start,
+          sessionMode: 'new',
+        },
+        start,
+      )
+      await dispatchSchedules(
+        local,
+        harness,
+        state.storage,
+        (op) => op(),
+        async () => {},
+        async () => {
+          throw busyForNewSessionError()
+        },
+      )
+      expect(listReservations(local).tasks[0]?.latest).toMatchObject({
+        state: 'dispatching',
+        admissionStarted: false,
+      })
+      updateScheduledOccurrencesAttemptsRetry(local.sql, { attempts: 0, retryAt: Date.now() - 1 })
+      await dispatchSchedules(
+        local,
+        harness,
+        state.storage,
+        (op) => op(),
+        async () => {
+          throw new Error('schedule_disabled')
+        },
+        async () => {
+          throw new Error('unexpected admission')
+        },
+      )
+      expect(listReservations(local).tasks[0]?.latest?.outcome).toBe('admission_refused')
+    })
+  })
   it('refuses an occurrence whose agent the registry no longer has', async () => {
     await withHarness({}, async (harness, state) => {
       const local = await openLocalDb(state.storage)
@@ -454,9 +546,7 @@ describe('scheduled dispatch and receipts', () => {
     const task = await due(id)
     await evictDurableObject(env.AGENTS.getByName(id))
     await wake(id)
-    const request = `scheduled-${task.id}-${task.rule.start}`
-    await waitForAnswer(id, request)
-    await expect.poll(async () => (await rows(id)).tasks[0]?.latest?.outcome).toBe('done')
+    await waitForScheduledRun(id, task.id, task.rule.start)
     await wake(id)
     const inbox = await exports.default.notifications(id)
     expect(inbox.notifications).toEqual([])
@@ -470,6 +560,79 @@ describe('scheduled dispatch and receipts', () => {
       expect(listAllScheduledOccurrences(local.sql)).toHaveLength(1)
     })
   })
+
+  it('does not substitute an owner message for the next scheduled occurrence', async () => {
+    const id = await enabled()
+    const task = await due(id)
+    const requestId = `scheduled-${task.id}-${task.rule.start}`
+    await exports.default.sendMessage(id, { requestId, content: 'Owner message' })
+    await waitForAnswer(id, requestId)
+    await wake(id)
+    await waitForScheduledRun(id, task.id, task.rule.start)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(requestBody(vi.mocked(fetch).mock.calls[1]?.[1])).toContain(task.instruction)
+  })
+
+  it.each(['matching', 'unrelated'] as const)(
+    'recovers a legacy occurrence with a %s Pi receipt',
+    async (source) => {
+      await withHarness(undefined, async (harness, state) => {
+        const db = await openLocalDb(state.storage)
+        const at = Date.now() - 60_000
+        const task = insertReservation(
+          db,
+          {
+            sourceTask: 'legacy',
+            sourceEntry: 1,
+            arguments: '{}',
+            instruction: 'Run legacy work',
+            rule: { kind: 'once', start: at },
+            nextDue: at,
+          },
+          at,
+        )
+        const legacyId = `scheduled-${task.id}-${at}`
+        const claim = claimOccurrence(db, task, at, undefined, at)
+        rekeyOccurrence(db, claim.id, legacyId)
+        markAdmissionStarted(db, legacyId)
+        const root = await harness.root(BACKGROUND_CONTEXT)
+        const prior = await root.submit(
+          {
+            type: 'input',
+            requestId: legacyId,
+            content: 'Prior input',
+            ...(source === 'matching'
+              ? {
+                  entry: {
+                    kind: 'kodama.scheduled-message',
+                    data: { taskId: task.id, nominalAt: at, hop: 0 },
+                  },
+                }
+              : {}),
+          },
+          BACKGROUND_CONTEXT,
+        )
+        await prior.wait(BACKGROUND_CONTEXT)
+        const submitted: string[] = []
+        await dispatchSchedules(
+          db,
+          harness,
+          state.storage,
+          (op) => op(),
+          async () => {},
+          async (draft) => {
+            if (draft.requestId) submitted.push(draft.requestId)
+            await (await root.submit(draft, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT)
+          },
+        )
+        expect(submitted).toEqual(source === 'matching' ? [] : [`scheduled:${task.id}:${at}`])
+        expect(listReservations(db).tasks[0]?.latest).toMatchObject({
+          outcome: 'done',
+          state: 'settled',
+        })
+      })
+    },
+  )
 
   it('coalesces missed intervals and does not overlap an unfinished execution', async () => {
     const id = await enabled()
@@ -499,8 +662,7 @@ describe('scheduled dispatch and receipts', () => {
     const id = await enabled()
     const task = await due(id)
     await wake(id)
-    await waitForAnswer(id, `scheduled-${task.id}-${task.rule.start}`)
-    await expect.poll(async () => (await rows(id)).tasks[0]?.latest?.outcome).toBe('done')
+    await waitForScheduledRun(id, task.id, task.rule.start)
     // Simulate a crash after Pi committed acceptance but before the domain receipt persisted.
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
@@ -542,7 +704,7 @@ describe('scheduled dispatch and receipts', () => {
         return textResponse('Refused')
       })
     await wake(id)
-    await waitForAnswer(id, `scheduled-${task.id}-${task.rule.start}`)
+    await waitForScheduledRun(id, task.id, task.rule.start)
     expect((await rows(id)).tasks).toHaveLength(1)
   })
 
@@ -555,8 +717,7 @@ describe('scheduled dispatch and receipts', () => {
     })
     await evictDurableObject(env.AGENTS.getByName(id))
     await wake(id)
-    await waitForAnswer(id, `scheduled-${task.id}-${task.rule.start}`)
-    await expect.poll(async () => (await rows(id)).tasks[0]?.latest?.outcome).toBe('done')
+    await waitForScheduledRun(id, task.id, task.rule.start)
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
       expect(listScheduledOccurrencesByTask(local.sql, { taskId: task.id })).toHaveLength(1)
@@ -648,7 +809,7 @@ describe('scheduled dispatch and receipts', () => {
         }),
       )
     await wake(id)
-    await waitForAnswer(id, `scheduled-${task.id}-${task.rule.start}`)
+    await waitForScheduledRun(id, task.id, task.rule.start)
     const all = (await rows(id)).tasks
     const followup = all.find((t) => t.taskId !== task.id)
     expect(followup).toMatchObject({
@@ -731,6 +892,106 @@ describe('scheduled dispatch and receipts', () => {
     })
   })
 
+  it('allows a scheduled run to cancel follow-ups but not update or cancel ordinary schedules', async () => {
+    const id = await enabled()
+    const ordinary = await due(id)
+    const followup = await runInDurableObject(
+      env.AGENTS.getByName(id),
+      async (_instance, state) => {
+        const start = Date.now() + 120_000
+        return insertReservation(
+          await openLocalDb(state.storage),
+          {
+            sourceTask: 'cancel-followup',
+            sourceEntry: 1,
+            arguments: '{}',
+            instruction: 'Original',
+            rule: { kind: 'once', start },
+            nextDue: start,
+            category: 'followup',
+            followupHop: 1,
+          },
+          Date.now(),
+        )
+      },
+    )
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'update_scheduled_task',
+          arguments: { task_id: ordinary.id, instruction: 'Denied' },
+        }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        expect(requestBody(init)).toContain('schedule_owner_required')
+        return toolCallResponse({
+          name: 'cancel_scheduled_task',
+          arguments: { task_id: ordinary.id },
+        })
+      })
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'cancel_scheduled_task', arguments: { task_id: followup.id } }),
+      )
+    await wake(id)
+    await waitForScheduledRun(id, ordinary.id, ordinary.rule.start)
+    const page = await rows(id)
+    expect(page.tasks.find((task) => task.taskId === ordinary.id)).toMatchObject({
+      state: 'completed',
+      instruction: ordinary.instruction,
+    })
+    expect(page.tasks.find((task) => task.taskId === followup.id)?.state).toBe('cancelled')
+  })
+
+  it('protects a follow-up promoted by the owner to a recurring reservation', async () => {
+    const id = await enabled()
+    const followup = await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const start = Date.now() + 3_600_000
+      return insertReservation(
+        await openLocalDb(state.storage),
+        {
+          sourceTask: 'promote',
+          sourceEntry: 1,
+          arguments: '{}',
+          instruction: 'Original',
+          category: 'followup',
+          followupHop: 1,
+          rule: { kind: 'once', start },
+          nextDue: start,
+        },
+        Date.now(),
+      )
+    })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'update_scheduled_task',
+        arguments: { task_id: followup.id, schedule: { kind: 'interval', every_seconds: 3600 } },
+      }),
+    )
+    await exports.default.sendMessage(id, { requestId: 'promote', content: 'Make it hourly' })
+    await waitForAnswer(id, 'promote')
+    const task = await due(id)
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'update_scheduled_task',
+          arguments: { task_id: followup.id, action: 'pause' },
+        }),
+      )
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'cancel_scheduled_task',
+          arguments: { task_id: followup.id },
+        }),
+      )
+    await wake(id)
+    await waitForScheduledRun(id, task.id, task.rule.start)
+    expect((await rows(id)).tasks.find((row) => row.taskId === followup.id)).toMatchObject({
+      category: 'schedule',
+      schedule: { kind: 'interval' },
+      state: 'active',
+    })
+  })
+
   it('advances followupHop when an autonomous run reschedules a follow-up', async () => {
     const id = await enabled()
     const task = await due(id)
@@ -744,7 +1005,7 @@ describe('scheduled dispatch and receipts', () => {
       }),
     )
     await wake(id)
-    await waitForAnswer(id, `scheduled-${task.id}-${task.rule.start}`)
+    await waitForScheduledRun(id, task.id, task.rule.start)
     const followup = (await rows(id)).tasks.find((t) => t.taskId !== task.id)
     if (!followup) throw new Error('Missing follow-up task')
 
@@ -766,7 +1027,7 @@ describe('scheduled dispatch and receipts', () => {
       }),
     )
     await wake(id)
-    await waitForAnswer(id, `scheduled-${secondTask.id}-${secondTask.rule.start}`)
+    await waitForScheduledRun(id, secondTask.id, secondTask.rule.start)
     expect((await rows(id)).tasks.find((t) => t.taskId === followup.taskId)?.followupHop).toBe(3)
   })
 
@@ -787,12 +1048,17 @@ describe('scheduled dispatch and receipts', () => {
     })
 
     await wake(id)
-    await waitForAnswer(id, `scheduled-${task.id}-${task.rule.start}`)
+    await waitForScheduledRun(id, task.id, task.rule.start)
     expect(observedBody).toContain('Read https://example.org/scheduled-only')
     expect(observedBody).not.toContain('prior-secret-99')
     await runInDurableObject(env.AGENTS.getByName(id), async (instance) => {
       const page = await instance.readEntries({ after: 0, limit: 50 })
       expect(page.entries.map((e) => e.text).join('\n')).toContain('prior-secret-99')
+      expect(
+        page.entries.filter((entry) =>
+          entry.text.includes('Read https://example.org/scheduled-only'),
+        ),
+      ).toEqual([expect.objectContaining({ role: 'scheduled' })])
     })
   })
 
@@ -839,7 +1105,7 @@ describe('scheduled dispatch and receipts', () => {
         })
       })
       await wake(id)
-      await waitForAnswer(id, `scheduled-${task.id}-${task.rule.start}`)
+      await waitForScheduledRun(id, task.id, task.rule.start)
 
       expect(observedScheduledBody).toContain('Read https://example.org/scheduled-only')
       expect(observedScheduledBody).not.toContain('active-secret-77')
@@ -867,6 +1133,7 @@ describe('scheduledTasks', () => {
         },
       ],
     })
+    expect(await exports.default.scheduledTasks(id, { state: 'open' })).toEqual(page)
     expect((await exports.default.scheduledTasks(id, { state: 'paused' })).tasks).toEqual([])
   })
 

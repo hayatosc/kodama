@@ -4,11 +4,12 @@
  *
  * @module
  */
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { context, db } from '../../testing/memory.ts'
 import { listMemoryLedgerByOp } from '../../testing/test-db.repository.ts'
 import { TASK_ARCHIVE_DAYS, TASK_LIST_LIMIT } from '../tasks.ts'
+import { appliedResult } from './statements.repository.ts'
 import {
   curateTasks,
   listTaskProgress,
@@ -85,6 +86,141 @@ describe('task progress store', () => {
       }),
     ).rejects.toThrow('Invalid task slug')
   })
+
+  it('replays a pre-batch conflict even after another writer creates the expected revision', async () => {
+    const agentId = uuidv7()
+    const task = {
+      agentId,
+      slug: 'deploy',
+      title: 'Deploy',
+      status: 'in_progress',
+      summary: 'Deploying',
+      body: 'Winner',
+    } as const
+    const op = context(1_000)
+    const rejected = { ...task, revision: 1, body: 'Rejected' }
+    const first = await writeTaskProgress(db, op, rejected)
+    expect(first).toEqual({ status: 'conflict', reason: 'no_task', replayed: false })
+    await writeTaskProgress(db, context(2_000), task)
+    expect(await writeTaskProgress(db, op, rejected)).toEqual({ ...first, replayed: true })
+    expect(await readTaskProgress(db, agentId, task.slug)).toMatchObject({
+      body: 'Winner',
+      revision: 1,
+    })
+    expect(await listMemoryLedgerByOp(db, { opId: op.opId })).toMatchObject([
+      { action: 'conflict', target: 'task', detailJson: '{"reason":"no_task"}' },
+    ])
+  })
+
+  it.each(['archive', 'create'] as const)(
+    'replays the conflict when a concurrent %s commits before task_write',
+    async (winner) => {
+      const agentId = uuidv7()
+      const slug = 'deploy-v2'
+      const now = -40 * DAY
+      const completed = {
+        agentId,
+        slug,
+        title: 'Deploy v2',
+        status: 'completed',
+        summary: 'Done',
+        body: 'Deployed.',
+      } as const
+      const pending = { ...completed, status: 'in_progress', body: 'Still deploying.' } as const
+      const op = context(now)
+      if (winner === 'archive') {
+        await writeTaskProgress(db, context(now - (TASK_ARCHIVE_DAYS + 1) * DAY), completed)
+      }
+
+      const first = await writeTaskProgress(
+        db,
+        {
+          ...op,
+          beforeBatch: vi.fn<() => Promise<void>>().mockImplementationOnce(async () => {
+            if (winner === 'archive') {
+              expect(await curateTasks(db, 'archive-before-write', now)).toBe(1)
+            } else {
+              expect((await writeTaskProgress(db, context(now), completed)).status).toBe('applied')
+            }
+          }),
+        },
+        pending,
+      )
+      expect(first).toEqual({ status: 'conflict', reason: 'changed_during_write', replayed: false })
+      expect(await writeTaskProgress(db, op, pending)).toEqual({ ...first, replayed: true })
+      expect(await readTaskProgress(db, agentId, slug)).toMatchObject({
+        body: completed.body,
+        status: winner === 'archive' ? 'archived' : 'completed',
+        revision: winner === 'archive' ? 2 : 1,
+      })
+      expect(await listMemoryLedgerByOp(db, { opId: op.opId })).toMatchObject([
+        {
+          action: 'conflict',
+          target: 'task',
+          targetId: `${agentId}/${slug}`,
+          detailJson: '{"reason":"changed_during_write"}',
+        },
+      ])
+    },
+  )
+
+  it.each(['reopen', 'archive'] as const)(
+    'counts no new archive when a competing %s commits just before curation',
+    async (winner) => {
+      const agentId = uuidv7()
+      const now = -40 * DAY
+      const task = {
+        agentId,
+        slug: 'deploy',
+        title: 'Deploy',
+        status: 'completed',
+        summary: 'Finished',
+        body: 'Deployed.',
+      } as const
+      await writeTaskProgress(db, context(now - (TASK_ARCHIVE_DAYS + 1) * DAY), task)
+      const batch = db.batch.bind(db)
+      vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+        if (winner === 'archive') {
+          expect(await curateTasks(db, 'winning-archive', now)).toBe(1)
+        } else {
+          expect(
+            (
+              await writeTaskProgress(db, context(now), {
+                ...task,
+                status: 'in_progress',
+                revision: 1,
+              })
+            ).status,
+          ).toBe('applied')
+        }
+        return batch(statements)
+      })
+      expect(await curateTasks(db, 'losing-archive', now)).toBe(0)
+      expect(await readTaskProgress(db, agentId, task.slug)).toMatchObject({
+        status: winner === 'reopen' ? 'in_progress' : 'archived',
+        revision: 2,
+      })
+      const key = `${agentId}/${task.slug}`
+      const opId = `curate-task:${key}@1`
+      if (winner === 'reopen') {
+        expect(await listMemoryLedgerByOp(db, { opId })).toMatchObject([
+          {
+            action: 'conflict',
+            target: 'task',
+            targetId: key,
+            actor: 'consolidation',
+            runId: 'losing-archive',
+            detailJson: '{"reason":"changed_during_write"}',
+          },
+        ])
+        expect(await appliedResult(db, opId)).toBeUndefined()
+      } else {
+        expect(await listMemoryLedgerByOp(db, { opId })).toMatchObject([
+          { action: 'task_archived' },
+        ])
+      }
+    },
+  )
 
   it('orders active visibleTasks deterministically by slug and excludes completed/archived tasks', async () => {
     const agentId = uuidv7()

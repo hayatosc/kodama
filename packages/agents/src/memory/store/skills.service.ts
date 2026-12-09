@@ -6,6 +6,7 @@
  *
  * @module
  */
+import { errorText } from '../../lib/errors.ts'
 import { checkedSkill, SKILL_ARCHIVE_DAYS, SKILL_LIST_LIMIT } from '../skills.ts'
 import type { SkillWrite, VisibleSkill } from '../skills.ts'
 import { agentScope } from './db.ts'
@@ -19,6 +20,7 @@ import {
   listVisibleSkillRows,
   readSkill,
   SKILL_STATUSES,
+  skillCurationFence,
   updateSkillStatement,
   updateSkillStatusStatement,
 } from './skills.repository.ts'
@@ -61,26 +63,14 @@ export async function visibleSkills(db: MemoryDb, agentId: string): Promise<Visi
  * The body of an active skill, counting one use.
  *
  * @returns The body, or undefined when the agent has no active skill of that name.
- *
- * @remarks
- * Only the agent itself updates its counters, and they never change `revision`; a use counted
- * twice at the same moment may be lost.
  */
-export async function useSkill(
+export function useSkill(
   db: MemoryDb,
   agentId: string,
   name: string,
   now: number,
 ): Promise<string | undefined> {
-  const skill = await readSkill(db, agentId, name)
-  if (skill?.status !== 'active') return undefined
-  await incrementSkillUse(db, {
-    agentId,
-    name,
-    nextUseCount: skill.useCount + 1,
-    lastUsedAt: now,
-  })
-  return skill.body
+  return incrementSkillUse(db, { agentId, name, lastUsedAt: now })
 }
 
 /**
@@ -103,7 +93,13 @@ export function writeSkill(
   return applyPlan(db, context, async (): Promise<Plan> => {
     const current = await readSkill(db, write.agentId, write.name)
     if ((current?.revision ?? undefined) !== write.revision) {
-      return conflict(db, context, key, current === undefined ? 'no_skill' : 'target_changed')
+      return conflict(
+        db,
+        context,
+        key,
+        current === undefined ? 'no_skill' : 'target_changed',
+        'skill',
+      )
     }
     const result: OperationResult = { status: 'applied', recordId: key }
     const change =
@@ -136,8 +132,30 @@ export function writeSkill(
       recordLedger(db, context, 'skill_write', key, { before: current?.body ?? null }, 'skill'),
       bumpScope(db, context, agentScope(write.agentId)),
     ]
-    return { result, statements }
+    return { result, statements, claim: { target: 'skill', id: key } }
   })
+}
+
+type SkillStatusTarget = Pick<Skill, 'agentId' | 'name' | 'revision' | 'status'>
+
+function skillStatusPlan(db: MemoryDb, context: OperationContext, target: SkillStatusTarget): Plan {
+  const key = skillKey(target.agentId, target.name)
+  const result: OperationResult = { status: 'applied', recordId: key }
+  const statements: Statements = [
+    insertOp(db, context, `skill_${target.status}`, result),
+    updateSkillStatusStatement(db, {
+      agentId: target.agentId,
+      name: target.name,
+      status: target.status,
+      nextRevision: target.revision + 1,
+      revision: target.revision,
+      updatedAt: context.now,
+    }),
+    claimRevision(db, context, 'skill', key, target.revision + 1),
+    recordLedger(db, context, `skill_${target.status}`, key, {}, 'skill'),
+    bumpScope(db, context, agentScope(target.agentId)),
+  ]
+  return { result, statements, claim: { target: 'skill', id: key } }
 }
 
 /**
@@ -148,30 +166,15 @@ export function writeSkill(
 export function setSkillStatus(
   db: MemoryDb,
   context: OperationContext,
-  target: { agentId: string; name: string; revision: number; status: SkillStatus },
+  target: SkillStatusTarget,
 ): Promise<OperationResult & { replayed: boolean }> {
   const key = skillKey(target.agentId, target.name)
   return applyPlan(db, context, async (): Promise<Plan> => {
     const current = await readSkill(db, target.agentId, target.name)
     if (current === undefined || current.revision !== target.revision) {
-      return conflict(db, context, key, 'target_changed')
+      return conflict(db, context, key, 'target_changed', 'skill')
     }
-    const result: OperationResult = { status: 'applied', recordId: key }
-    const statements: Statements = [
-      insertOp(db, context, `skill_${target.status}`, result),
-      updateSkillStatusStatement(db, {
-        agentId: target.agentId,
-        name: target.name,
-        status: target.status,
-        nextRevision: current.revision + 1,
-        revision: current.revision,
-        updatedAt: context.now,
-      }),
-      claimRevision(db, context, 'skill', key, current.revision + 1),
-      recordLedger(db, context, `skill_${target.status}`, key, {}, 'skill'),
-      bumpScope(db, context, agentScope(target.agentId)),
-    ]
-    return { result, statements }
+    return skillStatusPlan(db, context, target)
   })
 }
 
@@ -184,18 +187,30 @@ export function setSkillStatus(
 export async function curateSkills(db: MemoryDb, runId: string, now: number): Promise<number> {
   const before = now - SKILL_ARCHIVE_DAYS * DAY_MS
   const rows = await listStaleSkills(db, before, CURATE_BATCH)
-  for (const skill of rows) {
-    await setSkillStatus(
-      db,
-      {
-        opId: `curate:${skillKey(skill.agentId, skill.name)}@${skill.revision}`,
-        jobId: runId,
-        runId,
-        actor: 'consolidation',
-        now,
-      },
-      { agentId: skill.agentId, name: skill.name, revision: skill.revision, status: 'archived' },
-    )
+  let archived = 0
+  for (const { agentId, name, revision } of rows) {
+    const context = {
+      opId: `curate:${skillKey(agentId, name)}@${revision}`,
+      jobId: runId,
+      runId,
+      actor: 'consolidation',
+      now,
+    }
+    try {
+      const result = await applyPlan(db, context, async () => {
+        const plan = skillStatusPlan(db, context, { agentId, name, revision, status: 'archived' })
+        plan.statements.unshift(skillCurationFence(db, { agentId, name, revision, before }))
+        return plan
+      })
+      if (result.status === 'applied' && !result.replayed) archived++
+    } catch (error) {
+      const message = errorText(error)
+      if (message.includes('CHECK constraint failed: skill_no_longer_stale')) continue
+      if (!message.includes('CHECK constraint failed: skill_revision_changed')) throw error
+      await applyPlan(db, context, async () =>
+        conflict(db, context, skillKey(agentId, name), 'changed_during_write', 'skill'),
+      )
+    }
   }
-  return rows.length
+  return archived
 }

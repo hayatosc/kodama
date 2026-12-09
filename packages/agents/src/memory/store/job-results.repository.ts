@@ -1,31 +1,34 @@
 /**
- * Data-access repository for memory job operation results and terminal failure audit rows.
+ * Data-access repository for memory job outcomes and terminal failure audit rows.
  *
  * @module
  */
+import { parseEnum } from '../../lib/reylo.ts'
+import type { JobOutcome } from '../jobs.ts'
 import type { MemoryDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
-/** Persisted operation results used to decide a completed job's outcome. */
-export async function jobResults(db: MemoryDb, jobId: string): Promise<string[]> {
-  const ops = await queries.listJobOpsResults.run(db, { jobId })
-  return ops.map((op) => op.resultJson)
+/** Outcome of a completed submission, including conflicts that wrote no operation. */
+export async function jobOutcome(db: MemoryDb, jobId: string): Promise<JobOutcome> {
+  const row = await queries.getJobOutcome.run(db, { jobId })
+  return parseEnum(['persisted', 'declined', 'conflict'], row.outcome, 'memory job outcome')
 }
 
-/** Audit a job that exhausted its retries. */
-export async function recordJobFailure(
-  db: MemoryDb,
-  job: { jobId: string; kind: string; attempts: number },
-  now: number,
-): Promise<void> {
-  await queries.insertMemoryLedger.run(db, {
-    at: now,
-    runId: job.jobId,
-    opId: null,
-    actor: 'memory-agent',
-    action: 'job_failed',
-    target: 'record',
-    targetId: job.jobId,
-    detailJson: JSON.stringify({ kind: job.kind, attempts: job.attempts }),
+/** Durable audit intent for one terminal failure. */
+export interface FailedJobAudit {
+  id: string
+  at: number
+  jobId: string
+  kind: string
+  attempts: number
+}
+
+/** Append this audit intent at most once, including after an ambiguous D1 response. */
+export async function recordJobFailure(db: MemoryDb, audit: FailedJobAudit): Promise<void> {
+  await queries.insertJobFailure.run(db, {
+    at: audit.at,
+    jobId: audit.jobId,
+    opId: audit.id,
+    detailJson: JSON.stringify({ kind: audit.kind, attempts: audit.attempts }),
   })
 }

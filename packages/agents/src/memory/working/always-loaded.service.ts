@@ -90,13 +90,10 @@ export async function renderAlwaysLoaded(
   const agentFacts = await promptRecords(db, agentId, [own], scopes, maxLines(AGENT_FACT_BUDGET), [
     'fact',
   ])
-  const spaceOrder = (record: MemoryRecord) => scopes.indexOf(record.scope)
   const sharedRecords =
     shared.length === 0
       ? []
-      : (await promptRecords(db, agentId, shared, scopes, maxLines(SHARED_MEMORY_BUDGET))).sort(
-          (a, b) => spaceOrder(a) - spaceOrder(b),
-        )
+      : await promptRecords(db, agentId, shared, scopes, maxLines(SHARED_MEMORY_BUDGET))
 
   const skills = await visibleSkills(db, agentId)
   const tasks = await visibleTasks(db, agentId)
@@ -173,8 +170,8 @@ export async function updateLocalTasks(
   saveLocalTasks(await memory.local(), JSON.stringify(tasks))
 }
 
-/** Render the always-loaded memory again from D1 and store the copy. Run only while idle. */
-export async function refreshAlwaysLoaded(memory: WorkingMemoryDeps): Promise<void> {
+/** Render the D1 copy while idle; its local write can join the configuration transaction. */
+export async function prepareAlwaysLoaded(memory: WorkingMemoryDeps): Promise<() => void> {
   const { text, revisions, skills, tasks } = await renderAlwaysLoaded(
     memoryDb(memory.env.MEMORY_DB),
     memory.agentId(),
@@ -189,23 +186,35 @@ export async function refreshAlwaysLoaded(memory: WorkingMemoryDeps): Promise<vo
     checkedAt: memory.now?.() ?? Date.now(),
   }
   const local = await memory.local()
-  saveMemoryCopy(local, row)
+  return () => saveMemoryCopy(local, row)
+}
+
+/** Render the always-loaded memory again from D1 and store the copy. Run only while idle. */
+export async function refreshAlwaysLoaded(
+  memory: WorkingMemoryDeps,
+  isCurrent: () => boolean = () => true,
+): Promise<void> {
+  const save = await prepareAlwaysLoaded(memory)
+  if (isCurrent()) save()
 }
 
 /**
  * Render again when a scope revision changed since the copy was built. Checks D1 at most once
  * per {@link REVISION_CHECK_INTERVAL_MS}, so a lost change notice delays an update, not loses it.
  */
-export async function refreshAlwaysLoadedIfChanged(memory: WorkingMemoryDeps): Promise<void> {
+export async function refreshAlwaysLoadedIfChanged(
+  memory: WorkingMemoryDeps,
+  isCurrent: () => boolean = () => true,
+): Promise<void> {
   const local = await memory.local()
   const stored = storedMemoryCopy(local)
   const now = memory.now?.() ?? Date.now()
-  if (stored === undefined) return refreshAlwaysLoaded(memory)
+  if (stored === undefined) return refreshAlwaysLoaded(memory, isCurrent)
   if (now - stored.checkedAt < REVISION_CHECK_INTERVAL_MS) return
   const scopes = readableScopes(memory.agentId(), await memory.sharedSpaces())
   const current = await memoryRevisions(memoryDb(memory.env.MEMORY_DB), scopes)
   if (!sameRevisions(current, parseRevisions(stored.revisionsJson))) {
-    return refreshAlwaysLoaded(memory)
+    return refreshAlwaysLoaded(memory, isCurrent)
   }
-  markMemoryChecked(local, now)
+  if (isCurrent()) markMemoryChecked(local, now)
 }

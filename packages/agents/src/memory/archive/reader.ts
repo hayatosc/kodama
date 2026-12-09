@@ -8,6 +8,8 @@
 import * as v from 'valibot'
 import { entryText } from '../transcript.ts'
 import type { EntryText } from '../transcript.ts'
+import { nextArchivedSegment } from '../store/archive.repository.ts'
+import type { MemoryDb } from '../store/db.ts'
 import { isEntryRecord } from './segment.ts'
 import type { Chunk } from './segment.ts'
 import type { EntryRecord } from '@earendil-works/pi-durable'
@@ -48,6 +50,30 @@ export async function readSegment(
   )
   if (object === null) throw new Error(`Archived entries ${prefix} are missing`)
   return parseLines(await object.text())
+}
+
+/** Read an exact Pi record, including non-text events omitted from the archive search index. */
+export async function archivedEntryById(
+  db: MemoryDb,
+  bucket: R2Bucket,
+  agentId: string,
+  id: number,
+): Promise<EntryRecord | undefined> {
+  const segment = await nextArchivedSegment(db, agentId, id - 1)
+  if (!segment || segment.firstEntry > id) return undefined
+  const object = await bucket.get(`${segment.r2Prefix}.jsonl`)
+  if (!object) return undefined
+  let pending = ''
+  for await (const chunk of object.body.pipeThrough(new TextDecoderStream())) {
+    pending += chunk
+    const end = pending.lastIndexOf('\n')
+    if (end < 0) continue
+    for (const row of parseLines(pending.slice(0, end))) {
+      if (row.id >= id) return row.id === id ? row.entry : undefined
+    }
+    pending = pending.slice(end + 1)
+  }
+  return parseLines(pending).find((row) => row.id === id)?.entry
 }
 
 // Validate entries instead of using v.record, which drops words such as `constructor`.
@@ -91,7 +117,7 @@ export async function readJson<T>(
   if (object === null) return undefined
   const text = await object.text()
   const parsed: unknown = JSON.parse(text)
-  return { value: v.parse(schema, parsed), bytes: text.length }
+  return { value: v.parse(schema, parsed), bytes: object.size }
 }
 
 /**

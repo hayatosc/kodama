@@ -13,6 +13,7 @@ import { requireProviderCredential } from '../../credentials/validation.ts'
 import type { AgentEnv } from '../../env.ts'
 import { errorText, isConstraintError, safeFailure } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
+import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import type {
   AgentSettings,
@@ -28,14 +29,21 @@ import type {
 } from '../../protocol.ts'
 import { VersionSchema } from '../../validation.ts'
 import { auditByOpId, auditStatement } from '../audit.service.ts'
-import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
+import {
+  defaultAgentSettings,
+  parseSettings,
+  parseStoredSettings,
+  SETTINGS_SCHEMA_VERSION,
+} from '../config.ts'
 import type { AgentRow, ManagementDb, VersionRow } from '../db.ts'
+import { CALLING_STATUSES } from '../lifecycle.ts'
 import {
   activateAgentStatement,
   agentWriteFence,
   commitMcpFenceAgentAssignmentStatement,
   insertAgentStatement,
   lifecycleAuditStatement,
+  providerWriteFence,
   renameAgentStatement,
 } from '../registry.repository.ts'
 import { agentRow, listAgentRows, resolveAgentRef, summaryOf } from '../registry.service.ts'
@@ -62,20 +70,24 @@ export interface ManagementCall {
 }
 
 /** A stored version as `AgentService` returns it. */
-function configVersionOf(models: Models, row: VersionRow): ConfigVersion {
+function configVersionOf(row: VersionRow): ConfigVersion {
   return {
     version: row.version,
-    settings: parseSettings(models, JSON.parse(row.settingsJson)),
+    settings: parseStoredSettings(JSON.parse(row.settingsJson)),
     source: row.source,
     ...(row.comment === null ? {} : { comment: row.comment }),
     createdAt: row.createdAt,
   }
 }
 
-async function storedSettings(call: ManagementCall, agentId: string, version: number) {
-  const row = await versionRow(call.db, agentId, version)
+async function readVersionSettings(
+  db: ManagementDb,
+  agentId: string,
+  version: number,
+): Promise<unknown> {
+  const row = await versionRow(db, agentId, version)
   if (row === undefined) throw new TypeError(`Unknown version ${version} of agent ${agentId}`)
-  return configVersionOf(call.models, row).settings
+  return JSON.parse(row.settingsJson)
 }
 
 const StoredProviderSchema = v.object({ model: v.object({ provider: v.string() }) })
@@ -85,9 +97,8 @@ const StoredProviderSchema = v.object({ model: v.object({ provider: v.string() }
  * so a catalog that no longer has that model does not block writing a replacement.
  */
 async function storedProvider(call: ManagementCall, agentId: string, version: number) {
-  const row = await versionRow(call.db, agentId, version)
-  if (row === undefined) throw new TypeError(`Unknown version ${version} of agent ${agentId}`)
-  return v.parse(StoredProviderSchema, JSON.parse(row.settingsJson)).model.provider
+  return v.parse(StoredProviderSchema, await readVersionSettings(call.db, agentId, version)).model
+    .provider
 }
 
 /**
@@ -130,7 +141,10 @@ export async function pushDesired(call: ManagementCall, agentId: string): Promis
   }
   // A removed agent never applies its desired version.
   if (isRemoved(row)) return { state: 'failed', appliedVersion: row.appliedVersion }
-  const settings = await storedSettings(call, agentId, row.currentVersion)
+  const settings = parseSettings(
+    call.models,
+    await readVersionSettings(call.db, agentId, row.currentVersion),
+  )
   return pushVersion(call.env, call.db, row, row.currentVersion, settings)
 }
 
@@ -142,7 +156,10 @@ export async function pushDesired(call: ManagementCall, agentId: string): Promis
 export async function finishProvisioning(call: ManagementCall, agentId: string): Promise<AgentRow> {
   const row = await agentRow(call.db, agentId)
   if (row.status !== 'provisioning') return row
-  const settings = await storedSettings(call, agentId, row.currentVersion)
+  const settings = parseSettings(
+    call.models,
+    await readVersionSettings(call.db, agentId, row.currentVersion),
+  )
   const apply = await pushVersion(call.env, call.db, row, row.currentVersion, settings)
   if (apply.appliedVersion < row.currentVersion) return agentRow(call.db, agentId)
   const active: AgentStatus = 'active'
@@ -187,22 +204,24 @@ export async function createAgent(
   seed = false,
   /** The agent whose `create_agent` call this is, recorded in the audit row. */
   createdBy?: string,
+  beforeCreate?: () => void,
 ): Promise<AgentSummary> {
   const opId = seed ? 'agent.create:installation:seed' : `agent.create:${request.requestId}`
   const earlier = await auditByOpId(call.db, opId)
   if (earlier !== undefined) {
     return summaryOf(await finishProvisioning(call, earlier.targetId))
   }
-  const settings =
-    request.settings === undefined
-      ? defaultAgentSettings(call.env)
-      : parseSettings(call.models, request.settings)
+  const settings = parseSettings(
+    call.models,
+    request.settings === undefined ? defaultAgentSettings(call.env) : request.settings,
+  )
   if (settings.mcp?.length)
     throw new TypeError('MCP tools require explicit assignment after agent creation')
-  await requireProviderCredential(call.db, settings.model.provider)
   const agentId = uuidv7(call.now)
+  beforeCreate?.()
   try {
     await runBatch(call.db, [
+      ...providerWriteFence(call.db, settings.model.provider, createdBy),
       insertAgentStatement(call.db, {
         agentId,
         objectName: agentId,
@@ -242,6 +261,14 @@ export async function createAgent(
     const replay = await auditByOpId(call.db, opId)
     if (replay !== undefined) {
       return summaryOf(await finishProvisioning(call, replay.targetId))
+    }
+    await requireProviderCredential(call.db, settings.model.provider)
+    if (createdBy !== undefined) {
+      const creator = await agentRow(call.db, createdBy)
+      if (creator.kind !== 'working' || !CALLING_STATUSES.includes(creator.status))
+        throw new Error(
+          `agent_restricted: cannot create agents while ${createdBy} is ${creator.status}`,
+        )
     }
     if (/agents\.slug/.test(errorText(error))) {
       throw new TypeError(`slug is taken: ${request.slug}`)
@@ -343,28 +370,64 @@ async function writeVersion(
   write: {
     opId: string
     expected: number
-    settings: AgentSettings
+    settings: unknown
     comment?: string
     rollbackOf?: number
   },
 ): Promise<ConfigWriteResult> {
+  const applyIfDesired = async (
+    version: number,
+    settings: AgentSettings,
+  ): Promise<ConfigWriteResult> => {
+    const row = await agentRow(call.db, agentId)
+    if (isRemoved(row))
+      return { version, apply: { state: 'failed', appliedVersion: row.appliedVersion } }
+    // The receipt identifies the edit; only the registry's desired version may be pushed.
+    if (row.currentVersion !== version)
+      return { version, apply: { state: 'stale', appliedVersion: row.appliedVersion } }
+    return { version, apply: await pushVersion(call.env, call.db, row, version, settings) }
+  }
   const replayed = async (): Promise<ConfigWriteResult | undefined> => {
     const audit = await auditByOpId(call.db, write.opId)
     if (audit === undefined) return undefined
-    const { version } = v.parse(v.object({ version: VersionSchema }), JSON.parse(audit.detailJson))
+    const { version, comment, rollbackOf } = v.parse(
+      v.object({
+        version: VersionSchema,
+        comment: v.optional(v.string()),
+        rollbackOf: v.optional(VersionSchema),
+      }),
+      JSON.parse(audit.detailJson),
+    )
     if (version !== write.expected + 1) throw versionConflict(agentId, write.expected)
-    const row = await agentRow(call.db, agentId)
-    const settings = await storedSettings(call, agentId, version)
-    return { version, apply: await pushVersion(call.env, call.db, row, version, settings) }
+    const settings = parseStoredSettings(await readVersionSettings(call.db, agentId, version))
+    if (
+      comment !== write.comment ||
+      rollbackOf !== write.rollbackOf ||
+      stableArgsJson(settings) !== stableArgsJson(parseStoredSettings(write.settings))
+    )
+      throw new TypeError('Request ID already used for a different configuration edit')
+    return applyIfDesired(version, settings)
   }
   assertNotRemoved(await agentRow(call.db, agentId))
   const earlier = await replayed()
   if (earlier !== undefined) return earlier
   const row = await agentRow(call.db, agentId)
-  if (row.currentVersion !== write.expected) throw versionConflict(agentId, write.expected)
-  if ((await storedProvider(call, agentId, row.currentVersion)) !== write.settings.model.provider)
-    await requireProviderCredential(call.db, write.settings.model.provider)
-  const mcpFences = (write.settings.mcp ?? []).map((selected) => {
+  if (row.currentVersion !== write.expected) {
+    // An identical edit may have committed between the receipt and registry reads.
+    const replay = await replayed()
+    if (replay !== undefined) return replay
+    throw versionConflict(agentId, write.expected)
+  }
+  const settings = parseSettings(call.models, write.settings)
+  if (
+    row.kind === 'dedicated' &&
+    Object.values(settings.toolPolicy ?? {}).some((policy) => policy === 'ask' || policy === 'auto')
+  ) {
+    throw new TypeError('Dedicated agent tool policies must be allow or deny')
+  }
+  const changesProvider =
+    (await storedProvider(call, agentId, row.currentVersion)) !== settings.model.provider
+  const mcpFences = (settings.mcp ?? []).map((selected) => {
     if (row.kind !== 'working') throw new Error('mcp_agent_unavailable')
     return commitMcpFenceAgentAssignmentStatement(call.db, {
       operationId: uuidv7(),
@@ -385,12 +448,13 @@ async function writeVersion(
   try {
     await runBatch(call.db, [
       fence,
+      ...(changesProvider ? providerWriteFence(call.db, settings.model.provider) : []),
       ...writeVersionStatements(
         call.db,
         { source: call.source, now: call.now, opId: write.opId },
         agentId,
         write.expected,
-        write.settings,
+        settings,
         detail,
       ),
       ...mcpFences,
@@ -401,14 +465,12 @@ async function writeVersion(
     assertNotRemoved(await agentRow(call.db, agentId))
     const replay = await replayed()
     if (replay !== undefined) return replay
+    if (/mcp_commit_authorized/u.test(errorText(error)))
+      throw new Error('mcp_assignment_invalid: remove or reassign the unavailable MCP selection')
+    if (changesProvider) await requireProviderCredential(call.db, settings.model.provider)
     throw versionConflict(agentId, write.expected)
   }
-  const version = write.expected + 1
-  // Read again: a deletion committed after the batch must not be overwritten by the push.
-  const written = await agentRow(call.db, agentId)
-  if (isRemoved(written))
-    return { version, apply: { state: 'failed', appliedVersion: written.appliedVersion } }
-  return { version, apply: await pushVersion(call.env, call.db, written, version, write.settings) }
+  return applyIfDesired(write.expected + 1, settings)
 }
 
 /**
@@ -425,7 +487,7 @@ export function updateConfig(
   return writeVersion(call, agentId, {
     opId: `agent.config:${agentId}:${request.requestId}`,
     expected: request.expectedVersion,
-    settings: parseSettings(call.models, request.settings),
+    settings: request.settings,
     ...(request.comment === undefined ? {} : { comment: request.comment }),
   })
 }
@@ -444,7 +506,7 @@ export async function rollbackConfig(
   return writeVersion(call, agentId, {
     opId: `agent.config:${agentId}:${request.requestId}`,
     expected: request.expectedVersion,
-    settings: await storedSettings(call, agentId, request.toVersion),
+    settings: await readVersionSettings(call.db, agentId, request.toVersion),
     comment: request.comment ?? `rollback to version ${request.toVersion}`,
     rollbackOf: request.toVersion,
   })
@@ -461,7 +523,7 @@ export async function getConfig(call: ManagementCall, agentId: string): Promise<
   assertNotRemoved(row)
   const stored = await versionRow(call.db, agentId, row.currentVersion)
   if (stored === undefined) throw new TypeError(`Agent ${agentId} has no configuration version`)
-  return configVersionOf(call.models, stored)
+  return configVersionOf(stored)
 }
 
 const HISTORY_PAGE = { default: 20, max: 100 }
@@ -482,5 +544,5 @@ export async function configHistory(
     limit,
     ...(page.before === undefined ? {} : { before: page.before }),
   })
-  return rows.map((row) => configVersionOf(call.models, row))
+  return rows.map(configVersionOf)
 }

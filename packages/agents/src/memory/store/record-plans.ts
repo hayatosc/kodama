@@ -13,6 +13,7 @@ import {
   insertMemoryRecordStatement,
   invalidateMemoryRecordStatement,
   supersedeMemoryRecordStatement,
+  updateMemoryRecordImportanceStatement,
 } from './records.repository.ts'
 import type { NewRecord, Operation, RecordEvidence } from './records.service.ts'
 import {
@@ -49,9 +50,9 @@ export function recordId(record: NewRecord): Promise<string> {
   )
 }
 
-/** Instructions and facts are always loaded, so a change to them changes the scope's revision. */
-function affectsAlwaysLoaded(kind: RecordKind): boolean {
-  return kind === 'fact' || kind === 'instruction'
+/** A record can change the prompt directly or by hiding a shared fact or instruction. */
+function affectsAlwaysLoaded(record: { kind: RecordKind; overrides?: string | null }): boolean {
+  return record.kind === 'fact' || record.kind === 'instruction' || record.overrides != null
 }
 
 /** Rejects a candidate built on older evidence than the record it would replace. */
@@ -154,7 +155,7 @@ export async function planWrite(
     ...insertRecord(db, context, id, op.record),
     recordLedger(db, context, 'write', id, { origin: op.record.origin }),
   ]
-  if (affectsAlwaysLoaded(op.record.kind)) {
+  if (affectsAlwaysLoaded(op.record)) {
     statements.push(bumpScope(db, context, op.record.scope))
   }
   return { result, statements }
@@ -204,19 +205,50 @@ export async function planSupersede(
   }
   const id = await recordId(record)
   const result: OperationResult = { status: 'applied', recordId: id }
+  if (id === old.id && record.origin === 'consolidation' && record.scope.startsWith('agent:')) {
+    validateRecord(record)
+    const { importance } = record
+    if (
+      importance === undefined ||
+      importance === old.importance ||
+      (record.overrides !== undefined && record.overrides !== old.overrides) ||
+      (record.sourceEntries?.to ?? null) !== old.sourceEntryTo
+    )
+      return conflict(db, context, id, 'duplicate')
+
+    const nextRevision = old.revision + 1
+    const statements: Statements = [
+      insertOp(db, context, op.type, result),
+      updateMemoryRecordImportanceStatement(db, {
+        id,
+        revision: old.revision,
+        importance,
+        nextRevision,
+        updatedAt: context.now,
+      }),
+      claimRevision(db, context, 'record', id, nextRevision),
+      recordLedger(db, context, 'adjust_importance', id, { from: old.importance, to: importance }),
+    ]
+    if (affectsAlwaysLoaded(old)) statements.push(bumpScope(db, context, old.scope))
+    return { result, statements, claim: { target: 'record', id } }
+  }
+  const replacement =
+    record.scope.startsWith('agent:') && record.overrides === undefined && old.overrides !== null
+      ? { ...record, overrides: old.overrides }
+      : record
   const statements: Statements = [
     insertOp(db, context, op.type, result),
     ...guardedStatusUpdate(db, context, op.oldId, op.oldRevision, {
       status: 'superseded',
       supersededBy: id,
     }),
-    ...insertRecord(db, context, id, record),
+    ...insertRecord(db, context, id, replacement),
     recordLedger(db, context, 'supersede', id, { replaces: op.oldId }),
   ]
-  if (affectsAlwaysLoaded(record.kind) || affectsAlwaysLoaded(old.kind)) {
+  if (affectsAlwaysLoaded(replacement) || affectsAlwaysLoaded(old)) {
     statements.push(bumpScope(db, context, record.scope))
   }
-  return { result, statements }
+  return { result, statements, claim: { target: 'record', id: op.oldId } }
 }
 
 /** Plan marking an active record as no longer true, at the revision the writer read. */
@@ -249,6 +281,6 @@ export async function planInvalidate(
     ...guardedStatusUpdate(db, context, op.id, op.revision, { status: 'invalid' }),
     recordLedger(db, context, 'invalidate', op.id, { reason: op.reason }),
   ]
-  if (affectsAlwaysLoaded(old.kind)) statements.push(bumpScope(db, context, old.scope))
-  return { result, statements }
+  if (affectsAlwaysLoaded(old)) statements.push(bumpScope(db, context, old.scope))
+  return { result, statements, claim: { target: 'record', id: op.id } }
 }

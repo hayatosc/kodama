@@ -6,6 +6,7 @@ import { newAgentId, updateSettings } from '../testing/management.ts'
 import { modelResponse, useMockModel, waitForAnswer } from '../testing/rpc.ts'
 import { requestBody, toolCallResponse, toolResults } from '../testing/model.ts'
 import { listPiEntryRecords } from '../testing/test-db.repository.ts'
+import * as code from '../tools/code/execute.ts'
 import { currentTimeTool } from '../tools/current-time.ts'
 
 useMockModel()
@@ -218,5 +219,48 @@ it.each(['disabled', 'denied'] as const)(
         }),
       ]),
     })
+  },
+)
+
+// The model has already requested the tool and passed beforeTool. Pause at its host boundary.
+it.each(['deny', 'ask'] as const)(
+  'honors a pending %s before executing already requested code',
+  async (policy) => {
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const create = code.createCodeExecutor
+    vi.spyOn(code, 'createCodeExecutor').mockImplementation((...args) => {
+      const execute = create(...args)
+      return async (...call) => {
+        entered.resolve()
+        await release.promise
+        return execute(...call)
+      }
+    })
+    const id = await newAgentId()
+    await updateSettings(id, { tools: ['execute_code'] })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'execute_code',
+        arguments: { code: 'export default () => 114137 + 23' },
+      }),
+    )
+    await exports.default.sendMessage(id, { requestId: 'busy-code', content: 'Run code' })
+    await entered.promise
+    try {
+      expect((await updateSettings(id, { toolPolicy: { execute_code: policy } })).apply.state).toBe(
+        'pending',
+      )
+      expect(
+        (await updateSettings(id, { toolPolicy: { execute_code: 'allow' } })).apply.state,
+      ).toBe('pending')
+    } finally {
+      release.resolve()
+    }
+    await waitForAnswer(id, 'busy-code')
+    expect(requestBody(vi.mocked(fetch).mock.calls[1]?.[1])).not.toContain('114160')
+    expect(requestBody(vi.mocked(fetch).mock.calls[1]?.[1])).toContain(
+      policy === 'deny' ? 'tool execute_code is denied' : 'approval_required',
+    )
   },
 )

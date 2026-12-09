@@ -161,7 +161,7 @@ export const reauthCredentialRows: CredentialMetadata[] = credentialRows.map((ro
 
 /** The agents whose model uses each credential's provider, as `credentialCoverage` returns it. */
 export function coverageOf(credentialId: string): CredentialCoverage {
-  const found = credentialRows.find((row) => row.credentialId === credentialId)
+  const found = scenario.credentials.find((row) => row.credentialId === credentialId)
   if (!found) throw new Error(`No mock credential ${credentialId}`)
   const agents =
     found.status === 'revoked'
@@ -344,4 +344,12 @@ export const scenario: SettingsScenario = { ...initial }
 /** Answer the reads with the default data, changed by `change`, for the next story. */
 export function useSettings(change: Partial<SettingsScenario> = {}): void {
   Object.assign(scenario, initial, change)
+}
+
+/**
+ * What a remote command throws when `AgentService` refused it: SvelteKit's `HttpError` shape with
+ * a 400, so the page knows nothing was stored. A plain `Error` stands for a lost answer instead.
+ */
+export function refusal(message: string): { status: 400; body: { message: string } } {
+  return { status: 400, body: { message } }
 }

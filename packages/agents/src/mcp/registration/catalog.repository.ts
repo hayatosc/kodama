@@ -17,6 +17,19 @@ export function insertMcpCommitStatement(
   return prepareQuery(db, queries.insertMcpCommit, { operationId, createdAt })
 }
 
+/** Keep the SQLite changes() check adjacent to its CAS: a miss must roll back the whole D1 batch. */
+export function requireMcpTransition(
+  db: ManagementDb,
+  transition: D1PreparedStatement,
+  operationId: string,
+  createdAt: number,
+): D1PreparedStatement[] {
+  return [
+    transition,
+    prepareQuery(db, queries.insertCommitMcpTransition, { operationId, createdAt }),
+  ]
+}
+
 /** Fetch an MCP server registration by ID, or `undefined`. */
 export async function findMcpServerById(db: ManagementDb, serverId: string) {
   return (await queries.getMcpServerById.run(db, { serverId })) ?? undefined
@@ -59,6 +72,7 @@ export function updateMcpServerStatement(
     name: string
     endpoint: string
     enabled: boolean
+    explicitlyDisabled: number | null
     revision: number
     catalogDigest: string | null
     catalogVersion: number
@@ -77,6 +91,7 @@ export function commitMcpServerStateStatement(
     serverId: string
     revision: number
     catalogVersion: number
+    credentialId?: string
     createdAt: number
   },
 ): D1PreparedStatement {
@@ -197,6 +212,15 @@ export function deleteMcpAssignmentsByServerStatement(
   return prepareQuery(db, queries.deleteMcpAssignmentsByServer, { agentId, serverId })
 }
 
+/** Drop this server's agent grants not referenced by the resulting live assignments. */
+export function deleteUnassignedMcpGrantsStatement(
+  db: ManagementDb,
+  agentId: string,
+  serverId: string,
+): D1PreparedStatement {
+  return prepareQuery(db, queries.deleteUnassignedMcpGrants, { agentId, serverId })
+}
+
 /** Prepare a statement inserting an active MCP tool assignment. */
 export function insertMcpAssignmentStatement(
   db: ManagementDb,
@@ -284,11 +308,34 @@ export async function findMcpCredentialNotice(
 }
 
 /** List agent configs still referencing revoked MCP credentials. */
-export async function listMcpRevocationRecipients(db: ManagementDb) {
-  return queries.listMcpRevocationRecipients.run(db)
+export async function listMcpRevocationRecipients(db: ManagementDb, limit: number) {
+  return queries.listMcpRevocationRecipients.run(db, { limit })
 }
 
-/** List agents holding assignments on `serverId` (or all servers when `null`). */
-export async function listMcpNoticeRecipients(db: ManagementDb, serverId: string | null) {
+/** Continue the next sweep after the last attempted recipient, or wrap after the last page. */
+export async function moveMcpRevocationCursor(
+  db: ManagementDb,
+  agentId: string,
+  credentialId: string,
+) {
+  await queries.insertMcpRevocationCursor.run(db, { agentId, credentialId })
+}
+
+/** The next daily page of distinct assignment holders, ordered by (server, agent). */
+export async function listMcpCatalogRecipientPage(db: ManagementDb, limit: number) {
+  return queries.listMcpCatalogRecipientPage.run(db, { limit })
+}
+
+/** Persist the last attempted catalog pair independently of credential revocations. */
+export async function moveMcpCatalogNoticeCursor(
+  db: ManagementDb,
+  serverId: string,
+  agentId: string,
+) {
+  await queries.insertMcpCatalogNoticeCursor.run(db, { serverId, agentId })
+}
+
+/** All assignment holders for an immediate server-specific notification. */
+export async function listMcpNoticeRecipients(db: ManagementDb, serverId: string) {
   return queries.listMcpNoticeRecipients.run(db, { serverId })
 }

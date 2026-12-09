@@ -1,5 +1,7 @@
 /** Shared registration progress and host-generated selection proposals service for chat. @module */
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
+import { isRemovedAgent } from '../../control-plane/registry.service.ts'
+import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { record } from '../../tools/web/stream.ts'
@@ -17,6 +19,8 @@ import type { McpEvidence, McpIntent } from './intents.service.ts'
 import { mcpConnectLink } from './operations.service.ts'
 import {
   failExpiredMcpRequests,
+  failInvalidMcpAttachment,
+  markMcpDeliveryAttempt,
   findMcpCompletedOauthForRequest,
   findMcpProposal,
   findMcpRequestById,
@@ -28,11 +32,8 @@ import {
   listTerminalMcpRequests,
   listUnnotifiedMcpRequests,
   markMcpRequestNotified,
-  updateMcpRequestAwaitingOwnerAuth,
-  updateMcpRequestDiscovered,
+  awaitMcpOwnerAuthStatement,
   updateMcpRequestReady,
-  updateMcpRequestRecoverFailed,
-  updateMcpRequestRecoverReady,
 } from './requests.repository.ts'
 import type { McpRequestRow } from './requests.repository.ts'
 import { assignMcp, discoverMcp } from './servers.service.ts'
@@ -77,38 +78,93 @@ export async function completeMcpRegistration(
   const { server } = await mcpToken(call.db, kek, request.serverId, credentialId)
   if (server.revision !== request.serverRevision) throw new Error('mcp_registration_changed')
   if (request.status === 'discovered') return request
-  await updateMcpRequestReady(call.db, credentialId, requestId)
+  if (completed && !(await updateMcpRequestReady(call.db, credentialId, requestId))) {
+    const current = await findMcpRequestById(call.db, requestId)
+    if (current?.credentialId !== credentialId) throw new Error('mcp_registration_changed')
+    if (current.status === 'discovered') return current
+    if (current.status !== 'ready_for_discovery') throw new Error('mcp_registration_changed')
+  }
   await requireMcpAgent(call.db, request.sourceAgentId)
-  await discoverMcp(call, kek, server.serverId, credentialId)
-  await updateMcpRequestDiscovered(call.db, requestId)
-  return { ...request, status: 'discovered' as const, credentialId }
+  try {
+    await discoverMcp(call, kek, server.serverId, credentialId, requestId)
+    return { ...request, status: 'discovered' as const, credentialId }
+  } catch (error) {
+    if (!/mcp_commit_authorized/u.test(errorText(error))) throw error
+    const current = await findMcpRequestById(call.db, requestId)
+    if (current?.status === 'discovered' && current.credentialId === credentialId) return current
+    throw new Error('mcp_registration_changed')
+  }
+}
+
+/** Deliver a terminal notice without making a committed authentication depend on inbox availability. */
+export async function deliverMcpRegistrationNotice(
+  call: ManagementCall,
+  request: Pick<McpRequestRow, 'sourceAgentId' | 'requestId'>,
+) {
+  try {
+    if (!(await isRemovedAgent(call.db, request.sourceAgentId)))
+      await call.env.AGENTS.getByName(request.sourceAgentId).mcpRegistrationNotice(
+        request.requestId,
+      )
+    await markMcpRequestNotified(call.db, request.requestId, Date.now())
+  } catch {
+    // The request stays pending for the sweep; its notice ID deduplicates a lost acknowledgement.
+  }
+}
+
+/** Report discovery independently of an already-committed authentication. */
+export async function resumeAuthenticatedMcpDiscovery(
+  call: ManagementCall,
+  kek: string,
+  requestId: string,
+  credentialId: string,
+) {
+  try {
+    const request = await completeMcpRegistration(call, kek, requestId, credentialId)
+    await deliverMcpRegistrationNotice(call, request)
+    return 'discovered' as const
+  } catch {
+    let request: McpRequestRow | undefined
+    try {
+      await failInvalidMcpAttachment(call.db, requestId)
+      request = await findMcpRequestById(call.db, requestId)
+    } catch {
+      // Discovery can be reconciled later; the authentication has already committed.
+      return 'pending' as const
+    }
+    if (request?.status === 'failed') await deliverMcpRegistrationNotice(call, request)
+    if (request?.credentialId === credentialId && request.status === 'discovered')
+      return 'discovered' as const
+    if (
+      request?.status === 'awaiting_owner_auth' ||
+      (request?.credentialId === credentialId && request.status === 'ready_for_discovery')
+    )
+      return 'pending' as const
+    return 'failed' as const
+  }
 }
 
 /** Recover completed authentication without repeating code exchange, consent, or assignment. */
 export async function recoverMcpRegistrations(call: ManagementCall, kek: string) {
   const terminal = await listTerminalMcpRequests(call.db)
   for (const row of terminal) {
-    if (
-      row.txStatus === 'completed' &&
-      row.txCredentialId &&
-      row.txServerId === row.requestServerId &&
-      row.txServerRevision === row.requestServerRevision
-    ) {
-      await updateMcpRequestRecoverReady(call.db, row.txCredentialId, row.requestId)
-    } else {
-      await updateMcpRequestRecoverFailed(call.db, row.requestId)
-    }
+    if (row.credentialId) await updateMcpRequestReady(call.db, row.credentialId, row.requestId)
   }
   await failExpiredMcpRequests(call.db, Date.now())
   const rows = await listUnnotifiedMcpRequests(call.db)
   for (const request of rows) {
+    await markMcpDeliveryAttempt(call.db, request.requestId, Date.now())
     try {
-      if (request.status === 'ready_for_discovery' && request.credentialId)
-        await completeMcpRegistration(call, kek, request.requestId, request.credentialId)
-      await call.env.AGENTS.getByName(request.sourceAgentId).mcpRegistrationNotice(
-        request.requestId,
-      )
-      await markMcpRequestNotified(call.db, request.requestId, Date.now())
+      if (request.status === 'ready_for_discovery' && request.credentialId) {
+        if (!(await failInvalidMcpAttachment(call.db, request.requestId))) {
+          try {
+            await completeMcpRegistration(call, kek, request.requestId, request.credentialId)
+          } catch (error) {
+            if (!(await failInvalidMcpAttachment(call.db, request.requestId))) throw error
+          }
+        }
+      }
+      await deliverMcpRegistrationNotice(call, request)
     } catch {
       /* Retry only discovery or deduplicated notification delivery; never token exchange or assignment. */
     }
@@ -243,6 +299,7 @@ export async function chatMcp(
   intent?: McpIntent,
 ): Promise<unknown> {
   await requireMcpAgent(call.db, evidence.sourceAgentId)
+  let registeredRequestId: string | undefined
   if (input.operation === 'register') {
     if (
       !intent ||
@@ -282,26 +339,28 @@ export async function chatMcp(
           'Ask the operator for /mcp register NAME HTTPS_ENDPOINT; do not search or guess.',
       }
     }
-    const registered = await registerMcpCatalog(
-      call.db,
-      instruction.name,
-      endpoint,
-      call.now,
-      intent,
-    )
-    if (!registered.catalogDigest) {
+    const requestId = uuidv7()
+    registeredRequestId = requestId
+    const registered = await registerMcpCatalog(call.db, instruction.name, endpoint, call.now, {
+      ...intent,
+      requestId,
+    })
+    const awaitOwnerAuth = () =>
+      awaitMcpOwnerAuthStatement(call.db, {
+        requestId,
+        serverId: registered.serverId,
+        revision: registered.revision,
+        now: Date.now(),
+      }).run()
+    if (registered.catalogDigest) await awaitOwnerAuth()
+    else {
       try {
-        await discoverMcp(call, kek, registered.serverId, undefined)
+        await discoverMcp(call, kek, registered.serverId, undefined, requestId)
       } catch {
-        /* Inspection failure is recorded separately from registration. */
+        // Authentication can unblock inspection; never reopen an expired request.
+        await awaitOwnerAuth()
       }
     }
-    await updateMcpRequestAwaitingOwnerAuth(
-      call.db,
-      evidence.sourceAgentId,
-      evidence.entryId,
-      evidence.conversationId,
-    )
   }
   if (input.operation === 'assign') {
     if (
@@ -329,7 +388,9 @@ export async function chatMcp(
       intent,
     )
   }
-  const request = await mcpChatRequest(call, evidence, input.serverId)
+  const request = registeredRequestId
+    ? await findMcpRequestById(call.db, registeredRequestId)
+    : await mcpChatRequest(call, evidence, input.serverId)
   if (!request) return { status: 'registration_required' }
   if (request.status === 'discovered') return proposal(call, request, input)
   if (input.operation === 'discover' && request.credentialId) {
@@ -337,7 +398,13 @@ export async function chatMcp(
     const updated = await mcpChatRequest(call, evidence, request.serverId ?? undefined)
     if (updated) return proposal(call, updated, input)
   }
-  if (!request.serverId) return { status: request.status }
+  if (!request.serverId || request.status !== 'awaiting_owner_auth')
+    return {
+      requestId: request.requestId,
+      serverId: request.serverId,
+      status: request.status,
+      assigned: false,
+    }
   if (!origin)
     return {
       requestId: request.requestId,

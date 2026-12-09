@@ -39,6 +39,8 @@ it('uses challenge metadata and OIDC fallback without leaking credentials or fol
     resource: endpoint,
     metadata: {
       ...metadata,
+      grant_types_supported: ['authorization_code', 'implicit'],
+      authorization_response_iss_parameter_supported: false,
       token_endpoint_auth_methods_supported: ['client_secret_basic'],
       client_id_metadata_document_supported: false,
     },
@@ -51,6 +53,20 @@ it('uses challenge metadata and OIDC fallback without leaking credentials or fol
     expect(options?.redirect).toBe('error')
     expect(new Headers(options?.headers).has('Authorization')).toBe(false)
   }
+})
+
+it.each(['resource', 'issuer'])('requires HTTP 200 for %s metadata', async (document) => {
+  const resource = { resource: endpoint, authorization_servers: [issuer] }
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(Response.json(resource, { status: document === 'resource' ? 202 : 200 }))
+    .mockResolvedValueOnce(Response.json(metadata, { status: 202 }))
+  vi.stubGlobal('fetch', fetcher)
+  await expect(discoverMcpOAuth(endpoint, undefined, AbortSignal.timeout(5_000))).rejects.toThrow(
+    'mcp_auth_discovery_failed',
+  )
+  expect(fetcher).toHaveBeenCalledTimes(document === 'resource' ? 2 : 3)
 })
 
 it.each([
@@ -99,17 +115,21 @@ it('encodes Basic client credentials and keeps POST secrets out of headers and U
 it('registers a native client with only the exact loopback redirect and no UI metadata', async () => {
   const redirectUri = 'http://127.0.0.1:49152/auth/mcp/callback'
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
-    Response.json({
-      client_id: 'native',
-      redirect_uris: [redirectUri],
-      token_endpoint_auth_method: 'none',
-    }),
+    Response.json(
+      {
+        client_id: 'native',
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: 'none',
+      },
+      { status: 201 },
+    ),
   )
   vi.stubGlobal('fetch', fetcher)
   await registerMcpOAuthClient(
     `${issuer}/register?tenant=a%2Fb`,
     '',
     undefined,
+    { grantTypes: ['authorization_code'], method: 'none' },
     AbortSignal.timeout(5_000),
     redirectUri,
   )
@@ -120,7 +140,7 @@ it('registers a native client with only the exact loopback redirect and no UI me
     client_name: 'Kodama CLI',
     application_type: 'native',
     redirect_uris: [redirectUri],
-    grant_types: ['authorization_code', 'refresh_token'],
+    grant_types: ['authorization_code'],
     response_types: ['code'],
     token_endpoint_auth_method: 'none',
   })
@@ -128,15 +148,24 @@ it('registers a native client with only the exact loopback redirect and no UI me
 
 it('does not retry uncertain dynamic registration or accept another callback', async () => {
   const fetcher = vi.fn().mockResolvedValue(
-    Response.json({
-      client_id: 'id',
-      redirect_uris: ['https://other.example.com/callback'],
-      token_endpoint_auth_method: 'none',
-    }),
+    Response.json(
+      {
+        client_id: 'id',
+        redirect_uris: ['https://other.example.com/callback'],
+        token_endpoint_auth_method: 'none',
+      },
+      { status: 201 },
+    ),
   )
   vi.stubGlobal('fetch', fetcher)
   await expect(
-    registerMcpOAuthClient(`${issuer}/register`, origin, undefined, AbortSignal.timeout(5_000)),
+    registerMcpOAuthClient(
+      `${issuer}/register`,
+      origin,
+      undefined,
+      { grantTypes: ['authorization_code'], method: 'none' },
+      AbortSignal.timeout(5_000),
+    ),
   ).rejects.toThrow()
   expect(fetcher).toHaveBeenCalledTimes(1)
 })

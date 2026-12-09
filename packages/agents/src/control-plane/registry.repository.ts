@@ -235,6 +235,19 @@ export function commitMcpFenceAgentAssignmentStatement(
   return prepareQuery(db, queries.insertCommitMcpFenceAgentAssignment, params)
 }
 
+/** Abort the entire write if its new provider or its chat-originated creator is unavailable. */
+export function providerWriteFence(db: ManagementDb, provider: string, creator?: string) {
+  const operationId = crypto.randomUUID()
+  return [
+    prepareQuery(db, queries.insertProviderWriteFence, {
+      operationId,
+      provider,
+      creator: creator ?? null,
+    }),
+    prepareQuery(db, queries.deleteAgentWriteFence, { operationId }),
+  ]
+}
+
 /**
  * Statements to put first and last in a batch that writes for a working agent: the first fails
  * the whole batch with a constraint error when the agent is deleting or deleted at commit time.

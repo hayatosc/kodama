@@ -13,11 +13,16 @@
  */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
+import { oauthTokenExpiry } from '../lib/oauth-token-expiry.ts'
 import { installationId } from '../control-plane/installation.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
 import type { CredentialMetadata, SubscriptionLoginStart } from '../protocol.ts'
-import { putCredential, registeredCredential } from './management.service.ts'
+import {
+  ExpectedCredentialIdSchema,
+  putCredential,
+  registeredCredential,
+} from './management.service.ts'
 import {
   abandonSubscriptionLogin,
   claimSubscriptionLogin,
@@ -32,8 +37,9 @@ import {
 } from './subscription-login.repository.ts'
 import { findProviderCredential } from './vault.repository.ts'
 
-const AUTHORIZE_URL = 'https://auth.openai.com/api/accounts/authorize'
-const TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token'
+const ISSUER = 'https://auth.openai.com'
+const AUTHORIZE_URL = `${ISSUER}/api/accounts/authorize`
+const TOKEN_URL = `${ISSUER}/api/accounts/oauth/token`
 const RESOURCE = 'https://api.openai.com/v1'
 /** The entry point of a first sign-in; the callback names the client issued to this installation. */
 const DYNAMIC_CLIENT = 'dynamic_agent_client'
@@ -74,6 +80,7 @@ const pendingSchema = v.strictObject({
 type PendingLogin = v.InferOutput<typeof pendingSchema>
 
 const finishSchema = v.strictObject({
+  expectedCredentialId: ExpectedCredentialIdSchema,
   login: v.pipe(v.string(), v.maxLength(4096)),
   callbackUrl: v.pipe(v.string(), v.maxLength(8192)),
 })
@@ -262,10 +269,14 @@ function authorization(
   const expected = new URL(REDIRECT_URI)
   if (url.origin !== expected.origin || url.pathname !== expected.pathname)
     throw failed('wrong_redirect')
+  if (
+    ['state', 'code', 'client_id', 'error'].some((key) => url.searchParams.getAll(key).length > 1)
+  )
+    throw failed('invalid_url')
+  if (url.searchParams.get('state') !== pending.state) throw failed('state_mismatch')
   if (url.searchParams.has('error')) throw failed('authorization_rejected')
   const code = url.searchParams.get('code')
   if (!code) throw failed('missing_code')
-  if (url.searchParams.get('state') !== pending.state) throw failed('state_mismatch')
   const clientId = url.searchParams.get('client_id')?.trim() || pending.clientId
   if (!clientId) throw failed('missing_client_id')
   if (pending.clientId !== undefined && clientId !== pending.clientId)
@@ -275,6 +286,47 @@ function authorization(
 
 /** How an exchange failed: `spent` unless the provider answered that it issued no tokens. */
 type ExchangeFailure = { error: Error; spent: boolean }
+
+const claimsSchema = v.object({
+  iss: v.literal(ISSUER),
+  sub: v.pipe(v.string(), v.nonEmpty()),
+  aud: v.union([v.string(), v.array(v.string())]),
+  azp: v.optional(v.string()),
+  exp: v.number(),
+  iat: v.number(),
+  nonce: v.string(),
+})
+
+// OIDC Core §3.1.3.7 permits TLS server validation in place of signature verification only
+// for an ID token received directly from the token endpoint (never one from the callback).
+function validEndpointIdToken(
+  token: string,
+  clientId: string,
+  nonce: string,
+  now: number,
+): boolean {
+  const parts = token.split('.')
+  const [header, payload, signature] = parts
+  if (parts.length !== 3 || !header || !payload || !signature) return false
+  try {
+    const decode = (part: string): unknown =>
+      JSON.parse(new TextDecoder().decode(fromBase64url(part)))
+    const algorithm = v.safeParse(v.object({ alg: v.literal('RS256') }), decode(header))
+    const parsed = v.safeParse(claimsSchema, decode(payload))
+    if (!algorithm.success || !parsed.success) return false
+    const claims = parsed.output
+    const audience = typeof claims.aud === 'string' ? [claims.aud] : claims.aud
+    return (
+      audience.length === 1 &&
+      audience[0] === clientId &&
+      (claims.azp === undefined || claims.azp === clientId) &&
+      claims.exp > now / 1000 &&
+      claims.nonce === nonce
+    )
+  } catch {
+    return false
+  }
+}
 
 async function exchange(
   code: string,
@@ -327,16 +379,21 @@ async function exchange(
     }
   }
   const parsed = v.safeParse(tokenSchema, body)
-  if (!parsed.success) return { error: failed('invalid_token_response'), spent: true }
+  if (response.status !== 200 || !parsed.success)
+    return { error: failed('invalid_token_response'), spent: true }
+  // Match Pi's login payload: keep three minutes of clock/network margin.
+  const expires = oauthTokenExpiry(now, parsed.output.expires_in, 3 * 60_000)
+  if (expires === undefined) return { error: failed('invalid_token_response'), spent: true }
   const scopes = parsed.output.scope.trim().split(/\s+/)
   if (!scopes.includes(DIRECT_SCOPE)) return { error: failed('missing_scope'), spent: true }
+  if (!validEndpointIdToken(parsed.output.id_token, clientId, pending.nonce, Date.now()))
+    return { error: failed('invalid_id_token'), spent: true }
   return {
     tokens: {
       type: 'oauth',
       access: parsed.output.access_token,
       refresh: parsed.output.refresh_token,
-      // Match Pi's login payload: keep three minutes of clock/network margin.
-      expires: now + parsed.output.expires_in * 1000 - 3 * 60_000,
+      expires,
       clientId,
       scopes,
     },
@@ -348,12 +405,14 @@ async function register(
   env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
   pending: PendingLogin,
   kept: v.InferOutput<typeof keptSchema>,
+  expectedCredentialId: string | null | undefined,
 ): Promise<CredentialMetadata> {
   const registered = await putCredential(call, env, {
     provider: pending.provider,
     requestId: pending.requestId,
     kind: 'oauth_subscription',
     secret: kept.secret,
+    expectedCredentialId,
   })
   try {
     await recordSubscriptionClient(call.db, {
@@ -386,6 +445,7 @@ async function finishClaimed(
   pending: PendingLogin,
   code: { code: string; clientId: string },
   claim: { claimId: string; claimedAt: number },
+  expectedCredentialId: string | null | undefined,
 ): Promise<CredentialMetadata | undefined> {
   const { requestId } = pending
   /**
@@ -476,7 +536,7 @@ async function finishClaimed(
     }
   }
   try {
-    return await register(call, env, pending, kept)
+    return await register(call, env, pending, kept, expectedCredentialId)
   } catch (error) {
     // The registration may have committed before a later step of it failed, and a keep whose
     // answer was lost may have committed too. Finishing again finds either one first, so the
@@ -540,7 +600,7 @@ export async function finishSubscriptionLogin(
       } catch {
         throw failed('invalid_login')
       }
-      return register(call, env, pending, kept)
+      return register(call, env, pending, kept, input.output.expectedCredentialId)
     }
     // Its holder spent the code, or may have, and stopped before keeping or registering tokens.
     if (
@@ -558,7 +618,14 @@ export async function finishSubscriptionLogin(
       keepUntil: pending.expiresAt + KEEP_MS,
     })
     if (claimed) {
-      const finished = await finishClaimed(call, env, pending, code, claim)
+      const finished = await finishClaimed(
+        call,
+        env,
+        pending,
+        code,
+        claim,
+        input.output.expectedCredentialId,
+      )
       if (finished) return finished
     }
     if (Date.now() >= deadline) throw failed('in_progress')

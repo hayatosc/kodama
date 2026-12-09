@@ -6,15 +6,21 @@
   let {
     ref = $bindable(null),
     language,
+    preId,
+    codeId,
     class: className,
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLElement>> & {
     /** The fence's language, shown in the bar above the code. */
     language: string
+    /** Sanitized fragment targets on the original pre and code. */
+    preId?: string | undefined
+    codeId?: string | undefined
   } = $props()
 
-  const codeId = $props.id()
+  const fallbackId = $props.id()
+  const copyTarget = $derived(preId ?? fallbackId)
 </script>
 
 <!--
@@ -33,9 +39,9 @@
     class="mono-xs flex h-8 items-center justify-between border-b ps-3 pe-1.5 text-muted-foreground"
   >
     {language}
-    <CopyButton for={codeId} what={`${language} のコード`} />
+    <CopyButton for={copyTarget} what={`${language} のコード`} />
   </figcaption>
-  <pre id={codeId} class="mono-sm m-0 px-3 py-2.5 wrap-anywhere whitespace-pre-wrap"><code
-      >{@render children?.()}</code
+  <pre id={copyTarget} class="mono-sm m-0 px-3 py-2.5 wrap-anywhere whitespace-pre-wrap"><code
+      id={codeId}>{@render children?.()}</code
     ></pre>
 </figure>

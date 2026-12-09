@@ -103,7 +103,9 @@ export async function printStream(
       }
     }
     if (!terminal)
-      throw new Error('Connection closed before completion; retry with the same request ID')
+      throw new Error(
+        'Connection closed before completion; retry only with the original agent UUID, request ID and content',
+      )
     if (!events) write('\n')
   } finally {
     await reader.cancel()

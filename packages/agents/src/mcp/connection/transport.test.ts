@@ -5,12 +5,13 @@ import {
   listMcpTools,
   mcpEndpoint,
   mcpRequest,
+  MCP_MAX_BYTES,
   MCP_PROTOCOL,
   openMcpSession,
 } from './transport.ts'
 
 const endpoint = 'https://mcp.vendor.com/mcp'
-const authorize = async () => ({ access: 'fixture-token', revision: 1 })
+const authorize = async () => ({ access: 'fixture-token', revision: 1, expiresAt: null })
 const signal = () => AbortSignal.timeout(5_000)
 const session = () => ({ endpoint, nextId: 1, stale: false, bytes: 0 })
 const reply = (id: number, result: unknown, headers = {}) =>
@@ -75,6 +76,26 @@ describe('MCP Streamable HTTP', () => {
     expect(connection.stale).toBe(true)
   })
 
+  it.each([
+    { data: '', valid: true },
+    { data: '  ', valid: false },
+  ])('accepts only empty priming data before a result: $valid', async ({ data, valid }) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            `id: first\ndata:${data}\n\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":true}}\n\n`,
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          ),
+        ),
+    )
+    const result = mcpRequest(session(), 'tools/call', {}, authorize, signal())
+    if (valid) await expect(result).resolves.toEqual({ ok: true })
+    else await expect(result).rejects.toThrow('mcp_result_invalid')
+  })
+
   it('finishes an SSE result without waiting for the server to close its stream', async () => {
     const cancel = vi.fn()
     const stream = new ReadableStream<Uint8Array>({
@@ -96,6 +117,29 @@ describe('MCP Streamable HTTP', () => {
     expect(await mcpRequest(session(), 'tools/call', {}, authorize, signal())).toEqual({})
     expect(cancel).toHaveBeenCalledOnce()
   })
+
+  it.each([true, false])(
+    'dispatches a CR-terminated SSE result before EOF (closed: %s)',
+    async (closed) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode('data: {"jsonrpc":"2.0","id":1,"result":{}}\r\r'),
+          )
+          if (closed) controller.close()
+        },
+      })
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValue(
+            new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }),
+          ),
+      )
+      expect(await mcpRequest(session(), 'tools/call', {}, authorize, signal())).toEqual({})
+    },
+  )
 
   it('cancels an incomplete SSE stream and never replays the request', async () => {
     const abort = new AbortController()
@@ -140,7 +184,7 @@ describe('MCP Streamable HTTP', () => {
         {},
         async () => {
           controller.abort()
-          return { access: 'token', revision: 1 }
+          return { access: 'token', revision: 1, expiresAt: null }
         },
         controller.signal,
       ),
@@ -159,6 +203,37 @@ describe('MCP Streamable HTTP', () => {
     )
   })
 
+  it.each([0, 1])('checks serialized UTF-8 request bytes (1 MiB + %i)', async (extra) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(1, {}))
+    vi.stubGlobal('fetch', fetcher)
+    const prefix = '茶"'
+    const serialize = (text: string) =>
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { text } })
+    const text =
+      prefix +
+      'x'.repeat(MCP_MAX_BYTES + extra - new TextEncoder().encode(serialize(prefix)).length)
+    const result = mcpRequest(session(), 'tools/call', { text }, authorize, signal())
+    if (extra === 0) {
+      await expect(result).resolves.toEqual({})
+      expect(fetcher.mock.calls[0]?.[1]?.body).toBe(serialize(text))
+    } else {
+      await expect(result).rejects.toThrow(/^mcp_request_limit$/u)
+      expect(fetcher).not.toHaveBeenCalled()
+    }
+  })
+
+  it('does not POST a cursor that fits the response but exceeds the next request limit', async () => {
+    const result = { tools: [], nextCursor: '' }
+    const overhead = JSON.stringify({ jsonrpc: '2.0', id: 1, result }).length
+    result.nextCursor = 'c'.repeat(MCP_MAX_BYTES - overhead)
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(1, result))
+    vi.stubGlobal('fetch', fetcher)
+    await expect(listMcpTools(session(), authorize, signal())).rejects.toThrow(
+      /^mcp_request_limit$/u,
+    )
+    expect(fetcher).toHaveBeenCalledOnce()
+  })
+
   it('rejects repeated discovery cursors', async () => {
     const fetcher = vi
       .fn()
@@ -170,6 +245,31 @@ describe('MCP Streamable HTTP', () => {
     )
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
+
+  it.each([true, false])(
+    'closes an allocated session when initialization fails (bad revision: %s)',
+    async (badRevision) => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        reply(
+          1,
+          {
+            protocolVersion: badRevision ? 'future' : MCP_PROTOCOL,
+            capabilities: { tools: {} },
+          },
+          { 'MCP-Session-Id': 'fixture-session' },
+        ),
+      )
+      if (!badRevision) fetcher.mockResolvedValueOnce(new Response(null, { status: 500 }))
+      fetcher.mockRejectedValueOnce(new Error('cleanup failed'))
+      vi.stubGlobal('fetch', fetcher)
+      await expect(openMcpSession(endpoint, authorize, signal())).rejects.toThrow(
+        badRevision ? 'mcp_protocol_unsupported' : 'mcp_unavailable',
+      )
+      const cleanup = fetcher.mock.calls.at(-1)?.[1]
+      expect(cleanup?.method).toBe('DELETE')
+      expect(new Headers(cleanup?.headers).get('MCP-Session-Id')).toBe('fixture-session')
+    },
+  )
 
   it('rejects unsupported revisions before sending initialized', async () => {
     const fetcher = vi

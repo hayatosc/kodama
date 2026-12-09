@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, Settings } from '@lucide/svelte'
+  import { Settings } from '@lucide/svelte'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -74,20 +74,14 @@
   data-slot="sidebar"
   data-mobile={mobile || undefined}
   class={cn(
-    'flex h-full flex-col gap-0.5',
-    mobile ? 'w-full overflow-y-auto bg-background p-2' : 'w-sidebar bg-sidebar p-3',
+    'flex h-full flex-col gap-0.5 overflow-y-auto',
+    mobile ? 'w-full bg-background p-2' : 'w-sidebar bg-sidebar p-3',
     className,
   )}
 >
-  <div class={cn('flex items-center justify-end gap-2', mobile ? 'px-2 pb-1' : 'pb-2')}>
-    {#if mobile}
+  {#if mobile}
+    <div class="flex items-center gap-2 px-2 pb-1">
       <h1 class="flex-1 font-display text-3xl/9 font-semibold tracking-tight">Kodama</h1>
-    {/if}
-    <Button variant="secondary" size="icon-sm" class="rounded-full bg-background" aria-label="検索">
-      <Search aria-hidden="true" strokeWidth={1.75} />
-    </Button>
-    {#if mobile}
-      <!-- The phone has no account row, so settings sit with the other header actions. -->
       <Button
         variant="secondary"
         size="icon-sm"
@@ -97,8 +91,8 @@
       >
         <Settings aria-hidden="true" strokeWidth={1.75} />
       </Button>
-    {/if}
-  </div>
+    </div>
+  {/if}
 
   {#if main}
     <button
@@ -138,7 +132,9 @@
             <span class="min-w-0 flex-1">
               <span class="flex items-baseline gap-2">
                 <span class="min-w-0 flex-1 truncate font-semibold">{agent.displayName}</span>
-                {#if agent.unread > 0}
+                {#if agent.unread === null}
+                  <span class="shrink-0 text-xs text-muted-foreground">未読数不明</span>
+                {:else if agent.unread > 0}
                   <Badge
                     class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
                     ><span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span

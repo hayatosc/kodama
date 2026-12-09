@@ -3,7 +3,8 @@ import { runInDurableObject, evictDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { createCredentialStore } from '../../credentials/store.service.ts'
-import { newAgentId } from '../../testing/management.ts'
+import { management, newAgentId } from '../../testing/management.ts'
+import { insertMcpRequestStatement } from '../../mcp/registration/requests.repository.ts'
 import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
 import { listAllUsage } from '../../testing/test-db.repository.ts'
@@ -41,6 +42,44 @@ it('records real working turns once with selected credentials across eviction', 
     })
   expect(rows[0]?.credentialId).toBeTruthy()
   expect(rows[0]?.seq).not.toBe(rows[1]?.seq)
+})
+
+it('attributes a host registration notice to system after an owner turn', async () => {
+  const id = await newAgentId()
+  const peer = env.AGENTS.getByName(id)
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Noted'))
+  await exports.default.sendMessage(id, { requestId: 'owner', content: 'Hello' })
+  await waitForAnswer(id, 'owner')
+  const requestId = crypto.randomUUID()
+  await insertMcpRequestStatement(management, {
+    requestId,
+    sourceAgentId: id,
+    conversationId: '1',
+    entryId: 1,
+    submissionId: '1',
+    serverId: null,
+    serverRevision: null,
+    credentialId: null,
+    status: 'failed',
+    name: 'test',
+    notifiedAt: null,
+    expiresAt: Date.now() + 60000,
+    createdAt: Date.now(),
+  }).run()
+  await peer.mcpRegistrationNotice(requestId)
+  await expect
+    .poll(() =>
+      runInDurableObject(peer, async (_, state) =>
+        listAllUsage((await openLocalDb(state.storage)).sql).map((row) => [
+          row.actorKind,
+          row.status,
+        ]),
+      ),
+    )
+    .toEqual([
+      ['user', 'succeeded'],
+      ['system', 'succeeded'],
+    ])
 })
 
 it('charges peer contact to the receiver rather than the sender', async () => {

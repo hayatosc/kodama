@@ -14,7 +14,7 @@ INSERT INTO credentials (
   created_at,
   expires_at
 )
-VALUES (
+SELECT
   :credentialId,
   :kind,
   :purpose,
@@ -29,4 +29,4 @@ VALUES (
   :last4,
   :createdAt,
   :expiresAt::nullable(int)
-);
+WHERE :requireRevocation::int = 0 OR changes() = 1;

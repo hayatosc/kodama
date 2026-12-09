@@ -6,11 +6,13 @@ import { EXTENSION_RETENTION_MS, MAX_CONTACT_RESULT_BYTES } from '../../extensio
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
   deleteAllNotifications,
+  insertDeferredCallRaw,
   listAllNotifications,
   updateContactRequestFailed,
 } from '../../testing/test-db.repository.ts'
 import { boundedContactResult } from '../contact.service.ts'
 import { openLocalDb } from './local.ts'
+import { consumeApprovedCall, getDeferredCall } from './deferred.repository.ts'
 import {
   acceptContact,
   acknowledgeReceipt,
@@ -134,7 +136,26 @@ describe('sender contact store', () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
       const db = await openLocalDb(state.storage)
       for (let index = 0; index < 100; index++) reserveContact(db, input(), 1000)
-      expect(() => reserveContact(db, input(), 1000)).toThrow('contact_quota')
+      const value = input()
+      const approvalId = uuidv7()
+      insertDeferredCallRaw(db.sql, {
+        approvalId,
+        toolName: 'contact_agent',
+        toolDigest: value.targetAgentId,
+        argumentsJson: value.arguments,
+        reason: 'Ask',
+        sourceTask: 'request',
+        state: 'approved',
+        createdAt: 1,
+        decidedAt: 2,
+        expiresAt: 10_000,
+      })
+      const consume = () => {
+        if (!consumeApprovedCall(db, 'contact_agent', value.arguments, 1000, value.targetAgentId))
+          throw new Error('approval_unavailable')
+      }
+      expect(() => reserveContact(db, value, 1000, consume)).toThrow('contact_quota')
+      expect(getDeferredCall(db, approvalId, 1000)?.state).toBe('approved')
       const first = listContacts(db)
       const second = listContacts(db, first.nextCursor)
       expect(first.contacts).toHaveLength(50)
@@ -144,7 +165,16 @@ describe('sender contact store', () => {
       const id = first.contacts[0]?.contactId
       if (!id) throw new Error('Missing contact')
       updateContactRequestFailed(db.sql, { id, settledAt: 1 })
-      expect(reserveContact(db, input(), 1000).state).toBe('dispatching')
+      expect(() =>
+        reserveContact(db, value, 1000, () => {
+          consume()
+          throw new Error('interrupt_mutation')
+        }),
+      ).toThrow('interrupt_mutation')
+      expect(getDeferredCall(db, approvalId, 1000)?.state).toBe('approved')
+      expect(contactReplay(db, value.sourceTask, value.arguments)).toBeUndefined()
+      expect(reserveContact(db, value, 1000, consume).state).toBe('dispatching')
+      expect(getDeferredCall(db, approvalId, 1000)?.state).toBe('consumed')
     })
   })
 })

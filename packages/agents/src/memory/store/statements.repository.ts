@@ -27,8 +27,8 @@ export interface OperationContext {
   runId: string
   actor: string
   now: number
-  /** Test hook that runs between the precondition read and the batch. */
-  beforeBatch?: () => Promise<void>
+  /** Check after planning, immediately before the write batch. */
+  beforeBatch?: () => void | Promise<void>
 }
 
 const operationResultSchema = v.variant('status', [
@@ -97,7 +97,7 @@ export function claimRevision(
 }
 
 /** A new value each time; scope revisions are compared for equality only. */
-function newScopeRevision(): number {
+export function newScopeRevision(): number {
   const [high = 0, low = 0] = crypto.getRandomValues(new Uint32Array(2))
   return high * 2 ** 20 + (low >>> 12)
 }
@@ -123,7 +123,14 @@ export async function appliedResult(
 }
 
 /** The result an operation will have, and the statements of its batch. */
-export type Plan = { result: OperationResult; statements: Statements }
+export type Plan = {
+  result: OperationResult
+  statements: Statements
+  /** Target whose revision is claimed, not the replacement record being inserted. */
+  claim?:
+    | { target: 'record' | 'skill'; id: string }
+    | { target: 'task'; id: string; operation: 'task_write' | 'task_archived' }
+}
 
 /** A ledger row for an operation. */
 export function recordLedger(
@@ -159,6 +166,28 @@ export function conflict(
 ): Plan {
   return {
     result: { status: 'conflict', reason },
-    statements: [recordLedger(db, context, 'conflict', targetId, { reason }, target)],
+    statements: [
+      prepareQuery(db, queries.insertMemoryConflict, {
+        at: context.now,
+        runId: context.runId,
+        opId: context.opId,
+        actor: context.actor,
+        target,
+        targetId,
+        detailJson: JSON.stringify({ reason }),
+      }),
+    ],
   }
+}
+
+/** Pin a rejected task_write so replay cannot overwrite a later checkpoint. */
+export function taskWriteConflict(
+  db: MemoryDb,
+  context: OperationContext,
+  targetId: string,
+  reason: string,
+): Plan {
+  const audit = conflict(db, context, targetId, reason, 'task')
+  audit.statements.unshift(insertOp(db, context, 'task_write', audit.result))
+  return audit
 }

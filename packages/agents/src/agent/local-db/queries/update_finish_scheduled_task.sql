@@ -4,5 +4,7 @@ WITH input AS (
 UPDATE kodama_scheduled_tasks
 SET state = :state, next_due = NULL
 WHERE id = :id
-  AND state = 'active'
-  AND ((SELECT failed_flag FROM input) != 0 OR next_due IS NULL);
+  AND (
+    (state IN ('active', 'paused') AND next_due IS NULL)
+    OR (state = 'active' AND (SELECT failed_flag FROM input) != 0)
+  );

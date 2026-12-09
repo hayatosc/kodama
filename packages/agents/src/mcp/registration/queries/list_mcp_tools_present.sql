@@ -9,5 +9,7 @@ SELECT
   rejection,
   present
 FROM mcp_tools
+JOIN mcp_servers USING (server_id)
 WHERE server_id = :serverId
+  AND catalog_digest IS NOT NULL
   AND present = 1;

@@ -7,6 +7,7 @@
  */
 import { parseEnum } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import type { DeferredCallView } from '../../protocol.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
@@ -64,7 +65,7 @@ export function expireDeferredCalls(db: LocalDb, now: number): number {
 
 /**
  * Expire pending or approved MCP deferred calls whose tool selection was removed or whose
- * definition digest changed.
+ * pinned definition, destination revision or credential changed.
  */
 export function invalidateMcpDeferredCalls(
   db: LocalDb,
@@ -75,8 +76,7 @@ export function invalidateMcpDeferredCalls(
     const candidates = queries.listMcpDeferredCandidates.runSync(db.sql)
     const staleIds = candidates
       .filter((row) => {
-        // Legacy MCP rows without a digest use mcp_<20hex>_<20hex>; native mcp_* tools do not.
-        if (row.toolDigest === null && !MCP_MODEL_NAME.test(row.toolName)) return false
+        if (!MCP_MODEL_NAME.test(row.toolName)) return false
         const activeDigest = activeDigests.get(row.toolName)
         return activeDigest === undefined || activeDigest !== row.toolDigest
       })
@@ -135,6 +135,26 @@ export function getDeferredCall(
   return row === null ? undefined : parseDeferredCallRow(row)
 }
 
+/** Find a matching, unexpired authorization without consuming it before authority is checked. */
+export function approvedCall(
+  db: LocalDb,
+  toolName: string,
+  argumentsJson: string,
+  now: number,
+  toolDigest: string | null,
+) {
+  const match =
+    toolDigest !== null
+      ? queries.getApprovedCallWithDigest.runSync(db.sql, {
+          toolName,
+          toolDigest,
+          argumentsJson,
+          now,
+        })
+      : queries.getApprovedCallNullDigest.runSync(db.sql, { toolName, argumentsJson, now })
+  return match === null ? undefined : parseDeferredCallRow(match)
+}
+
 /**
  * Consume an approved deferred call matching `(toolName, toolDigest, argumentsJson)` atomically so
  * one approval authorizes exactly one execution against the reviewed tool definition.
@@ -147,20 +167,8 @@ export function consumeApprovedCall(
   toolDigest: string | null = null,
 ): DeferredCallRow | undefined {
   return db.transactionSync(() => {
-    const match =
-      toolDigest !== null
-        ? queries.getApprovedCallWithDigest.runSync(db.sql, {
-            toolName,
-            toolDigest,
-            argumentsJson,
-            now,
-          })
-        : queries.getApprovedCallNullDigest.runSync(db.sql, {
-            toolName,
-            argumentsJson,
-            now,
-          })
-    if (match === null) return undefined
+    const match = approvedCall(db, toolName, argumentsJson, now, toolDigest)
+    if (!match) return undefined
     const updated = queries.updateConsumeDeferredCall.runSync(db.sql, {
       approvalId: match.approvalId,
     })
@@ -212,6 +220,29 @@ export function decideDeferredCall(
 export function pendingDeferredCalls(db: LocalDb, now: number): DeferredCallRow[] {
   expireDeferredCalls(db, now)
   return queries.listPendingDeferredCalls.runSync(db.sql, { now }).map(parseDeferredCallRow)
+}
+
+/** Project a stored call without its private execution binding. */
+export function deferredCallView(row: DeferredCallRow): DeferredCallView {
+  return {
+    approvalId: row.approvalId,
+    toolName: row.toolName,
+    argumentsJson: row.argumentsJson,
+    reason: row.reason,
+    state: row.state,
+    ...(row.operatorNote === null ? {} : { operatorNote: row.operatorNote }),
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    ...(row.decidedAt === null ? {} : { decidedAt: row.decidedAt }),
+  }
+}
+
+/** Read pending calls independently of the recent decision history. */
+export function pendingApprovalPage(db: LocalDb, now: number, after: string, limit: number) {
+  const rows = queries.listPendingApprovalPage.runSync(db.sql, { now, after, limit: limit + 1 })
+  const calls = rows.slice(0, limit).map((row) => deferredCallView(parseDeferredCallRow(row)))
+  const cursor = calls.at(-1)?.approvalId
+  return { calls, ...(rows.length > limit && cursor ? { nextCursor: cursor } : {}) }
 }
 
 /** Recent deferred calls (newest first) for inspection via RPC. */

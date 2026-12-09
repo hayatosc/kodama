@@ -3,6 +3,7 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { newAgentId } from '../../testing/management.ts'
+import { toolCallResponse } from '../../testing/model.ts'
 import { PRUNE_LIMITS_KEY } from '../../memory/prune/runs.ts'
 import { STORAGE_MAINTENANCE_ERROR } from './pruning.ts'
 import {
@@ -183,6 +184,43 @@ it.each([undefined, 'followUp', 'steer'] as const)(
     await waitForAnswer(agentId, 'second')
   },
 )
+
+it('streams the answer when a post-tool boundary adopts a steer into the running turn', async () => {
+  const id = await newAgentId()
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<Response>()
+  vi.mocked(fetch)
+    .mockImplementationOnce(async () => {
+      started.resolve()
+      return release.promise
+    })
+    .mockImplementationOnce(async () => modelResponse('answer-after-steering'))
+  await exports.default.sendMessage(id, { requestId: 'first', content: 'Time?' })
+  await started.promise
+  let body: Promise<string>
+  try {
+    body = new Response(
+      await exports.default.send(id, {
+        requestId: 'steered',
+        content: 'Answer in UTC',
+        whenBusy: 'steer',
+      }),
+    ).text()
+  } finally {
+    release.resolve(toolCallResponse({ name: 'current_time', arguments: {} }))
+  }
+  const events = decodeEvents(await body)
+  expect(
+    events
+      .filter((event) => event.type === 'message_end')
+      .map((event) => JSON.stringify(event.data))
+      .join(' '),
+  ).toContain('answer-after-steering')
+  expect(events.at(-1)).toMatchObject({
+    type: 'submission',
+    data: { record: { requestId: 'steered', status: 'done' } },
+  })
+})
 
 it('isolates queued send streams and closes each at its own terminal submission', async () => {
   const agentId = await newAgentId()

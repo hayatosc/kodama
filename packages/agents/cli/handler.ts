@@ -15,7 +15,14 @@ import {
 import { MAX_ARTIFACT_BYTES } from '../src/extensions.ts'
 import type AgentService from '../src/index.ts'
 import { isUuid } from '../src/lib/uuid.ts'
-import { parseAgentRef, parseInput, parseMessage, CreateAgentSchema } from '../src/validation.ts'
+import {
+  parseAgentId,
+  parseAgentRef,
+  parseInput,
+  parseMessage,
+  CreateAgentSchema,
+} from '../src/validation.ts'
+import { readMcpInput } from './mcp-input.ts'
 import { credentialResponse } from './credentials.ts'
 
 type Service = Pick<
@@ -57,6 +64,7 @@ type Management = Pick<
   | 'resolveAgent'
   | 'listAgents'
   | 'createAgent'
+  | 'configHistory'
   | 'getConfig'
   | 'updateConfig'
   | 'putCredential'
@@ -93,9 +101,8 @@ export async function handleCli(
   try {
     if (action === 'mcp') {
       try {
-        const body = await request.text()
-        if (body.length > 65_536) throw new Error('mcp_request_limit')
-        const input: unknown = JSON.parse(body)
+        if (!request.body) throw new Error('Missing MCP body')
+        const input: unknown = JSON.parse(await readMcpInput(request.body))
         if (rawAgentRef === 'manage' && management.mcpManage)
           return Response.json(await management.mcpManage(input))
         if (rawAgentRef === 'auth' && management.mcpAuth)
@@ -128,22 +135,40 @@ export async function handleCli(
         }),
       )
     }
-    const agentId = await agentIdOf(management, parseAgentRef(rawAgentRef))
-    if (action === 'attention') return Response.json(await service.attention(agentId))
     if (action === 'tools') {
       const input = parseInput(
-        v.object({ requestId: RequestIdSchema, tools: v.array(v.string()) }),
+        v.strictObject({
+          requestId: RequestIdSchema,
+          tools: v.array(v.string()),
+          expectedVersion: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+        }),
         await request.json(),
       )
-      const current = await management.getConfig(agentId)
+      const agentId =
+        input.expectedVersion === undefined
+          ? await agentIdOf(management, parseAgentRef(rawAgentRef))
+          : parseAgentId(rawAgentRef)
+      const base =
+        input.expectedVersion === undefined
+          ? await management.getConfig(agentId)
+          : (
+              await management.configHistory(agentId, {
+                before: input.expectedVersion + 1,
+                limit: 1,
+              })
+            )[0]
+      if (!base || (input.expectedVersion !== undefined && base.version !== input.expectedVersion))
+        throw new TypeError('Unknown expected configuration version')
       return Response.json(
         await management.updateConfig(agentId, {
           requestId: input.requestId,
-          expectedVersion: current.version,
-          settings: { ...current.settings, tools: input.tools },
+          expectedVersion: base.version,
+          settings: { ...base.settings, tools: input.tools },
         }),
       )
     }
+    const agentId = await agentIdOf(management, parseAgentRef(rawAgentRef))
+    if (action === 'attention') return Response.json(await service.attention(agentId))
     if (action === 'artifact-upload') {
       const form = await uploadForm(request)
       const file = form.get('file')

@@ -8,12 +8,23 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runInDurableObject } from 'cloudflare:test'
 import { jobId } from '../../../memory/jobs.ts'
 import { EXTRACTION_READ_KEY } from '../../../agent/local-db/memory.repository.ts'
-import { context, db, memoryAgent, record, runScriptedJob, write } from '../../../testing/memory.ts'
+import {
+  activeContents,
+  context,
+  db,
+  memoryAgent,
+  record,
+  renderedAlwaysLoaded,
+  runScriptedJob,
+  storedAlwaysLoaded,
+  write,
+} from '../../../testing/memory.ts'
 import { listMemoryRecordsByContent } from '../../../testing/test-db.repository.ts'
 import { applyOperation } from '../../../memory/store/records.service.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from '../../../testing/model.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
-import { seedOnce } from '../../../testing/management.ts'
+import { newAgentId, seedOnce, updateSettings } from '../../../testing/management.ts'
+import { mockModel, say } from '../../../testing/conversation.ts'
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
@@ -58,6 +69,72 @@ function job(kind: 'remember' | 'extract', sourceAgentId: string): MemoryJob {
       }
     : { kind, sourceAgentId, afterEntry: 0 }
 }
+
+describe.each(['remember', 'extract'] as const)('%s duplicate decisions', (kind) => {
+  it.each([false, true])(
+    'uses only the records the requester can read (subscribed=%s)',
+    async (subscribed) => {
+      const owner = await newAgentId()
+      const peer = uuidv7()
+      const space = `team-${owner}`
+      const content = `Staging uses mirror ${owner}`
+      const published = { kind: 'fact', content, sourceAgentId: 'memory' } as const
+      const team = await write({ ...published, scope: `shared:${space}` })
+      const global = await write({ ...published, scope: 'shared:global' })
+      const privatePeer = await write({ ...published, scope: `agent:${peer}`, sourceAgentId: peer })
+      await updateSettings(owner, { sharedSpaces: subscribed ? [space] : [] })
+
+      let searchResponse = ''
+      const searchStep = kind === 'extract' ? 1 : 0
+      mockModel({
+        usage: () => 5,
+        memory: (body) => {
+          const step = toolResults(body)
+          if (step < searchStep) return toolCallResponse({ name: 'read_entries', arguments: {} })
+          if (step === searchStep)
+            return toolCallResponse({ name: 'memory_search', arguments: { query: content } })
+          if (step === searchStep + 1) {
+            searchResponse = body
+            return toolCallResponse(
+              body.includes('No matching records.')
+                ? {
+                    name: 'memory_write',
+                    arguments: {
+                      kind: 'fact',
+                      content,
+                      sourceEntryFrom:
+                        kind === 'extract'
+                          ? Number(/#(\d+) user: Staging/.exec(body)?.[1])
+                          : undefined,
+                    },
+                  }
+                : { name: 'memory_decline', arguments: { reason: 'Duplicate' } },
+            )
+          }
+          return textResponse('Finished.')
+        },
+      })
+      if (kind === 'extract') await say(owner, 'source', content)
+      const job: MemoryJob =
+        kind === 'extract'
+          ? { kind, sourceAgentId: owner, afterEntry: 0 }
+          : { kind, sourceAgentId: owner, content, sourceEntries: { from: 1, to: 1 } }
+      const queued = await memoryAgent().enqueue(job)
+      await expect
+        .poll(() => memoryAgent().jobStatus(queued.jobId), { timeout: 10_000 })
+        .toMatchObject({ status: 'settled', outcome: subscribed ? 'declined' : 'persisted' })
+
+      expect(searchResponse).not.toContain(`id=${privatePeer}`)
+      expect(searchResponse).not.toContain(`id=${global}`)
+      expect(searchResponse).toContain(subscribed ? `id=${team}` : 'No matching records.')
+      expect(await activeContents(owner)).toEqual(subscribed ? [] : [content])
+      expect((await record(team))?.useCount).toBe(0)
+      expect(await storedAlwaysLoaded(owner)).toContain(
+        `${subscribed ? 'SHARED' : 'NOTES'}\n- ${content}`,
+      )
+    },
+  )
+})
 
 describe('memory_invalidate', () => {
   it.each(['remember', 'extract'] as const)(
@@ -206,6 +283,50 @@ describe('memory_invalidate', () => {
   })
 })
 
+it('recovers from other_scope by writing a private exception to an optional shared default', async () => {
+  const owner = uuidv7()
+  const shared = { scope: 'shared:global', kind: 'instruction', sourceAgentId: 'memory' } as const
+  const defaultText = 'Write the changelog in English'
+  const requiredText = 'Include the date in the changelog'
+  const content = 'Write the changelog in Japanese'
+  const optional = await write({ ...shared, content: defaultText })
+  const required = await write({ ...shared, content: requiredText, required: true })
+
+  const { outputs } = await runScriptedJob(
+    { kind: 'remember', sourceAgentId: owner, sourceEntries: { from: 1, to: 1 }, content },
+    [
+      { name: 'memory_search', arguments: { query: 'changelog' } },
+      {
+        name: 'memory_supersede',
+        arguments: { oldId: optional, oldRevision: 1, kind: 'instruction', content },
+      },
+      { name: 'memory_write', arguments: { kind: 'instruction', content, overrides: optional } },
+    ],
+  )
+  const lines = outputs[0]?.split('\n') ?? []
+  expect(lines.find((line) => line.includes(`id=${optional}`))).toContain('required=false')
+  expect(lines.find((line) => line.includes(`id=${required}`))).toContain('required=true')
+  expect(outputs[1]).toContain('other_scope')
+  expect(outputs[1]).toContain('memory_write')
+  expect(outputs[1]).toContain('overrides')
+  expect(outputs[1]).toContain('required=false')
+  expect(outputs[1]).not.toContain('search again and retry')
+  expect(outputs[2]).toMatch(/^applied /)
+  expect(await record(outputs[2]?.slice('applied '.length) ?? '')).toMatchObject({
+    scope: `agent:${owner}`,
+    content,
+    overrides: optional,
+  })
+  expect(await record(optional)).toMatchObject({ status: 'active', revision: 1 })
+  const local = await renderedAlwaysLoaded(owner, ['global'])
+  expect(local).toContain(content)
+  expect(local).toContain(requiredText)
+  expect(local).not.toContain(defaultText)
+  const peer = await renderedAlwaysLoaded(uuidv7(), ['global'])
+  expect(peer).toContain(defaultText)
+  expect(peer).not.toContain(content)
+})
+
 describe('consolidation tools', () => {
   const day = '2026-10-02'
   const remember = (sourceAgentId: string): MemoryJob => ({
@@ -245,6 +366,118 @@ describe('consolidation tools', () => {
       ),
     )
     expect(none.outputs[0]).toBe('No active records.')
+  })
+
+  it('adjusts only importance through memory_supersede, retaining the ID and override', async () => {
+    const agentId = uuidv7()
+    const scope = `agent:${agentId}` as const
+    const content = 'Use a local mirror'
+    const overrides = await write({
+      scope: 'shared:global',
+      kind: 'instruction',
+      content: `Use the global mirror ${agentId}`,
+      sourceAgentId: 'memory',
+    })
+    const oldId = await write({
+      scope,
+      kind: 'instruction',
+      content,
+      overrides,
+      sourceAgentId: agentId,
+    })
+    const args = { oldId, oldRevision: 1, kind: 'instruction', content, importance: 0.9 }
+    const { outputs } = await runScriptedJob({ kind: 'consolidate', scope, day }, [
+      { name: 'memory_supersede', arguments: { ...args, overrides: 'different-rule' } },
+      { name: 'memory_supersede', arguments: args },
+    ])
+    expect(outputs[0]).toContain('conflict')
+    expect(outputs[1]).toBe(`applied ${oldId}`)
+    expect(await record(oldId)).toMatchObject({
+      status: 'active',
+      overrides,
+      revision: 2,
+      importance: 0.9,
+    })
+  })
+
+  it.each([false, true])(
+    'inherits an omitted override on a content edit (shared instruction required=%s)',
+    async (required) => {
+      const owner = uuidv7()
+      const scope = `agent:${owner}` as const
+      const space = `team-${owner}`
+      const sharedText = 'Reply in English'
+      const content = 'Reply in formal Japanese'
+      const overrides = await write({
+        scope: `shared:${space}`,
+        sourceAgentId: 'memory',
+        kind: 'instruction',
+        content: sharedText,
+        required,
+      })
+      const oldId = await write({
+        scope,
+        sourceAgentId: owner,
+        kind: 'instruction',
+        content: 'Reply in Japanese',
+        overrides,
+      })
+      const { outputs } = await runScriptedJob({ kind: 'consolidate', scope, day }, [
+        {
+          name: 'memory_supersede',
+          arguments: { oldId, oldRevision: 1, kind: 'instruction', content },
+        },
+      ])
+      const replacement = (await record(oldId))?.supersededBy
+      expect(outputs).toEqual([`applied ${replacement}`])
+      expect(await record(replacement ?? '')).toMatchObject({
+        status: 'active',
+        content,
+        overrides,
+      })
+      const prompt = await renderedAlwaysLoaded(owner, [space])
+      expect(prompt).toContain(required ? sharedText : content)
+      expect(prompt).not.toContain(required ? content : sharedText)
+    },
+  )
+
+  it('validates an explicit retarget when superseding the local instruction', async () => {
+    const owner = uuidv7()
+    const scope = `agent:${owner}` as const
+    const space = `team-${owner}`
+    const shared = await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: 'Use the team default',
+      sourceAgentId: 'memory',
+    })
+    const revisedTarget = await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: 'Use the alternate default',
+      sourceAgentId: 'memory',
+    })
+    const oldId = await write({
+      scope,
+      kind: 'instruction',
+      content: 'Use the local exception',
+      sourceAgentId: owner,
+      overrides: shared,
+    })
+    const args = { oldId, oldRevision: 1, kind: 'instruction', content: 'Keep the local exception' }
+    const { outputs } = await runScriptedJob({ kind: 'consolidate', scope, day }, [
+      { name: 'memory_supersede', arguments: { ...args, overrides: '' } },
+      { name: 'memory_supersede', arguments: { ...args, overrides: revisedTarget } },
+    ])
+    expect(outputs[0]).toContain('overrides')
+    expect(outputs[1]).toMatch(/^applied /)
+    const replaced = await record(oldId)
+    expect(replaced?.status).toBe('superseded')
+    expect(await record(replaced?.supersededBy ?? '')).toMatchObject({ overrides: revisedTarget })
+    const prompt = await renderedAlwaysLoaded(owner, [space])
+    expect(prompt).toContain(args.content)
+    expect(prompt).toContain('Use the team default')
+    expect(prompt).not.toContain('Use the alternate default')
   })
 
   it('refuses list_records and shared_write outside a consolidate job', async () => {

@@ -7,6 +7,7 @@ import { expect, it } from 'vite-plus/test'
 import { newAgentId } from '../src/testing/management.ts'
 import { seedOnce } from '../src/testing/management.ts'
 import { waitForAnswer } from '../src/testing/rpc.ts'
+import { commandRequest, toCommand } from './command.ts'
 import { handleCli } from './handler.ts'
 import { decodeEvents, useMockModel } from '../src/testing/rpc.ts'
 // Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
@@ -169,6 +170,50 @@ it('rejects oversized upload streams before multipart decoding', async () => {
   expect(await exports.default.listArtifacts(owner)).toEqual([])
 })
 
+it('rejects malformed UTF-8 and bounds authenticated MCP streams before parsing JSON', async () => {
+  const json = JSON.stringify({ operation: 'add', name: '茶', endpoint: 'https://example.com/mcp' })
+  const encoder = new TextEncoder()
+  const bytes = encoder.encode(json + ' '.repeat(65_536 - encoder.encode(json).byteLength))
+  const post = (body: BodyInit) =>
+    handleCli(
+      new Request('http://localhost/cli/mcp/manage', {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-token' },
+        body,
+      }),
+      'test-token',
+      exports.default,
+      exports.default,
+    )
+  const malformed = bytes.slice()
+  malformed[encoder.encode(json.slice(0, json.indexOf('茶'))).byteLength] = 0xff
+  const rejected = await post(malformed)
+  expect(rejected.status).toBe(400)
+  expect(await rejected.json()).toEqual({ error: 'mcp_management_failed' })
+  expect((await post(bytes)).status).toBe(200)
+  let reads = 0
+  let cancelled = false
+  const overflow = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        reads++
+        if (reads === 1) controller.enqueue(bytes)
+        else if (reads === 2) controller.enqueue(encoder.encode(' '))
+        else controller.close()
+      },
+      cancel() {
+        cancelled = true
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  const response = await post(overflow)
+  expect(response.status).toBe(400)
+  expect(await response.json()).toEqual({ error: 'mcp_management_failed' })
+  expect(reads).toBe(2)
+  expect(cancelled).toBe(true)
+})
+
 it('authenticates inbox reads and exact acknowledgements and validates their request bodies', async () => {
   const id = await newAgentId()
   await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
@@ -230,6 +275,67 @@ it('enables and disables optional tools through versioned configuration without 
     expect(current.settings.tools).toEqual(tools)
     expect(current.settings.model).toEqual(before.settings.model)
   }
+})
+
+it('keeps a retryable tools edit on its original agent when its slug is reassigned', async () => {
+  const first = await newAgentId()
+  const second = await newAgentId()
+  const slug = 'movable-tools-target'
+  const post = (ref: string, expectedVersion?: number) =>
+    handleCli(
+      new Request(`http://localhost/cli/tools/${ref}`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-token' },
+        body: JSON.stringify({ requestId: 'edit', expectedVersion, tools: ['current_time'] }),
+      }),
+      'test-token',
+      exports.default,
+      exports.default,
+    )
+  await exports.default.renameAgent(first, { slug })
+  for (const ref of [slug, first.slice(0, -1)]) expect((await post(ref, 1)).status).toBe(400)
+  expect(await (await post(first, 1)).json()).toMatchObject({ version: 2 })
+  await exports.default.renameAgent(first, { slug: null })
+  await exports.default.renameAgent(second, { slug })
+  expect(await (await post(first, 1)).json()).toMatchObject({ version: 2 })
+  expect((await post(slug, 1)).status).toBe(400)
+  expect((await exports.default.getConfig(second)).version).toBe(1)
+  expect(await (await post(slug)).json()).toMatchObject({ version: 2 })
+  expect((await exports.default.getConfig(second)).settings.tools).toEqual(['current_time'])
+})
+
+it('replays the exact tools edit from its original version, even after a later config change', async () => {
+  const id = await newAgentId()
+  const post = (tools: string[], requestId = 'tools-retry') => {
+    const command = toCommand({
+      positionals: ['tools', id, ...tools],
+      values: { 'request-id': requestId, 'expected-version': '1' },
+    })
+    if (command.action !== 'tools') throw new Error('Expected tools command')
+    const { url, init } = commandRequest(command, 'test-token')
+    return handleCli(
+      new Request(url, { ...init, redirect: 'manual' }),
+      'test-token',
+      exports.default,
+      exports.default,
+    )
+  }
+  const edit = ['contact_agent']
+  expect(await (await post(edit)).json()).toMatchObject({ version: 2 })
+  expect(await (await post(edit)).json()).toMatchObject({ version: 2 })
+  const v2 = await exports.default.getConfig(id)
+  await exports.default.updateConfig(id, {
+    requestId: 'later-config',
+    expectedVersion: 2,
+    settings: { ...v2.settings, description: 'Changed later' },
+  })
+  expect(await (await post(edit)).json()).toMatchObject({ version: 2 })
+  expect((await post([])).ok).toBe(false)
+  expect(await (await post(edit, 'new-stale-edit')).text()).toContain('version_conflict:')
+  expect(await exports.default.getConfig(id)).toMatchObject({
+    version: 3,
+    settings: { tools: edit, description: 'Changed later' },
+  })
 })
 
 it('authenticates the CLI adapter and sends through real Durable Object RPC', async () => {

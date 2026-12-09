@@ -160,6 +160,14 @@ export function inboxEventByRequest(db: LocalDb, requestId: string): InboxEventR
   return row === null ? undefined : parseInboxEventRow(row)
 }
 
+/** A legacy reservation is not proof of membership until recovery links its receipt. */
+export function inboxReceiptKey(row: InboxEventRow | undefined): string | undefined {
+  if (!row?.batchRequestId || row.state === 'failed') return undefined
+  if (row.submissionId !== null || row.batchRequestId.startsWith('inbox:'))
+    return row.batchRequestId
+  return undefined
+}
+
 /** Queued events whose retry window is due, oldest first. */
 export function pendingInboxEvents(db: LocalDb, now: number): InboxEventRow[] {
   return queries.listPendingInboxEvents
@@ -179,7 +187,8 @@ function buildCoalescedBatch(
   for (const row of batch) {
     if (rank(row.whenBusy) > rank(whenBusy)) whenBusy = row.whenBusy
   }
-  const requestId = batchRequestId ?? first.requestId
+  // Public request IDs cannot contain a colon. A persisted reservation keeps its original key.
+  const requestId = batchRequestId ?? `inbox:${first.id}`
   if (batch.length === 1) {
     const payload = parseInboxPayload(first.payloadJson)
     const prefix =
@@ -226,42 +235,28 @@ export function coalesceInboxBatch(
   return buildCoalescedBatch(batch)
 }
 
-/**
- * Atomically claim or resume a durable batch in `eventInbox` before Pi admission so crash recovery
- * marks only the events that actually belonged to the admitted submission.
- */
-export function reserveInboxBatch(db: LocalDb, now: number): CoalescedInboxBatch | undefined {
-  return db.transactionSync(() => {
-    const reservedMarker = queries.getReservedInboxMarker.runSync(db.sql)?.batchRequestId
-    if (reservedMarker) {
-      const reservedRows = queries.listReservedInboxRows
-        .runSync(db.sql, { batchRequestId: reservedMarker })
-        .map(parseInboxEventRow)
-      if (reservedRows.length > 0) {
-        return buildCoalescedBatch(reservedRows, reservedMarker)
-      }
-    }
-    const due = queries.listPendingInboxEvents
-      .runSync(db.sql, { now, limit: INBOX_BATCH_LIMIT })
-      .map(parseInboxEventRow)
-    const batch = coalesceInboxBatch(due)
-    if (!batch) return undefined
-    const ids = batch.batch.map((row) => row.id)
-    queries.updateReserveInboxBatch.runSync(db.sql, {
-      batchRequestId: batch.requestId,
-      idsJson: JSON.stringify(ids),
-    })
-    return {
-      ...batch,
-      batch: batch.batch.map((row) => ({ ...row, batchRequestId: batch.requestId })),
-    }
+/** Resume the exact pre-crash membership and key, including reservations made by older workers. */
+export function reservedInboxBatch(db: LocalDb): CoalescedInboxBatch | undefined {
+  const marker = queries.getReservedInboxMarker.runSync(db.sql)?.batchRequestId
+  if (!marker) return undefined
+  const rows = queries.listReservedInboxRows
+    .runSync(db.sql, { batchRequestId: marker })
+    .map(parseInboxEventRow)
+  return buildCoalescedBatch(rows, marker)
+}
+
+/** Persist batch membership and its Pi idempotency key before attempting admission. */
+export function reserveInboxBatch(db: LocalDb, batch: CoalescedInboxBatch): void {
+  queries.updateReserveInboxBatch.runSync(db.sql, {
+    batchRequestId: batch.requestId,
+    idsJson: JSON.stringify(batch.batch.map((row) => row.id)),
   })
 }
 
 /** Release batch reservation before Pi admission when a `sessionMode: 'new'` wake must defer. */
-export function clearInboxBatchReservation(db: LocalDb, ids: readonly string[]): void {
+export function deferInboxBatch(db: LocalDb, ids: readonly string[], nextRetryAt: number): void {
   if (ids.length === 0) return
-  queries.updateClearInboxBatchReservation.runSync(db.sql, { idsJson: JSON.stringify(ids) })
+  queries.updateDeferInboxBatch.runSync(db.sql, { idsJson: JSON.stringify(ids), nextRetryAt })
 }
 
 /** Mark a batch of inbox items admitted into Pi with the resulting submission ID. */
@@ -285,17 +280,28 @@ export function settleInboxEvents(db: LocalDb, ids: readonly string[], now: numb
   queries.updateSettleInboxEvents.runSync(db.sql, { settledAt: now, idsJson: JSON.stringify(ids) })
 }
 
+/** Retain a terminal failure without associating the event with an unproven Pi receipt. */
+export function failInboxEvent(
+  db: LocalDb,
+  row: InboxEventRow,
+  now: number,
+  uncertain: boolean,
+): void {
+  queries.updateFailInboxEvent.runSync(db.sql, {
+    attempts: row.attempts + 1,
+    uncertain: uncertain ? 1 : 0,
+    settledAt: now,
+    id: row.id,
+  })
+}
+
 /** Back off a failed inbox batch or mark it terminally failed after `INBOX_MAX_ATTEMPTS`. */
 export function retryInboxBatch(db: LocalDb, rows: readonly InboxEventRow[], now: number): void {
   db.transactionSync(() => {
     for (const row of rows) {
       const nextAttempts = row.attempts + 1
       if (nextAttempts >= INBOX_MAX_ATTEMPTS) {
-        queries.updateFailInboxEvent.runSync(db.sql, {
-          attempts: nextAttempts,
-          settledAt: now,
-          id: row.id,
-        })
+        failInboxEvent(db, row, now, false)
       } else {
         queries.updateRetryInboxEvent.runSync(db.sql, {
           attempts: nextAttempts,

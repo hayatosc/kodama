@@ -8,7 +8,7 @@
 import { safeFailure } from '../lib/errors.ts'
 import type { Harness } from '@earendil-works/pi-durable'
 import { setAlarm, setAlarmNoLaterThan } from './runtime/alarms.ts'
-import { appliedSettings } from './runtime/config-apply.ts'
+import { appliedSettings, CONFIG_VERSION_KEY } from './runtime/config-apply.ts'
 import { isIdle } from './runtime/harness.ts'
 import { extractionCheckpoint } from '../memory/store/checkpoint.repository.ts'
 import { memoryDb } from '../memory/store/db.ts'
@@ -32,15 +32,24 @@ export async function extracts(storage: DurableObjectStorage): Promise<boolean> 
 }
 
 /** Refresh the prompt copy; a failed refresh keeps the previous memory without blocking chat. */
-export async function refreshMemory(
-  memory: WorkingMemoryDeps,
-  options: { onlyIfChanged?: boolean } = {},
-): Promise<void> {
-  try {
-    if (options.onlyIfChanged === true) await refreshAlwaysLoadedIfChanged(memory)
-    else await refreshAlwaysLoaded(memory)
-  } catch (error) {
-    console.error('Long-term memory refresh failed', safeFailure(error))
+export function createMemoryRefresh(storage: DurableObjectStorage) {
+  let next = 0
+  let published = 0
+  return async (memory: WorkingMemoryDeps, options: { onlyIfChanged?: boolean } = {}) => {
+    try {
+      const generation = ++next
+      const version = storage.kv.get<number>(CONFIG_VERSION_KEY)
+      const isCurrent = () => {
+        if (storage.kv.get<number>(CONFIG_VERSION_KEY) !== version || generation < published)
+          return false
+        published = generation
+        return true
+      }
+      if (options.onlyIfChanged === true) await refreshAlwaysLoadedIfChanged(memory, isCurrent)
+      else await refreshAlwaysLoaded(memory, isCurrent)
+    } catch (error) {
+      console.error('Long-term memory refresh failed', safeFailure(error))
+    }
   }
 }
 

@@ -20,6 +20,35 @@ import type {
   UsageTotals,
 } from '@kodama/agents/protocol'
 
+type EditableName = { displayName: string; slug: string }
+
+/** Only changed fields belong in a rename; an omitted field may have changed in another tab. */
+export function changedName(base: EditableName, draft: EditableName): Partial<EditableName> {
+  const displayName = draft.displayName.trim()
+  const slug = draft.slug.trim()
+  return {
+    ...(displayName === base.displayName ? {} : { displayName }),
+    ...(slug === base.slug ? {} : { slug }),
+  }
+}
+
+/** Applying a stored version advances appliedVersion without updating the registry timestamp. */
+export function newestAgent(...rows: (AgentSummary | undefined)[]): AgentSummary | undefined {
+  let newest: AgentSummary | undefined
+  for (const row of rows) {
+    if (!row) continue
+    if (
+      !newest ||
+      row.updatedAt > newest.updatedAt ||
+      (row.updatedAt === newest.updatedAt &&
+        row.desiredVersion === newest.desiredVersion &&
+        row.appliedVersion > newest.appliedVersion)
+    )
+      newest = row
+  }
+  return newest
+}
+
 /** Each lifecycle state's word (docs/agents.md — Lifecycle). */
 export const LIFECYCLE_WORDS: Record<AgentStatus, string> = {
   provisioning: '準備中',
@@ -85,9 +114,18 @@ export function movesOf(
   return another ? moves : moves.filter((move) => move !== 'delete')
 }
 
+/** Irreversible effects of moves that need confirmation in both lifecycle controls. */
+export const MOVE_CONFIRMATION = {
+  pause:
+    '実行中の処理を止め、待機中の入力を取り下げます。再開しても、取り下げた入力は元に戻りません。',
+  archive:
+    '実行中の処理を止め、待機中の入力を取り下げます。履歴・記憶・設定は残りますが、エージェントを復元しても、取り下げた入力は元に戻りません。',
+  delete: '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。',
+}
+
 /** Whether a move needs the operator to confirm it first. */
-export function confirms(move: LifecycleMove): boolean {
-  return move === 'delete' || move === 'archive'
+export function confirms(move: LifecycleMove): move is keyof typeof MOVE_CONFIRMATION {
+  return move in MOVE_CONFIRMATION
 }
 
 const pad = (value: number) => String(value).padStart(2, '0')
@@ -99,9 +137,23 @@ export function formatTime(at: number | null | undefined): string {
   return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())} ${pad(time.getHours())}:${pad(time.getMinutes())}`
 }
 
-/** A catalog amount in US dollars, to the cent below one dollar's hundredth. */
-export function formatUsd(amount: number): string {
-  return `$${amount < 0.01 && amount > 0 ? amount.toFixed(4) : amount.toFixed(2)}`
+const lowerBoundUsd = (digits: number) =>
+  new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    useGrouping: false,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    roundingMode: 'floor',
+  })
+const centLowerBound = lowerBoundUsd(2)
+const subCentLowerBound = lowerBoundUsd(4)
+
+/** Display sub-cent amounts to four places; never round a monetary lower bound up. */
+export function formatUsd(amount: number, lowerBound = false): string {
+  const subCent = amount < 0.01 && amount > 0
+  if (lowerBound) return (subCent ? subCentLowerBound : centLowerBound).format(amount)
+  return `$${amount.toFixed(subCent ? 4 : 2)}`
 }
 
 /**
@@ -112,12 +164,13 @@ export function formatUsd(amount: number): string {
 export function usageAmount(
   group: Pick<UsageGroup, 'unknown' | 'reported' | 'partial'>,
   pick: (totals: UsageTotals) => number,
-  format: (value: number) => string,
+  format: (value: number, lowerBound: boolean) => string,
 ): string {
   const measured = group.reported.attempts + group.partial.attempts
   if (measured === 0 && group.unknown > 0) return '不明'
-  const value = format(pick(group.reported) + pick(group.partial))
-  return group.partial.attempts > 0 || group.unknown > 0 ? `${value} 以上` : value
+  const lowerBound = group.partial.attempts > 0 || group.unknown > 0
+  const value = format(pick(group.reported) + pick(group.partial), lowerBound)
+  return lowerBound ? `${value} 以上` : value
 }
 
 /** Configuration versions read per page of the history. */
@@ -368,21 +421,27 @@ export const PROVIDER_PATTERN = '[a-z][a-z0-9\\-]{0,63}'
 
 /**
  * Request IDs per submission: retrying the same inputs reuses the ID, so `AgentService` replays a
- * write that committed before its answer was lost; other inputs, or the next submission after a
- * success, get a new one.
+ * write that committed before its answer was lost, even after intervening submissions.
  */
 export function requestIds(newId: () => string = () => crypto.randomUUID()) {
-  let last: { key: string; id: string } | undefined
+  const pending = new Map<string, string>()
   return {
     /** The request ID for a submission of `inputs`. */
     for(inputs: unknown): string {
       const key = JSON.stringify(inputs)
-      if (last?.key !== key) last = { key, id: newId() }
-      return last.id
+      const existing = pending.get(key)
+      if (existing !== undefined) return existing
+      const id = newId()
+      pending.set(key, id)
+      return id
     },
-    /** Forget the last inputs after they succeeded. */
-    done(): void {
-      last = undefined
+    /** A confirmed write needs no further replay. */
+    done(inputs: unknown): void {
+      pending.delete(JSON.stringify(inputs))
+    },
+    /** Discard all retry identities when the operator abandons the draft. */
+    discard(): void {
+      pending.clear()
     },
   }
 }

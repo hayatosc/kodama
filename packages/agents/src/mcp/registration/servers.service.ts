@@ -12,35 +12,49 @@ import type { ManagementCall } from '../../control-plane/workflows/agents.servic
 import { insertCredentialGrantIgnoreStatement } from '../../credentials/grants.repository.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import { authorizeMcp } from '../authorization/refresh.service.ts'
+import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
 import { mcpToken } from '../authorization/vault.service.ts'
 import { closeMcpSession, listMcpTools, openMcpSession } from '../connection/transport.ts'
+import type { McpAuthorization } from '../connection/transport.ts'
 import {
   commitMcpAssignStatement,
   commitMcpServerRevisionStatement,
   commitMcpServerStateStatement,
   deleteMcpAssignmentsByServerStatement,
+  deleteUnassignedMcpGrantsStatement,
   disableMcpServerStatement,
   findWorkingAgent,
   insertMcpAssignmentStatement,
   insertMcpDefinitionIgnoreStatement,
+  listMcpCatalogRecipientPage,
+  listMcpNoticeRecipients,
   listMcpToolsByServer,
   markMcpToolsAbsentStatement,
+  listMcpRevocationRecipients,
+  moveMcpCatalogNoticeCursor,
+  moveMcpRevocationCursor,
   publishMcpServerStatement,
   recordMcpInspectionError,
+  requireMcpTransition,
   upsertMcpToolStatement,
 } from './catalog.repository.ts'
 import { mcpCatalogTools, mcpServer } from './catalog.service.ts'
 import { inspectMcpTool, mcpDigest } from './definitions.ts'
 import { consumeMcpIntent, mcpIntentAudit } from './intents.service.ts'
 import type { McpIntent } from './intents.service.ts'
-import { mcpNoticeRecipients, mcpRevocationRecipients } from './notifications.service.ts'
-import { commitMcpProposalStatement, findMcpProposal } from './requests.repository.ts'
+import {
+  awaitMcpOwnerAuthStatement,
+  commitMcpProposalStatement,
+  discoverMcpRequestStatement,
+  findMcpProposal,
+} from './requests.repository.ts'
 
 /** Reconciliation and mutations project invalid selections into the existing durable inbox. */
 export async function notifyMcpAssignments(call: ManagementCall, serverId?: string) {
-  if (!serverId)
-    for (const recipient of await mcpRevocationRecipients(call.db)) {
+  const pageSize = 100
+  if (serverId === undefined) {
+    const recipients = await listMcpRevocationRecipients(call.db, pageSize)
+    for (const recipient of recipients) {
       try {
         await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(
           recipient.credentialId,
@@ -49,12 +63,23 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
         /* The existing inbox deduplicates the next reconciliation attempt. */
       }
     }
-  for (const recipient of await mcpNoticeRecipients(call.db, serverId)) {
+    const last = recipients.length === pageSize ? recipients.at(-1) : undefined
+    await moveMcpRevocationCursor(call.db, last?.agentId ?? '', last?.credentialId ?? '')
+  }
+  const recipients =
+    serverId === undefined
+      ? await listMcpCatalogRecipientPage(call.db, pageSize)
+      : await listMcpNoticeRecipients(call.db, serverId)
+  for (const recipient of recipients) {
     try {
       await call.env.AGENTS.getByName(recipient.agentId).mcpCatalogNotice(recipient.serverId)
     } catch {
       /* Daily reconciliation retries notification delivery, never the tool call. */
     }
+  }
+  if (serverId === undefined) {
+    const last = recipients.length === pageSize ? recipients.at(-1) : undefined
+    await moveMcpCatalogNoticeCursor(call.db, last?.serverId ?? '', last?.agentId ?? '')
   }
 }
 
@@ -64,15 +89,31 @@ export async function discoverMcp(
   kek: string,
   serverId: string,
   credentialId: string | undefined,
+  requestId?: string,
 ) {
   const server = await mcpServer(call.db, serverId)
   const signal = AbortSignal.timeout(10_000)
-  const authorize = async () => {
+  const authorize: McpAuthorization = async (sendSignal, purpose) => {
+    const authorizationSignal = AbortSignal.any([signal, sendSignal])
     const current = await mcpServer(call.db, serverId)
     if (current.revision !== server.revision) throw new Error('mcp_server_changed')
-    return credentialId
-      ? authorizeMcp(call.db, kek, serverId, credentialId, server.endpoint, signal)
-      : undefined
+    authorizationSignal.throwIfAborted()
+    if (!credentialId) return undefined
+    const token = await authorizeMcp(
+      call.db,
+      kek,
+      serverId,
+      credentialId,
+      server.endpoint,
+      authorizationSignal,
+      purpose,
+    )
+    authorizationSignal.throwIfAborted()
+    return {
+      ...token,
+      onAuthenticationFailure: (failure: string, revision: number) =>
+        markMcpAuthenticationFailure(call.db, serverId, credentialId, failure, revision),
+    }
   }
   let inspected: Awaited<ReturnType<typeof inspectMcpTool>>[]
   let stale = false
@@ -82,6 +123,8 @@ export async function discoverMcp(
       inspected = await Promise.all(
         (await listMcpTools(session, authorize, signal)).map(inspectMcpTool),
       )
+      if (new Set(inspected.map((tool) => tool.name)).size !== inspected.length)
+        throw new Error('mcp_catalog_invalid')
     } finally {
       await closeMcpSession(session, authorize)
       stale = session.stale
@@ -99,8 +142,6 @@ export async function discoverMcp(
     })
     throw new Error(code)
   }
-  if (new Set(inspected.map((tool) => tool.name)).size !== inspected.length)
-    throw new Error('mcp_catalog_invalid')
   const current = await mcpServer(call.db, serverId)
   if (current.revision !== server.revision) throw new Error('mcp_server_changed')
   const previous = await listMcpToolsByServer(call.db, serverId)
@@ -124,13 +165,25 @@ export async function discoverMcp(
       .map(({ toolId, digest, rejection }) => ({ toolId, digest, rejection }))
       .sort((a, b) => a.toolId.localeCompare(b.toolId)),
   )
+  const transition = { serverId, revision: server.revision, now: Date.now() }
   await runBatch(call.db, [
+    ...(requestId
+      ? requireMcpTransition(
+          call.db,
+          credentialId
+            ? discoverMcpRequestStatement(call.db, { ...transition, requestId, credentialId })
+            : awaitMcpOwnerAuthStatement(call.db, { ...transition, requestId }),
+          uuidv7(),
+          transition.now,
+        )
+      : []),
     commitMcpServerStateStatement(call.db, {
       operationId: uuidv7(),
       serverId,
       revision: server.revision,
       catalogVersion: server.catalogVersion,
-      createdAt: Date.now(),
+      credentialId,
+      createdAt: transition.now,
     }),
     markMcpToolsAbsentStatement(call.db, serverId),
     ...tools.flatMap((tool) => [
@@ -305,6 +358,7 @@ export async function assignMcp(
     ...selected.map(({ modelName: _name, readOnly: _readOnly, ...selection }) =>
       insertMcpAssignmentStatement(call.db, { agentId: agent.agentId, ...selection }),
     ),
+    deleteUnassignedMcpGrantsStatement(call.db, agent.agentId, server.serverId),
     insertCredentialGrantIgnoreStatement(call.db, input.credentialId, agent.agentId),
     auditStatement(call.db, {
       opId: uuidv7(),

@@ -32,6 +32,10 @@
   let lastRepair: Repair | undefined
 
   const repaired = $derived.by(() => {
+    if (!streaming) {
+      lastRepair = undefined
+      return content
+    }
     const state = repair(lastRepair, content)
     lastRepair = state
     return state.repaired
@@ -47,12 +51,14 @@
   const idList = $derived([...htmlIds(repaired)].join('\n'))
   const ids = $derived(new Set(idList ? idList.split('\n') : []))
 
+  const replyId = $props.id()
+  const scope = `${replyId}-`
   const last = $derived(blocks.at(-1))
 
+  const incomplete = $derived(streaming && last !== undefined && hasIncompleteCodeFence(last))
+
   /** An open fence or a table at the end draws its own progress, so the caret stays away. */
-  const caretHidden = $derived(
-    streaming && last !== undefined && (hasIncompleteCodeFence(last) || hasTable(last)),
-  )
+  const caretHidden = $derived(incomplete || (streaming && last !== undefined && hasTable(last)))
 </script>
 
 {#snippet nodes(list: readonly (RootContent | ElementContent)[], incomplete: boolean)}
@@ -62,7 +68,7 @@
     {:else if node.type === 'element'}
       {@const code = codeBlockOf(node)}
       {#if code}
-        <StreamdownCode code={code.code} language={code.language} {incomplete} />
+        <StreamdownCode {...code} {incomplete} />
       {:else if node.tagName === 'table'}
         <ProseTable {...attributesOf(node.properties)}>
           {@render nodes(node.children, incomplete)}
@@ -76,7 +82,7 @@
           >{@render nodes(node.children, incomplete)}</span
         >
       {:else if node.tagName === 'a'}
-        <a {...attributesOf(node.properties)} target="_blank" rel="noreferrer">
+        <a {...attributesOf(node.properties)} rel="noreferrer">
           {@render nodes(node.children, incomplete)}
         </a>
       {:else if VOID_ELEMENTS.has(node.tagName)}
@@ -95,17 +101,14 @@
   the pipeline). The reply is repaired where it was cut off (remend), split into blocks, and each
   block is parsed, sanitized, and drawn on its own, so while a reply grows only its last block is
   drawn again. Code blocks go to StreamdownCode, tables to ProseTable, and the rest are the plain
-  elements Prose styles, so place it inside Prose (Message wraps its children in one). Links open
+  elements Prose styles, so place it inside Prose (Message wraps its children in one). Non-fragment links open
   in a new tab; one whose URL has not arrived only looks like one. Before the first block arrives an
   empty element carries Prose's caret; while the last block is an open code fence or a table, a
   hidden last element keeps the caret away from it.
 -->
 {#each blocks as block, index (index)}
-  {@const tree = markdownToHast(block, ids)}
-  {@render nodes(
-    tree.children,
-    streaming && index === blocks.length - 1 && hasIncompleteCodeFence(block),
-  )}
+  {@const tree = markdownToHast(block, ids, scope)}
+  {@render nodes(tree.children, incomplete && index === blocks.length - 1)}
 {/each}
 {#if streaming && blocks.length === 0}
   <span></span>

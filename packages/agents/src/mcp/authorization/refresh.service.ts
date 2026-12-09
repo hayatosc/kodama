@@ -7,7 +7,11 @@
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { credentialFingerprint, encryptCredential } from '../../credentials/encryption.ts'
+import { releaseCredentialLease } from '../../credentials/vault.repository.ts'
+import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
+import type { McpAuthorizationPurpose } from '../connection/transport.ts'
+import { requireMcpTransition } from '../registration/catalog.repository.ts'
 import { exchangeMcpToken, mcpClientAuthentication } from './oauth-http.ts'
 import {
   claimMcpCredentialLease,
@@ -15,6 +19,7 @@ import {
   deleteMcpAssignmentsByCredentialStatement,
   eraseMcpSecretStatement,
   findMcpSecret,
+  getMcpRevocableTokenStatement,
   markMcpAuthFailure,
   markMcpCredentialNeedsReauth,
   markMcpCredentialsStaleLease,
@@ -46,25 +51,40 @@ export async function authorizeMcp(
   credentialId: string,
   endpoint: string,
   signal: AbortSignal,
+  purpose: McpAuthorizationPurpose = 'request',
   agentId?: string,
-): Promise<{ access: string; revision: number }> {
+): Promise<{ access: string; expiresAt: number | null; revision: number }> {
   signal.throwIfAborted()
   if (agentId) await mcpAgentGrant(db, agentId, credentialId)
   const stored = await mcpToken(db, kek, serverId, credentialId)
   if (endpoint !== stored.value.endpoint) throw new Error('mcp_auth_binding_changed')
   const { row, value } = stored
   const now = Date.now()
+  const token = { access: value.access, expiresAt: value.expiresAt, revision: row.revision }
+  if (purpose === 'cleanup') {
+    if (row.leaseId || (value.expiresAt !== null && value.expiresAt <= now))
+      throw new Error('mcp_unavailable')
+    return token
+  }
   if (row.leaseId) {
     if (row.leaseExpiresAt === null || row.leaseExpiresAt <= now) {
       await markMcpCredentialsStaleLease(db, credentialId, row.revision, row.leaseId)
       throw new Error('mcp_reauth_required')
     }
     await waitForRefresh(signal)
-    return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, agentId)
+    return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, purpose, agentId)
   }
-  if (value.expiresAt === null || value.expiresAt > now + 30_000)
-    return { access: value.access, revision: row.revision }
-  if (value.kind !== 'mcp_oauth' || !value.refresh) throw new Error('mcp_reauth_required')
+  const refreshWindow = value.kind === 'mcp_oauth' && value.refresh ? 30_000 : 0
+  if (value.expiresAt === null || value.expiresAt > now + refreshWindow) return token
+  if (value.kind !== 'mcp_oauth' || !value.refresh) {
+    await markMcpAuthFailure(db, {
+      reason: 'reauth_required',
+      credentialId,
+      serverId,
+      revision: row.revision,
+    })
+    throw new Error('mcp_reauth_required')
+  }
   const leaseId = crypto.randomUUID()
   const claimedChanges = await claimMcpCredentialLease(db, {
     leaseId,
@@ -74,11 +94,15 @@ export async function authorizeMcp(
   })
   if (claimedChanges === 0) {
     await waitForRefresh(signal)
-    return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, agentId)
+    return authorizeMcp(db, kek, serverId, credentialId, endpoint, signal, purpose, agentId)
   }
+  let current: Awaited<ReturnType<typeof mcpToken>>
+  let exchangeStarted = false
   try {
+    signal.throwIfAborted()
     const secret = await mcpClientSecret(db, kek, serverId, value.clientSecretId, value.client)
     signal.throwIfAborted()
+    exchangeStarted = true
     const tokens = await exchangeMcpToken(
       value.tokenEndpoint,
       value.client,
@@ -95,7 +119,7 @@ export async function authorizeMcp(
       ...value,
       access: tokens.access_token,
       refresh: tokens.refresh_token ?? value.refresh,
-      expiresAt: tokens.expires_in === undefined ? null : Date.now() + tokens.expires_in * 1_000,
+      expiresAt: tokens.expiresAt,
       scope: tokens.scope ?? value.scope,
     }
     const plaintext = JSON.stringify(updated)
@@ -119,10 +143,13 @@ export async function authorizeMcp(
     if (savedChanges === 0) throw new Error('mcp_reauth_required')
     // Reread the live grant and server binding after the external exchange, before sending anything.
     if (agentId) await mcpAgentGrant(db, agentId, credentialId)
-    const current = await mcpToken(db, kek, serverId, credentialId)
+    current = await mcpToken(db, kek, serverId, credentialId)
     signal.throwIfAborted()
-    return { access: current.value.access, revision: current.row.revision }
   } catch (error) {
+    if (!exchangeStarted && signal.aborted) {
+      await releaseCredentialLease(db, credentialId, leaseId)
+      signal.throwIfAborted()
+    }
     if (error instanceof Error && error.message === 'mcp_assignment_revoked') throw error
     const reason =
       error instanceof Error && error.message === 'mcp_scope_required'
@@ -137,6 +164,14 @@ export async function authorizeMcp(
       leaseId,
     })
     throw new Error('mcp_reauth_required')
+  }
+  // Persistence can outlast a short access token. A later call can use the saved rotation.
+  if (current.value.expiresAt !== null && current.value.expiresAt <= Date.now())
+    throw new Error('mcp_unavailable')
+  return {
+    access: current.value.access,
+    expiresAt: current.value.expiresAt,
+    revision: current.row.revision,
   }
 }
 
@@ -177,22 +212,33 @@ export async function disconnectMcp(
   } catch {
     /* Local revocation must still proceed. */
   }
-  await runBatch(db, [
-    eraseMcpSecretStatement(db, row.credentialId, now),
-    deleteMcpAssignmentsByCredentialStatement(db, credentialId),
-    deleteCredentialGrantsByCredentialStatement(db, credentialId),
-    auditStatement(db, {
-      opId: `mcp.disconnect:${credentialId}:${row.revision}`,
-      at: now,
-      source: 'operator',
-      action: 'mcp.disconnect',
-      targetKind: 'system',
-      targetId: serverId,
-      detail: { credentialId },
-    }),
-  ])
+  const opId = `mcp.disconnect:${credentialId}:${row.revision}`
+  let snapshotMatches: boolean
+  try {
+    const [snapshot] = await runBatch(db, [
+      getMcpRevocableTokenStatement(db, credentialId, active?.row.revision ?? row.revision),
+      ...requireMcpTransition(db, eraseMcpSecretStatement(db, credentialId, now), opId, now),
+      deleteMcpAssignmentsByCredentialStatement(db, credentialId),
+      deleteCredentialGrantsByCredentialStatement(db, credentialId),
+      auditStatement(db, {
+        opId,
+        at: now,
+        source: 'operator',
+        action: 'mcp.disconnect',
+        targetKind: 'system',
+        targetId: serverId,
+        detail: { credentialId },
+      }),
+    ])
+    snapshotMatches = active?.row.leaseId === null && snapshot?.results.length === 1
+  } catch (error) {
+    if (!/mcp_commit_authorized/u.test(errorText(error))) throw error
+    const current = await findMcpSecret(db, credentialId, serverId)
+    if (current?.status !== 'revoked') throw error
+    return { status: 'revoked' as const, externalRevocation: 'unavailable' as const }
+  }
   let externalRevocation: 'unavailable' | 'succeeded' | 'failed' = 'unavailable'
-  const value = active?.value
+  const value = snapshotMatches ? active?.value : undefined
   if (value?.kind === 'mcp_oauth' && value.revocationEndpoint) {
     try {
       const secret = await mcpClientSecret(db, kek, serverId, value.clientSecretId, value.client)
@@ -206,7 +252,7 @@ export async function disconnectMcp(
         body,
         signal: AbortSignal.timeout(5_000),
       })
-      externalRevocation = response.ok ? 'succeeded' : 'failed'
+      externalRevocation = response.status === 200 ? 'succeeded' : 'failed'
       await response.body?.cancel().catch(() => undefined)
     } catch {
       externalRevocation = 'failed'

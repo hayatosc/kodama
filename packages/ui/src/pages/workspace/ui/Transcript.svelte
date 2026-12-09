@@ -3,15 +3,20 @@
   import { Message, Streamdown, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
-  import { resolveTarget } from '../model/live.svelte.js'
+  import {
+    contactOutcome,
+    contactRecipient,
+    type AgentLive,
+    type TurnItem,
+  } from '../model/transcript.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
-  import type { AgentLive, TurnItem } from '../model/transcript.js'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
     live,
     agents,
     approvals = [],
+    readOnly = false,
     onresolve,
   }: {
     /** The agent's conversation and run, from its events. */
@@ -20,6 +25,7 @@
     agents: readonly SidebarAgent[]
     /** `AgentService.deferredCalls`; pending ones wait at the end of the conversation. */
     approvals?: readonly DeferredCallView[]
+    readOnly?: boolean
     /** 承認 or 拒否 on a pending call. */
     onresolve?: (approvalId: string, decision: ResolveDeferredCallRequest['decision']) => void
   } = $props()
@@ -52,8 +58,11 @@
   function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
-      const row = resolveTarget(agents, target)
-      return `${row?.displayName ?? target}${result ? ' · 返信あり' : ''}`
+      const recipient = contactRecipient(result)
+      const row = agents.find((agent) => agent.agentId === recipient)
+      return [row?.displayName ?? recipient ?? target, contactOutcome(result)]
+        .filter(Boolean)
+        .join(' · ')
     }
     const line = result.trim().split('\n')[0] ?? ''
     return Array.from(line).length > 40 ? `${Array.from(line).slice(0, 39).join('')}…` : line
@@ -103,10 +112,17 @@
       <Message role="thinking">{lastLine(item.text)}</Message>
     {:else if item.kind === 'assistant'}
       <Message role="assistant"><Streamdown content={item.text} /></Message>
-    {:else if item.kind === 'failed'}
-      <Callout.Root variant="destructive" class="max-w-message">
+    {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
+      <Callout.Root
+        variant={item.kind === 'failed' ? 'destructive' : 'neutral'}
+        class="max-w-message"
+      >
         <CircleAlert aria-hidden="true" />
-        <Callout.Title>応答できませんでした</Callout.Title>
+        <Callout.Title
+          >{item.kind === 'failed'
+            ? '応答できませんでした'
+            : 'モデルの呼び出しでエラーが発生しました'}</Callout.Title
+        >
         {#if item.detail}
           <Callout.Description class="mono-xs line-clamp-3 break-all" title={item.detail}
             >{item.detail}</Callout.Description
@@ -114,7 +130,7 @@
         {/if}
       </Callout.Root>
     {:else}
-      {@const progress = live.tools[item.toolCallId]}
+      {@const progress = live.tools[item.key]}
       {#if progress?.state === 'done'}
         <ToolCall
           class="w-full max-w-message"
@@ -125,7 +141,7 @@
           args={item.args}
           result={progress.result}
         />
-      {:else if progress?.state === 'error' || !live.running}
+      {:else if !progress || progress.state === 'error' || !live.running}
         <ToolCall
           class="w-full max-w-message"
           name={item.name}
@@ -140,22 +156,26 @@
           class="w-full max-w-message"
           name={item.name}
           summary={summaryOf(item, '')}
-          state="running"
-          durationMs={0}
+          state={progress.state}
+          startedAt={progress.startedAt}
+          durationMs={progress.durationMs}
           args={item.args}
         />
       {/if}
     {/if}
   {/each}
   {#each pending as call (call.approvalId)}
-    <ApprovalRequest {call} onresolve={(decision) => onresolve?.(call.approvalId, decision)} />
+    <ApprovalRequest
+      {call}
+      {readOnly}
+      onresolve={(decision) => onresolve?.(call.approvalId, decision)}
+    />
   {/each}
-  {#if live.draft?.thinking && !live.draft.text}
-    <Message role="thinking" typing>{lastLine(live.draft.thinking)}</Message>
-  {/if}
-  {#if live.draft?.text}
-    <Message role="assistant" streaming>
-      <Streamdown content={live.draft.text} streaming />
-    </Message>
-  {/if}
+  {#each live.draft ?? [] as block, index (index)}
+    {#if block?.type === 'thinking' && block.text}
+      <Message role="thinking" typing>{lastLine(block.text)}</Message>
+    {:else if block?.type === 'text' && block.text}
+      <Message role="assistant" streaming><Streamdown content={block.text} streaming /></Message>
+    {/if}
+  {/each}
 </div>

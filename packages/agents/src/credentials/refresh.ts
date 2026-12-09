@@ -6,6 +6,10 @@
  */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
+import { oauthTokenExpiry } from '../lib/oauth-token-expiry.ts'
+
+/** Maximum network time to reserve inside the provider lease before starting rotation. */
+export const REFRESH_TIMEOUT_MS = 10_000
 
 const tokenString = v.pipe(
   v.string(),
@@ -48,8 +52,8 @@ const permanentErrors = new Set([
 export const REFRESH_REJECTED = 'credential_refresh_rejected'
 
 /** Keep refresh inside the vault lease, including Pi's five-minute preemptive auth window. */
-export function refreshDue(credential: OAuthCredential, now: number): boolean {
-  return credential.expires <= now + 5 * 60_000
+export function refreshDue(credential: OAuthCredential, now: number, minValidityMs = 0): boolean {
+  return credential.expires <= now + Math.max(5 * 60_000, minValidityMs)
 }
 
 /**
@@ -60,13 +64,12 @@ export function refreshDue(credential: OAuthCredential, now: number): boolean {
 export async function refreshChatGPT(
   credential: OAuthCredential,
   now: () => number,
-  signal?: AbortSignal,
 ): Promise<OAuthCredential> {
   if (typeof credential.clientId !== 'string' || !credential.clientId.trim())
     throw new Error(REFRESH_REJECTED)
   // A settled refresh must not keep the object alive until an uncancellable timeout fires.
   const timeout = new AbortController()
-  const timer = setTimeout(() => timeout.abort(), 10_000)
+  const timer = setTimeout(() => timeout.abort(), REFRESH_TIMEOUT_MS)
   let response: Response
   let body: unknown
   try {
@@ -83,7 +86,7 @@ export async function refreshChatGPT(
           refresh_token: credential.refresh,
           resource: 'https://api.openai.com/v1',
         }),
-        signal: signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal,
+        signal: timeout.signal,
         redirect: 'manual',
       })
     } catch {
@@ -119,6 +122,10 @@ export async function refreshChatGPT(
   if (response.status !== 200 || !parsed.success)
     throw new Error('credential_unavailable: invalid OAuth refresh response')
   const token = parsed.output
+  // Match Pi's login payload: keep three minutes of clock/network margin.
+  const expires = oauthTokenExpiry(now(), token.expires_in, 3 * 60_000)
+  if (expires === undefined)
+    throw new Error('credential_unavailable: invalid OAuth refresh response')
   const scopes = token.scope === undefined ? credential.scopes : token.scope.trim().split(/\s+/)
   if (!Array.isArray(scopes) || !scopes.includes('chatgpt.tokens.use.direct'))
     throw new Error(REFRESH_REJECTED)
@@ -126,8 +133,7 @@ export async function refreshChatGPT(
     ...credential,
     access: token.access_token,
     refresh: token.refresh_token ?? credential.refresh,
-    // Match Pi's login payload: keep three minutes of clock/network margin.
-    expires: now() + token.expires_in * 1000 - 3 * 60_000,
+    expires,
     scopes,
   }
 }

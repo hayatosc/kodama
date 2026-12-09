@@ -6,44 +6,28 @@
 import { prepareQuery, runBatch } from '../../lib/reylo.ts'
 import { agentScope, parseMemoryRecord } from './db.ts'
 import type { MemoryDb, MemoryRecord, Scope } from './db.ts'
+import { newScopeRevision } from './statements.repository.ts'
 import { queries } from './queries/index.ts'
 
-/** Active record IDs matching a single search term either exactly or by prefix range. */
-export async function listMatchingRecordIds(
+/** Visible active records matching every search term either exactly or by prefix range. */
+export async function listMatchingRecords(
   db: MemoryDb,
-  term: string,
+  terms: readonly string[],
   prefix: boolean,
   scopes: readonly Scope[],
   forAgent: string | undefined,
   limit: number,
-): Promise<string[]> {
-  const own = forAgent === undefined ? null : agentScope(forAgent)
-  const scopesJson = JSON.stringify(scopes)
-  const rows = prefix
-    ? await queries.listRecordsWithTermPrefix.run(db, {
-        own,
-        scopesJson,
-        termFrom: term,
-        // A prefix is the range of terms from it up to the next possible string.
-        termTo: `${term}\u{10FFFF}`,
-        limit,
-      })
-    : await queries.listRecordsWithTermExact.run(db, {
-        own,
-        scopesJson,
-        term,
-        limit,
-      })
-  return rows.map((row) => row.id)
-}
-
-/** Hydrate memory records for a chunk of matched IDs. */
-export async function listMemoryRecordsByIds(
-  db: MemoryDb,
-  ids: readonly string[],
 ): Promise<MemoryRecord[]> {
-  if (ids.length === 0) return []
-  const rows = await queries.listMemoryRecordsByIds.run(db, { idsJson: JSON.stringify(ids) })
+  const own = forAgent === undefined ? null : agentScope(forAgent)
+  const params = {
+    own,
+    scopesJson: JSON.stringify(scopes),
+    termsJson: JSON.stringify(terms),
+    limit,
+  }
+  const rows = prefix
+    ? await queries.listRecordsWithTermPrefix.run(db, params)
+    : await queries.listRecordsWithTermExact.run(db, params)
   return rows.map(parseMemoryRecord)
 }
 
@@ -54,14 +38,13 @@ export async function incrementMemoryRecordUses(
   now: number,
 ): Promise<void> {
   if (records.length === 0) return
-  await runBatch(
-    db,
-    records.map((record) =>
-      prepareQuery(db, queries.updateIncrementMemoryRecordUse, {
-        id: record.id,
-        nextUseCount: record.useCount + 1,
-        lastUsedAt: now,
-      }),
-    ),
-  )
+  const idsJson = JSON.stringify(records.map(({ id }) => id))
+  await runBatch(db, [
+    prepareQuery(db, queries.insertUsedPromptScopeRevisions, {
+      idsJson,
+      revision: newScopeRevision(),
+      usedAt: now,
+    }),
+    prepareQuery(db, queries.updateIncrementMemoryRecordUse, { idsJson, lastUsedAt: now }),
+  ])
 }

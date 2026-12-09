@@ -132,6 +132,7 @@ it.each([
   { token_type: 'MAC' },
   { expires_in: undefined },
   { expires_in: 0 },
+  { expires_in: 1e308 },
   { expires_in: -1 },
   { expires_in: '3600' },
   { refresh_token: '' },
@@ -162,7 +163,7 @@ it.each([
   ['a non-JSON body', 'do-not-expose', 'credential_unavailable: invalid OAuth refresh response'],
   [
     'an infinite expires_in',
-    '{"access_token":"a","token_type":"Bearer","expires_in":1e400}',
+    '{"access_token":"valid-token","token_type":"Bearer","expires_in":1e400}',
     'credential_unavailable: invalid OAuth refresh response',
   ],
   [
@@ -199,24 +200,6 @@ it('does not echo network exception details', async () => {
   await expect(refreshChatGPT(credential, Date.now)).rejects.toThrow(
     'credential_unavailable: OAuth refresh request failed',
   )
-})
-
-it('combines caller cancellation with a timeout below the lease duration', async () => {
-  const abort = new AbortController()
-  vi.useFakeTimers()
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-    await new Promise<void>((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-    })
-    return Response.json({})
-  })
-  const refresh = expect(refreshChatGPT(credential, Date.now, abort.signal)).rejects.toThrow(
-    'credential_unavailable',
-  )
-  expect(vi.getTimerCount()).toBe(1)
-  abort.abort()
-  await refresh
-  expect(vi.getTimerCount()).toBe(0)
 })
 
 it.each(['success', 'rejected', 'malformed', 'network'] as const)(

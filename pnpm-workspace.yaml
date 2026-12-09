@@ -25,6 +25,8 @@ overrides:
   '@sveltejs/vite-plugin-svelte': npm:@rsvelte/vite-plugin-svelte@0.5.3
   vite@*: 'catalog:'
   vitest@*: 'catalog:'
+patchedDependencies:
+  '@earendil-works/pi-ai@1.2.0': patches/pi-ai-1.2.0-chatgpt-login.patch
 peerDependencyRules:
   allowAny:
     - vite

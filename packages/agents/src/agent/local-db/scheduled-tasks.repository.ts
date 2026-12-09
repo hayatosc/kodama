@@ -142,6 +142,8 @@ export function getReservation(db: LocalDb, id: string): ScheduledTask | undefin
   return row === null ? undefined : parseScheduledTask(row)
 }
 
+const MAX_OPEN_RESERVATIONS = 100
+
 /** Insert under the caller's serialized mutation guard; stopped-but-unsettled definitions count. */
 export function insertReservation(
   db: LocalDb,
@@ -157,10 +159,14 @@ export function insertReservation(
     sessionMode?: 'resume' | 'new'
   },
   now: number,
+  consumeApproval?: () => void,
 ): ScheduledTask {
   return db.transactionSync(() => {
     const open = queries.getOpenScheduledTasksCount.runSync(db.sql).value
-    if (open >= 100) throw new Error('schedule_quota: maximum 100 active or unsettled reservations')
+    if (open >= MAX_OPEN_RESERVATIONS)
+      throw new Error(
+        `schedule_quota: maximum ${MAX_OPEN_RESERVATIONS} active or unsettled reservations`,
+      )
     if (input.category === 'followup') {
       const followups = queries.getActiveFollowupTasksCount.runSync(db.sql).value
       if (followups >= MAX_ACTIVE_FOLLOWUPS) {
@@ -169,6 +175,7 @@ export function insertReservation(
         )
       }
     }
+    consumeApproval?.()
     return parseScheduledTask(
       queries.insertScheduledTask.runSync(db.sql, {
         id: uuidv7(),
@@ -187,15 +194,36 @@ export function insertReservation(
   })
 }
 
+/** Return the cancellation outcome recorded by this exact tool task. */
+export function cancellationReplay(db: LocalDb, sourceTask: string, id: string) {
+  const row = db.kv.get<{ id: string; inFlight?: string }>(`kodama:cancelled-by:${sourceTask}`)
+  if (!row) return undefined
+  if (row.id !== id) throw new TypeError('schedule_replay_mismatch')
+  return {
+    status: 'cancelled',
+    inFlight: row.inFlight ?? undefined,
+    tooLateForCurrent: row.inFlight !== undefined,
+  }
+}
+
 /** Stop future materialization without aborting a claimed or admitted execution. */
-export function cancelReservation(db: LocalDb, id: string) {
+export function cancelReservation(
+  db: LocalDb,
+  id: string,
+  consumeApproval?: () => void,
+  sourceTask?: string,
+) {
   return db.transactionSync(() => {
     const raw = queries.getScheduledTaskById.runSync(db.sql, { id })
     if (raw === null) return { status: 'not_found' }
     const row = parseScheduledTask(raw)
     const stoppable = row.state === 'active' || row.state === 'paused'
-    if (stoppable) queries.updateCancelScheduledTask.runSync(db.sql, { id })
     const pending = queries.getUnfinishedOccurrenceIdByTask.runSync(db.sql, { taskId: id })
+    if (stoppable) {
+      consumeApproval?.()
+      queries.updateCancelScheduledTask.runSync(db.sql, { id })
+      if (sourceTask) db.kv.put(`kodama:cancelled-by:${sourceTask}`, { id, inFlight: pending?.id })
+    }
     return {
       status: stoppable ? 'cancelled' : row.state,
       inFlight: pending?.id,
@@ -216,6 +244,7 @@ export function updateReservation(
     sessionMode?: 'resume' | 'new'
     followupHop?: number
   },
+  consumeApproval?: () => void,
 ) {
   return db.transactionSync(() => {
     const raw = queries.getScheduledTaskById.runSync(db.sql, { id })
@@ -227,7 +256,9 @@ export function updateReservation(
     let nextState: ScheduledTask['state'] = row.state
     if (patch.action === 'pause') nextState = 'paused'
     if (patch.action === 'resume') nextState = 'active'
-    if (row.category === 'followup' && row.state === 'paused' && nextState === 'active') {
+    const rule = patch.rule ?? row.rule
+    const category = rule.kind === 'once' ? row.category : 'schedule'
+    if (category === 'followup' && row.state === 'paused' && nextState === 'active') {
       const followups = queries.getActiveFollowupTasksCount.runSync(db.sql).value
       if (followups >= MAX_ACTIVE_FOLLOWUPS) {
         throw new Error(
@@ -235,11 +266,13 @@ export function updateReservation(
         )
       }
     }
+    consumeApproval?.()
     const updated = queries.updateScheduledTask.runSync(db.sql, {
       id,
       state: nextState,
       instruction: patch.instruction ?? row.instruction,
-      ruleJson: JSON.stringify(patch.rule ?? row.rule),
+      ruleJson: JSON.stringify(rule),
+      category,
       nextDue: patch.nextDue === undefined ? row.nextDue : patch.nextDue,
       cursor: patch.rule === undefined ? row.cursor : null,
       sessionMode: patch.sessionMode ?? row.sessionMode,
@@ -251,15 +284,21 @@ export function updateReservation(
 }
 
 /** Page stable UUID ordering, including the latest retained execution receipt. */
-export function listReservations(db: LocalDb, filter?: ScheduledTask['state'], cursor?: string) {
+export function listReservations(
+  db: LocalDb,
+  filter?: ScheduledTask['state'] | 'open',
+  cursor?: string,
+) {
+  const limit = filter === 'open' ? MAX_OPEN_RESERVATIONS : 50
   const rows = queries.listScheduledTasks
     .runSync(db.sql, {
       state: filter ?? null,
       cursor: cursor ?? null,
+      limit: limit + 1,
     })
     .map(parseScheduledTask)
   return {
-    tasks: rows.slice(0, 50).map((row) => {
+    tasks: rows.slice(0, limit).map((row) => {
       const latestRaw = queries.getLatestOccurrenceByTask.runSync(db.sql, { taskId: row.id })
       return {
         taskId: row.id,
@@ -273,13 +312,23 @@ export function listReservations(db: LocalDb, filter?: ScheduledTask['state'], c
         latest: latestRaw === null ? undefined : parseScheduledOccurrence(latestRaw),
       }
     }),
-    nextCursor: rows.length > 50 ? rows[49]?.id : undefined,
+    nextCursor: rows.length > limit ? rows[limit - 1]?.id : undefined,
   }
 }
 
 /** At most ten eligible definitions; unfinished occurrences block only their own parent. */
 export function dueReservations(db: LocalDb, now: number): ScheduledTask[] {
   return queries.listDueScheduledTasks.runSync(db.sql, { now }).map(parseScheduledTask)
+}
+
+/** A Pi key outside the alphabet accepted for public submissions. */
+export function scheduledRequestId(taskId: string, nominalAt: number): string {
+  return `scheduled:${taskId}:${nominalAt}`
+}
+
+/** Move an unfinished claim with no matching acceptance to its private Pi key. */
+export function rekeyOccurrence(db: LocalDb, id: string, newId: string): void {
+  queries.updateRekeyScheduledOccurrence.runSync(db.sql, { id, newId })
 }
 
 /** Commit the chosen nominal time, coalesced range, replay ID and next cursor as one unit. */
@@ -299,7 +348,7 @@ export function claimOccurrence(
       throw new Error('schedule_already_running')
     const result = parseScheduledOccurrence(
       queries.insertScheduledOccurrence.runSync(db.sql, {
-        id: `scheduled-${task.id}-${at}`,
+        id: scheduledRequestId(task.id, at),
         taskId: task.id,
         nominalAt: at,
         coalescedFrom: task.nextDue ?? at,
@@ -365,7 +414,7 @@ export function recordAccepted(db: LocalDb, id: string, submissionId: number, no
 }
 
 /**
- * Settle a receipt and complete an exhausted active definition, never revive a cancelled one.
+ * Settle a receipt and complete an exhausted definition, never revive a cancelled one.
  * Successful scheduled runs finish silently unless the agent explicitly emits via `send_outbox`.
  */
 export function settleOccurrence(

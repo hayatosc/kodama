@@ -31,7 +31,7 @@ const context = BACKGROUND_CONTEXT
 /** Memory is an aid: a failing job enqueue is logged and pruning goes on. */
 async function enqueueQuietly(deps: PruneDeps, job: unknown): Promise<void> {
   try {
-    await deps.memoryAgent().enqueue(job)
+    await deps.enqueueIfExtracting(job)
   } catch (error) {
     console.error('Memory job enqueue failed during pruning', safeFailure(error))
   }

@@ -8,6 +8,14 @@ import { prepareQuery } from '../lib/reylo.ts'
 import type { MemoryDb } from '../memory/store/db.ts'
 import { queries } from './queries/index.ts'
 
+/** Insert a record in the shape written before consolidation markers. */
+export function insertTestLegacyRecord(
+  db: MemoryDb,
+  params: { id: string; scope: string; agentId: string; searchVersion: number; updatedAt: number },
+) {
+  return queries.insertTestLegacyRecord.run(db, params)
+}
+
 /** Execute test helper query `countAgentSkills`. */
 export async function countAgentSkills(db: MemoryDb, agentId: string): Promise<number> {
   return (await queries.countAgentSkills.run(db, { agentId }))?.count ?? 0

@@ -7,10 +7,17 @@
  *
  * @module
  */
-import type { MemoryDb, RecordKind, Scope } from './store/db.ts'
-import { activeRecordRevision, activeRecordsById } from './store/records.repository.ts'
-import { applyOperation, recordSharedRejection } from './store/records.service.ts'
+import { planWrite, planSupersede } from './store/record-plans.ts'
+import type { MemoryRecord, MemoryDb, RecordKind, Scope } from './store/db.ts'
+import {
+  activeRecordRevision,
+  activeRecordsById,
+  sharedSourceChanged,
+  sharedSourceFence,
+} from './store/records.repository.ts'
+import { applyPlan, recordSharedRejection } from './store/records.service.ts'
 import type { NewRecord } from './store/records.service.ts'
+import { appliedResult } from './store/statements.repository.ts'
 import type { OperationContext, OperationResult } from './store/statements.repository.ts'
 
 /** The source agent of shared records, which belong to no single agent. */
@@ -44,12 +51,12 @@ export interface SharedWrite {
   sourceIds: readonly string[]
 }
 
-async function rejection(
+async function eligibleSources(
   db: MemoryDb,
   scope: Scope,
   jobScope: Scope,
   write: SharedWrite,
-): Promise<string | undefined> {
+): Promise<string | MemoryRecord[]> {
   if (write.sourceIds.length === 0) return 'cite the records the write rests on'
   const sources = await activeRecordsById(db, write.sourceIds)
   if (sources.length !== new Set(write.sourceIds).size)
@@ -64,7 +71,7 @@ async function rejection(
       return `a required record needs records of ${MIN_SOURCE_AGENTS} agents`
     }
   }
-  return undefined
+  return sources
 }
 
 /**
@@ -82,12 +89,16 @@ export async function writeShared(
   jobScope: Scope,
 ): Promise<(OperationResult & { replayed: boolean }) | { status: 'rejected'; reason: string }> {
   const scope = sharedScope(input.space)
+  const previous = await appliedResult(db, context.opId)
+  if (previous?.status === 'applied') return { ...previous, replayed: true }
   const write = { ...input, content: input.content.trim() }
-  const reason = await rejection(db, scope, jobScope, write)
-  if (reason !== undefined) {
-    await recordSharedRejection(db, context, scope, write.content, reason)
-    return { status: 'rejected', reason }
+  const reject = async (reason: string) => {
+    const result = await recordSharedRejection(db, context, scope, write.content, reason)
+    if (result.status === 'applied') return result
+    return { status: 'rejected' as const, reason }
   }
+  const sources = await eligibleSources(db, scope, jobScope, write)
+  if (typeof sources === 'string') return reject(sources)
   const record: NewRecord = {
     scope,
     kind: write.kind,
@@ -98,15 +109,26 @@ export async function writeShared(
     ...(write.required === undefined ? {} : { required: write.required }),
     observedAt: context.now,
   }
-  if (write.replaces === undefined) return applyOperation(db, context, { type: 'write', record })
-  const old = await activeRecordRevision(db, write.replaces)
-  if (old?.scope !== scope) {
-    return { status: 'rejected', reason: `no active record ${write.replaces} in ${scope}` }
+  const replaces = write.replaces
+  const old = replaces === undefined ? undefined : await activeRecordRevision(db, replaces)
+  if (replaces !== undefined && old?.scope !== scope)
+    return reject(`no active record ${replaces} in ${scope}`)
+  try {
+    return await applyPlan(db, context, async () => {
+      const plan =
+        replaces !== undefined && old !== undefined
+          ? await planSupersede(db, context, {
+              type: 'supersede',
+              oldId: replaces,
+              oldRevision: old.revision,
+              record,
+            })
+          : await planWrite(db, context, { type: 'write', record })
+      plan.statements.unshift(sharedSourceFence(db, sources))
+      return plan
+    })
+  } catch (error) {
+    if (!sharedSourceChanged(error)) throw error
+    return reject('a cited source changed before the shared write')
   }
-  return applyOperation(db, context, {
-    type: 'supersede',
-    oldId: write.replaces,
-    oldRevision: old.revision,
-    record,
-  })
 }

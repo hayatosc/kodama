@@ -10,9 +10,10 @@
 import { command, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
+import { isServiceRefusal } from '#shared/lib/failure.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { HISTORY_PAGE, isSlug } from '../model/admin.js'
-import type { AgentSettings } from '@kodama/agents/protocol'
+import type { AgentSettings, UsageQuery } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
 const CredentialId = v.pipe(v.string(), v.uuid())
@@ -26,12 +27,15 @@ function messageOf(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure)
 }
 
-/** Run an `AgentService` call, turning its refusal or failure into a 400 with its message. */
+/**
+ * Run an `AgentService` call. A refusal becomes a 400 and an unknown outcome a 502, both with
+ * the message, so the page can tell "not done" from "may have been done".
+ */
 async function attempt<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call()
   } catch (failure) {
-    error(400, messageOf(failure))
+    error(isServiceRefusal(failure) ? 400 : 502, messageOf(failure))
   }
 }
 
@@ -65,16 +69,16 @@ export const configHistoryPage = query(
 export const renameAgent = command(
   v.object({
     agentId: AgentId,
-    displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)),
-    slug: v.union([Slug, v.literal('')]),
+    displayName: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100))),
+    slug: v.optional(v.union([Slug, v.literal('')])),
   }),
   async ({ agentId, displayName, slug }) => {
-    const renamed = await attempt(() =>
-      agentService().renameAgent(agentId, { displayName, slug: slug === '' ? null : slug }),
+    return attempt(() =>
+      agentService().renameAgent(agentId, {
+        ...(displayName === undefined ? {} : { displayName }),
+        ...(slug === undefined ? {} : { slug: slug === '' ? null : slug }),
+      }),
     )
-    void adminAgents().refresh()
-    void agentConfig(agentId).refresh()
-    return renamed
   },
 )
 
@@ -86,7 +90,7 @@ export const moveAgent = command(
   v.object({ agentId: AgentId, action: LifecycleAction }),
   async ({ agentId, action }) => {
     const rpc = agentService()
-    const moved = await attempt(() => {
+    return attempt(() => {
       switch (action) {
         case 'pause':
           return rpc.pauseAgent(agentId)
@@ -100,9 +104,6 @@ export const moveAgent = command(
           return rpc.deleteAgent(agentId)
       }
     })
-    void adminAgents().refresh()
-    void agentConfig(agentId).refresh()
-    return moved
   },
 )
 
@@ -130,7 +131,7 @@ export const writeConfig = command(
     }
     const settings = v.safeParse(SettingsObject, parsed)
     if (!settings.success) error(400, 'Settings must be a JSON object')
-    const result = await attempt(() =>
+    return attempt(() =>
       agentService().updateConfig(agentId, {
         requestId,
         expectedVersion,
@@ -138,9 +139,6 @@ export const writeConfig = command(
         ...(comment ? { comment } : {}),
       }),
     )
-    void agentConfig(agentId).refresh()
-    void adminAgents().refresh()
-    return result
   },
 )
 
@@ -153,16 +151,13 @@ export const rollbackConfig = command(
     expectedVersion: Version,
   }),
   async ({ requestId, agentId, toVersion, expectedVersion }) => {
-    const result = await attempt(() =>
+    return attempt(() =>
       agentService().rollbackConfig(agentId, {
         requestId,
         toVersion,
         expectedVersion,
       }),
     )
-    void agentConfig(agentId).refresh()
-    void adminAgents().refresh()
-    return result
   },
 )
 
@@ -192,17 +187,12 @@ export const readCredentials = command(() => attempt(() => agentService().listCr
  */
 export const registerCredential = command(
   v.object({
+    expectedCredentialId: v.nullable(CredentialId),
     requestId: RequestId,
     provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
     secret: v.pipe(v.string(), v.trim(), v.minLength(8), v.maxLength(16_384)),
   }),
-  async ({ requestId, provider, secret }) => {
-    const registered = await attempt(() =>
-      agentService().putCredential({ requestId, provider, secret }),
-    )
-    void credentials().refresh()
-    return registered
-  },
+  (request) => attempt(() => agentService().putCredential(request)),
 )
 
 /**
@@ -220,52 +210,48 @@ export const startSubscriptionLogin = command(
  */
 export const finishSubscriptionLogin = command(
   v.object({
+    expectedCredentialId: v.nullable(CredentialId),
     login: v.pipe(v.string(), v.maxLength(4096)),
     callbackUrl: v.pipe(v.string(), v.trim(), v.maxLength(8192)),
   }),
-  async ({ login, callbackUrl }) => {
-    try {
-      return await attempt(() => agentService().finishSubscriptionLogin({ login, callbackUrl }))
-    } finally {
-      void credentials().refresh()
-    }
-  },
+  (request) => attempt(() => agentService().finishSubscriptionLogin(request)),
 )
 
 /**
  * Revoke a credential; the agents whose model uses its provider stop until one is registered
- * again. The list is read again even when the call fails, because the key may already be erased
- * when a later step fails.
+ * again. The client rereads the list even on failure: the key may already be erased.
  */
-export const revokeCredential = command(CredentialId, async (credentialId) => {
-  try {
-    return await attempt(() => agentService().revokeCredential(credentialId))
-  } finally {
-    void credentials().refresh()
-    void credentialCoverage(credentialId).refresh()
-  }
+export const revokeReviewedCredential = command(
+  v.object({ credentialId: CredentialId, reviewedAgents: v.array(AgentId) }),
+  async ({ credentialId, reviewedAgents }) => {
+    try {
+      return await attempt(() =>
+        agentService().revokeReviewedCredential(credentialId, reviewedAgents),
+      )
+    } finally {
+      void credentialCoverage(credentialId).refresh()
+    }
+  },
+)
+
+const UsageRange = v.object({
+  from: v.pipe(v.string(), v.isoDate()),
+  to: v.pipe(v.string(), v.isoDate()),
+  groupBy: v.picklist(['day', 'agent', 'credential', 'model']),
+  agentId: v.optional(AgentId),
 })
 
-/** Daily usage for a UTC day range, grouped one way, one page of groups after `cursor`. */
-export const usage = query(
-  v.object({
-    from: v.pipe(v.string(), v.isoDate()),
-    to: v.pipe(v.string(), v.isoDate()),
-    groupBy: v.picklist(['day', 'agent', 'credential', 'model']),
-    agentId: v.optional(AgentId),
-    cursor: v.optional(v.string()),
-  }),
-  async (request) =>
-    attempt(() =>
-      agentService().usage({
-        from: request.from,
-        to: request.to,
-        groupBy: request.groupBy,
-        limit: 200,
-        ...(request.agentId ? { agentId: request.agentId } : {}),
-        ...(request.cursor ? { cursor: request.cursor } : {}),
-      }),
-    ),
+function readUsage(request: UsageQuery) {
+  return attempt(() => agentService().usage({ ...request, limit: 200 }))
+}
+
+/** First page of daily usage for a UTC day range, grouped one way. */
+export const usage = query(UsageRange, readUsage)
+
+/** A continuation belongs to the caller that requested it, not a shared query cache entry. */
+export const readUsagePage = command(
+  v.object({ ...UsageRange.entries, cursor: v.string() }),
+  readUsage,
 )
 
 /** Management audit, newest first. */
@@ -290,8 +276,4 @@ export const consistency = query(() =>
 )
 
 /** Run the consistency check now. */
-export const runConsistency = command(async () => {
-  const report = await attempt(() => agentService().checkConsistency())
-  void consistency().refresh()
-  return report
-})
+export const runConsistency = command(() => attempt(() => agentService().checkConsistency()))

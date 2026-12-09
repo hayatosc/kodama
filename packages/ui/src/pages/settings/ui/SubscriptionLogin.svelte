@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { reasonOf } from '#shared/lib/failure.js'
+  import { isRefused, reasonOf } from '#shared/lib/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -7,66 +7,93 @@
   import { toast } from '#shared/ui/toast/index.js'
   import { finishSubscriptionLogin, startSubscriptionLogin } from '../api/settings.remote.js'
   import { CALLBACK_PREFIX, isCallbackAddress, loginFailure } from '../model/admin.js'
-  import type { SubscriptionLoginStart } from '@kodama/agents/protocol'
+  import { reportCredentialChanged, reportRegistration } from '../model/feedback.js'
+  import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
+  import type { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
+  import type { CredentialMetadata } from '@kodama/agents/protocol'
 
-  /** The sign-in under way. */
-  let pending: SubscriptionLoginStart | undefined = $state.raw()
+  let {
+    current,
+    readable,
+    session,
+    onsettled,
+  }: {
+    session: ReturnType<typeof createSubscriptionLogin>
+    current: CredentialMetadata | undefined
+    readable: boolean
+    onsettled: () => void
+  } = $props()
+
   let callbackUrl = $state('')
-  let starting = $state(false)
-  let finishing = $state(false)
+  const finishDisabled = $derived(!readable || session.finishing || !isCallbackAddress(callbackUrl))
   let card: HTMLElement | null = $state(null)
-  /** Numbers the starts, so only the latest one becomes the sign-in under way. */
-  let starts = 0
+
+  // A start can settle in another instance after this form mounts. Its callback must be repasted.
+  $effect(() => {
+    if (session.pending) callbackUrl = ''
+  })
 
   /** Start a sign-in; finishing it replaces the provider's credential. */
   export async function begin(): Promise<void> {
-    const run = ++starts
-    starting = true
+    const run = ++session.starts
+    session.starting = true
     try {
       const start = await startSubscriptionLogin({ provider: 'openai' })
-      if (run !== starts) return
-      pending = start
-      callbackUrl = ''
+      if (run !== session.starts) return
+      session.pending = start
       card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     } catch (failure) {
-      if (run !== starts) return
+      if (run !== session.starts) return
       toast('ログインを開始できませんでした', {
         description: loginFailure(reasonOf(failure)),
         variant: 'destructive',
       })
     } finally {
-      if (run === starts) starting = false
+      if (run === session.starts) session.starting = false
     }
   }
 
   /** Drop the sign-in under way, and any start still answering, which would reopen it. */
   function cancel(): void {
-    starts++
-    starting = false
-    pending = undefined
+    session.starts++
+    session.starting = false
+    session.pending = undefined
     callbackUrl = ''
   }
 
-  async function finish(event: SubmitEvent): Promise<void> {
-    event.preventDefault()
-    if (!pending) return
-    const current = pending
-    finishing = true
+  async function finish(expectedCredentialId: string | null): Promise<void> {
+    if (!session.pending || session.finishing) return
+    const pending = session.pending
+    session.finishing = true
     try {
-      await finishSubscriptionLogin({ login: current.login, callbackUrl })
+      const receipt = await finishSubscriptionLogin({
+        login: pending.login,
+        callbackUrl,
+        expectedCredentialId,
+      })
       // A sign-in started while this one was finishing stays on the form.
-      if (pending === current) {
-        pending = undefined
+      if (session.pending === pending) {
+        session.pending = undefined
         callbackUrl = ''
       }
-      toast('ChatGPT でログインしました', { variant: 'success', duration: 4000 })
+      reportRegistration(receipt, 'ChatGPT でログインしました')
     } catch (failure) {
-      toast('ログインできませんでした', {
-        description: loginFailure(reasonOf(failure)),
+      const reason = reasonOf(failure)
+      if (reason === 'credential_changed') {
+        reportCredentialChanged()
+        return
+      }
+      // A login still in progress elsewhere may yet finish; only a decided failure is final.
+      const decided = isRefused(failure) && reason !== 'credential_login: in_progress'
+      toast(decided ? 'ログインできませんでした' : 'ログインが完了したか分かりません', {
+        description: decided
+          ? loginFailure(reason)
+          : '同じ URL のまま、もう一度「ログインを完了」を押してください',
         variant: 'destructive',
       })
     } finally {
-      finishing = false
+      onsettled()
+      session.finishing = false
     }
   }
 </script>
@@ -80,15 +107,20 @@
     <Card.Title>ChatGPT でログイン</Card.Title>
   </Card.Header>
   <Card.Content>
-    {#if pending}
-      <form class="flex flex-col gap-4" onsubmit={finish}>
+    {#if session.pending}
+      <CredentialRegistrationForm
+        class="flex flex-col gap-4"
+        {current}
+        disabled={finishDisabled}
+        onregister={finish}
+      >
         <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
           <li>
             <Button
               size="sm"
               variant="secondary"
               onclick={() =>
-                window.open(pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
+                window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
             >
               ChatGPT を開く
             </Button>
@@ -103,20 +135,20 @@
                 placeholder={`${CALLBACK_PREFIX}code=…`}
                 bind:value={callbackUrl}
                 required
-                readonly={finishing}
+                readonly={session.finishing}
               />
             </Field.Root>
           </li>
         </ol>
         <div class="flex gap-2">
-          <Button type="submit" disabled={finishing || !isCallbackAddress(callbackUrl)}>
-            ログインを完了
+          <Button type="submit" disabled={finishDisabled}>
+            {current ? 'ログインして置き換える' : 'ログインを完了'}
           </Button>
-          <Button variant="ghost" disabled={finishing} onclick={cancel}>キャンセル</Button>
+          <Button variant="ghost" disabled={session.finishing} onclick={cancel}>キャンセル</Button>
         </div>
-      </form>
+      </CredentialRegistrationForm>
     {:else}
-      <Button disabled={starting} onclick={() => void begin()}>ログイン</Button>
+      <Button disabled={session.starting} onclick={() => void begin()}>ログイン</Button>
     {/if}
   </Card.Content>
 </Card.Root>

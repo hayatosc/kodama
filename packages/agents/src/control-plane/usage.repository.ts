@@ -11,11 +11,14 @@ import { queries } from './queries/index.ts'
 /** One flat aggregated usage row returned by a grouped rollup query. */
 export type UsageRowFlat = (typeof queries.listUsageByDay)['~reylo']['element']
 
-/** List aggregated usage rows grouped by day, agent, credential, or model. */
-export async function listUsageGroupRows(
+type FreshnessRow = (typeof queries.getUsageFreshness)['~reylo']['element']
+
+/** A page and its ingestion status must observe the same committed buckets and checkpoints. */
+export async function readUsageSnapshot(
   db: ManagementDb,
   query: UsageQuery & { limit: number },
-): Promise<UsageRowFlat[]> {
+  staleBefore: number,
+) {
   const groupQuery =
     query.groupBy === 'day'
       ? queries.listUsageByDay
@@ -24,18 +27,26 @@ export async function listUsageGroupRows(
         : query.groupBy === 'credential'
           ? queries.listUsageByCredential
           : queries.listUsageByModel
-  return groupQuery.run(db, {
+  const groups = prepareQuery(db, groupQuery, {
     fromDay: query.from,
     toDay: query.to,
     agentId: query.agentId ?? null,
     cursor: query.cursor ?? null,
     limit: query.limit + 1,
   })
-}
-
-/** Read overall usage ingestion freshness metadata. */
-export async function getUsageFreshnessRow(db: ManagementDb, staleBefore: number) {
-  return queries.getUsageFreshness.run(db, { staleBefore })
+  const [page, status] = await db.batch<UsageRowFlat | FreshnessRow>([
+    groups,
+    prepareQuery(db, queries.getUsageFreshness, { staleBefore }),
+  ])
+  const freshness = status?.results[0]
+  if (
+    !page ||
+    !page.results.every((row) => 'key' in row) ||
+    !freshness ||
+    !('pendingSources' in freshness)
+  )
+    throw new Error('Invalid usage snapshot')
+  return { rows: page.results, freshness }
 }
 
 /** Read the ingestion checkpoint row for `agentId`, if present. */

@@ -14,16 +14,43 @@ Run these from `packages/ui`:
 - `pnpm dev`: the app in `vite dev`. Start the agents Worker first (`pnpm dev:agents` at the root);
   the `AGENT_SERVICE` binding finds it through the local dev registry. Without Access settings the
   operator is `dev`; without the agents Worker the page says it cannot connect.
-- `pnpm build` / `pnpm deploy`: build the Worker into `.svelte-kit/cloudflare`, and deploy it with
-  Wrangler. Set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc` (or as Worker variables)
-  to the Access application first: with either empty, the deployed Worker refuses every request.
+- `pnpm build` / `pnpm run deploy`: build the Worker into `.svelte-kit/cloudflare`, and deploy it with
+  Wrangler. Complete the first-deployment setup below before running `deploy`.
 - `pnpm storybook`: start Storybook on port 6006.
 - `pnpm build-storybook`: build the static Storybook into `storybook-static/`.
 - `pnpm typecheck`: run `svelte-kit sync` and `rsvelte-check --tsgo`.
 - `pnpm typecheck:compat`: run the same UI check when CI checks agents with `tsc`.
-- `pnpm test`: run the unit tests.
+- `pnpm test`: run the unit tests in Node.
+- `pnpm test:storybook`: render every story in headless Chromium, styled by `vite.config.ts`, and
+  run its `play` function (the screens' interaction tests) and the axe accessibility check. It needs
+  Playwright's Chromium (`pnpm exec playwright install chromium`).
 
 Format from the repository root with `pnpm format` (Vite+ formats all files including `.svelte`).
+
+## First UI deployment
+
+1. Choose a hostname in a zone you manage in Cloudflare (for example `kodama.example.com`). In
+   Cloudflare Zero Trust → Access → Applications, add a **self-hosted application** for that exact
+   public hostname, covering all paths. Add an **Allow** policy whose **Include → Emails** rule
+   contains only the operator's identity-provider email. Do not add an Everyone or Bypass policy.
+2. Copy the application's **Application Audience (AUD) Tag** into `vars.ACCESS_AUD` in
+   `packages/ui/wrangler.jsonc`. Copy your Zero Trust organization's team domain (from Settings →
+   Custom Pages, e.g. `my-team.cloudflareaccess.com`, without `https://` or a path) into
+   `vars.ACCESS_TEAM_DOMAIN`. Wrangler publishes these config values over dashboard variables;
+   leaving either empty makes the deployed UI refuse every request.
+3. Bind the same hostname to **`kodama-ui`**: add a top-level `routes` entry to the UI's
+   `wrangler.jsonc`, replacing the example with your hostname:
+
+   ```jsonc
+   "routes": [{ "pattern": "kodama.example.com", "custom_domain": true }],
+   ```
+
+   Keep `workers_dev: false`. Deploy the agents Worker first as described in [the agents deployment
+   guide](../../docs/agents.md), **without a public hostname or route**. Then run `pnpm run deploy`
+   from `packages/ui`. The UI reaches `kodama-agents` only through its `AGENT_SERVICE` binding.
+
+4. Open the UI hostname in a signed-out browser: Access should require sign-in, admit the operator,
+   and refuse a different identity. The UI also verifies the Access assertion's issuer and audience.
 
 ## Layout
 
@@ -72,10 +99,12 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   says why the agent takes no messages now (paused, archived, provisioning, or dedicated) instead
   of taking text.
 - `src/features/resolve-tool-call/`: `ui/ApprovalRequest.svelte`, a tool call the agent deferred
-  for approval (`deferredCalls`), with 承認 and 拒否 for `resolveDeferredCall`.
+  for approval (`pendingApprovals`, with paging), with 承認 and 拒否 for `resolveDeferredCall`.
 - `src/widgets/agent-sidebar/`: `ui/Sidebar.svelte`, the agent list in the left pane, from the
-  registry rows (`listAgents`): the main agent the operator picked, the working agents, and the
-  dedicated ones. Its rows are buttons that choose an agent by ID until the app has a route for
+  registry rows (`listAgents`): the main agent, the other working agents, and the dedicated
+  ones. The main agent is the listed working agent with slug `assistant`, or the first listed working
+  agent if none has that slug. Choosing a row switches the current conversation, not the main agent.
+  Rows are buttons that choose an agent by ID until the app has a route for
   each agent, when they become links through `resolve()`. `model/sidebar.ts` orders the agents
   and writes a row's time and unread count. With `mobile` it
   is the phone's list screen under a 「Kodama」 heading.
@@ -110,9 +139,7 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   holds a message until the settings edits before it are saved and the agent runs on the newest
   stored version, which the registry, read again before each send, shows, waiting a few seconds
   for a version stored while the agent was busy (and stopping when a save fails, or the newest
-  version failed to apply or is not applied by then); builds each save on the version its edit was
-  typed on, advanced only by the saves before it from the same pane, so a version stored elsewhere
-  meanwhile is reported as a conflict rather than overwritten; and gives each message a
+  version failed to apply or is not applied by then). `model/settings-editor.svelte.ts` keeps each agent's draft through failed saves. When another writer changes the version, autosave waits for the operator to reload it or reapply the draft. Each message carries a
   `requestId` that a retry after a lost answer reuses, so it is admitted once. A message stopped
   before it was sent goes back to the input when that is empty, and otherwise to the agent's list
   of unsent messages above it. `ui/WorkspacePage.svelte` wires them, the one `EventSource`, and the Composer into
@@ -131,8 +158,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   and one with partial or unknown attempts ends in 「以上」), the audit log, and the consistency
   report. `model/admin.ts` holds their words, the moves each state allows (mirroring
   the agents' lifecycle table), and formatting. The workspace's settings button opens it. There is
-  no form to create an agent: the operator asks an agent in chat, and its `create_agent` call waits
-  on the approval card.
+  no form to create an agent: the operator asks an agent in chat, and by default its `create_agent` call
+  waits for approval. A tool policy of `allow` skips the approval card.
 - `src/testing/`: mock data and `AgentEvent` builders in the protocol's shapes, for the stories
   and the tests; production code never imports it. `settings-remote.ts` and `app-paths.ts` stand
   in for the settings dialog's remote functions and `$app/paths` in Storybook, which has no server.
@@ -193,7 +220,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   (colors, type, layout) sit next to `src/shared/styles/tokens.css`.
   `src/app/Introduction.mdx` is Storybook's opening page.
 - `.storybook/`: the toolbar switches `data-theme` between light and dark, and `main.ts` aliases
-  the stand-ins above.
+  the stand-ins above. `vitest.config.ts` runs the stories as the `storybook` test project through
+  `@storybook/addon-vitest`, beside the `unit` project.
 
 ## Svelte tooling (rsvelte)
 

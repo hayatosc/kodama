@@ -40,6 +40,11 @@ describe('parseMarkdownIntoBlocks', () => {
     expect(parseMarkdownIntoBlocks(definition)).toEqual([definition])
   })
 
+  test('keeps a Japanese footnote and its multiword definition together', () => {
+    const text = '本文[^注]\n\n[^注]: a longer note'
+    expect(parseMarkdownIntoBlocks(text)).toEqual([text])
+  })
+
   test('a growing text splits as the whole text does', () => {
     const text =
       '一つ目の段落。\n\n二つ目の段落。\n\n- 項目\n- 項目\n\n```ts\nconst a = 1\n```\n\n最後'
@@ -64,7 +69,25 @@ describe('hasIncompleteCodeFence', () => {
     expect(hasIncompleteCodeFence('```ts\nconst a\n```')).toBe(false)
     expect(hasIncompleteCodeFence('````\n```\n')).toBe(true)
     expect(hasIncompleteCodeFence('~~~\na\n~~~')).toBe(false)
+    expect(hasIncompleteCodeFence('~~~\r\na\r\n~~~ \t\r\n')).toBe(false)
     expect(hasIncompleteCodeFence('段落')).toBe(false)
+  })
+
+  test.each([
+    ['> ~~~ts\n> const x = 1', '> ~~~'],
+    ['- > ```ts\n  > const x = 1', '  > ```'],
+  ])('follows a fence inside its container: %s', (partial, closer) => {
+    expect(hasIncompleteCodeFence(partial)).toBe(true)
+    expect(hasIncompleteCodeFence(`${partial}\n${closer}`)).toBe(false)
+    expect(hasIncompleteCodeFence(`${partial}\n\noutside`)).toBe(false)
+  })
+
+  test.each(['~~~', '```'])('only spaces and tabs may follow a closing %s fence', (fence) => {
+    for (const suffix of ['js', ' \tcontent', '\u00a0']) {
+      const partial = `${fence}markdown\n${fence}${suffix}`
+      expect(hasIncompleteCodeFence(partial)).toBe(true)
+      expect(hasIncompleteCodeFence(`${partial}\n${fence} \t`)).toBe(false)
+    }
   })
 })
 

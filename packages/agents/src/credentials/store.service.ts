@@ -5,19 +5,21 @@
  *
  * @module
  */
-import type { Credential, CredentialStore } from '@earendil-works/pi-ai'
+import type { AuthOperationOptions, Credential } from '@earendil-works/pi-ai'
 import { auditStatement } from '../control-plane/audit.service.ts'
 import type { ManagementDb } from '../control-plane/db.ts'
+import type { AgentCredentialStore } from '../control-plane/models.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { credentialFingerprint, decryptCredential, encryptCredential } from './encryption.ts'
 import { recordRefreshFailure } from './health.service.ts'
-import { refreshChatGPT, refreshDue } from './refresh.ts'
+import { REFRESH_TIMEOUT_MS, refreshChatGPT, refreshDue } from './refresh.ts'
 import {
   claimCredentialLease,
   findProviderCredential,
   listProviderCredentials,
   releaseCredentialLease,
+  releaseUnchangedProviderLease,
   updateCredentialApiKeyStatement,
   updateCredentialOAuthStatement,
 } from './vault.repository.ts'
@@ -25,6 +27,7 @@ import type { CredentialRow } from './vault.repository.ts'
 import { parseCredential } from './vault.service.ts'
 
 const LEASE_MS = 30_000
+const REFRESH_PERSIST_MS = 5_000
 
 /** Safe identity of the credential actually selected by this invocation. */
 export type CredentialSelection = { credentialId: string; kind: 'api_key' | 'oauth_subscription' }
@@ -99,8 +102,13 @@ export function createCredentialStore(
     return parseCredential(row.kind, value)
   }
 
-  async function acquire(provider: string, id: string, leaseId: string, signal?: AbortSignal) {
-    const deadline = Date.now() + LEASE_MS
+  async function acquire(
+    provider: string,
+    id: string,
+    leaseId: string,
+    deadline: number,
+    signal?: AbortSignal,
+  ) {
     for (;;) {
       signal?.throwIfAborted()
       // A waiter must recheck that the credential is still the provider's, not just lease expiry.
@@ -123,9 +131,12 @@ export function createCredentialStore(
     }
   }
 
-  function scoped(observe: ObserveCredential): CredentialStore {
-    const store: CredentialStore = {
-      async read(provider, options) {
+  function scoped(observe: ObserveCredential): AgentCredentialStore {
+    const store: AgentCredentialStore = {
+      async read(
+        provider: string,
+        options?: AuthOperationOptions & { minOAuthValidityMs?: number },
+      ): Promise<Credential | undefined> {
         options?.signal?.throwIfAborted()
         const row = await selected(provider)
         if (row?.status !== 'active') throw await unavailable(provider, row)
@@ -134,22 +145,41 @@ export function createCredentialStore(
         if (cached && cached.revision !== row.revision) cache.delete(row.credentialId)
         const before = generation
         const value = cached?.revision === row.revision ? cached.value : await plaintext(row)
-        if (value.type === 'oauth' && refreshDue(value, now())) {
+        if (value.type === 'oauth' && refreshDue(value, now(), options?.minOAuthValidityMs)) {
           cache.delete(row.credentialId)
-          return store.modify(
-            provider,
-            async (current) => {
-              // modify re-reads under the lease; a previous holder may already have rotated the token.
-              if (current?.type !== 'oauth' || !refreshDue(current, now())) return undefined
-              if (provider !== 'openai')
-                throw new Error('credential_unavailable: unsupported OAuth provider')
-              return refreshChatGPT(current, now, options?.signal)
-            },
-            options,
-          )
+          const caller = options?.signal
+          caller?.throwIfAborted()
+          const beforeDispatch = new AbortController()
+          const cancel = () => beforeDispatch.abort()
+          caller?.addEventListener('abort', cancel, { once: true })
+          try {
+            const refreshed = await store.modify(
+              provider,
+              async (current) => {
+                // A previous lease holder may already have rotated the token.
+                if (
+                  current?.type !== 'oauth' ||
+                  !refreshDue(current, now(), options?.minOAuthValidityMs)
+                )
+                  return undefined
+                if (provider !== 'openai')
+                  throw new Error('credential_unavailable: unsupported OAuth provider')
+                caller?.throwIfAborted()
+                // From dispatch through persistence the rotation belongs to the lease, not this read.
+                caller?.removeEventListener('abort', cancel)
+                return refreshChatGPT(current, now)
+              },
+              { signal: beforeDispatch.signal },
+            )
+            caller?.throwIfAborted()
+            return refreshed
+          } finally {
+            caller?.removeEventListener('abort', cancel)
+          }
         }
         if (before === generation && cached?.revision !== row.revision)
           cache.set(row.credentialId, { revision: row.revision, value })
+        options?.signal?.throwIfAborted()
         return structuredClone(value)
       },
       async list() {
@@ -169,17 +199,49 @@ export function createCredentialStore(
         const selectedRow = await selected(provider)
         if (selectedRow?.status !== 'active') throw await unavailable(provider, selectedRow)
         const id = selectedRow.credentialId
-        const leaseId = uuidv7()
-        const leased = await acquire(provider, id, leaseId, options?.signal)
-        observe({ credentialId: leased.credentialId, kind: leased.kind })
+        const deadline = Date.now() + LEASE_MS
+        let leaseId = uuidv7()
+        let leased = await acquire(provider, id, leaseId, deadline, options?.signal)
         let refreshing = false
+        let leaseReleased = false
         try {
-          options?.signal?.throwIfAborted()
-          const current = await plaintext(leased)
+          let current: Credential
+          for (;;) {
+            observe({ credentialId: leased.credentialId, kind: leased.kind })
+            options?.signal?.throwIfAborted()
+            current = await plaintext(leased)
+            options?.signal?.throwIfAborted()
+            // Claim acknowledgement and decryption consume lease time. Never start the callback
+            // with too little time to exchange a rotating token and persist its replacement.
+            if (
+              current.type !== 'oauth' ||
+              (leased.leaseExpiresAt ?? 0) > now() + REFRESH_TIMEOUT_MS + REFRESH_PERSIST_MS
+            )
+              break
+            await releaseCredentialLease(db, id, leaseId)
+            if (Date.now() >= deadline)
+              throw new Error('credential_unavailable: credential is busy')
+            leaseId = uuidv7()
+            leased = await acquire(provider, id, leaseId, deadline, options?.signal)
+          }
           refreshing = leased.kind === 'oauth_subscription'
           const next = await fn(current)
-          if (next === undefined) return current
           options?.signal?.throwIfAborted()
+          if (next === undefined) {
+            refreshing = false
+            leaseReleased =
+              (await releaseUnchangedProviderLease(db, {
+                credentialId: id,
+                provider,
+                revision: leased.revision,
+                leaseId,
+                now: now(),
+              })) === 1
+            if (!leaseReleased)
+              throw new Error('credential_unavailable: credential changed during refresh')
+            options?.signal?.throwIfAborted()
+            return current
+          }
           if ((next.type === 'api_key') !== (leased.kind === 'api_key'))
             throw new Error('credential_unavailable: credential kind cannot change')
           const secret = next.type === 'api_key' ? next.key : JSON.stringify(next)
@@ -238,6 +300,7 @@ export function createCredentialStore(
           ])
           if ((updateResult?.meta.changes ?? 0) === 0)
             throw new Error('credential_unavailable: credential changed during refresh')
+          leaseReleased = true
           invalidate()
           return next
         } catch (error) {
@@ -248,11 +311,27 @@ export function createCredentialStore(
           }
           throw new Error('credential_unavailable: credential modification failed')
         } finally {
-          await releaseCredentialLease(db, id, leaseId)
+          // A failed cleanup may leave a lease until expiry, but cannot replace the operation’s error.
+          if (!leaseReleased) await releaseCredentialLease(db, id, leaseId).catch(() => undefined)
         }
       },
       async delete() {
         throw new Error('forbidden: revoke credentials through management RPC')
+      },
+      async readOpenAIAuth(options) {
+        const value = await this.read('openai', options)
+        if (value?.type === 'oauth') {
+          // A rotation is already committed; never discard it or rotate twice for one request.
+          if (
+            options.minOAuthValidityMs === undefined
+              ? value.expires <= now()
+              : refreshDue(value, now(), options.minOAuthValidityMs)
+          )
+            throw new Error('credential_unavailable: OAuth access token expires too soon')
+          return { apiKey: value.access, source: 'OAuth' }
+        }
+        if (!value?.key) throw new Error('credential_unavailable: empty credential')
+        return { apiKey: value.key, source: 'stored credential' }
       },
     }
     return store

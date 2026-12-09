@@ -1,6 +1,6 @@
 /** Atomic cursor ingestion, UTC attribution, separate prices and paginated usage RPC. @module */
 import { env } from 'cloudflare:workers'
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { findCredentialById } from '../credentials/vault.repository.ts'
 import { registerTestCredentials } from '../testing/credentials.ts'
 import { agentService, newAgentId } from '../testing/management.ts'
@@ -157,4 +157,35 @@ it('reports usage as fresh once every source is ingested, however its rows were 
   )
   expect(report.groups[0]).toMatchObject({ unknown: 1, partial: { attempts: 1 } })
   expect(report.freshness).toMatchObject({ pendingSources: 0, incomplete: false })
+})
+
+it('keeps an empty page incomplete if the last pending source commits before delivery', async () => {
+  const now = Date.now()
+  await newAgentId()
+  await upsertTestIngestionCaughtUp(db, { at: now })
+  const agentId = await newAgentId()
+  const query = { agentId, from: '2026-10-26', to: '2026-10-28', groupBy: 'day', limit: 1 } as const
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    expect(statements).toHaveLength(2)
+    const snapshot = await batch(statements)
+    await ingestUsage(
+      db,
+      agentId,
+      0,
+      {
+        rows: [usageRecord({ chargedAgentId: agentId })],
+        through: 1,
+        more: false,
+      },
+      now,
+    )
+    return snapshot
+  })
+  const before = await readUsage(db, query, now)
+  expect(before.groups).toEqual([])
+  expect(before.freshness).toMatchObject({ pendingSources: 1, incomplete: true })
+  const after = await readUsage(db, query, now)
+  expect(after.groups).toHaveLength(1)
+  expect(after.freshness).toMatchObject({ pendingSources: 0, incomplete: false })
 })

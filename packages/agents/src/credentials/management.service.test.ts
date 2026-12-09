@@ -1,7 +1,8 @@
 /** Registered callers, write-only registration that replaces a provider's credential, and atomic D1 revocation. @module */
 import { env, exports } from 'cloudflare:workers'
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { findAuditByOpId } from '../control-plane/audit.repository.ts'
+import { defaultAgentSettings } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { uuidv7 } from '../lib/uuid.ts'
@@ -11,6 +12,7 @@ import {
   listAllCredentials,
   listAuditByAction,
   listAuditByTarget,
+  updateAgentStatus,
   updateCredentialHealthFields,
   updateCredentialLease,
 } from '../testing/test-db.repository.ts'
@@ -20,6 +22,7 @@ import {
   credentialRow,
   putCredential,
   revokeCredential,
+  revokeReviewedCredential,
 } from './management.service.ts'
 import { findCredentialById } from './vault.repository.ts'
 
@@ -66,6 +69,8 @@ it('lists credential health from metadata without decrypting the envelope', asyn
       access: 'access12',
       refresh: 'refresh1',
       expires: 9000,
+      clientId: 'issued-client',
+      scopes: ['chatgpt.tokens.use.direct'],
     }),
   })
   expect(value).toMatchObject({
@@ -173,6 +178,8 @@ it('replaces the provider credential and leaves other providers alone', async ()
       type: 'oauth',
       access: 'replacing-access',
       refresh: 'replacing-refresh',
+      clientId: 'issued-client',
+      scopes: ['chatgpt.tokens.use.direct'],
       expires: Date.now() + 60_000,
     }),
   })
@@ -186,6 +193,64 @@ it('replaces the provider credential and leaves other providers alone', async ()
   expect(audit?.detailJson ?? '').toContain(first.credentialId)
   expect((await credentialCoverage(call, second.credentialId)).agents).toContain(agentId)
   expect((await credentialCoverage(call, first.credentialId)).agents).toEqual([])
+})
+
+it.each([
+  { provider: 'openai', clientId: ' ', scopes: ['chatgpt.tokens.use.direct'] },
+  { provider: 'anthropic', clientId: 'issued-client', scopes: ['chatgpt.tokens.use.direct'] },
+  { provider: 'openai', clientId: 'issued-client', scopes: undefined },
+  { provider: 'openai', clientId: 'issued-client', scopes: ['openid'] },
+])(
+  'rejects an unusable subscription without replacing the $provider key',
+  async ({ provider, clientId, scopes }) => {
+    const { call } = caller()
+    const key = await putCredential(call, env, {
+      requestId: uuidv7(),
+      provider,
+      secret: 'previous-provider-key',
+    })
+    await expect(
+      putCredential(call, env, {
+        requestId: uuidv7(),
+        provider,
+        kind: 'oauth_subscription',
+        secret: JSON.stringify({
+          type: 'oauth',
+          access: 'access-token',
+          refresh: 'refresh-token',
+          expires: call.now,
+          clientId,
+          scopes,
+        }),
+      }),
+    ).rejects.toThrow(TypeError)
+    expect(await credentialRow(call, key.credentialId)).toMatchObject({ status: 'active' })
+  },
+)
+
+it('omits replaces when a concurrent revocation vacates the slot before registration commits', async () => {
+  const { call } = caller()
+  const provider = 'race-revoke'
+  const first = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider,
+    secret: 'first-key-fixture',
+  })
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    await revokeCredential(call, first.credentialId)
+    return batch(statements)
+  })
+  const request = { requestId: uuidv7(), provider, secret: 'next-key-fixture' }
+  const next = await putCredential(call, env, request)
+  expect(await putCredential(call, env, request)).toEqual(next)
+  const audit = await findAuditByOpId(db, `credential.put:${request.requestId}`)
+  expect(audit?.targetId).toBe(next.credentialId)
+  expect(JSON.parse(audit?.detailJson ?? 'null')).toEqual({
+    kind: 'api_key',
+    provider,
+    fingerprint: next.fingerprint,
+  })
 })
 
 it('records the credential each concurrent registration actually replaced', async () => {
@@ -238,6 +303,8 @@ it('shares subscription credentials across trusted installation calls without us
       type: 'oauth',
       access: 'access-token',
       refresh: 'refresh-token',
+      clientId: 'issued-client',
+      scopes: ['chatgpt.tokens.use.direct'],
       expires: Date.now() + 60_000,
     }),
   })
@@ -257,11 +324,14 @@ it('preserves the first revocation and one audit for concurrent retries', async 
     provider: 'openai',
     secret: 'sk-concurrent-test-1234',
   })
+  const { agents } = await credentialCoverage(call, credential.credentialId)
   const results = await Promise.all([
     revokeCredential(call, credential.credentialId),
     revokeCredential({ ...call, now: call.now + 1000 }, credential.credentialId),
   ])
-  expect(results[0]).toEqual(results[1])
+  expect(results.map((result) => result.affectedAgents)).toEqual(
+    expect.arrayContaining([[], agents]),
+  )
   const row = await findCredentialById(db, credential.credentialId)
   expect([call.now, call.now + 1000]).toContain(row?.revokedAt)
   await revokeCredential({ ...call, now: call.now + 2000 }, credential.credentialId)
@@ -275,7 +345,7 @@ it.each(['api_key', 'oauth_subscription'] as const)(
     const { call } = caller()
     const credential = await putCredential(call, env, {
       requestId: uuidv7(),
-      provider: 'anthropic',
+      provider: 'openai',
       kind,
       secret:
         kind === 'api_key'
@@ -284,6 +354,8 @@ it.each(['api_key', 'oauth_subscription'] as const)(
               type: 'oauth',
               access: 'access-test',
               refresh: 'refresh-test',
+              clientId: 'issued-client',
+              scopes: ['chatgpt.tokens.use.direct'],
               expires: Date.now() + 60000,
             }),
     })
@@ -292,10 +364,11 @@ it.each(['api_key', 'oauth_subscription'] as const)(
       leaseId: 'in-flight-refresh',
       leaseExpiresAt: call.now + 30000,
     })
+    const coverage = await credentialCoverage(call, credential.credentialId)
     expect(await revokeCredential(call, credential.credentialId)).toEqual({
       credentialId: credential.credentialId,
       status: 'revoked',
-      affectedAgents: [],
+      affectedAgents: coverage.agents,
     })
     const row = await findCredentialById(db, credential.credentialId)
     expect(row).toMatchObject({
@@ -313,3 +386,149 @@ it.each(['api_key', 'oauth_subscription'] as const)(
     expect(await listAuditByTarget(db, { targetId: credential.credentialId })).toHaveLength(2)
   },
 )
+
+it('refuses a reviewed revocation when agent identities swap immediately before its D1 batch', async () => {
+  const { call } = caller()
+  const provider = 'xai'
+  const settings = defaultAgentSettings(env)
+  settings.model = { provider, modelId: 'test-model' }
+  const first = await newAgentId(uuidv7(), settings)
+  const second = await newAgentId(uuidv7(), settings)
+  const unchanged = await newAgentId(uuidv7(), settings)
+  await updateAgentStatus(db, { agentId: second, status: 'deleting' })
+  const { credentialId } = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider,
+    secret: 'review-test-fixture',
+  })
+  const reviewed = (await credentialCoverage(call, credentialId)).agents
+  expect(reviewed).toEqual(expect.arrayContaining([first, unchanged]))
+  expect(reviewed).not.toContain(second)
+  const before = await findCredentialById(db, credentialId)
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    await updateAgentStatus(db, { agentId: first, status: 'deleting' })
+    await updateAgentStatus(db, { agentId: second, status: 'active' })
+    return batch(statements)
+  })
+  const current = reviewed.map((id) => (id === first ? second : id)).sort()
+  expect(await revokeReviewedCredential(call, credentialId, reviewed)).toEqual({
+    credentialId,
+    status: 'coverage_changed',
+    affectedAgents: current,
+  })
+  expect(await findCredentialById(db, credentialId)).toEqual(before)
+  expect(await findAuditByOpId(db, `credential.revoke:${credentialId}`)).toBeUndefined()
+  expect(
+    await exports.default.revokeReviewedCredential(credentialId, current.toReversed()),
+  ).toMatchObject({ status: 'revoked' })
+  const after = await findCredentialById(db, credentialId)
+  expect(after).toMatchObject({ status: 'revoked', ciphertext: null })
+  expect(await exports.default.revokeReviewedCredential(credentialId, reviewed)).toEqual({
+    credentialId,
+    status: 'revoked',
+    affectedAgents: [],
+  })
+  expect(await findCredentialById(db, credentialId)).toEqual(after)
+  expect(await listAuditByTarget(db, { targetId: credentialId })).toHaveLength(2)
+})
+
+it('reports unconditional revocation coverage from the batch that erased the credential', async () => {
+  const { call } = caller()
+  const provider = 'xai'
+  const settings = defaultAgentSettings(env)
+  settings.model = { provider, modelId: 'test-model' }
+  const first = await newAgentId(uuidv7(), settings)
+  const second = await newAgentId(uuidv7(), settings)
+  await updateAgentStatus(db, { agentId: second, status: 'deleting' })
+  const { credentialId } = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider,
+    secret: 'cli-review-fixture',
+  })
+  const before = (await credentialCoverage(call, credentialId)).agents
+  expect(before).toContain(first)
+  expect(before).not.toContain(second)
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    await updateAgentStatus(db, { agentId: first, status: 'deleting' })
+    await updateAgentStatus(db, { agentId: second, status: 'active' })
+    return batch(statements)
+  })
+  expect(await revokeCredential(call, credentialId)).toMatchObject({
+    affectedAgents: before.map((id) => (id === first ? second : id)).sort(),
+  })
+  expect(await revokeCredential(call, credentialId)).toMatchObject({ affectedAgents: [] })
+  expect(await listAuditByTarget(db, { targetId: credentialId })).toHaveLength(2)
+})
+
+it('returns committed revocation coverage even when invalidation recipients cannot be read', async () => {
+  const { call } = caller()
+  const agentId = await newAgentId()
+  const { credentialId } = await putCredential(call, env, {
+    requestId: uuidv7(),
+    provider: 'openai',
+    secret: 'notification-test-fixture',
+  })
+  const { agents } = await credentialCoverage(call, credentialId)
+  expect(agents).toContain(agentId)
+  vi.spyOn(db, 'batch').mockRejectedValueOnce(new Error('mutation failed'))
+  await expect(revokeCredential(call, credentialId)).rejects.toThrow('mutation failed')
+  expect(await findCredentialById(db, credentialId)).toMatchObject({ status: 'active' })
+
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    const result = await batch(statements)
+    vi.spyOn(db, 'prepare').mockImplementationOnce(() => {
+      throw new Error('recipient lookup failed')
+    })
+    return result
+  })
+  expect(await revokeCredential(call, credentialId)).toEqual({
+    credentialId,
+    status: 'revoked',
+    affectedAgents: agents,
+  })
+  expect(await findCredentialById(db, credentialId)).toMatchObject({ status: 'revoked' })
+})
+
+it('admits a reviewed add or replacement only against the same identity at write time', async () => {
+  const { call } = caller()
+  const provider = 'review-test'
+  const add = {
+    requestId: uuidv7(),
+    provider,
+    secret: 'reviewed-add-fixture',
+    expectedCredentialId: null,
+  }
+  const first = await putCredential(call, env, add)
+  const replace = { ...add, requestId: uuidv7(), expectedCredentialId: first.credentialId }
+  const next = await putCredential(call, env, replace)
+  expect((await putCredential(call, env, add)).status).toBe('revoked')
+  expect(await putCredential(call, env, replace)).toEqual(next)
+  await expect(putCredential(call, env, { ...add, requestId: uuidv7() })).rejects.toThrow(
+    'credential_changed',
+  )
+  const stale = { ...replace, requestId: uuidv7(), expectedCredentialId: next.credentialId }
+  const batch = db.batch.bind(db)
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    await putCredential(call, env, { requestId: uuidv7(), provider, secret: 'other-cli-fixture' })
+    return batch(statements)
+  })
+  await expect(putCredential(call, env, stale)).rejects.toThrow('credential_changed')
+  expect(await findAuditByOpId(db, `credential.put:${stale.requestId}`)).toBeUndefined()
+  const rows = (await listAllCredentials(db)).filter((row) => row.provider === provider)
+  expect(rows).toHaveLength(3)
+  expect(rows.filter((row) => row.status === 'active')).toHaveLength(1)
+  const current = rows.find((row) => row.status === 'active')
+  if (!current) throw new Error('Expected CLI credential')
+  vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+    await revokeCredential(call, current.credentialId)
+    return batch(statements)
+  })
+  await expect(
+    putCredential(call, env, { ...stale, expectedCredentialId: current.credentialId }),
+  ).rejects.toThrow('credential_changed')
+  expect(await findAuditByOpId(db, `credential.put:${stale.requestId}`)).toBeUndefined()
+  expect((await listAllCredentials(db)).filter((row) => row.provider === provider)).toHaveLength(3)
+})

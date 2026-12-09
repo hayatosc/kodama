@@ -3,7 +3,14 @@
  * @module
  */
 import * as v from 'valibot'
-import { mcpEndpoint } from '../connection/transport.ts'
+import { oauthTokenExpiry } from '../../lib/oauth-token-expiry.ts'
+import {
+  MCP_INITIALIZE_PARAMS,
+  MCP_REQUEST_HEADERS,
+  closeMcpSession,
+  mcpEndpoint,
+  validMcpSessionId,
+} from '../connection/transport.ts'
 import { decodeUtf8, parseJson, readBody } from '../../tools/web/stream.ts'
 
 const https = v.pipe(
@@ -47,8 +54,9 @@ const metadataSchema = v.looseObject({
   revocation_endpoint: v.optional(endpoint),
   code_challenge_methods_supported: stringList,
   response_types_supported: stringList,
-  grant_types_supported: v.optional(stringList),
+  grant_types_supported: v.optional(stringList, ['authorization_code', 'implicit']),
   token_endpoint_auth_methods_supported: v.optional(stringList, ['client_secret_basic']),
+  authorization_response_iss_parameter_supported: v.optional(v.boolean(), false),
   client_id_metadata_document_supported: v.optional(v.boolean(), false),
 })
 
@@ -89,7 +97,7 @@ export function mcpClientDocument(origin: string) {
     redirect_uris: [`${base}/auth/mcp/callback`],
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
-    token_endpoint_auth_method: 'none',
+    token_endpoint_auth_method: 'none' as const,
   }
 }
 
@@ -100,12 +108,40 @@ async function metadata(url: string, signal: AbortSignal): Promise<unknown> {
     signal,
     headers: { Accept: 'application/json' },
   })
-  if (!response.ok) {
+  if (response.status !== 200) {
     await response.body?.cancel().catch(() => undefined)
     if (response.status === 404) return undefined
     throw new Error('mcp_auth_discovery_failed')
   }
   return parseJson(decodeUtf8(await readBody(response, 65_536, signal)))
+}
+
+// RFC 9110 challenges share one comma-delimited list; commas in quoted values are data.
+// Read parameters from a single Bearer challenge, never from another scheme or its realm.
+function bearerParameters(header: string) {
+  const parameters = new Map<string, string>()
+  let bearer = false
+  for (const [, item] of header.matchAll(/((?:[^",]|"(?:[^"\\]|\\.)*")*)(?:,|$)/guy)) {
+    let field = item?.trim()
+    if (!field) continue
+    if (!/^[^= \t]+[ \t]*=/u.test(field)) {
+      if (bearer) break
+      const scheme = /^Bearer(?:[ \t]+|$)/iu.exec(field)
+      if (!scheme) continue
+      bearer = true
+      field = field.slice(scheme[0].length)
+    }
+    if (!bearer) continue
+    const param =
+      /^(scope|resource_metadata)[ \t]*=[ \t]*(?:"((?:[^"\\]|\\.)*)"|([!#$%&'*+.\-^_`|~\w]+))$/iu.exec(
+        field,
+      )
+    const name = param?.[1]?.toLowerCase()
+    if (!name) continue
+    if (parameters.has(name)) throw new Error('mcp_auth_discovery_failed')
+    parameters.set(name, param?.[2]?.replace(/\\(.)/gu, '$1') ?? param?.[3] ?? '')
+  }
+  return parameters
 }
 
 /** Discover resource and AS metadata with exact resource and issuer pinning. */
@@ -119,14 +155,30 @@ export async function discoverMcpOAuth(
   try {
     bounded.throwIfAborted()
     const challenge = await fetch(resourceUrl.href, {
-      method: 'GET',
+      method: 'POST',
       redirect: 'error',
       signal: bounded,
-      headers: { Accept: 'application/json' },
+      headers: MCP_REQUEST_HEADERS,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: MCP_INITIALIZE_PARAMS,
+      }),
     })
     const header = challenge.headers.get('WWW-Authenticate')
     await challenge.body?.cancel().catch(() => undefined)
-    const hint = header?.match(/\bresource_metadata="([^"\r\n]+)"/iu)?.[1]
+    const sessionId = challenge.headers.get('MCP-Session-Id')
+    if (challenge.ok && validMcpSessionId(sessionId))
+      await closeMcpSession(
+        { endpoint: resourceUrl.href, sessionId },
+        async () => undefined,
+        bounded,
+      )
+    const parameters = bearerParameters(header ?? '')
+    const hint = parameters.get('resource_metadata')
+    const challengedScope =
+      challenge.status === 401 || challenge.status === 403 ? parameters.get('scope') : undefined
     const paths = hint
       ? [mcpOAuthEndpoint(hint)]
       : [
@@ -163,11 +215,10 @@ export async function discoverMcpOAuth(
       if (
         !server.code_challenge_methods_supported.includes('S256') ||
         !server.response_types_supported.includes('code') ||
-        (server.grant_types_supported &&
-          !server.grant_types_supported.includes('authorization_code'))
+        !server.grant_types_supported.includes('authorization_code')
       )
         throw new Error('mcp_oauth_unsupported')
-      return { resource: resource.resource, metadata: server }
+      return { resource: resource.resource, metadata: server, challengedScope }
     }
     throw new Error('mcp_auth_discovery_failed')
   } catch (error) {
@@ -175,6 +226,16 @@ export async function discoverMcpOAuth(
     throw new Error(bounded.aborted ? 'mcp_timeout' : 'mcp_auth_discovery_failed')
   }
 }
+
+/** An initial registration token must fit a single printable Bearer header value. */
+export const mcpInitialTokenSchema = v.pipe(
+  v.string(),
+  v.maxLength(16_384),
+  v.regex(/^[\x21-\x7e]+$/u),
+)
+
+/** Client secret bounds apply both at registration and when opening its vault envelope. */
+export const mcpClientSecretSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(16_384))
 
 /** Validated issuer-bound client identity; client secrets are provided only by the vault. */
 export const mcpClientSchema = v.strictObject({
@@ -236,11 +297,15 @@ export async function exchangeMcpToken(
   secret: string | undefined,
   fields: Record<string, string>,
   signal: AbortSignal,
+  transactionExpiresAt?: number,
 ) {
   try {
     const { body, headers } = mcpClientAuthentication(client, secret)
     for (const [key, value] of Object.entries(fields)) body.set(key, value)
     signal.throwIfAborted()
+    const startedAt = Date.now()
+    if (transactionExpiresAt !== undefined && startedAt >= transactionExpiresAt)
+      throw new Error('mcp_reauth_required')
     const response = await fetch(mcpOAuthEndpoint(endpoint), {
       method: 'POST',
       redirect: 'error',
@@ -249,11 +314,15 @@ export async function exchangeMcpToken(
       signal,
     })
     const bytes = await readBody(response, 65_536, signal)
-    if (!response.ok) {
+    if (response.status !== 200) {
       if (response.status === 400 || response.status === 401) throw new Error('mcp_reauth_required')
       throw new Error('mcp_auth_outcome_unknown')
     }
-    return v.parse(tokenSchema, parseJson(decodeUtf8(bytes)))
+    const token = v.parse(tokenSchema, parseJson(decodeUtf8(bytes)))
+    const expiresAt =
+      token.expires_in === undefined ? null : oauthTokenExpiry(startedAt, token.expires_in)
+    if (expiresAt === undefined) throw new Error('mcp_auth_outcome_unknown')
+    return { ...token, expiresAt }
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('mcp_')) throw error
     throw new Error('mcp_auth_outcome_unknown')
@@ -265,6 +334,7 @@ export async function registerMcpOAuthClient(
   endpoint: string,
   origin: string,
   initialToken: string | undefined,
+  registration: { grantTypes: readonly string[]; method: McpOAuthClient['method'] },
   signal: AbortSignal,
   loopbackRedirectUri?: string,
 ) {
@@ -273,7 +343,6 @@ export async function registerMcpOAuthClient(
       ? {
           client_name: 'Kodama CLI',
           redirect_uris: [mcpLoopbackRedirect(loopbackRedirectUri)],
-          grant_types: ['authorization_code', 'refresh_token'],
           response_types: ['code'],
         }
       : mcpClientDocument(origin)
@@ -289,29 +358,46 @@ export async function registerMcpOAuthClient(
         client_name: document.client_name,
         application_type: loopbackRedirectUri ? 'native' : 'web',
         redirect_uris: document.redirect_uris,
-        grant_types: document.grant_types,
+        grant_types: registration.grantTypes,
         response_types: document.response_types,
-        token_endpoint_auth_method: 'none',
+        token_endpoint_auth_method: registration.method,
       }),
     })
-    if (!response.ok) {
-      await response.body?.cancel()
+    if (response.status !== 201) {
+      await response.body?.cancel().catch(() => undefined)
+      if (response.status === 401 || response.status === 403)
+        return 'authorization_rejected' as const
       throw new Error('mcp_client_registration_failed')
     }
     const result = v.parse(
       v.looseObject({
-        client_id: v.pipe(v.string(), v.minLength(1)),
-        client_secret: v.optional(v.string()),
+        client_id: mcpClientSchema.entries.clientId,
+        client_secret: v.optional(mcpClientSecretSchema),
+        client_secret_expires_at: v.optional(
+          v.pipe(
+            v.number(),
+            v.integer(),
+            v.minValue(0),
+            v.maxValue(Math.floor(Number.MAX_SAFE_INTEGER / 1_000)),
+          ),
+        ),
         token_endpoint_auth_method: v.optional(
-          v.picklist(['none', 'client_secret_basic', 'client_secret_post']),
-          'none',
+          mcpClientSchema.entries.method,
+          'client_secret_basic',
         ),
         redirect_uris: v.array(v.string()),
+        grant_types: v.optional(v.pipe(stringList, v.includes('authorization_code'))),
+        response_types: v.optional(v.pipe(stringList, v.includes('code'))),
       }),
       parseJson(decodeUtf8(await readBody(response, 65_536, signal))),
     )
     if (result.redirect_uris.length !== 1 || result.redirect_uris[0] !== document.redirect_uris[0])
       throw new Error('mcp_redirect_mismatch')
+    if (
+      (result.token_endpoint_auth_method === 'none') !== (result.client_secret === undefined) ||
+      (result.client_secret !== undefined && result.client_secret_expires_at === undefined)
+    )
+      throw new Error('mcp_client_registration_failed')
     return result
   } catch {
     throw new Error('mcp_client_registration_failed')

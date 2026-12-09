@@ -7,7 +7,7 @@
  */
 import { uuidv7 } from '../../../lib/uuid.ts'
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
-import { exports } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { MEMORY_AGENT_ID } from '../../../memory/jobs.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
@@ -189,6 +189,26 @@ describe('remember', () => {
     expect(bodies.at(-1)).toContain('<memory>')
   })
 
+  it('reports a conflict when the only operation targets a missing revision', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) =>
+      toolResults(requestBody(init)) === 0
+        ? toolCallResponse({
+            name: 'memory_supersede',
+            arguments: { oldId: 'missing', oldRevision: 1, kind: 'fact', content: 'New fact' },
+          })
+        : textResponse('Target changed.'),
+    )
+    const { jobId } = await memoryAgent().enqueue({
+      kind: 'remember',
+      sourceAgentId: uuidv7(),
+      content: 'New fact',
+      sourceEntries: { from: 1, to: 1 },
+    })
+    await expect
+      .poll(() => memoryAgent().jobStatus(jobId), { timeout: 10_000 })
+      .toMatchObject({ status: 'settled', outcome: 'conflict', attempts: 1 })
+  })
+
   it('returns the same job when the same remember job is delivered twice', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) =>
       toolResults(requestBody(init)) === 0
@@ -244,7 +264,7 @@ describe('remember', () => {
 
 describe('retries', () => {
   it('queues a failed attempt again, and records a job that fails every attempt', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(
+    const model = vi.spyOn(globalThis, 'fetch').mockImplementation(
       async () =>
         new Response(JSON.stringify({ error: { message: 'bad', type: 'invalid_request_error' } }), {
           status: 400,
@@ -261,6 +281,29 @@ describe('retries', () => {
     expect(JOB_RETRY_DELAYS_MS).toEqual([60_000, 10 * 60_000, 60 * 60_000])
     const attempts = JOB_RETRY_DELAYS_MS.length + 1
 
+    const prepare = env.MEMORY_DB.prepare.bind(env.MEMORY_DB)
+    let rejectAudit = true
+    let rejected = 0
+    let lostResponse = false
+    const fault = vi.spyOn(env.MEMORY_DB, 'prepare').mockImplementation((sql) => {
+      const statement = prepare(sql)
+      if (!/INSERT INTO memory_ledger/i.test(sql)) return statement
+      if (rejectAudit) {
+        rejected++
+        throw new Error('failure audit unavailable')
+      }
+      const bind = statement.bind.bind(statement)
+      vi.spyOn(statement, 'bind').mockImplementation((...values) => {
+        const bound = bind(...values)
+        vi.spyOn(bound, 'all').mockImplementation(async () => {
+          await bind(...values).all()
+          lostResponse = true
+          throw new Error('failure audit response lost')
+        })
+        return bound
+      })
+      return statement
+    })
     for (let attempt = 1; attempt < attempts; attempt++) {
       await expect
         .poll(() => memoryAgent().jobStatus(jobId), { timeout: 10_000 })
@@ -278,13 +321,25 @@ describe('retries', () => {
       await runDurableObjectAlarm(memoryAgent())
     }
 
+    await expect.poll(() => rejected).toBeGreaterThan(0)
+    const calls = model.mock.calls.length
+    expect(await memoryAgent().jobStatus(jobId)).toMatchObject({ status: 'running', attempts })
+    await evictDurableObject(memoryAgent())
+    rejectAudit = false
+    await runDurableObjectAlarm(memoryAgent())
+    await expect.poll(() => lostResponse).toBe(true)
+    await evictDurableObject(memoryAgent())
+    fault.mockRestore()
+    await runDurableObjectAlarm(memoryAgent())
     await expect
       .poll(() => memoryAgent().jobStatus(jobId), { timeout: 10_000 })
       .toMatchObject({ status: 'settled', outcome: 'failed', attempts })
-    const failure = (await listMemoryLedgerByAction(db, { action: 'job_failed' })).find(
+    const failures = (await listMemoryLedgerByAction(db, { action: 'job_failed' })).filter(
       (row) => row.targetId === jobId,
     )
-    expect(failure?.detailJson).toBe(JSON.stringify({ kind: 'remember', attempts }))
+    expect(failures).toHaveLength(1)
+    expect(failures[0]?.detailJson).toBe(JSON.stringify({ kind: 'remember', attempts }))
+    expect(model.mock.calls.length).toBe(calls)
   })
 })
 

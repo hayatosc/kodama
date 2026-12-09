@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { agentRows } from '#testing/settings.js'
 import {
   auditDetail,
   auditTarget,
   confirms,
+  changedName,
   credentialName,
   credentialNumbers,
   defaultUsageRange,
@@ -17,6 +19,7 @@ import {
   latestOnly,
   movesOf,
   namesOf,
+  newestAgent,
   olderHistoryBefore,
   olderHistoryCursors,
   HISTORY_PAGE,
@@ -27,6 +30,40 @@ import {
   usageLabel,
 } from './admin.js'
 import type { AgentSummary, ConsistencyFinding, UsageTotals } from '@kodama/agents/protocol'
+
+describe('changedName', () => {
+  it('merges independent name and slug edits from two tabs and preserves explicit removal', () => {
+    const base = { displayName: 'Research', slug: 'research' }
+    const rename = changedName(base, { ...base, displayName: 'Notes' })
+    const reslug = changedName(base, { ...base, slug: 'research-v2' })
+    for (const edits of [
+      [rename, reslug],
+      [reslug, rename],
+    ]) {
+      expect(Object.assign({}, base, ...edits)).toEqual({
+        displayName: 'Notes',
+        slug: 'research-v2',
+      })
+    }
+    expect(changedName(base, { ...base, slug: '' })).toEqual({ slug: '' })
+    expect(changedName(base, base)).toEqual({})
+  })
+})
+
+describe('newestAgent', () => {
+  it('recognizes apply progress at the same timestamp and desired version', () => {
+    const pending = agentRows.find((row) => row.pending)
+    if (!pending) throw new Error('Missing pending agent')
+    const applied = { ...pending, appliedVersion: pending.desiredVersion, pending: false }
+    expect(newestAgent(pending, applied)).toBe(applied)
+    expect(newestAgent(applied, pending)).toBe(applied)
+    const later = { ...pending, displayName: 'Renamed', updatedAt: applied.updatedAt + 1 }
+    expect(newestAgent(later, applied)).toBe(later)
+    expect(newestAgent(applied, later)).toBe(later)
+    const otherVersion = { ...applied, desiredVersion: applied.desiredVersion + 1 }
+    expect(newestAgent(pending, otherVersion)).toBe(pending)
+  })
+})
 
 describe('movesOf', () => {
   const other = { agentId: 'other', kind: 'working', status: 'active' } as const
@@ -45,7 +82,7 @@ describe('movesOf', () => {
     expect(moves(row('deleting'))).toEqual([])
     expect(moves(row('active', 'dedicated'))).toEqual([])
     expect(confirms('delete')).toBe(true)
-    expect(confirms('pause')).toBe(false)
+    expect(confirms('pause')).toBe(true)
   })
 
   it('does not offer to delete the last working agent', () => {
@@ -167,6 +204,19 @@ describe('usageAmount', () => {
     ).toBe('不明')
   })
 
+  it.each([
+    [0.019, '$0.01', '$0.02'],
+    [0.00019, '$0.0001', '$0.0002'],
+  ] as const)('does not round a $%s lower bound above its measurement', (cost, bound, exact) => {
+    const charged = { ...totals(1, 0), payAsYouGoCatalogCostUsd: cost }
+    const zero = totals(0, 0)
+    const usd = (reported: UsageTotals, partial: UsageTotals, unknown: number) =>
+      usageAmount({ reported, partial, unknown }, (row) => row.payAsYouGoCatalogCostUsd, formatUsd)
+    expect(usd(zero, charged, 0)).toBe(`${bound} 以上`)
+    expect(usd(charged, zero, 1)).toBe(`${bound} 以上`)
+    expect(usd(charged, zero, 0)).toBe(exact)
+  })
+
   it('marks a total with partial or unknown attempts as a lower bound', () => {
     expect(tokens({ unknown: 0, reported: totals(3, 900), partial: totals(0, 0) })).toBe('900')
     expect(tokens({ unknown: 0, reported: totals(3, 900), partial: totals(1, 40) })).toBe(
@@ -207,14 +257,18 @@ describe('slugs', () => {
 })
 
 describe('requestIds', () => {
-  it('reuses the ID while the same inputs are retried, and not after a success', () => {
+  it('retains each unresolved ID until its own confirmation or explicit discard', () => {
     let next = 0
     const ids = requestIds(() => `id-${++next}`)
     expect(ids.for({ name: 'a' })).toBe('id-1')
     expect(ids.for({ name: 'a' })).toBe('id-1')
     expect(ids.for({ name: 'b' })).toBe('id-2')
-    ids.done()
+    expect(ids.for({ name: 'a' })).toBe('id-1')
+    ids.done({ name: 'b' })
+    expect(ids.for({ name: 'a' })).toBe('id-1')
     expect(ids.for({ name: 'b' })).toBe('id-3')
+    ids.discard()
+    expect(ids.for({ name: 'a' })).toBe('id-4')
   })
 })
 

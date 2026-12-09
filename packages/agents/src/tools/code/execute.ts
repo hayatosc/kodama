@@ -92,7 +92,9 @@ export function createCodeExecutor(loader: WorkerLoader, agentId: string, files?
     await beforeRun()
     signal?.throwIfAborted()
     const fileMode = source.files !== undefined
-    const body = fileMode ? await fileRequest(source, files) : JSON.stringify(source.input ?? null)
+    const body = fileMode
+      ? await fileRequest(source, beforeRun, files)
+      : JSON.stringify(source.input ?? null)
     if (fileMode) {
       signal?.throwIfAborted()
       await beforeRun()
@@ -118,7 +120,11 @@ export function createCodeExecutor(loader: WorkerLoader, agentId: string, files?
   }
 }
 
-async function fileRequest(source: CodeInput, store?: CodeFileStore): Promise<FormData> {
+async function fileRequest(
+  source: CodeInput,
+  beforeRun: () => Promise<void>,
+  store?: CodeFileStore,
+): Promise<FormData> {
   if (!store) throw new Error('code_files_unavailable')
   const ids = parseInput(v.pipe(v.array(ExtensionIdSchema), v.maxLength(100)), source.files)
   if (new Set(ids).size !== ids.length) throw new TypeError('code_duplicate_input_file')
@@ -126,6 +132,7 @@ async function fileRequest(source: CodeInput, store?: CodeFileStore): Promise<Fo
   const metadata: { filename: string; mediaType: string }[] = []
   let size = 0
   for (const [i, id] of ids.entries()) {
+    await beforeRun()
     const file = await store.read(id)
     size += file.bytes.byteLength
     if (size > MAX_ARTIFACT_BYTES) throw new TypeError('code_input_byte_limit')

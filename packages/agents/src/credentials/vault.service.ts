@@ -5,10 +5,8 @@
  */
 import type { Credential } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
-import type { ManagementDb } from '../control-plane/db.ts'
 import { credentialFingerprint, encryptCredential } from './encryption.ts'
 import type { CredentialIdentity } from './encryption.ts'
-import { insertCredentialStatement } from './vault.repository.ts'
 import type { CredentialRow } from './vault.repository.ts'
 import type { CredentialMetadata } from '../protocol.ts'
 
@@ -70,9 +68,8 @@ export function credentialMetadata(row: CredentialRow): CredentialMetadata {
   }
 }
 
-/** Prepare an encrypted insert for the caller's atomic mutation and audit batch. */
-export async function credentialInsert(
-  db: ManagementDb,
+/** Prepare the encrypted row once, before registration checks the provider slot. */
+export async function encryptedCredentialRow(
   identity: CredentialIdentity,
   secret: string,
   kek: string,
@@ -80,24 +77,31 @@ export async function credentialInsert(
 ) {
   if (secret.length < 8 || secret.length > 16384) throw new TypeError('Invalid credential length')
   const value = parseCredential(identity.kind, secret)
+  if (
+    value.type === 'oauth' &&
+    (identity.provider !== 'openai' ||
+      typeof value.clientId !== 'string' ||
+      !value.clientId.trim() ||
+      !Array.isArray(value.scopes) ||
+      !value.scopes.includes('chatgpt.tokens.use.direct'))
+  )
+    throw new TypeError('credential_unavailable: invalid subscription registration')
   const envelope = await encryptCredential(identity, secret, kek)
   const token = value.type === 'api_key' ? value.key : value.access
   return {
-    statement: insertCredentialStatement(db, {
-      credentialId: identity.credentialId,
-      kind: identity.kind,
-      purpose: 'model_provider',
-      provider: identity.provider,
-      status: 'active',
-      revision: identity.revision,
-      ciphertext: envelope.ciphertext,
-      iv: envelope.iv,
-      wrappedDek: envelope.wrappedDek,
-      wrapIv: envelope.wrapIv,
-      fingerprint: await credentialFingerprint(secret, kek),
-      last4: token.length >= 16 ? token.slice(-4) : '',
-      createdAt: now,
-      expiresAt: value.type === 'oauth' ? value.expires : null,
-    }),
+    credentialId: identity.credentialId,
+    kind: identity.kind,
+    purpose: 'model_provider',
+    provider: identity.provider,
+    status: 'active',
+    revision: identity.revision,
+    ciphertext: envelope.ciphertext,
+    iv: envelope.iv,
+    wrappedDek: envelope.wrappedDek,
+    wrapIv: envelope.wrapIv,
+    fingerprint: await credentialFingerprint(secret, kek),
+    last4: token.length >= 16 ? token.slice(-4) : '',
+    createdAt: now,
+    expiresAt: value.type === 'oauth' ? value.expires : null,
   }
 }

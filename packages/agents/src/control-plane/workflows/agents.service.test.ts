@@ -1,6 +1,7 @@
 /** Agent management commits registry and configuration together, on providers with a credential. @module */
 import { env, exports } from 'cloudflare:workers'
-import { beforeAll, describe, expect, it } from 'vite-plus/test'
+import { createModels } from '@earendil-works/pi-ai'
+import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
 import { agentScope } from '../../memory/store/db.ts'
@@ -15,6 +16,15 @@ import {
   listAuditByTarget,
   updateConfigVersionModelId,
 } from '../../testing/test-db.repository.ts'
+import { runBatch } from '../../lib/reylo.ts'
+import * as audit from '../audit.service.ts'
+import { createAgentModels } from '../models.ts'
+import { writeVersionStatements, reportApplied } from '../versions.service.ts'
+import {
+  createAgent as createFromWorkflow,
+  updateConfig,
+  rollbackConfig,
+} from './agents.service.ts'
 import { defaultAgentSettings } from '../config.ts'
 import { findAgentById } from '../registry.repository.ts'
 import { listConfigVersionRows } from '../versions.repository.ts'
@@ -46,6 +56,24 @@ async function create(displayName = 'Researcher', slug?: string) {
 
 const uniqueSlug = () => `agent-${uuidv7().slice(-12)}`
 
+it('rejects an invalid default before reserving the request ID or slug', async () => {
+  const call = {
+    db: management,
+    env,
+    source: 'operator' as const,
+    models: createAgentModels(),
+    now: Date.now(),
+  }
+  const request = { requestId: uuidv7(), displayName: 'Default model', slug: uniqueSlug() }
+  const invalid = { ...call, models: createModels() }
+  await expect(createFromWorkflow(invalid, request)).rejects.toThrow('Unknown model')
+  expect(await audit.auditByOpId(management, `agent.create:${request.requestId}`)).toBeUndefined()
+  expect(await createFromWorkflow(call, request)).toMatchObject({
+    slug: request.slug,
+    status: 'active',
+  })
+})
+
 it('counts an agent in its provider credential coverage by the current version', async () => {
   await caller()
   const created = await create()
@@ -71,21 +99,119 @@ it('counts an agent in its provider credential coverage by the current version',
   expect(await covered()).toBe(true)
 })
 
-it('saves a replacement model after the catalog drops the stored one', async () => {
-  await caller()
+it('includes an agent still running the old provider until the new version is applied', async () => {
   const created = await create()
-  const configuration = await agentService().getConfig(created.agentId)
-  await updateConfigVersionModelId(management, {
-    agentId: created.agentId,
-    version: 1,
-    modelId: 'model-the-catalog-dropped',
-  })
-  const saved = await agentService().updateConfig(created.agentId, {
+  const before = await agentService().getConfig(created.agentId)
+  const credential = (await exports.default.listCredentials()).find(
+    (c) => c.provider === before.settings.model.provider && c.status === 'active',
+  )
+  if (!credential) throw new Error('Missing active provider')
+  const covered = async () =>
+    (await exports.default.credentialCoverage(credential.credentialId)).agents.filter(
+      (id) => id === created.agentId,
+    )
+  await runBatch(
+    management,
+    writeVersionStatements(
+      management,
+      { source: 'operator', now: Date.now(), opId: uuidv7() },
+      created.agentId,
+      1,
+      { ...before.settings, model: { provider: 'xai', modelId: 'grok-4.3' } },
+      {},
+    ),
+  )
+  expect(await covered()).toEqual([created.agentId])
+  await reportApplied(management, created.agentId, 2)
+  expect(await covered()).toEqual([])
+})
+
+it('rejects a provider revoked between preparation and the creation batch', async () => {
+  const credential = await exports.default.putCredential({
     requestId: uuidv7(),
-    expectedVersion: 1,
-    settings: configuration.settings,
+    provider: 'anthropic',
+    secret: 'sk-test-revoked-at-commit',
   })
-  expect(saved.version).toBe(2)
+  const db = new Proxy(management, {
+    get(target, key) {
+      if (key === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          await exports.default.revokeCredential(credential.credentialId)
+          return target.batch(statements)
+        }
+      const value: unknown = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const requestId = uuidv7()
+  const before = await listAllAgents(management)
+  await expect(
+    createFromWorkflow(
+      { db, env, models: createAgentModels(), source: 'operator', now: Date.now() },
+      {
+        requestId,
+        displayName: 'Race',
+        settings: {
+          ...defaultAgentSettings(env),
+          model: { provider: 'anthropic', modelId: 'claude-haiku-4-5' },
+        },
+      },
+    ),
+  ).rejects.toThrow('credential_unavailable')
+  expect(await listAllAgents(management)).toEqual(before)
+  expect(await audit.auditByOpId(management, `agent.create:${requestId}`)).toBeUndefined()
+})
+
+it('refuses a chat-originated create if deletion won before the write', async () => {
+  const creator = await newAgentId()
+  await agentService().deleteAgent(creator)
+  const requestId = uuidv7()
+  const before = await listAllAgents(management)
+  await expect(
+    createFromWorkflow(
+      { db: management, env, models: createAgentModels(), source: 'operator', now: Date.now() },
+      { requestId, displayName: 'Child' },
+      false,
+      creator,
+    ),
+  ).rejects.toThrow('agent_restricted')
+  expect(await listAllAgents(management)).toEqual(before)
+  expect(await audit.auditByOpId(management, `agent.create:${requestId}`)).toBeUndefined()
+})
+
+it('reads retired models in detail and history for recovery but never writes them', async () => {
+  await caller()
+  const { agentId } = await create()
+  const retired = 'model-the-catalog-dropped'
+  await updateConfigVersionModelId(management, { agentId, version: 1, modelId: retired })
+  const [detail, history] = await Promise.all([
+    agentService().getConfig(agentId),
+    agentService().configHistory(agentId),
+  ])
+  expect(detail.settings.model.modelId).toBe(retired)
+  expect(history).toEqual([detail])
+  const write = (modelId: string) =>
+    agentService().updateConfig(agentId, {
+      requestId: uuidv7(),
+      expectedVersion: detail.version,
+      settings: { ...detail.settings, model: { ...detail.settings.model, modelId } },
+    })
+  expect(await rejection(write(retired))).toContain('Unknown model')
+  const replacement = defaultAgentSettings(env).model.modelId
+  expect((await write(replacement)).version).toBe(2)
+  expect(
+    await rejection(
+      agentService().rollbackConfig(agentId, {
+        requestId: uuidv7(),
+        expectedVersion: 2,
+        toVersion: 1,
+      }),
+    ),
+  ).toContain('Unknown model')
+  expect((await agentService().getConfig(agentId)).settings.model.modelId).toBe(replacement)
+  expect(
+    (await agentService().configHistory(agentId)).map((v) => v.settings.model.modelId),
+  ).toEqual([replacement, retired])
 })
 
 it('rejects a provider without a credential before create or version writes', async () => {
@@ -214,6 +340,22 @@ describe('createAgent', () => {
     expect(rows).toHaveLength(1)
   })
 
+  it('rejects obsolete credential selection before creating an agent', async () => {
+    await caller()
+    const request = {
+      requestId: uuidv7(),
+      displayName: 'Obsolete selection',
+      slug: uniqueSlug(),
+      settings: defaultAgentSettings(env),
+      credentials: { credentialId: uuidv7() },
+    }
+    expect(await rejection(agentService().createAgent(request))).toMatch(
+      /requestId and displayName/,
+    )
+    expect((await listAllAgents(management)).some((row) => row.slug === request.slug)).toBe(false)
+    expect(await audit.auditByOpId(management, `agent.create:${request.requestId}`)).toBeUndefined()
+  })
+
   it('never accepts an ID from the caller', async () => {
     await caller()
     const request = {
@@ -334,6 +476,129 @@ describe('configuration versions', () => {
     expect((await agentService().updateConfig(agentId, request)).version).toBe(2)
     expect((await agentService().updateConfig(agentId, request)).version).toBe(2)
     expect((await agentService().getAgent(agentId)).desiredVersion).toBe(2)
+  })
+
+  it('returns the committed version when an identical edit lands after the receipt lookup misses', async () => {
+    const { agentId } = await create()
+    const { settings } = await agentService().getConfig(agentId)
+    const request = { requestId: uuidv7(), expectedVersion: 1, settings }
+    const lookup = audit.auditByOpId
+    using spy = vi.spyOn(audit, 'auditByOpId').mockImplementationOnce(async (db, opId) => {
+      const receipt = await lookup(db, opId)
+      expect(receipt).toBeUndefined()
+      expect((await agentService().updateConfig(agentId, request)).version).toBe(2)
+      return receipt
+    })
+    expect((await agentService().updateConfig(agentId, request)).version).toBe(2)
+    expect(spy).toHaveBeenCalled()
+    expect((await agentService().configHistory(agentId)).map((row) => row.version)).toEqual([2, 1])
+    const entries = await listAuditByTarget(management, { targetId: agentId })
+    expect(entries.filter((entry) => entry.action === 'agent.config')).toHaveLength(1)
+  })
+
+  it('returns superseded receipts without pushing them and retries a still-desired missed push', async () => {
+    const { agentId } = await create()
+    const { settings } = await agentService().getConfig(agentId)
+    const call = {
+      db: management,
+      env,
+      models: createAgentModels(),
+      source: 'operator' as const,
+      now: Date.now(),
+    }
+    const enable = {
+      requestId: uuidv7(),
+      expectedVersion: 1,
+      settings: { ...settings, tools: [...settings.tools, 'current_time'] },
+    }
+    const rollback = { requestId: uuidv7(), expectedVersion: 2, toVersion: 1 }
+    {
+      using missed = vi.spyOn(env.AGENTS, 'getByName').mockImplementation(() => {
+        throw new Error('Object unavailable')
+      })
+      expect(await updateConfig(call, agentId, enable)).toMatchObject({
+        version: 2,
+        apply: { state: 'failed', appliedVersion: 1 },
+      })
+      expect(await rollbackConfig(call, agentId, rollback)).toMatchObject({
+        version: 3,
+        apply: { state: 'failed', appliedVersion: 1 },
+      })
+      expect(missed).toHaveBeenCalledTimes(2)
+    }
+    using delivery = vi.spyOn(env.AGENTS, 'getByName')
+    expect(await updateConfig(call, agentId, enable)).toEqual({
+      version: 2,
+      apply: { state: 'stale', appliedVersion: 1 },
+    })
+    expect(delivery).not.toHaveBeenCalled()
+    expect(await rollbackConfig(call, agentId, rollback)).toEqual({
+      version: 3,
+      apply: { state: 'applied', appliedVersion: 3 },
+    })
+    expect(await findAgentById(management, agentId)).toMatchObject({
+      currentVersion: 3,
+      appliedVersion: 3,
+    })
+  })
+
+  it('replays exact historical edits after model retirement but never commits a new retired selection', async () => {
+    const { agentId } = await create()
+    const { settings } = await agentService().getConfig(agentId)
+    const request = { requestId: uuidv7(), expectedVersion: 1, settings, comment: 'Original' }
+    const rollback = { requestId: uuidv7(), expectedVersion: 2, toVersion: 1 }
+    expect((await agentService().updateConfig(agentId, request)).version).toBe(2)
+    expect((await agentService().rollbackConfig(agentId, rollback)).version).toBe(3)
+    const retired = {
+      db: management,
+      env,
+      models: createModels(),
+      source: 'operator' as const,
+      now: Date.now(),
+    }
+    expect((await updateConfig(retired, agentId, request)).version).toBe(2)
+    expect((await rollbackConfig(retired, agentId, rollback)).version).toBe(3)
+    for (const change of [
+      { settings: { ...settings, description: 'Changed' } },
+      { comment: 'Changed' },
+    ])
+      await expect(updateConfig(retired, agentId, { ...request, ...change })).rejects.toThrow(
+        'different configuration edit',
+      )
+    await expect(
+      updateConfig(retired, agentId, { ...request, requestId: uuidv7(), expectedVersion: 3 }),
+    ).rejects.toThrow('Unknown model')
+    await expect(
+      rollbackConfig(retired, agentId, { ...rollback, requestId: uuidv7(), expectedVersion: 3 }),
+    ).rejects.toThrow('Unknown model')
+    expect((await agentService().configHistory(agentId)).map((row) => row.version)).toEqual([
+      3, 2, 1,
+    ])
+  })
+
+  it('does not accept a changed payload as a replay of a configuration edit', async () => {
+    const { agentId } = await create()
+    const { settings } = await agentService().getConfig(agentId)
+    const request = { requestId: uuidv7(), expectedVersion: 1, settings, comment: 'First' }
+    await agentService().updateConfig(agentId, request)
+    for (const change of [
+      { comment: 'Other' },
+      { settings: { ...settings, systemPrompt: 'Other' } },
+    ])
+      await expect(
+        Promise.resolve(agentService().updateConfig(agentId, { ...request, ...change })),
+      ).rejects.toThrow('different configuration edit')
+    await expect(
+      Promise.resolve(
+        agentService().rollbackConfig(agentId, {
+          requestId: request.requestId,
+          expectedVersion: 1,
+          toVersion: 1,
+          comment: request.comment,
+        }),
+      ),
+    ).rejects.toThrow('different configuration edit')
+    expect((await agentService().getConfig(agentId)).version).toBe(2)
   })
 
   it.each(['update', 'rollback'] as const)(

@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, test } from 'vite-plus/test'
+import { parseMarkdownIntoBlocks } from './blocks.js'
 import { htmlIds, markdownToHast } from './processor.js'
 import type { Element, Nodes } from 'hast'
 
@@ -28,6 +29,21 @@ describe('markdownToHast', () => {
     expect(find(tree, 'input')[0]?.properties).toMatchObject({ type: 'checkbox', checked: true })
     expect(find(tree, 'del')).toHaveLength(1)
     expect(find(tree, 'a')[0]?.properties['href']).toBe('https://example.com/')
+  })
+
+  test('labels a task checkbox with its item text, not the nested list', () => {
+    const tree = markdownToHast('- [ ] 親\n  - [x] 子', new Set())
+    const labels = find(tree, 'label')
+    expect(labels).toHaveLength(2)
+    const [parent, child] = labels
+    expect(parent?.children[0]).toMatchObject({ tagName: 'input' })
+    expect(find(parent ?? tree, 'ul')).toHaveLength(0)
+    expect(find(child ?? tree, 'input')[0]?.properties).toMatchObject({ checked: true })
+  })
+
+  test('leaves out a heading that has no text yet', () => {
+    expect(find(markdownToHast('###', new Set()), 'h3')).toHaveLength(0)
+    expect(find(markdownToHast('### 見出し', new Set()), 'h3')).toHaveLength(1)
   })
 
   test('keeps the fence language and meta on the code element', () => {
@@ -57,10 +73,82 @@ describe('markdownToHast', () => {
     expect(find(tree, 'a').map((link) => link.properties['href'])).toContain('#user-content-fn-1')
   })
 
-  test('points in-page links at raw HTML IDs', () => {
-    const markdown = '<a id="top"></a>\n\n[上へ](#top)'
-    const tree = markdownToHast(markdown, htmlIds(markdown))
-    expect(find(tree, 'a').map((link) => link.properties['href'])).toContain('#user-content-top')
+  test('each rendered reply keeps its own footnotes, backrefs and accessible label', () => {
+    for (const scope of ['first-', 'second-']) {
+      const tree = markdownToHast(
+        '本文[^1] [外部](https://example.org)\n\n[^1]: 注',
+        new Set(),
+        scope,
+      )
+      const ids = elements(tree).map(({ properties }) => properties['id'])
+      const [ref, external, back] = find(tree, 'a').map(({ properties }) => properties)
+      expect(ref?.['href']).toBe(`#${scope}user-content-fn-1`)
+      expect(back?.['href']).toBe(`#${scope}user-content-fnref-1`)
+      for (const local of [ref, back]) {
+        expect(local).not.toHaveProperty('target')
+        expect(ids).toContain(String(local?.['href']).slice(1))
+      }
+      expect(ref?.['ariaDescribedBy']).toEqual([`${scope}user-content-footnote-label`])
+      expect(ids).toContain(`${scope}user-content-footnote-label`)
+      expect(external?.['target']).toBe('_blank')
+    }
+  })
+
+  test.each(['id', 'ID', 'Id', 'iD'])('links across blocks to a raw HTML %s attribute', (attr) => {
+    const markdown = `<a ${attr}="Top"></a>\n\n[Back](#Top)`
+    const blocks = parseMarkdownIntoBlocks(markdown)
+    expect(blocks).toHaveLength(2)
+    const ids = htmlIds(markdown)
+    const trees = blocks.map((block) => markdownToHast(block, ids, 'reply-'))
+    expect(trees.flatMap((tree) => find(tree, 'span'))[0]?.properties['id']).toBe(
+      'reply-user-content-Top',
+    )
+    expect(trees.flatMap((tree) => find(tree, 'a'))[0]?.properties['href']).toBe(
+      '#reply-user-content-Top',
+    )
+  })
+
+  test('preserves raw prefixes without redirecting footnote links to raw targets', () => {
+    const names = ['intro', 'user-content-intro', 'user-content-fn-1', 'user-content-fnref-1']
+    const sections = names.map((id) => `<b id="${id}">${id}</b>`)
+    const links = names.map((id) => `[${id}](#${id})`)
+    const markdown = [...sections, ...links, '本文[^1]', '[^1]: note'].join('\n\n')
+    const tree = markdownToHast(markdown, htmlIds(markdown), 'reply-')
+    const targets = find(tree, 'b').map(({ properties }) => properties['id'])
+    expect(new Set(targets).size).toBe(names.length)
+    const anchors = find(tree, 'a').map(({ properties }) => properties['href'])
+    expect(anchors.slice(0, names.length)).toEqual(targets.map((id) => `#${id}`))
+    expect(anchors.slice(names.length)).toEqual([
+      '#reply-user-content-fn-1',
+      '#reply-user-content-fnref-1',
+    ])
+    expect(new Set(anchors).size).toBe(anchors.length)
+  })
+
+  test('a raw footnote-like ID does not take the generated destination', () => {
+    const markdown = '<i id="fn-1">Raw</i> [Raw](#fn-1) note[^1]\n\n[^1]: body'
+    const tree = markdownToHast(markdown, htmlIds(markdown), 'reply-')
+    const [raw, note] = find(tree, 'a')
+    const rawId = find(tree, 'i')[0]?.properties['id']
+    const noteId = find(tree, 'li')[0]?.properties['id']
+    expect(rawId).not.toBe(noteId)
+    expect(raw?.properties['href']).toBe(`#${rawId}`)
+    expect(note?.properties['href']).toBe(`#${noteId}`)
+  })
+
+  test('keeps the contents of a fragment target but strips its event handler', () => {
+    const tree = markdownToHast('<a ID="top" onclick="x()"><em>Top</em></a>', new Set())
+    const [target] = find(tree, 'span')
+    expect(target?.properties).toEqual({ id: 'user-content-top' })
+    expect(target?.children[0]).toMatchObject({ type: 'element', tagName: 'em' })
+  })
+
+  test.each(['javascript:x()', ''])('still blocks a link with an ID and href="%s"', (href) => {
+    const tree = markdownToHast(`<a ID="bad" href="${href}">Bad</a>`, new Set())
+    expect(elements(tree).map(({ properties }) => properties['id'])).not.toContain(
+      'user-content-bad',
+    )
+    expect(find(tree, 'a')).toHaveLength(0)
   })
 })
 

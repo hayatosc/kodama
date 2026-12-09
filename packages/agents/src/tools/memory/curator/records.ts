@@ -6,10 +6,12 @@
 import { Type } from '@earendil-works/pi-ai'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolRegistration, ToolExecutionApi } from '@earendil-works/pi-durable'
-import { memoryDb } from '../../../memory/store/db.ts'
+import { memoryDb, readableScopes } from '../../../memory/store/db.ts'
+import type { MemoryJob } from '../../../memory/jobs.ts'
+import type { SearchOptions } from '../../../memory/store/search.service.ts'
 import { searchMemory } from '../../../memory/store/search.service.ts'
 import { consolidationRecords } from '../../../memory/store/maintenance.service.ts'
-import { recordFor, recordEvidence, searchScopes } from '../../../memory/extraction/records.ts'
+import { recordFor, recordEvidence } from '../../../memory/extraction/records.ts'
 import { executeSharedWrite } from '../../../memory/extraction/operations.ts'
 import {
   CONTENT,
@@ -22,8 +24,24 @@ import {
   writingTool,
   describe,
 } from './common.ts'
+import { requireMemoryJob } from '../../../memory/extraction/context.ts'
 import type { MemoryJobDeps } from '../../../memory/extraction/context.ts'
 import { MIN_SOURCE_AGENTS } from '../../../memory/shared.service.ts'
+
+/** Maintenance inspects raw records; duplicate decisions use the requester's working view. */
+async function searchVisibility(
+  deps: MemoryJobDeps,
+  job: MemoryJob,
+): Promise<Pick<SearchOptions, 'scopes' | 'forAgent'>> {
+  if (job.kind === 'consolidate') {
+    return { scopes: job.scope === 'shared:global' ? [job.scope] : [job.scope, 'shared:global'] }
+  }
+  using config = await deps.env.AGENTS.getByName(job.sourceAgentId).getConfig()
+  return {
+    scopes: readableScopes(job.sourceAgentId, config.sharedSpaces),
+    forAgent: job.sourceAgentId,
+  }
+}
 
 /** The record tools every job gets: search, write, supersede, invalidate, decline, and list. */
 export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
@@ -34,11 +52,10 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
     parameters: Type.Object({ query: Type.String({ minLength: 1, maxLength: 500 }) }),
     replay: 'safe',
     execute: async ({ query }) => {
-      const running = await deps.runningJob()
-      if (running === undefined) throw new Error('No memory job is running')
+      const { job } = await requireMemoryJob(deps)
       const records = await searchMemory(db, {
         query,
-        scopes: searchScopes(running.job),
+        ...(await searchVisibility(deps, job)),
         now: deps.now?.() ?? Date.now(),
         countUse: false,
       })
@@ -62,7 +79,8 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
   })
   const supersede = writingTool(deps, {
     name: 'memory_supersede',
-    description: 'Replace an active record, named by id and revision, with an updated one.',
+    description:
+      'Replace an active record in the job scope by id and revision. Agent consolidation may keep kind and content unchanged to adjust only importance.',
     parameters: Type.Object({
       oldId: Type.String(),
       oldRevision: Type.Integer({ minimum: 1 }),
@@ -71,6 +89,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
       importance: IMPORTANCE,
       sourceEntryFrom: ENTRY,
       sourceEntryTo: ENTRY,
+      overrides: OVERRIDES,
     }),
     operation: (args, job, now) => ({
       type: 'supersede',

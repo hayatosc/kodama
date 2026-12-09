@@ -11,11 +11,13 @@ import { safeFailure } from '../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { configure, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { AgentChange, Harness } from '@earendil-works/pi-durable'
-import { SHARED_SPACES_KEY } from '../../control-plane/config.ts'
+import { createAgentModels } from '../../control-plane/models.ts'
+import { parseSettings, SHARED_SPACES_KEY } from '../../control-plane/config.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { agentRowByObjectName } from '../../control-plane/registry.service.ts'
 import { versionRow } from '../../control-plane/versions.service.ts'
 import type { AgentSettings, ApplyResult } from '../../protocol.ts'
+import { narrowToolPermissions, type ToolPermissions } from './tool-permissions.ts'
 import { isIdle } from './harness.ts'
 
 /** The version the object has fully applied. */
@@ -40,10 +42,12 @@ export interface ApplyDeps {
   harness: Harness
   /** How the settings become Pi's change; the memory agent has its own. */
   change: (settings: AgentSettings) => AgentChange
-  /** Prepare while idle; an optional rollback restores published state if persistence fails. */
-  prepareSettings: (settings: AgentSettings) => Promise<void | (() => void)>
-  /** Run after the new settings are committed while still idle inside the serial section. */
-  onApplied?: (settings: AgentSettings) => Promise<void>
+  /** Prepare external reads while idle; install local changes inside the transaction. */
+  prepareSettings: (
+    settings: AgentSettings,
+  ) => Promise<{ install: () => void; rollback: () => void } | void>
+  /** Retire stale approvals before installing the configuration that makes them invalid. */
+  invalidateApprovals?: (settings: AgentSettings) => Promise<void>
   /** Record the applied version in the registry; a failure is left to reconciliation. */
   report: (agentId: string, version: number) => Promise<void>
 }
@@ -58,11 +62,33 @@ export function appliedSettings(storage: DurableObjectStorage): Promise<AgentSet
   return storage.get<AgentSettings>(APPLIED_SETTINGS_KEY)
 }
 
+interface HeldConfig extends PushedConfig {
+  /** Earlier held versions may already have withdrawn permissions restored by this version. */
+  ceiling?: ToolPermissions
+}
+
+/** Applied settings with only the cumulative pending tool restrictions visible to call guards. */
+export function toolSettings(storage: DurableObjectStorage): AgentSettings | undefined {
+  const applied = storage.kv.get<AgentSettings>(APPLIED_SETTINGS_KEY)
+  const held = storage.kv.get<HeldConfig>(PENDING_CONFIG_KEY)
+  return applied && held
+    ? { ...applied, ...narrowToolPermissions(applied, held.ceiling ?? held.settings) }
+    : applied
+}
+
 /** Hold `pushed` unless a newer version is held already. */
 async function hold(storage: DurableObjectStorage, pushed: PushedConfig): Promise<void> {
-  const held = await storage.get<PushedConfig>(PENDING_CONFIG_KEY)
+  const held = await storage.get<HeldConfig>(PENDING_CONFIG_KEY)
   if (held === undefined || held.version < pushed.version) {
-    await storage.put(PENDING_CONFIG_KEY, pushed)
+    await storage.put(
+      PENDING_CONFIG_KEY,
+      held
+        ? {
+            ...pushed,
+            ceiling: narrowToolPermissions(held.ceiling ?? held.settings, pushed.settings),
+          }
+        : pushed,
+    )
   }
 }
 
@@ -105,7 +131,9 @@ async function applyHeld(deps: ApplyDeps): Promise<ApplyResult> {
   const applied = await appliedVersion(deps.storage)
   if (held === undefined) return { state: 'stale', appliedVersion: applied }
   try {
-    await applyAll(deps, held)
+    // A deployment can retire a model while its version is held in object storage.
+    const settings = parseSettings(createAgentModels(), held.settings)
+    await applyAll(deps, { ...held, settings })
   } catch (error) {
     console.error(`Applying configuration version ${held.version} failed`, safeFailure(error))
     return { state: 'failed', appliedVersion: applied }
@@ -121,26 +149,31 @@ async function applyHeld(deps: ApplyDeps): Promise<ApplyResult> {
  * before the last write leaves the previous version recorded and the held one in place.
  */
 async function applyAll(deps: ApplyDeps, { agentId, version, settings }: PushedConfig) {
-  const rollback = await deps.prepareSettings(settings)
+  const prepared = await deps.prepareSettings(settings)
   try {
-    await deps.harness.commit(
-      (tx) => configure(tx, ROOT_CONVERSATION_ID, deps.change(settings)),
-      BACKGROUND_CONTEXT,
-    )
-    // One multi-key put is atomic: the version is written together with the copy it describes.
-    await deps.storage.put({
-      [SHARED_SPACES_KEY]: [...settings.sharedSpaces],
-      [APPLIED_SETTINGS_KEY]: settings,
-      [AGENT_ID_KEY]: agentId,
-      [CONFIG_VERSION_KEY]: version,
+    // Pi, approval rows and version keys share this object's SQLite. Commit the Pi change last
+    // so its in-memory configuration is published only after the other writes can succeed.
+    await deps.storage.transaction(async (transaction) => {
+      prepared?.install()
+      await deps.invalidateApprovals?.(settings)
+      await transaction.put({
+        [SHARED_SPACES_KEY]: [...settings.sharedSpaces],
+        [APPLIED_SETTINGS_KEY]: settings,
+        [AGENT_ID_KEY]: agentId,
+        [CONFIG_VERSION_KEY]: version,
+      })
+      const held = await transaction.get<PushedConfig>(PENDING_CONFIG_KEY)
+      if (held !== undefined && held.version <= version)
+        await transaction.delete(PENDING_CONFIG_KEY)
+      await deps.harness.commit(
+        (tx) => configure(tx, ROOT_CONVERSATION_ID, deps.change(settings)),
+        BACKGROUND_CONTEXT,
+      )
     })
-    await deps.onApplied?.(settings)
   } catch (error) {
-    rollback?.()
+    prepared?.rollback()
     throw error
   }
-  const held = await deps.storage.get<PushedConfig>(PENDING_CONFIG_KEY)
-  if (held !== undefined && held.version <= version) await deps.storage.delete(PENDING_CONFIG_KEY)
 }
 
 /** What catching up with the registry needs, besides applying. */

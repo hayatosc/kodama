@@ -13,6 +13,8 @@ import { searchHistory } from '../../memory/archive/history.ts'
 import type { HistoryResult } from '../../memory/archive/history.ts'
 import { isSkillName } from '../../memory/skills.ts'
 import { useSkill } from '../../memory/store/skills.service.ts'
+import { appliedResult } from '../../memory/store/statements.repository.ts'
+import type { OperationResult } from '../../memory/store/statements.repository.ts'
 import { isTaskSlug } from '../../memory/tasks.ts'
 import {
   listTaskProgress,
@@ -35,9 +37,11 @@ export function memorySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
     parameters: Type.Object({ query: Type.String({ minLength: 1, maxLength: 500 }) }),
     replay: 'safe',
     execute: async ({ query }) => {
+      const spaces = await deps.sharedSpaces()
+      deps.checkToolCall?.()
       const records = await searchMemory(memoryDb(deps.env.MEMORY_DB), {
         query,
-        scopes: readableScopes(deps.agentId(), await deps.sharedSpaces()),
+        scopes: readableScopes(deps.agentId(), spaces),
         forAgent: deps.agentId(),
         now: deps.now?.() ?? Date.now(),
       })
@@ -117,12 +121,15 @@ export function rememberTool(
       content: Type.String({ minLength: 1, maxLength: 2_000 }),
     }),
     replay: 'safe',
-    execute: async ({ content }, _api, context) => {
-      const inputs = await currentRunInputs(await harness(), context)
-      if (!inputs) throw new Error('Remember requires an active execution')
-      // Prefer the latest operator input as the quota/evidence anchor so mixed turns keep operator context.
-      const anchor = inputs.findLast((entry) => operatorInput(entry) !== undefined) ?? inputs.at(-1)
-      const status = await requestRemember(deps, anchor?.id, content)
+    execute: async ({ content }, api, context) => {
+      const status = await requestRemember(deps, String(api.taskId), content, async () => {
+        const inputs = await currentRunInputs(await harness(), context)
+        if (!inputs) throw new Error('Remember requires an active execution')
+        const anchor =
+          inputs.findLast((entry) => operatorInput(entry) !== undefined) ?? inputs.at(-1)
+        if (!anchor) throw new Error('Not saved: no user message to attribute it to')
+        return anchor.id
+      })
       return {
         output: [{ type: 'text', text: `accepted (job ${status.jobId})` }],
         details: { jobId: status.jobId },
@@ -151,6 +158,37 @@ export function skillReadTool(deps: WorkingMemoryDeps): ToolRegistration {
       return { output: [{ type: 'text', text: body }] }
     },
   })
+}
+
+function taskWriteOpId(agentId: string, slug: string, taskId: string): string {
+  return `task:${agentId}:${slug}:${taskId}`
+}
+
+async function taskWriteText(
+  deps: WorkingMemoryDeps,
+  result: OperationResult & { replayed: boolean },
+): Promise<string> {
+  if (result.status === 'applied') {
+    const syncLocalTasks = async () => {
+      await updateLocalTasks(deps, await visibleTasks(memoryDb(deps.env.MEMORY_DB), deps.agentId()))
+    }
+    await (deps.serialize ? deps.serialize(syncLocalTasks) : syncLocalTasks())
+  }
+  return JSON.stringify(result)
+}
+
+/** Resume a committed task_write, including its local prompt refresh, without executing a write. */
+export async function taskWriteReceipt(
+  deps: WorkingMemoryDeps,
+  slug: string,
+  taskId: string,
+): Promise<string | undefined> {
+  if (!isTaskSlug(slug)) return undefined
+  const result = await appliedResult(
+    memoryDb(deps.env.MEMORY_DB),
+    taskWriteOpId(deps.agentId(), slug, taskId),
+  )
+  return result === undefined ? undefined : taskWriteText(deps, { ...result, replayed: true })
 }
 
 /** `task_write`: creates or updates a durable task progress checkpoint across session resets. */
@@ -192,14 +230,16 @@ export function taskWriteTool(
       const inputs = await currentRunInputs(await harness(), context)
       const now = deps.now?.() ?? Date.now()
       const taskId = String(api.taskId)
+      deps.checkToolCall?.()
       const result = await writeTaskProgress(
         db,
         {
-          opId: `task:${deps.agentId()}:${slug}:${taskId}`,
+          opId: taskWriteOpId(deps.agentId(), slug, taskId),
           jobId: taskId,
           runId: String(inputs?.at(-1)?.id ?? taskId),
           actor: deps.agentId(),
           now,
+          ...(deps.checkToolCall && { beforeBatch: deps.checkToolCall }),
         },
         {
           agentId: deps.agentId(),
@@ -211,14 +251,7 @@ export function taskWriteTool(
           ...(revision === undefined ? {} : { revision }),
         },
       )
-      if (result.status !== 'applied') {
-        return { output: [{ type: 'text', text: JSON.stringify(result) }] }
-      }
-      const syncLocalTasks = async () => {
-        await updateLocalTasks(deps, await visibleTasks(db, deps.agentId()))
-      }
-      await (deps.serialize ? deps.serialize(syncLocalTasks) : syncLocalTasks())
-      return { output: [{ type: 'text', text: JSON.stringify(result) }] }
+      return { output: [{ type: 'text', text: await taskWriteText(deps, result) }] }
     },
   })
 }

@@ -4,7 +4,7 @@
  * @module
  */
 import type { ManagementDb } from '../control-plane/db.ts'
-import { parseEnum, parseNullableEnum, prepareQuery } from '../lib/reylo.ts'
+import { parseEnum, parseNullableEnum, prepareQuery, runChanges } from '../lib/reylo.ts'
 import { queries } from './queries/index.ts'
 
 /** Allowed credential kinds stored in `credentials`. */
@@ -110,7 +110,7 @@ export async function findProviderCredential(
   return row === null ? undefined : parseCredentialRow(row)
 }
 
-/** Agents whose current version uses `provider`, other than those being deleted. */
+/** Agents whose desired or applied version uses `provider`, other than those being deleted. */
 export async function listProviderAgents(db: ManagementDb, provider: string) {
   return queries.listProviderAgents.run(db, { provider })
 }
@@ -139,8 +139,26 @@ export function insertCredentialStatement(
     createdAt: number
     expiresAt: number | null
   },
+  requireRevocation = false,
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.insertCredential, params)
+  return prepareQuery(db, queries.insertCredential, {
+    ...params,
+    requireRevocation: requireRevocation ? 1 : 0,
+  })
+}
+
+/** Audit a registration only if the preceding guarded insert created its credential. */
+export function registrationAuditStatement(
+  db: ManagementDb,
+  params: {
+    opId: string
+    at: number
+    source: 'operator' | 'system'
+    credentialId: string
+    detailJson: string
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertRegistrationAudit, params)
 }
 
 /** Attempt to claim an exclusive refresh/modification lease on a credential row. */
@@ -159,6 +177,20 @@ export async function releaseCredentialLease(
   leaseId: string,
 ): Promise<void> {
   await queries.updateReleaseCredentialLease.run(db, { credentialId, leaseId })
+}
+
+/** Release a no-change modifier only if its leased revision is still the provider's active row. */
+export function releaseUnchangedProviderLease(
+  db: ManagementDb,
+  params: {
+    credentialId: string
+    provider: string
+    revision: number
+    leaseId: string
+    now: number
+  },
+): Promise<number> {
+  return runChanges(db, queries.updateReleaseUnchangedProviderLease, params)
 }
 
 /** Prepare a CAS-guarded statement updating an OAuth credential envelope and expiry. */
@@ -208,8 +240,35 @@ export function revokeCredentialStatement(
   db: ManagementDb,
   credentialId: string,
   revokedAt: number,
+  reviewedAgents?: readonly string[],
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.updateRevokeCredential, { credentialId, revokedAt })
+  return prepareQuery(db, queries.updateRevokeCredential, {
+    credentialId,
+    revokedAt,
+    reviewedAgents: reviewedAgents ? JSON.stringify(reviewedAgents.toSorted()) : null,
+  })
+}
+
+/** Audit only the immediately preceding credential update, never a refused or replayed one. */
+export function revocationAuditStatement(
+  db: ManagementDb,
+  params: { credentialId: string; at: number; source: 'operator' | 'system' },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.insertRevocationAudit, params)
+}
+
+/** Unconditional CLI revocation reports only the agents affected by the winning write. */
+export async function revokeWithCoverage(
+  db: ManagementDb,
+  provider: string,
+  params: { credentialId: string; at: number; source: 'operator' | 'system' },
+): Promise<string[] | undefined> {
+  const [coverage, update] = await db.batch<{ agentId: string }>([
+    prepareQuery(db, queries.listProviderAgents, { provider }),
+    revokeCredentialStatement(db, params.credentialId, params.at),
+    revocationAuditStatement(db, params),
+  ])
+  return update?.meta.changes ? coverage?.results.map((row) => row.agentId) : undefined
 }
 
 /** Prepare a statement revoking whatever credential `provider` has, so a new one can replace it. */

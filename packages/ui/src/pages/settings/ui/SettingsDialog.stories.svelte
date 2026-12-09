@@ -1,21 +1,436 @@
 <script module lang="ts">
   import { page } from '$app/state'
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import { userEvent } from 'storybook/test'
+  import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
+  import { tick } from 'svelte'
   import {
     parseSettingsHash,
     settingsHash,
     type SettingsRoute,
   } from '#shared/lib/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { Toaster } from '#shared/ui/toast/index.js'
+  import {
+    adminAgents,
+    agentConfig,
+    audit,
+    consistency,
+    credentials,
+    finishSubscriptionLogin,
+    moveAgent,
+    readCredentials,
+    readUsagePage,
+    registerCredential,
+    renameAgent,
+    rollbackConfig,
+    runConsistency,
+    usage,
+    writeConfig,
+    revokeReviewedCredential,
+  } from '#testing/settings-remote.js'
   import {
     agentRows,
+    auditPage,
+    consistencyReport,
+    credentialIds,
+    credentialRows,
     reauthCredentialRows,
+    refusal,
+    scenario,
     useSettings,
+    usagePage,
     type SettingsScenario,
   } from '#testing/settings.js'
   import { ids } from '#testing/workspace.js'
   import SettingsDialog from './SettingsDialog.svelte'
+  import type { AgentSummary, UsageQuery } from '@kodama/agents/protocol'
+
+  let polled = $state.raw<AgentSummary[]>()
+
+  function observedKodama() {
+    return polled?.find((row) => row.agentId === ids.kodama)
+  }
+
+  function pollChange(id: string, changes: Partial<AgentSummary>) {
+    polled = (polled ?? agentRows).map((row) => (row.agentId === id ? { ...row, ...changes } : row))
+  }
+  let workspaceSaves = $state(0)
+
+  let nextRead: (() => Promise<void>) | undefined
+
+  /** Hold the next response after its contents are fixed, not before its read starts. */
+  function holdNextRead() {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const waiting = fn(() => promise)
+    nextRead = waiting
+    return { waiting, release: resolve }
+  }
+
+  function deliver(): Promise<void> | undefined {
+    const wait = nextRead
+    nextRead = undefined
+    return wait?.()
+  }
+
+  const credentialChanged = fn()
+  const configChanged = fn()
+  const registryChanged = fn()
+
+  async function approveReplacement(canvas: ReturnType<typeof within>, trigger: string) {
+    await userEvent.click(canvas.getByRole('button', { name: trigger }))
+    const dialog = await canvas.findByRole('alertdialog', { name: /置き換えますか/ })
+    await userEvent.click(within(dialog).getByRole('button', { name: '置き換える' }))
+  }
+
+  async function confirmPause(canvas: ReturnType<typeof within>, trigger: HTMLElement) {
+    const dialog = () => canvas.findByRole('alertdialog', { name: 'Kodama を一時停止しますか？' })
+    await userEvent.click(trigger)
+    await expect(await dialog()).toHaveAccessibleDescription(
+      /実行中の処理を止め、待機中の入力を取り下げます。再開しても/,
+    )
+    await userEvent.click(within(await dialog()).getByRole('button', { name: 'キャンセル' }))
+    await expect(moveAgent).not.toHaveBeenCalled()
+    await userEvent.click(trigger)
+    await userEvent.click(within(await dialog()).getByRole('button', { name: '一時停止' }))
+    await waitFor(() =>
+      expect(moveAgent.mock.calls).toEqual([[{ agentId: ids.kodama, action: 'pause' }]]),
+    )
+  }
+
+  /** Complete registration only when the operator has left its form. */
+  function pendingRegistration() {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    registerCredential.mockImplementationOnce(async () => {
+      await promise
+      const [credential] = credentialRows
+      if (!credential) throw new Error('Missing credential')
+      return credential
+    })
+    return resolve
+  }
+
+  /** Each list read captures the committed rows before delivering its response. */
+  function changingCredentials() {
+    useSettings({})
+    const query = credentials()
+    let rows = credentialRows
+    let visible = $state.raw(rows)
+    credentials.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        const answer = rows
+        await deliver()
+        visible = answer
+      },
+    })
+    revokeReviewedCredential.mockImplementationOnce(async ({ credentialId }) => {
+      rows = rows.filter((row) => row.credentialId !== credentialId)
+      return { credentialId, status: 'revoked', affectedAgents: [] }
+    })
+    registerCredential.mockImplementationOnce(async ({ provider }) => {
+      const template = credentialRows[1]
+      if (!template) throw new Error('Missing credential')
+      const registered = { ...template, provider, credentialId: crypto.randomUUID() }
+      rows = [...rows, registered]
+      return registered
+    })
+    credentialChanged.mockClear()
+    return () => {
+      credentials.mockReset()
+      revokeReviewedCredential.mockReset()
+      registerCredential.mockReset()
+    }
+  }
+
+  /** The stale list stays mounted until the revoked coverage response triggers a reread. */
+  function replacedCredential() {
+    useSettings({})
+    revokeReviewedCredential.mockClear()
+    const query = credentials()
+    let visible = $state.raw(credentialRows)
+    credentials.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        visible = scenario.credentials
+      },
+    })
+    return () => credentials.mockReset()
+  }
+
+  /** The mounted query publishes a new version only when read after the simulated save. */
+  function versionAfterSave(committed: () => boolean, versions?: () => AgentSummary | undefined) {
+    useSettings({})
+    const query = agentConfig(ids.kodama)
+    const initial = query.current
+    if (!initial?.config) throw new Error('Missing working agent config')
+    const config = {
+      ...initial.config,
+      version: initial.config.version + 1,
+      settings: { ...initial.config.settings, systemPrompt: 'Updated prompt' },
+      comment: 'Workspace save',
+    }
+    const saved = { ...initial, config, history: [config, ...initial.history] }
+    let current = $state.raw(initial)
+    agentConfig.mockReturnValue({
+      ...query,
+      get current() {
+        return current
+      },
+      refresh: async () => {
+        const next = committed() ? saved : initial
+        const answer = { ...next, agent: { ...next.agent, ...versions?.() } }
+        await deliver()
+        current = answer
+      },
+    })
+    return () => agentConfig.mockReset()
+  }
+
+  const pollListRead = fn()
+  const pollDetailRead = fn()
+
+  function observedRegistry() {
+    useSettings({})
+    polled = agentRows
+    pollListRead.mockClear()
+    pollDetailRead.mockClear()
+    const list = adminAgents()
+    const detail = agentConfig(ids.kodama)
+    const initial = detail.current
+    if (!initial) throw new Error('Missing working agent')
+    let rows = $state.raw(agentRows)
+    let current = $state.raw(initial)
+    adminAgents.mockReturnValue({
+      ...list,
+      get current() {
+        return rows
+      },
+      refresh: async () => {
+        pollListRead()
+        rows = polled ?? []
+      },
+    })
+    agentConfig.mockReturnValue({
+      ...detail,
+      get current() {
+        return current
+      },
+      refresh: async () => {
+        pollDetailRead()
+        current = { ...initial, agent: observedKodama() ?? initial.agent }
+      },
+    })
+    return () => {
+      polled = undefined
+      adminAgents.mockReset()
+      agentConfig.mockReset()
+    }
+  }
+
+  function pendingWorkspaceSave() {
+    workspaceSaves = 0
+    return versionAfterSave(() => workspaceSaves > 0)
+  }
+
+  let configCommitted = false
+  function uncertainConfig() {
+    configChanged.mockClear()
+    writeConfig.mockClear()
+    rollbackConfig.mockClear()
+    configCommitted = false
+    const reset = versionAfterSave(() => configCommitted)
+    return () => {
+      reset()
+      writeConfig.mockReset()
+      rollbackConfig.mockReset()
+    }
+  }
+
+  /** Only the registry list observes the competing rename; the detail read still has the old row. */
+  function changingNames() {
+    useSettings({})
+    registryChanged.mockClear()
+    const query = adminAgents()
+    let visible = $state.raw(agentRows)
+    adminAgents.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        const settled = registryChanged.mock.calls.length
+        if (settled)
+          visible = agentRows.map((row) =>
+            row.agentId === ids.kodama
+              ? {
+                  ...row,
+                  displayName: settled === 1 ? 'Confirmed' : 'More recent',
+                  updatedAt: row.updatedAt + settled * 10,
+                }
+              : row,
+          )
+        else visible = scenario.agents
+      },
+    })
+    renameAgent.mockClear()
+    return () => {
+      adminAgents.mockReset()
+      renameAgent.mockReset()
+    }
+  }
+
+  /** A report stored by this check or another tab is visible only after a read. */
+  function changingReport() {
+    useSettings({ consistency: null })
+    const query = consistency()
+    let visible = $state.raw<SettingsScenario['consistency']>(null)
+    consistency.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        visible = scenario.consistency
+      },
+    })
+    return () => consistency.mockReset()
+  }
+
+  function consistencyRepair(loseReceipt: boolean) {
+    const resetReport = changingReport()
+    runConsistency.mockClear()
+    registryChanged.mockClear()
+    const query = adminAgents()
+    let stored = agentRows
+    let visible = $state.raw(agentRows)
+    adminAgents.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        visible = stored
+      },
+    })
+    runConsistency.mockImplementationOnce(async () => {
+      stored = agentRows.map((row) =>
+        row.agentId === ids.research
+          ? { ...row, appliedVersion: row.desiredVersion, pending: false }
+          : row,
+      )
+      scenario.consistency = consistencyReport
+      if (loseReceipt) throw new Error('Lost check receipt')
+      return consistencyReport
+    })
+    return () => {
+      resetReport()
+      adminAgents.mockReset()
+      runConsistency.mockReset()
+    }
+  }
+
+  /** Simulate Back and wait for the native dialog before Forward restores its URL. */
+  async function leaveSettings(dialog: HTMLElement): Promise<URL> {
+    const url = new URL(page.url.href)
+    const closed = new Promise((resolve) =>
+      dialog.addEventListener('close', resolve, { once: true }),
+    )
+    page.url = new URL('/', url)
+    await closed
+    return url
+  }
+
+  /** A settled page is reused by argument until that particular page is refreshed. */
+  function pagedUsage() {
+    useSettings({ usageIncomplete: true })
+    const [group] = usagePage(true).groups
+    if (!group) throw new Error('Missing usage group')
+    const base = group
+    function report({ from, groupBy, cursor }: UsageQuery) {
+      const incomplete = scenario.usageIncomplete
+      const key = `${from}/${groupBy}/${cursor ?? (incomplete ? 'previous' : 'current')}`
+      return {
+        groups: [{ ...base, key, attempts: incomplete ? 10 : 20 }],
+        nextCursor: !cursor ? 'boundary' : cursor === 'boundary' && incomplete ? 'old tail' : null,
+        freshness: usagePage(incomplete).freshness,
+      }
+    }
+    async function readPage(request: UsageQuery) {
+      const answer = report(request)
+      await deliver()
+      return answer
+    }
+    readUsagePage.mockImplementation(readPage)
+    function resource(request: UsageQuery) {
+      let current = $state.raw(report(request))
+      // SvelteKit refreshes sharing a cache entry settle on its next delivered value.
+      let pending: ReturnType<typeof Promise.withResolvers<void>> | undefined
+      return {
+        get current() {
+          return current
+        },
+        error: undefined,
+        loading: false,
+        refresh: () => {
+          pending ??= Promise.withResolvers<void>()
+          void readPage(request).then((answer) => {
+            current = answer
+            pending?.resolve()
+            pending = undefined
+          })
+          return pending.promise
+        },
+      }
+    }
+    const cache: Record<string, ReturnType<typeof resource> | undefined> = {}
+    usage.mockImplementation((request) => {
+      const key = JSON.stringify(request)
+      return (cache[key] ??= resource(request))
+    })
+    return () => {
+      usage.mockReset()
+      readUsagePage.mockReset()
+    }
+  }
+
+  /** Two rows per read, with one new entry after a workspace save. */
+  function pagedAudit() {
+    useSettings({})
+    workspaceSaves = 0
+    credentialChanged.mockClear()
+    const query = audit({})
+    function pageBefore(before = Infinity) {
+      const rows = auditPage.entries
+        .slice(workspaceSaves || credentialChanged.mock.calls.length ? 0 : 1)
+        .map((row, i) =>
+          credentialChanged.mock.calls.length && !i
+            ? { ...row, action: 'credential.put' as const }
+            : row,
+        )
+        .filter((row) => row.seq < before)
+      const entries = rows.slice(0, 2)
+      return { entries, nextCursor: rows.length > 2 ? (entries.at(-1)?.seq ?? null) : null }
+    }
+    let first = $state.raw(pageBefore())
+    audit.mockImplementation(({ before }) => ({
+      ...query,
+      get current() {
+        return before === undefined ? first : pageBefore(before)
+      },
+      refresh: async () => {
+        const answer = pageBefore()
+        await deliver()
+        first = answer
+      },
+    }))
+    return () => audit.mockReset()
+  }
 
   const viewports = {
     desktop: { name: 'Desktop', styles: { width: '1440px', height: '900px' }, type: 'desktop' },
@@ -68,7 +483,14 @@
         設定を開く
       </Button>
     {/if}
-    <SettingsDialog />
+    <SettingsDialog
+      observedAgents={polled}
+      {workspaceSaves}
+      oncredentialchange={credentialChanged}
+      onconfigchange={configChanged}
+      onregistrychange={registryChanged}
+    />
+    <Toaster />
   </div>
 {/snippet}
 
@@ -107,6 +529,187 @@
 </Story>
 
 <Story
+  name="Keep agent draft across sections"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const editor = () => canvas.findByRole('textbox', { name: '設定（JSON）' })
+    const name = () => canvas.getByRole('textbox', { name: '名前' })
+    const slug = () => canvas.getByRole('textbox', { name: 'スラッグ' })
+    await userEvent.clear(name())
+    await userEvent.type(name(), 'Unfinished rename')
+    await userEvent.clear(slug())
+    await userEvent.type(slug(), 'unfinished-slug')
+    await userEvent.clear(await editor())
+    await userEvent.type(await editor(), 'unfinished')
+    await userEvent.type(canvas.getByRole('textbox', { name: 'メモ' }), 'operator memo')
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'writer' }))
+    await expect(name()).toHaveValue('writer')
+    await expect(slug()).toHaveValue('writer')
+    await expect(await editor()).not.toHaveValue('unfinished')
+    await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('')
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェントの一覧へ戻る' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
+    await expect(name()).toHaveValue('Unfinished rename')
+    await expect(slug()).toHaveValue('unfinished-slug')
+    await expect(await editor()).toHaveValue('unfinished')
+    await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('operator memo')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Refresh cached agent detail from the list"
+  asChild
+  beforeEach={pendingWorkspaceSave}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('設定（バージョン 3）')
+    await leaveSettings(canvas.getByRole('dialog'))
+    workspaceSaves++
+    await userEvent.click(await canvas.findByRole('button', { name: '設定を開く' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
+    await canvas.findByText('設定（バージョン 4）')
+    await expect(canvas.getByDisplayValue(/Updated prompt/)).toHaveAccessibleName('設定（JSON）')
+    await expect(canvas.getByRole('row', { name: /^4 .*Workspace save/ })).toBeVisible()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Observed registry refreshes list and lifecycle actions"
+  asChild
+  beforeEach={observedRegistry}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    const research = within(await canvas.findByRole('row', { name: /^research / }))
+    await waitFor(() => expect(research.getByText('1 / 2（適用待ち）')).toBeVisible())
+    pollChange(ids.research, { appliedVersion: 2, pending: false })
+    await research.findByText('2 / 2')
+    await userEvent.click(canvas.getByRole('link', { name: 'Kodama' }))
+    const name = await canvas.findByRole('textbox', { name: '名前' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Rename draft')
+    const editor = canvas.getByRole('textbox', { name: '設定（JSON）' })
+    await userEvent.clear(editor)
+    await userEvent.type(editor, 'Config draft')
+    const memo = canvas.getByRole('textbox', { name: 'メモ' })
+    await userEvent.type(memo, 'Memo draft')
+    pollDetailRead.mockClear()
+    pollChange(ids.kodama, { status: 'paused', updatedAt: Date.now() })
+    await canvas.findByRole('button', { name: '再開' })
+    await expect(canvas.queryByRole('button', { name: '一時停止' })).not.toBeInTheDocument()
+    await expect(pollDetailRead).toHaveBeenCalledOnce()
+    await expect(name).toHaveValue('Rename draft')
+    await expect(editor).toHaveValue('Config draft')
+    await expect(memo).toHaveValue('Memo draft')
+    pollChange(ids.writer, { status: 'active' })
+    await tick()
+    await expect(pollDetailRead).toHaveBeenCalledOnce()
+    pollListRead.mockClear()
+    polled = polled?.map((row) => ({ ...row }))
+    await tick()
+    await expect(pollListRead).not.toHaveBeenCalled()
+    await expect(pollDetailRead).toHaveBeenCalledOnce()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Observed versions refresh a dirty detail"
+  asChild
+  beforeEach={() => {
+    polled = agentRows
+    const reset = versionAfterSave(() => observedKodama()?.desiredVersion === 4, observedKodama)
+    return () => {
+      polled = undefined
+      reset()
+    }
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const editor = await canvas.findByRole('textbox', { name: '設定（JSON）' })
+    const memo = canvas.getByRole('textbox', { name: 'メモ' })
+    await userEvent.clear(editor)
+    await userEvent.type(editor, 'unsaved')
+    await userEvent.type(memo, 'operator memo')
+    const desired = holdNextRead()
+    try {
+      pollChange(ids.kodama, { desiredVersion: 4, appliedVersion: 3 })
+      await waitFor(() => expect(desired.waiting).toHaveBeenCalledOnce())
+      pollChange(ids.kodama, { desiredVersion: 4, appliedVersion: 4 })
+      await tick()
+    } finally {
+      desired.release()
+    }
+    await canvas.findByText('適用済み 4 / 最新 4')
+    await canvas.findByText('設定がバージョン 4 に更新されています')
+    await canvas.findByRole('row', { name: /^4 .*Workspace save/ })
+    await expect(editor).toHaveValue('unsaved')
+    await expect(memo).toHaveValue('operator memo')
+    await canvas.findByText('設定（バージョン 3）')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Leave and restore agent detail"
+  asChild
+  beforeEach={pendingWorkspaceSave}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas, canvasElement }) => {
+    const detail = new URL(page.url.href)
+    const editor = await canvas.findByRole('textbox', { name: '設定（JSON）' })
+    await userEvent.clear(editor)
+    await userEvent.type(editor, 'unsaved')
+    await userEvent.click(canvas.getByRole('button', { name: 'アーカイブ' }))
+    await canvas.findByRole('alertdialog')
+
+    // The mock URL follows Back and then Forward, as it does in the workspace.
+    const outer = canvas.getByRole('dialog', { hidden: true })
+    const closed = new Promise((resolve) =>
+      outer.addEventListener('close', resolve, { once: true }),
+    )
+    page.url = new URL('/', detail)
+    await closed
+    await waitFor(() => expect(canvasElement.querySelector('dialog:modal')).toBeNull())
+    const workspace = await canvas.findByRole('button', { name: '設定を開く' })
+    workspace.focus()
+    await expect(workspace).toHaveFocus()
+    const forward = holdNextRead()
+    page.url = detail
+    await waitFor(() => expect(forward.waiting).toHaveBeenCalledOnce())
+    const committed = holdNextRead()
+    workspaceSaves++
+    await tick()
+    try {
+      await expect(committed.waiting).not.toHaveBeenCalled()
+      forward.release()
+      await waitFor(() => expect(committed.waiting).toHaveBeenCalledOnce())
+    } finally {
+      forward.release()
+      committed.release()
+    }
+    await canvas.findByText(/設定がバージョン .* に更新されています/)
+    await expect(await canvas.findByRole('textbox', { name: '設定（JSON）' })).toHaveValue(
+      'unsaved',
+    )
+    await waitFor(() => expect(canvasElement.querySelectorAll('dialog:modal')).toHaveLength(1))
+    await expect(canvasElement.querySelector('dialog[role="alertdialog"]:modal')).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Agent pending"
   asChild
   beforeEach={data()}
@@ -132,6 +735,43 @@
 </Story>
 
 <Story
+  name="Registry deletion hides stale configuration"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    const query = adminAgents()
+    let visible = $state.raw(agentRows)
+    adminAgents.mockReturnValue({
+      ...query,
+      get current() {
+        return visible
+      },
+      refresh: async () => {
+        visible = scenario.agents
+      },
+    })
+    return () => adminAgents.mockReset()
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    await canvas.findByLabelText('設定（JSON）')
+    for (const status of ['deleting', 'deleted'] as const) {
+      const url = await leaveSettings(canvas.getByRole('dialog'))
+      scenario.agents = agentRows.map((row) =>
+        row.agentId === ids.kodama ? { ...row, status, updatedAt: row.updatedAt + 1 } : row,
+      )
+      page.url = url
+      await canvas.findByText(status === 'deleting' ? '削除予定です' : '削除済み')
+      await expect(canvas.queryByLabelText('名前')).toBeNull()
+      await expect(canvas.queryByLabelText('設定（JSON）')).toBeNull()
+      await expect(canvas.queryByRole('button', { name: 'この内容に戻す' })).toBeNull()
+    }
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Credentials"
   asChild
   beforeEach={data()}
@@ -143,6 +783,192 @@
           'One credential per provider, with its state, last use, and expiry. Registering a key for a provider replaces its credential; the one it replaced is not listed.',
       },
     },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Credential list catches up after overlapping changes"
+  asChild
+  beforeEach={changingCredentials}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const list = within(await canvas.findByRole('region', { name: '登録済みの認証情報' }))
+    const revoked = await list.findByRole('row', { name: /anthropic/ })
+    await userEvent.click(within(revoked).getByRole('button', { name: '失効' }))
+    const confirm = within(await canvas.findByRole('alertdialog')).getByRole('button', {
+      name: '失効',
+    })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    const old = holdNextRead()
+    try {
+      await userEvent.click(confirm)
+      await waitFor(() => expect(old.waiting).toHaveBeenCalledOnce())
+      const provider = canvas.getByRole('textbox', { name: '提供元' })
+      await userEvent.clear(provider)
+      await userEvent.type(provider, 'another')
+      await userEvent.type(canvas.getByLabelText('キー'), 'storybook-only')
+      await userEvent.click(canvas.getByRole('button', { name: '登録' }))
+      await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBeNull()
+      await waitFor(() => expect(credentialChanged).toHaveBeenCalledTimes(2))
+    } finally {
+      old.release()
+    }
+    await expect(await list.findByRole('row', { name: /another/ })).toBeVisible()
+    await expect(list.queryByRole('row', { name: /anthropic/ })).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Approve the credential reviewed before a concurrent replacement"
+  asChild
+  beforeEach={() => {
+    const reset = replacedCredential()
+    registerCredential.mockClear()
+    return () => {
+      registerCredential.mockReset()
+      reset()
+    }
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const key = await canvas.findByLabelText('キー')
+    await userEvent.type(key, 'storybook-only')
+    const trigger = canvas.getByRole('button', { name: 'API キーで置き換える' })
+    await userEvent.click(trigger)
+    const review = within(await canvas.findByRole('alertdialog', { name: /openai/ }))
+    await expect(review.getByText(/サブスクリプションを失効させます/)).toBeVisible()
+    await expect(review.queryByText(/storybook-only/)).toBeNull()
+    await expect(registerCredential).not.toHaveBeenCalled()
+    await userEvent.click(review.getByRole('button', { name: 'キャンセル' }))
+    await expect(key).toHaveValue('storybook-only')
+    await expect(registerCredential).not.toHaveBeenCalled()
+    await userEvent.click(trigger)
+    const original = await canvas.findByRole('alertdialog', { name: /openai/ })
+    const changed = '019abf00-0000-7000-8000-0000000000ca'
+    scenario.credentials = credentialRows.map((row) =>
+      row.credentialId === credentialIds.openai
+        ? { ...row, credentialId: changed, kind: 'api_key' }
+        : row,
+    )
+    await credentials().refresh()
+    await expect(original).toHaveTextContent('サブスクリプションを失効させます')
+    registerCredential.mockRejectedValueOnce(new Error('credential_changed'))
+    await userEvent.click(within(original).getByRole('button', { name: '置き換える' }))
+    await canvas.findByText('認証情報が変わったため登録しませんでした')
+    await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBe(
+      credentialIds.openai,
+    )
+    await expect(key).toHaveValue('storybook-only')
+    await userEvent.click(trigger)
+    const fresh = await canvas.findByRole('alertdialog', { name: /openai/ })
+    await expect(fresh).toHaveTextContent('API キーを失効させます')
+    await userEvent.click(within(fresh).getByRole('button', { name: '置き換える' }))
+    await canvas.findByText('認証情報を登録しました')
+    await expect(registerCredential.mock.lastCall?.[0].expectedCredentialId).toBe(changed)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Registration commits after closing settings"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    credentialChanged.mockClear()
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const commit = pendingRegistration()
+    await userEvent.type(await canvas.findByLabelText('キー'), 'storybook-only')
+    await approveReplacement(canvas, 'API キーで置き換える')
+    page.url = new URL('/', page.url.href)
+    await canvas.findByRole('button', { name: '設定を開く' })
+    await expect(credentialChanged).not.toHaveBeenCalled()
+    commit()
+    await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Retry an uncertain registration after leaving the form"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    registerCredential.mockClear()
+    credentialChanged.mockClear()
+    return () => registerCredential.mockReset()
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const pending = Promise.withResolvers<never>()
+    registerCredential.mockReturnValueOnce(pending.promise)
+    const key = () => canvas.findByLabelText('キー')
+    await userEvent.type(await key(), 'storybook-only')
+    await approveReplacement(canvas, 'API キーで置き換える')
+    await waitFor(() => expect(registerCredential).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    pending.reject(new Error('Registration response lost'))
+    await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
+    await expect(await key()).toHaveValue('')
+    const revoked = credentialRows.find((row) => row.status === 'revoked')
+    if (!revoked) throw new Error('Missing revoked receipt')
+    registerCredential.mockResolvedValueOnce(revoked)
+    await userEvent.type(await key(), 'storybook-only')
+    await approveReplacement(canvas, 'API キーで置き換える')
+    await waitFor(() => expect(credentialChanged).toHaveBeenCalledTimes(2))
+    await canvas.findByText('以前に登録しましたが、すでに置き換えられたか失効しています')
+    await expect(canvas.queryByText('認証情報を登録しました')).toBeNull()
+    const [first, retry] = registerCredential.mock.calls
+    await expect(first?.[0].requestId).toBeTruthy()
+    await expect(retry?.[0].requestId).toBe(first?.[0].requestId)
+    await expect(await key()).toHaveValue('')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Closing settings forgets credential inputs"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    registerCredential.mockClear()
+    return () => registerCredential.mockReset()
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas, canvasElement }) => {
+    const credentialsUrl = new URL(page.url.href)
+    const key = () => canvas.findByLabelText('キー')
+    const callback = () => canvas.findByRole('textbox', { name: /リダイレクト/ })
+    registerCredential.mockRejectedValueOnce(new Error('Lost registration receipt'))
+    await userEvent.type(await key(), 'storybook-only')
+    await approveReplacement(canvas, 'API キーで置き換える')
+    await canvas.findByText('認証情報を登録できたか分かりません')
+    await userEvent.click(canvas.getByRole('button', { name: 'ログイン' }))
+    await userEvent.type(await callback(), 'http://127.0.0.1:1455/auth/callback?code=storybook')
+    await expect(canvas.getByRole('button', { name: 'ログインして置き換える' })).toBeEnabled()
+    // Back and Forward change the URL without calling the dialog's close handler.
+    page.url = new URL('/', credentialsUrl)
+    await waitFor(() => expect(canvasElement.querySelector('input[name="secret"]')).toBeNull())
+    await expect(canvasElement.querySelector('input[name="callbackUrl"]')).toBeNull()
+    page.url = credentialsUrl
+    await expect(await callback()).toHaveValue('')
+    await expect(await key()).toHaveValue('')
+    await expect(canvas.getByRole('button', { name: 'ログインして置き換える' })).toBeDisabled()
+    await expect(canvas.getByRole('button', { name: 'API キーで置き換える' })).toBeDisabled()
+    await userEvent.type(await key(), 'storybook-only')
+    await approveReplacement(canvas, 'API キーで置き換える')
+    await canvas.findByText('認証情報を登録しました')
+    const [first, retry] = registerCredential.mock.calls
+    await expect(retry).toEqual(first)
   }}
 >
   {@render screen()}
@@ -209,6 +1035,98 @@
 </Story>
 
 <Story
+  name="Switch credential review before the previous close arrives"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    revokeReviewedCredential.mockClear()
+    const trigger = (provider: RegExp) =>
+      within(canvas.getByRole('row', { name: provider })).getByRole('button', {
+        name: '失効',
+      })
+    const next = trigger(/openai/)
+    await userEvent.click(trigger(/anthropic/))
+    const first = await canvas.findByRole('alertdialog', { name: /anthropic/ })
+    const closed = new Promise((resolve) =>
+      first.addEventListener('close', resolve, { once: true }),
+    )
+    // Dispatch both commands in the same task, before the native close event can run.
+    within(first).getByRole('button', { name: 'キャンセル' }).click()
+    next.click()
+    await closed
+    const second = await canvas.findByRole('alertdialog', { name: /openai/ })
+    const confirm = within(second).getByRole('button', { name: '失効' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await expect(revokeReviewedCredential).not.toHaveBeenCalled()
+    await userEvent.click(confirm)
+    await expect(revokeReviewedCredential).toHaveBeenCalledOnce()
+    await expect(revokeReviewedCredential).toHaveBeenCalledWith({
+      credentialId: credentialIds.openai,
+      reviewedAgents: [ids.kodama, ids.research, ids.writer],
+    })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Refresh a pinned credential list on entry from audit"
+  asChild
+  beforeEach={replacedCredential}
+  parameters={at({ section: 'audit' })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('credential.put')
+    const template = credentialRows[1]
+    if (!template) throw new Error('Missing credential')
+    scenario.credentials = [
+      ...credentialRows,
+      { ...template, provider: 'another', credentialId: crypto.randomUUID() },
+    ]
+    await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
+    await waitFor(() => expect(canvas.getByRole('row', { name: /another/ })).toBeVisible())
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Review a replacement before revoking"
+  asChild
+  beforeEach={replacedCredential}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const list = within(await canvas.findByRole('region', { name: '登録済みの認証情報' }))
+    const row = await list.findByRole('row', { name: /anthropic/ })
+    const old = credentialRows.find((credential) => credential.provider === 'anthropic')
+    if (!old) throw new Error('Missing credential')
+    const replacement = { ...old, credentialId: crypto.randomUUID(), createdAt: Date.now() }
+    scenario.credentials = [replacement, { ...old, status: 'revoked' }]
+    await userEvent.click(within(row).getByRole('button', { name: '失効' }))
+    await waitFor(() => expect(row).not.toBeInTheDocument())
+    await expect(canvas.queryByRole('alertdialog')).toBeNull()
+    await waitFor(() =>
+      expect(canvas.getByText('この認証情報はすでに失効しています')).toBeVisible(),
+    )
+    await expect(revokeReviewedCredential).not.toHaveBeenCalled()
+    const fresh = await list.findByRole('row', { name: /anthropic/ })
+    await userEvent.click(within(fresh).getByRole('button', { name: '失効' }))
+    const confirm = within(await canvas.findByRole('alertdialog')).getByRole('button', {
+      name: '失効',
+    })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await userEvent.click(confirm)
+    await expect(revokeReviewedCredential).toHaveBeenCalledOnce()
+    await expect(revokeReviewedCredential).toHaveBeenCalledWith({
+      credentialId: replacement.credentialId,
+      reviewedAgents: [],
+    })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Revoke impact read failed"
   asChild
   beforeEach={data({ failing: ['credentialCoverage'] })}
@@ -235,6 +1153,125 @@
 </Story>
 
 <Story
+  name="Restore paged usage after ingestion"
+  asChild
+  beforeEach={pagedUsage}
+  parameters={at({ section: 'usage' })}
+  play={async ({ canvas }) => {
+    await fireEvent.input(await canvas.findByLabelText('開始日（UTC）'), {
+      target: { value: '2026-11-01' },
+    })
+    await fireEvent.input(canvas.getByLabelText('終了日（UTC、この日を含まない）'), {
+      target: { value: '2026-12-01' },
+    })
+    await userEvent.selectOptions(canvas.getByRole('combobox'), 'model')
+    const more = () => canvas.getByRole('button', { name: 'さらに読み込む' })
+    await userEvent.click(more())
+    await expect(await canvas.findByRole('row', { name: /model\/boundary/ })).toHaveTextContent(
+      '10',
+    )
+    const url = await leaveSettings(canvas.getByRole('dialog'))
+    scenario.usageIncomplete = false
+    const forward = holdNextRead()
+    page.url = url
+    try {
+      await waitFor(() => expect(forward.waiting).toHaveBeenCalledOnce())
+      await expect(more()).toBeDisabled()
+      await expect(canvas.queryByText('2026-11-01/model/boundary')).toBeNull()
+    } finally {
+      forward.release()
+    }
+    await canvas.findByText('2026-11-01/model/current')
+    await expect(canvas.getByLabelText('終了日（UTC、この日を含まない）')).toHaveValue('2026-12-01')
+    await expect(canvas.queryByText('集計が完了していません')).toBeNull()
+    const continuation = holdNextRead()
+    try {
+      await userEvent.click(more())
+      await waitFor(() => expect(continuation.waiting).toHaveBeenCalledOnce())
+      await expect(canvas.queryByText('2026-11-01/model/boundary')).toBeNull()
+      await expect(more()).toBeDisabled()
+    } finally {
+      continuation.release()
+    }
+    const refreshed = await canvas.findByRole('row', { name: /model\/boundary/ })
+    await expect(within(refreshed).getByRole('cell', { name: '20' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'さらに読み込む' })).toBeNull()
+    await expect(canvas.getAllByRole('row')).toHaveLength(3)
+    await leaveSettings(canvas.getByRole('dialog'))
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Ignore a late usage page after a filter change"
+  asChild
+  beforeEach={pagedUsage}
+  parameters={at({ section: 'usage' })}
+  play={async ({ canvas }) => {
+    const more = await canvas.findByRole('button', { name: 'さらに読み込む' })
+    await waitFor(() => expect(more).toBeEnabled())
+    const old = holdNextRead()
+    try {
+      await userEvent.click(more)
+      await waitFor(() => expect(old.waiting).toHaveBeenCalledOnce())
+      await userEvent.selectOptions(canvas.getByRole('combobox'), 'model')
+      await userEvent.click(canvas.getByRole('button', { name: 'さらに読み込む' }))
+      await canvas.findByRole('row', { name: /model\/boundary/ })
+    } finally {
+      old.release()
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'さらに読み込む' }))
+    await canvas.findByRole('row', { name: /model\/old tail/ })
+    await expect(canvas.getAllByRole('row')).toHaveLength(4)
+    await expect(canvas.queryByRole('row', { name: /day\/boundary/ })).toBeNull()
+    await leaveSettings(canvas.getByRole('dialog'))
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Overlapping reads of the same usage cursor across reopen"
+  asChild
+  beforeEach={pagedUsage}
+  parameters={at({ section: 'usage' })}
+  play={async ({ canvas }) => {
+    const more = () => canvas.getByRole('button', { name: 'さらに読み込む' })
+    await waitFor(() => expect(more()).toBeEnabled())
+    const old = holdNextRead()
+    try {
+      await userEvent.click(more())
+      await waitFor(() => expect(old.waiting).toHaveBeenCalledOnce())
+      const url = await leaveSettings(canvas.getByRole('dialog'))
+      scenario.usageIncomplete = false
+      page.url = url
+      await canvas.findByRole('row', { name: /day\/current/ })
+      await waitFor(() => expect(more()).toBeEnabled())
+      const fresh = holdNextRead()
+      try {
+        await userEvent.click(more())
+        await waitFor(() => expect(fresh.waiting).toHaveBeenCalledOnce())
+        old.release()
+        // Flush the old response and all of its continuations while the new response is held.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        await expect(canvas.queryByRole('row', { name: /day\/boundary/ })).toBeNull()
+        await expect(more()).toBeDisabled()
+      } finally {
+        fresh.release()
+      }
+      const row = await canvas.findByRole('row', { name: /day\/boundary/ })
+      await waitFor(() => expect(within(row).getByRole('cell', { name: '20' })).toBeVisible())
+      await expect(canvas.queryByRole('button', { name: 'さらに読み込む' })).toBeNull()
+    } finally {
+      old.release()
+    }
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Usage incomplete"
   asChild
   beforeEach={data({ usageIncomplete: true })}
@@ -254,7 +1291,196 @@
   {@render screen()}
 </Story>
 
+<Story
+  name="Restore paged audit after a workspace save"
+  asChild
+  beforeEach={pagedAudit}
+  parameters={at({ section: 'audit' })}
+  play={async ({ canvas }) => {
+    const auditUrl = new URL(page.url.href)
+    const more = () => canvas.findByRole('button', { name: 'さらに読み込む' })
+    await userEvent.click(await more())
+    await canvas.findByText('credential.put')
+    const dialog = canvas.getByRole('dialog')
+    const closed = new Promise((resolve) =>
+      dialog.addEventListener('close', resolve, { once: true }),
+    )
+    page.url = new URL('/', auditUrl)
+    await closed
+    await canvas.findByRole('button', { name: '設定を開く' })
+    const forward = holdNextRead()
+    page.url = auditUrl
+    await waitFor(() => expect(forward.waiting).toHaveBeenCalledOnce())
+    const committed = holdNextRead()
+    workspaceSaves++
+    await tick()
+    try {
+      await expect(committed.waiting).not.toHaveBeenCalled()
+      await expect(await more()).toBeDisabled()
+      forward.release()
+      await waitFor(() => expect(committed.waiting).toHaveBeenCalledOnce())
+      await expect(await more()).toBeDisabled()
+    } finally {
+      forward.release()
+      committed.release()
+    }
+    await canvas.findByText('config.update')
+    await expect(canvas.queryByText('credential.put')).toBeNull()
+    await expect(canvas.queryByText('agent.pause')).toBeNull()
+    await userEvent.click(await more())
+    await canvas.findByText('agent.pause')
+    await canvas.findByText('credential.put')
+    await expect(canvas.getAllByRole('row')).toHaveLength(5)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Registration commits after navigating to Audit"
+  asChild
+  beforeEach={pagedAudit}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const commit = pendingRegistration()
+    await userEvent.type(await canvas.findByLabelText('キー'), 'storybook-only')
+    await approveReplacement(canvas, 'API キーで置き換える')
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'さらに読み込む' }))
+    await expect(await canvas.findByText('credential.put')).toBeVisible()
+    await expect(canvas.getAllByRole('row')).toHaveLength(4)
+    commit()
+    await waitFor(() => expect(canvas.getAllByRole('row')).toHaveLength(3))
+    await expect(canvas.getAllByRole('row')[1]).toHaveTextContent('credential.put')
+    await expect(canvas.queryByText('agent.pause')).toBeNull()
+    await expect(credentialChanged).toHaveBeenCalledOnce()
+  }}
+>
+  {@render screen()}
+</Story>
+
 <Story name="Consistency" asChild beforeEach={data()} parameters={at({ section: 'consistency' })}>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Report facts distinguish unregistered agents from unavailable names"
+  asChild
+  beforeEach={data({
+    failing: ['adminAgents'],
+    consistency: {
+      ...consistencyReport,
+      counts: { ...consistencyReport.counts, orphan_memory: 1 },
+      findings: [
+        ...consistencyReport.findings,
+        {
+          agentId: 'missing-owner',
+          check: 'orphan_memory',
+          detail: 'unregistered',
+          facts: { agentStatus: 'unregistered' },
+          action: 'reported',
+        },
+      ],
+    },
+  })}
+  parameters={at({ section: 'consistency' })}
+  play={async ({ canvas }) => {
+    const drift = await canvas.findByRole('row', { name: /再適用済み/ })
+    await waitFor(() => expect(within(drift).getByText('名前を取得できません')).toBeVisible())
+    const orphan = canvas.getByRole('row', { name: /所有者のいない記憶/ })
+    await expect(within(orphan).getByText('未登録のエージェント')).toBeVisible()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Distinguish a failed check from a clean result"
+  asChild
+  beforeEach={changingReport}
+  parameters={at({ section: 'consistency' })}
+  play={async ({ canvas }) => {
+    const clean = {
+      ...consistencyReport,
+      counts: { ...consistencyReport.counts, credential_status: 0, version_drift: 0 },
+      findings: [],
+    }
+    const url = await leaveSettings(await canvas.findByRole('dialog'))
+    scenario.consistency = { ...clean, complete: false, failed: ['orphan_memory'] }
+    page.url = url
+    await canvas.findByText('失敗したチェックがあります')
+    await waitFor(() => expect(canvas.getByText('所有者のいない記憶 不明')).toBeVisible())
+    await expect(canvas.queryByText('所有者のいない記憶 0')).toBeNull()
+    await expect(canvas.getByText('未適用の設定 0')).toBeVisible()
+    await expect(canvas.queryByText('不整合は見つかりませんでした。')).toBeNull()
+    await leaveSettings(canvas.getByRole('dialog'))
+    scenario.consistency = clean
+    page.url = url
+    await waitFor(() => expect(canvas.getByText('不整合は見つかりませんでした。')).toBeVisible())
+    await expect(canvas.getByText('所有者のいない記憶 0')).toBeVisible()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Restore report after an external consistency check"
+  asChild
+  beforeEach={changingReport}
+  parameters={at({ section: 'consistency' })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('まだチェックしていません')
+    const url = await leaveSettings(canvas.getByRole('dialog'))
+    scenario.consistency = consistencyReport
+    page.url = url
+    await canvas.findByText('再適用済み')
+    await expect(runConsistency).not.toHaveBeenCalled()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Consistency repair refreshes agent versions"
+  asChild
+  beforeEach={() => consistencyRepair(false)}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('1 / 2（適用待ち）')
+    await userEvent.click(canvas.getByRole('button', { name: '整合性' }))
+    await userEvent.click(await canvas.findByRole('button', { name: '今すぐチェック' }))
+    await canvas.findByText('チェックしました')
+    await expect(registryChanged).toHaveBeenCalledOnce()
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    const row = await canvas.findByRole('row', { name: /research/ })
+    await expect(within(row).getByText('2 / 2')).toBeVisible()
+    await userEvent.click(within(row).getByRole('link', { name: 'research' }))
+    // The detail query still has 1/2 at the identical timestamp and desired version.
+    await canvas.findByText('適用済み 2 / 最新 2')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Lost consistency receipt reconciles the repair"
+  asChild
+  beforeEach={() => consistencyRepair(true)}
+  parameters={at({ section: 'consistency' })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('まだチェックしていません')
+    await userEvent.click(canvas.getByRole('button', { name: '今すぐチェック' }))
+    await canvas.findByText('チェックが完了したか分かりません')
+    await canvas.findByText('再適用済み')
+    await expect(registryChanged).toHaveBeenCalledOnce()
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    const row = await canvas.findByRole('row', { name: /research/ })
+    await expect(within(row).getByText('2 / 2')).toBeVisible()
+    await userEvent.click(within(row).getByRole('link', { name: 'research' }))
+    await canvas.findByText('適用済み 2 / 最新 2')
+    await expect(runConsistency).toHaveBeenCalledOnce()
+  }}
+>
   {@render screen()}
 </Story>
 
@@ -323,6 +1549,410 @@
   beforeEach={data()}
   globals={{ viewport: { value: 'phone', isRotated: false } }}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Replay an unconfirmed config save"
+  asChild
+  beforeEach={uncertainConfig}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const pending = Promise.withResolvers<never>()
+    writeConfig.mockReturnValueOnce(pending.promise)
+    const editor = () => canvas.findByRole('textbox', { name: '設定（JSON）' })
+    // Trailing whitespace keeps the JSON valid while making the operator's edit observable.
+    const original = await editor()
+    if (!(original instanceof HTMLTextAreaElement)) throw new Error('Missing JSON editor')
+    const json = `${original.value} `
+    await userEvent.type(original, '{End} ')
+    await userEvent.type(canvas.getByRole('textbox', { name: 'メモ' }), 'keep memo')
+    const save = () => canvas.getByRole('button', { name: '新しいバージョンとして保存' })
+    await userEvent.click(save())
+    await waitFor(() => expect(writeConfig).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    configCommitted = true
+    pending.reject(new Error('Acknowledgement lost after storing v4'))
+    await waitFor(() => expect(configChanged).toHaveBeenCalledWith(ids.kodama))
+    await waitFor(() => expect(agentConfig(ids.kodama).current?.config?.version).toBe(4))
+    await canvas.findByText('設定を保存できたか分かりません')
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
+    await expect(await editor()).toHaveValue(json)
+    await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('keep memo')
+    const memo = canvas.getByRole('textbox', { name: 'メモ' })
+    writeConfig.mockRejectedValueOnce(new Error('Version conflict'))
+    await userEvent.type(memo, '!')
+    await userEvent.click(save())
+    await waitFor(() => expect(configChanged).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(save()).toBeEnabled())
+    await userEvent.type(memo, '{End}{Backspace}')
+    await userEvent.click(save())
+    await waitFor(() => expect(configChanged).toHaveBeenCalledTimes(3))
+    const [first, conflict, retry] = writeConfig.mock.calls
+    await expect(conflict?.[0].requestId).not.toBe(first?.[0].requestId)
+    await expect(first?.[0]).toMatchObject({
+      agentId: ids.kodama,
+      expectedVersion: 3,
+      settingsJson: json,
+      comment: 'keep memo',
+      requestId: expect.any(String),
+    })
+    await expect(retry).toEqual(first)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Replay an unconfirmed rollback"
+  asChild
+  beforeEach={uncertainConfig}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const pending = Promise.withResolvers<never>()
+    rollbackConfig.mockReturnValueOnce(pending.promise)
+    await userEvent.type(await canvas.findByRole('textbox', { name: 'メモ' }), 'unfinished memo')
+    const row = canvas.getByRole('row', { name: /^2 / })
+    await userEvent.click(within(row).getByRole('button', { name: 'この内容に戻す' }))
+    await waitFor(() => expect(rollbackConfig).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    configCommitted = true
+    pending.reject(new Error('Rollback acknowledgement lost after storing v4'))
+    await waitFor(() => expect(configChanged).toHaveBeenCalledWith(ids.kodama))
+    await waitFor(() => expect(agentConfig(ids.kodama).current?.config?.version).toBe(4))
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
+    rollbackConfig.mockResolvedValueOnce({
+      version: 4,
+      apply: { state: 'failed', appliedVersion: 3 },
+    })
+    await userEvent.click(await canvas.findByRole('button', { name: 'もう一度実行' }))
+    await canvas.findByText('バージョン 4 を保存しましたが、エージェントに反映できませんでした')
+    await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('unfinished memo')
+    const [first, retry] = rollbackConfig.mock.calls
+    await expect(first?.[0]).toMatchObject({
+      agentId: ids.kodama,
+      expectedVersion: 3,
+      toVersion: 2,
+      requestId: expect.any(String),
+    })
+    await expect(retry).toEqual(first)
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'もう一度実行' })).toBeNull())
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="A refused rollback offers no replay"
+  asChild
+  beforeEach={uncertainConfig}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    rollbackConfig.mockRejectedValueOnce(
+      refusal('version_conflict: agent is no longer at version 3'),
+    )
+    const row = await canvas.findByRole('row', { name: /^2 / })
+    await userEvent.click(within(row).getByRole('button', { name: 'この内容に戻す' }))
+    await canvas.findByText('設定を保存できませんでした')
+    await expect(canvas.queryByRole('button', { name: 'もう一度実行' })).toBeNull()
+    await expect(
+      within(canvas.getByRole('row', { name: /^2 / })).getByRole('button', {
+        name: 'この内容に戻す',
+      }),
+    ).toBeEnabled()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Archive discloses withdrawn inputs in list and detail"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    moveAgent.mockClear()
+  }}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    const review = async (trigger: HTMLElement) => {
+      await userEvent.click(trigger)
+      const dialog = await canvas.findByRole('alertdialog', {
+        name: 'Kodama をアーカイブしますか？',
+      })
+      await expect(dialog).toHaveAccessibleDescription(
+        /待機中の入力を取り下げます。.*復元しても、取り下げた入力は元に戻りません。/,
+      )
+      return within(dialog)
+    }
+    const row = await canvas.findByRole('row', { name: /^Kodama / })
+    const list = await review(within(row).getByRole('button', { name: 'アーカイブ' }))
+    await userEvent.click(list.getByRole('button', { name: 'キャンセル' }))
+    await userEvent.click(within(row).getByRole('link', { name: 'Kodama' }))
+    const detail = await review(await canvas.findByRole('button', { name: 'アーカイブ' }))
+    await expect(moveAgent).not.toHaveBeenCalled()
+    await userEvent.click(detail.getByRole('button', { name: 'アーカイブ' }))
+    await waitFor(() =>
+      expect(moveAgent.mock.calls).toEqual([[{ agentId: ids.kodama, action: 'archive' }]]),
+    )
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Confirm pause from list"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    moveAgent.mockClear()
+  }}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    const row = await canvas.findByRole('row', { name: /^Kodama / })
+    await confirmPause(canvas, within(row).getByRole('button', { name: '一時停止' }))
+    await canvas.findByText('Kodama を一時停止しました')
+    await userEvent.click(canvas.getByRole('button', { name: '設定を閉じる' }))
+    await canvas.findByRole('button', { name: '設定を開く' })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Pause superseded after settings close"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    registryChanged.mockClear()
+    moveAgent.mockClear()
+    return () => moveAgent.mockReset()
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const completed = Promise.withResolvers<void>()
+    moveAgent.mockImplementationOnce(async () => {
+      await completed.promise
+      const row = agentRows.find((item) => item.agentId === ids.kodama)
+      if (!row) throw new Error('Missing agent')
+      return { ...row, status: 'active' }
+    })
+    await confirmPause(canvas, await canvas.findByRole('button', { name: '一時停止' }))
+    page.url = new URL('/', page.url.href)
+    await canvas.findByRole('button', { name: '設定を開く' })
+    await expect(registryChanged).not.toHaveBeenCalled()
+    completed.resolve()
+    await waitFor(() => expect(registryChanged).toHaveBeenCalledOnce())
+    await canvas.findByText('Kodama の現在の状態：稼働中')
+    await expect(canvas.queryByText('Kodama を一時停止しました')).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Subscription finish returns a revoked receipt"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
+    if (!template) throw new Error('Missing subscription')
+    finishSubscriptionLogin.mockResolvedValueOnce({ ...template, status: 'revoked' })
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await userEvent.type(
+      await canvas.findByRole('textbox', { name: /リダイレクト/ }),
+      'http://127.0.0.1:1455/auth/callback?code=storybook',
+    )
+    await userEvent.click(canvas.getByRole('button', { name: 'ログインして置き換える' }))
+    const review = await canvas.findByRole('alertdialog', { name: /openai/ })
+    await expect(review).toHaveTextContent('サブスクリプションを失効させます')
+    await expect(review).not.toHaveTextContent('code=storybook')
+    await expect(finishSubscriptionLogin).not.toHaveBeenCalled()
+    await userEvent.click(within(review).getByRole('button', { name: 'キャンセル' }))
+    await expect(finishSubscriptionLogin).not.toHaveBeenCalled()
+    await approveReplacement(canvas, 'ログインして置き換える')
+    await expect(finishSubscriptionLogin.mock.lastCall?.[0].expectedCredentialId).toBe(
+      credentialIds.openai,
+    )
+    await canvas.findByText('以前に登録しましたが、すでに置き換えられたか失効しています')
+    await expect(canvas.queryByText('ChatGPT でログインしました')).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Refused rename keeps dirty fields"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    renameAgent.mockRejectedValueOnce(refusal('slug is taken: writer'))
+    return () => renameAgent.mockReset()
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const name = await canvas.findByRole('textbox', { name: '名前' })
+    const slug = canvas.getByRole('textbox', { name: 'スラッグ' })
+    const submit = canvas.getByRole('button', { name: '変更' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'New name')
+    await userEvent.clear(slug)
+    await userEvent.type(slug, 'writer')
+    await userEvent.click(submit)
+    await canvas.findByText('名前とスラッグを変更できませんでした')
+    await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
+    await expect(name).toHaveValue('New name')
+    await expect(slug).toHaveValue('writer')
+    await expect(submit).toBeEnabled()
+    await userEvent.type(slug, '-two')
+    await userEvent.click(submit)
+    await expect(renameAgent).toHaveBeenLastCalledWith({
+      agentId: ids.kodama,
+      displayName: 'New name',
+      slug: 'writer-two',
+    })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Whitespace does not preserve an obsolete name"
+  asChild
+  beforeEach={changingNames}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const name = await canvas.findByRole('textbox', { name: '名前' })
+    const slug = canvas.getByRole('textbox', { name: 'スラッグ' })
+    const submit = canvas.getByRole('button', { name: '変更' })
+    await userEvent.type(name, ' ')
+    await expect(submit).toBeDisabled()
+    scenario.agents = agentRows.map((row) =>
+      row.agentId === ids.kodama
+        ? { ...row, displayName: 'Notes', updatedAt: row.updatedAt + 1 }
+        : row,
+    )
+    workspaceSaves++
+    await waitFor(() => expect(name).toHaveValue('Notes'))
+    await userEvent.type(slug, '-notes')
+    await userEvent.click(submit)
+    await waitFor(() =>
+      expect(renameAgent.mock.calls).toEqual([[{ agentId: ids.kodama, slug: 'assistant-notes' }]]),
+    )
+    await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Reconcile rename acknowledgements"
+  asChild
+  beforeEach={changingNames}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    const lost = Promise.withResolvers<never>()
+    renameAgent.mockReturnValueOnce(lost.promise)
+    const name = await canvas.findByRole('textbox', { name: '名前' })
+    const submit = canvas.getByRole('button', { name: '変更' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Confirmed')
+    await userEvent.click(submit)
+    await waitFor(() => expect(renameAgent).toHaveBeenCalledOnce())
+    lost.reject(new Error('Lost rename receipt'))
+    await canvas.findByText('名前とスラッグを変更できたか分かりません')
+    await waitFor(() => expect(registryChanged).toHaveBeenCalledOnce())
+    await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
+    await expect(name).toHaveValue('Confirmed')
+    await expect(submit).toBeDisabled()
+    const row = agentRows.find((item) => item.agentId === ids.kodama)
+    if (!row) throw new Error('Missing agent')
+    renameAgent.mockResolvedValueOnce({
+      ...row,
+      displayName: 'Older',
+      updatedAt: row.updatedAt + 11,
+    })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Older')
+    await userEvent.click(submit)
+    await waitFor(() => expect(name).toHaveValue('More recent'))
+    await expect(submit).toBeDisabled()
+    await expect(renameAgent).toHaveBeenCalledTimes(2)
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Replay subscription finish after leaving credentials"
+  asChild
+  beforeEach={() => {
+    useSettings({ credentials: [] })
+    credentialChanged.mockClear()
+    finishSubscriptionLogin.mockClear()
+    return () => finishSubscriptionLogin.mockReset()
+  }}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const lost = Promise.withResolvers<never>()
+    finishSubscriptionLogin.mockReturnValueOnce(lost.promise)
+    const callback = () => canvas.findByRole('textbox', { name: /リダイレクト/ })
+    const url = 'http://127.0.0.1:1455/auth/callback?code=storybook'
+    const submit = () => canvas.getByRole('button', { name: 'ログインを完了' })
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await userEvent.type(await callback(), url)
+    await userEvent.click(submit())
+    await waitFor(() => expect(finishSubscriptionLogin).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '監査' }))
+    lost.reject(new Error('Lost registration receipt'))
+    await canvas.findByText('ログインが完了したか分かりません')
+    await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
+    await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
+    await expect(await callback()).toHaveValue('')
+    await expect(submit()).toBeDisabled()
+    await userEvent.type(await callback(), url)
+    await userEvent.click(submit())
+    await canvas.findByText('ChatGPT でログインしました')
+    const [first, retry] = finishSubscriptionLogin.mock.calls
+    await expect(first?.[0].expectedCredentialId).toBeNull()
+    await expect(retry).toEqual(first)
+    await expect(finishSubscriptionLogin).toHaveBeenCalledTimes(2)
+    await expect(canvas.queryByRole('textbox', { name: /リダイレクト/ })).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Revocation acknowledged only by metadata"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'credentials' })}
+  play={async ({ canvas }) => {
+    const row = credentialRows.find((item) => item.provider === 'anthropic')
+    if (!row) throw new Error('Missing credential')
+    revokeReviewedCredential.mockRejectedValueOnce(new Error('Lost revocation receipt'))
+    readCredentials.mockResolvedValueOnce([{ ...row, status: 'revoked' }])
+    const table = within(await canvas.findByRole('region', { name: '登録済みの認証情報' }))
+    await userEvent.click(
+      within(await table.findByRole('row', { name: /anthropic/ })).getByRole('button', {
+        name: '失効',
+      }),
+    )
+    const confirm = within(await canvas.findByRole('alertdialog')).getByRole('button', {
+      name: '失効',
+    })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await userEvent.click(confirm)
+    await canvas.findByText('失効させましたが、後処理の完了を確認できませんでした')
+  }}
 >
   {@render screen()}
 </Story>

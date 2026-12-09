@@ -12,6 +12,7 @@ import type {
   AgentEvent,
   AgentEventStream,
   Harness,
+  Submission,
   SubmissionRecord,
 } from '@earendil-works/pi-durable'
 import type { AgentSendEvent } from '../../protocol.ts'
@@ -103,7 +104,7 @@ export async function subscribeEvents(harness: Harness): Promise<ReadableStream<
  * The stream starts with `accepted` and a snapshot, carries the events of the run that handles
  * the submission, and closes after the terminal `submission` event.
  *
- * @param admit - Admits the message and returns its submission ID.
+ * @param admit - Returns the admitted submission, including a receipt replayed by inbox alias.
  * @throws When `admit` throws; no stream is returned.
  *
  * @remarks
@@ -113,13 +114,13 @@ export async function subscribeEvents(harness: Harness): Promise<ReadableStream<
 export async function sendEvents(
   harness: Harness,
   requestId: string,
-  admit: () => Promise<number>,
+  admit: () => Promise<Submission>,
 ): Promise<ReadableStream<Uint8Array>> {
   let watch = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
-  const receipt = () =>
-    harness.commit((tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId), context)
   try {
-    const submissionId = await admit()
+    const submission = await admit()
+    const submissionId = submission.id
+    const receipt = () => submission.status(context)
     const existing = await receipt()
     const settled = isSettled(existing)
     if (settled) {
@@ -152,12 +153,10 @@ export async function sendEvents(
         return { events: [event] }
       }
       if (event.type === 'submission') {
-        return event.record.id === submissionId
-          ? {
-              events: [event],
-              close: isSettled(event.record),
-            }
-          : { events: [] }
+        if (event.record.id !== submissionId) return { events: [] }
+        // Pi can place a steer in a running generation without emitting another run_start.
+        if (event.record.status === 'placed') active = true
+        return { events: [event], close: isSettled(event.record) }
       }
       if (event.type === 'run_start') active = event.inputs.some((id) => id === submissionId)
       const include = active && event.type !== 'inbox_update' && event.type !== 'agent_changed'

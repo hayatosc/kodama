@@ -79,73 +79,6 @@ export function createSaveQueue() {
   }
 }
 
-/**
- * Settings an edit was typed on top of: a version read from the agent or stored by a save, and the
- * edit chain it belongs to. A chain starts each time settings are read into the pane and continues
- * through the saves of the edits typed on it.
- */
-export type SettingsBase<Edit> = { chain: number; version: number; edit: Edit }
-
-/**
- * The bases of the details pane's edits, so a save builds on the version its edit was typed on, or
- * on what the saves before it in the same chain stored, and never on a version stored elsewhere
- * since.
- *
- * @param same - Whether two edits ask for the same settings.
- */
-export function createSettingsBases<Edit>(same: (a: Edit, b: Edit) => boolean) {
-  let chains = 0
-  const stored = new Map<string, number>()
-  const successors = new Map<string, SettingsBase<Edit>>()
-  const key = (base: SettingsBase<Edit>) => `${base.chain}:${base.version}`
-  return {
-    /**
-     * Starts a chain on settings read from the agent.
-     *
-     * @returns `undefined` when the read is older than a version stored here, which a read of the
-     *   agent again replaces.
-     */
-    loaded(agentId: string, version: number, edit: Edit): SettingsBase<Edit> | undefined {
-      if (version < (stored.get(agentId) ?? 0)) return undefined
-      chains += 1
-      return { chain: chains, version, edit }
-    },
-    /**
-     * Stores `edit`, typed on `base`, on top of what the saves before it in the chain stored.
-     *
-     * @param write - Stores the edit, failing when the agent has moved past `from.version`.
-     * @returns The stored result and the base it starts, or `undefined` when the edit asks for
-     *   what is stored already.
-     */
-    async save<Stored extends { version: number }>(
-      agentId: string,
-      base: SettingsBase<Edit>,
-      edit: Edit,
-      write: (from: SettingsBase<Edit>) => Promise<Stored>,
-    ): Promise<{ stored: Stored; base: SettingsBase<Edit> } | undefined> {
-      let from = base
-      for (let next = successors.get(key(from)); next; next = successors.get(key(from))) from = next
-      if (same(edit, from.edit)) return undefined
-      const result = await write(from)
-      const after = { chain: from.chain, version: result.version, edit }
-      successors.set(key(from), after)
-      stored.set(agentId, Math.max(stored.get(agentId) ?? 0, result.version))
-      return { stored: result, base: after }
-    },
-  }
-}
-
-/**
- * Whether the pane still shows the settings a failed save was built on, which are then no longer
- * known to be the agent's.
- */
-export function shows<Edit>(
-  shown: SettingsBase<Edit> | undefined,
-  from: SettingsBase<Edit>,
-): boolean {
-  return shown?.chain === from.chain && shown.version === from.version
-}
-
 /** The settings versions of one agent as the registry shows them. */
 export type AppliedState = { desiredVersion: number; appliedVersion: number }
 
@@ -153,13 +86,10 @@ export type AppliedState = { desiredVersion: number; appliedVersion: number }
  * Whether an agent runs on every settings version stored for it, waiting a bounded time for one it
  * has not taken up yet: a version stored while the agent is busy is applied once it is idle.
  *
- * @param refresh - Reads the registry again; every check starts with it, since another tab may
- *   have stored a version since the last read.
- * @param versions - The agent's versions in the registry as last read.
+ * @param readVersions - Reads only this agent's versions afresh on every check.
  */
 export function createApplyGate(
-  refresh: () => Promise<void>,
-  versions: (agentId: string) => AppliedState | undefined,
+  readVersions: (agentId: string) => Promise<AppliedState>,
   {
     attempts = 10,
     intervalMs = 1_000,
@@ -175,31 +105,26 @@ export function createApplyGate(
       if (applyFailed) failed.set(agentId, Math.max(failed.get(agentId) ?? 0, version))
     },
     /**
-     * Waits until the agent has applied every version stored for it, including `shown`, the one
-     * the pane displays.
-     *
-     * @returns `false` when the agent failed to apply the newest of them, or has not caught up in
-     *   time.
+     * Waits for the settings shown at send time, including any edit saved here while settling.
+     * A newer external version needs a fresh operator decision, even when it already applied.
      */
-    async applied(agentId: string, shown = 0): Promise<boolean> {
+    async applied(agentId: string, shown: number): Promise<number | 'stale' | 'unapplied'> {
+      const target = Math.max(shown, stored.get(agentId) ?? 0)
       for (let attempt = 0; ; attempt++) {
         if (attempt > 0) await wait(intervalMs)
-        const state = await refresh().then(
-          () => ({ each: versions(agentId) }),
-          () => undefined,
-        )
-        if (state !== undefined) {
-          const applied = state.each?.appliedVersion ?? 0
-          const target = Math.max(shown, stored.get(agentId) ?? 0, state.each?.desiredVersion ?? 0)
+        const state = await readVersions(agentId).catch(() => undefined)
+        if (state) {
+          const applied = state.appliedVersion
+          if (state.desiredVersion > target || applied > target) return 'stale'
           const failedAt = failed.get(agentId) ?? 0
-          if (applied >= target) {
+          if (applied === target) {
             if (failedAt <= applied) failed.delete(agentId)
-            return true
+            return applied
           }
           // A newer version pending may still apply where an older one failed.
-          if (failedAt >= target) return false
+          if (failedAt >= target) return 'unapplied'
         }
-        if (attempt >= attempts) return false
+        if (attempt >= attempts) return 'unapplied'
       }
     },
   }
@@ -217,9 +142,11 @@ export type Outgoing = {
 export type SendOutcome =
   | { status: 'accepted'; submissionId: number }
   /** A settings save it waited for failed, or the agent has not applied it; nothing was sent. */
-  | { status: 'unsaved' | 'unapplied' }
+  | { status: 'unsaved' | 'unapplied' | 'stale' }
   /** The send failed, so whether the agent took it is unknown; retry it as the same message. */
   | { status: 'failed'; message: Outgoing; error: unknown }
+  /** Stop withdrew this attempt before admission. */
+  | { status: 'stopped' }
   /** The same message is being sent already. */
   | { status: 'sending' }
 
@@ -231,26 +158,61 @@ export type SendOutcome =
  * @param submit - Sends one message.
  */
 export function createOutbox(
-  ready: (agentId: string) => Promise<SaveResult>,
-  submit: (message: Outgoing) => Promise<{ submissionId: number }>,
+  ready: (agentId: string) => Promise<number | 'unsaved' | 'unapplied' | 'stale'>,
+  submit: (
+    message: Outgoing & { expectedVersion: number },
+  ) => Promise<{ submissionId: number } | 'stale'>,
   newId: () => string = () => crypto.randomUUID(),
 ) {
-  const sending = new Set<string>()
+  const sending = new Map<
+    string,
+    { agentId: string } & ({ withdraw: () => void } | { admission: Promise<unknown> })
+  >()
+  const lastSend = new Map<string, Promise<void>>()
+  const stopping = new Map<string, Promise<void>>()
 
   async function dispatch(message: Outgoing): Promise<SendOutcome> {
     if (sending.has(message.requestId)) return { status: 'sending' }
-    sending.add(message.requestId)
+    const { agentId, requestId } = message
+    // Reserve the admission slot before starting readiness: each edit/version is captured now,
+    // but a faster check must not admit a later message ahead of this one.
+    const previous = lastSend.get(agentId)
+    const done = Promise.withResolvers<void>()
+    lastSend.set(agentId, done.promise)
+    const withdrawn = Promise.withResolvers<'stopped'>()
+    let stopped = false
+    sending.set(requestId, {
+      agentId,
+      withdraw() {
+        stopped = true
+        withdrawn.resolve('stopped')
+      },
+    })
     try {
-      const settings = await ready(message.agentId).catch((): SaveResult => 'unsaved')
-      if (settings !== 'saved') return { status: settings }
+      const settings = await Promise.race([
+        withdrawn.promise,
+        Promise.all([
+          ready(agentId).catch(() => 'unsaved' as const),
+          previous,
+          stopping.get(agentId)?.catch(() => {}),
+        ]).then(([version]) => version),
+      ])
+      if (stopped) return { status: 'stopped' }
+      if (typeof settings !== 'number') return { status: settings }
       try {
-        const accepted = await submit(message)
-        return { status: 'accepted', submissionId: accepted.submissionId }
+        const admission = submit({ ...message, expectedVersion: settings })
+        sending.set(requestId, { agentId, admission })
+        const accepted = await admission
+        return accepted === 'stale'
+          ? { status: 'stale' }
+          : { status: 'accepted', submissionId: accepted.submissionId }
       } catch (error) {
         return { status: 'failed', message, error }
       }
     } finally {
-      sending.delete(message.requestId)
+      sending.delete(requestId)
+      done.resolve()
+      if (lastSend.get(agentId) === done.promise) lastSend.delete(agentId)
     }
   }
 
@@ -261,5 +223,23 @@ export function createOutbox(
     },
     /** Sends a message whose send failed again, as the same message. */
     retry: dispatch,
+    /** Withdraws undispatched work now; orders cancellation between earlier and later admissions. */
+    async stop(agentId: string, cancel: (agentId: string) => Promise<void>): Promise<void> {
+      const before: Promise<unknown>[] = []
+      const previous = stopping.get(agentId)
+      if (previous) before.push(previous)
+      for (const entry of sending.values()) {
+        if (entry.agentId !== agentId) continue
+        if ('withdraw' in entry) entry.withdraw()
+        else before.push(entry.admission)
+      }
+      const done = Promise.allSettled(before).then(() => cancel(agentId))
+      stopping.set(agentId, done)
+      try {
+        await done
+      } finally {
+        if (stopping.get(agentId) === done) stopping.delete(agentId)
+      }
+    },
   }
 }

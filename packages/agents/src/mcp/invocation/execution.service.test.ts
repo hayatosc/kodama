@@ -3,25 +3,38 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { openLocalDb } from '../../agent/local-db/local.ts'
+import { updateConfig } from '../../control-plane/workflows/agents.service.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { deleteCredentialGrantStatement } from '../../credentials/grants.repository.ts'
 import { findCredentialById } from '../../credentials/vault.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { COMPACT_AFTER_TURN_7, compactedAgent, mockModel } from '../../testing/conversation.ts'
-import { management, newAgentId, updateSettings } from '../../testing/management.ts'
+import {
+  desiredSettings,
+  management,
+  newAgentId,
+  updateSettings,
+} from '../../testing/management.ts'
 import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
+import * as refresh from '../authorization/refresh.service.ts'
+import * as catalog from '../registration/catalog.service.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
 import { putMcpBearer } from '../authorization/vault.service.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
 import { registerMcpCatalog } from '../registration/catalog.service.ts'
+import * as notifications from '../registration/notifications.service.ts'
 import { assignMcp, discoverMcp } from '../registration/servers.service.ts'
 import { findPiTaskById, listAllMcpCalls } from './calls.repository.ts'
 import { beginMcpCall, finishMcpCall, interruptMcpCalls } from './calls.service.ts'
 
 useMockModel()
 
-async function fixture(failure = false, requests = failure ? 2 : 1) {
+async function fixture(
+  failure = false,
+  requests = failure ? 2 : 1,
+  callResult: unknown = { content: [{ type: 'text', text: 'External fixture data' }] },
+) {
   const agentId = await newAgentId()
   await updateSettings(agentId, { memoryPolicy: { remember: false, extract: false } })
   const call = {
@@ -63,7 +76,7 @@ async function fixture(failure = false, requests = failure ? 2 : 1) {
     if (value.method === 'tools/call') {
       remoteCalls++
       if (failure) return new Response('private upstream error', { status: 500 })
-      result = { content: [{ type: 'text', text: 'External fixture data' }] }
+      result = callResult
     }
     return Response.json(
       { jsonrpc: '2.0', id: value.id, result },
@@ -81,7 +94,7 @@ async function fixture(failure = false, requests = failure ? 2 : 1) {
   const tool = discovered.tools[0]
   if (!tool) throw new Error('Missing tool')
   modelName = tool.modelName
-  await assignMcp(call, env.CREDENTIAL_KEK_V1, {
+  const assigned = await assignMcp(call, env.CREDENTIAL_KEK_V1, {
     serverId: server.serverId,
     credentialId: credential.credentialId,
     agentId,
@@ -90,6 +103,7 @@ async function fixture(failure = false, requests = failure ? 2 : 1) {
     readOnly: true,
   })
   return {
+    version: assigned.version,
     agentId,
     server,
     credential,
@@ -110,9 +124,131 @@ it('loads only assigned pinned definitions after eviction and envelopes external
   })
   await waitForAnswer(test.agentId, 'mcp-read')
   expect(test.remoteCalls()).toBe(1)
+  expect(test.observedOutput()).toContain('Read-only operator-selected external MCP tool')
   expect(test.observedOutput()).toContain('untrusted_external_data')
   expect(test.observedOutput()).toContain('External fixture data')
   expect(test.observedOutput()).not.toContain('fixture-token')
+})
+
+it.each(['POST', 'DELETE'])(
+  'does not dispatch a bearer expiring during the final %s selection guard',
+  async (method) => {
+    const test = await fixture()
+    const now = Date.now()
+    using clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    const authorize = refresh.authorizeMcp
+    const guard = catalog.guardMcpSelection
+    using selection = vi.spyOn(catalog, 'guardMcpSelection')
+    let reachedFinalGuard = false
+    using authorization = vi.spyOn(refresh, 'authorizeMcp').mockImplementation(async (...args) => {
+      const token = await authorize(...args)
+      if ((method === 'DELETE') !== (args[6] === 'cleanup')) return token
+      selection.mockImplementationOnce(async (...check) => {
+        const target = await guard(...check)
+        clock.mockReturnValue(now + 1)
+        reachedFinalGuard = true
+        return target
+      })
+      return { ...token, expiresAt: now + 1 }
+    })
+    vi.mocked(fetch).mockClear()
+    const requestId = `final-guard-${method}`
+    await exports.default.sendMessage(test.agentId, {
+      requestId,
+      content: 'Read the selected source',
+    })
+    await waitForAnswer(test.agentId, requestId)
+    expect(authorization).toHaveBeenCalled()
+    expect(reachedFinalGuard).toBe(true)
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(
+          ([url, options]) => url === test.server.endpoint && options?.method === method,
+        ),
+    ).toEqual([])
+    await runInDurableObject(env.AGENTS.getByName(test.agentId), async (_agent, state) => {
+      expect(listAllMcpCalls(await openLocalDb(state.storage))).toMatchObject([
+        method === 'POST'
+          ? { state: 'failed', failure: 'mcp_unavailable' }
+          : { state: 'succeeded' },
+      ])
+    })
+  },
+)
+
+it('journals malformed structured content as failed without presenting the remote value', async () => {
+  const test = await fixture(false, 1, { content: [], structuredContent: 'invalid-fixture-value' })
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'mcp-invalid-result',
+    content: 'Read the selected source',
+  })
+  await waitForAnswer(test.agentId, 'mcp-invalid-result')
+  expect(test.remoteCalls()).toBe(1)
+  expect(test.observedOutput()).not.toContain('invalid-fixture-value')
+  await runInDurableObject(env.AGENTS.getByName(test.agentId), async (_agent, state) => {
+    expect(listAllMcpCalls(await openLocalDb(state.storage))).toMatchObject([
+      { state: 'failed', failure: 'mcp_result_invalid' },
+    ])
+  })
+})
+
+it('presents a write-capable selection to the model as write-capable', async () => {
+  const test = await fixture(false, 0)
+  await assignMcp(test.call, env.CREDENTIAL_KEK_V1, {
+    serverId: test.server.serverId,
+    agentId: test.agentId,
+    credentialId: test.credential.credentialId,
+    toolIds: [test.tool.toolId],
+    catalogDigest: test.discovered.catalogDigest,
+    readOnly: false,
+  })
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'describe',
+    content: 'Describe the available tools',
+  })
+  await waitForAnswer(test.agentId, 'describe')
+  expect(test.observedOutput()).toContain('Write-capable operator-selected external MCP tool')
+  expect(test.remoteCalls()).toBe(0)
+})
+
+it('keeps the completed receipt and closes the session when stale-catalog notification fails', async () => {
+  const test = await fixture()
+  const remote = vi.mocked(fetch).getMockImplementation()
+  if (!remote) throw new Error('Missing fixture')
+  const stale = vi
+    .spyOn(notifications, 'markMcpStale')
+    .mockRejectedValue(new Error('Storage unavailable'))
+  let closed = false
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    const response = await remote(url, options)
+    if (options?.method === 'DELETE') closed = true
+    if (typeof options?.body !== 'string' || !options.body.includes('"method":"tools/call"'))
+      return response
+    return new Response(
+      'data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n' +
+        `data: ${await response.text()}\n\n`,
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    )
+  })
+  try {
+    await exports.default.sendMessage(test.agentId, {
+      requestId: 'mcp-notice',
+      content: 'Read the tool',
+    })
+    await waitForAnswer(test.agentId, 'mcp-notice')
+    expect(stale).toHaveBeenCalledOnce()
+    expect(test.remoteCalls()).toBe(1)
+    expect(test.observedOutput()).toContain('External fixture data')
+    expect(closed).toBe(true)
+    await runInDurableObject(env.AGENTS.getByName(test.agentId), async (_agent, state) => {
+      expect(listAllMcpCalls(await openLocalDb(state.storage))).toMatchObject([
+        { state: 'succeeded' },
+      ])
+    })
+  } finally {
+    stale.mockRestore()
+  }
 })
 
 it('never resends a failed call when the model asks again in the same run', async () => {
@@ -129,6 +265,62 @@ it('never resends a failed call when the model asks again in the same run', asyn
     expect(listAllMcpCalls(local)).toMatchObject([{ state: 'failed' }])
   })
 })
+
+it.each(['write-capable', 'ask'])(
+  'blocks the next send after desired authority changes to %s without a push',
+  async (change) => {
+    const test = await fixture()
+    const initialized = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const original = vi.mocked(fetch).getMockImplementation()
+    if (!original) throw new Error('Missing fixture')
+    let sends = 0
+    vi.mocked(fetch).mockImplementation(async (url, options) => {
+      if (url === test.server.endpoint) {
+        sends++
+        if (typeof options?.body === 'string' && options.body.includes('"method":"initialize"')) {
+          initialized.resolve()
+          await release.promise
+        }
+      }
+      return original(url, options)
+    })
+    const settings = await desiredSettings(test.agentId)
+    const requestId = `tighten-${change}`
+    await exports.default.sendMessage(test.agentId, {
+      requestId,
+      content: 'Read the selected source',
+    })
+    await initialized.promise
+    try {
+      using missed = vi.spyOn(env.AGENTS, 'getByName').mockImplementation(() => {
+        throw new Error('Object unavailable')
+      })
+      const written =
+        change === 'write-capable'
+          ? await assignMcp(test.call, env.CREDENTIAL_KEK_V1, {
+              serverId: test.server.serverId,
+              credentialId: test.credential.credentialId,
+              agentId: test.agentId,
+              toolIds: [test.tool.toolId],
+              catalogDigest: test.discovered.catalogDigest,
+              readOnly: false,
+            })
+          : await updateConfig(test.call, test.agentId, {
+              expectedVersion: test.version,
+              requestId: uuidv7(),
+              settings: { ...settings, toolPolicy: { [test.tool.modelName]: 'ask' } },
+            })
+      expect(written.apply?.state).toBe('failed')
+      expect(missed).toHaveBeenCalledOnce()
+    } finally {
+      release.resolve()
+    }
+    await waitForAnswer(test.agentId, requestId)
+    expect(sends).toBe(1)
+    expect(test.remoteCalls()).toBe(0)
+  },
+)
 
 it('rejects revoked credentials even while the old selected tool remains installed', async () => {
   const test = await fixture()

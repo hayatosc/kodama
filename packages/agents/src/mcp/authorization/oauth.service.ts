@@ -7,21 +7,26 @@
 import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
+import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { requireMcpTransition } from '../registration/catalog.repository.ts'
 import { mcpServer } from '../registration/catalog.service.ts'
 import {
   discoverMcpOAuth,
   exchangeMcpToken,
   mcpClientDocument,
   mcpClientSchema,
+  mcpInitialTokenSchema,
   mcpLoopbackRedirect,
   registerMcpOAuthClient,
 } from './oauth-http.ts'
 import {
   claimMcpOAuthTransaction,
   completeMcpOAuthTransactionStatement,
+  deleteRegisteringMcpOAuthClient,
   failMcpOAuthTransactionStatement,
+  findCompletedMcpOAuthResult,
   findMcpOAuthClient,
   findPendingMcpOAuthTransaction,
   insertMcpOAuthClientRegistering,
@@ -37,6 +42,7 @@ import {
   mcpClientSecretPayload,
   mcpSecret,
   mcpSecretInsert,
+  requireUnexpiredMcpClientSecret,
 } from './vault.service.ts'
 
 function randomSecret() {
@@ -61,6 +67,7 @@ const bindingSchema = v.strictObject({
   endpoint: v.string(),
   resource: v.string(),
   issuer: v.string(),
+  responseIssuerRequired: v.boolean(),
   authorizationEndpoint: v.string(),
   tokenEndpoint: v.string(),
   revocationEndpoint: v.optional(v.string()),
@@ -123,7 +130,7 @@ export async function startMcpOAuth(
   serverId: string,
   browserNonce: string,
   selectedIssuer?: string,
-  scope = '',
+  requestedScope?: string,
   initialTokenId?: string,
   now = Date.now(),
   requestId?: string,
@@ -132,8 +139,8 @@ export async function startMcpOAuth(
   if (
     browserNonce.length < 32 ||
     browserNonce.length > 256 ||
-    scope.length > 2_048 ||
-    /[\r\n]/u.test(scope)
+    (requestedScope !== undefined &&
+      (requestedScope.length > 2_048 || /[\r\n]/u.test(requestedScope)))
   )
     throw new TypeError('mcp_auth_request_invalid')
   const server = await mcpServer(db, serverId)
@@ -144,24 +151,70 @@ export async function startMcpOAuth(
   if (!redirectUri) throw new Error('mcp_ui_origin_invalid')
   const signal = AbortSignal.timeout(10_000)
   const discovered = await discoverMcpOAuth(server.endpoint, selectedIssuer, signal)
+  const scope = requestedScope ?? discovered.challengedScope ?? ''
+  // RFC 6749 §3.3 scope-tokens; never present arbitrary challenge text as requested permission.
+  if (
+    requestedScope === undefined &&
+    scope &&
+    (scope.length > 2_048 ||
+      !scope.split(' ').every((token) => /^[\x21\x23-\x5b\x5d-\x7e]+$/u.test(token)))
+  )
+    throw new Error('mcp_auth_discovery_failed')
   const metadata = discovered.metadata
   const existing = await findMcpOAuthClient(db, serverId, metadata.issuer, redirectUri)
   let client: v.InferOutput<typeof mcpClientSchema>
   let clientSecretId: string | undefined
+  let clientSecretExpiresAt = existing?.secretExpiresAt ?? null
   if (existing) {
     if (existing.status !== 'ready' || !existing.metadataJson)
       throw new Error('mcp_client_registration_required')
     client = v.parse(mcpClientSchema, json(existing.metadataJson))
     clientSecretId = existing.secretId ?? undefined
-  } else if (document && metadata.client_id_metadata_document_supported) {
+  } else if (
+    document &&
+    metadata.client_id_metadata_document_supported &&
+    metadata.token_endpoint_auth_methods_supported.includes(document.token_endpoint_auth_method)
+  ) {
     client = {
       issuer: metadata.issuer,
       clientId: document.client_id,
-      method: 'none',
+      method: document.token_endpoint_auth_method,
       redirectUri,
       registration: 'metadata',
     }
   } else if (metadata.registration_endpoint) {
+    // Prefer a public client. Only web registrations request client secret authentication.
+    const method = mcpClientSchema.entries.method.options.find(
+      (method) =>
+        (!loopbackRedirectUri || method === 'none') &&
+        metadata.token_endpoint_auth_methods_supported.includes(method),
+    )
+    if (!method) throw new Error('mcp_oauth_unsupported')
+    const grantTypes = metadata.grant_types_supported.includes('refresh_token')
+      ? ['authorization_code', 'refresh_token']
+      : ['authorization_code']
+    let initialToken: string | undefined
+    if (initialTokenId) {
+      const stored = await mcpSecret(db, kek, serverId, initialTokenId)
+      if (stored.row.kind !== 'mcp_client') throw new Error('mcp_auth_binding_invalid')
+      const initial = v.safeParse(
+        v.strictObject({
+          kind: v.literal('initial'),
+          issuer: v.string(),
+          endpoint: v.string(),
+          secret: mcpInitialTokenSchema,
+        }),
+        json(stored.secret),
+      )
+      if (
+        !initial.success ||
+        initial.output.issuer !== metadata.issuer ||
+        initial.output.endpoint !== metadata.registration_endpoint
+      )
+        throw new Error('mcp_auth_binding_invalid')
+      initialToken = initial.output.secret
+    }
+    signal.throwIfAborted()
     const registrationId = uuidv7(now)
     // Persist before the external side effect. A crash never silently replays DCR.
     await insertMcpOAuthClientRegistering(db, {
@@ -171,34 +224,27 @@ export async function startMcpOAuth(
       redirectUri,
       createdAt: now,
     })
+    // No DCR call has started. Only this registering row is safe to discard on timeout.
+    if (signal.aborted) {
+      await deleteRegisteringMcpOAuthClient(db, registrationId)
+      throw new Error('mcp_timeout')
+    }
+    const result = await registerMcpOAuthClient(
+      metadata.registration_endpoint,
+      origin,
+      initialToken,
+      { grantTypes, method },
+      signal,
+      loopbackRedirectUri,
+    ).catch(async () => {
+      await markMcpOAuthClientFailed(db, registrationId)
+      throw new Error('mcp_client_registration_required')
+    })
+    if (result === 'authorization_rejected') {
+      await deleteRegisteringMcpOAuthClient(db, registrationId)
+      throw new Error('mcp_client_registration_required')
+    }
     try {
-      let initialToken: string | undefined
-      if (initialTokenId) {
-        const stored = await mcpSecret(db, kek, serverId, initialTokenId)
-        if (stored.row.kind !== 'mcp_client') throw new Error('mcp_auth_binding_invalid')
-        const initial = v.parse(
-          v.strictObject({
-            kind: v.literal('initial'),
-            issuer: v.string(),
-            endpoint: v.string(),
-            secret: v.string(),
-          }),
-          json(stored.secret),
-        )
-        if (
-          initial.issuer !== metadata.issuer ||
-          initial.endpoint !== metadata.registration_endpoint
-        )
-          throw new Error('mcp_auth_binding_invalid')
-        initialToken = initial.secret
-      }
-      const result = await registerMcpOAuthClient(
-        metadata.registration_endpoint,
-        origin,
-        initialToken,
-        signal,
-        loopbackRedirectUri,
-      )
       client = {
         issuer: metadata.issuer,
         clientId: result.client_id,
@@ -206,6 +252,14 @@ export async function startMcpOAuth(
         redirectUri,
         registration: 'dynamic',
       }
+      if (!metadata.token_endpoint_auth_methods_supported.includes(client.method))
+        throw new Error('mcp_client_binding_invalid')
+      clientSecretExpiresAt = result.client_secret_expires_at
+        ? result.client_secret_expires_at * 1_000
+        : null
+      if (clientSecretExpiresAt !== null && !result.client_secret)
+        throw new Error('mcp_client_binding_invalid')
+      requireUnexpiredMcpClientSecret(clientSecretExpiresAt)
       const envelope = result.client_secret
         ? await mcpSecretInsert(
             db,
@@ -214,6 +268,7 @@ export async function startMcpOAuth(
             'mcp_client',
             mcpClientSecretPayload(client, result.client_secret),
             now,
+            clientSecretExpiresAt,
           )
         : undefined
       clientSecretId = envelope?.credentialId
@@ -222,10 +277,24 @@ export async function startMcpOAuth(
         secretId: clientSecretId ?? null,
         registrationId,
       })
-      await runBatch(db, envelope ? [envelope.statement, complete] : [complete])
+      await runBatch(db, [
+        ...(envelope ? [envelope.statement] : []),
+        ...requireMcpTransition(db, complete, `mcp.client.ready:${registrationId}`, now),
+      ])
     } catch {
-      await markMcpOAuthClientFailed(db, registrationId)
-      throw new Error('mcp_client_registration_required')
+      if ((await markMcpOAuthClientFailed(db, registrationId)) !== 0)
+        throw new Error('mcp_client_registration_required')
+      // The ready batch may have committed before its acknowledgement was lost.
+      const committed = await findMcpOAuthClient(db, serverId, metadata.issuer, redirectUri)
+      if (
+        committed?.registrationId !== registrationId ||
+        committed.status !== 'ready' ||
+        !committed.metadataJson
+      )
+        throw new Error('mcp_client_registration_required')
+      client = v.parse(mcpClientSchema, json(committed.metadataJson))
+      clientSecretId = committed.secretId ?? undefined
+      clientSecretExpiresAt = committed.secretExpiresAt
     }
   } else throw new Error('mcp_client_registration_required')
   if (
@@ -252,6 +321,7 @@ export async function startMcpOAuth(
     endpoint: server.endpoint,
     resource: discovered.resource,
     issuer: metadata.issuer,
+    responseIssuerRequired: metadata.authorization_response_iss_parameter_supported,
     authorizationEndpoint: metadata.authorization_endpoint,
     tokenEndpoint: metadata.token_endpoint,
     revocationEndpoint: metadata.revocation_endpoint,
@@ -259,6 +329,9 @@ export async function startMcpOAuth(
     client,
     clientSecretId,
   }
+  const stateDigest = await digest(state)
+  const browserDigest = await digest(browserNonce)
+  requireUnexpiredMcpClientSecret(clientSecretExpiresAt)
   await runBatch(db, [
     envelope.statement,
     insertMcpOAuthTransactionStatement(db, {
@@ -266,8 +339,8 @@ export async function startMcpOAuth(
       transactionId,
       serverId,
       serverRevision: server.revision,
-      stateDigest: await digest(state),
-      browserDigest: await digest(browserNonce),
+      stateDigest,
+      browserDigest,
       bindingJson: JSON.stringify(binding),
       verifierId: envelope.credentialId,
       expiresAt: now + 600_000,
@@ -330,6 +403,7 @@ export async function completeMcpOAuth(
     input.state.length > 256 ||
     input.browserNonce.length < 32 ||
     input.browserNonce.length > 256 ||
+    (input.code !== undefined) === (input.denied === true) ||
     (input.code !== undefined && (!input.code || input.code.length > 8_192))
   )
     throw new Error('mcp_auth_callback_invalid')
@@ -343,13 +417,15 @@ export async function completeMcpOAuth(
   if (!transaction) throw new Error('mcp_auth_callback_invalid')
   const binding = v.parse(bindingSchema, json(transaction.bindingJson))
   const server = await mcpServer(db, transaction.serverId)
+  // The shared web redirect cannot identify the responding issuer on its own.
+  const responseIssuerRequired = !input.loopbackRedirectUri || binding.responseIssuerRequired
   if (
     binding.client.redirectUri !==
       (input.loopbackRedirectUri
         ? mcpLoopbackRedirect(input.loopbackRedirectUri)
         : mcpClientDocument(origin).redirect_uris[0]) ||
     binding.client.issuer !== binding.issuer ||
-    (input.issuer !== undefined && input.issuer !== binding.issuer) ||
+    ((responseIssuerRequired || input.issuer !== undefined) && input.issuer !== binding.issuer) ||
     server.revision !== transaction.serverRevision ||
     server.endpoint !== binding.endpoint ||
     binding.resource !== server.endpoint
@@ -361,12 +437,11 @@ export async function completeMcpOAuth(
     input.denied ? 'denied' : 'exchanging',
   )
   if (claimedChanges === 0) throw new Error('mcp_auth_callback_consumed')
-  if (input.denied) {
+  if (input.code === undefined) {
     await eraseMcpSecret(db, transaction.verifierId, now)
     return { status: 'denied' as const }
   }
   try {
-    if (!input.code) throw new Error('mcp_auth_callback_invalid')
     const verifier = await mcpSecret(db, kek, server.serverId, transaction.verifierId)
     if (verifier.row.kind !== 'mcp_transaction') throw new Error('mcp_auth_binding_invalid')
     const secret = await mcpClientSecret(
@@ -388,6 +463,7 @@ export async function completeMcpOAuth(
         code_verifier: verifier.secret,
       },
       AbortSignal.timeout(10_000),
+      transaction.expiresAt,
     )
     const current = await mcpServer(db, server.serverId)
     if (current.revision !== transaction.serverRevision) throw new Error('mcp_auth_binding_changed')
@@ -397,7 +473,7 @@ export async function completeMcpOAuth(
     )
       throw new Error('mcp_scope_changed')
     const issuedAt = Date.now()
-    const expiresAt = tokens.expires_in === undefined ? null : issuedAt + tokens.expires_in * 1_000
+    const { expiresAt } = tokens
     const envelope = await mcpSecretInsert(
       db,
       kek,
@@ -423,9 +499,14 @@ export async function completeMcpOAuth(
       expiresAt,
     )
     await runBatch(db, [
+      ...requireMcpTransition(
+        db,
+        completeMcpOAuthTransactionStatement(db, envelope.credentialId, transaction.transactionId),
+        `mcp.oauth.complete:${transaction.transactionId}`,
+        issuedAt,
+      ),
       envelope.statement,
       eraseMcpSecretStatement(db, transaction.verifierId, issuedAt),
-      completeMcpOAuthTransactionStatement(db, envelope.credentialId, transaction.transactionId),
       auditStatement(db, {
         opId: `mcp.oauth.complete:${transaction.transactionId}`,
         at: issuedAt,
@@ -443,10 +524,29 @@ export async function completeMcpOAuth(
       expiryKnown: expiresAt !== null,
     }
   } catch {
-    await runBatch(db, [
-      eraseMcpSecretStatement(db, transaction.verifierId, Date.now()),
-      failMcpOAuthTransactionStatement(db, transaction.transactionId),
-    ])
+    const failedAt = Date.now()
+    try {
+      await runBatch(db, [
+        ...requireMcpTransition(
+          db,
+          failMcpOAuthTransactionStatement(db, transaction.transactionId),
+          `mcp.oauth.fail:${transaction.transactionId}`,
+          failedAt,
+        ),
+        eraseMcpSecretStatement(db, transaction.verifierId, failedAt),
+      ])
+    } catch (error) {
+      if (!/mcp_commit_authorized/u.test(errorText(error))) throw error
+      // A missed transition can also mean our completion committed but its acknowledgement was lost.
+      const completed = await findCompletedMcpOAuthResult(db, transaction.transactionId)
+      if (completed)
+        return {
+          status: 'completed' as const,
+          requestId: completed.requestId,
+          credentialId: completed.credentialId,
+          expiryKnown: completed.expiresAt !== null,
+        }
+    }
     throw new Error('mcp_reauth_required')
   }
 }

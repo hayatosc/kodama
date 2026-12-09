@@ -3,7 +3,7 @@ import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../lib/uuid.ts'
 import { desiredSettings, management, newAgentId, updateSettings } from '../testing/management.ts'
-import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
+import { rejectionInObject, useMockModel, waitForAnswer } from '../testing/rpc.ts'
 import { parseInput } from '../validation.ts'
 import { agentSettingsSchema, defaultAgentSettings, parseSettings } from './config.ts'
 import { createAgentModels } from './models.ts'
@@ -146,7 +146,12 @@ describe('agent configuration', () => {
 
 it('switches providers through a version and keeps the selection after eviction', async () => {
   const agentId = await newAgentId()
-  await exports.default.sendMessage(agentId, { requestId: 'openai', content: 'Hello' })
+  const shownVersion = (await exports.default.getConfig(agentId)).version
+  const first = await exports.default.sendMessage(agentId, {
+    requestId: 'openai',
+    content: 'Hello',
+    expectedVersion: shownVersion,
+  })
   await waitForAnswer(agentId, 'openai')
   await expect.poll(async () => (await exports.default.snapshot(agentId)).snapshot.busy).toBe(false)
   await updateSettings(agentId, { model: { provider: 'xai', modelId: 'grok-4.3' } })
@@ -156,6 +161,23 @@ it('switches providers through a version and keeps the selection after eviction'
     modelId: 'grok-4.3',
   })
   vi.mocked(fetch).mockClear()
+  await expect(
+    exports.default.sendMessage(agentId, {
+      requestId: 'openai',
+      content: 'Hello',
+      expectedVersion: shownVersion,
+    }),
+  ).resolves.toEqual(first)
+  expect(
+    await rejectionInObject(env.AGENTS.getByName(agentId), (agent) =>
+      agent.sendMessage({
+        requestId: 'xai',
+        content: 'Private draft',
+        expectedVersion: shownVersion,
+      }),
+    ),
+  ).toContain('stale_message_settings')
+  expect(vi.mocked(fetch)).not.toHaveBeenCalled()
   await exports.default.sendMessage(agentId, { requestId: 'xai', content: 'Continue' })
   await waitForAnswer(agentId, 'xai')
   const call = vi.mocked(fetch).mock.calls.at(-1)

@@ -39,11 +39,11 @@ parent/sub-agent execution does not exist yet and is not simulated here.
 
 ## Daily usage reads
 
-`AgentService.usage(actor, { agentId?, from, to, groupBy, cursor?, limit? })` accepts UTC dates
+`AgentService.usage({ agentId?, from, to, groupBy, cursor?, limit? })` accepts UTC dates
 in an exclusive-end range of 1–366 days. `agentId` filters the charged UUID, not the executing
 object. Group by `day`, `agent`, `credential` or `model`; group keys and continuation cursors
 are JSON arrays. Pages default to 50 groups, at most 200. Like other management RPCs this is
-private service-binding access for an active principal; finer roles remain separate work.
+private service-binding access; there is no actor argument or principal lookup.
 Pagination is key-ordered, not a frozen snapshot: refresh the query to see late ingestion.
 
 Daily cron processes up to 20 registry objects, including archived and dedicated agents,

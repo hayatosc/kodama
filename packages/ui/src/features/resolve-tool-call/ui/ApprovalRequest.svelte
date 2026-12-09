@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ShieldQuestionMark } from '@lucide/svelte'
+  import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { APPROVAL_STATE_WORDS, formatArguments, formatDeadline } from '../model/approval.js'
@@ -7,11 +8,13 @@
 
   let {
     call,
+    readOnly = false,
     onresolve,
     class: className,
   }: {
     /** One of `AgentService.deferredCalls`. */
     call: DeferredCallView
+    readOnly?: boolean
     /** 承認 or 拒否: the caller passes it to `resolveDeferredCall` with the request's ID. */
     onresolve: (decision: ResolveDeferredCallRequest['decision']) => void
     class?: string
@@ -38,18 +41,26 @@
   </h3>
   <p class="text-sm text-muted-foreground">{call.reason}</p>
   <pre
+    {@attach focusableWhileScrolling}
     class="mono-sm m-0 max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap">{formatArguments(
       call.argumentsJson,
     )}</pre>
   {#if call.state === 'pending'}
+    {#if readOnly}
+      <p class="text-sm text-muted-foreground">
+        承認・拒否するにはエージェントを再開してください。
+      </p>
+    {/if}
     <div class="flex flex-wrap items-center justify-end gap-2">
       <span class="me-auto text-xs text-muted-foreground"
         >期限 <time datetime={new Date(call.expiresAt).toISOString()}
           >{formatDeadline(call.expiresAt)}</time
         ></span
       >
-      <Button variant="secondary" size="sm" onclick={() => onresolve('deny')}>拒否</Button>
-      <Button size="sm" onclick={() => onresolve('approve')}>承認</Button>
+      <Button variant="secondary" size="sm" disabled={readOnly} onclick={() => onresolve('deny')}
+        >拒否</Button
+      >
+      <Button size="sm" disabled={readOnly} onclick={() => onresolve('approve')}>承認</Button>
     </div>
   {:else}
     <p class="text-xs text-muted-foreground" role="status">

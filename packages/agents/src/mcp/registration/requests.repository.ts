@@ -5,7 +5,7 @@
  * @module
  */
 import type { ManagementDb } from '../../control-plane/db.ts'
-import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
+import { parseEnum, prepareQuery, runChanges } from '../../lib/reylo.ts'
 import { queries } from './queries/index.ts'
 
 /** Allowed lifecycle states of a chat-originated MCP registration request. */
@@ -133,30 +133,30 @@ export async function updateMcpRequestReady(
   db: ManagementDb,
   credentialId: string,
   requestId: string,
-): Promise<void> {
-  await queries.updateMcpRequestReady.run(db, { credentialId, requestId })
+): Promise<boolean> {
+  return (await runChanges(db, queries.updateMcpRequestReady, { credentialId, requestId })) > 0
 }
 
-/** Mark an MCP registration request discovered. */
-export async function updateMcpRequestDiscovered(
+/** Prepare the request and live-credential CAS for authenticated publication. */
+export function discoverMcpRequestStatement(
   db: ManagementDb,
-  requestId: string,
-): Promise<void> {
-  await queries.updateMcpRequestDiscovered.run(db, { requestId })
+  params: {
+    requestId: string
+    credentialId: string
+    serverId: string
+    revision: number
+    now: number
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMcpRequestDiscovered, params)
 }
 
-/** Advance a registration request bound to an operator input entry to `awaiting_owner_auth`. */
-export async function updateMcpRequestAwaitingOwnerAuth(
+/** Advance only a live initial inspection to owner authentication. */
+export function awaitMcpOwnerAuthStatement(
   db: ManagementDb,
-  sourceAgentId: string,
-  entryId: number,
-  conversationId: string,
-): Promise<void> {
-  await queries.updateMcpRequestAwaitingOwnerAuth.run(db, {
-    sourceAgentId,
-    entryId,
-    conversationId,
-  })
+  params: { requestId: string; serverId: string; revision: number; now: number },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMcpRequestAwaitingOwnerAuth, params)
 }
 
 /** List MCP requests paired with terminal OAuth transactions awaiting recovery. */
@@ -164,24 +164,17 @@ export async function listTerminalMcpRequests(db: ManagementDb) {
   return queries.listTerminalMcpRequests.run(db)
 }
 
-/** Recover an MCP request whose OAuth transaction completed. */
-export async function updateMcpRequestRecoverReady(
-  db: ManagementDb,
-  credentialId: string,
-  requestId: string,
-): Promise<void> {
-  await queries.updateMcpRequestRecoverReady.run(db, { credentialId, requestId })
+/** Fail only a still-pending attachment whose credential or registration is no longer live. */
+export async function failInvalidMcpAttachment(db: ManagementDb, requestId: string) {
+  return (await runChanges(db, queries.updateInvalidMcpAttachment, { requestId })) > 0
 }
 
-/** Recover an MCP request whose OAuth transaction failed or mismatched. */
-export async function updateMcpRequestRecoverFailed(
-  db: ManagementDb,
-  requestId: string,
-): Promise<void> {
-  await queries.updateMcpRequestRecoverFailed.run(db, { requestId })
+/** Put attempted work behind untouched requests even when a remote discovery keeps failing. */
+export async function markMcpDeliveryAttempt(db: ManagementDb, requestId: string, now: number) {
+  await queries.updateMcpDeliveryAttempt.run(db, { requestId, now })
 }
 
-/** Mark expired in-flight MCP registration requests failed as of `now`. */
+/** Fail expired or denied requests that have no matching live or completed authentication as of `now`. */
 export async function failExpiredMcpRequests(db: ManagementDb, now: number): Promise<void> {
   await queries.updateFailExpiredMcpRequests.run(db, { now })
 }

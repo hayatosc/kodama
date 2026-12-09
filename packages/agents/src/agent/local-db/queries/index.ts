@@ -48,10 +48,12 @@ import getNextSenderContactExpiry from './get_next_sender_contact_expiry.sql'
 import getNextSettledInbox from './get_next_settled_inbox.sql'
 import getNotificationBySource from './get_notification_by_source.sql'
 import getOpenScheduledTasksCount from './get_open_scheduled_tasks_count.sql'
+import getOutboxReceipt from './get_outbox_receipt.sql'
 import getPendingContactsCount from './get_pending_contacts_count.sql'
 import getPiConversationsCount from './get_pi_conversations_count.sql'
 import getPrunablePiEntry from './get_prunable_pi_entry.sql'
 import getPrunedThrough from './get_pruned_through.sql'
+import getRememberClaim from './get_remember_claim.sql'
 import getRememberTurn from './get_remember_turn.sql'
 import getReservedInboxMarker from './get_reserved_inbox_marker.sql'
 import getRunningMemoryJob from './get_running_memory_job.sql'
@@ -73,7 +75,9 @@ import insertKnownUrlUpsert from './insert_known_url_upsert.sql'
 import insertLocalTasksUpsert from './insert_local_tasks_upsert.sql'
 import insertMemoryJob from './insert_memory_job.sql'
 import insertNotification from './insert_notification.sql'
+import insertOutboxReceipt from './insert_outbox_receipt.sql'
 import insertPruneRun from './insert_prune_run.sql'
+import insertRememberClaim from './insert_remember_claim.sql'
 import insertRememberTurnUpsert from './insert_remember_turn_upsert.sql'
 import insertScheduledOccurrence from './insert_scheduled_occurrence.sql'
 import insertScheduledTask from './insert_scheduled_task.sql'
@@ -88,6 +92,7 @@ import listMcpDeferredCandidates from './list_mcp_deferred_candidates.sql'
 import listNotifications from './list_notifications.sql'
 import listPendingContactReceipts from './list_pending_contact_receipts.sql'
 import listPendingContacts from './list_pending_contacts.sql'
+import listPendingApprovalPage from './list_pending_approval_page.sql'
 import listPendingDeferredCalls from './list_pending_deferred_calls.sql'
 import listPendingInboxEvents from './list_pending_inbox_events.sql'
 import listPendingOccurrences from './list_pending_occurrences.sql'
@@ -105,12 +110,12 @@ import updateAcknowledgeContactReceipt from './update_acknowledge_contact_receip
 import updateAcknowledgeUsage from './update_acknowledge_usage.sql'
 import updateAdvanceScheduledTaskCursor from './update_advance_scheduled_task_cursor.sql'
 import updateCancelScheduledTask from './update_cancel_scheduled_task.sql'
-import updateClearInboxBatchReservation from './update_clear_inbox_batch_reservation.sql'
 import updateConsumeDeferredCall from './update_consume_deferred_call.sql'
 import updateContactReceiptSubmission from './update_contact_receipt_submission.sql'
 import updateDecideDeferredCall from './update_decide_deferred_call.sql'
 import updateDeclineMemoryJobsOfAgent from './update_decline_memory_jobs_of_agent.sql'
 import updateDeferContact from './update_defer_contact.sql'
+import updateDeferInboxBatch from './update_defer_inbox_batch.sql'
 import updateDeferOccurrence from './update_defer_occurrence.sql'
 import updateDeletingArtifact from './update_deleting_artifact.sql'
 import updateDispatchCoalescedOutbox from './update_dispatch_coalesced_outbox.sql'
@@ -131,6 +136,7 @@ import updateMarkNotificationRead from './update_mark_notification_read.sql'
 import updateMarkOccurrenceAdmissionStarted from './update_mark_occurrence_admission_started.sql'
 import updatePruneRun from './update_prune_run.sql'
 import updateReadyArtifact from './update_ready_artifact.sql'
+import updateRekeyScheduledOccurrence from './update_rekey_scheduled_occurrence.sql'
 import updateReopenMemoryJob from './update_reopen_memory_job.sql'
 import updateReserveInboxBatch from './update_reserve_inbox_batch.sql'
 import updateRetryContact from './update_retry_contact.sql'
@@ -194,10 +200,12 @@ export const queries = {
   getNextSettledInbox,
   getNotificationBySource,
   getOpenScheduledTasksCount,
+  getOutboxReceipt,
   getPendingContactsCount,
   getPiConversationsCount,
   getPrunablePiEntry,
   getPrunedThrough,
+  getRememberClaim,
   getRememberTurn,
   getReservedInboxMarker,
   getRunningMemoryJob,
@@ -219,7 +227,9 @@ export const queries = {
   insertLocalTasksUpsert,
   insertMemoryJob,
   insertNotification,
+  insertOutboxReceipt,
   insertPruneRun,
+  insertRememberClaim,
   insertRememberTurnUpsert,
   insertScheduledOccurrence,
   insertScheduledTask,
@@ -234,6 +244,7 @@ export const queries = {
   listNotifications,
   listPendingContactReceipts,
   listPendingContacts,
+  listPendingApprovalPage,
   listPendingDeferredCalls,
   listPendingInboxEvents,
   listPendingOccurrences,
@@ -251,12 +262,12 @@ export const queries = {
   updateAcknowledgeUsage,
   updateAdvanceScheduledTaskCursor,
   updateCancelScheduledTask,
-  updateClearInboxBatchReservation,
   updateConsumeDeferredCall,
   updateContactReceiptSubmission,
   updateDecideDeferredCall,
   updateDeclineMemoryJobsOfAgent,
   updateDeferContact,
+  updateDeferInboxBatch,
   updateDeferOccurrence,
   updateDeletingArtifact,
   updateDispatchCoalescedOutbox,
@@ -277,6 +288,7 @@ export const queries = {
   updateMarkOccurrenceAdmissionStarted,
   updatePruneRun,
   updateReadyArtifact,
+  updateRekeyScheduledOccurrence,
   updateReopenMemoryJob,
   updateReserveInboxBatch,
   updateRetryContact,

@@ -12,12 +12,28 @@ import {
   desiredSettings,
   updateSettings,
 } from '../../testing/management.ts'
-import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
+import { afterNextMemoryRecordsRead, write } from '../../testing/memory.ts'
+import { requestBody, retireModel, textResponse, toolCallResponse } from '../../testing/model.ts'
 import { modelResponse, rejectionInObject, waitForAnswer } from '../../testing/rpc.ts'
-import { createAgentModels } from '../../control-plane/models.ts'
+import * as modelCatalog from '../../control-plane/models.ts'
+import { updateAgentVersions } from '../../testing/test-db.repository.ts'
+import { insertConfigVersionStatement } from '../../control-plane/versions.repository.ts'
 import { currentTimeTool } from '../../tools/current-time.ts'
 import { Agent } from '../agent.ts'
+import {
+  createDeferredCall,
+  getDeferredCall,
+  invalidateMcpDeferredCalls,
+} from '../local-db/deferred.repository.ts'
 import { STATUS_KEY } from './restrictions.ts'
+import {
+  applyOrHold,
+  applyPending,
+  appliedVersion,
+  toolSettings,
+  PENDING_CONFIG_KEY,
+} from './config-apply.ts'
+import { withHarness } from '../../testing/harness.ts'
 // Load the provider outside short-lived DO requests.
 import '@earendil-works/pi-ai/api/openai-responses'
 
@@ -32,7 +48,7 @@ function reconcile() {
   return reconcileAgents({
     env,
     db: managementDb(env.MANAGEMENT_DB),
-    models: createAgentModels(),
+    models: modelCatalog.createAgentModels(),
     source: 'system',
     now: Date.now(),
   })
@@ -91,7 +107,271 @@ describe('a version written while a turn runs', () => {
   })
 })
 
+describe('retirement of a held model', () => {
+  it('keeps the previous version usable without reporting the held version when the agent becomes idle', async () => {
+    const agentId = await newAgentId()
+    const original = await desiredSettings(agentId)
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<Response>()
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      if (bodies.length > 1) return modelResponse()
+      started.resolve()
+      return release.promise
+    })
+    await exports.default.sendMessage(agentId, { requestId: 'running', content: 'First' })
+    await started.promise
+    try {
+      const written = await updateSettings(agentId, {
+        model: { provider: 'xai', modelId: 'grok-4.3' },
+        systemPrompt: 'Held prompt.',
+      })
+      expect(written.apply).toEqual({ state: 'pending', appliedVersion: 1 })
+      // The next deployment's catalog no longer offers the held model.
+      const create = modelCatalog.createAgentModels
+      vi.spyOn(modelCatalog, 'createAgentModels').mockImplementation((credentials) => {
+        const models = create(credentials)
+        retireModel(models, 'xai', 'grok-4.3')
+        return models
+      })
+    } finally {
+      release.resolve(modelResponse())
+    }
+    await waitForAnswer(agentId, 'running')
+    expect(await env.AGENTS.getByName(agentId).getConfig()).toMatchObject({ model: original.model })
+    expect(await versions(agentId)).toEqual({ desired: 2, applied: 1 })
+    await exports.default.sendMessage(agentId, {
+      requestId: 'next',
+      content: 'Use the working model.',
+    })
+    await waitForAnswer(agentId, 'next')
+    expect(bodies.at(-1)).toContain(original.model.modelId)
+    expect(bodies.at(-1)).not.toContain('Held prompt.')
+  })
+
+  it('leaves the held model pending when startup rejects the retired desired version', async () => {
+    const agentId = await newAgentId()
+    const original = await desiredSettings(agentId)
+    const stub = env.AGENTS.getByName(agentId)
+    expect(await stub.getConfig()).toMatchObject({ model: original.model })
+    // Persist the state a busy object held before deployment, using a model absent today.
+    const settings = { ...original, model: { ...original.model, modelId: 'retired' } }
+    const ceiling = { ...original, toolPolicy: { remember: 'deny' } }
+    await insertConfigVersionStatement(management, {
+      agentId,
+      version: 2,
+      settingsJson: JSON.stringify(settings),
+      schemaVersion: settings.schemaVersion,
+      source: 'operator',
+      comment: null,
+      createdAt: Date.now(),
+    }).run()
+    await updateAgentVersions(management, { agentId, currentVersion: 2, appliedVersion: 1 })
+    await runInDurableObject(stub, (_, state) =>
+      state.storage.put(PENDING_CONFIG_KEY, { agentId, version: 2, settings, ceiling }),
+    )
+    await evictDurableObject(stub)
+
+    const reopened = env.AGENTS.getByName(agentId)
+    expect(await reopened.getConfig()).toMatchObject({ model: original.model })
+    expect(
+      await runInDurableObject(reopened, async (_, state) => ({
+        applied: await appliedVersion(state.storage),
+        held: await state.storage.get(PENDING_CONFIG_KEY),
+        remember: toolSettings(state.storage)?.toolPolicy?.remember,
+      })),
+    ).toMatchObject({ applied: 1, held: { version: 2, settings }, remember: 'deny' })
+    expect(await versions(agentId)).toEqual({ desired: 2, applied: 1 })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    await exports.default.sendMessage(agentId, { requestId: 'reopened', content: 'Hello' })
+    await waitForAnswer(agentId, 'reopened')
+  })
+})
+
 describe('convergence', () => {
+  it('uses only applied shared spaces in the next prompt after configuration fails', async () => {
+    const agentId = await newAgentId()
+    const sharedSpace = `team-${agentId}`
+    const appliedFact = `original-${agentId}`
+    const candidateFact = `candidate-${agentId}`
+    await write({
+      scope: `agent:${agentId}`,
+      kind: 'fact',
+      content: appliedFact,
+      sourceAgentId: agentId,
+    })
+    await write({
+      scope: `shared:${sharedSpace}`,
+      kind: 'fact',
+      content: candidateFact,
+      sourceAgentId: 'memory',
+    })
+    await updateSettings(agentId, { sharedSpaces: [] })
+    const current = await desiredSettings(agentId)
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (instance, state) => {
+      const transaction = state.storage.transaction.bind(state.storage)
+      const fault = vi.spyOn(state.storage, 'transaction').mockImplementationOnce((run) =>
+        transaction(async (tx) => {
+          vi.spyOn(tx, 'put').mockRejectedValueOnce(new Error('configuration write failed'))
+          return run(tx)
+        }),
+      )
+      try {
+        expect(
+          await instance.applyConfig({
+            agentId,
+            version: 3,
+            settings: { ...current, sharedSpaces: [sharedSpace] },
+          }),
+        ).toEqual({ state: 'failed', appliedVersion: 2 })
+      } finally {
+        fault.mockRestore()
+      }
+    })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return modelResponse()
+    })
+    await exports.default.sendMessage(agentId, { requestId: 'next-prompt', content: 'Hello' })
+    await waitForAnswer(agentId, 'next-prompt')
+    expect(bodies[0]).toContain(appliedFact)
+    expect(bodies[0]).not.toContain(candidateFact)
+  })
+  it('does not restore removed shared memory when an older refresh finishes last', async () => {
+    const agentId = await newAgentId()
+    const space = `team-${agentId}`
+    const removedFact = `removed-${agentId}`
+    await write({
+      scope: `shared:${space}`,
+      kind: 'fact',
+      content: removedFact,
+      sourceAgentId: 'memory',
+    })
+    await updateSettings(agentId, { sharedSpaces: [space] })
+    const current = await desiredSettings(agentId)
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (instance) => {
+      let applied = false
+      afterNextMemoryRecordsRead(env.MEMORY_DB, async () => {
+        const result = await instance.applyConfig({
+          agentId,
+          version: 3,
+          settings: { ...current, sharedSpaces: [] },
+        })
+        applied = result.state === 'applied'
+      })
+      await instance.memoryChanged()
+      expect(applied).toBe(true)
+    })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return modelResponse()
+    })
+    await exports.default.sendMessage(agentId, { requestId: 'after-removal', content: 'Hello' })
+    await waitForAnswer(agentId, 'after-removal')
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).not.toContain(removedFact)
+  })
+  it('keeps the newer prompt when two refreshes finish out of order at one version', async () => {
+    const agentId = await newAgentId()
+    const fact = `new-fact-${agentId}`
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (instance) => {
+      afterNextMemoryRecordsRead(env.MEMORY_DB, async () => {
+        await write({
+          scope: `agent:${agentId}`,
+          kind: 'instruction',
+          content: fact,
+          sourceAgentId: agentId,
+        })
+        await instance.memoryChanged()
+      })
+      await instance.memoryChanged()
+    })
+    const bodies: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return modelResponse()
+    })
+    await exports.default.sendMessage(agentId, { requestId: 'after-refresh', content: 'Hello' })
+    await waitForAnswer(agentId, 'after-refresh')
+    expect(bodies[0]).toContain(fact)
+  })
+  it('retries approval invalidation before publishing an applied version', async () => {
+    const agentId = await newAgentId()
+    const settings = await desiredSettings(agentId)
+    await withHarness(undefined, async (harness, { storage }) => {
+      const oldVersion = await appliedVersion(storage)
+      const version = oldVersion + 1
+      const invalidateApprovals = vi
+        .fn(async () => {})
+        .mockRejectedValueOnce(new Error('unavailable'))
+      const report = vi.fn(async () => {})
+      const deps = {
+        harness,
+        storage,
+        change: () => ({}),
+        prepareSettings: async () => {},
+        invalidateApprovals,
+        report,
+      }
+      expect(await applyOrHold(deps, { agentId, version, settings })).toEqual({
+        state: 'failed',
+        appliedVersion: oldVersion,
+      })
+      expect(await appliedVersion(storage)).toBe(oldVersion)
+      expect(report).not.toHaveBeenCalled()
+      expect(await applyPending(deps)).toEqual({ state: 'applied', appliedVersion: version })
+      expect(invalidateApprovals).toHaveBeenCalledTimes(2)
+      expect(report).toHaveBeenCalledWith(agentId, version)
+    })
+  })
+  it('preserves a pending approval if configuration fails after invalidation', async () => {
+    const agentId = await newAgentId()
+    const settings = await desiredSettings(agentId)
+    await withHarness(undefined, async (harness, { storage }) => {
+      const oldVersion = await appliedVersion(storage)
+      const version = oldVersion + 1
+      const now = Date.now()
+      const { approvalId } = createDeferredCall(
+        storage,
+        {
+          toolName: 'mcp_0123456789abcdef0123_0123456789abcdef0123',
+          toolDigest: 'old-binding',
+          argumentsJson: '{}',
+          reason: 'ask',
+          sourceTask: 'source',
+        },
+        now,
+      )
+      const change = vi
+        .fn(() => ({}))
+        .mockImplementationOnce(() => {
+          throw new Error('configure failed')
+        })
+      const rollbackRegistry = vi.fn()
+      const deps = {
+        harness,
+        storage,
+        change,
+        prepareSettings: async () => ({ install: () => {}, rollback: rollbackRegistry }),
+        invalidateApprovals: async () => {
+          expect(invalidateMcpDeferredCalls(storage, new Map(), now)).toBe(1)
+        },
+        report: async () => {},
+      }
+      expect(await applyOrHold(deps, { agentId, version, settings })).toEqual({
+        state: 'failed',
+        appliedVersion: oldVersion,
+      })
+      expect(await appliedVersion(storage)).toBe(oldVersion)
+      expect(rollbackRegistry).toHaveBeenCalledOnce()
+      expect(getDeferredCall(storage, approvalId, now)?.state).toBe('pending')
+      expect(await applyPending(deps)).toEqual({ state: 'applied', appliedVersion: version })
+      expect(getDeferredCall(storage, approvalId, now)?.state).toBe('expired')
+    })
+  })
   it('applies a version whose push was lost when the object next opens', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
     const agentId = await newAgentId()
@@ -121,6 +401,32 @@ describe('convergence', () => {
     await reconcile()
     expect(await versions(agentId)).toEqual({ desired: 2, applied: 2 })
     expect((await env.AGENTS.getByName(agentId).getConfig()).systemPrompt).toBe('Pushed again')
+  })
+
+  it('retains the narrower ceiling through failed applies until a wider version succeeds', async () => {
+    const agentId = await newAgentId()
+    await updateSettings(agentId, { tools: ['current_time'] })
+    const allowed = () =>
+      runInDurableObject(
+        env.AGENTS.getByName(agentId),
+        (_, state) => toolSettings(state.storage)?.tools,
+      )
+    const prepare = vi.spyOn(env.MEMORY_DB, 'prepare').mockImplementation(() => {
+      throw new Error('D1 unavailable')
+    })
+    try {
+      const narrow = await updateSettings(agentId, { tools: [], sharedSpaces: ['team-x'] })
+      expect(narrow.apply).toEqual({ state: 'failed', appliedVersion: 2 })
+      const wider = await updateSettings(agentId, { tools: ['current_time'] })
+      expect(wider.apply).toEqual({ state: 'failed', appliedVersion: 2 })
+      expect(await allowed()).toEqual([])
+    } finally {
+      prepare.mockRestore()
+    }
+    await evictDurableObject(env.AGENTS.getByName(agentId))
+    await env.AGENTS.getByName(agentId).getConfig()
+    expect(await versions(agentId)).toEqual({ desired: 4, applied: 4 })
+    expect(await allowed()).toEqual(['current_time'])
   })
 
   it('keeps the previous applied version when one part fails, and retries the version', async () => {
@@ -174,6 +480,28 @@ describe('ordering', () => {
 })
 
 describe('restrictions', () => {
+  it('admits no new owner or peer input after a stop, but replays an existing receipt', async () => {
+    const id = await newAgentId()
+    const senderAgentId = await newAgentId()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const input = { requestId: 'original', content: 'Hello' }
+    const accepted = await env.AGENTS.getByName(id).sendMessage(input)
+    await waitForAnswer(id, input.requestId)
+    // Isolate the local admission fence while the registry still has a callable row.
+    await runInDurableObject(env.AGENTS.getByName(id), (_, state) =>
+      state.storage.kv.put(STATUS_KEY, 'paused'),
+    )
+    expect(await env.AGENTS.getByName(id).sendMessage(input)).toBe(accepted)
+    for (const origin of [undefined, { senderAgentId, hop: 1 }]) {
+      const requestId = origin ? 'late-peer' : 'late-owner'
+      expect(
+        await rejectionInObject(env.AGENTS.getByName(id), (agent) =>
+          agent.sendMessage({ requestId, content: 'Too late' }, origin),
+        ),
+      ).toMatch(/agent_restricted/)
+      expect(await env.AGENTS.getByName(id).submission(requestId)).toBeUndefined()
+    }
+  })
   it('stop the next external call in the running turn, without waiting for idle', async () => {
     const agentId = await newAgentId()
     await updateSettings(agentId, { tools: ['current_time'] })

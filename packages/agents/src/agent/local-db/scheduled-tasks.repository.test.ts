@@ -64,7 +64,7 @@ describe('reservation store', () => {
       const task = insert(local)
       const occurrence = claimOccurrence(local, task, 121_000, 181_000, 122_000)
       expect(occurrence).toMatchObject({
-        id: `scheduled-${task.id}-121000`,
+        id: `scheduled:${task.id}:121000`,
         coalescedFrom: 1000,
         state: 'dispatching',
       })
@@ -89,6 +89,41 @@ describe('reservation store', () => {
       expect(listNotifications(local, {}, 124_001).notifications).toEqual([])
     })
   })
+
+  it.each([false, true])(
+    'settles paused definitions only when exhausted (failed=%s)',
+    async (failed) => {
+      await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+        const local = await openLocalDb(state.storage)
+        const final = insertReservation(
+          local,
+          {
+            sourceTask: 'one-shot',
+            sourceEntry: 1,
+            arguments: '{}',
+            instruction: 'Work once',
+            rule: { kind: 'once', start: 1000 },
+            nextDue: 1000,
+          },
+          1,
+        )
+        const recurring = insert(local)
+        for (const task of [final, recurring]) {
+          const next = task === final ? undefined : 61_000
+          const occurrence = claimOccurrence(local, task, 1000, next, 1000)
+          updateReservation(local, task.id, { action: 'pause' })
+          settleOccurrence(local, occurrence, failed ? 'admission_refused' : 'done', 2000, failed)
+        }
+        expect(reservationReplay(local, final.sourceTask, '{}')).toMatchObject({
+          state: failed ? 'failed' : 'completed',
+          nextDue: null,
+        })
+        expect(listReservations(local, 'open').tasks).toMatchObject([
+          { taskId: recurring.id, state: 'paused', nextDue: 61_000 },
+        ])
+      })
+    },
+  )
 
   it('retains cursor and replay tombstone when old occurrence receipts expire', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
@@ -263,7 +298,15 @@ describe('reservation store', () => {
       expect(second.nextCursor).toBeUndefined()
       expect(new Set([...page.tasks, ...second.tasks].map((task) => task.taskId)).size).toBe(100)
       settleOccurrence(local, occurrence, 'done', 2000)
-      expect(insert(local).state).toBe('active')
+      const paused = insert(local)
+      updateReservation(local, paused.id, { action: 'pause' })
+      const open = listReservations(local, 'open')
+      expect(open.nextCursor).toBeUndefined()
+      expect(open.tasks).toHaveLength(100)
+      expect(open.tasks.filter((row) => row.state === 'paused').map((row) => row.taskId)).toEqual([
+        paused.id,
+      ])
+      expect(open.tasks.some((row) => row.taskId === first.id)).toBe(false)
     })
   })
 })

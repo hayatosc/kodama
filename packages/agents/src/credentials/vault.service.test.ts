@@ -6,8 +6,12 @@ import { sha256Hex } from '../lib/hash.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { updateClearCredentialEnvelope } from '../testing/test-db.repository.ts'
-import { findCredentialById, revokeProviderCredentialsStatement } from './vault.repository.ts'
-import { credentialInsert, credentialMetadata, parseCredential } from './vault.service.ts'
+import {
+  findCredentialById,
+  insertCredentialStatement,
+  revokeProviderCredentialsStatement,
+} from './vault.repository.ts'
+import { encryptedCredentialRow, credentialMetadata, parseCredential } from './vault.service.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
 const kek = btoa('01234567890123456789012345678901')
@@ -23,8 +27,11 @@ async function insertAndRead(
   key: string,
   now: number,
 ) {
-  const { statement } = await credentialInsert(db, identity, secret, key, now)
-  await runBatch(db, [revokeProviderCredentialsStatement(db, identity.provider, now), statement])
+  const insert = await encryptedCredentialRow(identity, secret, key, now)
+  await runBatch(db, [
+    revokeProviderCredentialsStatement(db, identity.provider, now),
+    insertCredentialStatement(db, insert),
+  ])
   const row = await findCredentialById(db, identity.credentialId)
   if (!row) throw new Error('Missing inserted credential')
   return row
@@ -43,6 +50,8 @@ it.each(['api_key', 'oauth_subscription'] as const)(
             refresh: 'refresh-secret',
             expires: Date.now() + 60000,
             accountId: 'account-1',
+            clientId: 'issued-client',
+            scopes: ['chatgpt.tokens.use.direct'],
           })
     const row = await insertAndRead(
       { credentialId, kind, provider: 'openai', revision: 1 },
@@ -74,6 +83,8 @@ it.each(['api_key', 'oauth_subscription'] as const)(
 
 it('does not expose an offline secret verifier or a suffix of a short OAuth token', async () => {
   const secret = JSON.stringify({
+    clientId: 'issued-client',
+    scopes: ['chatgpt.tokens.use.direct'],
     type: 'oauth',
     access: 'abcdefgh',
     refresh: 'refresh1',
@@ -129,9 +140,10 @@ it.each(['access', 'refresh'] as const)(
         refresh: 'refresh1',
         expires: 123,
         [field]: token,
+        clientId: 'issued-client',
+        scopes: ['chatgpt.tokens.use.direct'],
       })
-      const insert = credentialInsert(
-        db,
+      const insert = encryptedCredentialRow(
         { credentialId: uuidv7(), kind: 'oauth_subscription', provider: 'openai', revision: 1 },
         secret,
         kek,
@@ -139,7 +151,7 @@ it.each(['access', 'refresh'] as const)(
       )
       if (token.trim().length < 8)
         await expect(insert).rejects.toThrow('invalid credential payload')
-      else await expect(insert).resolves.toHaveProperty('statement')
+      else await expect(insert).resolves.toHaveProperty('ciphertext')
     }
   },
 )

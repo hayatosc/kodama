@@ -6,6 +6,7 @@ VALUES (
     FROM agents
     WHERE agent_id = :agentId
       AND current_version = :currentVersion
+      AND status NOT IN ('deleting', 'deleted')
   ),
   :createdAt
 );

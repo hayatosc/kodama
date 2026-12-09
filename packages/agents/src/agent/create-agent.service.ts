@@ -20,7 +20,7 @@ import { sha256Hex } from '../lib/hash.ts'
 import type { AgentSettings } from '../protocol.ts'
 import type { CreateAgentInput } from '../tools/create-agent.ts'
 import { DisplayNameSchema, parseInput, SlugSchema } from '../validation.ts'
-import { stableArgsJson } from './permissions.service.ts'
+import { stableArgsJson } from '../lib/stable-args-json.ts'
 
 const InputSchema = v.strictObject({
   displayName: DisplayNameSchema,
@@ -132,12 +132,14 @@ export async function createAgentFromChat(
   input: CreateAgentInput,
   taskId: string,
   approved?: string,
+  beforeCreate?: () => void,
 ): Promise<string> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
   if (!plan.committed && approved !== undefined && approved !== plan.binding)
     throw new TypeError(
       "create_agent_changed: this agent's model or tools changed after the operator approved; call create_agent again to ask for a new approval",
     )
+  beforeCreate?.()
   const created = await createAgent(
     {
       env,
@@ -155,6 +157,7 @@ export async function createAgentFromChat(
     },
     false,
     creatorId,
+    beforeCreate,
   )
   return JSON.stringify({
     agentId: created.agentId,

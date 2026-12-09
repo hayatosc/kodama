@@ -284,11 +284,13 @@ internal background reasoning from operator-facing alerts (`src/tools/outbox.ts`
   pre-admission refusals still emit a bounded `schedule` error notification automatically.
 - Calling `send_outbox({ summary, details?, artifactIds?, urgency? })` validates sizes (2 KiB
   summary, 16 KiB details, up to 16 artifact IDs) and writes an agent-wide `source: 'outbox'`
-  notification.
+  notification. The same transaction keeps the Pi task's source ID as a replay receipt, without
+  the summary, details, or artifact references. Replaying after expiry reports `deliveryState: 'expired'`
+  and does not send another notification.
 - `urgency: 'immediate'` or a first idle notification dispatches immediately (`deliveryState: 'dispatched'`).
-  Subsequent `normal` outbox calls within 60 seconds enqueue as `'pending'` behind the `outbox`
-  alarm purpose and coalesce into the pending notification (`deliveryState: 'coalesced'`) so
-  bursts do not spam the operator.
+  Subsequent `normal` outbox calls within 60 seconds enqueue as `'pending'`. When the `outbox` alarm
+  flushes a batch, the last due row carries the combined alert and becomes `'dispatched'`; earlier
+  rows become `'suppressed'`. Replaying a call before expiry returns its row's current state.
 - The `kodama-memory` extension also injects a capped `<recent-outbox>` section (the 5 newest
   dispatched outbox summaries) into the agent's context so subsequent turns avoid repeating the
   same alert.
@@ -304,8 +306,8 @@ and schedule failure tests. Do not wake a model, inject owner messages, or add S
 #### Inbox API and retention
 
 `AgentService.notifications(agentId, { before?, unreadOnly?, limit? })` lists the admitted working
-agent's inbox (filtering out un-flushed `'pending'` and `'coalesced'` outbox entries so paced alerts
-only appear once flushed or coalesced). The object-local method has the same name without `agentId`. Sequences sort in
+agent's inbox. Only `'dispatched'` rows are visible: `'pending'` and `'suppressed'` outbox rows do
+not appear. The object-local method has the same name without `agentId`. Sequences sort in
 **descending** order; `before` is exclusive. The default limit is 50, bounded to 1–100. A page returns
 `{ notifications, nextBefore? }`; use `nextBefore` unchanged for the next page. Concurrent new
 notifications do not shift an existing page cursor. Unread filtering uses the same sequence order.

@@ -1,42 +1,35 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { readAgain } from '#shared/lib/read-again.js'
   import { settingsHash } from '#shared/lib/settings-route.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, moveAgent } from '../api/settings.remote.js'
+  import { adminAgents } from '../api/settings.remote.js'
   import {
     LIFECYCLE_WORDS,
+    MOVE_CONFIRMATION,
     MOVE_WORDS,
     confirms,
     formatTime,
     movesOf,
-    type LifecycleMove,
   } from '../model/admin.js'
-  import { report } from '../model/feedback.js'
+  import { reportMove } from '../model/lifecycle.js'
+  import { registryReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
     onopen,
+    onchanged,
   }: {
     /** An agent's name was chosen, to show its details. */
     onopen: (agentId: string) => void
+    onchanged: (agentId: string) => Promise<void>
   } = $props()
 
   const agents = adminAgents()
-
-  function move(agent: AgentSummary, action: LifecycleMove): Promise<unknown> {
-    return report(
-      {
-        done: `${agent.displayName} を${MOVE_WORDS[action]}しました`,
-        failed: `${agent.displayName} を${MOVE_WORDS[action]}できませんでした`,
-      },
-      () => moveAgent({ agentId: agent.agentId, action }),
-    )
-  }
+  const rows = $derived(agents.error ? [] : (agents.current ?? []))
 
   const statusVariant = (agent: AgentSummary) =>
     agent.status === 'active'
@@ -51,11 +44,11 @@
     <ReadFailed
       title="エージェントを読み込めませんでした"
       error={agents.error}
-      onretry={() => readAgain(agents)}
+      onretry={() => registryReads.refresh()}
     />
   {/if}
 
-  <Table.Root label="エージェント">
+  <Table.Root label="エージェント一覧">
     <Table.Header>
       <Table.Row>
         <Table.Head>名前</Table.Head>
@@ -66,7 +59,7 @@
       </Table.Row>
     </Table.Header>
     <Table.Body>
-      {#each agents.current ?? [] as agent (agent.agentId)}
+      {#each rows as agent (agent.agentId)}
         <Table.Row>
           <Table.Cell>
             <!-- A link, so it also opens in a new tab; a plain click stays in this dialog. -->
@@ -102,7 +95,7 @@
           >
           <Table.Cell>
             <div class="flex justify-end gap-2">
-              {#each movesOf(agent, agents.current) as action (action)}
+              {#each movesOf(agent, rows) as action (action)}
                 {#if confirms(action)}
                   <AlertDialog.Root>
                     <AlertDialog.Trigger>{MOVE_WORDS[action]}</AlertDialog.Trigger>
@@ -112,21 +105,25 @@
                           >{agent.displayName} を{MOVE_WORDS[action]}しますか？</AlertDialog.Title
                         >
                         <AlertDialog.Description>
-                          {action === 'delete'
-                            ? '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
-                            : '実行を止めます。履歴・記憶・設定は残り、あとで復元できます。'}
+                          {MOVE_CONFIRMATION[action]}
                         </AlertDialog.Description>
                       </AlertDialog.Header>
                       <AlertDialog.Footer>
                         <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-                        <AlertDialog.Action onclick={() => void move(agent, action)}>
+                        <AlertDialog.Action
+                          onclick={() => void reportMove(agent, action, onchanged)}
+                        >
                           {MOVE_WORDS[action]}
                         </AlertDialog.Action>
                       </AlertDialog.Footer>
                     </AlertDialog.Content>
                   </AlertDialog.Root>
                 {:else}
-                  <Button size="sm" variant="secondary" onclick={() => void move(agent, action)}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onclick={() => void reportMove(agent, action, onchanged)}
+                  >
                     {MOVE_WORDS[action]}
                   </Button>
                 {/if}

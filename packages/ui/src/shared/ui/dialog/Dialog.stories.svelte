@@ -1,5 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { expect, userEvent, waitFor } from 'storybook/test'
+  import { tick } from 'svelte'
   import { Button } from '../button/index.js'
   import * as KeyboardKey from '../keyboard-key/index.js'
   import { Switch } from '../switch/index.js'
@@ -44,7 +46,7 @@
   let notifyWeekly = $state(false)
 </script>
 
-<Story name="Default" asChild>
+{#snippet about()}
   <Dialog.Root>
     <Dialog.Trigger>バージョン情報</Dialog.Trigger>
     <Dialog.Content>
@@ -54,6 +56,32 @@
       </Dialog.Header>
     </Dialog.Content>
   </Dialog.Root>
+{/snippet}
+
+<Story name="Default" asChild>
+  {@render about()}
+</Story>
+
+<Story
+  name="Reopen before a queued native close event"
+  asChild
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'バージョン情報' }))
+    const dialog = canvas.getByRole('dialog', { name: 'Kodama 0.1.0' })
+    if (!(dialog instanceof HTMLDialogElement)) throw new Error('Expected a native dialog')
+    const closed = new Promise<void>((resolve) => {
+      dialog.addEventListener('close', () => resolve(), { once: true })
+    })
+    dialog.close()
+    dialog.showModal()
+    await closed
+    await tick()
+    await expect(dialog.open).toBe(true)
+    await userEvent.click(canvas.getByRole('button', { name: '閉じる' }))
+    await waitFor(() => expect(dialog.open).toBe(false))
+  }}
+>
+  {@render about()}
 </Story>
 
 <Story name="Keyboard shortcuts" asChild>

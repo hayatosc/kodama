@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { ArrowUp, Plus, Square } from '@lucide/svelte'
-  import { announce } from '#shared/lib/announce.js'
+  import { ArrowUp, Square } from '@lucide/svelte'
+  import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
+  import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
@@ -32,8 +33,7 @@
     /** Whether the agent is running now. */
     running?: boolean
     /**
-     * Messages the agent admitted behind the current run, oldest first. The agent runs them in
-     * order when the run ends; one cannot be taken back alone, only all of them by stopping.
+     * Inputs awaiting a boundary, in admission order; mode determines when they can run.
      */
     queue?: readonly QueuedMessage[]
     /** Enter: send now. While running, this steers the run (`whenBusy: 'steer'`). */
@@ -71,12 +71,18 @@
   const hintId = `${id}-hint`
 
   const typed = $derived(value.trim())
-  const canQueue = $derived(running && typed !== '' && unavailable === undefined)
+  const tooLong = $derived(typed.length > MESSAGE_CONTENT_MAX_LENGTH)
+  const maxLength = MESSAGE_CONTENT_MAX_LENGTH.toLocaleString('ja-JP')
+  /** Follow-ups run in admission order, so each is numbered; a steer joins the current run. */
+  function followUpNumber(item: QueuedMessage): number {
+    return queue.filter((each) => each.mode !== 'steer').indexOf(item) + 1
+  }
+  const canQueue = $derived(running && typed !== '' && !tooLong && unavailable === undefined)
   const queueOpen = $derived(queue.length > 0 || canQueue)
   const placeholder = $derived(unavailable ?? `${agentName}にメッセージ`)
 
   function send(): void {
-    if (!typed || unavailable !== undefined) return
+    if (!typed || tooLong || unavailable !== undefined) return
     onsend(typed)
     value = ''
   }
@@ -85,7 +91,6 @@
     if (!canQueue) return
     onqueue(typed)
     value = ''
-    announce('キューに追加しました')
   }
 
   /**
@@ -106,11 +111,11 @@
   }
 
   const sheetOpen = $derived(
-    queueOpen || failed.length > 0 || unsent.length > 0 || unavailable !== undefined,
+    tooLong || queueOpen || failed.length > 0 || unsent.length > 0 || unavailable !== undefined,
   )
 
   const sheet = cn(
-    'relative z-0 mx-5 -mb-px flex flex-col gap-2 px-1.5 pt-1.5 pb-2',
+    'relative z-0 mx-5 -mb-px flex max-h-[35dvh] flex-col gap-2 overflow-y-auto overscroll-contain px-1.5 pt-1.5 pb-2',
     'rounded-t-xl border border-b-0 bg-card',
   )
 
@@ -135,7 +140,17 @@
 -->
 <div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
-    <div class={sheet}>
+    <div
+      role="group"
+      aria-label="送信前のメッセージ"
+      class={sheet}
+      {@attach focusableWhileScrolling}
+    >
+      {#if tooLong}
+        <p id={`${id}-length`} role="status" class="px-2 pt-0.5 text-xs text-destructive">
+          送信するにはメッセージを{maxLength}文字以内に短くしてください。
+        </p>
+      {/if}
       {#if unavailable !== undefined}
         <p role="status" class="px-2 pt-0.5 text-xs text-muted-foreground">{unavailable}</p>
       {/if}
@@ -222,10 +237,10 @@
           </div>
           {#if queue.length > 0}
             <ol class="flex flex-col gap-0.5">
-              {#each queue as item, index (item.submissionId)}
+              {#each queue as item (item.submissionId)}
                 <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
-                  <span class="w-3.5 font-mono text-xs text-muted-foreground" aria-hidden="true"
-                    >{index + 1}</span
+                  <span class="shrink-0 font-mono text-xs text-muted-foreground"
+                    >{item.mode === 'steer' ? '割り込み' : followUpNumber(item)}</span
                   >
                   <span class="min-w-0 flex-1 truncate">{item.text}</span>
                 </li>
@@ -246,35 +261,35 @@
       send()
     }}
   >
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      class="rounded-full"
-      aria-label="添付"
-      disabled={unavailable !== undefined}
-    >
-      <Plus aria-hidden="true" />
-    </Button>
+    {#if running}
+      <!-- Before the input: Tab there queues a draft, so Shift+Tab is how the keyboard reaches Stop. -->
+      <Button
+        type="button"
+        size="icon-sm"
+        class="rounded-full"
+        aria-label="停止"
+        onclick={oncancel}
+      >
+        <Square class="fill-current" aria-hidden="true" />
+      </Button>
+    {/if}
     <textarea
       bind:value
       rows="1"
       {placeholder}
       aria-label={placeholder}
-      aria-describedby={canQueue && !mobile ? hintId : undefined}
+      aria-invalid={tooLong}
+      aria-describedby={tooLong ? `${id}-length` : canQueue && !mobile ? hintId : undefined}
       disabled={unavailable !== undefined}
       class={promptInput}
       {onkeydown}></textarea>
-    {#if running && !typed}
-      <Button size="icon-sm" class="rounded-full" aria-label="停止" onclick={oncancel}>
-        <Square class="fill-current" aria-hidden="true" />
-      </Button>
-    {:else}
+    {#if !running || typed}
       <Button
         type="submit"
         size="icon-sm"
         class="rounded-full"
         aria-label="送信"
-        disabled={!typed || unavailable !== undefined}
+        disabled={!typed || tooLong || unavailable !== undefined}
       >
         <ArrowUp aria-hidden="true" />
       </Button>

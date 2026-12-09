@@ -5,9 +5,100 @@ import { describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { LOCAL_MIGRATIONS_TABLE, localMigrations, openLocalDb } from './local.ts'
 
+import {
+  claimOutboxReceipt,
+  insertNotificationRow,
+  retainNotifications,
+} from './notifications.repository.ts'
+import { claimRememberTurn } from './memory.repository.ts'
+import { getReservation, insertReservation } from './scheduled-tasks.repository.ts'
+
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 describe('local Durable Object SQLite migrations', () => {
+  it('promotes existing recurring follow-ups without changing one-time follow-ups', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const start = Date.now()
+      const common = {
+        sourceEntry: 1,
+        arguments: '{}',
+        instruction: 'Check',
+        category: 'followup',
+        followupHop: 2,
+        nextDue: start,
+      } as const
+      const once = insertReservation(
+        local,
+        { ...common, sourceTask: 'once', rule: { kind: 'once', start } },
+        start,
+      )
+      const recurring = insertReservation(
+        local,
+        { ...common, sourceTask: 'recurring', rule: { kind: 'interval', every: 60_000, start } },
+        start,
+      )
+      local.sql.exec(
+        `DELETE FROM "${LOCAL_MIGRATIONS_TABLE}" WHERE name = ?`,
+        '0001_promote_recurring_followups.sql',
+      )
+      await openLocalDb(state.storage)
+      expect(getReservation(local, recurring.id)).toMatchObject({
+        category: 'schedule',
+        followupHop: 2,
+        nextDue: start,
+        state: 'active',
+      })
+      expect(getReservation(local, once.id)).toEqual(once)
+    })
+  })
+
+  it('backfills receipts for pre-migration outbox items before their payload expires', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const db = await openLocalDb(state.storage)
+      db.sql.exec('DROP TABLE kodama_outbox_receipts')
+      db.sql.exec(
+        `DELETE FROM "${LOCAL_MIGRATIONS_TABLE}" WHERE name = ?`,
+        '0002_outbox_receipts.sql',
+      )
+      const row = insertNotificationRow(
+        db,
+        {
+          source: 'outbox',
+          sourceId: 'pre-upgrade',
+          outcome: 'succeeded',
+          summary: 'Legacy alert',
+          artifactIds: [],
+        },
+        1000,
+      )
+      if (!row) throw new Error('Missing notification')
+      await openLocalDb(state.storage)
+      retainNotifications(db, row.expiresAt)
+      expect(claimOutboxReceipt(db, row.sourceId)).toBe(false)
+    })
+  })
+
+  it('preserves pre-migration quota and rolls back a slot if its claim cannot commit', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      local.sql.exec('DROP TABLE kodama_remember_claims')
+      local.sql.exec(
+        `DELETE FROM "${LOCAL_MIGRATIONS_TABLE}" WHERE name = ?`,
+        '0003_remember_claims.sql',
+      )
+      local.sql.exec('INSERT INTO kodama_remember_turns (entry_id, count) VALUES (1, 2)')
+      await openLocalDb(state.storage)
+      local.sql.exec(`CREATE TRIGGER fail_claim BEFORE INSERT ON kodama_remember_claims
+        BEGIN SELECT RAISE(ABORT, 'claim write interrupted'); END`)
+      expect(() => claimRememberTurn(local, 'third', 1, 3)).toThrow('claim write interrupted')
+      local.sql.exec('DROP TRIGGER fail_claim')
+      expect(claimRememberTurn(local, 'third', 1, 3)).toBe(1)
+      expect(claimRememberTurn(local, 'third', 2, 3)).toBe(1)
+      expect(claimRememberTurn(local, 'fourth', 1, 3)).toBeUndefined()
+    })
+  })
+
   it('applies localMigrations idempotently and exposes every migrated table and column', async () => {
     const result = await runInDurableObject(
       env.AGENTS.getByName(uuidv7()),

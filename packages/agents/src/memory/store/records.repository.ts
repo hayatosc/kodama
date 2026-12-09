@@ -3,6 +3,7 @@
  *
  * @module
  */
+import { errorText } from '../../lib/errors.ts'
 import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
 import { RECORD_KINDS, RECORD_ORIGINS, agentScope, parseMemoryRecord, parseScope } from './db.ts'
 import type { MemoryDb, MemoryRecord, RecordKind, Scope } from './db.ts'
@@ -62,6 +63,23 @@ export async function activeRecordsById(
   return rows.map(parseMemoryRecord)
 }
 
+/** Abort the write batch if any source no longer has the properties that made it eligible. */
+export function sharedSourceFence(
+  db: MemoryDb,
+  sources: readonly Pick<MemoryRecord, 'id' | 'scope' | 'required'>[],
+) {
+  return prepareQuery(db, queries.insertSharedSourceFence, {
+    sourcesJson: JSON.stringify(
+      sources.map(({ id, scope, required }) => ({ id, scope, required })),
+    ),
+  })
+}
+
+/** Whether the batch rolled back because a shared source lost eligibility. */
+export function sharedSourceChanged(error: unknown): boolean {
+  return errorText(error).includes('CHECK constraint failed: shared_source_changed')
+}
+
 /** Contents of every active record stored under `scope`. */
 export async function listActiveRecordContents(db: MemoryDb, scope: Scope): Promise<string[]> {
   const rows = await queries.listActiveRecordContents.run(db, { scope })
@@ -100,6 +118,20 @@ export function insertMemoryRecordStatement(
   },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.insertMemoryRecord, params)
+}
+
+/** Prepare a revision-guarded importance adjustment without replacing the record. */
+export function updateMemoryRecordImportanceStatement(
+  db: MemoryDb,
+  params: {
+    id: string
+    revision: number
+    importance: number
+    nextRevision: number
+    updatedAt: number
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMemoryRecordImportance, params)
 }
 
 /** Prepare a revision-guarded statement marking an active record superseded. */

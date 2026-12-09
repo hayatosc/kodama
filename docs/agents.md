@@ -25,7 +25,7 @@ packages/agents/
   cloudflare.config.ts      Worker, Durable Object exports, bindings, secrets, cron trigger
   sql/
     memory/migrations/      long-term memory D1 SQL migrations
-    management/migrations/  management D1 SQL migrations: registry, versions, principals, audit
+    management/migrations/  management D1 SQL migrations: registry, versions, provenance, audit
     durable-object/migrations/
                             migrations of kodama's tables in each object's SQLite
     pi-tables.sql           Pi Durable table schema for Reylo static typechecking
@@ -328,14 +328,12 @@ memory ([memory.md](memory.md)). `kodama-management` (`MANAGEMENT_DB`, schema in
 [`sql/management/migrations/`](../packages/agents/sql/management/migrations/)) holds the source of
 truth for agents:
 
-| Table                   | Contents                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------- |
-| `agents`                | the registry: ID, object name, kind, display name, slug, state, versions, owner |
-| `agent_config_versions` | immutable configuration versions, numbered per agent                            |
-| `principals`            | who may call management RPC: people, service tokens, and agents                 |
-| `agent_members`         | roles on one agent                                                              |
-| `system_settings`       | `install_id` (lazy), the sweep cursors, and the latest consistency report       |
-| `audit_log`             | append-only changes, written in the batch of the change, keyed by `op_id`       |
+| Table                   | Contents                                                                  |
+| ----------------------- | ------------------------------------------------------------------------- |
+| `agents`                | the registry: ID, object name, kind, display name, slug, state, versions  |
+| `agent_config_versions` | immutable configuration versions, numbered per agent                      |
+| `system_settings`       | `install_id` (lazy), the sweep cursors, and the latest consistency report |
+| `audit_log`             | append-only changes, written in the batch of the change, keyed by `op_id` |
 
 Only the agents Worker binds either database. The UI Worker binds no D1 and reaches both through
 RPC. Foreign keys are declared and enforced by D1, and every change is one `batch()`, so a violation
@@ -438,7 +436,7 @@ object has stopped.
   stops as with a pause. A repeated delete returns the row.
   The last working agent that is not `deleting` or `deleted` cannot be deleted
   (`lifecycle_conflict:`); the update itself checks that another remains, so two deletes cannot
-  both pass. Agents are created only from chat, so one must always be left to create others.
+  both pass. New working agents can be created through chat or the management RPC.
   Writes that check the registry before their batch (renames and configuration versions) also open the batch with a fence row that fails the whole batch when the
   agent is `deleting` or `deleted` at commit time, so a delete that lands in between wins. The
   object's copy of its state never leaves `deleting` or `deleted`, so a late writer holding an
@@ -476,9 +474,10 @@ from the step in `purge_state`, and each step is idempotent and writes its own a
    usage it held. The tombstone batch deletes the usage checkpoint, and from this step on an
    ingestion batch is refused, so a page read against the old checkpoint is not counted again.
    Tombstones keep their usage history but leave the freshness of usage, which
-   counts only agents that still have an object to ingest. The object starts no new contact call once its purge starts and waits a few
-   seconds for those in flight, whose results would otherwise rearm its alarm; while one is still
-   pending, nothing is removed and the next run retries. The removal waits for a stop already
+   counts only agents that still have an object to ingest. Once purge starts, the object refuses new
+   outgoing and incoming tracked contact deliveries. It waits a few seconds for those in flight,
+   whose results could rearm its alarm. While one is still pending, nothing is removed and the next
+   run retries. The removal waits for a stop already
    reading the registry, and a stop that arrives once the purge has reached the object is refused
    without writing, so a late stop cannot recreate the storage.
 
@@ -520,35 +519,29 @@ changes. The seed then applies the memory agent's version.
 The default `AgentService` ([`src/index.ts`](../packages/agents/src/index.ts)) serves management and
 conversation RPC through one service binding. Its management methods call the functions in
 `src/control-plane/workflows/`; there is no separate named Worker entrypoint. The calling Worker
-authenticates its caller and passes it as `actor: { kind: 'user' | 'service' | 'agent', externalId }`,
-and `AgentService` trusts it. People, services, and agents call alike: any agent can create,
-rename, and configure agents, as a person can from the UI or the CLI, and no kind is refused or
-limited for being that kind. An actor becomes a `principals` row on its first call, and that row
-is recorded as the author of versions, the owner of agents it creates, and the actor of audit
-rows; a disabled principal is refused with `forbidden:`. Roles and permissions are issue #7.
+authenticates the operator before forwarding a request over the private binding. Methods do not take an actor argument. Versions and audit records use `operator` or `system` as provenance; there are no principal or membership rows. See [Single-operator installation](single-operator.md).
 
-| Method                                                             | Result                                                                       |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `getInstallationId(actor)`                                         | lazily initialized stable installation UUID, without creating agents         |
-| `seed()`                                                           | the starting rows; `{ installId, memoryAgentId }`                            |
-| `seedProviders()`                                                  | the providers `seed` needs an active credential for                          |
-| `createAgent(actor, { requestId, displayName, slug?, settings? })` | a new working agent with a server-issued UUID v7                             |
-| `listAgents(actor, { kind?, status? })`                            | registry rows, newest first                                                  |
-| `getAgent(actor, agentId)`                                         | one registry row                                                             |
-| `resolveAgent(actor, ref)`                                         | the agent a UUID, slug, or unique prefix names                               |
-| `renameAgent(actor, agentId, { displayName?, slug? })`             | the row after the change; `slug: null` removes the slug                      |
-| `getConfig(actor, agentId)`                                        | the desired version                                                          |
-| `updateConfig(actor, agentId, request)`                            | `{ version, apply }` (see [Configuration versions](#configuration-versions)) |
-| `rollbackConfig(actor, agentId, request)`                          | `{ version, apply }`                                                         |
-| `configHistory(actor, agentId, page)`                              | versions, newest first                                                       |
-| `pauseAgent(agentId)`, `resumeAgent(agentId)`                      | the row after the move (see [Lifecycle](#lifecycle))                         |
-| `archiveAgent(agentId)`, `restoreAgent(agentId)`                   | the row after the move                                                       |
-| `deleteAgent(agentId)`                                             | the `deleting` row, with `purgeAfter`                                        |
-| `consistencyReport()`, `checkConsistency()`                        | the latest (or a new) [consistency](#consistency-check) report               |
-| `catalog()`                                                        | the registered optional tools and the models of providers with a credential  |
+| Method                                                      | Result                                                                       |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `getInstallationId()`                                       | lazily initialized stable installation UUID, without creating agents         |
+| `seed()`                                                    | the starting rows; `{ installId, memoryAgentId }`                            |
+| `seedProviders()`                                           | the providers `seed` needs an active credential for                          |
+| `createAgent({ requestId, displayName, slug?, settings? })` | a new working agent with a server-issued UUID v7                             |
+| `listAgents({ kind?, status? })`                            | registry rows, newest first                                                  |
+| `getAgent(agentId)`                                         | one registry row                                                             |
+| `resolveAgent(ref)`                                         | the agent a UUID, slug, or unique prefix names                               |
+| `renameAgent(agentId, { displayName?, slug? })`             | the row after the change; `slug: null` removes the slug                      |
+| `getConfig(agentId)`                                        | the desired version                                                          |
+| `updateConfig(agentId, request)`                            | `{ version, apply }` (see [Configuration versions](#configuration-versions)) |
+| `rollbackConfig(agentId, request)`                          | `{ version, apply }`                                                         |
+| `configHistory(agentId, page)`                              | versions, newest first                                                       |
+| `pauseAgent(agentId)`, `resumeAgent(agentId)`               | the row after the move (see [Lifecycle](#lifecycle))                         |
+| `archiveAgent(agentId)`, `restoreAgent(agentId)`            | the row after the move                                                       |
+| `deleteAgent(agentId)`                                      | the `deleting` row, with `purgeAfter`                                        |
+| `consistencyReport()`, `checkConsistency()`                 | the latest (or a new) [consistency](#consistency-check) report               |
+| `catalog()`                                                 | the registered optional tools and the models of providers with a credential  |
 
-`createAgent` writes the registry row (`provisioning`), version 1, the caller's owner membership,
-and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. The activation and its `agent.activate` audit row are written only while the row is still `provisioning`, so a delete that lands first leaves no activation. Reusing
+`createAgent` writes the registry row (`provisioning`), version 1, and the audit row in one batch, then initializes the object, activates the row, and has the object take `active`. The activation and its `agent.activate` audit row are written only while the row is still `provisioning`, so a delete that lands first leaves no activation. Reusing
 `requestId` returns the first agent. Registry rows carry `desiredVersion`, `appliedVersion`, and
 `pending`.
 
@@ -583,7 +576,6 @@ interface AgentSettings {
   description?: string // at most 1,000 characters
   labels?: string[] // up to 16 unique labels of lowercase letters, digits, or hyphens
   memoryPolicy: { extract: boolean; remember: boolean }
-  credentials?: { primary: Record<string, string> }
   toolPolicy?: Record<string, 'allow' | 'ask' | 'auto' | 'deny'>
 }
 ```
@@ -591,37 +583,42 @@ interface AgentSettings {
 - `memoryPolicy.extract: false` stops handing new entries to the memory agent, and
   `memoryPolicy.remember: false` blocks the `remember` tool.
 - `toolPolicy` sets per-tool permissions (`allow`, `ask`, `auto`, or `deny`); a tool not listed is
-  allowed (`allow`). See [Tool approvals](#tool-approvals).
+  allowed (`allow`), except for `create_agent` as described in [Tool approvals](#tool-approvals).
+  The dedicated memory agent supports only `allow` and `deny`. New configuration versions cannot
+  specify `ask` or `auto`; an existing version with either policy blocks that tool in memory jobs.
 - Settings hold no credentials: the agent uses the one credential of its model's provider, checked
   at use. No spend-budget configuration or cost-based enforcement exists.
 - The status, display name, and slug are registry columns, not version fields.
 
 A new agent's version 1 holds the defaults of its creation: the model `DEFAULT_MODEL_PROVIDER` and
 `DEFAULT_MODEL_ID` from `cloudflare.config.ts`, the prompt `DEFAULT_SYSTEM_PROMPT` in
-`src/control-plane/config.ts`, thinking off, `web_search`, `web_fetch`, `mcp_registration`,
-and `send_outbox` enabled, `sharedSpaces` `["global"]`, and both memory policies on. Changing the defaults later changes no existing agent.
+`src/control-plane/config.ts`, thinking off, `sharedSpaces` `["global"]`, and both memory policies on.
+The enabled tools are `web_search`, `web_fetch`, `mcp_registration`, `send_outbox`, and `create_agent`.
+`create_agent` defaults to `ask`. Changing the defaults later changes no existing agent.
 
 ### Configuration versions
 
 [`src/control-plane/versions.service.ts`](../packages/agents/src/control-plane/versions.service.ts) writes versions:
 
-- `updateConfig(actor, agentId, { requestId, settings, expectedVersion, comment })` writes version
+- `updateConfig(agentId, { requestId, settings, expectedVersion, comment })` writes version
   `expectedVersion + 1`. One `batch()` inserts the version, moves `current_version`, and appends the
-  audit row. The version's primary key is the optimistic lock: of two updates from the same
+  audit row. The version's primary key is the optimistic lock: of two different edits from the same
   version, exactly one succeeds, and the other fails with `version_conflict:` and leaves nothing
-  behind. Reusing `requestId` returns the first write, even when the settings differ, so each
-  intended change needs its own `requestId`.
-- `rollbackConfig(actor, agentId, { requestId, toVersion, expectedVersion })` writes the content of
+  behind. A retry must retain both `requestId` and the original `expectedVersion`; it then returns
+  the committed version even if later versions exist or its model has left the catalog. Replays
+  must match the original settings and comment; new edits and rollbacks must select an available
+  model. Reusing the ID for a different configuration edit is rejected. Give each new edit its own
+  `requestId`.
+- `rollbackConfig(agentId, { requestId, toVersion, expectedVersion })` writes the content of
   `toVersion` as a new version; versions are never changed or removed.
-- `configHistory(actor, agentId, { before, limit })` lists versions newest first, with author,
-  comment, and time, and `getConfig(actor, agentId)` returns the desired version.
+- `configHistory(agentId, { before, limit })` lists versions newest first, with provenance,
+  comment, and time, and `getConfig(agentId)` returns the desired version.
 
 ```ts
 import { v7 as uuidv7 } from 'uuid'
 
-const actor = { kind: 'user', externalId: 'you@example.com' } as const
-const { version, settings } = await env.AGENT_SERVICE.getConfig(actor, agentId)
-await env.AGENT_SERVICE.updateConfig(actor, agentId, {
+const { version, settings } = await env.AGENT_SERVICE.getConfig(agentId)
+await env.AGENT_SERVICE.updateConfig(agentId, {
   requestId: uuidv7(),
   settings: { ...settings, model: { provider: 'xai', modelId: 'grok-4.3' }, thinkingLevel: 'low' },
   expectedVersion: version,
@@ -641,8 +638,8 @@ be lost ([`src/agent/runtime/config-apply.ts`](../packages/agents/src/agent/runt
    next turn, without a restart or a deploy. The idle path already runs in the object's serial
    queue and does not enter it again.
 3. Applying covers every part of the version: the always-loaded memory rebuilt for its shared
-   spaces, then Pi's model, prompt, thinking level, and tools, then one atomic write of the shared
-   spaces, the settings (memory policy, tool policy, credentials), and the version number.
+   spaces, then one object-local transaction that expires superseded MCP approvals, records the
+   shared spaces, settings and version, and applies Pi's model, prompt, thinking level and tools.
    Only then is `applied_version` reported to the registry. If any part fails, the previous version
    stays applied and reported, and the held version is retried.
 4. Missed versions converge: the object compares the registry's desired version with its own when
@@ -682,8 +679,8 @@ updates the catalog.
 Provider credentials live only in the management D1 vault, envelope-encrypted with a per-row
 DEK wrapped by the single `CREDENTIAL_KEK_V1`. Each provider has one credential; configuration
 names only the provider. `AgentService` methods register (replacing the provider's previous
-credential) and revoke both credential kinds;
-any registered agent may call them, with its identity recorded in audit. See
+credential) and revoke both credential kinds through the private operator binding. Their audit
+records use `operator` as the source. See
 [credentials.md](credentials.md) for authorization, auditing, cache bounds and the KEK runbook.
 
 Working agents and the memory agent use the same D1 `CredentialStore`. Resolution looks up the
@@ -725,7 +722,18 @@ permits `sendTo`.
 
 Locally, `pnpm agent tools assistant current_time contact_agent` replaces the optional tool selection
 through the versioned configuration API, preserving the other settings.
-Omit tool names to disable all optional tools.
+Omit tool names to disable all optional tools. With no flags, this is a one-off edit of the
+current version with a generated request ID. For a retryable edit, copy the full `agentId` and
+`desiredVersion` from `pnpm agent list` and use them **on the first attempt**. Slugs and UUID prefixes are not
+accepted for retryable tools edits: a slug or prefix could later resolve to a different agent.
+
+```sh
+pnpm agent tools "$agentId" current_time contact_agent --request-id tools-edit-1 --expected-version 3
+```
+
+If the response is lost, repeat the exact command, including the original version, ID, and tool list.
+Do not refresh the version for a retry. If a different edit won that version, inspect the current
+configuration and start a new edit with a fresh ID and version.
 
 ### Tool approvals
 
@@ -754,7 +762,10 @@ The operator calls `AgentService.resolveDeferredCall(agentId, { approvalId, deci
 which updates the row to `approved` or `denied` and enqueues a `source: 'approval'` resume event into
 `kodama_event_inbox` (`approval-<approvalId>-<decision>`). When the tool is retried with matching
 canonicalized arguments (`stableArgsJson`), `consumeApprovedCall` consumes the single-use `approved`
-row atomically inside a transaction so one approval authorizes exactly one execution.
+row atomically inside a transaction so one approval authorizes exactly one execution. For schedule
+mutations and `contact_agent`, the resume notice carries no execution authority. The operator can
+send a new owner message requesting the same operation before approval expires. Only an eligible
+run can consume that approval; a contact approval is also bound to the resolved target agent.
 
 ### Creating agents from chat
 
@@ -806,7 +817,8 @@ and forwards to the agent's Durable Object:
 | `submission(agentId, requestId)`                                | Submission status, or `undefined`                               |
 | `snapshot(agentId)`                                             | Committed user/assistant messages and `busy`                    |
 | `attention(agentId)`                                            | Current execution, contact, and approval waits                  |
-| `deferredCalls(agentId)`                                        | Recent and pending deferred tool call approvals                 |
+| `deferredCalls(agentId)`                                        | Up to 50 recent deferred calls in any state                     |
+| `pendingApprovals(agentId, { cursor?, limit? })`                | Pending approvals in ID order, with a continuation cursor       |
 | `resolveDeferredCall(agentId, { approvalId, decision, note? })` | Record approval/denial and queue inbox resume                   |
 | `cancel(agentId)`                                               | Stop current work; resolves once idle                           |
 | `notifications(agentId, query?)`                                | Newest-first bounded agent-wide inbox                           |
@@ -820,7 +832,8 @@ and forwards to the agent's Durable Object:
 
 `scheduledTasks` lists what the agent reserved with `schedule_task` (50 per page in task-ID order),
 with the frozen rule, the next nominal time, and the newest execution; `submitted` means accepted, not
-successful. There is no RPC to create or change reservations: they remain the agent's own tool calls.
+successful. `{ state: 'open' }` returns active and paused reservations in one snapshot (at most
+100 total). There is no RPC to create or change reservations: they remain the agent's own tool calls.
 `memories` reads the agent's own `agent:<agentId>` scope from the memory database, newest written first
 (up to 100 per page). It leaves out shared spaces, does not count as a use, and writes nothing.
 
@@ -932,7 +945,9 @@ turn. Self-contact is refused.
 The opt-in `contact_agent` tool accepts `target` (UUID, slug, or unique UUID prefix) and `message`.
 It reserves an object-local outbox using the actual adopted Pi tool task and full input provenance
 before dispatch. A stable `contactId` and receiver request identity make retries replay-safe. The
-receiver verifies the sender's persisted outbox through the registered sender object, then fences
+receiver verifies the sender's persisted outbox through the registered sender object and uses a
+private Pi submission key, independent of public message IDs and inbox aliases. A pending legacy
+receipt is recovered only from matching peer provenance and content. The receiver fences
 pruning before admission. It reconciles the exact submission answer into a durable receipt before
 history may be deleted. Acceptance alone is never successful completion.
 
@@ -1168,11 +1183,22 @@ provides a fast-ack ingestion boundary backed by object-local SQLite (`kodama_ev
   awaiting Pi admission, D1 revision catch-up, or OAuth refresh. Duplicate `requestId` values return
   the first queued row (`queued: true`, same `eventId`).
 - On the `inbox` alarm (or immediately when Pi transitions idle), `dispatchInbox` reads up to 10 due
-  rows ordered by `(createdAt, id)` and coalesces contiguous events sharing the same `sessionMode`
-  into one `[Coalesced N queued events]` turn, taking the highest-urgency `whenBusy`
-  (`interrupt` > `steer` > `followUp`).
-- When `sessionMode` is `'new'`, dispatch defers if Pi is still busy and resets Pi's context window
-  via `root.reset()` once idle—preserving older stored entries in SQLite for extraction and `history_search`.
+  rows ordered by `(createdAt, id)`. An existing Pi receipt for a caller's `requestId` settles only
+  its matching row. Dispatch coalesces contiguous remaining events sharing both `sessionMode` and
+  `source` into one `[Coalesced N queued events]` turn, taking the highest-urgency `whenBusy`
+  (`interrupt` > `steer` > `followUp`). Before admission it persists the exact membership and a
+  batch request ID outside the public ID namespace, so recovery cannot confuse a caller's receipt
+  with the receipt for a new batch. While the inbox row is retained, `sendMessage`, `send`, and
+  `submission` reuse the batch receipt for that row’s public request ID. A direct send racing an
+  unadmitted reservation fails with `inbox_receipt_unavailable: queued`; retry after dispatch.
+- A legacy batch used its first event’s public ID. A withdrawn input with no placed entry proves
+  no later member was delivered by that input. For a pruned entry, recovery checks the original
+  record in the agent’s archive. If no record proves membership, it logs and marks unconfirmed members `failed` rather than
+  reporting success or repeating a potentially completed action. Check the original outcome before
+  issuing a new request ID; retrying an ambiguous retained row returns `inbox_receipt_unavailable: failed`.
+- When `sessionMode` is `'new'`, dispatch defers the busy batch for five seconds and continues with
+  other due events. Once idle, dispatch resets Pi's context window via `root.reset()`, preserving
+  older entries in SQLite for extraction and `history_search`.
 - When `whenBusy` is `'interrupt'`, dispatch aborts the active Pi turn (`root.abort`) before admitting
   the batch.
 - Transient admission errors retry with exponential backoff (base 10s, max 5 attempts); permanent
@@ -1201,7 +1227,7 @@ the model in the alarm.
   are not accepted. The zone must be explicit IANA, not an offset or guessed from the conversation.
 
 Dates require RFC3339 with an explicit offset. Creation requires a future start within 365 days
-(`delay_seconds` ranges from 1 to 31,536,000 seconds).
+(`delay_seconds` ranges from 60 to 31,536,000 seconds).
 Intervals range from 60 to 31,536,000 seconds. Start is inclusive; end is exclusive and optional.
 Cron without an explicit start begins strictly after creation. Invalid calendar dates are rejected;
 day 31 skips shorter months. Missing DST wall-clock minutes are skipped, and a repeated minute runs
@@ -1230,7 +1256,11 @@ range. A definition has at most one unfinished occurrence, including Pi's pendin
 Long executions therefore do not overlap themselves. Completion callbacks, recovery, and a
 60-second receipt fallback unblock the next occurrence without spinning on a past deadline.
 
-The durable request ID is `scheduled-<task UUID>-<nominal epoch milliseconds>`. Claiming atomically
+New occurrences use `scheduled:<task UUID>:<nominal epoch milliseconds>` as their private Pi key;
+public messages cannot claim this key. Recovery of an unfinished legacy occurrence checks its queued
+or placed input for the scheduled task ID and nominal time before accepting a receipt under the old
+public key. Unadmitted work and unrelated receipts use the new key; an unverifiable receipt fails
+visibly rather than being replayed or reported as a successful run. Claiming atomically
 inserts that occurrence and advances its definition cursor; a persistent alarm claim already covers
 the handoff. When a `session_mode: 'new'` occurrence sees an active Pi run, `deferOccurrence` postpones
 its wake by 5 seconds without consuming retry `attempts`. Retries reconcile Pi acceptance before
@@ -1243,8 +1273,8 @@ Accepted model failure settles that occurrence, not the recurring definition. `s
 accepted, not successful.
 
 Creation replays use the durable tool-task identity and canonical arguments before revalidating dates
-or generating a default anchor. `update_scheduled_task` supports `pause`, `resume`, `reschedule`, and
-editing `instruction` / `schedule` / `session_mode` on an owner-only run (recomputing `nextDue` and
+or generating a default anchor. `update_scheduled_task` supports pausing, resuming, rescheduling, and
+editing `instruction` / `schedule` / `session_mode` within the authority below (recomputing `nextDue` and
 rearming the alarm). Cancellation stops future materialization, reports any already
 claimed execution as too late to cancel, and never calls global conversation cancellation. Global
 conversation cancellation likewise does not remove future reservations. Terminal receipts are saved
@@ -1254,13 +1284,14 @@ Settled receipt details may be removed after 30 days, while definitions and curs
 replay tombstones. Request IDs prevent duplicate input admission, not repeated model calls or provider
 billing after interruption.
 
-Creating recurring definitions, updating existing schedules, and cancelling require a nonempty adopted
-**owner-only current run**, checked again at the mutation boundary against the running tool and exact
-input set. Earlier peer history and web reads do not revoke this permission. Peer-only, scheduled-only,
-mixed owner/nonowner, idle, or unresolved provenance fails closed. A **scheduled run** (`kodama.scheduled-message`)
-may, however, schedule a one-time follow-up (`kind: 'once'`, defaulting to `session_mode: 'resume'`)
-up to `MAX_FOLLOWUP_HOPS = 5` hops (`followupHop`) so multi-step checks can defer their next poll
-cleanly without creating recurring jobs. Listing is read-only and available to other runs when enabled.
+An **owner-only current run** may create, update, or cancel any reservation. A **scheduled-only
+run** (all adopted inputs are `kodama.scheduled-message`) may create a one-time follow-up (`kind:
+'once'`, defaulting to `session_mode: 'resume'`) and update or cancel follow-ups, but cannot change
+ordinary schedules or create recurring jobs. Creating or rescheduling a follow-up from such a run
+advances its depth, up to `MAX_FOLLOWUP_HOPS = 5`. Peer, mixed, idle, and unresolved runs cannot
+mutate reservations. Authority is checked against the running tool and exact adopted input set at
+the mutation boundary; prior peer history and web reads do not revoke owner-only authority. Listing
+is read-only and available to other runs when enabled.
 Opt-in grants bounded model discretion, not proof of the owner's approval of every argument; prompt
 injection and recurring-cost risks remain.
 
@@ -1306,10 +1337,9 @@ shared spaces, the applied configuration (`kodama:config-version`, `kodama:appli
 
 ## Development
 
-Issue #26's local SQLite migration (`0003`) adds only `kodama_external_data` and
-`kodama_web_permissions` for permanent external contact and atomic one-shot permissions;
-migration `0004` replaces the permissions with `kodama_known_urls`
-(see [Public web tools](#public-web-tools)); web
+The local SQLite baseline (`packages/agents/sql/durable-object/migrations/0000_init.sql`) defines
+`kodama_external_data` and `kodama_known_urls` for permanent external contact and durable URL
+provenance (see [Public web tools](#public-web-tools)). Web
 rate limits/cooldowns are held in memory and tool execution logs rely on Pi Durable's own
 `entries` table rather than extending `kodama_usage` or management D1. Existing development state is disposable; start
 with fresh local state when resetting local databases. Current-runtime persistence, durable URL
@@ -1382,7 +1412,8 @@ pnpm agent resume second
 pnpm agent archive second
 pnpm agent restore second
 pnpm agent delete second
-pnpm agent send assistant "Hello!" --request-id my-test-1
+# Set agentId to the full UUID from pnpm agent list.
+pnpm agent send "$agentId" "Hello!" --request-id my-test-1
 pnpm agent send assistant "Change direction." --steer
 pnpm agent send assistant "Hello!" --events
 pnpm agent --help
@@ -1418,7 +1449,9 @@ The CLI works like this:
   credential unless the provider already uses that key, before seeding. Keep input files outside the repository with mode 0600.
 - The same agent keeps its conversation in local Durable Object storage.
 - `send` prints assistant text as it arrives, prints request IDs on stderr, and exits nonzero on a
-  model failure or an interrupted stream. `--events` prints the JSON events instead.
+  model failure or an interrupted stream. `--events` prints the JSON events instead. To retry
+  safely, use a full agent UUID and `--request-id` from the first attempt, then repeat the
+  command unchanged. Request IDs are per agent; a slug can be reassigned.
 - `notifications` returns newest-first JSON pages, with an exclusive `nextBefore` cursor for
   `--before`. `--unread` filters agent-wide unread metadata; `--limit` is 1–100 (default 50).
   `notification-read <agent> <seq>` acknowledges exactly one sequence, idempotently, without
@@ -1476,7 +1509,7 @@ this allowance to new errors or timeouts; keep rejection assertions and the obje
 | `src/control-plane/workflows/agents.service.test.ts` | creation, renames, listing, versions, conflicts, rollback     |
 | `src/control-plane/workflows/seed.service.test.ts`   | the seed, the first agent, the memory agent's versions        |
 | `src/control-plane/registry.service.test.ts`         | admission without object storage, and resolving references    |
-| `src/control-plane/audit.service.test.ts`            | principal actors, audit pagination, and metadata filtering    |
+| `src/control-plane/audit.service.test.ts`            | audit provenance, pagination, and metadata filtering          |
 | `src/control-plane/db.test.ts`                       | D1 behavior and migrated management schema parity             |
 | `src/agent/local-db/local.test.ts`                   | Durable Object local SQLite migration parity                  |
 | `src/agent/runtime/config-apply.test.ts`             | applying at idle, convergence, partial failures, restrictions |
@@ -1502,14 +1535,18 @@ From `packages/agents`:
    binding names. Apply the migrations with
    `pnpm cf d1 migrations apply <memory-database-id> --dir sql/memory/migrations` and
    `pnpm cf d1 migrations apply <management-database-id> --dir sql/management/migrations`, then
-   check that `pnpm cf d1 execute <management-database-id> --command "PRAGMA foreign_keys"` returns 1.
-4. Provision `CREDENTIAL_KEK_V1` externally as a base64-encoded random 32-byte key. The Worker
-   reads it only; it cannot manage Worker Secrets. See the operational policy in
-   [credentials.md](credentials.md); provider keys are never Worker secrets.
-5. Deploy with `pnpm deploy`.
-6. Through the trusted RPC boundary, register the credential with `putCredential`, then call
-   `AgentService.seed({ primary: { openai: credentialId } })`; it is idempotent.
-   Supply references for each configured default/memory provider. No owner role is required;
+   check that `pnpm cf d1 query <management-database-id> --sql "PRAGMA foreign_keys"` returns 1.
+4. For the **first deploy**, prepare a private `.env` file outside the repository with just one
+   entry: `CREDENTIAL_KEK_V1=<base64-encoded random 32-byte key>`. Do not include provider keys.
+   Create the Worker and provision the required secret together with
+   `pnpm run deploy --secrets-file /secure/path/agents-secrets.env`. A Worker that does not yet
+   exist cannot receive the secret in advance.
+5. On subsequent deploys, run `pnpm run deploy` to inherit the existing secret. For an existing
+   Worker, `pnpm cf workers secrets update --help` describes the separate secret update command.
+   Do not rotate the KEK: changing it makes stored credentials unreadable (see [credentials.md](credentials.md)).
+6. Through the trusted RPC boundary, register an active credential with `putCredential` for each
+   configured default/memory provider, then call `AgentService.seed()`; it is idempotent.
+   No owner role is required;
    the local registration adapter is not deployed.
 
 The Worker exports one Durable Object class, `Agent`, with SQLite storage, bound as `AGENTS`; the
@@ -1521,9 +1558,8 @@ a transitive dependency.
 
 ## Usage and audit reads
 
-The same `AgentService` exposes `usage(actor, query)` for daily per-agent/per-credential catalog
-amounts and `audit(actor, query)` for descending, cursor-paged management events. Both require an
-active registered caller; they do not introduce a second administration service or owner-only ACL.
+The same `AgentService` exposes `usage(query)` for daily per-agent/per-credential catalog
+amounts and `audit(query)` for descending, cursor-paged management events. Both use the same private binding as configuration RPC.
 Credential summaries include effective expiry, daily-ingested last use, committed refresh time and
 safe refresh failure health, without decrypting secrets during reads. See [usage.md](usage.md) for
 attribution, aggregation and completeness, and [credentials.md](credentials.md#usage-audit-and-credential-health)
@@ -1606,7 +1642,7 @@ contract with `import type` from `@kodama/agents/protocol` only.
   the registry with unread counts, an agent's configuration, reservations, notifications,
   memories, and deferred calls, `catalog()`, `sendMessage`, `cancel`, `resolveDeferredCall`, and a
   model-and-tools edit written with `updateConfig` on top of the version it was made from. Edits
-  save one at a time, each on the version the one before it stored. The browser issues a new
+  save one at a time per agent. A newer draft survives a failed write. An external version change pauses autosave until the operator reloads the settings or reapplies the draft on that version. The browser issues a new
   `requestId` for every message it sends. A send that fails is listed above the input, where
   再送 sends it again under its own ID and 破棄 drops it; typing the text again sends a new message.
   A message waits for the settings edits made before it, and is not sent while a save failed or
@@ -1637,10 +1673,9 @@ contract with `import type` from `@kodama/agents/protocol` only.
 ## Security
 
 - The agent Worker has no public HTTP interface. Only server Workers call its service-binding RPC.
-  A UI Worker must authenticate users and authorize their access to agent IDs.
+  A UI Worker must authenticate the operator before forwarding requests.
 - Only the agents Worker binds D1. The UI Worker never binds a D1 database; it reaches the
-  registry and configuration through `AgentService`, which checks principals on management calls
-  other than `seed`.
+  registry and configuration through the private `AgentService` binding.
 - `AgentService` admits only registered working agents, so an unknown or mistyped ID never creates
   an object.
 - Provider credentials are encrypted D1 rows, outside settings and RPC results. Only

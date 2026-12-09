@@ -8,6 +8,7 @@ import {
   modelOptions,
   parseAgentFrame,
   reconnectDelay,
+  rebaseEdit,
   RECONNECT_MAX_MS,
   HEALTHY_STREAM_MS,
   providerOptions,
@@ -17,6 +18,7 @@ import {
   shownSettings,
   sidebarRows,
   streamKeyOf,
+  streamOpenDuration,
   toolRows,
 } from './connect.js'
 import type { AgentCatalog, AgentSettings, AgentSummary } from '@kodama/agents/protocol'
@@ -131,17 +133,36 @@ describe('settings', () => {
       { name: 'create_agent', description: 'Create an agent', enabled: false, policy: 'ask' },
       expect.objectContaining({ name: 'memory_search', enabled: true, locked: true }),
       expect.objectContaining({ name: 'remember', enabled: true, locked: true }),
+      ...['history_search', 'skill_read', 'task_write', 'task_read'].map((name) =>
+        expect.objectContaining({ name, enabled: true, locked: true }),
+      ),
     ])
   })
 
-  it('offers each provider once and keeps a saved model the catalog no longer lists', () => {
+  it('keeps extension membership independent of the remember gate and each tool policy', () => {
+    const base = {
+      ...settings,
+      memoryPolicy: { ...settings.memoryPolicy, remember: false },
+      toolPolicy: { ...settings.toolPolicy, task_write: 'ask' as const },
+    }
+    const tools = toolRows(catalog, base)
+    expect(tools.find((tool) => tool.name === 'remember')).toMatchObject({ enabled: false })
+    expect(tools.find((tool) => tool.name === 'task_write')).toMatchObject({ policy: 'ask' })
+    expect(applyEdit(base, editOf(base, tools)).tools).toEqual(base.tools)
+  })
+
+  it('offers each provider once and shows a retired model as a disabled option', () => {
     expect(providerOptions(catalog)).toEqual([{ value: 'openai' }, { value: 'xai' }])
+    expect(providerOptions(catalog, 'anthropic')[0]).toEqual({ value: 'anthropic', disabled: true })
     expect(modelOptions(catalog, 'openai')).toEqual([
       { value: 'gpt-6-luna', label: 'GPT-6 Luna' },
       { value: 'gpt-6-sol' },
     ])
     const saved = { provider: 'xai', modelId: 'grok-retired' }
-    expect(modelOptions(catalog, 'xai', saved)[0]).toEqual({ value: 'grok-retired' })
+    expect(modelOptions(catalog, 'xai', saved)[0]).toEqual({
+      value: 'grok-retired',
+      disabled: true,
+    })
     expect(modelOptions(catalog, 'openai', saved).map((option) => option.value)).toEqual([
       'gpt-6-luna',
       'gpt-6-sol',
@@ -149,19 +170,15 @@ describe('settings', () => {
   })
 
   it('selects a model of the new provider when the provider changes', () => {
-    const saved = { provider: 'openai', modelId: 'gpt-6-sol' }
-    expect(modelFor(catalog, 'xai', 'gpt-6-sol', saved)).toBe('grok-4.3')
-    expect(modelFor(catalog, 'openai', 'grok-4.3', saved)).toBe('gpt-6-luna')
-    expect(modelFor(catalog, 'openai', 'gpt-6-sol', saved)).toBe('gpt-6-sol')
-    const retired = { provider: 'xai', modelId: 'grok-retired' }
-    expect(modelFor(catalog, 'xai', 'gpt-6-luna', retired)).toBe('grok-retired')
+    expect(modelFor(catalog, 'xai', 'gpt-6-sol')).toBe('grok-4.3')
+    expect(modelFor(catalog, 'openai', 'grok-4.3')).toBe('gpt-6-luna')
+    expect(modelFor(catalog, 'openai', 'gpt-6-sol')).toBe('gpt-6-sol')
+    expect(modelFor(catalog, 'xai', 'grok-retired')).toBe('grok-4.3')
 
     const tools = toolRows(catalog, settings)
     expect(isSavable(catalog, { provider: 'xai', modelId: 'gpt-6-luna', tools })).toBe(false)
     expect(isSavable(catalog, { provider: 'xai', modelId: 'grok-4.3', tools })).toBe(true)
-    expect(isSavable(catalog, { provider: 'xai', modelId: 'grok-retired', tools }, retired)).toBe(
-      true,
-    )
+    expect(isSavable(catalog, { provider: 'xai', modelId: 'grok-retired', tools })).toBe(false)
   })
 
   it('keeps selected tools the pane does not list when only the model changes', () => {
@@ -172,6 +189,107 @@ describe('settings', () => {
       tool.name === 'web_search' ? { ...tool, enabled: false } : tool,
     )
     expect(applyEdit(withMcp, { ...edit, tools: off }).tools).toEqual(['mcp_linear_search'])
+  })
+
+  it('displays assigned MCP selections without changing their membership or policy on save', () => {
+    const selected = {
+      serverId: 's',
+      serverRevision: 1,
+      toolId: 'search',
+      modelName: 'mcp_search',
+      credentialId: 'c',
+      digest: 'd',
+    }
+    const base = {
+      ...settings,
+      mcp: [selected, { ...selected, toolId: 'off', modelName: 'mcp_off' }],
+      tools: [...settings.tools, 'mcp_search'],
+      toolPolicy: { ...settings.toolPolicy, mcp_search: 'ask' as const },
+    }
+    const rows = toolRows(catalog, base)
+    expect(rows.slice(-2)).toMatchObject([
+      { name: 'mcp_search', enabled: true, policy: 'ask', external: true, locked: true },
+      { name: 'mcp_off', enabled: false, policy: 'allow', external: true, locked: true },
+    ])
+    const next = applyEdit(
+      base,
+      editOf(
+        base,
+        rows.map((tool) =>
+          tool.external ? { ...tool, enabled: !tool.enabled, locked: false, policy: 'deny' } : tool,
+        ),
+      ),
+    )
+    expect(next.mcp).toEqual(base.mcp)
+    expect(next.tools).toContain('mcp_search')
+    expect(next.tools).not.toContain('mcp_off')
+    expect(next.toolPolicy?.['mcp_search']).toBe('ask')
+    expect(next.toolPolicy?.['mcp_off']).toBeUndefined()
+  })
+
+  it('keeps a model draft on newly assigned rows and does not restore a removed MCP policy', () => {
+    const selection = {
+      serverId: 's',
+      serverRevision: 1,
+      toolId: 't',
+      modelName: 'old',
+      credentialId: 'c',
+      digest: 'd',
+    }
+    const original = {
+      ...settings,
+      tools: ['old'],
+      mcp: [selection],
+      toolPolicy: { old: 'ask' as const },
+    }
+    const latest = {
+      ...settings,
+      mcp: [{ ...selection, modelName: 'new' }],
+      toolPolicy: { new: 'deny' as const, web_fetch: 'deny' as const },
+    }
+    const draft = { provider: 'xai', modelId: 'grok-4.3', tools: toolRows(catalog, original) }
+    const rebased = rebaseEdit({ ...original.model, tools: toolRows(catalog, original) }, draft, {
+      ...latest.model,
+      tools: toolRows(catalog, latest),
+    })
+    expect(applyEdit(latest, rebased).toolPolicy?.['web_fetch']).toBe('deny')
+    expect(rebased.tools.filter((row) => row.external)).toMatchObject([
+      { name: 'new', enabled: false, policy: 'deny' },
+    ])
+    expect(applyEdit(latest, rebased).model).toMatchObject({ provider: 'xai', modelId: 'grok-4.3' })
+    expect(applyEdit(latest, rebased).toolPolicy).not.toHaveProperty('old')
+    expect(applyEdit(latest, draft).toolPolicy).not.toHaveProperty('old')
+  })
+
+  it('merges membership and policy independently and keeps an unedited model pair', () => {
+    const base = { ...settings.model, tools: toolRows(catalog, settings) }
+    const draft = {
+      ...base,
+      tools: base.tools.map((row) =>
+        row.name === 'web_fetch'
+          ? { ...row, enabled: true }
+          : row.name === 'web_search'
+            ? { ...row, policy: 'auto' as const }
+            : row,
+      ),
+    }
+    const latest = {
+      provider: 'xai',
+      modelId: 'grok-4.3',
+      tools: toolRows(catalog, { ...settings, tools: [], toolPolicy: { web_fetch: 'deny' } }),
+    }
+    const merged = rebaseEdit(base, draft, latest)
+    expect(merged).toMatchObject({ provider: 'xai', modelId: 'grok-4.3' })
+    expect(merged.tools).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'web_fetch', enabled: true, policy: 'deny' }),
+        expect.objectContaining({ name: 'web_search', enabled: false, policy: 'auto' }),
+      ]),
+    )
+    expect(rebaseEdit(base, { ...draft, modelId: 'gpt-6-sol' }, latest)).toMatchObject({
+      provider: 'openai',
+      modelId: 'gpt-6-sol',
+    })
   })
 
   it('applies an edit to the model, enabled tools, and policies, and keeps the rest', () => {
@@ -234,8 +352,23 @@ describe('reconnectDelay', () => {
     expect(Math.max(...waits)).toBe(RECONNECT_MAX_MS)
   })
 
-  it('starts over after a connection that stayed open', () => {
-    expect(reconnectDelay(16_000, HEALTHY_STREAM_MS)).toBe(1000)
+  it('backs off through slow handshakes until a stream actually stays open', () => {
+    let time = 0
+    let wait = 0
+    const failAfter = (openMs?: number) => {
+      const source = new EventTarget()
+      const openDuration = streamOpenDuration(source, () => time)
+      time += HEALTHY_STREAM_MS
+      if (openMs !== undefined) {
+        source.dispatchEvent(new Event('open'))
+        time += openMs
+      }
+      wait = reconnectDelay(wait, openDuration())
+      return wait
+    }
+    expect([failAfter(), failAfter(), failAfter(1), failAfter(HEALTHY_STREAM_MS)]).toEqual([
+      1000, 2000, 4000, 1000,
+    ])
   })
 })
 

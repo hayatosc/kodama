@@ -9,6 +9,7 @@
 import type { EntryRecord, EntryId, Harness } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { sliceCodePoints } from '../lib/slice-code-points.ts'
 import { readArchivedText } from './archive/reader.ts'
 import { prunedThrough } from '../agent/local-db/pruning.repository.ts'
 import type { MemoryDb } from './store/db.ts'
@@ -19,7 +20,15 @@ import type { LocalDb } from '../agent/local-db/local.ts'
 export const TOOL_RESULT_TEXT_LIMIT = 2_000
 
 /** Who an entry's text came from; `summary` is a compaction summary. */
-export type EntryRole = 'user' | 'peer' | 'assistant' | 'tool' | 'summary' | 'other'
+export type EntryRole =
+  | 'user'
+  | 'peer'
+  | 'event'
+  | 'scheduled'
+  | 'assistant'
+  | 'tool'
+  | 'summary'
+  | 'other'
 
 /** One entry as text. */
 export interface EntryText {
@@ -45,7 +54,7 @@ function contentText(content: unknown, limit: number | undefined): string {
     }
   }
   const text = parts.join('\n')
-  return limit === undefined ? text : text.slice(0, limit)
+  return limit === undefined ? text : sliceCodePoints(text, 0, limit)
 }
 
 function roleOf(kind: string): EntryRole {
@@ -55,6 +64,10 @@ function roleOf(kind: string): EntryRole {
       return 'user'
     case 'kodama.agent-message':
       return 'peer'
+    case 'kodama.event-message':
+      return 'event'
+    case 'kodama.scheduled-message':
+      return 'scheduled'
     case 'pi.assistant':
       return 'assistant'
     case 'pi.tool-result':

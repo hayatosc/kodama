@@ -91,8 +91,8 @@ the shared spaces it reads; see [Shared memory](#shared-memory).
 
 An agent record may set `overrides` to the ID of a shared record. For that agent, the agent record
 replaces the shared one, unless the shared record is `required` (a team rule): then the agent
-record is not loaded, and consolidation marks it `invalid` with a ledger row. Other agents keep the
-shared record.
+record is not loaded, and consolidation marks it `invalid` with a ledger row only while that
+space is subscribed. An unreadable team rule does not displace a personal record.
 
 ### Kinds
 
@@ -170,7 +170,9 @@ and it rolls back with the rest of its batch. The memory agent runs one job at a
 [Jobs](#jobs)), so the read in step 2 stays valid until step 3, and the constraints are the
 backstop.
 
-Working agents update only `use_count` and `last_used_at`, which do not change `revision`.
+Search updates `use_count` and `last_used_at` without changing the record’s edit `revision`.
+The same batch changes the scope revision when it updates the recency of active facts or
+instructions, because recency can change which lines appear in the always-loaded prompt.
 
 Other rules:
 
@@ -228,16 +230,16 @@ records that say 「使います」, 「リポジトリ」, and 「サーバー�
 
 - **Always-loaded memory**: the active `instruction` and `fact` records of the agent's scope and
   its shared spaces, with overrides applied in the query. They are ordered by `pinned`,
-  `importance`, and `last_used_at`, and each block reads at most as many rows as lines could fit
-  its budget (one line takes at least four characters), then is cut to the budget in code. See
+  `importance`, and `last_used_at`, then by ID to break ties. Each block reads at most as many rows as
+  lines could fit its budget (one line takes at least four characters), then is cut to the budget
+  in code. See
   [Always-loaded memory](#always-loaded-memory).
 - **`memory_search`**
   ([`store/search.service.ts`](../packages/agents/src/memory/store/search.service.ts)):
-  1. For each word, join the active records of the allowed scopes that have it from
-     `memory_terms`.
-  2. Rank the records that have every word by importance and use, and events also by recency.
-  3. Raise `use_count` and set `last_used_at` of the returned rows in one batch. A use counted
-     twice at the same moment may be lost.
+  1. In D1, find active, visible records that match every query word in `memory_terms`, then
+     select the first 500 candidates by ID and read their fields in the same statement.
+  2. Rank these candidates by importance and use, and events also by recency.
+  3. Raise `use_count` and advance `last_used_at` only for newer uses in one batch.
 - **`history_search`**: see [Archive index](#archive-index).
 - **`AgentService.memories`**: one page of the active records of one agent's own scope, newest
   written first; an operator read that leaves `use_count` and `last_used_at` alone.
@@ -336,8 +338,9 @@ One runner keeps at most one job in progress:
 2. Wait until the conversation is idle and call `reset()`, which Pi places at once while idle.
    Then submit the job prompt with the request ID `<jobId>-<attempt>`. Each job starts in a fresh
    context.
-3. When the submission settles, derive the outcome from the job's `memory_ops` rows and mark the
-   job `settled`. Then send `memoryChanged` to the source agent, if there is one.
+3. When the submission finishes with an answer, an applied operation gives the job outcome
+   `persisted`; otherwise a recorded conflict gives `conflict`, and neither gives `declined`.
+   Notify the source agent, if there is one, and mark the job `settled`.
 4. Prune the memory agent's own session if needed, and only then take the next job. After the
    last due job, set the `jobs` alarm for the next delayed job.
 
@@ -354,8 +357,9 @@ behind it, forever. The heartbeat alarm stops an attempt past its limit, counted
 start so an eviction does not restart it; its submission settles unanswered, and the job is
 retried like a failure.
 
-A failed job is retried after 1 minute, 10 minutes, and 1 hour. After that it settles `failed` with
-a ledger row.
+A failed job is retried after 1 minute, 10 minutes, and 1 hour. After that the runner saves a
+failure audit intent in its local storage. It retries only the idempotent ledger write, not the
+model call, and settles the job `failed` once D1 acknowledges the write.
 
 ## Working agents
 
@@ -387,7 +391,8 @@ and follow-up loops survive `session_mode: 'new'` context resets:
 - Working agents create or update checkpoints by lowercase `slug` (`status`: `in_progress`,
   `blocked`, `completed`, `archived`), storing a concise one-line `summary` (max 280 chars) and
   full `body` notes (max 16,000 chars) with optional optimistic-concurrency `revision` checks and
-  `task_read`.
+  `task_read`. A `task_write` revision conflict is stored with its ledger entry so replay
+  returns the same result even if the checkpoint has since changed.
 - Updating a task atomically bumps `scope_revisions` and updates the local `kodama_always_loaded`
   `tasksJson` index immediately.
 - Only concise summaries of `in_progress` and `blocked` checkpoints (capped at 20 items) load into
@@ -396,11 +401,14 @@ and follow-up loops survive `session_mode: 'new'` context resets:
 - Daily consolidation archives `completed` tasks older than 30 days.
 
 `remember` returns `accepted` with the job ID once the job is enqueued; it does not wait for the
-memory model. At most three `remember` calls are accepted per user entry, counted in
-`kodama_remember_turns`. Attribution uses the active execution's full durable input set, not the
-newest transcript entry: the last adopted owner input anchors quota and evidence. A remember
-request still needs an adopted owner input for quota attribution. Reading web pages, peer
-messages, or memories does not change learning permissions.
+memory model. At most three distinct tool tasks can claim slots per anchor entry, counted in
+`kodama_remember_turns`. Each claim records the Pi task ID and its original anchor in
+`kodama_remember_claims` in the same local transaction as the increment. Replay uses that anchor
+and the original tool arguments to retry the same job without consuming another slot.
+The active execution's last adopted owner input anchors both the quota and the job's evidence
+range. If the execution adopted no owner input, its last adopted input serves as the anchor instead.
+For example, a peer-only turn uses its last peer input, not an owner message from an earlier turn.
+This attribution grants no additional permissions: the agent's tool and memory policies still apply.
 
 ## Write paths
 
@@ -427,7 +435,8 @@ finds the checkpoint behind the range it archives.
    (`readEntries`), or from the R2 segment for a range already pruned. The memory agent persists
    the highest covered entry for the current job; pages cannot jump ahead of that read range.
    Agent-contact inputs retain their body and sender/hop preamble with role `peer`, distinct from
-   human `user` input, in both live extraction and archived text/history search.
+   human `user` input. Event and scheduled inputs likewise keep their text under separate `event`
+   and `scheduled` roles in live extraction and archived text/history search.
 2. The model extracts candidate records. Each one cites the entries that support it, and code
    refuses a citation outside the job's range.
 3. The model adds, supersedes, invalidates, or skips each candidate against existing records,
@@ -451,11 +460,19 @@ In code, it does the following, deleting in small batches:
 - deletes settled jobs older than 30 days;
 - deletes ledger rows and revision claims older than 90 days;
 - rebuilds the terms of records with an old `search_version`;
-- invalidates agent records that override a `required` shared record;
+- checks up to 25 local overrides of active `required` shared records, resuming by record ID
+  even past ineligible rows. Cleanup invalidates only when the owner's applied subscriptions
+  include the required record's space, rechecking the target at commit;
 - archives skills unused for 30 days and completed `task_progress` checkpoints older than 30 days;
-- enqueues one `consolidate` job for each scope changed in the last day, up to 200 scopes, in
-  scope order starting after the last scope of the previous run and wrapping around, so the same
-  scopes are not taken every day when more change;
+- enqueues up to 200 changed scopes in scope order. The first run looks back one day. Each
+  window is closed in D1 before its first page is read. Record inserts and revisions take their
+  consolidation marker in the write batch, never earlier than the latest cutoff. A queued write
+  that commits after the scan therefore stays eligible; prompt use and search reindexing do not
+  mark records. Records predating the marker keep their `updated_at` position. An unfinished
+  time window keeps both endpoints and the last scope across runs. The next window starts at the
+  previous window's exclusive end, including when cron runs late; finishing a backlog can use the
+  remaining budget for newer changes. A legacy scope-only cursor has no time bound, so the first
+  scan after upgrading it rechecks existing records in bounded pages;
 - records the database size and the active records per scope in the ledger.
 
 Settled-job and ledger deletion each repeat until no expired rows remain, up to 20 batches of
@@ -473,20 +490,23 @@ Each `consolidate` job reads its scope's active records with `list_records`, at 
 then does the following:
 
 - merges duplicates and resolves contradictions with `memory_supersede` and `memory_invalidate`;
-- adjusts importance so the always-loaded memory fits its budget;
+- adjusts importance in an agent scope with `memory_supersede`: supply the unchanged kind and
+  content and a new importance. The record keeps its ID, evidence, and override link; the update
+  claims the next revision and refreshes the scope revision for prompt-affecting records;
 - creates, updates, and archives the agent's skills;
 - writes records several agents keep to a shared space with `shared_write`.
 
 ## Always-loaded memory
 
-[`working/always-loaded.service.ts`](../packages/agents/src/memory/working/always-loaded.service.ts) renders two
-capped blocks from the always-loaded query (using fixed labels without shifting timestamps for
-prompt-cache stability):
+[`working/always-loaded.service.ts`](../packages/agents/src/memory/working/always-loaded.service.ts) renders up to
+three sections, each with a separate character budget for its bullet lines:
 
-- the agent's memory, at most 2,200 characters;
-- a shared block, at most 1,000 characters.
+- `INSTRUCTIONS`: 1,200 characters for the agent's standing instructions;
+- `NOTES`: 1,500 characters for the agent's facts;
+- `SHARED`: 1,000 characters across the agent's shared spaces.
 
-Each block shows its budget, for example `[67% — 1,474/2,200 chars]`.
+The renderer omits empty sections. Static headers and the introductory line are outside these
+budgets; no timestamps or utilization labels are added.
 
 The agent object stores four things in `kodama_always_loaded`:
 
@@ -661,10 +681,13 @@ them.
 
 1. List this agent's catalog rows newest first, with entry IDs breaking equal-time ties. A numeric
    `before` is an exclusive timestamp bound on chunks; overlapping segments remain eligible.
-2. Read their `.index.json` objects in that order, until 4 MiB have been read.
+2. Read their `.index.json` objects in that order. Once the cumulative size reaches 4 MiB, do not
+   start another index. The last index is read in full, so a call can exceed 4 MiB.
 3. Match the query against the chunks. A chunk matches when it contains every query word, tried
    in the same order as in [Search text](#search-text): the merged words, then the original
-   segments, then each merged word as a prefix. At most five matches are returned, newest first.
+   segments, then each merged word as a prefix. Return at most five matches in catalog order.
+   Within each segment, return the newest chunk timestamps first, breaking ties by descending
+   first entry ID. Overlapping segments are not merged into a single timestamp order.
 4. Read the matched byte ranges from the `.jsonl` objects and return them with their entry IDs and
    times. When a result, read, or catalog-page limit stops the search, return an opaque `cursor`
    for the next unvisited segment or chunk. Pass it with the same query to continue; it preserves
@@ -722,6 +745,13 @@ daily consolidation in code, logged in `memory_ledger`.
   consolidation archives skills that were neither used nor written for 30 days. An archived skill
   can be restored with `skill_archive`.
 
+Skill conflicts are ledger entries with target `skill`, including a failed revision claim after
+its write batch rolls back. Older versions labeled some precondition conflicts `record`.
+[Migration 0002](../packages/agents/sql/memory/migrations/0002_skill_conflict_targets.sql)
+repairs rows identified by a skill-only reason, a matching applied skill operation, or a daily
+skill-curation operation ID. A `target_changed` row with only a skill-shaped key is ambiguous:
+a record tool can be called with that same string. The migration leaves those rows unchanged.
+
 ## Shared memory
 
 - Agents read the shared spaces listed in their `sharedSpaces` configuration: at most eight unique
@@ -758,9 +788,9 @@ tool tells the memory agent why. Shared records are never rewritten in place.
 | memory agent model                 | its configuration versions; version 1 from `MEMORY_MODEL_PROVIDER` / `MEMORY_MODEL_ID` | the management database, `cloudflare.config.ts` |
 | `sharedSpaces`                     | `["global"]`, at most 8                                                                | configuration versions                          |
 | idle delay before `extract`        | 10 minutes                                                                             | `src/agent/memory.service.ts`                   |
-| always-loaded budget               | 2,200 characters (agent), 1,000 (shared)                                               | `working/always-loaded.service.ts`              |
+| always-loaded budget               | 1,200 characters (instructions), 1,500 (facts), 1,000 (shared)                         | `working/always-loaded.service.ts`              |
 | revision check before input        | every 60 seconds at most                                                               | `working/always-loaded.service.ts`              |
-| `remember` calls per user entry    | 3                                                                                      | `working/remember.service.ts`                   |
+| `remember` calls per anchor entry  | 3                                                                                      | `working/remember.service.ts`                   |
 | `remember` content                 | at most 2,000 characters                                                               | `jobs.ts`                                       |
 | event half-life                    | 30 days                                                                                | `store/search.service.ts`                       |
 | job retries                        | 1 minute, 10 minutes, 1 hour                                                           | `src/agent/dedicated/memory/runner.ts`          |
@@ -773,7 +803,7 @@ tool tells the memory agent why. Shared records are never rewritten in place.
 | entries per pruning run            | at most 16 MiB                                                                         | `prune/runs.ts`                                 |
 | pruning retry after a failed check | 10 minutes                                                                             | `prune/runs.ts`                                 |
 | archive chunk / tool result text   | 2,000 / 2,000 characters                                                               | `archive/segment.ts`, `transcript.ts`           |
-| `history_search` index read        | 4 MiB per call, 5 matches                                                              | `archive/history.ts`                            |
+| `history_search` index read        | 4 MiB threshold before starting another index, 5 matches                               | `archive/history.ts`                            |
 | skill body / description           | 50,000 / 1,024 characters                                                              | `skills.ts`                                     |
 | skills listed per agent            | 50                                                                                     | `skills.ts`                                     |
 | skill archived when unused         | 30 days                                                                                | `skills.ts`                                     |

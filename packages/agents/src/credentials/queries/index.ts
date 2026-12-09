@@ -14,6 +14,8 @@ import getSubscriptionLogin from './get_subscription_login.sql'
 import insertCredential from './insert_credential.sql'
 import insertCredentialGrantIgnore from './insert_credential_grant_ignore.sql'
 import insertRefreshFailureAudit from './insert_refresh_failure_audit.sql'
+import insertRegistrationAudit from './insert_registration_audit.sql'
+import insertRevocationAudit from './insert_revocation_audit.sql'
 import insertSubscriptionClient from './insert_subscription_client.sql'
 import insertSubscriptionLoginClaim from './insert_subscription_login_claim.sql'
 import listProviderAgents from './list_provider_agents.sql'
@@ -24,6 +26,7 @@ import updateCredentialModifyApiKey from './update_credential_modify_api_key.sql
 import updateCredentialModifyOauth from './update_credential_modify_oauth.sql'
 import updateRefreshFailure from './update_refresh_failure.sql'
 import updateReleaseCredentialLease from './update_release_credential_lease.sql'
+import updateReleaseUnchangedProviderLease from './update_release_unchanged_provider_lease.sql'
 import updateRevokeCredential from './update_revoke_credential.sql'
 import updateRevokeProviderCredentials from './update_revoke_provider_credentials.sql'
 import updateSubscriptionLoginAbandon from './update_subscription_login_abandon.sql'
@@ -43,6 +46,8 @@ export const queries = {
   insertCredential,
   insertCredentialGrantIgnore,
   insertRefreshFailureAudit,
+  insertRegistrationAudit,
+  insertRevocationAudit,
   insertSubscriptionClient,
   insertSubscriptionLoginClaim,
   listProviderAgents,
@@ -53,6 +58,7 @@ export const queries = {
   updateCredentialModifyOauth,
   updateRefreshFailure,
   updateReleaseCredentialLease,
+  updateReleaseUnchangedProviderLease,
   updateRevokeCredential,
   updateRevokeProviderCredentials,
   updateSubscriptionLoginAbandon,

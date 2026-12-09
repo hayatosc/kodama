@@ -42,6 +42,14 @@ export function idSchema(name: string, maxLength: number) {
   return v.pipe(v.string(message), v.maxLength(maxLength, message), v.regex(ID_PATTERN, message))
 }
 
+const providerIdMessage = 'provider must be a lowercase provider ID'
+
+/** Syntactic provider ID; model availability and subscription support are separate checks. */
+export const ProviderIdSchema = v.pipe(
+  v.string(providerIdMessage),
+  v.regex(/^[a-z][a-z0-9-]{0,63}$/, providerIdMessage),
+)
+
 const agentIdMessage = 'agentId must be a lowercase UUID v7'
 
 /** A public agent ID: a lowercase v7 UUID. Reserved names such as `kodama:memory` fail. */
@@ -84,7 +92,7 @@ export const NotificationQuerySchema = v.strictObject({
 
 /** Filter an agent's reservations by state and continue after a task ID. */
 export const ScheduledTaskQuerySchema = v.strictObject({
-  state: v.optional(v.picklist(['active', 'paused', 'completed', 'cancelled', 'failed'])),
+  state: v.optional(v.picklist(['open', 'active', 'paused', 'completed', 'cancelled', 'failed'])),
   cursor: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
 })
 
@@ -201,7 +209,6 @@ export const CreateAgentSchema = v.strictObject(
     requestId: RequestIdSchema,
     displayName: DisplayNameSchema,
     slug: v.optional(SlugSchema),
-    credentials: v.optional(v.unknown()),
     settings: v.optional(v.unknown()),
   },
   'Expected requestId and displayName',
@@ -248,6 +255,7 @@ const contentMessage = `content must contain 1–${MESSAGE_CONTENT_MAX_LENGTH} c
 export const SendMessageRequestSchema = v.object(
   {
     requestId: RequestIdSchema,
+    expectedVersion: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
     content: v.pipe(
       v.string(contentMessage),
       v.check((content) => content.trim().length > 0, contentMessage),

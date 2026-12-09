@@ -7,6 +7,7 @@
  * @module
  */
 
+import { fn } from 'storybook/test'
 import {
   consistencyReport,
   coverageOf,
@@ -17,7 +18,14 @@ import {
   type SettingsRead,
 } from './settings.js'
 import { now } from './workspace.js'
-import type { AgentSummary, CredentialMetadata } from '@kodama/agents/protocol'
+import type {
+  AgentSummary,
+  ConfigWriteResult,
+  CredentialMetadata,
+  ReviewedCredentialRevocation,
+  RollbackConfigRequest,
+  UsageQuery,
+} from '@kodama/agents/protocol'
 
 /** What a remote query offers the dialog. */
 interface Read<T> {
@@ -49,31 +57,62 @@ function agentOf(agentId: string): AgentSummary {
   return found
 }
 
-export const adminAgents = () => read('adminAgents', () => scenario.agents)
+export const adminAgents = fn(() => read('adminAgents', () => scenario.agents))
 
-export const agentConfig = (agentId: string) =>
+export const agentConfig = fn((agentId: string) =>
   read('agentConfig', () => {
     const agent = agentOf(agentId)
     const removed = agent.status === 'deleting' || agent.status === 'deleted'
     const [config] = history
     return { agent, config: removed ? undefined : config, history: removed ? [] : history }
-  })
+  }),
+)
 
 export const configHistoryPage = (request: { agentId: string; before: number }) =>
   read('configHistoryPage', () => history.filter((version) => version.version < request.before))
 
-export const renameAgent = (request: { agentId: string; displayName: string; slug: string }) =>
-  answer({ ...agentOf(request.agentId), displayName: request.displayName, slug: request.slug })
+export const renameAgent = fn(
+  ({ agentId, ...changes }: { agentId: string; displayName?: string; slug?: string }) =>
+    answer({ ...agentOf(agentId), ...changes }),
+)
 
-export const moveAgent = (request: { agentId: string }) => answer(agentOf(request.agentId))
+export const moveAgent = fn(
+  (request: { agentId: string; action: 'pause' | 'resume' | 'archive' | 'restore' | 'delete' }) => {
+    const status = {
+      pause: 'paused',
+      resume: 'active',
+      archive: 'archived',
+      restore: 'active',
+      delete: 'deleting',
+    } as const
+    return answer({
+      ...agentOf(request.agentId),
+      status: status[request.action],
+      updatedAt: now.getTime(),
+    })
+  },
+)
 
-export const writeConfig = (request: { expectedVersion: number }) =>
-  answer({ version: request.expectedVersion + 1 })
+function stored({ expectedVersion }: { expectedVersion: number }): Promise<ConfigWriteResult> {
+  const version = expectedVersion + 1
+  return answer({ version, apply: { state: 'applied', appliedVersion: version } })
+}
 
-export const rollbackConfig = (request: { expectedVersion: number }) =>
-  answer({ version: request.expectedVersion + 1 })
+export const writeConfig = fn(
+  (request: {
+    agentId: string
+    expectedVersion: number
+    requestId: string
+    settingsJson: string
+    comment?: string
+  }) => stored(request),
+)
 
-export const credentials = () => read('credentials', () => scenario.credentials)
+export const rollbackConfig = fn((request: RollbackConfigRequest & { agentId: string }) =>
+  stored(request),
+)
+
+export const credentials = fn(() => read('credentials', () => scenario.credentials))
 
 export const credentialCoverage = (credentialId: string) =>
   read('credentialCoverage', () => coverageOf(credentialId))
@@ -88,22 +127,26 @@ function readNow<T>(name: SettingsRead, value: () => T): Promise<T> {
 export const readCoverage = (credentialId: string) =>
   readNow('credentialCoverage', () => coverageOf(credentialId))
 
-export const readCredentials = () => readNow('credentials', () => scenario.credentials)
+export const readCredentials = fn(() => readNow('credentials', () => scenario.credentials))
 
-export function registerCredential(request: {
-  provider: string
-  secret: string
-}): Promise<CredentialMetadata> {
-  const template = credentialRows.find((row) => row.kind === 'api_key')
-  if (!template) throw new Error('No mock API key')
-  return answer({
-    ...template,
-    credentialId: crypto.randomUUID(),
-    provider: request.provider,
-    last4: request.secret.slice(-4),
-    createdAt: now.getTime(),
-  })
-}
+export const registerCredential = fn(
+  (request: {
+    requestId: string
+    provider: string
+    expectedCredentialId: string | null
+    secret: string
+  }): Promise<CredentialMetadata> => {
+    const template = credentialRows.find((row) => row.kind === 'api_key')
+    if (!template) throw new Error('No mock API key')
+    return answer({
+      ...template,
+      credentialId: crypto.randomUUID(),
+      provider: request.provider,
+      last4: request.secret.slice(-4),
+      createdAt: now.getTime(),
+    })
+  },
+)
 
 export const startSubscriptionLogin = (_request: { provider: 'openai' }) =>
   answer({
@@ -113,23 +156,47 @@ export const startSubscriptionLogin = (_request: { provider: 'openai' }) =>
     expiresAt: now.getTime() + 15 * 60_000,
   })
 
-export function finishSubscriptionLogin(_request: { login: string; callbackUrl: string }) {
-  const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
-  if (!template) throw new Error('No mock subscription')
-  return answer({ ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() })
-}
+export const finishSubscriptionLogin = fn(
+  (_request: {
+    login: string
+    callbackUrl: string
+    expectedCredentialId: string | null
+  }): Promise<CredentialMetadata> => {
+    const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
+    if (!template) throw new Error('No mock subscription')
+    return answer({ ...template, credentialId: crypto.randomUUID(), createdAt: now.getTime() })
+  },
+)
 
-export const revokeCredential = (credentialId: string) =>
-  answer({
+export const revokeReviewedCredential = fn(
+  ({
     credentialId,
-    status: 'revoked' as const,
-    affectedAgents: coverageOf(credentialId).agents,
-  })
+    reviewedAgents,
+  }: {
+    credentialId: string
+    reviewedAgents: string[]
+  }): Promise<ReviewedCredentialRevocation> => {
+    const affectedAgents = coverageOf(credentialId).agents
+    const matches =
+      JSON.stringify(affectedAgents.toSorted()) === JSON.stringify(reviewedAgents.toSorted())
+    return answer({
+      credentialId,
+      status: matches ? 'revoked' : 'coverage_changed',
+      affectedAgents,
+    })
+  },
+)
 
-export const usage = () => read('usage', () => usagePage(scenario.usageIncomplete))
+export const usage = fn((_request: UsageQuery) =>
+  read('usage', () => usagePage(scenario.usageIncomplete)),
+)
 
-export const audit = () => read('audit', () => scenario.audit)
+export const readUsagePage = fn((_request: UsageQuery & { cursor: string }) =>
+  readNow('usage', () => usagePage(scenario.usageIncomplete)),
+)
 
-export const consistency = () => read('consistency', () => scenario.consistency)
+export const audit = fn((_request: { before?: number }) => read('audit', () => scenario.audit))
 
-export const runConsistency = () => answer(consistencyReport)
+export const consistency = fn(() => read('consistency', () => scenario.consistency))
+
+export const runConsistency = fn(() => answer(consistencyReport))

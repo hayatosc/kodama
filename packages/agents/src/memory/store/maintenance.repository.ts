@@ -21,26 +21,21 @@ const RESEGMENT_ROWS = 50
 /** Rows one maintenance step touches to stay within D1 invocation limits. */
 const BATCH_ROWS = 500
 
-/**
- * Up to `limit` scopes with a record written or changed since `since`, in scope order, starting
- * after `after` and wrapping around to the first.
- */
+/** Fence the scan in D1 before reading its first page; subsequent writes cannot enter it. */
+export async function advanceConsolidationCutoff(db: MemoryDb, before: number): Promise<void> {
+  await queries.insertConsolidationCutoff.run(db, { before })
+}
+
+/** One ordered page of scopes changed in the fixed half-open interval [since, before). */
 export async function changedScopes(
   db: MemoryDb,
   since: number,
+  before: number,
   after: Scope | undefined,
-  limit = SCOPES_PER_DAY,
+  limit: number,
 ): Promise<Scope[]> {
-  if (after === undefined) {
-    const rows = await queries.listChangedScopesAll.run(db, { since, limit })
-    return rows.map((row) => parseScope(row.scope))
-  }
-  const rest = await queries.listChangedScopesAfter.run(db, { since, after, limit })
-  const wrapped =
-    rest.length === limit
-      ? []
-      : await queries.listChangedScopesWrap.run(db, { since, after, limit: limit - rest.length })
-  return [...rest, ...wrapped].map((row) => parseScope(row.scope))
+  const rows = await queries.listChangedScopes.run(db, { since, before, after: after ?? '', limit })
+  return rows.map((row) => parseScope(row.scope))
 }
 
 /** Active records of a scope for a `consolidate` job, most used first within each kind. */
@@ -72,11 +67,9 @@ export async function resegmentRecords(db: MemoryDb): Promise<number> {
   return rows.length
 }
 
-/**
- * Delete revision claims older than the rollback window.
- */
-export async function forgetOldClaims(db: MemoryDb, before: number): Promise<void> {
-  await queries.deleteOldRevisionClaims.run(db, { before })
+/** Delete one batch of revision claims older than `before` and return its size. */
+export function forgetOldClaims(db: MemoryDb, before: number): Promise<number> {
+  return runChanges(db, queries.deleteOldRevisionClaims, { before, limit: BATCH_ROWS })
 }
 
 /**
@@ -107,6 +100,6 @@ export async function recordSizes(db: MemoryDb, runId: string, now: number): Pro
 }
 
 /** List agent records that override a required shared record, bounded to one maintenance batch. */
-export async function listOverridesOfRequired(db: MemoryDb) {
-  return queries.listOverridesOfRequired.run(db, { limit: BATCH_ROWS })
+export async function listOverridesOfRequired(db: MemoryDb, after: string, limit: number) {
+  return queries.listOverridesOfRequired.run(db, { after, limit })
 }

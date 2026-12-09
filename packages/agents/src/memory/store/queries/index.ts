@@ -19,6 +19,7 @@ import getActiveRecordRevision from './get_active_record_revision.sql'
 import getArchiveSegmentById from './get_archive_segment_by_id.sql'
 import getExtractionCheckpoint from './get_extraction_checkpoint.sql'
 import getExtractionCheckpointRow from './get_extraction_checkpoint_row.sql'
+import getJobOutcome from './get_job_outcome.sql'
 import getMemoryLedger from './get_memory_ledger.sql'
 import getMemoryOp from './get_memory_op.sql'
 import getMemoryRecordById from './get_memory_record_by_id.sql'
@@ -26,28 +27,30 @@ import getNextArchiveSegment from './get_next_archive_segment.sql'
 import getSkill from './get_skill.sql'
 import getTaskProgress from './get_task_progress.sql'
 import insertArchiveSegment from './insert_archive_segment.sql'
+import insertConsolidationCutoff from './insert_consolidation_cutoff.sql'
 import insertExtractionCheckpoint from './insert_extraction_checkpoint.sql'
+import insertJobFailure from './insert_job_failure.sql'
+import insertMemoryConflict from './insert_memory_conflict.sql'
 import insertMemoryLedger from './insert_memory_ledger.sql'
 import insertMemoryOp from './insert_memory_op.sql'
 import insertMemoryRecord from './insert_memory_record.sql'
 import insertMemoryTerms from './insert_memory_terms.sql'
 import insertRevisionClaim from './insert_revision_claim.sql'
 import insertScopeRevisionUpsert from './insert_scope_revision_upsert.sql'
+import insertSharedSourceFence from './insert_shared_source_fence.sql'
 import insertSkill from './insert_skill.sql'
+import insertSkillCurationFence from './insert_skill_curation_fence.sql'
 import insertTaskProgress from './insert_task_progress.sql'
+import insertUsedPromptScopeRevisions from './insert_used_prompt_scope_revisions.sql'
 import listActiveRecordContents from './list_active_record_contents.sql'
 import listActiveRecordsById from './list_active_records_by_id.sql'
 import listAgentMemories from './list_agent_memories.sql'
-import listChangedScopesAfter from './list_changed_scopes_after.sql'
-import listChangedScopesAll from './list_changed_scopes_all.sql'
-import listChangedScopesWrap from './list_changed_scopes_wrap.sql'
+import listChangedScopes from './list_changed_scopes.sql'
 import listCompletedTasksBefore from './list_completed_tasks_before.sql'
 import listConsolidationRecords from './list_consolidation_records.sql'
 import listCountActiveRecordsByScope from './list_count_active_records_by_scope.sql'
 import listHistorySegments from './list_history_segments.sql'
-import listJobOpsResults from './list_job_ops_results.sql'
 import listMemoryAgentIds from './list_memory_agent_ids.sql'
-import listMemoryRecordsByIds from './list_memory_records_by_ids.sql'
 import listOverridesOfRequired from './list_overrides_of_required.sql'
 import listPromptRecords from './list_prompt_records.sql'
 import listRecordsWithTermExact from './list_records_with_term_exact.sql'
@@ -64,10 +67,12 @@ import updateArchiveTaskProgress from './update_archive_task_progress.sql'
 import updateExtractionCheckpoint from './update_extraction_checkpoint.sql'
 import updateIncrementMemoryRecordUse from './update_increment_memory_record_use.sql'
 import updateIncrementSkillUse from './update_increment_skill_use.sql'
+import updateMemoryRecordImportance from './update_memory_record_importance.sql'
 import updateMemoryRecordInvalid from './update_memory_record_invalid.sql'
 import updateMemoryRecordSuperseded from './update_memory_record_superseded.sql'
 import updateRecordSearchVersion from './update_record_search_version.sql'
 import updateSkill from './update_skill.sql'
+import updateSkillSelectionRevision from './update_skill_selection_revision.sql'
 import updateSkillStatus from './update_skill_status.sql'
 import updateTaskProgress from './update_task_progress.sql'
 
@@ -89,6 +94,7 @@ export const queries = {
   getArchiveSegmentById,
   getExtractionCheckpoint,
   getExtractionCheckpointRow,
+  getJobOutcome,
   getMemoryLedger,
   getMemoryOp,
   getMemoryRecordById,
@@ -96,28 +102,30 @@ export const queries = {
   getSkill,
   getTaskProgress,
   insertArchiveSegment,
+  insertConsolidationCutoff,
   insertExtractionCheckpoint,
+  insertJobFailure,
+  insertMemoryConflict,
   insertMemoryLedger,
   insertMemoryOp,
   insertMemoryRecord,
   insertMemoryTerms,
   insertRevisionClaim,
   insertScopeRevisionUpsert,
+  insertSharedSourceFence,
   insertSkill,
+  insertSkillCurationFence,
   insertTaskProgress,
+  insertUsedPromptScopeRevisions,
   listActiveRecordContents,
   listActiveRecordsById,
   listAgentMemories,
-  listChangedScopesAfter,
-  listChangedScopesAll,
-  listChangedScopesWrap,
+  listChangedScopes,
   listCompletedTasksBefore,
   listConsolidationRecords,
   listCountActiveRecordsByScope,
   listHistorySegments,
-  listJobOpsResults,
   listMemoryAgentIds,
-  listMemoryRecordsByIds,
   listOverridesOfRequired,
   listPromptRecords,
   listRecordsWithTermExact,
@@ -134,10 +142,12 @@ export const queries = {
   updateExtractionCheckpoint,
   updateIncrementMemoryRecordUse,
   updateIncrementSkillUse,
+  updateMemoryRecordImportance,
   updateMemoryRecordInvalid,
   updateMemoryRecordSuperseded,
   updateRecordSearchVersion,
   updateSkill,
+  updateSkillSelectionRevision,
   updateSkillStatus,
   updateTaskProgress,
 } as const

@@ -19,5 +19,5 @@ export type PeerSender = {
   pose?: AgentPose
 }
 
-/** Where a tool call is: still waiting, finished with a result, or failed. */
-export type ToolCallState = 'running' | 'done' | 'error'
+/** Where a tool call is: awaiting execution, running, finished with a result, or failed. */
+export type ToolCallState = 'pending' | 'running' | 'done' | 'error'

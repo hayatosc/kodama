@@ -14,34 +14,54 @@
     adminAgents,
     agentConfig,
     configHistoryPage,
-    moveAgent,
     renameAgent,
     rollbackConfig,
     writeConfig,
   } from '../api/settings.remote.js'
   import {
     LIFECYCLE_WORDS,
+    MOVE_CONFIRMATION,
     MOVE_WORDS,
+    changedName,
     confirms,
     formatTime,
     movesOf,
+    newestAgent,
     olderHistoryBefore,
     olderHistoryCursors,
-    requestIds,
-    type LifecycleMove,
     SLUG_PATTERN,
   } from '../model/admin.js'
-  import { report } from '../model/feedback.js'
+  import { report, reportConfigWrite } from '../model/feedback.js'
+  import { reportMove } from '../model/lifecycle.js'
+  import { configReads, readChangedAgent } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
+  import type { createConfigDrafts } from '../model/config-drafts.svelte.js'
 
-  let { agentId }: { agentId: string } = $props()
-  const writes = requestIds()
-  const rollbacks = requestIds()
+  let {
+    agentId,
+    configDraft,
+    onconfigsettled,
+    onchanged,
+  }: {
+    agentId: string
+    onconfigsettled: (id: string) => Promise<void>
+    configDraft: ReturnType<typeof createConfigDrafts>
+    onchanged: (id: string) => Promise<void>
+  } = $props()
+  const { draft, name, writes } = untrack(() => configDraft(agentId))
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
-  const agent = $derived(loaded.current?.agent)
-  const config = $derived(loaded.current?.config)
+  // A failed refresh retains its previous current value, including stale lifecycle actions.
+  const registryRows = $derived(agents.error ? undefined : agents.current)
+  const agent = $derived(
+    newestAgent(
+      loaded.error ? undefined : loaded.current?.agent,
+      registryRows?.find((row) => row.agentId === agentId),
+    ),
+  )
+
+  const config = $derived(loaded.error ? undefined : loaded.current?.config)
   /** How many older pages of versions were opened, by agent, so another agent starts from one. */
   let opened: Record<string, number> = $state({})
   const olderPages = $derived(
@@ -62,109 +82,120 @@
     return last.current === undefined ? undefined : olderHistoryBefore(last.current)
   })
 
-  let displayName = $state('')
-  let slug = $state('')
-  let settingsJson = $state('')
-  let comment = $state('')
-  /** The version the editor holds, so a newer one replaces it only when nothing was edited. */
-  let editing: { version: number; json: string } | undefined = $state()
-  /** The name and slug as last loaded, so a refresh replaces only a field left unedited. */
-  let named: { displayName: string; slug: string } | undefined
-  let saving = $state(false)
-  let renaming = $state(false)
-  let reloading = $state(false)
+  const renameFields = $derived(name.base ? changedName(name.base, name) : {})
+  const canRename = $derived(Object.keys(renameFields).length > 0)
 
   function loadName(next: { displayName: string; slug: string }, force: boolean): void {
-    if (force || !named || displayName === named.displayName) displayName = next.displayName
-    if (force || !named || slug === named.slug) slug = next.slug
-    named = next
+    const changes = renameFields
+    if (force || changes.displayName === undefined) name.displayName = next.displayName
+    if (force || changes.slug === undefined) name.slug = next.slug
+    name.base = next
   }
 
   $effect(() => {
-    const current = loaded.current
-    if (!current) return
-    const next = { displayName: current.agent.displayName, slug: current.agent.slug ?? '' }
+    if (!agent) return
+    const next = { displayName: agent.displayName, slug: agent.slug ?? '' }
     untrack(() => loadName(next, false))
   })
 
   $effect(() => {
     if (!config) return
-    if (editing?.version === config.version) return
-    if (editing && settingsJson !== editing.json) return
+    if (draft.base?.version === config.version) return
+    if (draft.base && (draft.json !== draft.base.json || draft.comment)) return
     const json = JSON.stringify(config.settings, null, 2)
-    settingsJson = json
-    editing = { version: config.version, json }
+    draft.json = json
+    draft.base = { version: config.version, json }
   })
 
-  const dirty = $derived(editing !== undefined && settingsJson !== editing.json)
+  const dirty = $derived(draft.base !== undefined && draft.json !== draft.base.json)
   const stale = $derived(
-    editing !== undefined && config !== undefined && editing.version !== config.version,
+    draft.base !== undefined && config !== undefined && draft.base.version !== config.version,
   )
 
   async function rename(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    // The fields are locked until the rename ends, so its reply replaces nothing typed meanwhile.
-    renaming = true
+    if (name.saving || !canRename) return
+    const target = agentId
+    name.saving = true
     try {
-      const renamed = await report(
-        { done: '名前とスラッグを変更しました', failed: '名前とスラッグを変更できませんでした' },
-        () => renameAgent({ agentId, displayName, slug: slug.trim() }),
+      const receipt = await report(
+        {
+          done: '名前とスラッグを変更しました',
+          refused: '名前とスラッグを変更できませんでした',
+          unknown: '名前とスラッグを変更できたか分かりません',
+        },
+        () => renameAgent({ agentId: target, ...renameFields }),
       )
-      if (renamed) loadName({ displayName: renamed.displayName, slug: renamed.slug ?? '' }, true)
+      await onchanged(target)
+      const current = newestAgent(agent, receipt)
+      if (current)
+        loadName(
+          { displayName: current.displayName, slug: current.slug ?? '' },
+          receipt !== undefined,
+        )
     } finally {
-      renaming = false
+      name.saving = false
     }
   }
 
   async function reload(): Promise<void> {
-    reloading = true
+    draft.reloading = true
     try {
-      await loaded.refresh()
-      editing = undefined
+      await configReads.refresh(agentId)
+      if (!loaded.error) {
+        writes.discard()
+        draft.base = undefined
+        draft.comment = ''
+      }
     } finally {
-      reloading = false
+      draft.reloading = false
     }
   }
 
   async function save(): Promise<void> {
-    if (!editing) return
+    if (!draft.base) return
     // The editor is locked until the write ends, so nothing typed meanwhile is lost.
-    saving = true
+    draft.saving = true
     try {
       const inputs = {
         agentId,
-        expectedVersion: editing.version,
-        settingsJson,
-        ...(comment.trim() ? { comment: comment.trim() } : {}),
+        expectedVersion: draft.base.version,
+        settingsJson: draft.json,
+        ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}),
       }
-      const saved = await report(
-        { done: '新しいバージョンを保存しました', failed: '保存できませんでした' },
+      const outcome = await reportConfigWrite(
         () => writeConfig({ requestId: writes.for(inputs), ...inputs }),
+        () => onconfigsettled(inputs.agentId),
       )
-      if (saved) {
-        writes.done()
-        editing = undefined
-        comment = ''
+      // Only an unknown outcome keeps the request ID, so saving again replays a stored write.
+      if (outcome !== 'unknown') writes.done(inputs)
+      if (outcome === 'done') {
+        draft.base = undefined
+        draft.comment = ''
       }
     } finally {
-      saving = false
+      draft.saving = false
     }
   }
 
-  function move(action: LifecycleMove): Promise<unknown> {
-    return report(
-      { done: `${MOVE_WORDS[action]}しました`, failed: `${MOVE_WORDS[action]}できませんでした` },
-      () => moveAgent({ agentId, action }),
-    )
-  }
-
   async function rollback(toVersion: number): Promise<void> {
-    const inputs = { agentId, toVersion, expectedVersion: config?.version ?? 0 }
-    const done = await report(
-      { done: `バージョン ${toVersion} の内容に戻しました`, failed: '戻せませんでした' },
-      () => rollbackConfig({ requestId: rollbacks.for(inputs), ...inputs }),
-    )
-    if (done) rollbacks.done()
+    if (!config || draft.saving) return
+    const inputs = draft.rollback ?? {
+      agentId,
+      toVersion,
+      expectedVersion: config.version,
+      requestId: crypto.randomUUID(),
+    }
+    draft.saving = true
+    try {
+      const outcome = await reportConfigWrite(
+        () => rollbackConfig(inputs),
+        () => onconfigsettled(inputs.agentId),
+      )
+      draft.rollback = outcome === 'unknown' ? inputs : undefined
+    } finally {
+      draft.saving = false
+    }
   }
 </script>
 
@@ -182,7 +213,7 @@
     <ReadFailed
       title="このエージェントを読み込めませんでした"
       error={loaded.error}
-      onretry={() => readAgain(loaded)}
+      onretry={() => readChangedAgent(agentId)}
     />
   {/if}
 
@@ -197,7 +228,7 @@
     {/if}
 
     <div class="flex flex-wrap gap-2">
-      {#each movesOf(agent, agents.current) as action (action)}
+      {#each movesOf(agent, registryRows) as action (action)}
         {#if confirms(action)}
           <AlertDialog.Root>
             <AlertDialog.Trigger>{MOVE_WORDS[action]}</AlertDialog.Trigger>
@@ -207,27 +238,29 @@
                   >{agent.displayName} を{MOVE_WORDS[action]}しますか？</AlertDialog.Title
                 >
                 <AlertDialog.Description>
-                  {action === 'delete'
-                    ? '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
-                    : '実行を止めます。履歴・記憶・設定は残り、あとで復元できます。'}
+                  {MOVE_CONFIRMATION[action]}
                 </AlertDialog.Description>
               </AlertDialog.Header>
               <AlertDialog.Footer>
                 <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-                <AlertDialog.Action onclick={() => void move(action)}
+                <AlertDialog.Action
+                  onclick={() => agent && void reportMove(agent, action, onchanged)}
                   >{MOVE_WORDS[action]}</AlertDialog.Action
                 >
               </AlertDialog.Footer>
             </AlertDialog.Content>
           </AlertDialog.Root>
         {:else}
-          <Button variant="secondary" onclick={() => void move(action)}>{MOVE_WORDS[action]}</Button
+          <Button
+            variant="secondary"
+            onclick={() => agent && void reportMove(agent, action, onchanged)}
+            >{MOVE_WORDS[action]}</Button
           >
         {/if}
       {/each}
     </div>
 
-    {#if config}
+    {#if config && agent.status !== 'deleting' && agent.status !== 'deleted'}
       <Card.Root>
         <Card.Header>
           <Card.Title>名前とスラッグ</Card.Title>
@@ -238,25 +271,27 @@
               <Field.Label>名前</Field.Label>
               <Input
                 name="displayName"
-                bind:value={displayName}
+                bind:value={name.displayName}
                 required
                 maxlength={100}
-                readonly={renaming}
+                readonly={name.saving}
               />
             </Field.Root>
             <Field.Root>
               <Field.Label>スラッグ</Field.Label>
               <Input
                 name="slug"
-                bind:value={slug}
+                bind:value={name.slug}
                 pattern={SLUG_PATTERN}
                 maxlength={48}
-                readonly={renaming}
+                readonly={name.saving}
               />
               <Field.Description>空欄にするとスラッグを削除します</Field.Description>
             </Field.Root>
             <div class="sm:col-span-2">
-              <Button type="submit" variant="secondary" disabled={renaming}>変更</Button>
+              <Button type="submit" variant="secondary" disabled={name.saving || !canRename}
+                >変更</Button
+              >
             </div>
           </form>
         </Card.Content>
@@ -264,7 +299,7 @@
 
       <Card.Root>
         <Card.Header>
-          <Card.Title>設定（バージョン {editing?.version ?? config.version}）</Card.Title>
+          <Card.Title>設定（バージョン {draft.base?.version ?? config.version}）</Card.Title>
           <Card.Description>
             適用済み {agent.appliedVersion} / 最新 {agent.desiredVersion}
           </Card.Description>
@@ -272,9 +307,9 @@
         <Card.Content class="flex flex-col gap-4">
           {#if stale}
             <Callout.Root>
-              <Callout.Title>別の場所でバージョン {config.version} が保存されました</Callout.Title>
+              <Callout.Title>設定がバージョン {config.version} に更新されています</Callout.Title>
               <Callout.Description>
-                このまま保存すると競合します。編集内容を破棄して読み込み直してください。
+                編集中の内容はバージョン {draft.base?.version} をもとにしています。読み込み直すと最新の設定に置き換わります。
               </Callout.Description>
             </Callout.Root>
           {/if}
@@ -282,27 +317,27 @@
             <Field.Label>設定（JSON）</Field.Label>
             <Textarea
               class="mono-sm min-h-96"
-              bind:value={settingsJson}
+              bind:value={draft.json}
               spellcheck={false}
-              readonly={saving || reloading}
+              readonly={draft.saving || draft.reloading}
             />
           </Field.Root>
           <Field.Root>
             <Field.Label>メモ</Field.Label>
             <Input
               name="comment"
-              bind:value={comment}
+              bind:value={draft.comment}
               maxlength={200}
-              readonly={saving || reloading}
+              readonly={draft.saving || draft.reloading}
             />
           </Field.Root>
           <div class="flex gap-2">
-            <Button disabled={!dirty || saving || reloading} onclick={() => void save()}
+            <Button disabled={!dirty || draft.saving || draft.reloading} onclick={() => void save()}
               >新しいバージョンとして保存</Button
             >
             <Button
               variant="ghost"
-              disabled={saving || reloading || (!dirty && !stale)}
+              disabled={draft.saving || draft.reloading || (!dirty && !stale)}
               onclick={() => void reload()}
             >
               読み込み直す
@@ -311,6 +346,27 @@
         </Card.Content>
       </Card.Root>
 
+      {#if draft.rollback}
+        {@const retry = draft.rollback}
+        <Callout.Root variant="destructive">
+          <Callout.Title>バージョン {retry.toVersion} の内容に戻せたか分かりません</Callout.Title>
+          <Callout.Description>通信が途切れ、結果を受け取れませんでした。</Callout.Description>
+          <div class="col-start-2 mt-2 flex gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={draft.saving}
+              onclick={() => void rollback(retry.toVersion)}>もう一度実行</Button
+            >
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={draft.saving}
+              onclick={() => (draft.rollback = undefined)}>閉じる</Button
+            >
+          </div>
+        </Callout.Root>
+      {/if}
       <Table.Root label="バージョン履歴">
         <Table.Header>
           <Table.Row>
@@ -334,7 +390,12 @@
               <Table.Cell class="min-w-48">{version.comment ?? ''}</Table.Cell>
               <Table.Cell class="text-end">
                 {#if version.version !== config.version}
-                  <Button size="sm" variant="ghost" onclick={() => void rollback(version.version)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={draft.saving || draft.reloading || Boolean(draft.rollback)}
+                    onclick={() => void rollback(version.version)}
+                  >
                     この内容に戻す
                   </Button>
                 {/if}

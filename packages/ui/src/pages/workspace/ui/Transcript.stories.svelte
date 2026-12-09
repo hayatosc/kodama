@@ -1,7 +1,9 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { expect } from 'storybook/test'
   import {
     assistantEntry,
+    assistantMessage,
     block,
     event,
     failedEntry,
@@ -36,10 +38,35 @@
     event.toolStart('t2', 'web_fetch', { url: 'https://example.org/paper' }),
     event.messageStart(),
     event.thinking('出典のページを開いている'),
-  ].reduce((state, item, index) => applyEvent(state, item, index), emptyLive())
+  ].reduce((state, item, index) => applyEvent(state, item, Date.now() + index), emptyLive())
+
+  /** The result has no duration: its displayed time includes the period before reconnection. */
+  const call = assistantEntry(2, [block.toolCall('timed', 'web_fetch', {})])
+  const started = applyEvent(
+    applyEvent(emptyLive(), event.messageEnd(call), 0),
+    event.toolStart('timed', 'web_fetch', {}),
+    1000,
+  )
+  const reconnected = applyEvent(
+    started,
+    event.snapshot([call], { running: true, tools: [['timed', 'web_fetch']] }),
+    31_000,
+  )
+  const result = toolResultEntry(3, 'timed', 'web_fetch', 'First page')
+  const finished = applyEvent(reconnected, event.entry(result), 33_000)
+  const nextCall = assistantEntry(4, [block.toolCall('timed', 'web_fetch', {})])
+  const history = [call, result, nextCall]
+  const now = Date.now()
+  const reused = applyEvent(
+    finished,
+    event.snapshot(history, { running: true, tools: [['timed', 'web_fetch']] }),
+    now,
+  )
+  const nextResult = toolResultEntry(5, 'timed', 'web_fetch', 'Second page')
+  const completed = applyEvent(reused, event.toolEnd('timed', 'web_fetch', nextResult), now + 4000)
 
   /** A reply the provider refused because the key was wrong. */
-  const failed = applyEvent(
+  const attempt = applyEvent(
     emptyLive(),
     event.snapshot([
       userEntry(1, 'こんにちは。自己紹介して'),
@@ -50,6 +77,8 @@
     ]),
     0,
   )
+
+  const failed = applyEvent(attempt, event.unanswered(1, 'model_error'), 1)
 
   const { Story } = defineMeta({
     title: 'Screens/Transcript',
@@ -86,8 +115,89 @@
     docs: {
       description: {
         story:
-          'A reply the model failed to give: 応答できませんでした with the provider’s error, kept after a reload because it comes from the entry.',
+          'A reply the model failed to give: 応答できませんでした with the provider’s error, confirmed by the terminal submission receipt. A cold snapshot shows the provider attempt without asserting a final outcome.',
       },
     },
+  }}
+/>
+
+<Story
+  name="Bound and legacy contacts"
+  args={{
+    live: applyEvent(
+      emptyLive(),
+      event.snapshot([
+        assistantEntry(1, [block.toolCall('bound', 'contact_agent', { target: 'assistant' })]),
+        toolResultEntry(
+          2,
+          'bound',
+          'contact_agent',
+          JSON.stringify({ status: 'deferred', agentId: ids.mailer }),
+        ),
+        assistantEntry(3, [block.toolCall('legacy', 'contact_agent', { target: 'assistant' })]),
+        toolResultEntry(4, 'legacy', 'contact_agent', JSON.stringify({ status: 'deferred' })),
+      ]),
+      0,
+    ),
+  }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('· mailer · 承認待ち')).toBeVisible()
+    await expect(canvas.getByText('· assistant · 承認待ち')).toBeVisible()
+    await expect(canvas.queryByText('· Kodama · 承認待ち')).not.toBeInTheDocument()
+  }}
+/>
+
+<Story
+  name="Elapsed time includes reconnect"
+  args={{ live: applyEvent(completed, event.snapshot([...history, nextResult]), now + 5000) }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('32s')).toBeVisible()
+    await expect(canvas.getByText('4.0s')).toBeVisible()
+    await expect(canvas.getByText('First page').closest('details')).toContainElement(
+      canvas.getByText('32s'),
+    )
+    await expect(canvas.getByText('Second page').closest('details')).toContainElement(
+      canvas.getByText('4.0s'),
+    )
+  }}
+/>
+
+<Story
+  name="Reused call still running"
+  args={{ live: reused }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('First page').closest('details')).toHaveAttribute(
+      'data-state',
+      'done',
+    )
+    await expect(canvas.getByText('実行中').closest('details')).toHaveAttribute(
+      'data-state',
+      'running',
+    )
+    await expect(canvas.getByText('32s')).toBeVisible()
+  }}
+/>
+
+<Story
+  name="Pending call and partial reply"
+  args={{
+    live: [
+      event.runStart(1),
+      event.messageEnd(assistantEntry(2, [block.toolCall('pending', 'web_fetch', {})])),
+      {
+        type: 'message_start' as const,
+        message: assistantMessage([
+          block.text('Opening'),
+          block.thinking('Thinking'),
+          block.text('Ending'),
+        ]),
+      },
+    ].reduce((state, item) => applyEvent(state, item, 0), emptyLive()),
+  }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('実行待ち')).toBeVisible()
+    await expect(canvas.getByText('Opening')).toBeVisible()
+    await expect(canvas.getByText('Thinking')).toBeVisible()
+    await expect(canvas.getByText('Ending')).toBeVisible()
   }}
 />

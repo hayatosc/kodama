@@ -26,6 +26,7 @@
 </script>
 
 <script lang="ts">
+  import { expect, userEvent, waitFor } from 'storybook/test'
   import { onDestroy } from 'svelte'
   import { Composer } from '#features/compose-message/index.js'
   import {
@@ -124,8 +125,8 @@
     live.dispatch(ids.kodama, event.runStart(1))
     live.dispatch(ids.kodama, event.messageStart())
     live.dispatch(ids.kodama, event.thinking('公式の変更履歴と突き合わせ中'))
-    live.remember(ids.kodama, 3, '出典のURLも添えて')
-    live.remember(ids.kodama, 4, '最後に3行で要約して')
+    live.labelOnAck(ids.kodama, '出典のURLも添えて')(3)
+    live.labelOnAck(ids.kodama, '最後に3行で要約して')(4)
     live.dispatch(ids.kodama, event.inbox(3, 4))
   }
   seed()
@@ -149,7 +150,7 @@
       }
       await wait(600)
       const submission = nextSubmission++
-      live.remember(ids.kodama, submission, draft)
+      live.labelOnAck(ids.kodama, draft)(submission)
       draft = ''
       emit(
         ids.kodama,
@@ -383,7 +384,7 @@
     }}
     onqueue={(text) => {
       const submission = nextSubmission++
-      live.remember(currentAgentId, submission, text)
+      live.labelOnAck(currentAgentId, text)(submission)
       emit(
         currentAgentId,
         event.inbox(...live.queue(currentAgentId).map((item) => item.submissionId), submission),
@@ -431,6 +432,63 @@
 {/snippet}
 
 <Story name="Default" asChild>
+  {@render screen({})}
+</Story>
+
+<Story
+  name="Follow the latest turn"
+  asChild
+  globals={{ viewport: { value: 'desktop', isRotated: false } }}
+  play={async ({ canvas }) => {
+    const scroll = () => canvas.getByRole('region', { name: '会話履歴' })
+    const atBottom = () => scroll().scrollHeight - scroll().clientHeight - scroll().scrollTop <= 1
+    const history = (agentId: string) =>
+      emit(
+        agentId,
+        event.snapshot(
+          Array.from({ length: 40 }, (_, i) => userEntry(i + 1, `${agentId} message ${i + 1}`)),
+        ),
+      )
+    const append = (id: number) => emit(ids.kodama, event.entry(userEntry(id, `New message ${id}`)))
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+    // The snapshot arrives after the scroller mounts, as on a newly attached subscription.
+    await canvas.findByRole('main', { name: 'Kodama との会話' })
+    history(ids.kodama)
+    await canvas.findByText(`${ids.kodama} message 40`)
+    await waitFor(() => expect(scroll().scrollTop).toBeGreaterThan(0))
+    await waitFor(() => expect(atBottom()).toBe(true))
+    append(41)
+    await canvas.findByText('New message 41')
+    await waitFor(() => expect(atBottom()).toBe(true))
+
+    scroll().scrollTop = 50
+    await frame()
+    append(42)
+    await canvas.findByText('New message 42')
+    await frame()
+    await frame()
+    await expect(scroll().scrollTop).toBe(50)
+
+    scroll().scrollTop = scroll().scrollHeight
+    await frame()
+    append(43)
+    await canvas.findByText('New message 43')
+    await waitFor(() => expect(atBottom()).toBe(true))
+
+    scroll().scrollTop = 50
+    await frame()
+    await userEvent.click(canvas.getByRole('button', { name: /^research/ }))
+    await canvas.findByRole('main', { name: 'research との会話' })
+    history(ids.research)
+    await canvas.findByText(`${ids.research} message 40`)
+    await waitFor(() => expect(scroll().scrollTop).toBeGreaterThan(0))
+    await waitFor(() => expect(atBottom()).toBe(true))
+    await userEvent.click(canvas.getByRole('button', { name: /^メイン Kodama/ }))
+    await canvas.findByText('New message 43')
+    await waitFor(() => expect(atBottom()).toBe(true))
+  }}
+>
   {@render screen({})}
 </Story>
 

@@ -1,18 +1,32 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { readAgain } from '#shared/lib/read-again.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { adminAgents, audit, credentials } from '../api/settings.remote.js'
   import { auditDetail, auditTarget, formatTime, namesOf } from '../model/admin.js'
+  import { firstAuditReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
+
+  let { visibleRevision }: { visibleRevision: number | undefined } = $props()
 
   /** The cursors of the pages shown so far; each page starts before the previous one's last row. */
   let cursors: (number | undefined)[] = $state([undefined])
 
+  const first = audit({})
+  $effect(() => {
+    if (visibleRevision === undefined) return
+    // Older cursors belong to the previous first page, not to its refreshed boundary.
+    cursors = [undefined]
+    untrack(() => void firstAuditReads.refresh())
+  })
+
   const agents = adminAgents()
   const keys = credentials()
   const name = $derived(namesOf(agents.current ?? [], keys.current ?? []))
-  const pages = $derived(cursors.map((before) => audit(before === undefined ? {} : { before })))
+  const pages = $derived(
+    cursors.map((before) => (before === undefined ? first : audit({ before }))),
+  )
   const last = $derived(pages.at(-1))
   /** The first page that could not be read; later pages wait until it is read again. */
   const failed = $derived(pages.find((page) => page.error !== undefined))
@@ -51,13 +65,15 @@
     <ReadFailed
       title="監査ログを読み込めませんでした"
       error={failed.error}
-      onretry={() => readAgain(failed)}
+      onretry={() => (failed === first ? firstAuditReads.refresh() : readAgain(failed))}
     />
   {:else if last?.current?.nextCursor}
     {@const next = last.current.nextCursor}
     <div>
-      <Button variant="secondary" onclick={() => (cursors = [...cursors, next])}
-        >さらに読み込む</Button
+      <Button
+        variant="secondary"
+        disabled={firstAuditReads.pending() || first.loading}
+        onclick={() => (cursors = [...cursors, next])}>さらに読み込む</Button
       >
     </div>
   {:else if last?.current && pages.every((page) => (page.current?.entries.length ?? 0) === 0)}

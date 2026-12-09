@@ -13,13 +13,15 @@
     summary?: string
     /** Elapsed time; while running it keeps counting up from this value. */
     durationMs: number
+    /** Time of the running call's start event, retained across conversation switches. */
+    startedAt?: number | undefined
     /** The arguments, a JSON value. */
     args: unknown
     /** Closed by default; a failed call may start open. */
     open?: boolean
     class?: string
   } & (
-    | { state: 'running' }
+    | { state: 'pending' | 'running' }
     | {
         state: 'done'
         result: string
@@ -67,7 +69,7 @@
 
   let now = $state(Date.now())
   /** When the call started, by this device's clock; follows a new durationMs from the caller. */
-  const startedAt = $derived(Date.now() - props.durationMs)
+  const startedAt = $derived(props.startedAt ?? Date.now() - props.durationMs)
   const elapsedMs = $derived(
     props.state === 'running' ? Math.max(props.durationMs, now - startedAt) : props.durationMs,
   )
@@ -155,7 +157,7 @@
       class={cn(
         'ms-auto shrink-0 font-mono text-xs tabular-nums',
         props.state === 'error' && 'text-destructive',
-      )}>{time}</span
+      )}>{props.state === 'pending' ? '実行待ち' : time}</span
     >
   </summary>
   <div class="mt-1 overflow-hidden rounded-lg border bg-card">
@@ -181,7 +183,7 @@
         <p class="px-3 pt-1.5 text-xs">エラー</p>
         <pre class="mono-sm m-0 truncate px-3 pt-1.5 pb-2.5">{props.error}</pre>
       </div>
-    {:else}
+    {:else if props.state === 'done'}
       <div class="border-t bg-muted">
         <div class="flex items-center justify-between px-3 pt-1.5 text-xs text-muted-foreground">
           <span>結果{props.resultSize ? ` · ${props.resultSize}` : ''}</span>

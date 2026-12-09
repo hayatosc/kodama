@@ -58,7 +58,7 @@ function textOf(node: ElementContent): string {
 }
 
 /** A fenced code block: its language (empty when the fence names none) and its text. */
-export type CodeBlock = { language: string; code: string }
+export type CodeBlock = { language: string; code: string; preId?: string; codeId?: string }
 
 /** The code block a `<pre>` holds, as Streamdown draws `pre > code` itself. */
 export function codeBlockOf(element: Element): CodeBlock | undefined {
@@ -70,6 +70,8 @@ export function codeBlockOf(element: Element): CodeBlock | undefined {
   const className = code.properties['className']
   const classes = Array.isArray(className) ? className.join(' ') : String(className ?? '')
   return {
+    ...(typeof element.properties['id'] === 'string' && { preId: element.properties['id'] }),
+    ...(typeof code.properties['id'] === 'string' && { codeId: code.properties['id'] }),
     language: LANGUAGE_CLASS.exec(classes)?.[1] ?? '',
     code: code.children.map(textOf).join('').replace(TRAILING_LINE_BREAKS, ''),
   }

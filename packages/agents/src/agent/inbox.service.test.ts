@@ -11,14 +11,27 @@ import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { dispatchInbox } from './inbox.service.ts'
 import { isKnownUrl } from './local-db/external-data.repository.ts'
-import { enqueueInboxEvent, reserveInboxBatch } from './local-db/inbox.repository.ts'
+import {
+  coalesceInboxBatch,
+  enqueueInboxEvent,
+  pendingInboxEvents,
+  reserveInboxBatch,
+} from './local-db/inbox.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
-import { setAlarm } from './runtime/alarms.ts'
+import { alarmAt, setAlarm } from './runtime/alarms.ts'
+import { COMPACT_AFTER_TURN_7, compactedAgent, mockModel } from '../testing/conversation.ts'
 import { withHarness } from '../testing/harness.ts'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse } from '../testing/model.ts'
-import { useMockModel, waitForAnswer } from '../testing/rpc.ts'
-import { listAllEventInbox } from '../testing/test-db.repository.ts'
+import { decodeEvents, rejectionInObject, useMockModel, waitForAnswer } from '../testing/rpc.ts'
+import {
+  listAllEventInbox,
+  listAllUsage,
+  listArchiveSegmentsByAgent,
+} from '../testing/test-db.repository.ts'
+import { memoryDb } from '../memory/store/db.ts'
+import { PRUNE_LIMITS_KEY } from '../memory/prune/runs.ts'
+import { uuidv7 } from '../lib/uuid.ts'
 import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
@@ -92,6 +105,124 @@ describe('event inbox', () => {
     })
   })
 
+  it('charges peer inbox inputs as agent work without granting owner URL access', async () => {
+    const id = await newAgentId()
+    await exports.default.ingestEvent(id, {
+      requestId: 'peer',
+      source: 'peer',
+      content: 'Read https://example.org/peer',
+    })
+    await wakeInbox(id)
+    await waitForAnswer(id, 'peer')
+    await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      expect(listAllUsage(local.sql)).toMatchObject([{ chargedAgentId: id, actorKind: 'agent' }])
+      expect(isKnownUrl(local, String(ROOT_CONVERSATION_ID), 'https://example.org/peer')).toBe(
+        false,
+      )
+    })
+  })
+
+  it('never assigns another event the receipt of a previously submitted request', async () => {
+    const id = await newAgentId()
+    vi.mocked(fetch).mockImplementation(async () => textResponse('Handled.'))
+    const previous = await exports.default.sendMessage(id, {
+      requestId: 'already-sent',
+      content: 'Previous direct input',
+    })
+    await waitForAnswer(id, 'already-sent')
+    await exports.default.ingestEvent(id, {
+      requestId: 'already-sent',
+      source: 'webhook',
+      content: 'Duplicate should not run',
+    })
+    await exports.default.ingestEvent(id, {
+      requestId: 'separate-event',
+      source: 'webhook',
+      content: 'Independent event',
+    })
+    await wakeInbox(id)
+    await waitForAnswer(id, 'separate-event')
+    using fresh = await exports.default.submission(id, 'separate-event')
+    expect(fresh?.submission.id).not.toBe(previous.submissionId)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    const body = requestBody(vi.mocked(fetch).mock.lastCall?.[1])
+    expect(body).toContain('Independent event')
+    expect(body).not.toContain('Duplicate should not run')
+    await wakeInbox(id)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('replays coalesced inbox receipts on direct and streaming retries without another turn', async () => {
+    const id = await newAgentId()
+    for (const requestId of ['queued-a', 'queued-b']) {
+      await exports.default.ingestEvent(id, { requestId, source: 'webhook', content: requestId })
+    }
+    const stub = env.AGENTS.getByName(id)
+    await runInDurableObject(stub, async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const batch = coalesceInboxBatch(pendingInboxEvents(local, Date.now()))
+      if (!batch) throw new Error('Missing batch')
+      reserveInboxBatch(local, batch)
+    })
+    const message = { requestId: 'queued-b', content: 'Never execute or grant https://retry.test/' }
+    expect(await rejectionInObject(stub, (instance) => instance.sendMessage(message))).toContain(
+      'inbox_receipt_unavailable: queued',
+    )
+    await wakeInbox(id)
+    await waitForAnswer(id, 'queued-b')
+    using original = await exports.default.submission(id, 'queued-b')
+    const submissionId = original?.submission.id
+    expect(submissionId).toBeDefined()
+    expect((await exports.default.sendMessage(id, message)).submissionId).toBe(submissionId)
+    const frames = decodeEvents(await new Response(await exports.default.send(id, message)).text())
+    expect(frames.map((frame) => frame.type)).toEqual(['accepted', 'snapshot', 'submission'])
+    expect(frames[0]?.data).toMatchObject({ requestId: message.requestId, submissionId })
+    expect(frames[2]?.data).toMatchObject({ record: { id: submissionId, status: 'done' } })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      expect(isKnownUrl(local, String(ROOT_CONVERSATION_ID), 'https://retry.test/')).toBe(false)
+    })
+  })
+
+  it.each(['credential', 'storage'])(
+    'replays a receipt even if %s preflight would refuse a new input',
+    async (reason) => {
+      const id = await newAgentId()
+      const message = { requestId: 'accepted', content: 'Original' }
+      const accepted = await exports.default.sendMessage(id, message)
+      await waitForAnswer(id, message.requestId)
+      const stub = env.AGENTS.getByName(id)
+      if (reason === 'credential') {
+        const credential = await exports.default.putCredential({
+          requestId: uuidv7(),
+          provider: 'anthropic',
+          secret: 'test-anthropic',
+        })
+        await updateSettings(id, { model: { provider: 'anthropic', modelId: 'claude-haiku-4-5' } })
+        await exports.default.revokeCredential(credential.credentialId)
+      } else {
+        await runInDurableObject(stub, (_, state) =>
+          state.storage.put(PRUNE_LIMITS_KEY, { hardBytes: 1 }),
+        )
+      }
+      expect(await exports.default.sendMessage(id, message)).toEqual(accepted)
+      const frames = decodeEvents(
+        await new Response(await exports.default.send(id, message)).text(),
+      )
+      expect(frames.at(-1)?.data).toMatchObject({
+        record: { id: accepted.submissionId, status: 'done' },
+      })
+      expect(
+        await rejectionInObject(stub, (agent) =>
+          agent.sendMessage({ ...message, requestId: 'new' }),
+        ),
+      ).toMatch(reason === 'credential' ? /credential_unavailable/ : /storage_maintenance/)
+      expect(fetch).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it('keeps user events and external webhook events in separate batches and trust origins', async () => {
     const id = await newAgentId()
     await updateSettings(id, { memoryPolicy: { remember: true, extract: false } })
@@ -133,72 +264,179 @@ describe('event inbox', () => {
     })
   })
 
-  it('recovers reserved batch membership without absorbing later queued events', async () => {
-    await withHarness({}, async (harness, state) => {
-      const local = await openLocalDb(state.storage)
-      const now = Date.now()
-      enqueueInboxEvent(
-        local,
-        {
-          requestId: 'crash-ev-a',
-          source: 'webhook',
-          sessionMode: 'resume',
-          whenBusy: 'followUp',
-          content: 'Event A',
-        },
-        now - 20,
-      )
-      // Simulate reserving A before Pi accepts A, then crashing before markInboxAdmitted runs.
-      const reserved = reserveInboxBatch(local, now - 20)
-      expect(reserved?.requestId).toBe('crash-ev-a')
-      const root = await harness.root(BACKGROUND_CONTEXT)
-      const subA = await root.submit(
-        { type: 'input', requestId: 'crash-ev-a', content: 'Event A' },
-        BACKGROUND_CONTEXT,
-      )
-      // Event B arrives before recovery runs, already due so recovery does not depend on wall time.
-      enqueueInboxEvent(
-        local,
-        {
-          requestId: 'crash-ev-b',
-          source: 'webhook',
-          sessionMode: 'resume',
-          whenBusy: 'followUp',
-          content: 'Event B',
-        },
-        now - 10,
-      )
-
-      const admittedDrafts: string[] = []
-      const submitted: Promise<unknown>[] = []
-      try {
-        await dispatchInbox(
+  it.each(['legacy', 'legacy-collision', 'legacy-withdrawn', 'current'])(
+    'recovers a %s reservation without absorbing later events',
+    async (format) => {
+      await withHarness({}, async (harness, state) => {
+        const local = await openLocalDb(state.storage)
+        const now = Date.now()
+        const { row } = enqueueInboxEvent(
           local,
-          harness,
-          state.storage,
-          (operation) => operation(),
-          async () => {},
-          async (draft) => {
-            if (draft.requestId) admittedDrafts.push(draft.requestId)
-            const submission = await root.submit(draft, BACKGROUND_CONTEXT)
-            submitted.push(submission.wait(BACKGROUND_CONTEXT))
-            return submission
+          {
+            requestId: 'crash-ev-a',
+            source: 'webhook',
+            sessionMode: 'resume',
+            whenBusy: 'followUp',
+            content: 'Event A',
           },
+          now - 20,
+        )
+        const peer = enqueueInboxEvent(
+          local,
+          {
+            requestId: 'batch-peer',
+            source: 'webhook',
+            sessionMode: 'resume',
+            whenBusy: 'followUp',
+            content: 'Batch peer',
+          },
+          now - 19,
+        )
+        // Simulate a crash before the receipt was copied back to the reserved rows.
+        const batch = coalesceInboxBatch([row, peer.row])
+        if (!batch) throw new Error('Missing batch')
+        const withdrawn = format === 'legacy-withdrawn'
+        const collision = format === 'legacy-collision' || withdrawn
+        const requestId = format === 'current' ? batch.requestId : row.requestId
+        reserveInboxBatch(local, { ...batch, requestId })
+        const root = await harness.root(BACKGROUND_CONTEXT)
+        const finish = Promise.withResolvers<Response>()
+        if (withdrawn) {
+          const started = Promise.withResolvers<void>()
+          vi.mocked(fetch).mockImplementationOnce(async () => {
+            started.resolve()
+            return finish.promise
+          })
+          await root.submit({ type: 'input', content: 'Hold the model' }, BACKGROUND_CONTEXT)
+          await started.promise
+        }
+        const subA = await root.submit(
+          { type: 'input', requestId, content: collision ? 'Unrelated input' : batch.content },
+          BACKGROUND_CONTEXT,
+        )
+        if (withdrawn) {
+          try {
+            expect(await subA.abort(BACKGROUND_CONTEXT)).toBe('aborted')
+            expect(await subA.status(BACKGROUND_CONTEXT)).toMatchObject({
+              status: 'unanswered',
+              reason: 'aborted',
+            })
+          } finally {
+            finish.resolve(textResponse('Ready'))
+          }
+        }
+        // Event B arrives before recovery runs, already due so recovery does not depend on wall time.
+        const next = enqueueInboxEvent(
+          local,
+          {
+            requestId: 'crash-ev-b',
+            source: 'webhook',
+            sessionMode: 'resume',
+            whenBusy: 'followUp',
+            content: 'Event B',
+          },
+          now - 10,
         )
 
-        expect(admittedDrafts).toEqual(['crash-ev-b'])
-        const rows = listAllEventInbox(local.sql)
-        expect(rows).toHaveLength(2)
-        expect(rows.every((row) => row.state === 'admitted')).toBe(true)
-        expect(rows.find((row) => row.requestId === 'crash-ev-b')?.batchRequestId).toBe(
-          'crash-ev-b',
-        )
-      } finally {
-        await Promise.allSettled([subA.wait(BACKGROUND_CONTEXT), ...submitted])
-        await state.storage.deleteAlarm()
+        const admittedDrafts: string[] = []
+        const submitted: Promise<unknown>[] = []
+        try {
+          await dispatchInbox(
+            local,
+            harness,
+            state.storage,
+            (operation) => operation(),
+            async () => {},
+            async (draft) => {
+              if (draft.requestId) admittedDrafts.push(draft.requestId)
+              const submission = await root.submit(draft, BACKGROUND_CONTEXT)
+              submitted.push(submission.wait(BACKGROUND_CONTEXT))
+              return submission
+            },
+            async () => undefined,
+          )
+
+          expect(admittedDrafts).toEqual([
+            ...(collision ? [`inbox:${peer.row.id}`] : []),
+            `inbox:${next.row.id}`,
+          ])
+          const rows = listAllEventInbox(local.sql)
+          expect(rows).toHaveLength(3)
+          const peerId = rows.find((item) => item.requestId === 'batch-peer')?.submissionId
+          if (collision) expect(peerId).not.toBe(subA.id)
+          else expect(peerId).toBe(subA.id)
+          expect(rows.every((row) => row.state === 'admitted')).toBe(true)
+          expect(rows.find((item) => item.requestId === row.requestId)?.submissionId).toBe(subA.id)
+          expect(rows.find((item) => item.requestId === 'crash-ev-b')?.batchRequestId).toBe(
+            `inbox:${next.row.id}`,
+          )
+        } finally {
+          await Promise.allSettled([subA.wait(BACKGROUND_CONTEXT), ...submitted])
+          await state.storage.deleteAlarm()
+        }
+      })
+    },
+  )
+
+  it.each([true, false])(
+    'recovers pruned legacy membership only with archived evidence (available: %s)',
+    async (available) => {
+      const id = await newAgentId()
+      const bodies = mockModel({ usage: COMPACT_AFTER_TURN_7 })
+      await compactedAgent(id, 'legacy')
+      const stub = env.AGENTS.getByName(id)
+      expect(await stub.prune({ force: true })).toBe('pruned')
+      if (!available) {
+        const segments = await listArchiveSegmentsByAgent(memoryDb(env.MEMORY_DB), { agentId: id })
+        expect(segments.length).toBeGreaterThan(0)
+        for (const segment of segments) await env.ARCHIVE.delete(`${segment.r2Prefix}.jsonl`)
       }
-    })
-  })
+      const calls = bodies.length
+      await runInDurableObject(stub, async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const rows = ['t0', 'ambiguous-peer'].map(
+          (requestId, index) =>
+            enqueueInboxEvent(
+              local,
+              {
+                requestId,
+                source: 'webhook',
+                sessionMode: 'resume',
+                whenBusy: 'followUp',
+                content: requestId,
+              },
+              Date.now() - 10 + index,
+            ).row,
+        )
+        const batch = coalesceInboxBatch(rows)
+        if (!batch) throw new Error('Missing batch')
+        reserveInboxBatch(local, { ...batch, requestId: 't0' })
+      })
+      expect(await exports.default.submission(id, 'ambiguous-peer')).toBeUndefined()
+      await wakeInbox(id)
+      if (available) {
+        await waitForAnswer(id, 'ambiguous-peer')
+        expect(bodies).toHaveLength(calls + 1)
+        return
+      }
+      await runInDurableObject(stub, async (_, state) => {
+        const rows = listAllEventInbox((await openLocalDb(state.storage)).sql)
+        expect(rows.find((row) => row.requestId === 't0')?.state).toBe('admitted')
+        expect(rows.find((row) => row.requestId === 'ambiguous-peer')).toMatchObject({
+          state: 'failed',
+          submissionId: null,
+        })
+      })
+      expect(await exports.default.submission(id, 'ambiguous-peer')).toBeUndefined()
+      expect(
+        await rejectionInObject(stub, (instance) =>
+          instance.sendMessage({ requestId: 'ambiguous-peer', content: 'Retry' }),
+        ),
+      ).toContain('inbox_receipt_unavailable: failed')
+      await wakeInbox(id)
+      expect(bodies).toHaveLength(calls)
+    },
+  )
 
   it('isolates sessionMode new via root.reset() while keeping older entries for memory extraction', async () => {
     const id = await newAgentId()
@@ -234,10 +472,13 @@ describe('event inbox', () => {
       const joined = page.entries.map((entry) => entry.text).join('\n')
       expect(joined).toContain('alpha-secret-42')
       expect(joined).toContain('Audit isolated.')
+      expect(
+        page.entries.filter((entry) => entry.text.includes('Run isolated audit check.')),
+      ).toEqual([expect.objectContaining({ role: 'event' })])
     })
   })
 
-  it('aborts an active slow turn when an event or message specifies whenBusy interrupt', async () => {
+  it('dispatches a due interrupt past a deferred new session, then admits each event once', async () => {
     const id = await newAgentId()
     await updateSettings(id, { memoryPolicy: { remember: true, extract: false } })
 
@@ -260,6 +501,7 @@ describe('event inbox', () => {
       })
       .mockImplementationOnce(async () => textResponse('Urgent interrupt handled.'))
 
+    const clock = vi.spyOn(Date, 'now')
     try {
       await exports.default.sendMessage(id, {
         requestId: 'slow-turn',
@@ -267,6 +509,16 @@ describe('event inbox', () => {
       })
       await started.promise
 
+      // Future deadlines keep native alarms out of this manually paced dispatch.
+      const queuedAt = Date.now() + 60_000
+      clock.mockReturnValue(queuedAt)
+      await exports.default.ingestEvent(id, {
+        requestId: 'deferred-new',
+        source: 'webhook',
+        sessionMode: 'new',
+        content: 'Start isolated work.',
+      })
+      clock.mockReturnValue(queuedAt + 1)
       await exports.default.ingestEvent(id, {
         requestId: 'urgent-ev',
         source: 'webhook',
@@ -274,11 +526,32 @@ describe('event inbox', () => {
         content: 'URGENT: cancel old work and handle outage.',
       })
       await wakeInbox(id)
+      const retryAt = await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        const [deferred, urgent] = listAllEventInbox(local.sql)
+        expect(deferred).toMatchObject({
+          requestId: 'deferred-new',
+          state: 'queued',
+          attempts: 0,
+          batchRequestId: null,
+        })
+        expect(urgent).toMatchObject({ requestId: 'urgent-ev', state: 'admitted' })
+        const due = queuedAt + 1 + 5_000
+        expect(deferred?.nextRetryAt).toBe(due)
+        expect(alarmAt(state.storage, 'inbox')).toBe(due)
+        return due
+      })
       await waitForAnswer(id, 'urgent-ev')
+      clock.mockReturnValue(retryAt + 1)
+      await wakeInbox(id)
+      await waitForAnswer(id, 'deferred-new')
+      await wakeInbox(id)
+      expect(fetch).toHaveBeenCalledTimes(3)
 
       using slowStatus = await exports.default.submission(id, 'slow-turn')
       expect(slowStatus?.submission.status).toBe('unanswered')
     } finally {
+      clock.mockRestore()
       slowFinish.resolve(textResponse('Late'))
     }
   })

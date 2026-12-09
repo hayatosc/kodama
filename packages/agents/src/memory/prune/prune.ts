@@ -36,7 +36,7 @@ export interface PruneDeps {
   archive: boolean
   /** Whether the applied version hands entries to the memory agent for extraction. */
   extracts: () => Promise<boolean>
-  memoryAgent: () => { enqueue(job: unknown): Promise<unknown> }
+  enqueueIfExtracting: (job: unknown) => Promise<unknown>
   /** Test hook that runs after each state is recorded. */
   afterState?: (state: string) => Promise<void>
   now?: () => number

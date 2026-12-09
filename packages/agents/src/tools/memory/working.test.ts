@@ -4,23 +4,29 @@
  *
  * @module
  */
+import { awaitWithContext, BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import type { Harness } from '@earendil-works/pi-durable'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { contactBoundary } from '../../agent/local-db/external-data.repository.ts'
-import { runInDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { MEMORY_AGENT_NAME, parseMemoryJob } from '../../memory/jobs.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
-import { listAllMemoryJobs } from '../../testing/test-db.repository.ts'
+import { stableArgsJson } from '../../lib/stable-args-json.ts'
+import { insertDeferredCallRaw, listAllMemoryJobs } from '../../testing/test-db.repository.ts'
 import { waitForAnswer, modelResponse } from '../../testing/rpc.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings, seedOnce } from '../../testing/management.ts'
 import { mockModel, say } from '../../testing/conversation.ts'
-import { record, write } from '../../testing/memory.ts'
+import { db, record, write } from '../../testing/memory.ts'
 import { isMemoryAgentRequest, requestBody, toolCallResponse } from '../../testing/model.ts'
 import type { ToolCall } from '../../testing/model.ts'
 import { REMEMBER_LIMIT_PER_TURN } from '../../memory/working/remember.service.ts'
-import { taskWriteTool } from './working.ts'
+import * as tasks from '../../memory/store/tasks.service.ts'
+import * as checkpoints from '../../memory/store/tasks.repository.ts'
+import { memoryRevisions } from '../../memory/store/records.repository.ts'
+import * as working from './working.ts'
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
@@ -29,7 +35,7 @@ import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 
-it('accepts a peer-influenced remember request with an earlier human input', async () => {
+it('anchors a peer-only remember request to the peer input, not an earlier human turn', async () => {
   const peer = await newAgentId()
   const receiver = await newAgentId()
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
@@ -62,7 +68,10 @@ it('accepts a peer-influenced remember request with an earlier human input', asy
     .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
     .find((parsed) => parsed.kind === 'remember' && parsed.content === content)
   expect(peerInput).toBeDefined()
-  expect(job).toMatchObject({ kind: 'remember' })
+  expect(job).toMatchObject({
+    kind: 'remember',
+    sourceEntries: { from: peerInput?.entryId, to: peerInput?.entryId },
+  })
   const workingCalls = fetch.mock.calls.filter(
     ([, init]) => !isMemoryAgentRequest(requestBody(init)),
   )
@@ -159,7 +168,22 @@ describe('working memory tools', () => {
     expect(last).toContain('No skill named Not A Name')
   })
 
-  it(`accepts at most ${REMEMBER_LIMIT_PER_TURN} remember requests in one turn`, async () => {
+  it('accepts replay of all three Pi remember tasks but rejects a fourth distinct task', async () => {
+    const register = working.rememberTool
+    let replays = 0
+    vi.spyOn(working, 'rememberTool').mockImplementation((...params) => {
+      const tool = register(...params)
+      return {
+        ...tool,
+        execute: async (...call) => {
+          const accepted = await tool.execute(...call)
+          const replay = await tool.execute(...call)
+          expect(replay).toEqual(accepted)
+          replays++
+          return replay
+        },
+      }
+    })
     const agentId = await newAgentId()
     const calls = Array.from({ length: REMEMBER_LIMIT_PER_TURN + 1 }, (_, i) => ({
       name: 'remember',
@@ -170,6 +194,7 @@ describe('working memory tools', () => {
     await say(agentId, 'remember-many', 'Remember all of these')
 
     const last = bodies.at(-1) ?? ''
+    expect(replays).toBe(REMEMBER_LIMIT_PER_TURN)
     expect(last.split('accepted (job ')).toHaveLength(REMEMBER_LIMIT_PER_TURN + 1)
     expect(last).toContain(`Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`)
   })
@@ -191,6 +216,116 @@ describe('working memory tools', () => {
     expect(last).toContain("remember is disabled by the agent's memory policy")
     expect(last).toContain("tool memory_search is denied by the agent's tool policy")
     expect(last).not.toContain('accepted (job ')
+  })
+
+  it.each(['applied', 'conflict'])(
+    'resumes the committed %s task_write without another approval',
+    async (status) => {
+      const args = {
+        slug: 'approval-replay',
+        title: 'Replay',
+        status: 'in_progress',
+        summary: 'Start',
+        body: 'Test',
+        ...(status === 'conflict' && { revision: 1 }),
+      }
+      const committed = Promise.withResolvers<Harness>()
+      const writes = vi.spyOn(tasks, 'writeTaskProgress')
+      const register = working.taskWriteTool
+      const interrupted = vi.spyOn(working, 'taskWriteTool').mockImplementation((deps, harness) => {
+        const tool = register(deps, harness)
+        return {
+          ...tool,
+          execute: async (input, api, context) => {
+            await tool.execute(input, api, context)
+            committed.resolve(await harness())
+            // D1 has committed and the approval is consumed, but Pi has no tool result yet.
+            return awaitWithContext(Promise.withResolvers<never>().promise, context)
+          },
+        }
+      })
+      const agentId = await newAgentId()
+      await updateSettings(agentId, { toolPolicy: { task_write: 'ask' } })
+      await runInDurableObject(env.AGENTS.getByName(agentId), async (_agent, state) => {
+        const local = await openLocalDb(state.storage)
+        insertDeferredCallRaw(local.sql, {
+          approvalId: uuidv7(),
+          toolName: 'task_write',
+          argumentsJson: stableArgsJson(args),
+          reason: 'Asked',
+          sourceTask: uuidv7(),
+          state: 'approved',
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 60_000,
+          decidedAt: Date.now(),
+        })
+      })
+      const call = { name: 'task_write', arguments: args }
+      const bodies = scriptedTurn([call, call])
+      const stub = env.AGENTS.getByName(agentId)
+      await runInDurableObject(stub, async (agent) => {
+        await agent.sendMessage({ requestId: 'approval-replay', content: 'Save progress' })
+        await (await committed.promise).close(BACKGROUND_CONTEXT)
+      })
+      interrupted.mockRestore()
+      await evictDurableObject(stub)
+      await waitForAnswer(agentId, 'approval-replay')
+      const replay = bodies[1]?.replaceAll('\\"', '"')
+      expect(replay).toContain(`"status":"${status}"`)
+      expect(replay).toContain('"replayed":true')
+      expect(replay).toContain(status === 'applied' ? `${agentId}/${args.slug}` : 'no_task')
+      // The next Pi task has identical arguments but no receipt and no unconsumed approval.
+      expect(writes).toHaveBeenCalledTimes(1)
+      expect((await exports.default.deferredCalls(agentId)).map((row) => row.state).sort()).toEqual(
+        ['consumed', 'pending'],
+      )
+      expect((await tasks.readTaskProgress(db, agentId, args.slug))?.revision).toBe(
+        status === 'applied' ? 1 : undefined,
+      )
+    },
+  )
+
+  it('does not commit task_write after a pending denial during the checkpoint read', async () => {
+    const agentId = await newAgentId()
+    const scope = `agent:${agentId}` as const
+    const revisions = await memoryRevisions(db, [scope])
+    const read = checkpoints.readTaskProgress
+    const planned = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    vi.spyOn(checkpoints, 'readTaskProgress').mockImplementationOnce(async (...params) => {
+      const row = await read(...params)
+      planned.resolve()
+      await resume.promise
+      return row
+    })
+    const bodies = scriptedTurn([
+      {
+        name: 'task_write',
+        arguments: {
+          slug: 'blocked',
+          title: 'Blocked',
+          status: 'in_progress',
+          summary: 'Start',
+          body: 'Test',
+        },
+      },
+    ])
+    try {
+      await exports.default.sendMessage(agentId, {
+        requestId: 'task-race',
+        content: 'Save progress',
+      })
+      await planned.promise
+      expect(
+        (await updateSettings(agentId, { toolPolicy: { task_write: 'deny' } })).apply.state,
+      ).toBe('pending')
+    } finally {
+      resume.resolve()
+    }
+    await waitForAnswer(agentId, 'task-race')
+    expect(bodies.at(-1)).toContain('denied by the agent')
+    expect(await read(db, agentId, 'blocked')).toBeUndefined()
+    expect(await memoryRevisions(db, [scope])).toEqual(revisions)
   })
 
   it('persists task progress via task_write, shows it in subsequent prompt sections, and reads via task_read', async () => {
@@ -216,7 +351,7 @@ describe('working memory tools', () => {
     expect(secondTurn[0]).toContain('- [in_progress] migrate-db — Migrate DB: Step 1 complete')
     expect(secondTurn.at(-1)).toContain('Run step 2 after verifying checksums.')
 
-    const tool = taskWriteTool(
+    const tool = working.taskWriteTool(
       {
         env,
         agentId: () => agentId,

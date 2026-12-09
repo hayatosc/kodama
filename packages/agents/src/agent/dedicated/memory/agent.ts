@@ -18,8 +18,6 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
 } from '../../../protocol.ts'
-import { appliedSettings } from '../../runtime/config-apply.ts'
-import { toolGuardExtension } from '../../runtime/restrictions.ts'
 import { memoryAgentChange, memoryAgentConfig, memoryHarnessOptions } from './config.ts'
 import { declineJobsOf, jobStatus, runningJob } from '../../local-db/memory-jobs.repository.ts'
 import {
@@ -60,16 +58,11 @@ export class MemoryAgent extends Agent {
 
   /** Only the memory agent's tools, which act on the running job. */
   protected override harnessOptions(): HarnessOptions {
-    const refusal = this.refusal()
     return memoryHarnessOptions(
       this.env,
       async () => runningJob(await this.local()),
       this.ctx.storage,
-      {
-        // Its versions' toolPolicy applies to its own tools, like a working agent's.
-        extension: toolGuardExtension(refusal, () => appliedSettings(this.ctx.storage)),
-        refusal,
-      },
+      this.refusal(),
       this.credentialStore(),
     )
   }
@@ -91,7 +84,7 @@ export class MemoryAgent extends Agent {
   }
 
   /** It keeps no always-loaded memory of its own. */
-  protected override async rebuildMemory(_settings: AgentSettings): Promise<void> {}
+  protected override async prepareMemory(_settings: AgentSettings): Promise<void> {}
 
   /** Nothing to do: it extracts nothing, and the drain prunes between jobs. */
   protected override async onIdle(): Promise<void> {}
@@ -117,7 +110,7 @@ export class MemoryAgent extends Agent {
   /**
    * @throws Always: input that bypassed the queue would break "one job at a time".
    */
-  protected override onSendMessage(_request: SendMessageRequest): Promise<number> {
+  protected override onSendMessage(_request: SendMessageRequest): Promise<never> {
     return Promise.reject(new Error('The memory agent takes no chat input; use enqueue'))
   }
 

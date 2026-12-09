@@ -1,5 +1,4 @@
 UPDATE mcp_requests
 SET status = 'awaiting_owner_auth'
-WHERE source_agent_id = :sourceAgentId
-  AND entry_id = :entryId
-  AND conversation_id = :conversationId;
+WHERE request_id = :requestId AND server_id = :serverId AND server_revision = :revision
+  AND status = 'registered_unverified' AND expires_at > :now;

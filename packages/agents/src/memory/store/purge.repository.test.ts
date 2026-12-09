@@ -1,10 +1,15 @@
 /** The memory purge removes ledger rows with the records they name, batch by batch. @module */
+import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { context, db, write } from '../../testing/memory.ts'
-import { listMemoryLedgerOrphanRecords } from '../../testing/test-db.repository.ts'
+import {
+  listMemoryLedgerByOp,
+  listMemoryLedgerOrphanRecords,
+} from '../../testing/test-db.repository.ts'
 import { agentScope } from './db.ts'
-import { purgeAgentMemoryBatch } from './purge.repository.ts'
+import { listMemoryAgentIds, purgeAgentMemoryBatch } from './purge.repository.ts'
+import { insertOp, recordLedger } from './statements.repository.ts'
 import { applyOperation } from './records.service.ts'
 
 describe('purgeAgentMemoryBatch', () => {
@@ -38,4 +43,46 @@ describe('purgeAgentMemoryBatch', () => {
     while ((await purgeAgentMemoryBatch(db, agentId, 1)) > 0)
       expect(await listMemoryLedgerOrphanRecords(db)).toEqual([])
   })
+})
+
+it('repairs identifiable legacy skill conflicts so orphan discovery and purge reach only their owner', async () => {
+  const agentId = uuidv7()
+  const other = uuidv7()
+  const key = `${agentId}/deploy`
+  const missing = { ...context(), actor: 'memory-agent' }
+  const curation = { ...context(), actor: 'consolidation', opId: `curate:${key}@2` }
+  const replayed = { ...context(), actor: 'memory-agent' }
+  const unrelated = { ...context(), actor: 'memory-agent' }
+  const otherMissing = { ...context(), actor: 'memory-agent' }
+  await db.batch([
+    recordLedger(db, missing, 'conflict', key, { reason: 'no_skill' }),
+    recordLedger(db, curation, 'conflict', key, { reason: 'target_changed' }),
+    recordLedger(db, replayed, 'conflict', key, { reason: 'target_changed' }),
+    insertOp(db, replayed, 'skill_archived', { status: 'applied', recordId: key }),
+    recordLedger(db, unrelated, 'conflict', key, { reason: 'target_changed' }),
+    recordLedger(db, otherMissing, 'conflict', `${other}/deploy`, { reason: 'no_skill' }),
+  ])
+  const migration = env.TEST_MIGRATIONS.find(
+    (row) => row.name === '0002_skill_conflict_targets.sql',
+  )
+  if (!migration) throw new Error('Missing skill conflict migration')
+  await db.batch(migration.queries.map((query) => db.prepare(query)))
+  expect(await listMemoryAgentIds(db, { cursor: '', limit: 100 })).toContain(agentId)
+  for (const { opId } of [missing, curation, replayed]) {
+    expect(await listMemoryLedgerByOp(db, { opId })).toMatchObject([
+      { target: 'skill', targetId: key },
+    ])
+  }
+  expect(await purgeAgentMemoryBatch(db, agentId, 1)).toBe(1)
+  expect(await purgeAgentMemoryBatch(db, agentId, 1)).toBe(1)
+  expect(await purgeAgentMemoryBatch(db, agentId, 1)).toBe(1)
+  expect(await purgeAgentMemoryBatch(db, agentId, 1)).toBe(0)
+  for (const { opId } of [missing, curation, replayed])
+    expect(await listMemoryLedgerByOp(db, { opId })).toEqual([])
+  expect(await listMemoryLedgerByOp(db, { opId: unrelated.opId })).toMatchObject([
+    { target: 'record' },
+  ])
+  expect(await listMemoryLedgerByOp(db, { opId: otherMissing.opId })).toMatchObject([
+    { target: 'skill', targetId: `${other}/deploy` },
+  ])
 })

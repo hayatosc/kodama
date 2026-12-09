@@ -15,6 +15,7 @@ import {
   contactRequest,
   reserveContact,
   reserveReceipt,
+  updateReceipt,
   settleContact,
 } from './local-db/contacts.repository.ts'
 import { setAlarm } from './runtime/alarms.ts'
@@ -24,6 +25,7 @@ import {
   compactedAgent,
   COMPACT_AFTER_TURN_7,
   mockModel,
+  say,
   storedEntryIds,
 } from '../testing/conversation.ts'
 import { contactBoundary } from './local-db/external-data.repository.ts'
@@ -183,6 +185,31 @@ describe('model contacts', () => {
       )
     },
   )
+
+  it('records the bound UUID when contact by slug is deferred', async () => {
+    const sender = await newAgentId()
+    const receiver = await newAgentId()
+    const slug = `peer-${receiver}`
+    await updateAgentSlug(management, { agentId: receiver, slug })
+    await updateSettings(sender, { tools: ['contact_agent'], toolPolicy: { contact_agent: 'ask' } })
+    let output = ''
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'contact_agent',
+          arguments: { target: slug, message: 'Question' },
+        }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        output = requestBody(init)
+        return textResponse('Waiting for approval.')
+      })
+    await exports.default.sendMessage(sender, { requestId: 'ask', content: 'Contact the peer' })
+    await waitForAnswer(sender, 'ask')
+    expect(output).toContain('\\"status\\":\\"deferred\\"')
+    expect(output).toContain(`\\"agentId\\":\\"${receiver}\\"`)
+    expect((await exports.default.snapshot(receiver)).snapshot.messages).toHaveLength(0)
+  })
 
   it('returns the exact retained answer even when a newer unrelated answer exists', async () => {
     const sender = await enabled()
@@ -504,6 +531,26 @@ describe('durable provenance', () => {
     })
   })
 
+  it('starts a fresh peer contact hop for a scheduled follow-up at maximum scheduling depth', async () => {
+    const sender = uuidv7()
+    await withHarness(undefined, async (harness) => {
+      const root = await harness.root(BACKGROUND_CONTEXT)
+      const submission = await root.submit(
+        {
+          type: 'input',
+          content: 'Contact a peer',
+          entry: {
+            kind: 'kodama.scheduled-message',
+            data: { taskId: uuidv7(), nominalAt: 1000, hop: 5 },
+          },
+        },
+        BACKGROUND_CONTEXT,
+      )
+      await submission.wait(BACKGROUND_CONTEXT)
+      expect(await contactOrigin(harness, sender)).toEqual({ senderAgentId: sender, hop: 1 })
+    })
+  })
+
   it('preserves the hop cap across eviction independently of peer message text', async () => {
     const sender = await newAgentId()
     const receiver = await newAgentId()
@@ -600,6 +647,98 @@ describe('durable provenance', () => {
 })
 
 describe('durable contact recovery', () => {
+  it.each(['owner', 'inbox', 'matching-peer'] as const)(
+    'separates tracked delivery from a legacy %s receipt',
+    async (kind) => {
+      const sender = await enabled()
+      const receiver = await newAgentId()
+      const row = await outbox(sender, receiver)
+      const peer = env.AGENTS.getByName(receiver)
+      await runInDurableObject(peer, async (_, state) =>
+        reserveReceipt(await openLocalDb(state.storage), sender, row.requestId, Date.now()),
+      )
+      if (kind === 'inbox') {
+        await peer.ingestEvent({
+          requestId: row.requestId,
+          content: 'Independent event',
+          source: 'webhook',
+        })
+        await runInDurableObject(peer, async (instance, state) => {
+          await setAlarm(state.storage, 'inbox', Date.now() - 1)
+          await instance.alarm()
+        })
+      } else if (kind === 'owner') {
+        await peer.sendMessage({ requestId: row.requestId, content: 'Independent message' })
+      } else {
+        await peer.sendMessage(
+          { requestId: row.requestId, content: row.content },
+          { senderAgentId: sender, hop: row.hop },
+        )
+      }
+      await waitForAnswer(receiver, row.requestId)
+      using prior = await peer.submission(row.requestId)
+      vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Tracked contact only'))
+      if (kind === 'inbox' && prior) {
+        const unrelatedId = prior.id
+        await runInDurableObject(peer, async (_, state) => {
+          const db = await openLocalDb(state.storage)
+          updateReceipt(db, reserveReceipt(db, sender, row.requestId, Date.now()), unrelatedId)
+        })
+        // Pre-upgrade senders already marked submitted poll only the result, not admission.
+        using repaired = await peer.trackedContactResult(sender, row.id)
+        expect(repaired?.submissionId).not.toBe(unrelatedId)
+      }
+      const accepted = await peer.acceptTrackedContact(sender, row.id)
+      if (kind === 'matching-peer') expect(accepted).toBe(prior?.id)
+      else expect(accepted).not.toBe(prior?.id)
+      await expect
+        .poll(async () => {
+          using receipt = await peer.trackedContactResult(sender, row.id)
+          return receipt?.result?.text
+        })
+        .toBe(kind === 'matching-peer' ? 'Hello from Kodama' : 'Tracked contact only')
+      expect(await peer.acceptTrackedContact(sender, row.id)).toBe(accepted)
+    },
+  )
+
+  it.each(['owner', 'matching-peer', 'archived-peer'] as const)(
+    'checks a settled legacy %s answer before collection',
+    async (kind) => {
+      const sender = await enabled()
+      const receiver = await newAgentId()
+      const row = await outbox(sender, receiver)
+      const peer = env.AGENTS.getByName(receiver)
+      const submitted = await peer.sendMessage(
+        { requestId: row.requestId, content: row.content },
+        kind === 'owner' ? undefined : { senderAgentId: sender, hop: row.hop },
+      )
+      await waitForAnswer(receiver, row.requestId)
+      await runInDurableObject(peer, async (_, state) => {
+        const db = await openLocalDb(state.storage)
+        const receipt = reserveReceipt(db, sender, row.requestId, Date.now())
+        updateReceipt(db, receipt, submitted, {
+          outcome: 'succeeded',
+          text: 'Hello from Kodama',
+          truncated: false,
+          artifactIds: [],
+        })
+      })
+      if (kind === 'archived-peer') {
+        mockModel({ usage: COMPACT_AFTER_TURN_7 })
+        await compactedAgent(receiver, 'legacy-contact-pruning')
+        expect(await peer.prune({ force: true })).toBe('pruned')
+      }
+      const expected = kind === 'owner' ? 'legacy_receipt_unverifiable' : 'Hello from Kodama'
+      using result = await peer.trackedContactResult(sender, row.id)
+      expect(result?.result?.text).toBe(expected)
+      expect(await peer.acceptTrackedContact(sender, row.id)).toBe(
+        kind === 'owner' ? undefined : submitted,
+      )
+      await wake(sender)
+      expect((await outbound(sender, row.id))?.result?.text).toBe(expected)
+    },
+  )
+
   it.each(['outbox', 'receiver-admitted', 'receiver-terminal', 'sender-committed', 'acknowledged'])(
     'recovers a stop at %s without duplicate delivery or notification',
     async (window) => {
@@ -744,6 +883,39 @@ describe('durable contact recovery', () => {
     await woken
     await object.purgeStorage()
     await runInDurableObject(object, async (_, state) => {
+      expect(await state.storage.getAlarm()).toBeNull()
+      expect((await state.storage.list()).size).toBe(0)
+    })
+  })
+
+  it('fences incoming acceptance while purge drains a held sender verification', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    const row = await outbox(sender, receiver)
+    const started = Promise.withResolvers<void>()
+    const held = Promise.withResolvers<void>()
+    await runInDurableObject(env.AGENTS.getByName(sender), (instance) => {
+      const deliver = instance.contactDelivery.bind(instance)
+      vi.spyOn(Agent.prototype, 'contactDelivery').mockImplementationOnce(async (...args) => {
+        started.resolve()
+        await held.promise
+        return deliver(...args)
+      })
+    })
+    await runInDurableObject(env.AGENTS.getByName(receiver), async (instance, state) => {
+      const accept = () => instance.acceptTrackedContact(sender, row.id)
+      const first = accept()
+      await started.promise
+      try {
+        await expect(instance.purgeStorage()).rejects.toThrow('contact_in_flight')
+        await expect(accept()).rejects.toThrow('agent_purging')
+        const drain = instance.purgeStorage()
+        held.resolve()
+        await Promise.all([drain, expect(first).rejects.toThrow('agent_purging')])
+      } finally {
+        held.resolve()
+      }
+      await expect(accept()).rejects.toThrow('agent_purging')
       expect(await state.storage.getAlarm()).toBeNull()
       expect((await state.storage.list()).size).toBe(0)
     })
@@ -1179,6 +1351,55 @@ describe('durable contact recovery', () => {
         (message) => message.role === 'user',
       ),
     ).toHaveLength(1)
+  })
+
+  it('releases a never-admitted receiver fence after the sender is purged', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(receiver, 'orphan-receiver-fence')
+    const row = await outbox(sender, receiver)
+    await runInDurableObject(env.AGENTS.getByName(receiver), async (_, state) =>
+      reserveReceipt(await openLocalDb(state.storage), sender, row.requestId, Date.now()),
+    )
+    await updateAgentStatus(management, { agentId: sender, status: 'deleting' })
+    const peer = env.AGENTS.getByName(receiver)
+    expect(await peer.prune({ force: true })).toBe('deferred')
+    await env.AGENTS.getByName(sender).purgeStorage()
+    await updateAgentStatus(management, { agentId: sender, status: 'deleted' })
+    expect(await peer.prune({ force: true })).toBe('pruned')
+  })
+
+  it('releases a legacy receiver fence colliding with an owner message after sender purge', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(receiver, 'orphan-collision')
+    const row = await outbox(sender, receiver)
+    const peer = env.AGENTS.getByName(receiver)
+    await runInDurableObject(peer, async (_, state) =>
+      reserveReceipt(await openLocalDb(state.storage), sender, row.requestId, Date.now()),
+    )
+    await say(receiver, row.requestId, 'Unrelated owner message')
+    await env.AGENTS.getByName(sender).purgeStorage()
+    await updateAgentStatus(management, { agentId: sender, status: 'deleted' })
+    expect(await peer.prune({ force: true })).toBe('pruned')
+  })
+
+  it('does not retire an uncertain accepted receipt even after the sender is purged', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(receiver, 'orphan-accepted-fence')
+    const row = await outbox(sender, receiver)
+    await runInDurableObject(env.AGENTS.getByName(receiver), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const receipt = reserveReceipt(local, sender, row.requestId, Date.now())
+      updateReceipt(local, receipt, 123)
+    })
+    await env.AGENTS.getByName(sender).purgeStorage()
+    await updateAgentStatus(management, { agentId: sender, status: 'deleted' })
+    expect(await env.AGENTS.getByName(receiver).prune({ force: true })).toBe('deferred')
   })
 
   it('blocks pruning while receiver admission is fenced but not yet reconciled', async () => {

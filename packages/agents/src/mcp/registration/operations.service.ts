@@ -5,7 +5,6 @@ import { parseSettings } from '../../control-plane/config.ts'
 import { versionRow, writeVersionStatements } from '../../control-plane/versions.service.ts'
 import { pushDesired } from '../../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
-import { deleteCredentialGrantStatement } from '../../credentials/grants.repository.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { mcpUiOrigin } from '../authorization/oauth-http.ts'
@@ -16,6 +15,7 @@ import {
   commitMcpAgentVersionStatement,
   commitMcpServerStateStatement,
   deleteMcpAssignmentsByServerStatement,
+  deleteUnassignedMcpGrantsStatement,
   findWorkingAgent,
   listMcpAssignmentAgentIds,
   updateMcpServerStatement,
@@ -100,8 +100,13 @@ export async function manageMcp(
     case 'disconnect': {
       const recipients = await listMcpAssignmentAgentIds(call.db, input.credentialId)
       const result = await disconnectMcp(call.db, kek, input.serverId, input.credentialId)
-      for (const recipient of recipients)
-        await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(input.credentialId)
+      for (const recipient of recipients) {
+        try {
+          await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(input.credentialId)
+        } catch {
+          /* The daily sweep retries notices, not the revocation. */
+        }
+      }
       return result
     }
     case 'unassign':
@@ -123,6 +128,7 @@ export async function manageMcp(
           name: input.name ?? server.name,
           endpoint: input.endpoint ?? server.endpoint,
           enabled: moved ? false : (input.enabled ?? server.enabled),
+          explicitlyDisabled: input.enabled === undefined ? null : Number(!input.enabled),
           revision: server.revision + (moved ? 1 : 0),
           catalogDigest: moved ? null : server.catalogDigest,
           catalogVersion: server.catalogVersion + 1,
@@ -164,7 +170,6 @@ export async function unassignMcp(call: ManagementCall, agentId: string, serverI
     tools: settings.tools.filter((tool) => !names.has(tool)),
     toolPolicy: Object.keys(nextToolPolicy).length > 0 ? nextToolPolicy : undefined,
   })
-  const removedCredentialIds = [...new Set(removed.map((tool) => tool.credentialId))]
   await runBatch(call.db, [
     commitMcpAgentVersionStatement(call.db, {
       operationId: uuidv7(),
@@ -181,9 +186,7 @@ export async function unassignMcp(call: ManagementCall, agentId: string, serverI
       { comment: 'Operator removed MCP assignment' },
     ),
     deleteMcpAssignmentsByServerStatement(call.db, agentId, serverId),
-    ...removedCredentialIds.map((credentialId) =>
-      deleteCredentialGrantStatement(call.db, credentialId, agentId),
-    ),
+    deleteUnassignedMcpGrantsStatement(call.db, agentId, serverId),
     auditStatement(call.db, {
       opId: uuidv7(),
       at: call.now,

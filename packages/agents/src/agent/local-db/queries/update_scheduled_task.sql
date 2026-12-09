@@ -3,6 +3,7 @@ SET
   state = :state,
   instruction = :instruction,
   rule = :ruleJson,
+  category = :category,
   next_due = :nextDue,
   cursor = :cursor,
   session_mode = :sessionMode,

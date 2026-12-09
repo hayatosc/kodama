@@ -13,6 +13,11 @@ import {
   enqueueOutboxNotification,
   nextOutboxWake,
 } from './notifications.service.ts'
+import {
+  hasOutboxReceipt,
+  findNotificationBySource,
+  type NotificationRow,
+} from './local-db/notifications.repository.ts'
 import { setAlarm, setAlarmNoLaterThan } from './runtime/alarms.ts'
 import { MAX_NOTIFICATION_SUMMARY_BYTES, MAX_OUTBOX_DETAILS_BYTES } from '../extensions.ts'
 import type { OutboxCall } from '../tools/outbox.ts'
@@ -44,6 +49,28 @@ const OutboxCallSchema = v.strictObject({
   urgency: v.optional(v.picklist(['normal', 'immediate'])),
 })
 
+function outboxResult(row: NotificationRow | undefined) {
+  return row
+    ? {
+        seq: row.seq,
+        deliveryState: row.deliveryState,
+        deliverAfter: row.deliverAfter ?? row.createdAt,
+      }
+    : { deliveryState: 'expired' }
+}
+
+function outboxSource(task: string) {
+  return `outbox-${task}`
+}
+
+/** Read the committed result without claiming a new send or touching the outbox alarm. */
+export function outboxReplay(local: LocalDb, task: string) {
+  const sourceId = outboxSource(task)
+  if (!hasOutboxReceipt(local, sourceId)) return undefined
+  const row = findNotificationBySource(local, 'outbox', sourceId)
+  return outboxResult(row && row.expiresAt > Date.now() ? row : undefined)
+}
+
 /** Validate and enqueue an explicit outbox message, arming the outbox alarm when paced. */
 export async function sendAgentOutbox(
   local: LocalDb,
@@ -62,7 +89,7 @@ export async function sendAgentOutbox(
   const row = enqueueOutboxNotification(
     local,
     {
-      sourceId: `outbox-${api.taskId}`,
+      sourceId: outboxSource(String(api.taskId)),
       summary: input.summary,
       ...(input.details === undefined ? {} : { details: input.details }),
       artifactIds: input.artifactIds ?? [],
@@ -71,11 +98,7 @@ export async function sendAgentOutbox(
     now,
   )
   await rearmOutbox(local, storage)
-  return JSON.stringify({
-    seq: row?.seq,
-    deliveryState: row?.deliveryState ?? 'dispatched',
-    deliverAfter: row?.deliverAfter ?? now,
-  })
+  return JSON.stringify(outboxResult(row))
 }
 
 /** Flush any paced outbox messages whose delivery window has arrived and rearm the wake. */

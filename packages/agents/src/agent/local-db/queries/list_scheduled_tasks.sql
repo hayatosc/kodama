@@ -19,7 +19,11 @@ SELECT
   t.created_at AS createdAt
 FROM kodama_scheduled_tasks AS t
 CROSS JOIN input
-WHERE (input.filter_state IS NULL OR t.state = input.filter_state)
+WHERE (
+    input.filter_state IS NULL
+    OR t.state = input.filter_state
+    OR (input.filter_state = 'open' AND t.state IN ('active', 'paused'))
+  )
   AND (input.cursor_id IS NULL OR t.id > input.cursor_id)
 ORDER BY t.id ASC
-LIMIT 51;
+LIMIT :limit;

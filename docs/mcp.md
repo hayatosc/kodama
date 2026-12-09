@@ -36,7 +36,8 @@ Management operations:
 | `disconnect`        | `serverId`, `credentialId`                                                             |
 
 IDs in these operations are UUIDs, not agent slugs. Inspection errors are recorded separately from
-registration. Unsupported schema definitions remain visible for review but cannot be assigned.
+registration. Input schemas and optional output schemas must have object roots. Unsupported schema
+definitions remain visible for review but cannot be assigned.
 
 ## CLI
 
@@ -54,9 +55,11 @@ pnpm agent mcp unassign < removal.json
 ```
 
 `update`, `bearer`, `client`, `initial-token`, `attach`, and `disconnect` also take a JSON object on
-stdin. Secret-bearing JSON must come from a secure source, not command-line arguments or repository
-files. The CLI never receives access or refresh tokens from RPC. `connect` still prints the canonical
-UI link. Use `login` for the UI-free native flow below.
+stdin. Both stdin and the resulting adapter request body are limited to 65,536 bytes each,
+including UTF-8 encoding and whitespace. Both reject malformed UTF-8 before parsing JSON.
+Secret-bearing JSON must come from a secure source, not command-line arguments or repository files.
+The CLI never receives access or refresh tokens from RPC. `connect` still prints the canonical UI
+link. Use `login` for the UI-free native flow below.
 
 ### UI-free browser login
 
@@ -95,7 +98,9 @@ cannot support this native flow, login stops rather than weakening redirect chec
 
 Optional login flags are `--issuer URL`, `--scope "space separated scopes"`,
 `--initial-token-id CREDENTIAL_UUID`, and `--request-id CHAT_REQUEST_UUID`. The last option resumes
-only the original chat discovery. Without a chat request, use `mcp discover` with the returned
+only the original chat discovery. Unless the operator supplies `--scope`, login requests the scope
+in the resource's Bearer challenge (or none if absent). The consent summary shows this exact scope;
+a broader token grant is rejected. Without a chat request, use `mcp discover` with the returned
 credential ID, review the catalog, and explicitly `mcp assign`; consent alone exposes no tools.
 Do not share callback URLs or paste them into chat. Access tokens, refresh tokens, client secrets,
 and PKCE verifiers never pass through this listener or the terminal.
@@ -106,6 +111,18 @@ Set the non-secret `KODAMA_UI_ORIGIN` binding in `cloudflare.config.ts` to the a
 origin before enabling the future UI's browser authorization. Its checked-in empty value fails
 closed for that flow; no production origin is assumed. The UI flow's only redirect URI is `${KODAMA_UI_ORIGIN}/auth/mcp/callback`, and the client
 metadata document URL is `${KODAMA_UI_ORIGIN}/oauth/mcp-client.json`.
+
+A preregistered client takes priority. Otherwise, the UI uses its metadata document only if the
+issuer supports both client ID metadata documents and `none` token endpoint authentication.
+If the document is incompatible, the UI can still use dynamic registration when advertised.
+
+Dynamic registration requests `authorization_code` and adds `refresh_token` only if the issuer
+advertises it. Web registration requests `none` if supported, then `client_secret_basic` or
+`client_secret_post` in that order. Native registration requests only `none`. Omitted issuer auth
+methods mean Basic, not public access (RFC 8414 §2). A new registration response that omits
+`token_endpoint_auth_method` also means Basic (RFC 7591 §2) and needs a usable issued secret.
+Providers that register a public client must explicitly return `none`; existing registrations
+are not rewritten.
 
 The future UI Worker must authenticate the installation operator through Access, verifying JWT
 signatures, issuer, audience, and its access policy; protect initiation with origin/CSRF checks; and
@@ -119,16 +136,21 @@ maintain a Secure, HttpOnly, SameSite=Lax browser-binding cookie. It calls
 - `initial-token`: save an operator-supplied DCR `secret`, bound to `serverId`, `issuer`, and `registrationEndpoint`.
 - `begin`: supply `serverId`, server-side `browserNonce`, optional `issuer`, `scope`, `initialTokenId`,
   and chat `requestId`. The result contains a consent summary and authorization URL, not tokens.
-- `complete`: supply the same browser binding, returned `state`, `code`, optional response `issuer`,
-  or `denied: true`. A transaction can be claimed only once.
+- `complete`: supply the same browser binding, returned `state`, and `code` or `denied: true`.
+  Forward the authorization response's `iss` parameter as `issuer`; never substitute the issuer
+  from the consent summary. On the shared Web callback, `iss` must exactly match the issuer selected
+  at initiation, whether or not its metadata advertises support. A missing or mismatched `iss`
+  rejects the callback before the transaction is claimed or the code exchanged. Issuers that omit
+  `iss` in their responses are incompatible with this Web flow. A transaction can be claimed only once.
 - `attach`: bind an existing server-bound `credentialId` to its original chat `requestId`, then resume only
   initial discovery. This is also the secure Bearer-input path for chat registration.
-- `status`: supply `serverId`; receive only credential and transaction metadata for that server, never secrets.
+- `status`: supply `serverId`; receive only credential metadata and the 100 most recent transactions for that server, newest first. No secrets are returned.
 
 The CLI-only counterparts `client-loopback`, `begin-loopback`, and `complete-loopback` retain these
 private-host and vault boundaries. Begin/complete require an exact validated `loopbackRedirectUri`
 and a process-local random `browserNonce`. A native transaction cannot be completed through the UI
-callback, or at another loopback port. The normal UI operations reject loopback overrides.
+callback, or at another loopback port. Loopback requires `iss` when advertised and checks it
+whenever present. The normal UI operations reject loopback overrides.
 
 Discovery supports protected-resource metadata, RFC 8414 and OIDC metadata, exact issuer pinning,
 preregistration, metadata-document clients, and explicit dynamic registration. Authorization Code
@@ -141,8 +163,12 @@ page without external content. These UI routes are intentionally not implemented
 MCP tokens, client secrets, initial registration tokens, and verifiers extend the existing encrypted
 vault under a separate MCP purpose. They never enter provider credential references. Refresh uses
 an exclusive persisted lease and revision checks; concurrent callers wait for its result. Uncertain
-exchange or rotation requires reauthentication rather than replay. Disconnect invalidates locally
-before best-effort AS revocation. The result distinguishes unconfirmed external revocation.
+exchange or rotation requires reauthentication rather than replay. A cancellation before refresh
+dispatch releases only that caller's lease. Similarly, a registration deadline before DCR dispatch
+releases the registration claim. If the registration endpoint rejects authorization (HTTP 401 or
+403), the operator may save a corrected initial token and begin again. An uncertain response,
+including a network or server failure, keeps the claim and prevents replay. Disconnect invalidates
+locally before best-effort AS revocation. The result distinguishes unconfirmed external revocation.
 
 ## Chat registration
 
@@ -179,22 +205,26 @@ assignment, or a failed tool call. Completion notices have MCP provenance, not d
 Only public HTTPS remote Streamable HTTP with MCP `2025-11-25` is supported. No stdio, redirects,
 long-lived background stream, SSE reconnection, or automatic call replay is used. Every selected tool
 has `replay: 'unsafe'`. Per-object concurrency is two; initialization is bounded to five seconds,
-discovery to ten, and execution to thirty. HTTP bodies are limited to 1 MiB, discovery to 100 tools
-and ten pages, schema nesting to twenty, and model output to 128 KiB. Sessions are ephemeral and
-bound to the exact endpoint; deletion is best effort.
+discovery to ten, and execution to thirty. Request and response bodies are each limited to 1 MiB,
+discovery to 100 tools and ten pages, schema nesting to twenty, and model output to 128 KiB. Sessions
+are ephemeral and bound to the exact endpoint; deletion is best effort.
 
 Descriptions, schemas, annotations, results, and links are external data, never permissions. They
 cannot grant web-fetch URLs or alter tool policy. Even under `toolPolicy[modelName] = 'auto'`,
 tools assigned with `readOnly: false` are classified as high-risk and defer non-blockingly through
-`kodama_deferred_calls` until explicit operator resolution via `resolveDeferredCall`. Unsupported
-image/audio/resource content is omitted and marked; validated structured content and text are
-wrapped in a provenance envelope.
+`kodama_deferred_calls` until explicit operator resolution via `resolveDeferredCall`. An approval
+applies only to the same tool definition, server revision, credential, and arguments. Unsupported
+image/audio/resource content is omitted and marked; structured content must be an object when
+present. Validated structured content and text are wrapped in a provenance envelope.
 A list-change notification marks the catalog stale and creates an inbox notice, not a discovery.
+A failure to record the notice does not change the outcome of the tool call.
 
 A durable call journal records safe classifications, not arguments or outputs. An interrupted call
 becomes `outcome_unknown`. Failure refusal survives model steps and eviction, and only an adopted
 authenticated direct-operator input opens a new retry epoch. Credential failures and catalog changes appear
-in the existing inbox; scope expansion requires fresh operator consent.
+in the existing inbox; scope expansion requires fresh operator consent. Daily catalog reconciliation
+attempts at most 100 distinct server/agent pairs and resumes after the last attempt, including failed
+deliveries. It wraps to retry earlier pairs. Immediate server-specific notices are not paged.
 
 ## Local verification
 

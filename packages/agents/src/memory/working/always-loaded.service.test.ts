@@ -8,8 +8,9 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runBatch } from '../../lib/reylo.ts'
-import { afterNextMemoryRecordsRead, context, db, write } from '../../testing/memory.ts'
+import { afterNextMemoryRecordsRead, context, db, record, write } from '../../testing/memory.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
+import { searchMemory } from '../store/search.service.ts'
 import { applyOperation } from '../store/records.service.ts'
 import type { Scope } from '../store/db.ts'
 import { insertMemoryRecordStatement } from '../store/records.repository.ts'
@@ -70,6 +71,119 @@ describe('always-loaded cache revisions', () => {
       },
     )
     expect(rendered).toContain('Always verify checksums')
+  })
+
+  it('refreshes a warm notes budget after search promotes an excluded equal-importance fact', async () => {
+    const agentId = uuidv7()
+    const scope: Scope = `agent:${agentId}`
+    const left = 'alpha'.padEnd(800, '.')
+    const right = 'bravo'.padEnd(800, '.')
+    const leftId = await write({ scope, kind: 'fact', content: left, sourceAgentId: agentId })
+    const rightId = await write({ scope, kind: 'fact', content: right, sourceAgentId: agentId })
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      let clock = Date.now()
+      const memory = {
+        env,
+        agentId: () => agentId,
+        local: () => Promise.resolve(local),
+        sharedSpaces: () => Promise.resolve([]),
+        now: () => clock,
+      }
+      await refreshAlwaysLoaded(memory)
+      const initial = await storedMemoryText(memory)
+      const [visible, excluded, id] =
+        leftId < rightId ? ([left, right, rightId] as const) : ([right, left, leftId] as const)
+      expect(initial).toContain(visible)
+      expect(initial).not.toContain(excluded)
+      const found = await searchMemory(db, {
+        query: excluded.slice(0, 5),
+        scopes: [scope],
+        now: clock,
+      })
+      expect(found.map((row) => row.id)).toEqual([id])
+      expect(await record(id)).toMatchObject({ revision: 1, useCount: 1, lastUsedAt: clock })
+      clock += REVISION_CHECK_INTERVAL_MS
+      await refreshAlwaysLoadedIfChanged(memory)
+      const refreshed = await storedMemoryText(memory)
+      expect(refreshed).toContain(excluded)
+      expect(refreshed).not.toContain(visible)
+    })
+  })
+
+  it('refreshes shared instruction visibility as non-prompt overrides change', async () => {
+    const agentId = uuidv7()
+    const space = uuidv7()
+    const content = 'Use the shared build procedure'
+    const overrides = await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content,
+      sourceAgentId: agentId,
+    })
+    const alternate = 'Use the shared test procedure'
+    const alternateId = await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: alternate,
+      sourceAgentId: agentId,
+    })
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) => {
+      const local = await openLocalDb(state.storage)
+      let clock = Date.now()
+      const memory = {
+        env,
+        agentId: () => agentId,
+        local: () => Promise.resolve(local),
+        sharedSpaces: () => Promise.resolve([space]),
+        now: () => clock,
+      }
+      const prompt = async () => {
+        clock += REVISION_CHECK_INTERVAL_MS
+        await refreshAlwaysLoadedIfChanged(memory)
+        return storedMemoryText(memory)
+      }
+      expect(await prompt()).toContain(content)
+      const event = {
+        scope: `agent:${agentId}`,
+        kind: 'event',
+        origin: 'consolidation',
+        observedAt: clock,
+        sourceAgentId: agentId,
+      } as const
+      const first = await applyOperation(db, context(clock), {
+        type: 'write',
+        record: { ...event, content: 'First event', overrides },
+      })
+      if (first.status !== 'applied') throw new Error('Expected write')
+      expect(await prompt()).not.toContain(content)
+      const second = await applyOperation(db, context(clock), {
+        type: 'supersede',
+        oldId: first.recordId,
+        oldRevision: 1,
+        record: { ...event, content: 'Second event', overrides: alternateId },
+      })
+      if (second.status !== 'applied') throw new Error('Expected replacement')
+      const retargeted = await prompt()
+      expect(retargeted).toContain(content)
+      expect(retargeted).not.toContain(alternate)
+      const third = await applyOperation(db, context(clock), {
+        type: 'supersede',
+        oldId: second.recordId,
+        oldRevision: 1,
+        record: { ...event, content: 'Third event', overrides },
+      })
+      if (third.status !== 'applied') throw new Error('Expected replacement')
+      expect(await prompt()).not.toContain(content)
+      await applyOperation(db, context(clock), {
+        type: 'invalidate',
+        id: third.recordId,
+        revision: 1,
+        reason: 'No longer applies',
+        evidence: event,
+      })
+      expect(await prompt()).toContain(content)
+    })
   })
 
   it('detects a shared replacement committed between reading content and storing its revision', async () => {
@@ -193,6 +307,29 @@ describe('always-loaded budgets', () => {
     expect(text).not.toContain('Agent fact 5.')
     expect(shared.body[0]).toBe(`- ${padded('Shared fact 14')}`)
     expect(text).not.toContain('Shared fact 5.')
+  })
+
+  it('fits shared records by priority across spaces, not by configured space order', async () => {
+    const agentId = uuidv7()
+    const first = uuidv7()
+    const second = uuidv7()
+    const instruction = 'Priority instruction'.padEnd(600, '.')
+    await write({
+      scope: `shared:${first}`,
+      kind: 'fact',
+      content: 'Lower priority'.padEnd(600, '.'),
+      sourceAgentId: agentId,
+      importance: 0.1,
+    })
+    await write({
+      scope: `shared:${second}`,
+      kind: 'instruction',
+      content: instruction,
+      sourceAgentId: agentId,
+      importance: 0.9,
+    })
+    const { text } = await renderAlwaysLoaded(db, agentId, [first, second])
+    expect(block(text, 'SHARED').body).toEqual([`- ${instruction}`])
   })
 
   it('applies overrides before limiting the rows a block reads', async () => {

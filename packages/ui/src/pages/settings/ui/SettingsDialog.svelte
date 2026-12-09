@@ -11,6 +11,7 @@
     ScrollText,
     ShieldCheck,
   } from '@lucide/svelte'
+  import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import {
     parseSettingsHash,
@@ -23,14 +24,64 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
+  import { createConfigDrafts } from '../model/config-drafts.svelte.js'
+  import { createRegistrationIds } from '../model/registration-ids.js'
+  import { registryRevision } from '../model/revision.js'
   import { SECTION_WORDS } from '../model/sections.js'
+  import {
+    configReads,
+    consistencyReads,
+    credentialReads,
+    readChangedAgent,
+    registryReads,
+  } from '../model/settings-reads.js'
+  import { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
   import AgentDetail from './AgentDetail.svelte'
   import AgentsPanel from './AgentsPanel.svelte'
   import AuditPanel from './AuditPanel.svelte'
   import ConsistencyPanel from './ConsistencyPanel.svelte'
   import CredentialsPanel from './CredentialsPanel.svelte'
   import UsagePanel from './UsagePanel.svelte'
+  import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
+
+  let {
+    workspaceSaves = 0,
+    observedAgents,
+    onregistrychange,
+    oncredentialchange,
+    onconfigchange,
+  }: {
+    workspaceSaves?: number
+    observedAgents?: readonly AgentSummary[] | undefined
+    onregistrychange?: () => void
+    oncredentialchange?: () => void
+    onconfigchange?: (id: string) => void
+  } = $props()
+
+  const configDraft = createConfigDrafts()
+  const session = createSubscriptionLogin()
+  const registrationId = createRegistrationIds()
+  let settingsWrites = $state(0)
+  function agentChanged(id: string): Promise<void> {
+    settingsWrites++
+    onregistrychange?.()
+    return readChangedAgent(id)
+  }
+  function configSettled(id: string): Promise<void> {
+    onconfigchange?.(id)
+    return agentChanged(id)
+  }
+  async function consistencySettled(): Promise<void> {
+    settingsWrites++
+    onregistrychange?.()
+    await Promise.all([consistencyReads.refresh(), registryReads.refresh()])
+  }
+  function credentialSettled(): void {
+    settingsWrites++
+    void credentialReads.refresh()
+    oncredentialchange?.()
+  }
 
   const ICONS: Record<Section, Component> = {
     agents: Bot,
@@ -44,6 +95,7 @@
   const wide = new MediaQuery('min-width: 48rem')
 
   const route = $derived(parseSettingsHash(page.url.hash))
+  const open = $derived(route !== undefined)
   /** The place last open, kept while the dialog plays its closing transition. */
   let last: SettingsRoute | undefined = $state.raw()
   $effect(() => {
@@ -55,6 +107,38 @@
   const section = $derived(place?.section ?? (wide.current ? SECTIONS[0] : undefined))
   const agentId = $derived(place?.section === 'agents' ? place.agentId : undefined)
   const titleId = $props.id()
+  let dialog: HTMLDialogElement | null = $state(null)
+
+  // Forward can restore the mounted editor before a flushed workspace save has finished.
+  const registry = $derived(
+    open ? registryRevision(workspaceSaves, observedAgents ?? []) : undefined,
+  )
+  $effect(() => {
+    if (registry !== undefined) untrack(() => void registryReads.refresh())
+  })
+  const observed = $derived(
+    open && agentId ? observedAgents?.find((row) => row.agentId === agentId) : undefined,
+  )
+  const detailRevision = $derived(
+    open && agentId ? registryRevision(workspaceSaves, [observed]) : undefined,
+  )
+  $effect(() => {
+    const id = detailRevision !== undefined ? agentId : undefined
+    if (id) untrack(() => void configReads.refresh(id))
+  })
+
+  $effect(() => {
+    if (open && section === 'credentials') untrack(() => void credentialReads.refresh())
+    if (open && section === 'consistency') untrack(() => void consistencyReads.refresh())
+  })
+
+  // Native confirmations have their own top-layer entries even when their parent closes.
+  $effect.pre(() => {
+    if (!open && dialog) {
+      for (const nested of dialog.querySelectorAll<HTMLDialogElement>('dialog[open]'))
+        nested.close()
+    }
+  })
 
   /** Move within the dialog; the history entry is replaced, so Back leaves the dialog. */
   function show(next: SettingsRoute): void {
@@ -62,6 +146,7 @@
       reset: false,
       replace: true,
       state: page.state,
+      persistState: true,
     })
   }
 
@@ -89,13 +174,18 @@
 -->
 <Dialog.Root
   bind:open={
-    () => route !== undefined,
+    () => open,
     (next) => {
-      if (!next) close()
+      if (!next && open) close()
     }
   }
 >
-  <Dialog.Content presentation="large" class="open:flex-row" closeLabel="設定を閉じる">
+  <Dialog.Content
+    bind:ref={dialog}
+    presentation="large"
+    class="open:flex-row"
+    closeLabel="設定を閉じる"
+  >
     <nav
       aria-label="設定の項目"
       class={cn(
@@ -129,7 +219,7 @@
     </nav>
 
     <section
-      aria-labelledby={titleId}
+      aria-labelledby={section ? titleId : undefined}
       class={cn('flex min-w-0 flex-1 flex-col', section === undefined && 'max-md:hidden')}
     >
       <header class="flex h-14 shrink-0 items-center gap-2 border-b ps-3 pe-14 md:ps-6">
@@ -153,27 +243,35 @@
             <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
           </Button>
         {/if}
-        <h3 id={titleId} class="type-lg truncate font-semibold">
-          {section ? SECTION_WORDS[section] : ''}
-        </h3>
+        {#if section}
+          <h3 id={titleId} class="type-lg truncate font-semibold">{SECTION_WORDS[section]}</h3>
+        {/if}
       </header>
       <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
         {#if place}
           {#if agentId}
             <!-- A view per agent, so no draft of one agent's settings or name reaches another. -->
             {#key agentId}
-              <AgentDetail {agentId} />
+              <AgentDetail
+                {agentId}
+                {configDraft}
+                onconfigsettled={configSettled}
+                onchanged={agentChanged}
+              />
             {/key}
           {:else if section === 'agents'}
-            <AgentsPanel onopen={(id) => show({ section: 'agents', agentId: id })} />
-          {:else if section === 'credentials'}
-            <CredentialsPanel />
+            <AgentsPanel
+              onchanged={agentChanged}
+              onopen={(id) => show({ section: 'agents', agentId: id })}
+            />
+          {:else if section === 'credentials' && open}
+            <CredentialsPanel {session} {registrationId} onsettled={credentialSettled} />
           {:else if section === 'usage'}
-            <UsagePanel />
+            <UsagePanel visible={open} />
           {:else if section === 'audit'}
-            <AuditPanel />
+            <AuditPanel visibleRevision={open ? workspaceSaves + settingsWrites : undefined} />
           {:else if section === 'consistency'}
-            <ConsistencyPanel />
+            <ConsistencyPanel onsettled={consistencySettled} />
           {/if}
         {/if}
       </div>

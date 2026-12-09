@@ -8,6 +8,7 @@
 
 import {
   activityOf,
+  answeringRecipient,
   applyEvent,
   changesApprovals,
   emptyLive,
@@ -31,14 +32,17 @@ const TRANSIENT: ReadonlySet<RunState> = new Set(['running', 'queued', 'error'])
 const RESTING: ReadonlySet<AgentPose> = new Set(['idle', 'live', 'sleep', 'worried', 'paused'])
 
 /** The agent a `contact_agent` target names: a UUID, a slug, or a unique UUID prefix. */
-export function resolveTarget(
-  agents: readonly SidebarAgent[],
+export function resolveTarget<Row extends Pick<SidebarAgent, 'agentId' | 'slug'>>(
+  agents: readonly Row[],
   target: string,
-): SidebarAgent | undefined {
-  const exact = agents.find((agent) => agent.agentId === target || agent.slug === target)
-  if (exact) return exact
-  const prefixed = agents.filter((agent) => agent.agentId.startsWith(target))
-  return prefixed.length === 1 ? prefixed[0] : undefined
+): Row | undefined {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  if (uuid.test(target)) return agents.find((agent) => agent.agentId === target)
+  const prefix = target.length >= 4 && /^[0-9a-f-]+$/.test(target)
+  const matches = agents.filter(
+    (agent) => agent.slug === target || (prefix && agent.agentId.startsWith(target)),
+  )
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 /** The target of a `contact_agent` call, from its arguments. */
@@ -68,12 +72,38 @@ export function createLiveWorkspace(
   registry: () => readonly SidebarAgent[],
   clock: () => number = Date.now,
   onapprovals: (agentId: string) => void = () => {},
+  references: () => readonly Pick<SidebarAgent, 'agentId' | 'slug'>[] = registry,
 ) {
   const lives: Record<string, AgentLive> = $state({})
   const lastAt: Record<string, number> = $state({})
-  /** Follow-ups this screen sent, by agent and submission ID, so the queue can show their text. */
-  const sent: Record<string, string> = $state({})
-  const sentKey = (agentId: string, submissionId: number) => `${agentId}/${submissionId}`
+  const labels: Record<string, Record<number, string>> = $state({})
+  // Pi assigns submission IDs in admission order within one agent. A later ID in the
+  // stream rules out retaining an earlier, absent ID, without keeping a tombstone per send.
+  const lastObserved = new Map<string, number>()
+  const snapshots = new Map<string, number>()
+
+  function reconcileLabels(agentId: string, item: AgentEvent): void {
+    const before = lastObserved.get(agentId) ?? -1
+    const texts = labels[agentId]
+    if (item.type === 'submission') {
+      if (item.record.status === 'queued') return // Its inbox_update follows.
+      lastObserved.set(agentId, Math.max(before, item.record.id))
+      if (texts) delete texts[item.record.id]
+    } else if (item.type === 'snapshot' || item.type === 'inbox_update') {
+      const snapshot = item.type === 'snapshot'
+      const inbox = snapshot ? item.inbox : item.items
+      const queued = new Set<number>(inbox.map(({ id }) => id))
+      let seen = before
+      for (const id of queued) seen = Math.max(seen, id)
+      if (snapshot) {
+        snapshots.set(agentId, (snapshots.get(agentId) ?? 0) + 1)
+        for (const id of item.run?.inputs ?? []) seen = Math.max(seen, id)
+      }
+      lastObserved.set(agentId, seen)
+      for (const id of Object.keys(texts ?? {}).map(Number))
+        if (texts && !queued.has(id) && (snapshot || id <= seen)) delete texts[id]
+    }
+  }
   let flights: Flight[] = $state([])
   let now = $state(clock())
   let nextFlight = 0
@@ -95,19 +125,22 @@ export function createLiveWorkspace(
     )
   }
 
+  // Even a hidden registry row can make a UUID prefix ambiguous.
+  function recipient(target: string) {
+    const match = resolveTarget(references(), target)
+    return match && registry().find((row) => row.agentId === match.agentId)
+  }
+
   /** Sends a letter for a contact: out when the call starts, back when it returns. */
   function fly(agentId: string, item: AgentEvent): void {
     if (item.type === 'tool_execution_start' && item.toolName === 'contact_agent') {
-      const target = resolveTarget(registry(), targetOf(item.args) ?? '')
+      const target = recipient(targetOf(item.args) ?? '')
       if (target) flights.push({ id: nextFlight++, from: agentId, to: target.agentId })
     }
-    if (item.type === 'tool_execution_end' && item.toolName === 'contact_agent') {
-      const call = lives[agentId]?.items.find(
-        (entry) => entry.kind === 'tool' && entry.toolCallId === item.toolCallId,
-      )
-      const target =
-        call?.kind === 'tool' ? resolveTarget(registry(), targetOf(call.args) ?? '') : undefined
-      if (target) flights.push({ id: nextFlight++, from: target.agentId, to: agentId })
+    if (item.type === 'tool_execution_end' && item.toolName === 'contact_agent' && item.entry) {
+      const from = answeringRecipient(item.entry)
+      if (from && registry().some((agent) => agent.agentId === from))
+        flights.push({ id: nextFlight++, from, to: agentId })
     }
   }
 
@@ -122,7 +155,7 @@ export function createLiveWorkspace(
       ? 'running'
       : failed(live)
         ? 'error'
-        : live.inbox.length > 0
+        : live.inbox.some(({ mode }) => mode !== 'write')
           ? 'queued'
           : TRANSIENT.has(row.status)
             ? 'live'
@@ -133,7 +166,7 @@ export function createLiveWorkspace(
       status,
       avatar: { color: row.avatar.color, ...lookOf(live, now, rest) },
       latest:
-        activityOf(live, (target) => resolveTarget(registry(), target)?.displayName ?? target) ??
+        activityOf(live, (target) => recipient(target)?.displayName ?? target) ??
         lastReply(live.items) ??
         row.latest,
       latestAt: at === undefined ? row.latestAt : new Date(at).toISOString(),
@@ -154,27 +187,53 @@ export function createLiveWorkspace(
       return lives[agentId] ?? emptyLive()
     },
     /**
-     * The follow-ups waiting behind an agent's run, with the text this screen sent. The inbox
-     * lists only submission IDs, so one sent from elsewhere is named as such.
+     * The admitted inputs and their boundary modes. The inbox omits message text, so only
+     * messages this screen sent have text to show.
      */
     queue(agentId: string): QueuedMessage[] {
-      return (lives[agentId]?.inbox ?? []).map((submissionId) => ({
-        submissionId,
-        text: sent[sentKey(agentId, submissionId)] ?? '別の画面から送信したメッセージ',
-      }))
+      return (lives[agentId]?.inbox ?? []).flatMap(({ id: submissionId, mode }) =>
+        mode === 'write'
+          ? []
+          : [
+              {
+                submissionId,
+                mode,
+                text: labels[agentId]?.[submissionId] ?? 'メッセージ（本文なし）',
+              },
+            ],
+      )
     },
     /** One event from an agent's stream. */
     dispatch(agentId: string, item: AgentEvent): void {
       now = clock()
       fly(agentId, item)
+      reconcileLabels(agentId, item)
       lives[agentId] = applyEvent(lives[agentId] ?? emptyLive(), item, now)
-      lastAt[agentId] = now
+      if (item.type === 'snapshot') {
+        for (const entry of item.entries) {
+          for (const message of entry.model ?? []) {
+            if (message.timestamp > (lastAt[agentId] ?? 0)) lastAt[agentId] = message.timestamp
+          }
+        }
+      } else lastAt[agentId] = now
       wake()
       if (changesApprovals(item)) onapprovals(agentId)
     },
-    /** Remembers the text of a follow-up this screen sent; submission IDs are per agent. */
-    remember(agentId: string, submissionId: number, text: string): void {
-      sent[sentKey(agentId, submissionId)] = text
+    /** Bind one actual dispatch to its eventual ack, never by matching text or send order. */
+    labelOnAck(agentId: string, text: string): (submissionId: number) => void {
+      const snapshot = snapshots.get(agentId)
+      return (id) => {
+        const queued = lives[agentId]?.inbox.some((item) => item.id === id && item.mode !== 'write')
+        // An ack can beat its stream event. After a replacement snapshot, though, the
+        // stream may already have skipped removal/settlement: only an exact queued ID is safe.
+        if (
+          !queued &&
+          (snapshot !== snapshots.get(agentId) || id <= (lastObserved.get(agentId) ?? -1))
+        )
+          return
+        labels[agentId] ??= {}
+        labels[agentId][id] = text
+      }
     },
     /** A letter arrived. */
     land(id: number): void {

@@ -12,6 +12,9 @@ import {
 } from '../../agent/local-db/scheduled-tasks.repository.ts'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
 import { refuseWhenFull, STORAGE_MAINTENANCE_ERROR } from '../../agent/runtime/pruning.ts'
+import * as registry from '../../control-plane/registry.service.ts'
+import { waitForAnswer } from '../../testing/rpc.ts'
+import { insertConfigVersionStatement } from '../../control-plane/versions.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
   BACKGROUND_USAGE,
@@ -25,23 +28,30 @@ import {
 } from '../../testing/conversation.ts'
 import type { ToolCall } from '../../testing/model.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from '../../testing/model.ts'
-import { waitForAnswer } from '../../testing/rpc.ts'
 import {
   listAllMemoryJobs,
   listAllPruneRuns,
   listArchiveSegmentsByAgent,
+  updateAgentStatus,
+  updateAgentVersions,
   updateScheduledOccurrencesRetryAt,
   updateScheduledOccurrencesState,
 } from '../../testing/test-db.repository.ts'
 import { searchHistory } from '../archive/history.ts'
 import { MEMORY_AGENT_NAME } from '../jobs.ts'
+import { extractionCheckpoint } from '../store/checkpoint.repository.ts'
 import { memoryDb } from '../store/db.ts'
 import type { NewRecord } from '../store/records.service.ts'
 import { applyOperation } from '../store/records.service.ts'
 import { PRUNE_LIMITS_KEY } from './runs.ts'
 // Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
 import '@earendil-works/pi-ai/api/openai-responses'
-import { newAgentId, updateSettings } from '../../testing/management.ts'
+import {
+  desiredSettings,
+  management,
+  newAgentId,
+  updateSettings,
+} from '../../testing/management.ts'
 
 const db = memoryDb(env.MEMORY_DB)
 afterEach(() => vi.restoreAllMocks())
@@ -142,6 +152,99 @@ describe('pruning', () => {
     expect(excluded.end).toBe(false)
   })
 
+  it('defers harness replacement while an incoming message waits for its credential', async () => {
+    const agentId = await newAgentId()
+    await updateSettings(agentId, { memoryPolicy: { extract: false, remember: true } })
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(agentId, 'admission-fence')
+    const stub = env.AGENTS.getByName(agentId)
+    await runInDurableObject(stub, async (agent) => {
+      const reached = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const lookup = registry.agentRowByObjectName
+      vi.spyOn(registry, 'agentRowByObjectName').mockImplementationOnce(async (...args) => {
+        reached.resolve()
+        await release.promise
+        return lookup(...args)
+      })
+      const sending = agent.sendMessage({ requestId: 'held-admission', content: 'Still there?' })
+      try {
+        await reached.promise
+        expect(await agent.prune({ force: true })).toBe('deferred')
+      } finally {
+        release.resolve()
+        await sending
+      }
+    })
+    await waitForAnswer(agentId, 'held-admission')
+    expect(await stub.prune({ force: true })).toBe('pruned')
+  })
+
+  it('serves local RPCs during registry catch-up but publishes only the prepared harness', async () => {
+    const agentId = await newAgentId()
+    await updateSettings(agentId, { memoryPolicy: { extract: false, remember: true } })
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(agentId, 'warm-reopen')
+    const settings = { ...(await desiredSettings(agentId)), systemPrompt: 'Missed registry push.' }
+    await insertConfigVersionStatement(management, {
+      agentId,
+      version: 3,
+      settingsJson: JSON.stringify(settings),
+      schemaVersion: settings.schemaVersion,
+      source: 'operator',
+      comment: null,
+      createdAt: Date.now(),
+    }).run()
+    await updateAgentVersions(management, { agentId, currentVersion: 3, appliedVersion: 2 })
+    const stub = env.AGENTS.getByName(agentId)
+    await runInDurableObject(stub, async (agent, state) => {
+      let gated = false
+      const block = state.blockConcurrencyWhile.bind(state)
+      vi.spyOn(state, 'blockConcurrencyWhile').mockImplementation(<T>(run: () => Promise<T>) =>
+        block(async () => {
+          gated = true
+          try {
+            return await run()
+          } finally {
+            gated = false
+          }
+        }),
+      )
+      const reached = Promise.withResolvers<boolean>()
+      const release = Promise.withResolvers<void>()
+      const prepare = env.MANAGEMENT_DB.prepare.bind(env.MANAGEMENT_DB)
+      vi.spyOn(env.MANAGEMENT_DB, 'prepare').mockImplementation((sql) => {
+        const statement = prepare(sql)
+        if (!sql.includes('WHERE object_name =')) return statement
+        const bind = statement.bind.bind(statement)
+        vi.spyOn(statement, 'bind').mockImplementation((...values) => {
+          const bound = bind(...values)
+          const all = bound.all.bind(bound)
+          vi.spyOn(bound, 'all').mockImplementation(async <T = Record<string, unknown>>() => {
+            reached.resolve(gated)
+            await release.promise
+            return all<T>()
+          })
+          return bound
+        })
+        return statement
+      })
+      const prune = agent.prune({ force: true })
+      try {
+        expect(await reached.promise).toBe(false)
+        const reading = agent.getConfig()
+        // An unrelated RPC can finish even though the registry read has not returned.
+        using local = await env.AGENTS.getByName(agentId).deferredCalls()
+        expect(local).toHaveLength(0)
+        release.resolve()
+        expect((await reading).systemPrompt).toBe(settings.systemPrompt)
+      } finally {
+        release.resolve()
+        expect(await prune).toBe('pruned')
+      }
+    })
+  })
+
   it('hands pruned entries to extraction only while the memory policy extracts', async () => {
     const jobsOf = (agentId: string) =>
       runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), async (_i, state) => {
@@ -163,6 +266,62 @@ describe('pruning', () => {
     // Nothing else reads the archived entries, so the memory agent never sees them.
     expect(await jobsOf(private_)).toEqual([])
   })
+
+  it.each(['disabled', 'paused', 'archived'] as const)(
+    'does not hand off entries when %s during the checkpoint read',
+    async (restriction) => {
+      const agentId = await newAgentId()
+      const settings = await desiredSettings(agentId)
+      mockModel({ usage: COMPACT_AFTER_TURN_7 })
+      await compactedAgent(agentId, 'checkpoint-race')
+      await runInDurableObject(env.AGENTS.getByName(agentId), async (instance) => {
+        let restrictedDuringRead = false
+        const prepare = env.MEMORY_DB.prepare.bind(env.MEMORY_DB)
+        const spy = vi.spyOn(env.MEMORY_DB, 'prepare').mockImplementation((sql) => {
+          const statement = prepare(sql)
+          if (!sql.includes('FROM extraction_checkpoints')) return statement
+          spy.mockRestore()
+          const bind = statement.bind.bind(statement)
+          vi.spyOn(statement, 'bind').mockImplementation((...values) => {
+            const bound = bind(...values)
+            const all = bound.all.bind(bound)
+            vi.spyOn(bound, 'all').mockImplementation(async <T = Record<string, unknown>>() => {
+              const rows = await all<T>()
+              if (restriction === 'disabled') {
+                const applied = await instance.applyConfig({
+                  agentId,
+                  version: 2,
+                  settings: {
+                    ...settings,
+                    memoryPolicy: { ...settings.memoryPolicy, extract: false },
+                  },
+                })
+                restrictedDuringRead = applied.state === 'applied'
+              } else {
+                await updateAgentStatus(management, { agentId, status: restriction })
+                restrictedDuringRead = (await instance.stop()).status === restriction
+              }
+              return rows
+            })
+            return bound
+          })
+          return statement
+        })
+        expect(await instance.prune({ force: true })).toBe('pruned')
+        expect(restrictedDuringRead).toBe(true)
+      })
+      const jobs = await runInDurableObject(
+        env.AGENTS.getByName(MEMORY_AGENT_NAME),
+        async (_, state) =>
+          listAllMemoryJobs((await openLocalDb(state.storage)).sql).filter((j) =>
+            j.payloadJson.includes(agentId),
+          ),
+      )
+      expect(jobs).toEqual([])
+      expect(await extractionCheckpoint(db, agentId)).toBe(0)
+      expect(await listArchiveSegmentsByAgent(db, { agentId })).toHaveLength(1)
+    },
+  )
 
   it('defers the delete while a background compaction runs, then finishes it', async () => {
     const agentId = await newAgentId()
@@ -269,7 +428,7 @@ describe('pruning', () => {
     mockModel({ usage: COMPACT_AFTER_TURN_7 })
     await compactedAgent(agentId, 'pending schedule')
     const stub = env.AGENTS.getByName(agentId)
-    const requestId = await runInDurableObject(stub, async (instance, state) => {
+    await runInDurableObject(stub, async (instance, state) => {
       const local = await openLocalDb(state.storage)
       const start = Date.now() - 1000
       const task = insertReservation(
@@ -284,7 +443,7 @@ describe('pruning', () => {
         },
         start - 1,
       )
-      const occurrence = claimOccurrence(local, task, start, undefined, Date.now() + 3_600_000)
+      claimOccurrence(local, task, start, undefined, Date.now() + 3_600_000)
       const hardBytes = state.storage.sql.databaseSize - 1
       await state.storage.put(PRUNE_LIMITS_KEY, { hardBytes })
       await expect(refuseWhenFull(state.storage)).rejects.toThrow(STORAGE_MAINTENANCE_ERROR)
@@ -293,9 +452,7 @@ describe('pruning', () => {
       updateScheduledOccurrencesRetryAt(local.sql, { retryAt: Date.now() - 1 })
       await setAlarm(state.storage, 'schedule', Date.now() - 1)
       await instance.alarm()
-      return occurrence.id
     })
-    await waitForAnswer(agentId, requestId)
     await expect
       .poll(() =>
         runInDurableObject(

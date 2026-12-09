@@ -7,6 +7,7 @@ import { createAgentModels } from '../control-plane/models.ts'
 import { auditStatement } from '../control-plane/audit.service.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
+import { endpointToken } from '../testing/endpoint-token.ts'
 import {
   credentialRpc,
   listCredentials,
@@ -26,7 +27,7 @@ function call(now = Date.now()) {
 const token = {
   access_token: 'access-token-value',
   refresh_token: 'refresh-token-value',
-  id_token: 'id-token-value',
+  id_token: '',
   token_type: 'Bearer',
   expires_in: 3600,
   scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
@@ -47,6 +48,10 @@ async function started(options: { clientId?: string | null } = {}) {
     state: url.searchParams.get('state') ?? '',
     ...(clientId === null ? {} : { client_id: clientId }),
   }).toString()
+  token.id_token = endpointToken(
+    url.searchParams.get('nonce'),
+    clientId ?? url.searchParams.get('client_id'),
+  )
   return { start, url, callback }
 }
 
@@ -134,6 +139,68 @@ it.each([
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it.each(['state', 'code', 'client_id', 'error'])(
+  'rejects duplicate %s before claiming and accepts the corrected callback',
+  async (key) => {
+    const { start, callback } = await started()
+    const ambiguous = new URL(callback)
+    if (key === 'error') ambiguous.searchParams.set('error', 'denied')
+    ambiguous.searchParams.append(key, 'duplicate')
+    const fetch = provider(token)
+    const unclaimed = intercepting('INSERT INTO subscription_logins', () => {
+      throw new Error('Unexpected login claim')
+    })
+    await expect(
+      finishSubscriptionLogin({ ...call(), db: unclaimed }, env, {
+        login: start.login,
+        callbackUrl: ambiguous.href,
+      }),
+    ).rejects.toThrow('credential_login: invalid_url')
+    expect(fetch).not.toHaveBeenCalled()
+    await expect(
+      finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.href }),
+    ).resolves.toMatchObject({ kind: 'oauth_subscription' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  },
+)
+
+it('keeps the current login usable after a denial with missing or stale state', async () => {
+  const { start, callback } = await started()
+  const fetch = provider(token)
+  const denial = new URL(callback)
+  denial.search = '?error=access_denied'
+  for (const state of [undefined, 'earlier-login']) {
+    if (state) denial.searchParams.set('state', state)
+    await expect(
+      finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: denial.href }),
+    ).rejects.toThrow('credential_login: state_mismatch')
+  }
+  expect(fetch).not.toHaveBeenCalled()
+  await expect(
+    finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.href }),
+  ).resolves.toMatchObject({ kind: 'oauth_subscription' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it.each([{ nonce: 'wrong' }, { exp: 0 }, { iss: 'other' }, { aud: 'other' }, { azp: 'other' }])(
+  'preserves the current credential after invalid ID-token claims %j',
+  async (change) => {
+    const existing = await signIn()
+    const { start, callback, url } = await started()
+    provider({
+      ...token,
+      id_token: endpointToken(url.searchParams.get('nonce'), existing.clientId, change),
+    })
+    await expect(
+      finishSubscriptionLogin(call(), env, {
+        login: start.login,
+        callbackUrl: callback.toString(),
+      }),
+    ).rejects.toThrow('credential_login: invalid_id_token')
+    expect((await current())?.credentialId).toBe(existing.registered.credentialId)
+  },
+)
+
 it('refuses a login that was changed or has expired', async () => {
   const { start, callback } = await started()
   // The first character is part of the IV, so changing it always changes the sealed bytes.
@@ -201,6 +268,22 @@ it.each([
       finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.toString() })
     await expect(finish()).rejects.toThrow(`credential_login: ${category}`)
     await expect(finish()).rejects.toThrow('credential_login: sign_in_again')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  },
+)
+
+it.each([201, 202])(
+  'does not register tokens or repeat an exchange after HTTP %i',
+  async (status) => {
+    const { start, callback } = await started()
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json(token, { status }))
+    const finish = () =>
+      finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: callback.href })
+    await expect(finish()).rejects.toThrow('credential_login: invalid_token_response')
+    await expect(finish()).rejects.toThrow('credential_login: sign_in_again')
+    expect(await current()).toBeUndefined()
     expect(fetch).toHaveBeenCalledTimes(1)
   },
 )
@@ -744,12 +827,13 @@ it('registers the kept tokens when registration failed after the exchange', asyn
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-it('registers nothing without the direct-use scope, an ID token, or a bearer token type', async () => {
+it('rejects unusable token responses before sealing or registering the credential', async () => {
   const before = (await listCredentials(call())).length
   for (const [change, category] of [
     [{ scope: 'openid offline_access' }, 'missing_scope'],
     [{ id_token: undefined }, 'invalid_token_response'],
     [{ token_type: 'mac' }, 'invalid_token_response'],
+    [{ expires_in: 1e308 }, 'invalid_token_response'],
   ] as const) {
     const { start, callback } = await started()
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...token, ...change }))
@@ -875,4 +959,28 @@ it('keeps its failure categories through the RPC boundary', async () => {
       finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: 'not a url' }),
     ),
   ).rejects.toThrow('credential_login: invalid_url')
+})
+
+it('requires a fresh replacement review for kept tokens without exchanging the code again', async () => {
+  const { start, callback } = await started()
+  const fetch = provider(token)
+  const changed = await putCredential(call(), env, {
+    provider: 'openai',
+    requestId: uuidv7(),
+    secret: 'interleaved-cli-fixture',
+  })
+  const request = { login: start.login, callbackUrl: callback.href, expectedCredentialId: null }
+  // The originally empty slot became occupied. Neither the exchange nor a kept-token retry may replace it.
+  await expect(finishSubscriptionLogin(call(), env, request)).rejects.toThrow('credential_changed')
+  await expect(finishSubscriptionLogin(call(), env, request)).rejects.toThrow('credential_changed')
+  expect(await current()).toEqual(changed)
+  const reviewed = { ...request, expectedCredentialId: changed.credentialId }
+  const registered = await finishSubscriptionLogin(call(), env, reviewed)
+  expect(registered.kind).toBe('oauth_subscription')
+  await revokeCredential(call(), registered.credentialId)
+  expect(await finishSubscriptionLogin(call(), env, reviewed)).toMatchObject({
+    credentialId: registered.credentialId,
+    status: 'revoked',
+  })
+  expect(fetch).toHaveBeenCalledTimes(1)
 })

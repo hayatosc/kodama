@@ -1,6 +1,7 @@
 /** Provider resolution, live revocation and replacement, and lease-protected modifications. @module */
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createAgentModels } from '../control-plane/models.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
@@ -12,12 +13,18 @@ import {
   updateCredentialCiphertext,
   updateCredentialLease,
   updateCredentialStatus,
+  updateLeasedCredentialFields,
 } from '../testing/test-db.repository.ts'
 import { credentialFingerprint } from './encryption.ts'
 import { putCredential, revokeCredential } from './management.service.ts'
 import { createCredentialStore } from './store.service.ts'
-import { findCredentialById, revokeProviderCredentialsStatement } from './vault.repository.ts'
-import { credentialInsert } from './vault.service.ts'
+import * as vaultRepository from './vault.repository.ts'
+import {
+  findCredentialById,
+  insertCredentialStatement,
+  revokeProviderCredentialsStatement,
+} from './vault.repository.ts'
+import { encryptedCredentialRow } from './vault.service.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
 const kek = () => env.CREDENTIAL_KEK_V1
@@ -27,8 +34,7 @@ afterEach(() => vi.restoreAllMocks())
 async function fixture(kind: 'api_key' | 'oauth_subscription' = 'api_key') {
   const agentId = await newAgentId()
   const primary = uuidv7()
-  const { statement } = await credentialInsert(
-    db,
+  const row = await encryptedCredentialRow(
     { credentialId: primary, kind, provider: 'openai', revision: 1 },
     kind === 'api_key'
       ? 'sk-primary-test-key'
@@ -43,7 +49,10 @@ async function fixture(kind: 'api_key' | 'oauth_subscription' = 'api_key') {
     kek(),
     Date.now(),
   )
-  await runBatch(db, [revokeProviderCredentialsStatement(db, 'openai', Date.now()), statement])
+  await runBatch(db, [
+    revokeProviderCredentialsStatement(db, 'openai', Date.now()),
+    insertCredentialStatement(db, row),
+  ])
   let now = 1000
   const open = () =>
     createCredentialStore(
@@ -85,6 +94,57 @@ it('resolves only the provider credential and checks status even with a warm cac
 })
 
 describe('OAuth resolution', () => {
+  it.each([undefined, 'next-refresh-token'])(
+    'authenticates a short-lived subscription with exactly one exchange (rotation: %s)',
+    async (refreshToken) => {
+      const { store, advance, primary } = await fixture('oauth_subscription')
+      advance(600_000)
+      vi.spyOn(Date, 'now').mockReturnValue(601_000)
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        Response.json({
+          access_token: 'short-lived-fixture',
+          token_type: 'Bearer',
+          expires_in: 420,
+          ...(refreshToken ? { refresh_token: refreshToken } : {}),
+        }),
+      )
+      const models = createAgentModels(store)
+      await expect(models.getAuth('openai')).resolves.toMatchObject({
+        source: 'OAuth',
+        auth: { apiKey: 'short-lived-fixture' },
+      })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(await findCredentialById(db, primary)).toMatchObject({
+        status: 'active',
+        revision: 2,
+        expiresAt: 841_000,
+        leaseId: null,
+      })
+      // Inspect the stored result under the lease without initiating another refresh.
+      await store.modify('openai', async (current) => {
+        expect(current).toMatchObject({ refresh: refreshToken ?? 'refresh-token' })
+        return undefined
+      })
+    },
+  )
+
+  it('retains rotation when the caller explicitly needs a longer-lived access token', async () => {
+    const { store, primary } = await fixture('oauth_subscription')
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        access_token: 'short-lived-fixture',
+        refresh_token: 'next-refresh-token',
+        token_type: 'Bearer',
+        expires_in: 420,
+      }),
+    )
+    await expect(
+      createAgentModels(store).getAuth('openai', { minOAuthValidityMs: 600_000 }),
+    ).rejects.toThrow('OAuth access token expires too soon')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await findCredentialById(db, primary)).toMatchObject({ status: 'active', revision: 2 })
+  })
+
   it.each([undefined, 'refresh1'])(
     'refreshes an expired cached subscription and persists refresh token %s',
     async (refreshToken) => {
@@ -108,7 +168,11 @@ describe('OAuth resolution', () => {
           expires_in: 3600,
         })
       })
+      const release = vi
+        .spyOn(vaultRepository, 'releaseCredentialLease')
+        .mockRejectedValue(new Error('cleanup failed'))
       const value = await store.read('openai')
+      expect(release).not.toHaveBeenCalled()
       expect(value).toEqual({
         type: 'oauth',
         access: 'access12',
@@ -131,6 +195,114 @@ describe('OAuth resolution', () => {
       })
       expect(row?.last4).toBe('')
       expect(await listAuditByTarget(db, { targetId: primary })).toHaveLength(1)
+    },
+  )
+
+  it.each([false, true])(
+    'reacquires a late OAuth lease before dispatch (another holder refreshed: %s)',
+    async (superseded) => {
+      const { store, open, primary, advance } = await fixture('oauth_subscription')
+      advance(600_000)
+      const claim = vaultRepository.claimCredentialLease
+      const claims = vi
+        .spyOn(vaultRepository, 'claimCredentialLease')
+        .mockImplementationOnce(async (...args) => {
+          const leased = await claim(...args)
+          advance(superseded ? 30_001 : 20_000)
+          if (superseded) await open().store.read('openai')
+          return leased
+        })
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+        const row = await findCredentialById(db, primary)
+        expect(row?.leaseExpiresAt).toBe(601_000 + (superseded ? 30_001 : 20_000) + 30_000)
+        return Response.json({
+          access_token: 'refreshed-access',
+          token_type: 'Bearer',
+          expires_in: 3600,
+        })
+      })
+      await expect(store.read('openai')).resolves.toMatchObject({ access: 'refreshed-access' })
+      expect(claims).toHaveBeenCalledTimes(superseded ? 3 : 2)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(await findCredentialById(db, primary)).toMatchObject({ revision: 2, leaseId: null })
+    },
+  )
+
+  it('honors cancellation under the lease before dispatching a refresh', async () => {
+    const { scoped, advance, primary } = await fixture('oauth_subscription')
+    advance(600_000)
+    const caller = new AbortController()
+    let selections = 0
+    const store = scoped(() => {
+      if (++selections === 2) caller.abort()
+    })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected dispatch'))
+    await expect(store.read('openai', { signal: caller.signal })).rejects.toThrow()
+    expect(selections).toBe(2)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(await findCredentialById(db, primary)).toMatchObject({
+      status: 'active',
+      revision: 1,
+      leaseId: null,
+      refreshFailures: 0,
+    })
+  })
+
+  it.each(['active', 'revoked', 'lost lease'] as const)(
+    'finishes a dispatched rotation despite caller cancellation under the existing CAS: %s',
+    async (outcome) => {
+      const { store, open, advance, primary } = await fixture('oauth_subscription')
+      advance(600_000)
+      const caller = new AbortController()
+      const dispatched = Promise.withResolvers<AbortSignal>()
+      const response = Promise.withResolvers<Response>()
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        if (!init?.signal) throw new Error('Missing refresh timeout')
+        dispatched.resolve(init.signal)
+        return response.promise
+      })
+      const rejected = expect(store.read('openai', { signal: caller.signal })).rejects.toThrow()
+      const signal = await dispatched.promise
+      caller.abort()
+      try {
+        expect(signal.aborted).toBe(false)
+        expect((await findCredentialById(db, primary))?.leaseId).toEqual(expect.any(String))
+        if (outcome === 'revoked') await revokeCredential(credentialCall(), primary)
+        if (outcome === 'lost lease')
+          await updateCredentialLease(db, {
+            credentialId: primary,
+            leaseId: 'replacement-holder',
+            leaseExpiresAt: 900_000,
+          })
+      } finally {
+        response.resolve(
+          Response.json({
+            access_token: 'rotated-access',
+            refresh_token: 'rotated-refresh',
+            token_type: 'Bearer',
+            expires_in: 3600,
+          }),
+        )
+        await rejected
+      }
+      const row = await findCredentialById(db, primary)
+      if (outcome === 'active') {
+        expect(row).toMatchObject({
+          status: 'active',
+          revision: 2,
+          leaseId: null,
+          refreshFailures: 0,
+        })
+        await expect(open().store.read('openai')).resolves.toMatchObject({
+          access: 'rotated-access',
+          refresh: 'rotated-refresh',
+        })
+      } else if (outcome === 'revoked') {
+        expect(row).toMatchObject({ status: 'revoked', ciphertext: null, leaseId: null })
+      } else {
+        expect(row).toMatchObject({ status: 'active', revision: 1, leaseId: 'replacement-holder' })
+      }
+      expect(fetch).toHaveBeenCalledTimes(1)
     },
   )
 
@@ -166,6 +338,33 @@ describe('OAuth resolution', () => {
     expect(await findCredentialById(db, primary)).toMatchObject({
       revision: 2,
       leaseId: null,
+    })
+  })
+
+  it('preserves the structured refresh rejection if lease cleanup fails', async () => {
+    const { store, advance, primary, agentId } = await fixture('oauth_subscription')
+    advance(600_000)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ error: 'invalid_grant' }, { status: 400 }),
+    )
+    const release = vi
+      .spyOn(vaultRepository, 'releaseCredentialLease')
+      .mockRejectedValue(new Error('cleanup failed'))
+    await expect(store.read('openai')).rejects.toMatchObject({
+      message: 'credential_unavailable: openai: needs_reauth',
+      cause: {
+        code: 'credential_unavailable',
+        status: 'needs_reauth',
+        provider: 'openai',
+        credentialId: primary,
+        agentId,
+      },
+    })
+    expect(release).toHaveBeenCalledOnce()
+    expect(await findCredentialById(db, primary)).toMatchObject({
+      status: 'needs_reauth',
+      revision: 1,
+      refreshFailures: 1,
     })
   })
 
@@ -435,6 +634,9 @@ it('cancels a waiting modifier without releasing the current holder lease', asyn
 
 it('releases the lease on failure without leaking callback errors', async () => {
   const { store, primary } = await fixture()
+  const release = vi
+    .spyOn(vaultRepository, 'releaseCredentialLease')
+    .mockRejectedValue(new Error('cleanup failed'))
   await store.modify('openai', async (current) => {
     expect(current).toEqual({ type: 'api_key', key: 'sk-primary-test-key' })
     const held = await findCredentialById(db, primary)
@@ -442,6 +644,8 @@ it('releases the lease on failure without leaking callback errors', async () => 
     expect(held?.leaseExpiresAt).toBeGreaterThan(1000)
     return { type: 'api_key', key: 'sk-modified-test-key' }
   })
+  expect(release).not.toHaveBeenCalled()
+  release.mockRestore()
   expect(await store.read('openai')).toEqual({ type: 'api_key', key: 'sk-modified-test-key' })
   expect(await findCredentialById(db, primary)).toMatchObject({
     leaseId: null,
@@ -518,22 +722,66 @@ it('reclaims an expired lease and clears both lease fields after modification', 
   })
 })
 
-it('does not overwrite revocation during a modification callback', async () => {
-  const { store, primary } = await fixture()
-  await expect(
-    store.modify('openai', async () => {
-      await revokeCredential(credentialCall(), primary)
-      return { type: 'api_key', key: 'sk-must-not-be-written' }
-    }),
-  ).rejects.toThrow('credential modification failed')
-  const row = await findCredentialById(db, primary)
-  expect(row).toMatchObject({
-    status: 'revoked',
-    ciphertext: null,
-    iv: null,
-    wrappedDek: null,
-    wrapIv: null,
-    leaseId: null,
-    leaseExpiresAt: null,
-  })
-})
+it.each(['replacement', 'no-change'])(
+  'rejects a %s modification after callback revocation',
+  async (mode) => {
+    const { store, primary } = await fixture()
+    await expect(
+      store.modify('openai', async () => {
+        await revokeCredential(credentialCall(), primary)
+        return mode === 'replacement'
+          ? { type: 'api_key', key: 'sk-must-not-be-written' }
+          : undefined
+      }),
+    ).rejects.toThrow('credential modification failed')
+    const row = await findCredentialById(db, primary)
+    expect(row).toMatchObject({
+      status: 'revoked',
+      ciphertext: null,
+      iv: null,
+      wrappedDek: null,
+      wrapIv: null,
+      leaseId: null,
+      leaseExpiresAt: null,
+    })
+  },
+)
+
+it.each(['cancel', 'replace', 'revision', 'lease', 'expiry', 'status'])(
+  'does not release the old plaintext after a no-change callback: %s',
+  async (change) => {
+    const { store, primary, advance } = await fixture()
+    const controller = new AbortController()
+    await expect(
+      store.modify(
+        'openai',
+        async () => {
+          if (change === 'cancel') controller.abort()
+          else if (change === 'replace')
+            await putCredential(credentialCall(), env, {
+              requestId: uuidv7(),
+              provider: 'openai',
+              secret: 'fixture-replacement',
+            })
+          else if (change === 'expiry') advance(30_000)
+          else {
+            const row = await findCredentialById(db, primary)
+            if (!row?.leaseId) throw new Error('Missing fixture lease')
+            await updateLeasedCredentialFields(db, {
+              credentialId: primary,
+              revision: row.revision + (change === 'revision' ? 1 : 0),
+              leaseExpiresAt: row.leaseExpiresAt,
+              leaseId: change === 'lease' ? 'fixture-new-holder' : row.leaseId,
+              status: change === 'status' ? 'needs_reauth' : row.status,
+            })
+          }
+          return undefined
+        },
+        { signal: controller.signal },
+      ),
+    ).rejects.toThrow('credential modification failed')
+    expect((await findCredentialById(db, primary))?.leaseId).toBe(
+      change === 'lease' ? 'fixture-new-holder' : null,
+    )
+  },
+)

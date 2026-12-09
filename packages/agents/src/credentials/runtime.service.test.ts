@@ -20,7 +20,7 @@ afterEach(() => vi.restoreAllMocks())
 it('sends with an expired subscription after one refresh, including after eviction', async () => {
   const agentId = await newAgentId()
   const call = credentialCall()
-  const credential = await putCredential(call, env, {
+  const input = {
     requestId: 'runtime-refresh',
     provider: 'openai',
     kind: 'oauth_subscription',
@@ -32,7 +32,8 @@ it('sends with an expired subscription after one refresh, including after evicti
       clientId: 'issued-client',
       scopes: ['chatgpt.tokens.use.direct'],
     }),
-  })
+  }
+  const credential = await putCredential(call, env, input)
   let refreshes = 0
   let modelRequests = 0
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -70,6 +71,12 @@ it('sends with an expired subscription after one refresh, including after evicti
   })
   expect(accepted.agentId).toBe(agentId)
   await waitForAnswer(agentId, 'after-eviction')
+  const replay = await putCredential(call, env, input)
+  expect(replay).toMatchObject({ credentialId: credential.credentialId, revision: 2 })
+  expect(replay.fingerprint).not.toBe(credential.fingerprint)
+  await expect(putCredential(call, env, { ...input, secret: `${input.secret} ` })).rejects.toThrow(
+    'credential_conflict',
+  )
   expect(refreshes).toBe(1)
   expect(modelRequests).toBe(2)
   expect(await findCredentialById(db, credential.credentialId)).toMatchObject({

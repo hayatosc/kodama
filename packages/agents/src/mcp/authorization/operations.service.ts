@@ -8,6 +8,7 @@ import { findMcpRequestById } from '../registration/requests.repository.ts'
 import {
   mcpClientDocument,
   mcpClientSchema,
+  mcpInitialTokenSchema,
   mcpLoopbackRedirect,
   mcpOAuthEndpoint,
 } from './oauth-http.ts'
@@ -56,7 +57,7 @@ const schema = v.variant('operation', [
     serverId: id,
     issuer: v.string(),
     registrationEndpoint: v.string(),
-    secret: v.pipe(v.string(), v.minLength(1), v.maxLength(16_384)),
+    secret: mcpInitialTokenSchema,
   }),
   v.strictObject({ operation: v.literal('attach'), requestId: id, credentialId: id }),
 ])
@@ -78,12 +79,15 @@ export async function manageMcpOAuth(
   origin: string,
   value: unknown,
 ): Promise<unknown> {
-  const input = v.parse(schema, value)
+  const parsed = v.safeParse(schema, value)
+  if (!parsed.success) throw new TypeError('mcp_auth_request_invalid')
+  const input = parsed.output
   await recoverMcpOAuth(db)
   switch (input.operation) {
     case 'metadata':
       return mcpClientDocument(origin)
     case 'initial-token': {
+      await mcpServer(db, input.serverId)
       mcpEndpoint(input.issuer)
       mcpOAuthEndpoint(input.registrationEndpoint)
       const envelope = await mcpSecretInsert(

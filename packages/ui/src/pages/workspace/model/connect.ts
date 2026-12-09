@@ -65,7 +65,7 @@ function restingPose(status: AgentSummary['status']): AgentPose {
 /** The sidebar rows of the listed registry rows, before any event decorates them. */
 export function sidebarRows(
   agents: readonly AgentSummary[],
-  unread: Readonly<Record<string, number>>,
+  unread: Readonly<Record<string, number | null>>,
   mainAgentId: string | undefined,
 ): SidebarAgent[] {
   return agents.filter(isListed).map((agent) => ({
@@ -83,7 +83,7 @@ export function sidebarRows(
     },
     latest: RESTING_LINE[agent.status] ?? '',
     latestAt: new Date(agent.updatedAt).toISOString(),
-    unread: unread[agent.agentId] ?? 0,
+    unread: unread[agent.agentId] === null ? null : (unread[agent.agentId] ?? 0),
   }))
 }
 
@@ -91,9 +91,13 @@ export function sidebarRows(
 export const MEMORY_TOOLS: readonly { name: string; description: string }[] = [
   { name: 'memory_search', description: '記憶を検索する（記憶の拡張）' },
   { name: 'remember', description: '記憶を保存する（記憶の拡張）' },
+  { name: 'history_search', description: '会話履歴を検索する' },
+  { name: 'skill_read', description: 'スキルを読む' },
+  { name: 'task_write', description: 'タスクを更新する' },
+  { name: 'task_read', description: 'タスクを読む' },
 ]
 
-/** The tool rows of an agent: every registered tool, then the memory extension's. */
+/** The tool rows of an agent: registered tools, memory extension tools, and assigned remote tools. */
 export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentTool[] {
   const policy = (name: string, fallback: ToolPolicy = 'allow'): ToolPolicy =>
     settings.toolPolicy?.[name] ?? fallback
@@ -106,19 +110,30 @@ export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentT
     })),
     ...MEMORY_TOOLS.map((tool) => ({
       ...tool,
-      enabled: true,
+      enabled: tool.name !== 'remember' || settings.memoryPolicy.remember,
       policy: policy(tool.name),
+      locked: true,
+    })),
+    ...(settings.mcp ?? []).map((selection) => ({
+      name: selection.modelName,
+      description: `MCP · ${selection.toolId}`,
+      enabled: settings.tools.includes(selection.modelName),
+      policy: policy(selection.modelName),
+      external: true,
       locked: true,
     })),
   ]
 }
 
 /** The providers of the catalog, in its order. */
-export function providerOptions(catalog: AgentCatalog): ComboboxOption[] {
-  return [...new Set(catalog.models.map((model) => model.provider))].map((value) => ({ value }))
+export function providerOptions(catalog: AgentCatalog, saved?: string): ComboboxOption[] {
+  const providers = new Set(catalog.models.map((model) => model.provider))
+  const options: ComboboxOption[] = [...providers].map((value) => ({ value }))
+  if (saved && !providers.has(saved)) options.unshift({ value: saved, disabled: true })
+  return options
 }
 
-/** A model the agent's saved settings name, which stays selectable even if the catalog dropped it. */
+/** A model the agent's saved settings name, which stays visible even if the catalog dropped it. */
 export type SavedModel = { provider: string; modelId: string }
 
 /** The models of one provider, with the saved model first when it is that provider's. */
@@ -134,7 +149,7 @@ export function modelOptions(
       ...(model.name && model.name !== model.modelId ? { label: model.name } : {}),
     }))
   if (saved?.provider === provider && !options.some((option) => option.value === saved.modelId))
-    options.unshift({ value: saved.modelId })
+    options.unshift({ value: saved.modelId, disabled: true })
   return options
 }
 
@@ -142,20 +157,17 @@ export function modelOptions(
  * The model to select once `provider` is chosen: `modelId` while that provider offers it, else the
  * provider's first model, so a provider and a model of another one are never selected together.
  */
-export function modelFor(
-  catalog: AgentCatalog,
-  provider: string,
-  modelId: string,
-  saved?: SavedModel,
-): string {
-  const options = modelOptions(catalog, provider, saved)
+export function modelFor(catalog: AgentCatalog, provider: string, modelId: string): string {
+  const options = modelOptions(catalog, provider)
   if (options.some((option) => option.value === modelId)) return modelId
   return options[0]?.value ?? modelId
 }
 
 /** Whether the edit's provider offers its model, so the edit can be saved. */
-export function isSavable(catalog: AgentCatalog, edit: SettingsEdit, saved?: SavedModel): boolean {
-  return modelOptions(catalog, edit.provider, saved).some((option) => option.value === edit.modelId)
+export function isSavable(catalog: AgentCatalog, edit: SettingsEdit): boolean {
+  return catalog.models.some(
+    (model) => model.provider === edit.provider && model.modelId === edit.modelId,
+  )
 }
 
 /** What the details pane edits: the model and the tools. */
@@ -168,6 +180,29 @@ export type SettingsEdit = {
 /** The edit as the agent's settings now show it, to tell whether the operator changed anything. */
 export function editOf(settings: AgentSettings, tools: readonly AgentTool[]): SettingsEdit {
   return { provider: settings.model.provider, modelId: settings.model.modelId, tools }
+}
+
+type PaneEdit = { provider: string; modelId: string; tools: AgentTool[] }
+
+/** Reapplies only the controls changed since `base`, keeping the latest rows and assignments. */
+export function rebaseEdit(base: PaneEdit, draft: PaneEdit, latest: PaneEdit): PaneEdit {
+  const original = new Map(base.tools.map((row) => [row.name, row]))
+  const edited = new Map(draft.tools.map((row) => [row.name, row]))
+  const model = base.provider !== draft.provider || base.modelId !== draft.modelId ? draft : latest
+  return {
+    provider: model.provider,
+    modelId: model.modelId,
+    tools: latest.tools.map((row) => {
+      const before = original.get(row.name)
+      const after = edited.get(row.name)
+      if (!before || !after || before.external || after.external || row.external) return row
+      return {
+        ...row,
+        enabled: !row.locked && before.enabled !== after.enabled ? after.enabled : row.enabled,
+        policy: before.policy !== after.policy ? after.policy : row.policy,
+      }
+    }),
+  }
 }
 
 /** Whether two edits ask for the same settings. */
@@ -183,11 +218,16 @@ export function sameEdit(a: SettingsEdit, b: SettingsEdit): boolean {
 
 /**
  * The settings with an edit applied: the model, which of the listed registered tools are enabled,
- * and every listed tool's policy. Selected tools the pane does not list, such as MCP tools, and
- * everything else in the version stay as they were.
+ * and the listed local tools' policies. External selections and their policies stay as they were.
  */
 export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSettings {
-  const registered = edit.tools.filter((tool) => tool.locked !== true)
+  const external = new Set(settings.mcp?.map((selection) => selection.modelName))
+  const editable = edit.tools.filter(
+    (tool) =>
+      !external.has(tool.name) &&
+      (!tool.locked || MEMORY_TOOLS.some(({ name }) => name === tool.name)),
+  )
+  const registered = editable.filter((tool) => tool.locked !== true)
   const listed = new Set(registered.map((tool) => tool.name))
   return {
     ...settings,
@@ -198,7 +238,7 @@ export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSet
     ],
     toolPolicy: {
       ...settings.toolPolicy,
-      ...Object.fromEntries(edit.tools.map((tool) => [tool.name, tool.policy])),
+      ...Object.fromEntries(editable.map((tool) => [tool.name, tool.policy])),
     },
   }
 }
@@ -245,6 +285,18 @@ export function parseAgentFrame(data: string): AgentFrame | undefined {
   if (!('agentId' in value) || typeof value.agentId !== 'string') return undefined
   if (!('event' in value) || !isAgentEvent(value.event)) return undefined
   return { agentId: value.agentId, event: value.event }
+}
+
+/** Measures time spent open on this attempt, excluding its handshake. */
+export function streamOpenDuration(
+  source: EventTarget,
+  now = () => performance.now(),
+): () => number {
+  let openedAt: number | undefined
+  source.addEventListener('open', () => {
+    openedAt = now()
+  })
+  return () => (openedAt === undefined ? 0 : now() - openedAt)
 }
 
 /** The first and the longest wait before the event stream is opened again. */

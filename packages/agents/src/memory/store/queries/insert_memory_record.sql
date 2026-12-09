@@ -14,7 +14,8 @@ INSERT INTO memory_records (
   overrides,
   observed_at,
   created_at,
-  updated_at
+  updated_at,
+  consolidation_at
 ) VALUES (
   :id,
   :scope,
@@ -31,5 +32,6 @@ INSERT INTO memory_records (
   :overrides::nullable(text),
   :observedAt,
   :createdAt,
-  :updatedAt
+  :updatedAt,
+  (SELECT at FROM consolidation_write_marker)
 );

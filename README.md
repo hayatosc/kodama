@@ -119,11 +119,13 @@ default models' providers.
 its slug, or a unique UUID prefix, and it retains its
 conversation in local Durable Object storage.
 `send` prints assistant text as it arrives and exits nonzero on model failure or
-an interrupted stream. Request IDs appear on stderr. To retry a delivery without
-duplicating input, pass the original ID and identical content:
+an interrupted stream. Request IDs appear on stderr. For a retryable send, use the full agent UUID
+and choose an explicit request ID before the first attempt. Repeat the command unchanged; a slug
+can be reassigned:
 
 ```sh
-pnpm agent send assistant "Hello!" --request-id my-test-1
+# Set agentId to the full UUID from pnpm agent list.
+pnpm agent send "$agentId" "Hello!" --request-id my-test-1
 pnpm agent send assistant "Change direction." --steer
 pnpm agent send assistant "Hello!" --events
 pnpm agent --help
@@ -226,27 +228,29 @@ are empty, except in `vite dev`.
 ```sh
 pnpm dev:agents                        # the agents Worker, in one terminal
 pnpm --filter @kodama/ui dev           # the UI; its binding finds the agents Worker locally
-pnpm --filter @kodama/ui deploy        # build and deploy kodama-ui (set the Access vars first)
+pnpm --filter @kodama/ui run deploy    # build and deploy kodama-ui (set the Access vars in packages/ui/wrangler.jsonc first)
 ```
 
 The workspace (`/`) lists the registry, follows every working agent's `subscribe` events over one
 `EventSource` (`GET /api/events` merges them), sends with `sendMessage` (`steer` on Enter during a
 run, `followUp` on Tab), cancels, resolves deferred calls, and saves the model and tools as a new
-configuration version. Its settings modal (the sidebar's settings button, or `/#settings`) manages agents (create, rename, pause, resume, archive, restore,
-delete), configuration versions with rollback, credentials (one per provider: register or replace,
+configuration version. After seeding the first agent, ask an agent in chat to create another and
+approve the `create_agent` call. Its settings modal (the sidebar's settings button, or `/#settings`)
+manages existing agents (rename, pause, resume, archive, restore, delete), configuration versions with rollback, credentials (one per provider: register or replace,
 and revoke after seeing which agents use it), usage, audit, and the consistency report. Browser code imports data
 contracts with `import type` from `@kodama/agents/protocol` only. See
 [packages/ui/README.md](packages/ui/README.md).
 
 ## Deployment
 
-From `packages/agents`, use `pnpm cf auth login`, create the D1 databases `kodama-memory` and
-`kodama-management` and apply their migrations, provision only the encryption secret
-`CREDENTIAL_KEK_V1`, and deploy with `pnpm deploy`. Register provider credentials through the
-trusted management RPC into encrypted D1, then seed. See [docs/agents.md](docs/agents.md#deployment).
-Use `pnpm cf workers secrets update --help` for the pinned CLI's input options.
+From `packages/agents`, log in and prepare the databases and bucket as described in
+[docs/agents.md](docs/agents.md#deployment). For the **first deploy**, put only `CREDENTIAL_KEK_V1`
+(base64 of 32 random bytes) in a private `.env` file outside the repository, then run
+`pnpm run deploy --secrets-file /secure/path/agents-secrets.env`. Later deploys use `pnpm run deploy`
+and inherit the existing key. Keep the same key: changing it makes stored credentials unreadable.
+Register provider credentials through the trusted management RPC into encrypted D1, then seed.
 This repository uses `cf`, `cloudflare.config.ts`, and the Cloudflare Vite plugin;
-Wrangler is only a transitive dependency of Cloudflare's tooling.
+In the agents package Wrangler is only a transitive dependency; the UI invokes Wrangler directly.
 
 ## References
 
@@ -259,9 +263,8 @@ Wrangler is only a transitive dependency of Cloudflare's tooling.
 ```ts
 import { v7 as uuidv7 } from 'uuid'
 
-const actor = { kind: 'user', externalId: 'you@example.com' } as const
-const { version, settings } = await env.AGENT_SERVICE.getConfig(actor, agentId)
-await env.AGENT_SERVICE.updateConfig(actor, agentId, {
+const { version, settings } = await env.AGENT_SERVICE.getConfig(agentId)
+await env.AGENT_SERVICE.updateConfig(agentId, {
   requestId: uuidv7(),
   settings: {
     ...settings,
@@ -283,7 +286,7 @@ explicitly apply `tools: []` to disable optional tools. Add tool implementations
 in `src/tools/index.ts`; agents enable registered tools by name.
 
 `src/control-plane/models.ts` registers Pi's built-in providers and model catalogs. Provider credentials
-are encrypted in the management D1 credential store; agents select credential IDs in configuration.
+are encrypted in the management D1 credential store; agents select a provider and model, not a credential ID.
 There is no environment or local-file authentication fallback in the Worker.
 
 For local development, `.dev.vars` contains only the encryption key (and any non-secret local
@@ -319,10 +322,9 @@ Snapshots provide agent-wide context, including history and any current run;
 they are state replacement events, not new output attributed to this request.
 A Pi run can handle multiple inputs; those inputs share that run's events.
 
-The browser sends a POST with `fetch()` to the authenticated UI route and reads
-its SSE response body. `EventSource` is for the separate observation route below,
-since it cannot send a POST body. No second subscription or polling request is
-needed for a chat turn.
+Use `send` in an integration that needs a dedicated response stream for one input. The shipped
+workspace instead calls `sendMessage` for the receipt and observes the run on its existing merged
+`EventSource`; it does not expose a POST route that streams a turn.
 
 Retry the same request ID and content after disconnecting. A completed retry
 returns `accepted`, a fresh snapshot, and its terminal receipt without running
@@ -340,8 +342,8 @@ events include `message_update`, `message_end`, `tool_execution_start`,
 Their JSON payload type is exported as `AgentEvent` from `@kodama/agents/protocol`.
 This is Pi's experimental event contract, pinned by the package version.
 
-A UI Worker exposes the stream after authenticating the operator (the workspace merges every
-agent's stream into one, see [Web UI](#web-ui)):
+A custom UI Worker exposing a single agent's stream could return this response after authenticating
+the operator:
 
 ```ts
 const stream = await env.AGENT_SERVICE.subscribe(agentId)
@@ -353,22 +355,21 @@ return new Response(stream, {
 })
 ```
 
-The browser can use `EventSource` for this authenticated same-origin route:
+The shipped workspace merges its agents' streams on one authenticated same-origin route:
 
 ```ts
-const events = new EventSource(`/api/agents/${agentId}/events`)
-events.addEventListener('snapshot', (event) => replaceState(JSON.parse(event.data)))
-events.addEventListener('message_update', (event) => applyMessageChanges(JSON.parse(event.data)))
-events.addEventListener('submission', (event) => updateSubmission(JSON.parse(event.data)))
-// Also handle message/tool lifecycle events needed by the UI.
+const events = new EventSource('/api/events')
+events.addEventListener('agent', (frame) => {
+  const { agentId, event } = JSON.parse(frame.data)
+  updateWorkspace(agentId, event)
+})
 // On component teardown:
 events.close()
 ```
 
-Use this continuous stream for monitoring and state synchronization. Chat turns
-use the unified `send` API above. `sendMessage` remains an acceptance-only primitive
-for agent-to-agent delivery. No polling is required. The agents
-Worker remains private and does not expose an unauthenticated HTTP event route.
+Use this continuous stream for monitoring and state synchronization. `sendMessage` admits input
+without waiting for output, for both the workspace and agent-to-agent delivery. The agents Worker
+remains private and does not expose an unauthenticated HTTP event route.
 
 Each connection owns an independent subscription. Canceling the response body
 propagates through RPC and releases its Pi observer without canceling generation.

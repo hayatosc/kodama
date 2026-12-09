@@ -1,7 +1,11 @@
 /** MCP catalog and assignment workflows against real local D1, with remote transport fixtures. @module */
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { Agent } from '../../agent/agent.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
+import { versionRow } from '../../control-plane/versions.service.ts'
+import { deleteAgent } from '../../control-plane/workflows/lifecycle.service.ts'
+import { purgeAgent } from '../../control-plane/workflows/purge.service.ts'
 import { requireProviderCredential } from '../../credentials/validation.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
@@ -13,15 +17,22 @@ import {
 import {
   listMcpAssignmentsByAgent,
   listMcpAssignmentsByAgentServer,
+  updateCredentialLease,
 } from '../../testing/test-db.repository.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
-import { putMcpBearer } from '../authorization/vault.service.ts'
+import * as vaultService from '../authorization/vault.service.ts'
+import { mcpAgentGrant, putMcpBearer } from '../authorization/vault.service.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
-import { findMcpToolById } from './catalog.repository.ts'
+import {
+  findMcpToolById,
+  insertMcpAssignmentStatement,
+  listMcpRevocationRecipients,
+  moveMcpRevocationCursor,
+} from './catalog.repository.ts'
 import { guardMcpSelection, mcpServer, registerMcpCatalog } from './catalog.service.ts'
 import { mcpCatalogNotices } from './notifications.service.ts'
-import { manageMcp } from './operations.service.ts'
-import { assignMcp, disableMcp, discoverMcp } from './servers.service.ts'
+import { manageMcp, unassignMcp } from './operations.service.ts'
+import { assignMcp, disableMcp, discoverMcp, notifyMcpAssignments } from './servers.service.ts'
 
 async function fixture() {
   const agentId = await newAgentId()
@@ -107,6 +118,239 @@ async function fixture() {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('MCP assignments', () => {
+  it('stops waiting on a held refresh lease at the initialization deadline', async () => {
+    const { call, credential, server, fetcher } = await fixture()
+    fetcher.mockClear()
+    await updateCredentialLease(management, {
+      credentialId: credential.credentialId,
+      leaseId: uuidv7(),
+      leaseExpiresAt: Date.now() + 30_000,
+    })
+    const phase = new AbortController()
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    const deadlines = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) => (ms === 5_000 ? phase.signal : timeout(ms)))
+    const read = vaultService.mcpToken
+    const reads = vi
+      .spyOn(vaultService, 'mcpToken')
+      .mockImplementationOnce(async (...args) => {
+        const stored = await read(...args)
+        phase.abort(new Error('mcp_interrupted'))
+        return stored
+      })
+      .mockRejectedValueOnce(new Error('mcp_lease_wait_exceeded_phase'))
+    try {
+      await expect(
+        discoverMcp(call, env.CREDENTIAL_KEK_V1, server.serverId, credential.credentialId),
+      ).rejects.toThrow('mcp_interrupted')
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(fetcher).not.toHaveBeenCalled()
+    } finally {
+      deadlines.mockRestore()
+      reads.mockRestore()
+    }
+  })
+
+  it('bounds daily catalog delivery, advances across failed pairs and wraps for retries', async () => {
+    const a = await fixture()
+    const b = await fixture()
+    const [first, second] = a.server.serverId < b.server.serverId ? [a, b] : [b, a]
+    const ids = []
+    for (let i = 0; i < 101; i++) ids.push(await newAgentId(undefined, false))
+    ids.sort()
+    const boundary = ids[99]
+    if (!boundary) throw new Error('Missing page boundary')
+    const assignment = (agentId: string, { tool, credential }: typeof first) =>
+      insertMcpAssignmentStatement(management, {
+        agentId,
+        ...tool,
+        credentialId: credential.credentialId,
+      })
+    await management.batch([
+      ...ids.map((id) => assignment(id, first)),
+      assignment(boundary, second),
+    ])
+    const locate = vi.spyOn(env.AGENTS, 'getByName').mockImplementation(() => {
+      throw new Error('Object unavailable')
+    })
+    try {
+      await notifyMcpAssignments(first.call)
+      expect(locate.mock.calls.map(([id]) => id)).toEqual(ids.slice(0, 100))
+      locate.mockClear()
+      // Immediate, server-specific invalidation is complete and does not consume the daily cursor.
+      await notifyMcpAssignments(first.call, first.server.serverId)
+      expect(locate.mock.calls.map(([id]) => id).sort()).toEqual(ids)
+      locate.mockClear()
+      await notifyMcpAssignments(first.call)
+      expect(locate.mock.calls.map(([id]) => id)).toEqual([...ids.slice(100), boundary])
+      locate.mockClear()
+      await notifyMcpAssignments(first.call)
+      expect(locate.mock.calls.map(([id]) => id)).toEqual(ids.slice(0, 100))
+    } finally {
+      locate.mockRestore()
+    }
+  })
+
+  it('cannot write a version after a purge racing unassignment', async () => {
+    const { call, agentId, selection, server } = await fixture()
+    const assigned = await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    const db = new Proxy(management, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            const deleted = await deleteAgent(call, agentId)
+            if (deleted.purgeAfter === undefined) throw new Error('Missing purge deadline')
+            await expect(unassignMcp(call, agentId, server.serverId)).rejects.toThrow(
+              'mcp_agent_unavailable',
+            )
+            const purged = await purgeAgent({ ...call, now: deleted.purgeAfter }, agentId)
+            expect(purged.status).toBe('deleted')
+            return target.batch(statements)
+          }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    await expect(unassignMcp({ ...call, db }, agentId, server.serverId)).rejects.toThrow(/CHECK/iu)
+    expect(await versionRow(management, agentId, assigned.version + 1)).toBeUndefined()
+  })
+
+  it('reports only the current endpoint catalog, even after a revision change', async () => {
+    const { call, server, tool, change } = await fixture()
+    const { serverId } = server
+    const status = () =>
+      manageMcp(call, env.CREDENTIAL_KEK_V1, '', { operation: 'status', serverId })
+    await disableMcp(call, serverId)
+    expect(await status()).toMatchObject({
+      server: { revision: server.revision + 1 },
+      tools: [{ toolId: tool.toolId }],
+    })
+    const endpoint = `https://${uuidv7()}.example.com/moved`
+    await manageMcp(call, env.CREDENTIAL_KEK_V1, '', { operation: 'update', serverId, endpoint })
+    expect(await status()).toMatchObject({ server: { endpoint, catalogDigest: null }, tools: [] })
+
+    change([{ name: 'new_tool', description: 'New endpoint', inputSchema: { type: 'object' } }])
+    await discoverMcp(call, env.CREDENTIAL_KEK_V1, serverId, undefined)
+    expect(await status()).toMatchObject({
+      server: { endpoint },
+      tools: [{ remoteName: 'new_tool' }],
+    })
+  })
+
+  it('does not re-enable an explicitly disabled server when discovery publishes again', async () => {
+    const { call, agentId, server, selection } = await fixture()
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    const selected = (await desiredSettings(agentId)).mcp?.[0]
+    if (!selected) throw new Error('Missing selection')
+    const update = (enabled: boolean) =>
+      manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+        operation: 'update',
+        serverId: server.serverId,
+        enabled,
+      })
+    await update(false)
+    await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+      operation: 'discover',
+      serverId: server.serverId,
+    })
+    await expect(guardMcpSelection(management, agentId, selected)).rejects.toThrow()
+    await update(true)
+    expect(await guardMcpSelection(management, agentId, selected)).toMatchObject({
+      remoteName: 'read',
+    })
+  })
+
+  it('pages only desired selections that still reference an inactive credential', async () => {
+    const { call, server, selection, credential, agentId } = await fixture()
+    const second = await newAgentId()
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, { ...selection, agentId: second })
+    const unused = await putMcpBearer(management, env.CREDENTIAL_KEK_V1, server.serverId, 'unused')
+    await disconnectMcp(management, env.CREDENTIAL_KEK_V1, server.serverId, unused.credentialId)
+    await disconnectMcp(management, env.CREDENTIAL_KEK_V1, server.serverId, credential.credentialId)
+    const ids = [agentId, second].sort()
+    for (const id of ids) {
+      expect(await listMcpRevocationRecipients(management, 1)).toEqual([
+        { agentId: id, credentialId: credential.credentialId },
+      ])
+      await moveMcpRevocationCursor(management, id, credential.credentialId)
+    }
+    expect(await listMcpRevocationRecipients(management, 1)).toEqual([])
+    await moveMcpRevocationCursor(management, '', '')
+  })
+
+  it('preserves the committed disconnect result when immediate notification fails', async () => {
+    const { call, agentId, selection, server, credential } = await fixture()
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    const notice = vi
+      .spyOn(Agent.prototype, 'mcpCredentialNotice')
+      .mockRejectedValueOnce(new Error('Unavailable'))
+    const result = await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+      operation: 'disconnect',
+      serverId: server.serverId,
+      credentialId: credential.credentialId,
+    })
+    expect(notice).toHaveBeenCalledOnce()
+    expect(result).toEqual({ status: 'revoked', externalRevocation: 'unavailable' })
+    await expect(
+      updateSettings(agentId, { model: { provider: 'xai', modelId: 'grok-4.3' } }),
+    ).rejects.toThrow('mcp_assignment_invalid:')
+    expect(await listMcpRevocationRecipients(management, 100)).toContainEqual({
+      agentId,
+      credentialId: credential.credentialId,
+    })
+  })
+
+  it('removes only superseded grants on replacement and unassignment', async () => {
+    const { call, agentId, selection, server, credential } = await fixture()
+    const other = await newAgentId()
+    const replacement = await putMcpBearer(
+      management,
+      env.CREDENTIAL_KEK_V1,
+      server.serverId,
+      'second-fixture-bearer',
+    )
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, { ...selection, agentId: other })
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, {
+      ...selection,
+      credentialId: replacement.credentialId,
+    })
+    await expect(mcpAgentGrant(management, agentId, credential.credentialId)).rejects.toThrow(
+      'mcp_assignment_revoked',
+    )
+    await mcpAgentGrant(management, agentId, replacement.credentialId)
+    await unassignMcp(call, agentId, server.serverId)
+    await expect(mcpAgentGrant(management, agentId, replacement.credentialId)).rejects.toThrow(
+      'mcp_assignment_revoked',
+    )
+    await mcpAgentGrant(management, other, credential.credentialId)
+  })
+
+  it('records a duplicate tool name as an inspection error without publishing the catalog', async () => {
+    const { call, server, tool, credential, change } = await fixture()
+    const before = await mcpServer(management, server.serverId)
+    const duplicate = {
+      name: 'other',
+      description: 'Another tool',
+      inputSchema: { type: 'object' },
+    }
+    change([duplicate, duplicate])
+    await expect(
+      discoverMcp(call, env.CREDENTIAL_KEK_V1, server.serverId, credential.credentialId),
+    ).rejects.toThrow('mcp_catalog_invalid')
+    expect(await mcpServer(management, server.serverId)).toMatchObject({
+      inspectionError: 'mcp_catalog_invalid',
+      catalogDigest: before.catalogDigest,
+      catalogVersion: before.catalogVersion,
+    })
+    expect(await findMcpToolById(management, tool.toolId)).toMatchObject({
+      digest: tool.digest,
+      present: true,
+    })
+  })
+
   it('preserves discovery list-change notices without rediscovery or changing assignments', async () => {
     const { call, agentId, selection, server, credential, fetcher, setListChanged } =
       await fixture()

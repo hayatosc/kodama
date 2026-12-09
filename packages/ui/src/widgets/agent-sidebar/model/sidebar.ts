@@ -22,7 +22,7 @@ export type SidebarAgent = Pick<AgentSummary, 'agentId' | 'kind' | 'displayName'
   /** When the latest event happened, as an ISO-8601 time. */
   latestAt: string
   /** Unread notifications. */
-  unread: number
+  unread: number | null
   /** Pinned by hand in the UI: listed before every other agent. */
   pinned?: boolean
 }

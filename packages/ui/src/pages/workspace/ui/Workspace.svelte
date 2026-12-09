@@ -28,7 +28,7 @@
     flights = [],
     onland,
     onsettings,
-    now = new Date(),
+    now: fixedNow,
     class: className,
   }: {
     /** Every agent `AgentService.listAgents` returns, with what the screen shows about it now. */
@@ -82,6 +82,21 @@
   const phone = new MediaQuery('(width < 64rem)', false)
   const wide = new MediaQuery('(width >= 80rem)', true)
 
+  let clock = $state(Date.now())
+  const now = $derived(fixedNow ?? new Date(clock))
+  $effect(() => {
+    if (fixedNow !== undefined) return
+    const minute = 60_000
+    let timer: ReturnType<typeof setTimeout>
+    function tick(): void {
+      const time = Date.now()
+      clock = time
+      timer = setTimeout(tick, minute - (time % minute))
+    }
+    tick()
+    return () => clearTimeout(timer)
+  })
+
   let tab: 'details' | 'memory' | 'tools' = $state('details')
 
   const current = $derived(
@@ -126,6 +141,34 @@
       )
       animation.finished.then(() => onland?.(item.id)).catch(() => {})
       return () => animation.cancel()
+    }
+  }
+
+  /** Keep late snapshots and growing replies in view until the operator scrolls away. */
+  const followLatest: Attachment<HTMLElement> = (content) => {
+    const viewport = content.parentElement
+    if (!viewport) return
+    let following = true
+    let followedTop = 0
+    const updatePosition = () => {
+      if (!following) return
+      viewport.scrollTop = viewport.scrollHeight
+      followedTop = viewport.scrollTop
+    }
+    const onscroll = () => {
+      // Our scroll event may arrive after more content, but before its resize notification.
+      if (following && viewport.scrollTop === followedTop) return
+      // scrollTop can be fractional while the other two measurements are integers.
+      following = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
+    }
+    updatePosition()
+    const observer = new ResizeObserver(updatePosition)
+    observer.observe(content)
+    observer.observe(viewport)
+    viewport.addEventListener('scroll', onscroll)
+    return () => {
+      viewport.removeEventListener('scroll', onscroll)
+      observer.disconnect()
     }
   }
 
@@ -190,11 +233,19 @@
         {/if}
       {/if}
 
-      <div class="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12">
-        <div class="mx-auto max-w-conversation">
-          {@render children()}
+      {#key current.agentId}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
+        <div
+          role="region"
+          aria-label="会話履歴"
+          tabindex="0"
+          class="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12"
+        >
+          <div class="mx-auto max-w-conversation" {@attach followLatest}>
+            {@render children()}
+          </div>
         </div>
-      </div>
+      {/key}
       <div class="shrink-0 px-3 pt-1 pb-safe lg:px-10 lg:pt-4">
         <div class="relative mx-auto w-full max-w-composer">
           <!-- Behind the Composer, so only its head clears the top edge. -->

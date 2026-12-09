@@ -1,8 +1,19 @@
 /**
- * Mock OpenAI Responses streams for workerd tests.
+ * Model catalog and OpenAI Responses test helpers for workerd.
  *
  * @module
  */
+
+import type { Models } from '@earendil-works/pi-ai'
+import { vi } from 'vite-plus/test'
+
+/** Simulate a deployment removing one model while other catalog lookups stay real. */
+export function retireModel(models: Models, provider: string, modelId: string): void {
+  const lookup = models.getModel.bind(models)
+  vi.spyOn(models, 'getModel').mockImplementation((p, id) =>
+    p === provider && id === modelId ? undefined : lookup(p, id),
+  )
+}
 
 type SseEvent = { type: string; [field: string]: unknown }
 

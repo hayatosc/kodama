@@ -7,10 +7,11 @@
  */
 
 import { command, getRequestEvent, query } from '$app/server'
-import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
+import { isReadable } from '#entities/agent/index.js'
+import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
 import { agentService } from '#shared/server/agent-service.server.js'
-import { applyEdit, isListed } from '../model/connect.js'
+import { applyEdit } from '../model/connect.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
 const service = (): AgentServiceRpc => agentService()
@@ -21,15 +22,6 @@ const UNREAD_COUNTED = 100
 /** An agent UUID, as `AgentService` takes it. */
 const AgentId = v.pipe(v.string(), v.uuid())
 
-/** The value of a read, or `fallback` when the agent's state does not admit it. */
-async function orElse<T>(read: Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await read
-  } catch {
-    return fallback
-  }
-}
-
 /** The registry rows, the unread notifications of each working agent, and who is signed in. */
 export const workspace = query(async () => {
   const rpc = service()
@@ -37,24 +29,18 @@ export const workspace = query(async () => {
   const unread = Object.fromEntries(
     await Promise.all(
       agents
-        .filter((agent) => agent.kind === 'working' && isListed(agent))
-        .map(
-          async (agent) =>
-            [
-              agent.agentId,
-              (
-                await orElse(
-                  rpc.notifications(agent.agentId, {
-                    unreadOnly: true,
-                    limit: UNREAD_COUNTED,
-                  }),
-                  {
-                    notifications: [],
-                  },
-                )
-              ).notifications.length,
-            ] as const,
-        ),
+        .filter((agent) => agent.kind === 'working' && isReadable(agent.status))
+        .map(async (agent) => {
+          try {
+            const page = await rpc.notifications(agent.agentId, {
+              unreadOnly: true,
+              limit: UNREAD_COUNTED,
+            })
+            return [agent.agentId, page.notifications.length] as const
+          } catch {
+            return [agent.agentId, null] as const
+          }
+        }),
     ),
   )
   return { agents, unread, operator: getRequestEvent().locals.operator }
@@ -84,24 +70,38 @@ export const createFirstAgent = command(async () => {
 /** The registered tools and the model catalog. */
 export const catalog = query(async () => service().catalog())
 
-/** What the details pane and the conversation show about one agent. */
-export const agentDetails = query(AgentId, async (agentId) => {
+/** Only the send target's versions; admission must not wait for sidebar unread counts. */
+export const agentVersions = query(AgentId, async (agentId) => {
+  const { desiredVersion, appliedVersion } = await service().getAgent(agentId)
+  return { desiredVersion, appliedVersion }
+})
+
+/** Configuration is also available for dedicated and provisioning agents. */
+export const agentDetails = query(AgentId, async (agentId) => ({
+  config: await service().getConfig(agentId),
+}))
+
+/** Operational reads require a readable working agent. A failure is not an empty list. */
+export const agentOperations = query(AgentId, async (agentId) => {
   const rpc = service()
-  const [config, tasks, notifications, memories, approvals] = await Promise.all([
-    rpc.getConfig(agentId),
-    orElse(rpc.scheduledTasks(agentId), { tasks: [] }),
-    orElse(rpc.notifications(agentId, { limit: 30 }), { notifications: [] }),
-    orElse(rpc.memories(agentId, { limit: 50 }), { memories: [] }),
-    orElse(rpc.deferredCalls(agentId), []),
+  const [reservations, notifications, memories] = await Promise.all([
+    rpc.scheduledTasks(agentId, { state: 'open' }),
+    rpc.notifications(agentId, { limit: 30 }),
+    rpc.memories(agentId, { limit: 50 }),
   ])
   return {
-    config,
-    tasks: tasks.tasks,
+    tasks: reservations.tasks,
     notifications: notifications.notifications,
     memories: memories.memories,
-    approvals,
+    moreMemories: Boolean(memories.nextBefore),
   }
 })
+
+/** Pending approvals are paged independently from decision history. */
+export const agentApprovals = query(
+  v.object({ agentId: AgentId, cursor: v.optional(v.pipe(v.string(), v.uuid())) }),
+  async ({ agentId, cursor }) => service().pendingApprovals(agentId, cursor ? { cursor } : {}),
+)
 
 /**
  * Send the operator's message. `steer` joins the running turn after its current tool round;
@@ -112,11 +112,19 @@ export const sendInput = command(
   v.object({
     agentId: AgentId,
     requestId: v.pipe(v.string(), v.uuid()),
-    content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(16_000)),
+    content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(MESSAGE_CONTENT_MAX_LENGTH)),
     whenBusy: v.picklist(['steer', 'followUp']),
+    expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
   }),
-  async ({ agentId, requestId, content, whenBusy }) =>
-    service().sendMessage(agentId, { requestId, content, whenBusy }),
+  async ({ agentId, ...message }) => {
+    try {
+      return await service().sendMessage(agentId, message)
+    } catch (error) {
+      if (error instanceof Error && error.message === 'stale_message_settings')
+        return 'stale' as const
+      throw error
+    }
+  },
 )
 
 /** Stop the agent's run and withdraw its queued input. */
@@ -132,9 +140,21 @@ export const resolveApproval = command(
     decision: v.picklist(['approve', 'deny']),
   }),
   async ({ agentId, approvalId, decision }) => {
-    const result = await service().resolveDeferredCall(agentId, { approvalId, decision })
-    void agentDetails(agentId).refresh()
-    return result
+    try {
+      const result = await service().resolveDeferredCall(agentId, { approvalId, decision })
+      void agentApprovals({ agentId }).refresh()
+      return result
+    } catch (error) {
+      if (error instanceof Error) {
+        if (
+          error.message === 'approval_not_pending:approved' ||
+          error.message === 'approval_not_pending:consumed'
+        )
+          return { state: 'approved' as const }
+        if (error.message === 'approval_not_pending:denied') return { state: 'denied' as const }
+      }
+      throw error
+    }
   },
 )
 
@@ -147,7 +167,8 @@ const ToolPolicySchema = v.picklist(['allow', 'ask', 'auto', 'deny'])
 export const saveSettings = command(
   v.object({
     agentId: AgentId,
-    expectedVersion: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    requestId: v.pipe(v.string(), v.uuid()),
+    expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     provider: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
     modelId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
     tools: v.pipe(
@@ -162,18 +183,26 @@ export const saveSettings = command(
       v.maxLength(256),
     ),
   }),
-  async ({ agentId, expectedVersion, ...edit }) => {
+  async ({ agentId, requestId, expectedVersion, ...edit }) => {
     const rpc = service()
-    const current = await rpc.getConfig(agentId)
-    if (current.version !== expectedVersion)
-      error(409, 'The settings changed elsewhere; reload them before saving')
-    const result = await rpc.updateConfig(agentId, {
-      requestId: crypto.randomUUID(),
-      expectedVersion,
-      settings: applyEdit(current.settings, edit),
-      comment: 'UI: model and tools',
-    })
-    void agentDetails(agentId).refresh()
-    return result
+    // Replays must reach updateConfig even when the original write already advanced the version.
+    const [base] = await rpc.configHistory(agentId, { before: expectedVersion + 1, limit: 1 })
+    if (base?.version !== expectedVersion) return 'conflict' as const
+    try {
+      return await rpc.updateConfig(agentId, {
+        requestId,
+        expectedVersion,
+        settings: applyEdit(base.settings, edit),
+        comment: 'UI: model and tools',
+      })
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('version_conflict:'))
+        return 'conflict' as const
+      if (error instanceof Error && error.message.startsWith('mcp_assignment_invalid:'))
+        return 'invalid-assignment' as const
+      if (error instanceof TypeError && (await rpc.getConfig(agentId)).version === expectedVersion)
+        return 'rejected' as const
+      throw error
+    }
   },
 )

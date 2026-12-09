@@ -51,7 +51,7 @@ describe('toCommand', () => {
     const client = request('client', JSON.stringify({ serverId: agentId }))
     expect(client.url).toContain('/cli/mcp/auth')
     expect(() => command(['mcp', 'bearer', 'argv-secret'])).toThrow()
-    expect(() => request('assign', '[]')).toThrow('MCP input must be an object')
+    expect(() => request('assign', '[]')).toThrow('MCP input must be a JSON object')
   })
   it('parses artifact commands and sends bytes as multipart rather than JSON strings', async () => {
     const upload = command(['artifacts', 'upload', 'assistant', '/tmp/image.png'], {
@@ -116,6 +116,24 @@ describe('toCommand', () => {
       JSON.stringify({ tools: [], requestId: 'generated' }),
     )
   })
+  it('requires an explicit tools request ID and its original positive version together', () => {
+    const args = ['tools', 'assistant']
+    expect(() => command(args, { 'request-id': 'edit' })).toThrow('together')
+    expect(() => command(args, { 'expected-version': '1' })).toThrow('together')
+    for (const version of ['', '0', '-1', '1.5', 'bogus', '9007199254740993'])
+      expect(() => command(args, { 'request-id': 'edit', 'expected-version': version })).toThrow(
+        '--expected-version',
+      )
+  })
+  it('accepts only a full agent UUID for retryable tools edits', () => {
+    const flags = { 'request-id': 'edit', 'expected-version': '1' }
+    for (const ref of ['assistant', agentId.slice(0, 18)])
+      expect(() => command(['tools', ref], flags)).toThrow('UUID')
+    expect(command(['tools', agentId], flags)).toMatchObject({
+      agentRef: agentId,
+      expectedVersion: 1,
+    })
+  })
   it('parses agent visibility, creation and credential management commands', () => {
     expect(command(['list'])).toEqual({ action: 'list' })
     expect(command(['create', 'second'], { name: 'Second agent' })).toEqual({
@@ -143,6 +161,12 @@ describe('toCommand', () => {
       credentialId: agentId,
     })
     expect(() => command(['credentials', 'add'], {})).toThrow()
+    expect(command(['credentials', 'add'], { provider: 'openrouter' })).toMatchObject({
+      provider: 'openrouter',
+    })
+    for (const provider of ['OpenAI', 'with space', 'a'.repeat(65)]) {
+      expect(() => command(['credentials', 'add'], { provider })).toThrow()
+    }
     expect(() => command(['credentials', 'login'], { provider: 'xai' })).toThrow()
   })
 
@@ -245,10 +269,10 @@ describe('toCommand', () => {
 
   it('reads a message with its request ID, steering, and event output', () => {
     expect(
-      command(['send', 'assistant', 'Hello'], { 'request-id': 'r1', steer: true, events: true }),
+      command(['send', agentId, 'Hello'], { 'request-id': 'r1', steer: true, events: true }),
     ).toEqual({
       action: 'send',
-      agentRef: 'assistant',
+      agentRef: agentId,
       message: { requestId: 'r1', content: 'Hello', whenBusy: 'steer' },
       events: true,
     })

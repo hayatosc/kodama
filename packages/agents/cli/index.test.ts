@@ -7,8 +7,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { Readable } from 'node:stream'
 import { text } from 'node:stream/consumers'
 import { join } from 'node:path'
+import { endpointToken } from '../src/testing/endpoint-token.ts'
 import { USAGE } from './command.ts'
 import { readLocalToken } from './token.ts'
 
@@ -151,46 +153,82 @@ describe('CLI entrypoint', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('logs in and registers OAuth before any seed, using a lazy installation identity', async () => {
-    const id = '019a0000-0000-7000-8000-000000000001'
-    fetchMock.mockImplementation(async (input) => {
-      const url = input instanceof Request ? input.url : input.toString()
-      if (url.endsWith('/credentials/installation')) return Response.json({ installId: id })
-      if (url.endsWith('/credentials/add')) return Response.json({ credentialId: id })
-      if (url.startsWith('https://auth.openai.com/'))
-        return Response.json({
-          access_token: 'oauth-only-access',
-          refresh_token: 'oauth-only-refresh',
-          id_token: 'test-id-token',
-          expires_in: 3600,
-          scope: 'openid chatgpt.tokens.use.direct',
-        })
-      throw new Error('Unexpected endpoint')
-    })
-    prompt.mockImplementation(async () => {
-      const message: unknown = vi
-        .mocked(console.error)
-        .mock.calls.find(
-          ([value]) => typeof value === 'string' && value.startsWith('Open in your browser:'),
-        )?.[0]
-      if (typeof message !== 'string') throw new Error('Missing authorization URL')
-      const url = new URL(message.replace('Open in your browser: ', ''))
-      expect(url.searchParams.get('ext_agent_host_id')).toBe(`urn:uuid:${id}`)
-      return `http://127.0.0.1:1455/auth/callback?code=test-code&state=${url.searchParams.get('state')}&client_id=issued-client`
-    })
-    await run('credentials', 'login', '--provider', 'openai')
-    expect(process.exitCode, JSON.stringify(vi.mocked(console.error).mock.calls)).toBeUndefined()
-    expect(fetchMock).toHaveBeenCalledWith(
-      'http://127.0.0.1:5173/cli/credentials/add',
-      expect.objectContaining({ body: expect.stringContaining('oauth_subscription') }),
-    )
-    expect(
-      fetchMock.mock.calls.some(([url]) =>
-        (url instanceof Request ? url.url : url.toString()).endsWith('/seed'),
-      ),
-    ).toBe(false)
-    expect(JSON.stringify(vi.mocked(console.log).mock.calls)).not.toContain('oauth-only-access')
-  })
+  it.each([
+    { type: 'bEaReR', accepted: true },
+    { type: 'Bearer', status: 201, accepted: false },
+    { type: 'Bearer', status: 202, accepted: false },
+    { type: 'Bearer', wrongNonce: true, accepted: false },
+    { type: undefined, accepted: false },
+    { type: 'MAC', accepted: false },
+    { type: 17, accepted: false },
+  ])(
+    'registers only a completed and bound Bearer grant (%j)',
+    async ({ type, accepted, status = 200, wrongNonce = false }) => {
+      const id = '019a0000-0000-7000-8000-000000000001'
+      let nonce: string | null = null
+      fetchMock.mockImplementation(async (input) => {
+        const url = input instanceof Request ? input.url : input.toString()
+        if (url.endsWith('/credentials/installation')) return Response.json({ installId: id })
+        if (url.endsWith('/credentials/add')) return Response.json({ credentialId: id })
+        if (url.startsWith('https://auth.openai.com/'))
+          return Response.json(
+            {
+              access_token: 'oauth-only-access',
+              token_type: type,
+              refresh_token: 'oauth-only-refresh',
+              id_token: endpointToken(wrongNonce ? 'other-login' : nonce, 'issued-client'),
+              expires_in: 3600,
+              scope: 'openid chatgpt.tokens.use.direct',
+            },
+            { status },
+          )
+        throw new Error('Unexpected endpoint')
+      })
+      prompt.mockImplementation(async () => {
+        const message: unknown = vi
+          .mocked(console.error)
+          .mock.calls.find(
+            ([value]) => typeof value === 'string' && value.startsWith('Open in your browser:'),
+          )?.[0]
+        if (typeof message !== 'string') throw new Error('Missing authorization URL')
+        const url = new URL(message.replace('Open in your browser: ', ''))
+        nonce = url.searchParams.get('nonce')
+        expect(nonce).toBeTruthy()
+        expect(url.searchParams.get('ext_agent_host_id')).toBe(`urn:uuid:${id}`)
+        return `http://127.0.0.1:1455/auth/callback?code=test-code&state=${url.searchParams.get('state')}&client_id=issued-client`
+      })
+      await run('credentials', 'login', '--provider', 'openai')
+      if (!accepted) {
+        expect(process.exitCode).toBe(1)
+        expect(
+          fetchMock.mock.calls.map(([url]) => (url instanceof Request ? url.url : url.toString())),
+        ).toEqual([
+          'http://127.0.0.1:5173/cli/credentials/installation',
+          'https://auth.openai.com/api/accounts/oauth/token',
+        ])
+        expect(console.error).toHaveBeenCalledWith(
+          'ChatGPT login failed [stage=token_exchange; category=invalid_token_response]. Start a fresh login.',
+        )
+        const output = JSON.stringify([
+          vi.mocked(console.error).mock.calls,
+          vi.mocked(console.log).mock.calls,
+        ])
+        expect(output).not.toMatch(/oauth-only-(?:access|refresh)/u)
+        return
+      }
+      expect(process.exitCode, JSON.stringify(vi.mocked(console.error).mock.calls)).toBeUndefined()
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://127.0.0.1:5173/cli/credentials/add',
+        expect.objectContaining({ body: expect.stringContaining('oauth_subscription') }),
+      )
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          (url instanceof Request ? url.url : url.toString()).endsWith('/seed'),
+        ),
+      ).toBe(false)
+      expect(JSON.stringify(vi.mocked(console.log).mock.calls)).not.toContain('oauth-only-access')
+    },
+  )
 
   it('registers an explicit environment key without printing it, even on a reflecting HTTP error', async () => {
     vi.stubEnv('CLI_TEST_KEY', 'private-test-api-key')
@@ -257,6 +295,65 @@ describe('CLI entrypoint', () => {
     expect(process.exitCode).toBeUndefined()
   })
 
+  it.each(['[]', '{"test-private-value"'])(
+    'rejects invalid MCP stdin locally without exposing it: %s',
+    async (input) => {
+      vi.spyOn(process.stdin, Symbol.asyncIterator).mockReturnValueOnce(
+        Readable.from([Buffer.from(input)])[Symbol.asyncIterator](),
+      )
+      await run('mcp', 'add')
+      expect(process.exitCode).toBe(1)
+      expect(console.error).toHaveBeenCalledExactlyOnceWith('MCP input must be a JSON object')
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('rejects malformed UTF-8 inside an otherwise valid MCP JSON string before fetch', async () => {
+    vi.spyOn(process.stdin, Symbol.asyncIterator).mockReturnValueOnce(
+      Readable.from([
+        Buffer.from('{"name":"private-fixture'),
+        Buffer.from([0xff]),
+        Buffer.from('"}'),
+      ])[Symbol.asyncIterator](),
+    )
+    await run('mcp', 'add')
+    expect(process.exitCode).toBe(1)
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('MCP input must be valid UTF-8')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('accepts 65536 raw MCP bytes with a UTF-8 character split across chunks', async () => {
+    const json = '{"name":"茶"}'
+    const bytes = Buffer.from(json + ' '.repeat(65_536 - Buffer.byteLength(json)))
+    const split = bytes.indexOf('茶') + 1
+    vi.spyOn(process.stdin, Symbol.asyncIterator).mockReturnValueOnce(
+      Readable.from([bytes.subarray(0, split), bytes.subarray(split)])[Symbol.asyncIterator](),
+    )
+    fetchMock.mockResolvedValue(Response.json({ ok: true }))
+    await run('mcp', 'add')
+    expect(process.exitCode).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ body: JSON.stringify({ name: '茶', operation: 'add' }) }),
+    )
+  })
+
+  it('stops on the first excess MCP byte without fetching or echoing stdin', async () => {
+    let readPastLimit = false
+    async function* chunks(): AsyncGenerator<Uint8Array, undefined> {
+      const json = '{"name":"茶-test-private-value"}'
+      yield Buffer.from(json + ' '.repeat(65_536 - Buffer.byteLength(json)))
+      yield Buffer.from(' ')
+      readPastLimit = true
+    }
+    vi.spyOn(process.stdin, Symbol.asyncIterator).mockReturnValueOnce(chunks())
+    await run('mcp', 'add')
+    expect(process.exitCode).toBe(1)
+    expect(readPastLimit).toBe(false)
+    expect(console.error).toHaveBeenCalledExactlyOnceWith('MCP request exceeds 64 KiB')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('reports connection failures', async () => {
     fetchMock.mockRejectedValue(new TypeError('fetch failed'))
     await run('seed')
@@ -274,9 +371,16 @@ describe('CLI entrypoint', () => {
     expect(process.exitCode).toBe(1)
   })
 
+  it.each(['assistant', '0190a8e2'])('rejects retryable sends to %s before HTTP', async (ref) => {
+    await run('send', ref, 'Hello', '--request-id', 'r1')
+    expect(process.exitCode).toBe(1)
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('UUID'))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('rejects a missing stream', async () => {
     fetchMock.mockResolvedValue(new Response(null))
-    await run('send', 'assistant', 'Hello', '--request-id', 'r1')
+    await run('send', 'assistant', 'Hello')
     expect(console.error).toHaveBeenCalledWith('Missing agent response stream')
     expect(process.exitCode).toBe(1)
   })
@@ -284,15 +388,16 @@ describe('CLI entrypoint', () => {
   it('sends the message and prints streamed events', async () => {
     const event = { type: 'submission', record: { status: 'done' } }
     fetchMock.mockResolvedValue(new Response(`data: ${JSON.stringify(event)}\n\n`))
-    await run('send', 'assistant', 'Hello', '--request-id', 'r1', '--steer', '--events')
+    const id = '0190a8e2-5f1c-7a3b-8c4d-123456789abc'
+    await run('send', id, 'Hello', '--request-id', 'r1', '--steer', '--events')
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://127.0.0.1:5173/cli/send/assistant',
+      `http://127.0.0.1:5173/cli/send/${id}`,
       expect.objectContaining({
         body: JSON.stringify({ requestId: 'r1', content: 'Hello', whenBusy: 'steer' }),
       }),
     )
     expect(writeMock).toHaveBeenCalledWith(`${JSON.stringify(event)}\n`)
-    expect(console.error).toHaveBeenCalledWith('Completed. History: pnpm agent snapshot assistant')
+    expect(console.error).toHaveBeenCalledWith(`Completed. History: pnpm agent snapshot ${id}`)
     expect(process.exitCode).toBeUndefined()
   })
 })

@@ -4,6 +4,7 @@
  * @module
  */
 import deleteMcpAssignmentsByServer from './delete_mcp_assignments_by_server.sql'
+import deleteUnassignedMcpGrants from './delete_unassigned_mcp_grants.sql'
 import getActiveWorkingAgent from './get_active_working_agent.sql'
 import getMcpAssignment from './get_mcp_assignment.sql'
 import getMcpCompletedOauthForRequest from './get_mcp_completed_oauth_for_request.sql'
@@ -26,16 +27,20 @@ import insertCommitMcpIntent from './insert_commit_mcp_intent.sql'
 import insertCommitMcpProposal from './insert_commit_mcp_proposal.sql'
 import insertCommitMcpServerRevision from './insert_commit_mcp_server_revision.sql'
 import insertCommitMcpServerState from './insert_commit_mcp_server_state.sql'
+import insertCommitMcpTransition from './insert_commit_mcp_transition.sql'
 import insertMcpAssignment from './insert_mcp_assignment.sql'
+import insertMcpCatalogNoticeCursor from './insert_mcp_catalog_notice_cursor.sql'
 import insertMcpCommit from './insert_mcp_commit.sql'
 import insertMcpDefinitionIgnore from './insert_mcp_definition_ignore.sql'
 import insertMcpIntentIgnore from './insert_mcp_intent_ignore.sql'
 import insertMcpProposal from './insert_mcp_proposal.sql'
 import insertMcpRequest from './insert_mcp_request.sql'
+import insertMcpRevocationCursor from './insert_mcp_revocation_cursor.sql'
 import insertMcpServer from './insert_mcp_server.sql'
 import insertMcpToolUpsert from './insert_mcp_tool_upsert.sql'
 import listMcpAssignmentAgentIds from './list_mcp_assignment_agent_ids.sql'
 import listMcpCatalogNotices from './list_mcp_catalog_notices.sql'
+import listMcpCatalogRecipientPage from './list_mcp_catalog_recipient_page.sql'
 import listMcpNoticeRecipients from './list_mcp_notice_recipients.sql'
 import listMcpRevocationRecipients from './list_mcp_revocation_recipients.sql'
 import listMcpServers from './list_mcp_servers.sql'
@@ -50,11 +55,11 @@ import updateFailExpiredMcpRequests from './update_fail_expired_mcp_requests.sql
 import updateMarkMcpRequestNotified from './update_mark_mcp_request_notified.sql'
 import updateMarkMcpServerStale from './update_mark_mcp_server_stale.sql'
 import updateMarkMcpToolsAbsent from './update_mark_mcp_tools_absent.sql'
+import updateInvalidMcpAttachment from './update_invalid_mcp_attachment.sql'
+import updateMcpDeliveryAttempt from './update_mcp_delivery_attempt.sql'
 import updateMcpRequestAwaitingOwnerAuth from './update_mcp_request_awaiting_owner_auth.sql'
 import updateMcpRequestDiscovered from './update_mcp_request_discovered.sql'
 import updateMcpRequestReady from './update_mcp_request_ready.sql'
-import updateMcpRequestRecoverFailed from './update_mcp_request_recover_failed.sql'
-import updateMcpRequestRecoverReady from './update_mcp_request_recover_ready.sql'
 import updateMcpServer from './update_mcp_server.sql'
 import updatePublishMcpServer from './update_publish_mcp_server.sql'
 import updateRecordMcpInspectionError from './update_record_mcp_inspection_error.sql'
@@ -62,6 +67,7 @@ import updateRecordMcpInspectionError from './update_record_mcp_inspection_error
 /** Typed SQL queries owned by `mcp/registration`. */
 export const queries = {
   deleteMcpAssignmentsByServer,
+  deleteUnassignedMcpGrants,
   getActiveWorkingAgent,
   getMcpAssignment,
   getMcpCompletedOauthForRequest,
@@ -84,16 +90,20 @@ export const queries = {
   insertCommitMcpProposal,
   insertCommitMcpServerRevision,
   insertCommitMcpServerState,
+  insertCommitMcpTransition,
   insertMcpAssignment,
+  insertMcpCatalogNoticeCursor,
   insertMcpCommit,
   insertMcpDefinitionIgnore,
   insertMcpIntentIgnore,
   insertMcpProposal,
   insertMcpRequest,
+  insertMcpRevocationCursor,
   insertMcpServer,
   insertMcpToolUpsert,
   listMcpAssignmentAgentIds,
   listMcpCatalogNotices,
+  listMcpCatalogRecipientPage,
   listMcpNoticeRecipients,
   listMcpRevocationRecipients,
   listMcpServers,
@@ -108,11 +118,11 @@ export const queries = {
   updateMarkMcpRequestNotified,
   updateMarkMcpServerStale,
   updateMarkMcpToolsAbsent,
+  updateInvalidMcpAttachment,
+  updateMcpDeliveryAttempt,
   updateMcpRequestAwaitingOwnerAuth,
   updateMcpRequestDiscovered,
   updateMcpRequestReady,
-  updateMcpRequestRecoverFailed,
-  updateMcpRequestRecoverReady,
   updateMcpServer,
   updatePublishMcpServer,
   updateRecordMcpInspectionError,

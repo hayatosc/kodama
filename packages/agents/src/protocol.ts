@@ -251,6 +251,8 @@ export interface SeedResult {
 export interface SendMessageRequest {
   requestId: string
   content: string
+  /** Reject new input unless this configuration is applied; receipt replays are unaffected. */
+  expectedVersion?: number
   /** Defaults to followUp; steer joins at tool boundaries; interrupt aborts active work first. */
   whenBusy?: 'followUp' | 'steer' | 'interrupt'
 }
@@ -339,11 +341,12 @@ export interface ScheduledTaskView {
 
 /** Filter by state; continue a listing with the previous page's `nextCursor`. */
 export interface ScheduledTaskQuery {
-  state?: ScheduledTaskState
+  /** `open` reads active and paused reservations together, bounded by their shared quota. */
+  state?: ScheduledTaskState | 'open'
   cursor?: string
 }
 
-/** At most 50 reservations in ID order. */
+/** Reservations in ID order, up to 50 per page or the 100 open reservations. */
 export interface ScheduledTaskPage {
   tasks: ScheduledTaskView[]
   nextCursor?: string
@@ -490,6 +493,13 @@ export interface SubscriptionLoginStart {
 export interface CredentialCoverage {
   credential: CredentialMetadata
   agents: string[]
+}
+
+/** A confirmed revocation, or the new affected set the operator must review before another attempt. */
+export interface ReviewedCredentialRevocation {
+  credentialId: string
+  status: 'revoked' | 'coverage_changed'
+  affectedAgents: string[]
 }
 
 /** Token counters and catalog amounts of one usage bucket. */

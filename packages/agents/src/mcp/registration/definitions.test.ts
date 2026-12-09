@@ -59,11 +59,14 @@ describe('MCP definitions', () => {
     expect(result.definition.inputSchema).toBe(inputSchema)
   })
 
-  it('rejects unsupported output schemas even when inputs are supported', async () => {
-    expect(
-      (await inspectMcpTool({ ...definition, outputSchema: { type: 'object', $ref: '#' } }))
-        .rejection,
-    ).toBe('unsupported_definition')
+  it.each([
+    { type: 'object', $ref: '#' },
+    { type: 'string' },
+    { type: 'array', items: { type: 'string' } },
+  ])('retains unsupported output schemas without admitting them: %j', async (outputSchema) => {
+    const result = await inspectMcpTool({ ...definition, outputSchema })
+    expect(result.rejection).toBe('unsupported_definition')
+    expect(result.definition.outputSchema).toBe(outputSchema)
   })
 
   it('bounds recursive schema depth', () => {

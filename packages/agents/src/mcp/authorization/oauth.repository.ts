@@ -47,6 +47,11 @@ export async function insertMcpOAuthClientRegistering(
   await queries.insertMcpOauthClientRegistering.run(db, params)
 }
 
+/** Remove only this caller's registration claim when DCR is known not to have created a client. */
+export async function deleteRegisteringMcpOAuthClient(db: ManagementDb, registrationId: string) {
+  await queries.deleteRegisteringMcpOauthClient.run(db, { registrationId })
+}
+
 /** Prepare a statement marking a dynamic OAuth client registration ready. */
 export function updateMcpOAuthClientReadyStatement(
   db: ManagementDb,
@@ -59,8 +64,8 @@ export function updateMcpOAuthClientReadyStatement(
 export async function markMcpOAuthClientFailed(
   db: ManagementDb,
   registrationId: string,
-): Promise<void> {
-  await queries.updateMcpOauthClientFailed.run(db, { registrationId })
+): Promise<number> {
+  return runChanges(db, queries.updateMcpOauthClientFailed, { registrationId })
 }
 
 /** Prepare an insert statement for a single-use PKCE authorization transaction. */
@@ -95,13 +100,22 @@ export async function findPendingMcpOAuthTransaction(
   )
 }
 
+/** Read the committed callback result after an uncertain completion acknowledgement. */
+export async function findCompletedMcpOAuthResult(db: ManagementDb, transactionId: string) {
+  return (await queries.getCompletedMcpOauthResult.run(db, { transactionId })) ?? undefined
+}
+
 /** Atomically claim a pending OAuth callback transaction once. */
 export async function claimMcpOAuthTransaction(
   db: ManagementDb,
   transactionId: string,
   status: string,
 ): Promise<number> {
-  return runChanges(db, queries.updateClaimMcpOauthTransaction, { status, transactionId })
+  return runChanges(db, queries.updateClaimMcpOauthTransaction, {
+    status,
+    transactionId,
+    now: Date.now(),
+  })
 }
 
 /** Prepare a statement marking a PKCE transaction completed with its issued credential ID. */
