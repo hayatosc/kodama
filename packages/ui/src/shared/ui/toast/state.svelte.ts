@@ -5,6 +5,7 @@
  * @module
  */
 
+import { tick } from 'svelte'
 import { announce } from '#shared/lib/announce.js'
 
 /** A toast's look: `success` and `destructive` add an icon in that color. */
@@ -77,6 +78,10 @@ export function listToasts(): readonly Toast[] {
 /**
  * Shows a toast in the current Toaster, or holds it until the open modal dialog closes.
  *
+ * A dialog torn down by its parent does not fire `close`. A held toast is offered to the next
+ * Toaster after the following flush, which is when that dialog has left the document. A dialog
+ * that stays open keeps the toast held.
+ *
  * @returns The toast's id, for {@link dismissToast}.
  */
 export function toast(title: string, options: ToastOptions = {}): string {
@@ -92,6 +97,7 @@ export function toast(title: string, options: ToastOptions = {}): string {
   }
   toasts.push(item)
   if (item.host) announceToast(item)
+  else void tick().then(() => rehostToasts())
   return item.id
 }
 

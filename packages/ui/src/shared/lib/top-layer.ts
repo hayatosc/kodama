@@ -35,6 +35,16 @@ export function supportsTopLayerExit(): boolean {
 }
 
 /**
+ * Whether `animation` still has time to run. A zero-length animation's `finished` promise can
+ * stay pending, and waiting on it holds the dialog open.
+ */
+function stillRunning(animation: Animation): boolean {
+  if (animation.playState === 'finished' || animation.playState === 'idle') return false
+  const duration = animation.effect?.getComputedTiming().duration
+  return typeof duration === 'number' && duration > 0
+}
+
+/**
  * Closes a dialog with its exit transition. Where the top layer cannot hold the element during
  * the transition, `data-closing` plays it while the dialog is still open, and the dialog closes
  * once its animations settle (at most two seconds later).
@@ -43,7 +53,7 @@ export async function closeDialog(dialog: HTMLDialogElement): Promise<void> {
   if (!dialog.open) return
   if (!supportsTopLayerExit()) {
     dialog.setAttribute('data-closing', '')
-    const animations = dialog.getAnimations({ subtree: true })
+    const animations = dialog.getAnimations({ subtree: true }).filter(stillRunning)
     if (animations.length > 0) {
       await Promise.race([
         Promise.allSettled(animations.map((animation) => animation.finished)),
