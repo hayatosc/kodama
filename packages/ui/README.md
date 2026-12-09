@@ -20,7 +20,10 @@ Run these from `packages/ui`:
 - `pnpm build-storybook`: build the static Storybook into `storybook-static/`.
 - `pnpm typecheck`: run `svelte-kit sync` and `rsvelte-check --tsgo`.
 - `pnpm typecheck:compat`: run the same UI check when CI checks agents with `tsc`.
-- `pnpm test`: run the unit tests.
+- `pnpm test`: run the unit tests in Node.
+- `pnpm test:storybook`: render every story in headless Chromium, styled by `vite.config.ts`, and
+  run its `play` function (the screens' interaction tests) and the axe accessibility check. It needs
+  Playwright's Chromium (`pnpm exec playwright install chromium`).
 
 Format from the repository root with `pnpm format` (Vite+ formats all files including `.svelte`).
 
@@ -217,7 +220,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   (colors, type, layout) sit next to `src/shared/styles/tokens.css`.
   `src/app/Introduction.mdx` is Storybook's opening page.
 - `.storybook/`: the toolbar switches `data-theme` between light and dark, and `main.ts` aliases
-  the stand-ins above.
+  the stand-ins above. `vitest.config.ts` runs the stories as the `storybook` test project through
+  `@storybook/addon-vitest`, beside the `unit` project.
 
 ## Svelte tooling (rsvelte)
 
