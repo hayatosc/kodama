@@ -109,12 +109,21 @@ export async function runSpec(spec) {
   return ok
 }
 
-function changedFiles(base) {
+/**
+ * Files this commit changed relative to `base`. The three-dot diff starts at
+ * the merge base, so commits that landed on the base branch after the fork
+ * are not treated as changes in the pull request.
+ *
+ * @param {string} base
+ * @param {string} [cwd]
+ * @returns {string[]}
+ */
+export function changedFiles(base, cwd = root) {
   if (!/^[0-9a-f]{40}$/.test(base)) {
     throw new Error(`Refusing to diff against an unexpected base: ${base}`)
   }
-  const output = execFileSync('git', ['diff', '--name-only', base, 'HEAD'], {
-    cwd: root,
+  const output = execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], {
+    cwd,
     encoding: 'utf8',
   })
   return output.split('\n').filter((line) => line.length > 0)

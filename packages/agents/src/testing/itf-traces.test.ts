@@ -138,15 +138,20 @@ function quintTrace(
     ...(model.noInvariant ? ['--no-invariant'] : []),
   ]
   return new Promise((resolve, reject) => {
-    execFile(quint, args, { cwd: root, encoding: 'utf8' }, (error, _stdout, stderr) => {
+    execFile(quint, args, { cwd: root, encoding: 'utf8' }, (error, stdout, stderr) => {
       if (error) {
-        const detail = stderr.trim()
+        const detail = `${stdout}${stderr}`.trim()
         reject(new Error(detail.length > 0 ? detail : error.message))
         return
       }
-      const file = readFileSync(join(directory, `${seed}_0.itf.json`), 'utf8')
-      const document: unknown = JSON.parse(file)
-      resolve({ seed, steps: readItf(document) })
+      try {
+        const file = readFileSync(join(directory, `${seed}_0.itf.json`), 'utf8')
+        const document: unknown = JSON.parse(file)
+        resolve({ seed, steps: readItf(document) })
+      } catch (caught) {
+        const message = caught instanceof Error ? caught.message : String(caught)
+        reject(new Error(`quint trace seed ${seed}: ${message}`))
+      }
     })
   })
 }

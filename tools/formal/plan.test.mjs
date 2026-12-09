@@ -6,9 +6,13 @@
  */
 
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { selectSpecs, specForPath } from './plan.mjs'
-import { commandArgs } from './run.mjs'
+import { changedFiles, commandArgs } from './run.mjs'
 import { specs } from './specs.mjs'
 
 /** @type {Record<string, string[][]>} */
@@ -396,4 +400,30 @@ void test('push and the nightly schedule run every spec', () => {
   assert.deepEqual(selectSpecs('push', ['packages/ui/src/app.svelte']).specs, every)
   assert.deepEqual(selectSpecs('schedule', []).specs, every)
   assert.equal(selectSpecs('schedule', []).empty, false)
+})
+
+void test('a pull request behind its base diffs only its own commits', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'quint-plan-'))
+  const git = (args) => execFileSync('git', args, { cwd: directory, encoding: 'utf8' })
+  git(['init', '-q', '-b', 'main'])
+  git(['config', 'user.email', 'quint-plan@example.com'])
+  git(['config', 'user.name', 'quint-plan'])
+  writeFileSync(join(directory, 'shared.sql'), 'select 1;\n')
+  git(['add', 'shared.sql'])
+  git(['commit', '-q', '-m', 'base'])
+  git(['checkout', '-q', '-b', 'pr'])
+  writeFileSync(join(directory, 'alarm.qnt'), 'module alarm {}\n')
+  git(['add', 'alarm.qnt'])
+  git(['commit', '-q', '-m', 'spec'])
+  git(['checkout', '-q', 'main'])
+  writeFileSync(join(directory, 'shared.sql'), 'select 2;\n')
+  git(['add', 'shared.sql'])
+  git(['commit', '-q', '-m', 'main moves'])
+  const base = git(['rev-parse', 'HEAD']).trim()
+  git(['checkout', '-q', 'pr'])
+  try {
+    assert.deepEqual(changedFiles(base, directory), ['alarm.qnt'])
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })
