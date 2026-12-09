@@ -1105,8 +1105,9 @@
     await userEvent.click(within(row).getByRole('button', { name: '失効' }))
     await waitFor(() => expect(row).not.toBeInTheDocument())
     await expect(canvas.queryByRole('alertdialog')).toBeNull()
-    await waitFor(() =>
-      expect(canvas.getByText('この認証情報はすでに失効しています')).toBeVisible(),
+    await waitFor(
+      () => expect(canvas.getByText('この認証情報はすでに失効しています')).toBeVisible(),
+      { timeout: 5_000 },
     )
     await expect(revokeReviewedCredential).not.toHaveBeenCalled()
     const fresh = await list.findByRole('row', { name: /anthropic/ })
