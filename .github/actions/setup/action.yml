@@ -6,16 +6,18 @@ inputs:
     required: true
   dependencies:
     description: >
-      workspace installs every project and runs the supply-chain check.
+      workspace installs every project. With policy-cache reuse, the
+      supply-chain check runs when the verdict is missing.
       quint installs the root package only, which is what the spec runner needs,
       and requires a verdict saved by a full install.
     required: false
     default: workspace
   policy-cache:
     description: >
-      save records this install's lockfile verdict after a fresh policy check.
-      restore requires that verdict and does not check the lockfile again.
-      Empty always runs the check and leaves the verdict uncached.
+      reuse restores pnpm's lockfile verdict and, on a miss, runs the
+      supply-chain check as part of the install and saves the new verdict.
+      require restores a verdict and fails if it is missing. Empty always
+      runs the check and leaves the verdict uncached.
     required: false
     default: ''
   policy-cache-key:
@@ -40,9 +42,9 @@ runs:
             ;;
         esac
         case "$POLICY_CACHE" in
-          ''|save|restore) ;;
+          ''|reuse|require) ;;
           *)
-            echo "policy-cache must be save, restore, or empty" >&2
+            echo "policy-cache must be reuse, require, or empty" >&2
             exit 1
             ;;
         esac
@@ -50,12 +52,12 @@ runs:
           echo "policy-cache-key is required when policy-cache is set" >&2
           exit 1
         fi
-        if [ "$DEPENDENCIES" = quint ] && [ "$POLICY_CACHE" != restore ]; then
-          echo "the quint install restores a verdict from a full install" >&2
+        if [ "$DEPENDENCIES" = quint ] && [ "$POLICY_CACHE" != require ]; then
+          echo "the quint install requires a verdict from a full install" >&2
           exit 1
         fi
-        if [ "$DEPENDENCIES" = workspace ] && [ "$POLICY_CACHE" = restore ]; then
-          echo "a full install records the verdict; it does not restore one" >&2
+        if [ "$DEPENDENCIES" = workspace ] && [ "$POLICY_CACHE" = require ]; then
+          echo "a full install records the verdict; it does not require a saved one" >&2
           exit 1
         fi
     # Node.js and pnpm come from mise.toml.
@@ -70,9 +72,10 @@ runs:
         key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
         restore-keys: pnpm-store-${{ runner.os }}-
     # pnpm records a passing supply-chain check in this file, keyed by the lockfile
-    # contents. A later install of the same lockfile reuses it instead of scanning
-    # every entry again. The file is a few kilobytes. The rest of the pnpm cache is
-    # registry metadata and is not cached.
+    # contents and the policy. A later install of the same lockfile reuses it instead
+    # of scanning every entry again. The file is a few kilobytes. The rest of the
+    # pnpm metadata cache is not stored. A miss still runs the check inside
+    # `pnpm install --frozen-lockfile`.
     - name: Locate the lockfile verdict
       id: policy-verdict
       if: inputs.policy-cache != ''
@@ -82,20 +85,13 @@ runs:
         mkdir -p "$dir"
         echo "file=${dir}/lockfile-verified.jsonl" >> "$GITHUB_OUTPUT"
     - name: Restore the lockfile verdict
-      if: inputs.policy-cache == 'restore'
+      id: policy-restore
+      if: inputs.policy-cache != ''
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.policy-verdict.outputs.file }}
         key: ${{ inputs.policy-cache-key }}
-        fail-on-cache-miss: true
-    # A restored verdict would make this install skip the check. The job that saves
-    # the verdict is the one that has to perform it.
-    - name: Drop a local lockfile verdict
-      if: inputs.policy-cache == 'save'
-      shell: bash
-      env:
-        FILE: ${{ steps.policy-verdict.outputs.file }}
-      run: rm -f "$FILE"
+        fail-on-cache-miss: ${{ inputs.policy-cache == 'require' }}
     - name: Install dependencies
       shell: bash
       env:
@@ -116,16 +112,11 @@ runs:
           echo "missing lockfile verdict at $FILE" >&2
           exit 1
         fi
-    - name: Check for a saved lockfile verdict
-      id: policy-lookup
-      if: inputs.policy-cache == 'save'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        lookup-only: true
-        path: ${{ steps.policy-verdict.outputs.file }}
-        key: ${{ inputs.policy-cache-key }}
+    # Several jobs can miss at once. Only one save of a key succeeds; the others
+    # already ran the check, and the saved verdict is the one the next run reuses.
     - name: Save the lockfile verdict
-      if: inputs.policy-cache == 'save' && steps.policy-lookup.outputs.cache-hit != 'true'
+      if: inputs.policy-cache == 'reuse' && steps.policy-restore.outputs.cache-hit != 'true'
+      continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.policy-verdict.outputs.file }}

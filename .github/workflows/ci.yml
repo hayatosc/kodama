@@ -32,6 +32,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          policy-cache: reuse
+          # Same key as the test shards and the Quint jobs.
+          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       - name: Typecheck compatibility (tsc)
         run: pnpm typecheck:compat
       - name: Lint
@@ -44,9 +47,23 @@ jobs:
       - name: Test UI
         working-directory: packages/ui
         run: pnpm test
+      # The browser archive is the small part of this step. On run 48349260374,
+      # `playwright install --with-deps` spent 16:28:54–16:31:23 in apt, upgrading
+      # libraries the runner image already had, and 16:31:24–16:31:33 downloading
+      # Chromium. Story tests do not compare screenshots, so the apt upgrade is
+      # not part of the check. The cache key is the Playwright package version.
+      - name: Resolve the Playwright version
+        id: playwright
+        working-directory: packages/ui
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Restore Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium for story tests
         working-directory: packages/ui
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install chromium
       - name: Test stories
         working-directory: packages/ui
         run: pnpm test:storybook
@@ -70,6 +87,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          policy-cache: reuse
+          # Same key as the static job and the Quint jobs.
+          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       - name: Test
         working-directory: packages/agents
         run: pnpm test --shard=${{ matrix.shard }}/4
@@ -79,11 +99,14 @@ jobs:
   # it touches, and any shared, SQL, or workflow change runs every spec.
   # tools/formal/run.mjs is the command list.
   #
-  # One setup job runs the full install, including the supply-chain check, and
-  # saves pnpm's lockfile verdict. Spec legs restore that verdict and install
-  # the root package only. Static and test keep calling the setup action with
-  # no cache input, so they still run the check themselves. The nightly
-  # workflow skips static and test, and the setup job is the check there.
+  # A warm lockfile verdict lets every install skip the supply-chain scan.
+  # The verdict is pnpm's own record that this lockfile and policy passed.
+  # The cache key includes the lockfile, pnpm-workspace.yaml, and package.json,
+  # so a policy or lockfile change is a miss, and the miss runs
+  # `pnpm install --frozen-lockfile`, which scans every entry. Static, test,
+  # and a Quint setup job (only on a miss) all do that install. The nightly
+  # workflow skips static and test, so a nightly miss is checked by Quint setup.
+  # Spec legs restore the verdict and install the root package only.
   quint-plan:
     name: Quint plan
     runs-on: ubuntu-latest
@@ -107,10 +130,37 @@ jobs:
           node --test tools/formal/plan.test.mjs
           node tools/formal/run.mjs plan >> "$GITHUB_OUTPUT"
 
-  quint-setup:
-    name: Quint setup
+  quint-cache:
+    name: Quint verdict
     needs: quint-plan
     if: needs.quint-plan.outputs.empty == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      hit: ${{ steps.lookup.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare the verdict lookup
+        run: mkdir -p "$RUNNER_TEMP/pnpm-policy-lookup"
+      - name: Look up the lockfile verdict
+        id: lookup
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: true
+          path: ${{ runner.temp }}/pnpm-policy-lookup
+          # Same key as the setup action's policy-cache-key.
+          key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
+
+  quint-setup:
+    name: Quint setup
+    needs: [quint-plan, quint-cache]
+    if: >-
+      needs.quint-plan.result == 'success' &&
+      needs.quint-plan.outputs.empty == 'false' &&
+      needs.quint-cache.result == 'success' &&
+      needs.quint-cache.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -120,14 +170,22 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          policy-cache: save
-          # Keep this key identical to the one on the spec legs.
+          policy-cache: reuse
+          # Same key as the spec legs.
           policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
 
   quint:
     name: Quint (${{ matrix.spec }})
-    needs: [quint-plan, quint-setup]
-    if: needs.quint-plan.outputs.empty == 'false'
+    needs: [quint-plan, quint-cache, quint-setup]
+    if: >-
+      !cancelled() &&
+      needs.quint-plan.result == 'success' &&
+      needs.quint-plan.outputs.empty == 'false' &&
+      needs.quint-cache.result == 'success' &&
+      (
+        needs.quint-setup.result == 'success' ||
+        (needs.quint-setup.result == 'skipped' && needs.quint-cache.outputs.hit == 'true')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -142,19 +200,20 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           dependencies: quint
-          policy-cache: restore
-          # Keep this key identical to the one on Quint setup.
+          policy-cache: require
+          # Same key as Quint setup.
           policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       - name: Check ${{ matrix.spec }}
         run: node tools/formal/run.mjs run "${{ matrix.spec }}"
 
   # Keeps a single status for branch protection: it passes only when every job above passed.
   # A pull request that touches no spec skips Quint; that skip is success only when the plan
-  # said the matrix was empty. The nightly run is the Quint jobs themselves.
+  # said the matrix was empty. A warm verdict cache skips Quint setup. The nightly run is the
+  # Quint jobs themselves.
   check:
     name: Check and build
     if: always() && github.event_name != 'schedule'
-    needs: [static, test, quint-plan, quint-setup, quint]
+    needs: [static, test, quint-plan, quint-cache, quint-setup, quint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -163,23 +222,32 @@ jobs:
           STATIC: ${{ needs.static.result }}
           TEST: ${{ needs.test.result }}
           PLAN: ${{ needs.quint-plan.result }}
+          CACHE: ${{ needs.quint-cache.result }}
+          HIT: ${{ needs.quint-cache.outputs.hit }}
           SETUP: ${{ needs.quint-setup.result }}
           QUINT: ${{ needs.quint.result }}
           QUINT_EMPTY: ${{ needs.quint-plan.outputs.empty }}
         run: |
           if [ "$STATIC" != success ] || [ "$TEST" != success ] || [ "$PLAN" != success ]; then
-            echo "static=$STATIC test=$TEST plan=$PLAN setup=$SETUP quint=$QUINT"
+            echo "static=$STATIC test=$TEST plan=$PLAN cache=$CACHE setup=$SETUP quint=$QUINT"
             exit 1
           fi
           if [ "$QUINT_EMPTY" = true ]; then
-            if [ "$QUINT" = skipped ] && [ "$SETUP" = skipped ]; then
+            if [ "$CACHE" = skipped ] && [ "$SETUP" = skipped ] && [ "$QUINT" = skipped ]; then
               exit 0
             fi
-            echo "expected an empty plan to skip setup and quint (setup=$SETUP quint=$QUINT)"
+            echo "expected an empty plan to skip quint (cache=$CACHE setup=$SETUP quint=$QUINT)"
             exit 1
           fi
-          if [ "$SETUP" = success ] && [ "$QUINT" = success ]; then
+          if [ "$CACHE" != success ] || [ "$QUINT" != success ]; then
+            echo "cache=$CACHE hit=$HIT setup=$SETUP quint=$QUINT"
+            exit 1
+          fi
+          if [ "$SETUP" = success ]; then
             exit 0
           fi
-          echo "setup=$SETUP quint=$QUINT empty=$QUINT_EMPTY"
+          if [ "$SETUP" = skipped ] && [ "$HIT" = true ]; then
+            exit 0
+          fi
+          echo "setup=$SETUP hit=$HIT quint=$QUINT"
           exit 1
