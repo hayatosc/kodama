@@ -89,9 +89,9 @@ export async function keepSubscriptionCredential(
 }
 
 /**
- * Give up `claimId`'s claim before the code is sent, unless it was taken over or kept tokens.
- * A recorded post stays: a refusal deletes it on its own, and a post that may have spent the code
- * is abandoned.
+ * Give up `claimId`'s claim before the code is sent, unless it was taken over, kept tokens, or
+ * abandoned. A recorded post stays: a refusal deletes it on its own, and a post that may have
+ * spent the code is abandoned.
  */
 export async function releaseSubscriptionLogin(
   db: ManagementDb,

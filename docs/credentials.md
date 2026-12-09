@@ -104,8 +104,9 @@ data, until `putCredential` succeeds and the row is deleted.
   over neither deletes the new claim nor overwrites it.
 - The holder records `posted_at` immediately before sending the code. `exchange_started_at` is
   earlier, so a start that runs out of time still releases the claim: nothing was sent.
-  `delete_subscription_login_claim` matches the claim only while `posted_at` is null. A post that
-  may have spent the code cannot be deleted and retried; that finish records `abandoned_at`.
+  `delete_subscription_login_claim` matches the claim only while `posted_at` and `abandoned_at` are
+  null, so a post that may have spent the code cannot be deleted and retried. That finish records
+  `abandoned_at`.
   Keeping the tokens also matches the claim and refuses a row whose `abandoned_at` is set.
 - An exchange the provider refused with a 4xx answer issued no tokens, so it deletes the claim
   with `delete_subscription_login_refusal`, which requires `posted_at`, and the operator can try

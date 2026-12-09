@@ -8,7 +8,7 @@
 // in the order finishSubscriptionLogin runs them.
 // Takeover requires a stale claim that has not started an exchange and has not kept tokens.
 // exchange_started_at is recorded before the post, so a start that runs out of time can still
-// release. posted_at is the post. The generic delete requires it to be null. A provider refusal
+// release. posted_at is the post. The generic delete requires it and abandoned_at to be null. A refusal
 // that did not spend the code uses the refusal delete. A post that may have spent the code is
 // sealed or abandoned, and is not deleted.
 // REPAIR is that policy. The historical module is the old SQL: the generic delete ignores the

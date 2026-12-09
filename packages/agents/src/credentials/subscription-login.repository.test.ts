@@ -54,6 +54,18 @@ it('does not keep tokens once the login is abandoned', async () => {
   expect((await findSubscriptionLogin(management, requestId))?.sealedCredential ?? null).toBeNull()
 })
 
+it('does not release a claim abandoned before the post was recorded', async () => {
+  const { requestId, claimId } = await claimed()
+  expect(
+    await startSubscriptionExchange(management, { requestId, claimId, startedAt: claimedAt + 1 }),
+  ).toBe(true)
+  await abandonSubscriptionLogin(management, { requestId, claimId, at: claimedAt + 2 })
+  await releaseSubscriptionLogin(management, requestId, claimId)
+  const row = await findSubscriptionLogin(management, requestId)
+  expect(row?.postedAt).toBeNull()
+  expect(row?.abandonedAt).toBe(claimedAt + 2)
+})
+
 it('does not release a claim after the authorization code was posted', async () => {
   const { requestId, claimId } = await claimed()
   const startedAt = claimedAt + 1
