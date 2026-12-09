@@ -142,14 +142,21 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Prepare the verdict lookup
-        run: mkdir -p "$RUNNER_TEMP/pnpm-policy-lookup"
+      # The cache version includes the path, so this has to be the same file the
+      # setup action saves. A different path is a miss even when the key matches.
+      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+      - name: Locate the lockfile verdict
+        id: verdict
+        run: |
+          dir="$(pnpm cache path --silent)"
+          mkdir -p "$dir"
+          echo "file=${dir}/lockfile-verified.jsonl" >> "$GITHUB_OUTPUT"
       - name: Look up the lockfile verdict
         id: lookup
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           lookup-only: true
-          path: ${{ runner.temp }}/pnpm-policy-lookup
+          path: ${{ steps.verdict.outputs.file }}
           # Same key as the setup action's policy-cache-key.
           key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
 
