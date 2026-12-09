@@ -4,7 +4,7 @@
  * @module
  */
 import { describe, expect, it } from 'vite-plus/test'
-import { oauthScopeTokens, oauthScopeWithinGrant } from './oauth-http.ts'
+import { oauthScopeTokens, oauthScopeWithinGrant, validOAuthScopeList } from './oauth-http.ts'
 
 /** A token is a maximal run of non-whitespace. A space is a separator, not a token. */
 function scopeWords(scope: string): string[] {
@@ -38,6 +38,15 @@ describe('OAuth scope tokens', () => {
 
   it('drops empty tokens for every surrounding-space combination', () => {
     for (const scope of scopes) expect(oauthScopeTokens(scope)).toEqual(scopeWords(scope))
+  })
+
+  it('rejects a challenge scope that contains an empty or illegal token', () => {
+    expect(validOAuthScopeList('read write')).toBe(true)
+    expect(validOAuthScopeList('read  write')).toBe(false)
+    expect(validOAuthScopeList(' read')).toBe(false)
+    expect(validOAuthScopeList('read\twrite')).toBe(false)
+    expect(validOAuthScopeList('read"write')).toBe(false)
+    expect(oauthScopeTokens('read  write')).toEqual(['read', 'write'])
   })
 
   it('accepts a returned scope only when every token was granted', () => {

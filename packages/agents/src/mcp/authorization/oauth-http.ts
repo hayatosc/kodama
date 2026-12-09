@@ -298,6 +298,18 @@ export function oauthScopeWithinGrant(granted: string, returned: string | undefi
   return oauthScopeTokens(returned).every((token) => allowed.has(token))
 }
 
+const oauthScopeToken = /^[\x21\x23-\x5b\x5d-\x7e]+$/u
+
+/**
+ * Whether `scope` is RFC 6749 §3.3 scope-tokens separated by a single space.
+ *
+ * @remarks An empty token is invalid here. `oauthScopeTokens` drops empty tokens from a token
+ * response; a challenge that contains one is not a scope list.
+ */
+export function validOAuthScopeList(scope: string): boolean {
+  return scope.split(' ').every((token) => oauthScopeToken.test(token))
+}
+
 const tokenSchema = v.looseObject({
   access_token: v.pipe(v.string(), v.minLength(1), v.maxLength(16_384), v.regex(/^[\x21-\x7e]+$/u)),
   token_type: v.pipe(

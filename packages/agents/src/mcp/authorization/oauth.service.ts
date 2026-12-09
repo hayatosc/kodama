@@ -21,6 +21,7 @@ import {
   mcpLoopbackRedirect,
   oauthScopeWithinGrant,
   registerMcpOAuthClient,
+  validOAuthScopeList,
 } from './oauth-http.ts'
 import {
   claimMcpOAuthTransaction,
@@ -153,12 +154,11 @@ export async function startMcpOAuth(
   const signal = AbortSignal.timeout(10_000)
   const discovered = await discoverMcpOAuth(server.endpoint, selectedIssuer, signal)
   const scope = requestedScope ?? discovered.challengedScope ?? ''
-  // RFC 6749 §3.3 scope-tokens; never present arbitrary challenge text as requested permission.
+  // Never present arbitrary challenge text as a requested permission.
   if (
     requestedScope === undefined &&
     scope &&
-    (scope.length > 2_048 ||
-      !scope.split(' ').every((token) => /^[\x21\x23-\x5b\x5d-\x7e]+$/u.test(token)))
+    (scope.length > 2_048 || !validOAuthScopeList(scope))
   )
     throw new Error('mcp_auth_discovery_failed')
   const metadata = discovered.metadata
