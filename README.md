@@ -228,7 +228,7 @@ are empty, except in `vite dev`.
 ```sh
 pnpm dev:agents                        # the agents Worker, in one terminal
 pnpm --filter @kodama/ui dev           # the UI; its binding finds the agents Worker locally
-pnpm --filter @kodama/ui run deploy        # build and deploy kodama-ui (set the Access vars in packages/ui/wrangler.jsonc first)
+pnpm --filter @kodama/ui run deploy    # build and deploy kodama-ui (set the Access vars in packages/ui/wrangler.jsonc first)
 ```
 
 The workspace (`/`) lists the registry, follows every working agent's `subscribe` events over one

@@ -134,6 +134,17 @@ A registered subscription records its issued client ID in `subscription_clients`
 kept with the sealed tokens, so a registration retried from them records it too; failing to record
 it is logged and leaves the credential without a record.
 
+### The CLI login patch
+
+`pnpm agent credentials login --provider openai` runs Pi's own loopback login, so the same checks
+are applied to Pi through [`patches/pi-ai-1.2.0-chatgpt-login.patch`](../patches/pi-ai-1.2.0-chatgpt-login.patch)
+(`patchedDependencies` in `pnpm-workspace.yaml`). It edits Pi's built `dist` file: a callback must
+carry each of `state`, `code`, `client_id` and `error` at most once and never a code with an
+error; the token request refuses redirects and any status but 200; and the token response must be
+a Bearer grant whose ID token names the issuer, the issued client, an unexpired time and the
+login's nonce. The patch pins Pi 1.2.0 exactly. When Pi ships these checks, or on any Pi upgrade,
+drop or regenerate it with `pnpm patch @earendil-works/pi-ai`.
+
 ## OAuth refresh contract
 
 The runtime follows [RFC 6749 §§5.1, 5.2 and 6](https://www.rfc-editor.org/rfc/rfc6749.html),
