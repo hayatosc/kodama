@@ -109,13 +109,33 @@ export function rehostToasts(): void {
   }
 }
 
+/** Exit timers, so a story change can cancel one instead of leaving it to fire later. */
+const exitTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+/**
+ * Removes every toast at once and cancels its exit timer. Story navigation drops that timer, so
+ * waiting for it leaves the previous toast on screen, and a timer that does fire deletes the next
+ * story's toast.
+ */
+export function clearToasts(): void {
+  for (const timer of exitTimers.values()) clearTimeout(timer)
+  exitTimers.clear()
+  toasts.splice(0, toasts.length)
+}
+
 /** Plays a toast's exit, then removes it. */
 export function dismissToast(id: string): void {
   const item = toasts.find((candidate) => candidate.id === id)
   if (!item || item.closing) return
   item.closing = true
-  setTimeout(() => {
-    const index = toasts.findIndex((candidate) => candidate.id === id)
-    if (index >= 0) toasts.splice(index, 1)
-  }, EXIT_MS)
+  const pending = exitTimers.get(id)
+  if (pending !== undefined) clearTimeout(pending)
+  exitTimers.set(
+    id,
+    setTimeout(() => {
+      exitTimers.delete(id)
+      const index = toasts.findIndex((candidate) => candidate.id === id)
+      if (index >= 0) toasts.splice(index, 1)
+    }, EXIT_MS),
+  )
 }

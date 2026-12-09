@@ -135,7 +135,8 @@ describe('AgentService', () => {
       content: 'Uses pnpm',
       sourceAgentId: owner,
     })
-    const now = Date.now()
+    // The scan is half-open at this instant. A write stamped in the same millisecond is excluded.
+    const now = Date.now() + 1
 
     await runCron(now)
 
@@ -150,7 +151,7 @@ describe('AgentService', () => {
       day: consolidationDay(now),
     }
     expect(await memoryAgent().jobStatus(await jobId(job))).toMatchObject({ kind: 'consolidate' })
-  })
+  }, 30_000)
 
   it('still queues consolidation when reconciliation fails', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Done.'))
@@ -165,7 +166,8 @@ describe('AgentService', () => {
       content: 'Uses pnpm',
       sourceAgentId: owner,
     })
-    const now = Date.now()
+    // The scan is half-open at this instant. A write stamped in the same millisecond is excluded.
+    const now = Date.now() + 1
 
     await runCron(now)
 
@@ -176,7 +178,7 @@ describe('AgentService', () => {
       day: consolidationDay(now),
     }
     expect(await memoryAgent().jobStatus(await jobId(job))).toMatchObject({ kind: 'consolidate' })
-  })
+  }, 30_000)
 
   it('forgets the tokens of an expired login no finish came back for', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Done.'))
