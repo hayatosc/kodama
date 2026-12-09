@@ -24,7 +24,7 @@ Tests moved to Node retain their existing assertions and mocks. Production code 
 | ---------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------- |
 | CLI command/request conversion and stream parsing                      | Node    | Standard JavaScript, Fetch, streams and FormData                                  |
 | Native CLI and OAuth callback listener                                 | Node    | Local filesystem, processes or actual loopback HTTP                               |
-| Cron and schedule normalization                                        | Node    | The application imports the shared Temporal ponyfill, not workerd-native Temporal |
+| Cron and schedule normalization                                        | workerd | Native `Temporal` from the `temporal` compatibility flag                          |
 | Envelope crypto, refresh HTTP, validation and pure helpers             | Node    | Standard Web Crypto, mocked Fetch and pure functions                              |
 | Memory evidence construction and skill validation                      | Node    | No storage access; storage imports are type-only                                  |
 | Search/provider HTTP fixtures, URL and search-result normalization     | Node    | Standard Fetch with mocked external services                                      |

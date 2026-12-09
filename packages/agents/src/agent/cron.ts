@@ -2,8 +2,6 @@
  * @see docs/agents.md — Scheduled tasks
  * @module
  */
-import { Temporal } from '../lib/temporal.ts'
-
 /** Sorted allowed values; Sunday is normalized to zero after expanding ranges and steps. */
 export interface CronFields {
   minutes: number[]

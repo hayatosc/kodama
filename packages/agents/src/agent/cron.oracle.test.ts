@@ -2,7 +2,6 @@
  * Minute-walk oracle for `cronTime` across DST gaps, overlaps, and 30-minute offsets.
  * @module
  */
-import { Temporal } from '../lib/temporal.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { cronTime, parseCron } from './cron.ts'
 import type { CronFields } from './cron.ts'

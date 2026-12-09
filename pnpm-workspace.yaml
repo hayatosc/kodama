@@ -25,6 +25,9 @@ overrides:
   '@sveltejs/vite-plugin-svelte': npm:@rsvelte/vite-plugin-svelte@0.5.3
   vite@*: 'catalog:'
   vitest@*: 'catalog:'
+  # workerd 1.20261019.1 and earlier reject the `temporal` flag. 1.20261207.1
+  # exposes Temporal when that flag is set, or by default from 2026-12-01.
+  workerd: 1.20261207.1
 patchedDependencies:
   '@earendil-works/pi-ai@1.2.0': patches/pi-ai-1.2.0-chatgpt-login.patch
 peerDependencyRules:

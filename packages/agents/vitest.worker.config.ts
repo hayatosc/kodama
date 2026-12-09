@@ -104,6 +104,9 @@ export default defineConfig({
     cloudflareTest({
       experimental: { newConfig: true },
       miniflare: {
+        // The test worker does not inherit cloudflare.config.ts flags. `temporal`
+        // matches production: workerd 1.20261207.1, off until date 2026-12-01.
+        compatibilityFlags: ['temporal'],
         bindings: {
           CREDENTIAL_KEK_V1: 'MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=',
           TEST_MIGRATIONS: migrations,

@@ -1,4 +1,4 @@
-/** Calendar policy and IANA timezone regressions through the shared Temporal ponyfill. @module */
+/** Calendar policy and IANA timezone regressions through native Temporal. @module */
 import { describe, expect, it } from 'vite-plus/test'
 import { latestAtOrBefore, nextAfter, normalizeSchedule, scheduleDate } from './schedule-spec.ts'
 
