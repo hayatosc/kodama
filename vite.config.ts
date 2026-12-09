@@ -218,7 +218,15 @@ export default defineConfig({
       {
         files: ['packages/agents/src/mcp/authorization/oauth-http.ts'],
         rules: {
-          'no-restricted-properties': 'off',
+          'no-restricted-properties': [
+            'error',
+            {
+              object: 'response',
+              property: 'ok',
+              message:
+                'Compare response.status with the status this call accepts (200 for metadata and tokens, 201 for registration). response.ok is true for every 2xx, which accepted non-200 discovery metadata.',
+            },
+          ],
         },
       },
       {
