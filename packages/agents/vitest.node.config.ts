@@ -30,6 +30,7 @@ export const nodeTestFiles = [
   'src/tools/web/search-result.test.ts',
   'src/tools/web/search.test.ts',
   'src/tools/web/url.test.ts',
+  'src/tools/web/url.oracle.test.ts',
   'src/validation.test.ts',
 ]
 
