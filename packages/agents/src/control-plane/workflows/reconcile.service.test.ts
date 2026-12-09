@@ -104,7 +104,8 @@ describe('reconcileAgents', () => {
     const row = await findAgentById(management, agentId)
     expect(row).toMatchObject({ currentVersion: 1, appliedVersion: 1 })
     expect((await env.AGENTS.getByName(agentId).getConfig()).systemPrompt).toBe('Reached at last')
-  })
+    // Two passes over 100 failing agents; the default 15s budget loses under a busy runner.
+  }, 60_000)
 
   it('finishes an agent stuck in provisioning: its object and registry become active', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})

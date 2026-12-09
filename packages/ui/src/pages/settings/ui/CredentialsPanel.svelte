@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { reasonOf } from '#shared/lib/failure.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -50,7 +51,12 @@
   let secret = $state('')
   let registering = $state(false)
   const review = createRevokeReview({ coverage: readCoverage }, () => {
-    void credentialReads.refresh().then(() => {
+    void credentialReads.refresh().then(async () => {
+      await tick()
+      // This confirm dialog has no Toaster. Close it before the toast, or the toast is held for a
+      // dialog that the row removal can discard without a close event.
+      for (const dialog of document.querySelectorAll('dialog[role="alertdialog"]'))
+        if (dialog instanceof HTMLDialogElement && dialog.open) dialog.close()
       toast('この認証情報はすでに失効しています', {
         description: '登録済みの認証情報をもう一度確認してください。',
       })
