@@ -1065,6 +1065,10 @@
       credentialId: credentialIds.openai,
       reviewedAgents: [ids.kodama, ids.research, ids.writer],
     })
+    // The command's completion refreshes the shared credential list. Leaving it in flight lets
+    // that refresh land in a later story, after that story has pointed the list at a replacement,
+    // and the row disappears before its already-revoked toast can be shown.
+    await canvas.findByText('失効させました')
   }}
 >
   {@render screen()}
@@ -1122,6 +1126,7 @@
       credentialId: replacement.credentialId,
       reviewedAgents: [],
     })
+    await canvas.findByText('失効させました')
   }}
 >
   {@render screen()}
