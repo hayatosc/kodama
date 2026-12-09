@@ -13,6 +13,7 @@ export const nodeTestFiles = [
   'src/agent/cron.test.ts',
   'src/agent/cron.oracle.test.ts',
   'src/agent/schedule-spec.test.ts',
+  'src/agent/schedule-spec.oracle.test.ts',
   'src/credentials/encryption.test.ts',
   'src/credentials/local-login.test.ts',
   'src/credentials/refresh.test.ts',
