@@ -25,3 +25,5 @@ quint run tools/formal/alarm/alarm.qnt --main alarm_dropping --backend rust --ma
 `quint verify --backend veil` is local only. One check of `alarm` explored 22 states and reported no violation. That checks this model of the claim rules, not that the product spec is the right one.
 
 `alarm_dropping` clears the pending deadline on retry. CI expects that run to exit 1 and to print `Invariant violated`.
+
+<!-- CI probe: select only this spec. -->
