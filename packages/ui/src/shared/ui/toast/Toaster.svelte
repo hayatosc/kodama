@@ -24,14 +24,30 @@
 
   const shown = $derived(listToasts().filter((item) => item.host !== null && item.host === ref))
 
-  // An attachment can miss the update that first fills `shown`. The region then stays closed,
-  // and the toast is in the document but hidden from queries.
+  // Opening can throw while a dialog is still entering the top layer. Retry once on the next
+  // frame; otherwise the region stays closed and the toast is hidden from queries.
   $effect(() => {
     const element = ref
     if (!element?.isConnected) return
-    const open = element.matches(':popover-open')
-    if (shown.length > 0 && !open) element.showPopover()
-    if (shown.length === 0 && open) element.hidePopover()
+    const open = (): void => {
+      if (element.isConnected && shown.length > 0 && !element.matches(':popover-open'))
+        element.showPopover()
+    }
+    if (shown.length === 0) {
+      if (element.matches(':popover-open')) element.hidePopover()
+      return
+    }
+    try {
+      open()
+    } catch {
+      requestAnimationFrame(() => {
+        try {
+          open()
+        } catch {
+          // The region stays closed. The next toast run tries again.
+        }
+      })
+    }
   })
 
   const releaseOnDialogClose: Attachment<HTMLElement> = () => {
