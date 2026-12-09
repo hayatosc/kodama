@@ -78,6 +78,12 @@ jobs:
   # Push and the nightly schedule run every spec. A pull request runs the specs
   # it touches, and any shared, SQL, or workflow change runs every spec.
   # tools/formal/run.mjs is the command list.
+  #
+  # One setup job runs the full install, including the supply-chain check, and
+  # saves pnpm's lockfile verdict. Spec legs restore that verdict and install
+  # the root package only. Static and test keep calling the setup action with
+  # no cache input, so they still run the check themselves. The nightly
+  # workflow skips static and test, and the setup job is the check there.
   quint-plan:
     name: Quint plan
     runs-on: ubuntu-latest
@@ -101,9 +107,26 @@ jobs:
           node --test tools/formal/plan.test.mjs
           node tools/formal/run.mjs plan >> "$GITHUB_OUTPUT"
 
+  quint-setup:
+    name: Quint setup
+    needs: quint-plan
+    if: needs.quint-plan.outputs.empty == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          policy-cache: save
+          # Keep this key identical to the one on the spec legs.
+          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
+
   quint:
     name: Quint (${{ matrix.spec }})
-    needs: quint-plan
+    needs: [quint-plan, quint-setup]
     if: needs.quint-plan.outputs.empty == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -118,6 +141,10 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          dependencies: quint
+          policy-cache: restore
+          # Keep this key identical to the one on Quint setup.
+          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       - name: Check ${{ matrix.spec }}
         run: node tools/formal/run.mjs run "${{ matrix.spec }}"
 
@@ -127,7 +154,7 @@ jobs:
   check:
     name: Check and build
     if: always() && github.event_name != 'schedule'
-    needs: [static, test, quint-plan, quint]
+    needs: [static, test, quint-plan, quint-setup, quint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -136,18 +163,23 @@ jobs:
           STATIC: ${{ needs.static.result }}
           TEST: ${{ needs.test.result }}
           PLAN: ${{ needs.quint-plan.result }}
+          SETUP: ${{ needs.quint-setup.result }}
           QUINT: ${{ needs.quint.result }}
           QUINT_EMPTY: ${{ needs.quint-plan.outputs.empty }}
         run: |
           if [ "$STATIC" != success ] || [ "$TEST" != success ] || [ "$PLAN" != success ]; then
-            echo "static=$STATIC test=$TEST plan=$PLAN quint=$QUINT"
+            echo "static=$STATIC test=$TEST plan=$PLAN setup=$SETUP quint=$QUINT"
             exit 1
           fi
-          if [ "$QUINT" = success ]; then
+          if [ "$QUINT_EMPTY" = true ]; then
+            if [ "$QUINT" = skipped ] && [ "$SETUP" = skipped ]; then
+              exit 0
+            fi
+            echo "expected an empty plan to skip setup and quint (setup=$SETUP quint=$QUINT)"
+            exit 1
+          fi
+          if [ "$SETUP" = success ] && [ "$QUINT" = success ]; then
             exit 0
           fi
-          if [ "$QUINT" = skipped ] && [ "$QUINT_EMPTY" = true ]; then
-            exit 0
-          fi
-          echo "quint=$QUINT empty=$QUINT_EMPTY"
+          echo "setup=$SETUP quint=$QUINT empty=$QUINT_EMPTY"
           exit 1
