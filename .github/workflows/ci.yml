@@ -80,11 +80,12 @@ jobs:
           quint test tools/formal/oauth-scope/scope.qnt --main oauth_scope
           quint run tools/formal/oauth-scope/scope.qnt --main oauth_scope --backend rust --max-samples 200 --max-steps 8 --seed 1
           set +e
-          quint run tools/formal/oauth-scope/scope.qnt --main oauth_scope_historical --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant paddingIsNotEscalation
+          historical_output=$(quint run tools/formal/oauth-scope/scope.qnt --main oauth_scope_historical --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant paddingIsNotEscalation 2>&1)
           historical_status=$?
           set -e
-          if [ "$historical_status" -ne 1 ]; then
-            echo "expected a padded scope to violate paddingIsNotEscalation (exit 1), got $historical_status"
+          printf '%s\n' "$historical_output"
+          if [ "$historical_status" -ne 1 ] || ! printf '%s\n' "$historical_output" | grep -q 'Invariant violated'; then
+            echo "expected paddingIsNotEscalation to be violated (exit 1 and 'Invariant violated'), got $historical_status"
             exit 1
           fi
 
