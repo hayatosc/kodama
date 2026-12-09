@@ -141,9 +141,9 @@
     ),
   }}
   play={async ({ canvas }) => {
-    await expect(canvas.getByText('mailer · 承認待ち')).toBeVisible()
-    await expect(canvas.getByText('assistant · 承認待ち')).toBeVisible()
-    await expect(canvas.queryByText('Kodama · 承認待ち')).not.toBeInTheDocument()
+    await expect(canvas.getByText('· mailer · 承認待ち')).toBeVisible()
+    await expect(canvas.getByText('· assistant · 承認待ち')).toBeVisible()
+    await expect(canvas.queryByText('· Kodama · 承認待ち')).not.toBeInTheDocument()
   }}
 />
 

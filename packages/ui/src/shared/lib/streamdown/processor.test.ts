@@ -31,6 +31,21 @@ describe('markdownToHast', () => {
     expect(find(tree, 'a')[0]?.properties['href']).toBe('https://example.com/')
   })
 
+  test('labels a task checkbox with its item text, not the nested list', () => {
+    const tree = markdownToHast('- [ ] 親\n  - [x] 子', new Set())
+    const labels = find(tree, 'label')
+    expect(labels).toHaveLength(2)
+    const [parent, child] = labels
+    expect(parent?.children[0]).toMatchObject({ tagName: 'input' })
+    expect(find(parent ?? tree, 'ul')).toHaveLength(0)
+    expect(find(child ?? tree, 'input')[0]?.properties).toMatchObject({ checked: true })
+  })
+
+  test('leaves out a heading that has no text yet', () => {
+    expect(find(markdownToHast('###', new Set()), 'h3')).toHaveLength(0)
+    expect(find(markdownToHast('### 見出し', new Set()), 'h3')).toHaveLength(1)
+  })
+
   test('keeps the fence language and meta on the code element', () => {
     const [code] = find(markdownToHast('```ts title=a.ts\nconst a = 1\n```', new Set()), 'code')
     expect(code?.properties).toMatchObject({ className: ['language-ts'], metastring: 'title=a.ts' })

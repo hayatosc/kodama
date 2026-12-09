@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
-  import type { Attachment } from 'svelte/attachments'
   import type { HTMLTableAttributes } from 'svelte/elements'
 
   let {
@@ -16,21 +16,6 @@
      */
     label: string
   } = $props()
-
-  /**
-   * Makes the area a Tab stop only while the table overflows it, so a keyboard can scroll what a
-   * pointer can, and a table that fits adds no stop that does nothing.
-   */
-  const focusableWhileScrolling: Attachment<HTMLDivElement> = (area) => {
-    const update = (): void => {
-      if (area.scrollWidth > area.clientWidth) area.tabIndex = 0
-      else area.removeAttribute('tabindex')
-    }
-    const observer = new ResizeObserver(update)
-    observer.observe(area)
-    if (area.firstElementChild) observer.observe(area.firstElementChild)
-    return () => observer.disconnect()
-  }
 
   /**
    * Chrome leaves a control that is already partly in view where it is when it takes focus, so a

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ShieldQuestionMark } from '@lucide/svelte'
+  import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { APPROVAL_STATE_WORDS, formatArguments, formatDeadline } from '../model/approval.js'
@@ -40,6 +41,7 @@
   </h3>
   <p class="text-sm text-muted-foreground">{call.reason}</p>
   <pre
+    {@attach focusableWhileScrolling}
     class="mono-sm m-0 max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap">{formatArguments(
       call.argumentsJson,
     )}</pre>

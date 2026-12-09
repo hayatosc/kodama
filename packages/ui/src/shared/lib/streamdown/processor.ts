@@ -3,7 +3,8 @@
  * pipeline (Apache-2.0, see `LICENSE` here): remark-parse and remark-gfm, the fence's meta string
  * kept on the code element, remark-rehype with raw HTML allowed, rehype-raw to parse that HTML,
  * rehype-sanitize with GitHub's schema, and rehype-harden. Footnote and heading IDs get the
- * sanitizer's `user-content-` prefix once, not twice, and in-page links follow them.
+ * sanitizer's `user-content-` prefix once, not twice, and in-page links follow them. A task
+ * item's checkbox is labelled by its text, and a heading with no text yet is left out.
  *
  * @module
  */
@@ -17,7 +18,7 @@ import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified, type Plugin } from 'unified'
 import { visit } from 'unist-util-visit'
-import type { Root } from 'hast'
+import type { Element, ElementContent, Root } from 'hast'
 import type { Root as MarkdownRoot } from 'mdast'
 
 const CLOBBER_PREFIX = 'user-content-'
@@ -93,6 +94,50 @@ function rehypeFragmentTargets() {
   }
 }
 
+/** The elements that end a task item's own text: its nested list or a following block. */
+const TASK_TEXT_END = new Set(['ul', 'ol', 'p', 'div', 'pre', 'blockquote', 'table'])
+
+function isCheckbox(node: ElementContent): boolean {
+  return (
+    node.type === 'element' && node.tagName === 'input' && node.properties['type'] === 'checkbox'
+  )
+}
+
+function hasText(node: ElementContent): boolean {
+  if (node.type === 'text') return node.value.trim() !== ''
+  return node.type === 'element' && (node.tagName === 'img' || node.children.some(hasText))
+}
+
+/**
+ * Wraps each checkbox and the text after it in a label, so the checkbox has a name, and drops
+ * headings without text, which `###` is while the rest of its line streams in.
+ */
+function rehypeAccessibleText() {
+  return (tree: Root) => {
+    visit(tree, 'element', (node, index, parent) => {
+      if (/^h[1-6]$/.test(node.tagName) && !node.children.some(hasText)) {
+        if (parent === undefined || index === undefined) return
+        parent.children.splice(index, 1)
+        return index
+      }
+      if (node.tagName === 'label') return
+      const start = node.children.findIndex(isCheckbox)
+      if (start < 0) return
+      const after = node.children.findIndex(
+        (child, i) => i > start && child.type === 'element' && TASK_TEXT_END.has(child.tagName),
+      )
+      const end = after < 0 ? node.children.length : after
+      const label: Element = {
+        type: 'element',
+        tagName: 'label',
+        properties: {},
+        children: node.children.slice(start, end),
+      }
+      node.children.splice(start, end - start, label)
+    })
+  }
+}
+
 const processor = unified()
   .use(remarkParse)
   .use(remarkGfm)
@@ -108,6 +153,7 @@ const processor = unified()
     allowedProtocols: ['*'],
     allowDataImages: true,
   })
+  .use(rehypeAccessibleText)
 
 function decodeCharacterReferences(text: string): string {
   return text.replace(
