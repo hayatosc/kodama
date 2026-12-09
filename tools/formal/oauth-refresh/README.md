@@ -28,6 +28,6 @@ quint run tools/formal/oauth-refresh/refresh.qnt --main oauth_refresh --backend 
 quint run tools/formal/oauth-refresh/refresh.qnt --main oauth_refresh_unfenced --backend rust --max-samples 200 --max-steps 8 --seed 1 --invariant terminalClearsLease
 ```
 
-`quint verify --backend veil` is local only. That checks this model of the guards, not that the product spec is the right one.
+`quint verify --backend veil` is local only. One check of `oauth_refresh` explored 27 states and reported no violation. That checks this model of the guards, not that the product spec is the right one.
 
 `oauth_refresh_unfenced` drops `status = 'active'` from `claim`. CI expects that run to exit 1 and to print `Invariant violated`.
