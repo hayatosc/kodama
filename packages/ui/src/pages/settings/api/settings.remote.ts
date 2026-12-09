@@ -11,6 +11,7 @@ import { command, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { isServiceRefusal } from '#shared/lib/failure.js'
+import { isRecord } from '#shared/lib/record.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { HISTORY_PAGE, isSlug } from '../model/admin.js'
 import type { AgentSettings, UsageQuery } from '@kodama/agents/protocol'
@@ -108,10 +109,7 @@ export const moveAgent = command(
 )
 
 /** A JSON object; `AgentService` validates it as settings. */
-const SettingsObject = v.custom<AgentSettings>(
-  (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
-  'Settings must be a JSON object',
-)
+const SettingsObject = v.custom<AgentSettings>(isRecord, 'Settings must be a JSON object')
 
 /** Write edited settings as a new version on top of `expectedVersion`. */
 export const writeConfig = command(

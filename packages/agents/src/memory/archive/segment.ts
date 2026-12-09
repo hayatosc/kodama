@@ -6,6 +6,7 @@
  * @module
  */
 import type { EntryRecord } from '@earendil-works/pi-durable'
+import { isRecord } from '../../lib/record.ts'
 import { SEARCH_VERSION, storedSearchText } from '../../lib/search-text.ts'
 import { entryText } from '../transcript.ts'
 import { sha256Hex } from '../../lib/hash.ts'
@@ -71,10 +72,6 @@ export function segmentId(agentId: string, first: number, last: number): string 
 /** A segment's R2 key prefix: `archive/<agentId>/<first>-<last>`. */
 export function segmentPrefix(agentId: string, first: number, last: number): string {
   return `archive/${segmentId(agentId, first, last)}`
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** Narrow a parsed record to the fields `entryText` reads. */
