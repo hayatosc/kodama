@@ -7,9 +7,9 @@
  *
  * @module
  */
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vite-plus/test'
@@ -85,44 +85,86 @@ const models: {
   },
 ]
 
-function generate(model: (typeof models)[number]): ItfTrace[] {
-  const directory = mkdtempSync(join(tmpdir(), 'kodama-itf-'))
-  return model.seeds.map((seed) => {
-    const pattern = join(directory, `${seed}_{seq}.itf.json`)
-    execFileSync(
-      quint,
-      [
-        'run',
-        model.spec,
-        '--main',
-        model.main,
-        '--backend',
-        'rust',
-        '--max-steps',
-        '12',
-        '--seed',
-        String(seed),
-        '--n-traces',
-        '1',
-        '--mbt',
-        '--out-itf',
-        pattern,
-        '--verbosity',
-        '0',
-        ...(model.noInvariant ? ['--no-invariant'] : []),
-      ],
-      { cwd: root, stdio: 'pipe' },
-    )
-    const file = readFileSync(join(directory, `${seed}_0.itf.json`), 'utf8')
-    const document: unknown = JSON.parse(file)
-    return { seed, steps: readItf(document) }
+/**
+ * Runs `fn` over `items` with at most `limit` calls in flight, preserving order.
+ * Each ITF seed is a separate Quint process. Startup, not the simulator, is the
+ * cost, and the seeds do not share files.
+ */
+async function mapPool<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = []
+  let next = 0
+  async function worker(): Promise<void> {
+    while (next < items.length) {
+      const index = next
+      next += 1
+      const item = items[index]
+      if (item === undefined) return
+      results[index] = await fn(item)
+    }
+  }
+  const workers = Math.min(Math.max(1, limit), items.length)
+  await Promise.all(Array.from({ length: workers }, () => worker()))
+  return results
+}
+
+function quintTrace(
+  model: (typeof models)[number],
+  seed: number,
+  directory: string,
+): Promise<ItfTrace> {
+  const pattern = join(directory, `${seed}_{seq}.itf.json`)
+  const args = [
+    'run',
+    model.spec,
+    '--main',
+    model.main,
+    '--backend',
+    'rust',
+    '--max-steps',
+    '12',
+    '--seed',
+    String(seed),
+    '--n-traces',
+    '1',
+    '--mbt',
+    '--out-itf',
+    pattern,
+    '--verbosity',
+    '0',
+    ...(model.noInvariant ? ['--no-invariant'] : []),
+  ]
+  return new Promise((resolve, reject) => {
+    execFile(quint, args, { cwd: root, encoding: 'utf8' }, (error, stdout, stderr) => {
+      if (error) {
+        const detail = `${stdout}${stderr}`.trim()
+        reject(new Error(detail.length > 0 ? detail : error.message))
+        return
+      }
+      try {
+        const file = readFileSync(join(directory, `${seed}_0.itf.json`), 'utf8')
+        const document: unknown = JSON.parse(file)
+        resolve({ seed, steps: readItf(document) })
+      } catch (caught) {
+        const message = caught instanceof Error ? caught.message : String(caught)
+        reject(new Error(`quint trace seed ${seed}: ${message}`))
+      }
+    })
   })
+}
+
+async function generate(model: (typeof models)[number]): Promise<ItfTrace[]> {
+  const directory = mkdtempSync(join(tmpdir(), 'kodama-itf-'))
+  return mapPool(model.seeds, availableParallelism(), (seed) => quintTrace(model, seed, directory))
 }
 
 describe('Quint ITF traces', () => {
   for (const model of models) {
-    it(`matches the committed ${model.name} traces`, () => {
-      const generated = generate(model)
+    it(`matches the committed ${model.name} traces`, async () => {
+      const generated = await generate(model)
       const path = join(traces, `${model.name}.json`)
       if (process.env.UPDATE_ITF === '1') {
         writeFileSync(path, `${JSON.stringify(generated, null, 2)}\n`)
