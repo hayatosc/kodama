@@ -118,6 +118,18 @@ jobs:
           quint typecheck tools/formal/subscription-login/login.qnt
           quint test tools/formal/subscription-login/login.qnt
           quint run tools/formal/subscription-login/login.qnt --backend rust --max-samples 400 --max-steps 12 --seed 1
+          quint typecheck tools/formal/approval/approval.qnt
+          quint test tools/formal/approval/approval.qnt --main approval
+          quint run tools/formal/approval/approval.qnt --main approval --backend rust --max-samples 400 --max-steps 8 --seed 1
+          set +e
+          approval_output=$(quint run tools/formal/approval/approval.qnt --main approval_ungranted --backend rust --max-samples 200 --max-steps 6 --seed 1 --invariant grantedConsume 2>&1)
+          approval_status=$?
+          set -e
+          printf '%s\n' "$approval_output"
+          if [ "$approval_status" -ne 1 ] || ! printf '%s\n' "$approval_output" | grep -q 'Invariant violated'; then
+            echo "expected grantedConsume to be violated (exit 1 and 'Invariant violated'), got $approval_status"
+            exit 1
+          fi
 
   # Keeps a single status for branch protection: it passes only when every job above passed.
   check:
