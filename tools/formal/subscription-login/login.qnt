@@ -2,13 +2,20 @@
 //
 // The actions are the predicates in
 // packages/agents/src/credentials/queries/insert_subscription_login_claim.sql,
-// update_subscription_login_exchange.sql, update_subscription_login_credential.sql,
-// delete_subscription_login_claim.sql, and update_subscription_login_abandon.sql,
+// update_subscription_login_exchange.sql, update_subscription_login_posted.sql,
+// update_subscription_login_credential.sql, delete_subscription_login_claim.sql,
+// delete_subscription_login_refusal.sql, and update_subscription_login_abandon.sql,
 // in the order finishSubscriptionLogin runs them.
 // Takeover requires a stale claim that has not started an exchange and has not kept tokens.
-// A post the provider refused without spending the code deletes the row, so a later finish
-// can post again. A post that may have spent the code is sealed or abandoned, and is not deleted.
-module subscription_login {
+// exchange_started_at is recorded before the post, so a start that runs out of time can still
+// release. posted_at is the post. The generic delete requires it and abandoned_at to be null. A refusal
+// that did not spend the code uses the refusal delete. A post that may have spent the code is
+// sealed or abandoned, and is not deleted.
+// REPAIR is that policy. The historical module is the old SQL: the generic delete ignores the
+// post, and keeping tokens ignores abandoned_at.
+module login_logic {
+  const REPAIR: bool
+
   var holder: bool
   var stale: bool
   var recorded: bool
@@ -113,9 +120,12 @@ module subscription_login {
     spentPosts' = spentPosts + 1,
   }
 
-  /// Delete the row before a spent post. A refused post uses the same delete.
+  /// Delete the row before a spent post. A refused post uses the same delete in the model;
+  /// the SQL splits that refusal into its own statement once posted_at is set.
+  /// The historical module drops `not(spent)`, so a spent post can be deleted and posted again.
   action releaseUnsent: bool = all {
-    holder and not(sealed) and not(spent),
+    holder and not(sealed),
+    not(REPAIR) or not(spent),
     holder' = false,
     stale' = false,
     recorded' = false,
@@ -141,16 +151,17 @@ module subscription_login {
     spentPosts' = spentPosts,
   }
 
-  /// Keep the tokens under the same claim.
+  /// Keep the tokens under the same claim. The historical module also keeps an abandoned login.
   action seal: bool = all {
-    spent and holder and not(sealed) and not(abandoned),
+    spent and holder and not(sealed),
+    not(REPAIR) or not(abandoned),
     holder' = holder,
     stale' = stale,
     recorded' = recorded,
     sent' = sent,
     spent' = spent,
     sealed' = true,
-    abandoned' = false,
+    abandoned' = abandoned,
     posts' = posts,
     spentPosts' = spentPosts,
   }
@@ -176,6 +187,14 @@ module subscription_login {
 
   /// A sealed login counts that one spent post.
   invariant noSecondPost = not(recorded and sealed) or spentPosts == 1
+}
+
+module subscription_login_historical {
+  import login_logic(REPAIR = false).*
+}
+
+module subscription_login {
+  import login_logic(REPAIR = true).*
 
   run sealOnceTest = init.then(claim).then(recordStart).then(sendSpent).then(seal).then(all {
     assert(sealed),

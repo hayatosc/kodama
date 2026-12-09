@@ -16,6 +16,8 @@ export interface SubscriptionLoginRow {
   claimedAt: number
   /** When the holder started exchanging the code; no other finish may exchange it after. */
   exchangeStartedAt: number | null
+  /** When the holder sent the authorization code. A release after this refuses. */
+  postedAt: number | null
   /** When the holder gave the login up after an exchange whose outcome it cannot know. */
   abandonedAt: number | null
   /** The exchanged tokens, sealed; absent until the exchange succeeds. */
@@ -50,7 +52,7 @@ export async function findSubscriptionLogin(
 }
 
 /**
- * Record that `claimId` starts exchanging the code, which spends it.
+ * Record that `claimId` starts exchanging the code. Takeover stops. The code is not sent yet.
  *
  * @returns Whether `claimId` still held the claim; if not, it must not exchange.
  */
@@ -62,9 +64,22 @@ export async function startSubscriptionExchange(
 }
 
 /**
+ * Record that `claimId` is sending the authorization code.
+ *
+ * @returns Whether `claimId` still held the claim and the post was recorded. The code must not be
+ *   sent when this is false.
+ */
+export async function markSubscriptionCodePosted(
+  db: ManagementDb,
+  params: { requestId: string; claimId: string; postedAt: number },
+): Promise<boolean> {
+  return (await queries.updateSubscriptionLoginPosted.run(db, params)) !== null
+}
+
+/**
  * Keep the sealed tokens an exchange returned, so registration can be retried without it.
  *
- * @returns Whether `claimId` still held the claim and the tokens were kept.
+ * @returns Whether `claimId` still held an unabandoned claim and the tokens were kept.
  */
 export async function keepSubscriptionCredential(
   db: ManagementDb,
@@ -73,13 +88,29 @@ export async function keepSubscriptionCredential(
   return (await queries.updateSubscriptionLoginCredential.run(db, params)) !== null
 }
 
-/** Give up `claimId`'s claim after its exchange failed, unless it was taken over or kept tokens. */
+/**
+ * Give up `claimId`'s claim before the code is sent, unless it was taken over, kept tokens, or
+ * abandoned. A recorded post stays: a refusal deletes it on its own, and a post that may have
+ * spent the code is abandoned.
+ */
 export async function releaseSubscriptionLogin(
   db: ManagementDb,
   requestId: string,
   claimId: string,
 ): Promise<void> {
   await queries.deleteSubscriptionLoginClaim.run(db, { requestId, claimId })
+}
+
+/**
+ * Delete `claimId`'s claim after the provider refused the post without spending the code.
+ * The generic release refuses once the code was sent; this delete requires that post.
+ */
+export async function releaseRefusedSubscriptionLogin(
+  db: ManagementDb,
+  requestId: string,
+  claimId: string,
+): Promise<void> {
+  await queries.deleteSubscriptionLoginRefusal.run(db, { requestId, claimId })
 }
 
 /**
