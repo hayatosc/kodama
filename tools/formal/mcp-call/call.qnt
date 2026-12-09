@@ -1,10 +1,13 @@
 // One MCP tool call against one grant.
 //
 // createMcpCall checks the selection, the agent grant, and the applied pin
-// before tools/call, and again after a refresh yield.
+// before tools/call. The product checks them again after a refresh yield.
+// This model is one step: it says whether a call may start from the current
+// grant and pin. It does not interleave that yield. A yield that rotates the
+// refresh token is the refresh-fence model.
 // mcpSecret refuses a credential whose status is not active, so needs_reauth
 // and revoked cannot supply a bearer. Unpin is a selection or policy change
-// that no longer lists this tool.
+// that no longer lists this tool. grantActive also covers a later reconnect.
 //
 // REQUIRE_GRANT is the repaired call. The ungranted module drops it.
 module call_logic {
@@ -29,9 +32,9 @@ module call_logic {
     illegal' = illegal,
   }
 
-  /// Assign an active grant and pin the tool the operator selected.
+  /// Assign an active grant and pin the tool. A revoked row can be connected again.
   action grantActive: bool = all {
-    grant == "none" or grant == "reauth",
+    grant != "active",
     grant' = "active",
     pinned' = true,
     calls' = calls,
@@ -65,7 +68,7 @@ module call_logic {
     illegal' = illegal,
   }
 
-  /// tools/call. A call without an active pinned grant is illegal.
+  /// tools/call from the current grant and pin. Not the check after a refresh yield.
   action call: bool = all {
     calls < 2 and (not(REQUIRE_GRANT) or (grant == "active" and pinned)),
     grant' = grant,
@@ -106,9 +109,31 @@ module call_logic {
     illegal' = illegal,
   })
 
-  run reauthBlocksAnotherCallTest = init.then(grantActive).then(reauth).then(all {
+  run reauthLeavesTheGrantInactiveTest = init.then(grantActive).then(reauth).then(all {
     assert(grant == "reauth"),
     assert(calls == 0),
+    assert(not(illegal)),
+    grant' = grant,
+    pinned' = pinned,
+    calls' = calls,
+    illegal' = illegal,
+  })
+
+  run unpinStopsTheNextCallTest = init.then(grantActive).then(unpin).then(all {
+    assert(not(pinned)),
+    assert(calls == 0),
+    assert(not(illegal)),
+    grant' = grant,
+    pinned' = pinned,
+    calls' = calls,
+    illegal' = illegal,
+  })
+
+  run reconnectAfterRevokeTest = init.then(grantActive).then(revoke).then(grantActive).then(call).then(all {
+    assert(grant == "active"),
+    assert(pinned),
+    assert(calls == 1),
+    assert(not(illegal)),
     grant' = grant,
     pinned' = pinned,
     calls' = calls,

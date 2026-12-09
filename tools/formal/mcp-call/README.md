@@ -2,13 +2,13 @@
 
 Model of one `tools/call` from `createMcpCall`.
 
-- `grantActive` is an active `credential_grants` row for this agent and a selection still pinned in the applied settings.
+- `grantActive` is an active `credential_grants` row for this agent and a selection still pinned in the applied settings. It also matches a later reconnect after revoke.
 - `revoke` is disconnect: the envelope is erased and the grant is deleted. `mcpSecret` then refuses the credential.
 - `reauth` is `needs_reauth`. The next call cannot read the secret.
 - `unpin` is the applied snapshot dropping the tool, changing its digest, or setting the policy to deny.
-- `call` is `tools/call`. `guardMcpSelection` and `assertExecutionPermission` run before the request and again after a refresh yield.
+- `call` is one `tools/call` from the current grant and pin. The product also runs `guardMcpSelection` and `assertExecutionPermission` again after a refresh yield. This model does not split a call around that yield. A yield that rotates the refresh token is the refresh-fence model.
 
-Scope outside the consented grant is the refresh-fence model: that token is not saved. This model is whether a call is allowed to start.
+Scope outside the consented grant is that refresh-fence model: that token is not saved. This model is whether a call is allowed to start.
 
 ## Invariants
 
