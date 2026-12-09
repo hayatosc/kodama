@@ -11,6 +11,7 @@ export const nodeTestFiles = [
   'cli/stream.test.ts',
   'cli/token.test.ts',
   'src/agent/cron.test.ts',
+  'src/agent/cron.oracle.test.ts',
   'src/agent/schedule-spec.test.ts',
   'src/credentials/encryption.test.ts',
   'src/credentials/local-login.test.ts',
