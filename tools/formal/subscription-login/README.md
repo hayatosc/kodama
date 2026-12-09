@@ -8,8 +8,8 @@ Each action is one predicate from `packages/agents/src/credentials/queries/`:
 - `recordStart` is `update_subscription_login_exchange.sql`.
 - `sendRefused` is a token response with status 4xx other than `invalid_grant`. The provider issued no tokens, so the code was not spent.
 - `sendSpent` is every other outcome of that request: tokens, a lost answer, a 5xx, `invalid_grant`, or a body this server will not keep. The code may have been spent.
-- `releaseUnsent` is `delete_subscription_login_claim.sql`. The SQL matches the claim and requires `sealed_credential` to be null. It does not look at `exchange_started_at`. `finishSubscriptionLogin` calls it before the post, and again after a refusal that did not spend the code, so a later finish can post again.
-- `seal` is `update_subscription_login_credential.sql`.
+- `releaseUnsent` is `delete_subscription_login_claim.sql` before the post, and `delete_subscription_login_refusal.sql` after a refusal. `exchange_started_at` is set when the holder starts, which can still be released when the remaining claim time is too short to send. `posted_at` is set when the code is sent. The generic delete requires `posted_at` to be null, so a spent or unknown post cannot be deleted and retried. A refusal that did not spend the code deletes through the refusal statement, which requires `posted_at`.
+- `seal` is `update_subscription_login_credential.sql`. It requires `abandoned_at` to be null.
 - `abandon` is `update_subscription_login_abandon.sql`, after a post that may have spent the code. That row is not deleted.
 
 ## Invariants
@@ -21,10 +21,17 @@ Each action is one predicate from `packages/agents/src/credentials/queries/`:
 ## Run
 
 ```sh
-quint test tools/formal/subscription-login/login.qnt
-quint run tools/formal/subscription-login/login.qnt --backend rust --max-samples 400 --max-steps 12 --seed 1
+quint test tools/formal/subscription-login/login.qnt --main subscription_login
+quint run tools/formal/subscription-login/login.qnt --main subscription_login --backend rust --max-samples 400 --max-steps 12 --seed 1
 ```
 
-`quint verify --backend veil` is local only. One check explored 31 states and reported no violation. That checks this model of the guards, not that the product spec is the right one.
+`subscription_login_historical` is the old SQL: `releaseUnsent` does not require `not(spent)`, and `seal` does not require `not(abandoned)`.
 
-Dropping `not(spent)` from `releaseUnsent` lets a spent post be deleted and posted again. `quint run --invariant oneSpentPost` then exits 1 with `Invariant violated`.
+```sh
+quint run tools/formal/subscription-login/login.qnt --main subscription_login_historical --backend rust --max-samples 400 --max-steps 12 --seed 1 --invariant oneSpentPost
+quint run tools/formal/subscription-login/login.qnt --main subscription_login_historical --backend rust --max-samples 400 --max-steps 12 --seed 1 --invariant sealOrAbandonFollowsSend
+```
+
+Both exit 1 and print `Invariant violated`. The first is a spent post deleted and posted again. The second is tokens kept on an abandoned login.
+
+`quint verify --backend veil` is local only. One check of the repaired module explored 31 states and reported no violation. That checks this model of the guards, not that the product spec is the right one.

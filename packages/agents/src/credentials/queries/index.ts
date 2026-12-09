@@ -6,6 +6,7 @@
 import deleteCredentialGrant from './delete_credential_grant.sql'
 import deleteSubscriptionLogin from './delete_subscription_login.sql'
 import deleteSubscriptionLoginClaim from './delete_subscription_login_claim.sql'
+import deleteSubscriptionLoginRefusal from './delete_subscription_login_refusal.sql'
 import deleteSubscriptionLoginsExpired from './delete_subscription_logins_expired.sql'
 import getCredentialById from './get_credential_by_id.sql'
 import getProviderCredential from './get_provider_credential.sql'
@@ -32,12 +33,14 @@ import updateRevokeProviderCredentials from './update_revoke_provider_credential
 import updateSubscriptionLoginAbandon from './update_subscription_login_abandon.sql'
 import updateSubscriptionLoginCredential from './update_subscription_login_credential.sql'
 import updateSubscriptionLoginExchange from './update_subscription_login_exchange.sql'
+import updateSubscriptionLoginPosted from './update_subscription_login_posted.sql'
 
 /** Typed SQL queries owned by `credentials`. */
 export const queries = {
   deleteCredentialGrant,
   deleteSubscriptionLogin,
   deleteSubscriptionLoginClaim,
+  deleteSubscriptionLoginRefusal,
   deleteSubscriptionLoginsExpired,
   getCredentialById,
   getProviderCredential,
@@ -64,4 +67,5 @@ export const queries = {
   updateSubscriptionLoginAbandon,
   updateSubscriptionLoginCredential,
   updateSubscriptionLoginExchange,
+  updateSubscriptionLoginPosted,
 } as const

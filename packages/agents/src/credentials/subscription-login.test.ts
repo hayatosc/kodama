@@ -433,7 +433,7 @@ it('asks to sign in again after a refused exchange whose claim could not be rele
     get(target, key) {
       if (key === 'prepare')
         return (sql: string) =>
-          sql.includes('delete_subscription_login_claim.sql')
+          sql.includes('delete_subscription_login_refusal.sql')
             ? refusing(target.prepare(sql), () => releases++)
             : target.prepare(sql)
       const value: unknown = Reflect.get(target, key)

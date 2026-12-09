@@ -30,7 +30,9 @@ import {
   forgetExpiredSubscriptionLogins,
   forgetSubscriptionLogin,
   keepSubscriptionCredential,
+  markSubscriptionCodePosted,
   recordSubscriptionClient,
+  releaseRefusedSubscriptionLogin,
   releaseSubscriptionLogin,
   startSubscriptionExchange,
   subscriptionClient,
@@ -465,6 +467,18 @@ async function finishClaimed(
     console.error(`Releasing subscription login ${requestId} failed`)
     return false
   }
+  const releaseRefused = async (): Promise<boolean> => {
+    for (let attempt = 0; attempt < RELEASE_ATTEMPTS; attempt++) {
+      try {
+        await releaseRefusedSubscriptionLogin(call.db, requestId, claim.claimId)
+        return true
+      } catch {
+        // Try again; the delete changes nothing once it committed.
+      }
+    }
+    console.error(`Releasing refused subscription login ${requestId} failed`)
+    return false
+  }
   const abandon = async () => {
     try {
       await abandonSubscriptionLogin(call.db, { requestId, claimId: claim.claimId, at: Date.now() })
@@ -508,11 +522,26 @@ async function finishClaimed(
     if (!(await release())) throw failed('sign_in_again')
     return undefined
   }
+  // Record the post before the request. The generic release then refuses, so a possibly-spent
+  // code cannot be deleted and sent again; a refusal deletes through its own statement.
+  try {
+    if (
+      !(await markSubscriptionCodePosted(call.db, {
+        requestId,
+        claimId: claim.claimId,
+        postedAt: Date.now(),
+      }))
+    )
+      return undefined
+  } catch (error) {
+    await release()
+    throw error
+  }
   const exchanged = await exchange(code.code, code.clientId, pending, Date.now())
   if (!('tokens' in exchanged)) {
     if (exchanged.spent) await abandon()
-    // Finishing again works only once the claim is released.
-    else if (!(await release())) throw failed('sign_in_again')
+    // Finishing again works only once this refused post is deleted.
+    else if (!(await releaseRefused())) throw failed('sign_in_again')
     throw exchanged.error
   }
   // The code is spent: these tokens are the only result this login can have.
