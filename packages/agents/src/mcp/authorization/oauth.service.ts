@@ -19,6 +19,7 @@ import {
   mcpClientSchema,
   mcpInitialTokenSchema,
   mcpLoopbackRedirect,
+  oauthScopeWithinGrant,
   registerMcpOAuthClient,
 } from './oauth-http.ts'
 import {
@@ -467,11 +468,7 @@ export async function completeMcpOAuth(
     )
     const current = await mcpServer(db, server.serverId)
     if (current.revision !== transaction.serverRevision) throw new Error('mcp_auth_binding_changed')
-    if (
-      tokens.scope &&
-      tokens.scope.split(/\s+/u).some((scope) => !binding.scope.split(/\s+/u).includes(scope))
-    )
-      throw new Error('mcp_scope_changed')
+    if (!oauthScopeWithinGrant(binding.scope, tokens.scope)) throw new Error('mcp_scope_changed')
     const issuedAt = Date.now()
     const { expiresAt } = tokens
     const envelope = await mcpSecretInsert(

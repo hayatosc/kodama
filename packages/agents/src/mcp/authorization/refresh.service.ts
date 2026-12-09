@@ -12,7 +12,7 @@ import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import type { McpAuthorizationPurpose } from '../connection/transport.ts'
 import { requireMcpTransition } from '../registration/catalog.repository.ts'
-import { exchangeMcpToken, mcpClientAuthentication } from './oauth-http.ts'
+import { exchangeMcpToken, mcpClientAuthentication, oauthScopeWithinGrant } from './oauth-http.ts'
 import {
   claimMcpCredentialLease,
   deleteCredentialGrantsByCredentialStatement,
@@ -110,11 +110,7 @@ export async function authorizeMcp(
       { grant_type: 'refresh_token', refresh_token: value.refresh, resource: value.resource },
       AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
     )
-    if (
-      tokens.scope &&
-      tokens.scope.split(/\s+/u).some((scope) => !value.scope.split(/\s+/u).includes(scope))
-    )
-      throw new Error('mcp_scope_required')
+    if (!oauthScopeWithinGrant(value.scope, tokens.scope)) throw new Error('mcp_scope_required')
     const updated = {
       ...value,
       access: tokens.access_token,
