@@ -104,8 +104,9 @@ export default defineConfig({
     cloudflareTest({
       experimental: { newConfig: true },
       miniflare: {
-        // The test worker does not inherit cloudflare.config.ts flags. `temporal`
-        // matches production: workerd 1.20261207.1, off until date 2026-12-01.
+        // The test worker does not inherit cloudflare.config.ts flags. This plugin
+        // defaults the date to 2026-10-06, and Temporal stays off until 2026-12-01,
+        // so the flag is what exposes the global. workerd 1.20261207.1.
         compatibilityFlags: ['temporal'],
         bindings: {
           CREDENTIAL_KEK_V1: 'MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=',

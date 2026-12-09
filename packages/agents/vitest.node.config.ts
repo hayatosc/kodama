@@ -10,6 +10,9 @@ export const nodeTestFiles = [
   'cli/migrate.test.ts',
   'cli/stream.test.ts',
   'cli/token.test.ts',
+  // Interval ticks are BigInt arithmetic. Cron and calendar schedule tests stay
+  // on workerd because they call the native Temporal global.
+  'src/agent/schedule-spec.oracle.test.ts',
   'src/credentials/encryption.test.ts',
   'src/credentials/local-login.test.ts',
   'src/credentials/refresh.test.ts',
