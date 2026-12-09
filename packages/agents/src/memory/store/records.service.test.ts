@@ -11,6 +11,7 @@ import type { Scope } from './db.ts'
 import {
   findMemoryRecordById,
   listActiveRecordContents,
+  listScopeMemories,
   memoryRevisions,
 } from './records.repository.ts'
 import type { OperationContext } from './statements.repository.ts'
@@ -321,6 +322,18 @@ describe('checking operations', () => {
     })
 
     expect(result).toMatchObject({ status: 'conflict', reason: 'other_scope' })
+  })
+
+  it('rejects a page cursor that belongs to another scope', async () => {
+    const reader = agentScope()
+    const owner = agentScope()
+    await written(reader.scope, reader.agentId, 'reader fact', 1)
+    const foreign = await written(owner.scope, owner.agentId, 'owner fact', 1)
+    await expect(
+      listScopeMemories(db, reader.scope, { before: foreign, limit: 10 }),
+    ).rejects.toThrow(`Unknown memory cursor: ${foreign}`)
+    expect(await activeContents(reader.scope)).toEqual(['reader fact'])
+    expect(await activeContents(owner.scope)).toEqual(['owner fact'])
   })
 
   it('keeps the evidence of the record a consolidation rewrites', async () => {
