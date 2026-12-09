@@ -36,16 +36,13 @@ describe('fetchPage', () => {
     ['http://[::ffff:127.0.0.1]/', 'invalid_url'],
     ['http://2130706433/', 'invalid_url'],
     ['http://127%2e0%2e0%2e1/', 'invalid_url'],
-  ] as const)(
-    'rejects redirect to %s as %s without a second send',
-    async (location, error) => {
-      const request = vi
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(new Response(null, { status: 302, headers: { location } }))
-      await expect(fetchPage('https://example.org/')).rejects.toThrow(error)
-      expect(request).toHaveBeenCalledTimes(1)
-    },
-  )
+  ] as const)('rejects redirect to %s as %s without a second send', async (location, error) => {
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 302, headers: { location } }))
+    await expect(fetchPage('https://example.org/')).rejects.toThrow(error)
+    expect(request).toHaveBeenCalledTimes(1)
+  })
   it('follows one public redirect and records the final URL', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
