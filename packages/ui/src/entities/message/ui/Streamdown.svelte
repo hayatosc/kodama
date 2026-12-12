@@ -7,9 +7,7 @@
   import {
     attributesOf,
     codeBlockOf,
-    holdsOnlyImage,
     INCOMPLETE_LINK,
-    isIncompleteImage,
     VOID_ELEMENTS,
   } from '#shared/lib/streamdown/hast.js'
   import { htmlIds, markdownToHast } from '#shared/lib/streamdown/processor.js'
@@ -73,10 +71,6 @@
         <ProseTable {...attributesOf(node.properties)}>
           {@render nodes(node.children, incomplete)}
         </ProseTable>
-      {:else if holdsOnlyImage(node)}
-        {@render nodes(node.children, incomplete)}
-      {:else if isIncompleteImage(node)}
-        <span data-incomplete class="inline-block h-24 w-48 rounded-lg bg-muted"></span>
       {:else if node.tagName === 'a' && node.properties['href'] === INCOMPLETE_LINK}
         <span data-slot="prose-link" data-incomplete
           >{@render nodes(node.children, incomplete)}</span

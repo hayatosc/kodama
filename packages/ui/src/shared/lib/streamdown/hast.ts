@@ -9,7 +9,6 @@
 
 import { stringify as joinCommas } from 'comma-separated-tokens'
 import { find, html } from 'property-information'
-import { INCOMPLETE_IMAGE_PLACEHOLDER } from 'remend'
 import { stringify as joinSpaces } from 'space-separated-tokens'
 import type { Element, ElementContent, Properties } from 'hast'
 
@@ -75,18 +74,4 @@ export function codeBlockOf(element: Element): CodeBlock | undefined {
     language: LANGUAGE_CLASS.exec(classes)?.[1] ?? '',
     code: code.children.map(textOf).join('').replace(TRAILING_LINE_BREAKS, ''),
   }
-}
-
-/** Whether the element is an image whose URL remend has not seen the end of. */
-export function isIncompleteImage(element: Element): boolean {
-  return element.tagName === 'img' && element.properties['src'] === INCOMPLETE_IMAGE_PLACEHOLDER
-}
-
-/** Whether a paragraph holds nothing but one image, which then stands without the paragraph. */
-export function holdsOnlyImage(element: Element): boolean {
-  if (element.tagName !== 'p') return false
-  const content = element.children.filter(
-    (child) => child.type !== 'text' || child.value.trim() !== '',
-  )
-  return content.length === 1 && content[0]?.type === 'element' && content[0].tagName === 'img'
 }
