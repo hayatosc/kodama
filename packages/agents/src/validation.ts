@@ -128,7 +128,7 @@ const UsageDaySchema = v.pipe(
 
 /** Day-aligned bounded usage reads; cursors are opaque group keys. */
 export const UsageQuerySchema = v.pipe(
-  v.object({
+  v.strictObject({
     agentId: v.optional(AgentIdSchema),
     from: UsageDaySchema,
     to: UsageDaySchema,

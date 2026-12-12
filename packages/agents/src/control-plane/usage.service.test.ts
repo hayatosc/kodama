@@ -107,6 +107,8 @@ it('rejects invalid ranges without provisioning identities or changing usage', a
     { ...query, to: query.from },
     { ...query, from: '2024-01-01' },
     { ...query, limit: 201 },
+    // A misspelled filter must not widen the read to every agent.
+    { ...query, agentID: '0190a000-0000-7000-8000-000000000000' },
   ]) {
     await expect(Promise.resolve(agentService().usage(invalid))).rejects.toThrow()
   }
