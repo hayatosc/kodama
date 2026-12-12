@@ -35,3 +35,28 @@ Score per run, 0-10:
 **Prune rule.** Pool both tasks (6 runs per condition). Keep a larger text set only if its
 median score beats the next smaller set's median by at least 2 points: if A does not beat B by
 2, B stays (A is not restored); if B does not beat C by 2, `AGENTS.md` is reduced to C.
+
+## Status (stopped at the usage limit)
+
+Done:
+
+- Inventory: `AGENTS.md` 5,649 B, `README.md` 21,467 B, `packages/ui/README.md` 23,756 B,
+  `docs/` 8 files, 281,846 B. No plan/archive folders or PR captures besides the measured-result
+  section of `docs/testing.md` (deleted). Open issues #5-#8 and #10 were read; nothing to delete.
+- Enforce first: `tools/policy/check.ts` (`pnpm policy`, in `pnpm check` and CI) now checks
+  layer import boundaries, TSDoc headers/exports, kebab-case names, the Svelte `<style>`/`<svg>`
+  exceptions, one Durable Object class, `CREDENTIAL_KEK_V1` as the only secret, no D1 in the UI,
+  `localMigrations`, docs location and tracked plan folders. 7 fixture tests prove each rule fires.
+- Prune: `AGENTS.md` 5,649 → 2,485 bytes (-56%).
+- Probes verified: both fail on the base and pass with the reference fix.
+
+Not done (unverified):
+
+- The ablation was stopped after 3 of 18 runs (A-T1-1 1,427 s, B-T1-1 timed out at 2,700 s,
+  C-T1-1 1,391 s; three T2 runs were killed mid-way). Nothing was graded or judged, so the
+  prune rule has **not** been applied; B stays as committed. Harness to resume:
+  `~/claude-ablation-20261212/kodama/` (`run.sh`, `grade.sh`, `judge.sh`, `queue.txt`).
+  Replicates spend most of their time in a full `pnpm check`; a shorter per-run check would
+  make the ablation affordable.
+- Prompt 02 (master prompt) was only started: unused-code counts (7 dead declarations,
+  135 exports used only in their own file, 85 production exports used only by tests).
