@@ -58,6 +58,20 @@ describe('reservation store', () => {
     })
   })
 
+  it('arms the earliest due task even when an active task has no due time', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+      const local = await openLocalDb(state.storage)
+      // SQLite sorts NULL first, so an undated row must not take the only result slot.
+      state.storage.sql.exec(
+        `INSERT INTO kodama_scheduled_tasks
+           (id, source_task, source_entry, arguments, instruction, rule, state, next_due, created_at)
+         VALUES ('undated', 'undated', 1, '{}', 'x', '{}', 'active', NULL, 0)`,
+      )
+      insert(local)
+      expect(nextScheduleWake(local)).toBe(1000)
+    })
+  })
+
   it('claims atomically, blocks overlap, settles done silently, and cancellation cannot resurrect a definition', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
