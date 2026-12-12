@@ -15,9 +15,9 @@ import { stopAgentObject } from './src/testing/rpc.ts'
 declare global {
   namespace Cloudflare {
     interface Env {
-      /** Migrations read by vitest.config.ts; applied once, then skipped as already applied. */
+      /** Migrations read by vitest.worker.config.ts; applied once, then skipped as already applied. */
       TEST_MIGRATIONS: D1Migration[]
-      /** Columns per table in the SQL migrations, read by vitest.config.ts. */
+      /** Columns per table in the SQL migrations, read by vitest.worker.config.ts. */
       TEST_MIGRATED_COLUMNS: Record<string, string[]>
       TEST_LOCAL_MIGRATED_COLUMNS: Record<string, string[]>
       TEST_MANAGEMENT_MIGRATIONS: D1Migration[]

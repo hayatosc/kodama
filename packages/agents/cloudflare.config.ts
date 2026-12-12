@@ -19,8 +19,7 @@ const agentWorker = defineWorker({
   exports: {
     Agent: exports.durableObject({ storage: 'sqlite' }),
   },
-  // Daily reconciliation (src/control-plane/workflows/reconcile.ts), then memory consolidation
-  // (src/memory/consolidation.ts).
+  // Daily maintenance; the steps are listed on `AgentService.scheduled` in src/index.ts.
   triggers: [triggers.scheduled({ schedule: '17 3 * * *' })],
   workersDev: false,
   observability: { enabled: true },

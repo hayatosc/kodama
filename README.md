@@ -45,6 +45,9 @@ packages/
 - [docs/testing.md](docs/testing.md): how the tests run in Node and workerd, the shared workerd
   runtime, and CI sharding.
 - [docs/mcp.md](docs/mcp.md): the agents-side MCP client.
+- [docs/credentials.md](docs/credentials.md): the encrypted credential vault and provider logins.
+- [docs/extensions.md](docs/extensions.md): agent extensions and their shared contracts.
+- [docs/usage.md](docs/usage.md): model usage accounting.
 - [docs/single-operator.md](docs/single-operator.md): the single-operator trust boundary.
 
 ## Development
@@ -76,8 +79,8 @@ pnpm cf:types
 ```
 
 Local checks cover types (`tsrs` for agents and `rsvelte-check --tsgo` for UI; `typecheck:compat`
-checks agents with `tsc`, which CI runs), type-aware Oxlint, Oxfmt (both through Vite+),
-Svelte formatting through `rsvelte-fmt`, UI unit tests, and workerd integration tests.
+checks agents with `tsc`, which CI runs), type-aware Oxlint, Oxfmt for TypeScript and Svelte (both through Vite+),
+the repository policy check (`pnpm policy`), UI unit tests, and workerd integration tests.
 Tests mock only the external model fetch; RPC, Pi Durable, SQLite, eviction, and
 alarms run in the Workers runtime without a real API key.
 `cf build` produces `.cloudflare/output/v0/` locally without deploying.
@@ -280,8 +283,9 @@ through `AgentService`. A new version takes effect from the agent's next turn, w
 or a deploy, even if the agent is busy when it is written; `getAgent` shows the desired and
 applied versions separately until they converge. Two updates from the same version conflict:
 exactly one succeeds. `rollbackConfig` writes an old version's content as a new version. The
-default tool list for new agents enables `web_search`, `web_fetch`, and `create_agent`, through
-which the operator asks an agent in chat for a new agent and approves it on the approval card;
+default tool list for new agents enables `web_search`, `web_fetch`, `create_agent` (through
+which the operator asks an agent in chat for a new agent and approves it on the approval card),
+`mcp_registration`, and `send_outbox`;
 explicitly apply `tools: []` to disable optional tools. Add tool implementations in `src/tools/` and register them
 in `src/tools/index.ts`; agents enable registered tools by name.
 
