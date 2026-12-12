@@ -83,7 +83,7 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
       },
     })
     rewriter.on(
-      `${key} p,${key} h1,${key} h2,${key} h3,${key} h4,${key} h5,${key} h6,${key} li,${key} pre,${key} br,${key} div`,
+      `${key} p,${key} h1,${key} h2,${key} h3,${key} h4,${key} h5,${key} h6,${key} li,${key} pre,${key} div`,
       {
         element(element) {
           collected[key] += '\n'
@@ -93,6 +93,12 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
         },
       },
     )
+    // `br` is void: lol-html throws when an end-tag handler is attached to it.
+    rewriter.on(`${key} br`, {
+      element() {
+        collected[key] += '\n'
+      },
+    })
   }
   await rewriter.transform(new Response(clean)).arrayBuffer()
   signal.throwIfAborted()
