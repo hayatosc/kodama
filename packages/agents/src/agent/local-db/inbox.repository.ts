@@ -12,11 +12,11 @@ import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
 /** Maximum queued events read or coalesced in one wake. */
-export const INBOX_BATCH_LIMIT = 10
+const INBOX_BATCH_LIMIT = 10
 /** Base retry backoff when inbox admission transiently fails. */
-export const INBOX_RETRY_DELAY_MS = 10_000
+const INBOX_RETRY_DELAY_MS = 10_000
 /** Maximum failed admission attempts before marking an inbox item failed. */
-export const INBOX_MAX_ATTEMPTS = 5
+const INBOX_MAX_ATTEMPTS = 5
 /** Keep settled/failed inbox items for 7 days for requestId deduplication, then prune. */
 export const INBOX_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -26,7 +26,7 @@ const WHEN_BUSY_MODES = ['followUp', 'steer', 'interrupt'] as const
 const INBOX_STATES = ['queued', 'admitted', 'settled', 'failed'] as const
 
 /** A persisted event inbox row. */
-export interface InboxEventRow {
+interface InboxEventRow {
   id: string
   requestId: string
   source: InboxEventSource
@@ -67,7 +67,7 @@ function parseInboxEventRow(row: {
 }
 
 /** Serialized event payload inside `eventInbox.payloadJson`. */
-export interface InboxPayload {
+interface InboxPayload {
   content: string
   label?: string
 }
@@ -83,7 +83,7 @@ export interface CoalescedInboxBatch {
 }
 
 /** Parse a stored `payloadJson` field safely. */
-export function parseInboxPayload(payloadJson: string): InboxPayload {
+function parseInboxPayload(payloadJson: string): InboxPayload {
   try {
     const parsed = parseJsonValue(payloadJson)
     if (

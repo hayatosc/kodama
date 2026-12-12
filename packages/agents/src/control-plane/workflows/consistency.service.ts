@@ -44,14 +44,14 @@ import type { PurgeCall, PurgeHold } from './purge.service.ts'
 /** Rows each check reads per run. */
 export const CHECK_LIMIT = 500
 /** How long a desired version may stay unapplied before it counts as drift. */
-export const DRIFT_AFTER_MS = 60 * 60_000
+const DRIFT_AFTER_MS = 60 * 60_000
 /** How long a due purge may stay unfinished before it counts as stuck. */
-export const STUCK_PURGE_AFTER_MS = 24 * 60 * 60_000
+const STUCK_PURGE_AFTER_MS = 24 * 60 * 60_000
 /** Findings kept in the stored report. */
 const MAX_FINDINGS = 100
 
 /** The checks in the order a run makes them. */
-export const CONSISTENCY_CHECKS = [
+const CONSISTENCY_CHECKS = [
   'credential_status',
   'coverage',
   'stuck_purge',

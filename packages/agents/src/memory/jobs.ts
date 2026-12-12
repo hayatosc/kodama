@@ -17,7 +17,7 @@ const ScopeSchema = v.custom<Scope>(isScope, 'scope must be agent:<id> or shared
 const EntryIdSchema = v.pipe(v.number(), v.integer(), v.minValue(0))
 
 /** Every job the memory agent takes: `remember`, `extract`, and `consolidate`. */
-export const MemoryJobSchema = v.variant('kind', [
+const MemoryJobSchema = v.variant('kind', [
   v.object({
     kind: v.literal('remember'),
     sourceAgentId: AgentIdSchema,
@@ -43,7 +43,7 @@ export const MemoryJobSchema = v.variant('kind', [
 /** A validated memory job. */
 export type MemoryJob = v.InferOutput<typeof MemoryJobSchema>
 /** The kind of a memory job. */
-export type JobKind = MemoryJob['kind']
+type JobKind = MemoryJob['kind']
 /**
  * How a settled job ended: it wrote something (`persisted`), wrote nothing (`declined`), met a
  * changed target (`conflict`), or failed every attempt (`failed`).

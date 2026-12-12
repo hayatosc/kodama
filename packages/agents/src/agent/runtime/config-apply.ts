@@ -27,7 +27,7 @@ export const APPLIED_SETTINGS_KEY = 'kodama:applied-settings'
 /** A version that arrived while the object was busy, or whose apply failed. */
 export const PENDING_CONFIG_KEY = 'kodama:pending-config'
 /** The registry ID of the agent, for reports. */
-export const AGENT_ID_KEY = 'kodama:agent-id'
+const AGENT_ID_KEY = 'kodama:agent-id'
 
 /** A version pushed to the object. */
 export interface PushedConfig {
@@ -177,7 +177,7 @@ async function applyAll(deps: ApplyDeps, { agentId, version, settings }: PushedC
 }
 
 /** What catching up with the registry needs, besides applying. */
-export interface PullDeps {
+interface PullDeps {
   db: ManagementDb
   objectName: string
   /** Validate stored settings as they are applied. */

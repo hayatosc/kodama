@@ -9,7 +9,7 @@ import { parseEnum, prepareQuery, runChanges } from '../../lib/reylo.ts'
 import { queries } from './queries/index.ts'
 
 /** Allowed lifecycle states of a chat-originated MCP registration request. */
-export const MCP_REQUEST_STATUSES = [
+const MCP_REQUEST_STATUSES = [
   'awaiting_endpoint',
   'registered_unverified',
   'awaiting_owner_auth',
@@ -36,7 +36,7 @@ export interface McpRequestRow {
 }
 
 /** Narrow a raw SQL `mcp_requests` row into an {@link McpRequestRow}. */
-export function parseMcpRequestRow(row: {
+function parseMcpRequestRow(row: {
   requestId: string
   sourceAgentId: string
   conversationId: string

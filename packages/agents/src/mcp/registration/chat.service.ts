@@ -39,11 +39,7 @@ import type { McpRequestRow } from './requests.repository.ts'
 import { assignMcp, discoverMcp } from './servers.service.ts'
 
 /** A request is scoped to its source agent and conversation, not merely its identifier. */
-export async function mcpChatRequest(
-  call: ManagementCall,
-  evidence: McpEvidence,
-  serverId?: string,
-) {
+async function mcpChatRequest(call: ManagementCall, evidence: McpEvidence, serverId?: string) {
   return findMcpRequestLatestCreated(
     call.db,
     evidence.sourceAgentId,
@@ -97,7 +93,7 @@ export async function completeMcpRegistration(
 }
 
 /** Deliver a terminal notice without making a committed authentication depend on inbox availability. */
-export async function deliverMcpRegistrationNotice(
+async function deliverMcpRegistrationNotice(
   call: ManagementCall,
   request: Pick<McpRequestRow, 'sourceAgentId' | 'requestId'>,
 ) {

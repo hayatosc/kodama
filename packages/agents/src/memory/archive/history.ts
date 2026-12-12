@@ -17,7 +17,7 @@ import { indexSchema, readJson, readSegment } from './reader.ts'
 import type { SegmentIndex } from './segment.ts'
 
 /** Bytes of index objects one search reads, at most. */
-export const HISTORY_READ_BUDGET_BYTES = 4 * 1024 * 1024
+const HISTORY_READ_BUDGET_BYTES = 4 * 1024 * 1024
 const HIT_TEXT_LIMIT = 4_000
 const SEGMENTS_PER_SEARCH = 100
 
@@ -105,7 +105,7 @@ function hitExcerpt(lines: EntryText[], set: TermSet): string {
 }
 
 /** A matching chunk of archived text. */
-export interface HistoryHit {
+interface HistoryHit {
   firstEntry: number
   lastEntry: number
   at: number

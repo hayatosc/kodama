@@ -32,7 +32,7 @@ export function mcpEndpoint(input: string): string {
 }
 
 /** Ephemeral session state, never persisted in conversations or shared across objects. */
-export interface McpSession {
+interface McpSession {
   endpoint: string
   sessionId?: string
   nextId: number

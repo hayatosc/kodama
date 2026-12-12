@@ -76,7 +76,7 @@ credential: adding a key or logging in replaces the provider's previous one, and
 agent on that provider uses it. Login does not seed or create agents.`
 
 /** The lifecycle moves the CLI can ask for. */
-export const LIFECYCLE_ACTIONS = ['pause', 'resume', 'archive', 'restore', 'delete'] as const
+const LIFECYCLE_ACTIONS = ['pause', 'resume', 'archive', 'restore', 'delete'] as const
 
 /** One of {@link LIFECYCLE_ACTIONS}. */
 export type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number]
@@ -146,7 +146,7 @@ export const CLI_OPTIONS = {
 } as const
 
 /** What `parseArgs` returns for {@link CLI_OPTIONS}. */
-export interface ParsedArgs {
+interface ParsedArgs {
   values: {
     help?: boolean
     'callback-port'?: string

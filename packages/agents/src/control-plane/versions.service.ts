@@ -18,7 +18,7 @@ import {
 } from './versions.repository.ts'
 
 /** Who writes a version, when, and its retry key. */
-export interface VersionWrite {
+interface VersionWrite {
   source: 'operator' | 'system'
   now: number
   opId: string

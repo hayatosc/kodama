@@ -37,7 +37,7 @@ export function parseInput<const TSchema extends v.GenericSchema>(
  *
  * @param name - The field name used in the error message.
  */
-export function idSchema(name: string, maxLength: number) {
+function idSchema(name: string, maxLength: number) {
   const message = `${name} must contain 1–${maxLength} letters, digits, underscores or hyphens`
   return v.pipe(v.string(message), v.maxLength(maxLength, message), v.regex(ID_PATTERN, message))
 }
@@ -154,7 +154,7 @@ export const SlugSchema = v.pipe(
 const refMessage = 'Expected an agent UUID, slug, or UUID prefix'
 
 /** What a person types to name an agent: a UUID, a slug, or a UUID prefix of 4 or more. */
-export const AgentRefSchema = v.pipe(
+const AgentRefSchema = v.pipe(
   v.string(refMessage),
   v.toLowerCase(),
   v.regex(/^[a-z0-9-]{1,48}$/, refMessage),
@@ -192,14 +192,14 @@ export const VersionSchema = v.pipe(
 )
 
 /** The version an update builds on: 0 for an agent with no version yet. */
-export const ExpectedVersionSchema = v.pipe(
+const ExpectedVersionSchema = v.pipe(
   v.number('expectedVersion must be a non-negative integer'),
   v.integer('expectedVersion must be a non-negative integer'),
   v.minValue(0, 'expectedVersion must be a non-negative integer'),
 )
 
 /** An optional comment of a version. */
-export const CommentSchema = v.optional(v.pipe(v.string(), v.maxLength(500)))
+const CommentSchema = v.optional(v.pipe(v.string(), v.maxLength(500)))
 /** A stable request ID of 1–128 safe characters, preserved verbatim for retries. */
 export const RequestIdSchema = idSchema('requestId', 128)
 
@@ -252,7 +252,7 @@ const MESSAGE_CONTENT_MAX_LENGTH = 16_000
 const contentMessage = `content must contain 1–${MESSAGE_CONTENT_MAX_LENGTH} characters and cannot be blank`
 
 /** A message: a request ID, nonblank content of at most 16,000 characters, and `whenBusy`. */
-export const SendMessageRequestSchema = v.object(
+const SendMessageRequestSchema = v.object(
   {
     requestId: RequestIdSchema,
     expectedVersion: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
@@ -272,7 +272,7 @@ export const SendMessageRequestSchema = v.object(
 ) satisfies v.GenericSchema<unknown, SendMessageRequest>
 
 /** An asynchronous event ingested into the durable agent inbox before processing. */
-export const IngestEventSchema = v.strictObject({
+const IngestEventSchema = v.strictObject({
   requestId: RequestIdSchema,
   source: v.picklist(['user', 'webhook', 'schedule', 'peer', 'mcp', 'approval']),
   content: v.pipe(
@@ -291,7 +291,7 @@ export const IngestEventSchema = v.strictObject({
 }) satisfies v.GenericSchema<unknown, IngestEventRequest>
 
 /** Operator approval or denial for a deferred side-effecting tool call. */
-export const ResolveDeferredCallSchema = v.strictObject({
+const ResolveDeferredCallSchema = v.strictObject({
   approvalId: v.pipe(v.string(), v.regex(UUID_PATTERN, 'approvalId must be a lowercase UUID v7')),
   decision: v.picklist(['approve', 'deny']),
   note: v.optional(v.pipe(v.string(), v.maxLength(1_000))),

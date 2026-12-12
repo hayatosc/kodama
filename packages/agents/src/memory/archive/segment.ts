@@ -12,14 +12,14 @@ import { entryText } from '../transcript.ts'
 import { sha256Hex } from '../../lib/hash.ts'
 
 /** Version of the archive's object format, recorded in each manifest. */
-export const ARCHIVE_FORMAT = 1
+const ARCHIVE_FORMAT = 1
 /** Pi Durable version whose entry records the archive holds. */
-export const PI_DURABLE_VERSION = '1.2.0'
+const PI_DURABLE_VERSION = '1.2.0'
 /** Characters of text per index chunk, about. */
-export const CHUNK_CHARS = 2_000
+const CHUNK_CHARS = 2_000
 
 /** A Pi `entries` row: its ID and the record JSON exactly as stored. */
-export interface EntryRow {
+interface EntryRow {
   id: number
   record: string
 }
@@ -44,7 +44,7 @@ export interface SegmentIndex {
 }
 
 /** What a segment holds, to verify it and to know the Pi version that wrote it. */
-export interface SegmentManifest {
+interface SegmentManifest {
   format: number
   agentId: string
   firstEntry: number
@@ -58,7 +58,7 @@ export interface SegmentManifest {
 }
 
 /** The three objects of a segment, ready to write. */
-export interface SegmentFiles {
+interface SegmentFiles {
   jsonl: string
   manifest: SegmentManifest
   index: SegmentIndex

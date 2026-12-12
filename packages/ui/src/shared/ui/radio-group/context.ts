@@ -7,7 +7,7 @@
 import { createContext } from 'svelte'
 
 /** Shared by RadioGroup.Root, which owns it, and its items. */
-export type RadioGroupState = {
+type RadioGroupState = {
   /** The name every radio in the group submits under. */
   readonly name: string
   value: string | undefined

@@ -9,7 +9,7 @@ import type { MemoryDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
 /** A catalog row describing one archived conversation segment in R2. */
-export interface ArchiveSegment {
+interface ArchiveSegment {
   id: string
   agentId: string
   firstEntry: number
@@ -24,7 +24,7 @@ export interface ArchiveSegment {
 }
 
 /** A registered archive segment, including its R2 location. */
-export async function archivedSegment(
+async function archivedSegment(
   db: MemoryDb,
   segmentId: string,
 ): Promise<ArchiveSegment | undefined> {

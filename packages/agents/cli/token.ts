@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { URL } from 'node:url'
 
 /** Where the local token is stored. */
-export const tokenPath = new URL('../.cloudflare/cli-token', import.meta.url)
+const tokenPath = new URL('../.cloudflare/cli-token', import.meta.url)
 
 /** Create a new token and store it at `path`, readable only by the owner. */
 export function createLocalToken(path: URL = tokenPath): string {

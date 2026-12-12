@@ -7,7 +7,7 @@ import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
 /** Cached always-loaded prompt copy stored per agent Durable Object. */
-export interface AlwaysLoadedCopy {
+interface AlwaysLoadedCopy {
   id: number
   text: string
   revisionsJson: string
@@ -17,7 +17,7 @@ export interface AlwaysLoadedCopy {
 }
 
 /** Input payload for replacing the cached always-loaded prompt copy. */
-export interface AlwaysLoadedCopyInput {
+interface AlwaysLoadedCopyInput {
   id?: number
   text: string
   revisionsJson: string

@@ -23,7 +23,7 @@ import { fetchPage } from './fetch.ts'
 import { externalEnvelope } from './search-result.ts'
 
 /** In-memory per-object concurrency, rolling rate windows, 429 cooldowns and Parallel session. */
-export interface WebState {
+interface WebState {
   inFlight: number
   keylessInFlight: number
   searchAdmissions: number[]
@@ -115,7 +115,7 @@ export function finishSearchAttempt(
 }
 
 /** Current restrictions override known URLs, including before each redirect/rotation. */
-export function requireWebEnabled(
+function requireWebEnabled(
   settings: AgentSettings | undefined,
   tool: string,
   refusal: string | undefined,

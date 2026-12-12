@@ -13,7 +13,7 @@ import type { ConfigWriteResult, CredentialMetadata } from '@kodama/agents/proto
 export type Outcome = 'done' | 'refused' | 'unknown'
 
 /** The outcome a failed command leaves. */
-export function outcomeOf(failure: unknown): Exclude<Outcome, 'done'> {
+function outcomeOf(failure: unknown): Exclude<Outcome, 'done'> {
   return isRefused(failure) ? 'refused' : 'unknown'
 }
 

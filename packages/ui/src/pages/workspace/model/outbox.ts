@@ -139,7 +139,7 @@ export type Outgoing = {
 }
 
 /** How a send ended. */
-export type SendOutcome =
+type SendOutcome =
   | { status: 'accepted'; submissionId: number }
   /** A settings save it waited for failed, or the agent has not applied it; nothing was sent. */
   | { status: 'unsaved' | 'unapplied' | 'stale' }

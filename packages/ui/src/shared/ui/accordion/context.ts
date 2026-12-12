@@ -9,7 +9,7 @@ import { getContext, setContext } from 'svelte'
 const key = Symbol('accordion')
 
 /** Shared by Accordion.Root with its items. */
-export type AccordionState = {
+type AccordionState = {
   /** The `name` every item's <details> shares, so one opens at a time; unset for multiple. */
   readonly name: string | undefined
 }

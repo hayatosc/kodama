@@ -7,7 +7,7 @@
 import { createContext } from 'svelte'
 
 /** Shared by Avatar.Root with its Image and Fallback. */
-export type AvatarState = {
+type AvatarState = {
   status: 'loading' | 'loaded' | 'error'
   /** Whether an Avatar.Image is rendered, which then names the avatar. */
   hasImage: boolean

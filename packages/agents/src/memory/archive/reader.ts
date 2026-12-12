@@ -16,7 +16,7 @@ import type { Chunk } from './segment.ts'
 import type { EntryRecord } from '@earendil-works/pi-durable'
 
 /** One archived entry: its ID and the record JSON as Pi stored it. */
-export interface ArchivedEntry {
+interface ArchivedEntry {
   id: number
   entry: EntryRecord | undefined
 }

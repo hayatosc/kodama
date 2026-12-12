@@ -40,7 +40,7 @@ export interface NotificationRow {
 }
 
 /** Joined notification + referenced schedule/contact state row from `listNotifications`. */
-export interface JoinedNotificationRow {
+interface JoinedNotificationRow {
   seq: number
   source: string
   sourceId: string

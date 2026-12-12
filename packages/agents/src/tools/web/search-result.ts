@@ -30,7 +30,7 @@ export interface SearchResult {
  * When a later duplicate URL supplies a non-empty title for an earlier untitled source, upgrade
  * the title in place.
  */
-export function searchSources(sources: readonly SearchSource[]): SearchSource[] {
+function searchSources(sources: readonly SearchSource[]): SearchSource[] {
   const seen = new Map<string, { index: number; hasTitle: boolean }>()
   const normalized: SearchSource[] = []
   for (const source of sources) {

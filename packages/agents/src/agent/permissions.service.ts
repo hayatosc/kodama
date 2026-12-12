@@ -29,7 +29,7 @@ import { recordNotification } from './notifications.service.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 
 /** Risk level assigned by the auto-mode classifier before tool execution. */
-export type ToolRisk = 'low' | 'high'
+type ToolRisk = 'low' | 'high'
 
 /** Runtime dependencies required to enforce tool approval policies. */
 export interface PermissionDeps {

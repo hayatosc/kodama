@@ -12,17 +12,17 @@ import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
 /** Default expiration window (24 hours) for an unanswered tool approval request. */
-export const DEFERRED_CALL_TTL_MS = 24 * 60 * 60 * 1000
+const DEFERRED_CALL_TTL_MS = 24 * 60 * 60 * 1000
 
 const MCP_MODEL_NAME = /^mcp_[a-f0-9]{20}_[a-f0-9]{20}$/u
 
 const DEFERRED_CALL_STATES = ['pending', 'approved', 'denied', 'consumed', 'expired'] as const
 
 /** Permitted lifecycle state of a deferred tool call approval. */
-export type DeferredCallState = (typeof DEFERRED_CALL_STATES)[number]
+type DeferredCallState = (typeof DEFERRED_CALL_STATES)[number]
 
 /** A deferred tool call row. */
-export interface DeferredCallRow {
+interface DeferredCallRow {
   approvalId: string
   toolName: string
   toolDigest: string | null

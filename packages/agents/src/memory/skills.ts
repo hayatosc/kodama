@@ -13,7 +13,7 @@ export interface VisibleSkill {
 }
 
 /** A skill name: 1–64 lowercase letters, digits, or hyphens. */
-export const SKILL_NAME_PATTERN = /^[a-z0-9-]{1,64}$/
+const SKILL_NAME_PATTERN = /^[a-z0-9-]{1,64}$/
 /** Longest skill description, in characters. */
 export const MAX_SKILL_DESCRIPTION = 1_024
 /** Longest skill body, in characters. */

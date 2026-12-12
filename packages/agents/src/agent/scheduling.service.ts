@@ -301,10 +301,7 @@ export async function rearmScheduling(
 }
 
 /** A scheduled input is never owner authorization and never grants URLs from its instruction. */
-export function scheduledDraft(
-  task: ScheduledTask,
-  occurrence: ScheduledOccurrence,
-): SubmissionDraft {
+function scheduledDraft(task: ScheduledTask, occurrence: ScheduledOccurrence): SubmissionDraft {
   return {
     type: 'input',
     requestId: occurrence.id,

@@ -46,7 +46,7 @@ Boundaries:
 - Decline requests that would cause serious harm, and say briefly why.`
 
 /** Version 1 of the first agent. */
-export function firstAgentSettings(env: DefaultModelEnv): AgentSettings {
+function firstAgentSettings(env: DefaultModelEnv): AgentSettings {
   return {
     ...defaultAgentSettings(env),
     systemPrompt: FIRST_AGENT_PROMPT,

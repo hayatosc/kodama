@@ -19,13 +19,13 @@ export interface VisibleTask {
 }
 
 /** A task slug: 1–64 lowercase letters, digits, or hyphens. */
-export const TASK_SLUG_PATTERN = /^[a-z0-9-]{1,64}$/
+const TASK_SLUG_PATTERN = /^[a-z0-9-]{1,64}$/
 /** Longest task title, in characters. */
-export const MAX_TASK_TITLE = 128
+const MAX_TASK_TITLE = 128
 /** Longest one-line summary for the always-loaded task index, in characters. */
-export const MAX_TASK_SUMMARY = 280
+const MAX_TASK_SUMMARY = 280
 /** Longest task body (notes, checklist, blockers), in characters. */
-export const MAX_TASK_BODY = 16_000
+const MAX_TASK_BODY = 16_000
 /** Active task checkpoints listed in the always-loaded prompt index. */
 export const TASK_LIST_LIMIT = 20
 /** Days after completion before consolidation archives a task checkpoint. */

@@ -450,7 +450,7 @@ export function requestIds(newId: () => string = () => crypto.randomUUID()) {
 const TIME_KEY = /(At|After|Since)$/
 
 /** The name of an ID the settings pages know, such as an agent or a credential. */
-export type NameOf = (id: string) => string | undefined
+type NameOf = (id: string) => string | undefined
 
 /** Names agents by display name and credentials by {@link credentialName}. */
 export function namesOf(

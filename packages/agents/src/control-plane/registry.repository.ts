@@ -25,7 +25,7 @@ export interface InsertAgentParams {
 }
 
 /** Parameters required to record an MCP assignment commit fence. */
-export interface McpFenceAssignmentParams {
+interface McpFenceAssignmentParams {
   operationId: string
   agentId: string
   toolId: string

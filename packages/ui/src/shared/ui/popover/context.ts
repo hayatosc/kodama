@@ -7,7 +7,7 @@
 import { createContext } from 'svelte'
 
 /** Shared by Root, which owns it, and Trigger and Content. */
-export type PopoverState = {
+type PopoverState = {
   /** The popover's id, which Trigger names in `popovertarget`. */
   readonly id: string
   open: boolean

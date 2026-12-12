@@ -19,7 +19,7 @@ const LONG_VOWEL_AFTER_KATAKANA = /([ァ-ヴ])ー+/g
  * The words of a text: `segments` as the segmenter split them, and `merged` with adjacent katakana
  * segments joined into one word.
  */
-export type Words = { segments: string[]; merged: string[] }
+type Words = { segments: string[]; merged: string[] }
 
 function normalizedText(text: string) {
   const composed = text.normalize('NFKC')

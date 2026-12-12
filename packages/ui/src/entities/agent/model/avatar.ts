@@ -52,7 +52,7 @@ export type AgentProp = 'lens' | 'pen' | 'letter'
 export type AgentMark = '?' | '!'
 
 /** The eye shapes the poses use. */
-export type EyeKind = 'open' | 'closed' | 'happy' | 'wide' | 'cross' | 'worried'
+type EyeKind = 'open' | 'closed' | 'happy' | 'wide' | 'cross' | 'worried'
 
 /** The prop a pose holds unless the caller says otherwise. */
 export function defaultProp(pose: AgentPose): AgentProp | undefined {

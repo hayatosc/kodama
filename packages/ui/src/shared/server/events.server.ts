@@ -11,13 +11,13 @@
  */
 
 /** One agent's event stream, opened when the merged stream starts. */
-export type AgentStreamSource = {
+type AgentStreamSource = {
   agentId: string
   open: () => Promise<ReadableStream<Uint8Array>>
 }
 
 /** One SSE frame: its event name and its data lines joined. */
-export type SseFrame = { event: string; data: string }
+type SseFrame = { event: string; data: string }
 
 /** How often a comment keeps idle connections open through proxies. */
 const HEARTBEAT_MS = 25_000

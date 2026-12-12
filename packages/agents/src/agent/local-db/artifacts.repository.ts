@@ -12,10 +12,10 @@ import { queries } from './queries/index.ts'
 const ARTIFACT_STATES = ['uploading', 'ready', 'deleting'] as const
 
 /** Permitted lifecycle state of a stored artifact reservation. */
-export type ArtifactState = (typeof ARTIFACT_STATES)[number]
+type ArtifactState = (typeof ARTIFACT_STATES)[number]
 
 /** Internal reservation, including the key that must never be returned as public metadata. */
-export interface ArtifactRow {
+interface ArtifactRow {
   id: string
   filename: string
   mediaType: string

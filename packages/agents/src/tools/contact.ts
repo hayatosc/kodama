@@ -15,7 +15,7 @@ import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 export const CONTACT_WAIT_MS = 30_000
 
 /** Model arguments contain no sender identity, hop, execution identity, or receipt authority. */
-export type ContactCall =
+type ContactCall =
   | { operation: 'send'; target: string; message: string }
   | { operation: 'list'; cursor?: string }
   | { operation: 'status' | 'result'; contact_id: string }

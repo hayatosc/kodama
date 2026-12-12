@@ -256,7 +256,7 @@ export const mcpClientSchema = v.strictObject({
   registration: v.picklist(['preregistered', 'metadata', 'dynamic']),
 })
 /** Client metadata carries no secrets. */
-export type McpOAuthClient = v.InferOutput<typeof mcpClientSchema>
+type McpOAuthClient = v.InferOutput<typeof mcpClientSchema>
 
 /** Prepare client authentication without placing secrets into a URL. */
 export function mcpClientAuthentication(client: McpOAuthClient, secret?: string) {

@@ -15,7 +15,7 @@ import { ArtifactUploadSchema, ExtensionIdSchema, parseInput } from '../../valid
 import * as v from 'valibot'
 
 /** Source and npm inputs understood by createWorker, plus a JSON-compatible function argument. */
-export interface CodeInput {
+interface CodeInput {
   code: string
   dependencies?: Record<string, string>
   virtualModules?: Record<string, string>
@@ -24,7 +24,7 @@ export interface CodeInput {
 }
 
 /** Owner-bound byte operations; these closures never enter a generated Worker. */
-export interface CodeFileStore {
+interface CodeFileStore {
   read: (id: string) => Promise<ArtifactUpload>
   write: (file: ArtifactUpload) => Promise<ArtifactMetadata>
   remove: (id: string) => Promise<void>

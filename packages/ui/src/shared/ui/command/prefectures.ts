@@ -5,7 +5,7 @@
  */
 
 /** A region and its prefectures, in the usual north-to-south order. */
-export type Region = { name: string; prefectures: string[] }
+type Region = { name: string; prefectures: string[] }
 
 /** All 47 prefectures in eight regions. */
 export const regions: Region[] = [
