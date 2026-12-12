@@ -12,7 +12,8 @@
     "lint": "vp lint --type-aware",
     "format": "vp fmt",
     "format:check": "vp fmt --check",
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm policy && pnpm test",
+    "policy": "node --experimental-strip-types tools/policy/check.ts && vp test run tools/policy"
   },
   "devDependencies": {
     "@informalsystems/quint": "0.35.0",

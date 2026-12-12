@@ -299,8 +299,9 @@ export function streamOpenDuration(
   return () => (openedAt === undefined ? 0 : now() - openedAt)
 }
 
-/** The first and the longest wait before the event stream is opened again. */
+/** The first wait before the event stream is opened again. */
 export const RECONNECT_MIN_MS = 1_000
+/** The longest wait before the event stream is opened again. */
 export const RECONNECT_MAX_MS = 30_000
 /** A connection that stayed open this long was healthy, and the next wait starts over. */
 export const HEALTHY_STREAM_MS = 10_000
