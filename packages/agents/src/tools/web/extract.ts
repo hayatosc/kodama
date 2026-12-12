@@ -1,15 +1,28 @@
 /** Decode bounded web documents and extract inert article/main/body text with HTMLRewriter. @module */
 import { limitText } from './url.ts'
 
+// Canonical WHATWG names after label resolution; `replacement` and `x-user-defined` stay refused.
 const encodings = new Set([
   'utf-8',
-  'utf8',
   'utf-16le',
   'utf-16be',
   'windows-1252',
-  'iso-8859-1',
   'shift_jis',
+  'euc-jp',
+  'iso-2022-jp',
+  'gbk',
+  'gb18030',
+  'big5',
+  'euc-kr',
 ])
+
+function supportedEncoding(label: string): boolean {
+  try {
+    return encodings.has(new TextDecoder(label).encoding)
+  } catch {
+    return false
+  }
+}
 
 /** Decode BOM, then HTTP charset, then initial HTML metadata, otherwise UTF-8. */
 export function decodeDocument(bytes: Uint8Array, contentType: string, html: boolean) {
@@ -25,7 +38,7 @@ export function decodeDocument(bytes: Uint8Array, contentType: string, html: boo
   const prefix = new TextDecoder().decode(bytes.slice(0, 1_024))
   const meta = html ? /<meta\b[^>]*charset\s*=\s*["']?([^\s;"'/>]+)/iu.exec(prefix)?.[1] : undefined
   const charset = (bom ?? header ?? meta ?? 'utf-8').toLowerCase()
-  if (!encodings.has(charset)) throw new Error('unsupported_charset')
+  if (!supportedEncoding(charset)) throw new Error('unsupported_charset')
   try {
     const decoded = new TextDecoder(charset, { fatal: true, ignoreBOM: false }).decode(bytes)
     if (new TextEncoder().encode(decoded).byteLength > 2 * 1_024 * 1_024)

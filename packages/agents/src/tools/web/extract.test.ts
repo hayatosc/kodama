@@ -10,7 +10,13 @@ it.each([
   { charset: 'windows-1252', bytes: [0x80], text: '€' },
   { charset: 'iso-8859-1', bytes: [0xe9], text: 'é' },
   { charset: 'shift_jis', bytes: [0x82, 0xa0], text: 'あ' },
-])('decodes the allowlisted $charset on workerd', ({ charset, bytes, text }) => {
+  { charset: 'shift-jis', bytes: [0x82, 0xa0], text: 'あ' },
+  { charset: 'sjis', bytes: [0x82, 0xa0], text: 'あ' },
+  { charset: 'windows-31j', bytes: [0x82, 0xa0], text: 'あ' },
+  { charset: 'euc-jp', bytes: [0xa4, 0xa2], text: 'あ' },
+  { charset: 'iso-2022-jp', bytes: [0x1b, 0x24, 0x42, 0x24, 0x22, 0x1b, 0x28, 0x42], text: 'あ' },
+  { charset: 'us-ascii', bytes: [0x41], text: 'A' },
+])('decodes the supported label $charset on workerd', ({ charset, bytes, text }) => {
   expect(decodeDocument(new Uint8Array(bytes), `text/plain;charset=${charset}`, false)).toEqual({
     decoded: text,
     charset,
