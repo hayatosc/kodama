@@ -48,8 +48,6 @@ export const mcpTokenSchema = v.variant('kind', [
     clientSecretId: v.optional(v.string()),
   }),
 ])
-/** Only this validated payload may be supplied to the MCP authorization resolver. */
-export type McpToken = v.InferOutput<typeof mcpTokenSchema>
 
 /** Bind a client secret to its exact client and issuer inside the server-bound encrypted payload. */
 export function mcpClientSecretPayload(

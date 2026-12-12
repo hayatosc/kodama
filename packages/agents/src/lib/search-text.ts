@@ -163,11 +163,6 @@ export function* indexedTermRanges(text: string, { terms, prefix }: TermSet) {
   }
 }
 
-/** The words of a query or of stored text: merged words and the original segments. */
-export function searchWords(text: string): Words {
-  return words(text)
-}
-
 /** Text for an indexed column: merged words, then the original segments that differ. */
 export function storedSearchText(text: string): string {
   const { segments, merged } = words(text)

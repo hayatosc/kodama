@@ -23,13 +23,6 @@ export const AGENT_STATUSES = [
 ] as const
 /** The last step a purge finished; a stopped purge resumes after it. */
 export const PURGE_STATES = ['management', 'memory', 'archive', 'object', 'done'] as const
-/** Keys of `system_settings`. */
-export const SYSTEM_SETTING_KEYS = [
-  'install_id',
-  'reconcile_cursor',
-  'usage_sweep_cursor',
-  'consistency_report',
-] as const
 /** What an audit row is about. */
 export const AUDIT_TARGETS = ['agent', 'system'] as const
 

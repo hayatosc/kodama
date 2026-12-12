@@ -97,6 +97,3 @@ export function createRevokeReview(reads: RevokeReads, onrevoked: () => void) {
     },
   }
 }
-
-/** The dialog state {@link createRevokeReview} returns. */
-export type RevokeReview = ReturnType<typeof createRevokeReview>
