@@ -148,7 +148,10 @@ const processor = unified()
   .use(rehypeFragmentTargets)
   .use(rehypeSanitize, schema)
   .use(harden, {
-    allowedImagePrefixes: ['*'],
+    // Model output may carry injected Markdown; a remote image would be fetched without a click
+    // and leak whatever the URL encodes, so images render as their alt text.
+    allowedImagePrefixes: [],
+    imageBlockPolicy: 'text-only',
     allowedLinkPrefixes: ['*'],
     allowedProtocols: ['*'],
     allowDataImages: true,

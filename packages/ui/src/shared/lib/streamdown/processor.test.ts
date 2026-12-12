@@ -20,6 +20,15 @@ function find(node: Nodes, tagName: string): Element[] {
 }
 
 describe('markdownToHast', () => {
+  test('never loads a remote image, from Markdown or raw HTML', () => {
+    const tree = markdownToHast(
+      '![secret](https://evil.example/?d=1)\n\n<img src="https://evil.example/x" alt="raw">',
+      new Set(),
+    )
+    expect(find(tree, 'img')).toEqual([])
+    expect(JSON.stringify(tree)).toContain('secret')
+  })
+
   test('renders GFM: tables, task lists, strikethrough, and autolinks', () => {
     const tree = markdownToHast(
       '| a |\n| - |\n| 1 |\n\n- [x] 済み\n\n~~古い~~ https://example.com',
