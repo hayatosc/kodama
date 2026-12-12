@@ -43,7 +43,7 @@ import { extractionCheckpoint } from '../store/checkpoint.repository.ts'
 import { memoryDb } from '../store/db.ts'
 import type { NewRecord } from '../store/records.service.ts'
 import { applyOperation } from '../store/records.service.ts'
-import { PRUNE_LIMITS_KEY } from './runs.ts'
+import { DEFAULT_PRUNE_LIMITS, PRUNE_LIMITS_KEY, pruneLimits } from './runs.ts'
 // Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
 import '@earendil-works/pi-ai/api/openai-responses'
 import {
@@ -718,5 +718,15 @@ describe('evaluation after pruning', () => {
     })
     expect(retried.submissionId).toBe(first?.submission.id)
     expect(bodies).toHaveLength(requests)
+  })
+})
+
+it('lets the stored override lower the prune limits but never raise them', async () => {
+  await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+    await state.storage.put(PRUNE_LIMITS_KEY, { thresholdBytes: 10, runBytes: 1e12 })
+    expect(await pruneLimits(state.storage)).toEqual({
+      ...DEFAULT_PRUNE_LIMITS,
+      thresholdBytes: 10,
+    })
   })
 })
