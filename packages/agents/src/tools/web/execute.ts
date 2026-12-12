@@ -135,6 +135,7 @@ const errors = new Set([
   'tool_denied',
   'agent_restricted',
   'unsupported_credential_kind',
+  'credential_unavailable',
   'provider_rate_limited',
   'provider_failed',
   'provider_response_invalid',

@@ -30,6 +30,7 @@ import {
   reserveWeb,
   searchProviderState,
   startSearchAttempt,
+  webFailure,
 } from './execute.ts'
 
 // The memory agent needs the seeded installation and its credentials.
@@ -629,4 +630,11 @@ it('includes scoped auth in cancellation and makes no request after deadline', a
     expect(contactBoundary(local, String(ROOT_CONVERSATION_ID))).toBeUndefined()
     expect(fetch).not.toHaveBeenCalled()
   })
+})
+
+it('tells the model a native route has no usable credential', () => {
+  expect(webFailure(new Error('credential_unavailable'), new AbortController().signal)).toBe(
+    'credential_unavailable',
+  )
+  expect(webFailure(new Error('network failure'), new AbortController().signal)).toBe('web_failed')
 })
