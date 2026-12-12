@@ -15,6 +15,7 @@ import {
 import { usageRecord } from '../../testing/usage.ts'
 import { ingestUsage, readUsage, usageCheckpoint } from '../usage.service.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
+import { upsertSetting } from '../settings.repository.ts'
 import { purgeAgent } from './purge.service.ts'
 import { aggregateUsage } from './usage.service.ts'
 
@@ -74,4 +75,26 @@ it('leaves purged agents out of the freshness of usage', async () => {
   for (let run = 0; run < 10 && (await freshness()) > 0; run++)
     await aggregateUsage({ ...call, now: Date.now() })
   expect(await freshness()).toBe(0)
+})
+
+it('does not let deleted agents take the slots of live sources in a sweep', async () => {
+  const call = credentialCall()
+  const deleted: string[] = []
+  for (let index = 0; index < 25; index++) {
+    const id = await newAgentId()
+    await updateAgentStatus(call.db, { agentId: id, status: 'deleted' })
+    deleted.push(id)
+  }
+  const live = await newAgentId()
+  const row = usageRecord({ chargedAgentId: live })
+  await runInDurableObject(env.AGENTS.getByName(live), async (_, state) => {
+    const local = await openLocalDb(state.storage)
+    insertFullUsage(local.sql, toInsertParams(row))
+  })
+  const [first] = deleted
+  if (first === undefined) throw new Error('No deleted agent')
+  await upsertSetting(call.db, 'usage_sweep_cursor', JSON.stringify(first))
+
+  await aggregateUsage({ ...call, now: Date.now() })
+  expect((await usageCheckpoint(call.db, live))?.lastSeq).toBe(1)
 })
