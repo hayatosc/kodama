@@ -111,9 +111,11 @@ which parts nobody uses.
 2. Proven: every audit fix has a test that fails without the fix (shown in each commit's run).
 3. Proven: `pnpm policy` reports 0 violations on the tree and each rule fires on a fixture.
 4. Guessed: "most docs restate code" — based on the audit's 10 stale claims, not on a count.
-5. Not proven: the full `pnpm check` after all changes. The machine ran 3 ablation replicates
-   at the same time (load average 35 on 4 cores), and `highlight.test.ts` failed under that
-   load with and without my changes; it must be rerun idle.
+5. Partly proven: the full `pnpm check` at `6101aa38` passed typecheck, lint, format and
+   policy; agents tests were 1,606 passed and 2 failed (`contact.service.test.ts`, a reply
+   still pending at the wait deadline under load), and that file passed 58/58 twice on its
+   own; UI tests 251/251, including `highlight.test.ts`. A clean full run on an idle machine
+   is still not shown.
 
 ## 7. Questions (answer by number, or not at all)
 
