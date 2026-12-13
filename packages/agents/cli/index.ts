@@ -18,7 +18,7 @@ import { readMcpInput } from './mcp-input.ts'
 import { loginMcp, openMcpBrowser } from './mcp-login.ts'
 import { LOCAL_WORKER_URL } from './command.ts'
 import { readLocalToken } from './token.ts'
-import { printStream } from './stream.ts'
+import { printStream, terminalSafe } from './stream.ts'
 
 async function main(): Promise<void> {
   let args
@@ -195,7 +195,7 @@ async function main(): Promise<void> {
   await printStream(
     response.body,
     (text) => {
-      process.stdout.write(text)
+      process.stdout.write(terminalSafe(text))
     },
     command.events,
   )

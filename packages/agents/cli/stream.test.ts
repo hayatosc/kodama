@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { printStream } from './stream.ts'
+import { printStream, terminalSafe } from './stream.ts'
 
 function stream(events: unknown[]): ReadableStream<Uint8Array> {
   const bytes = new TextEncoder().encode(
@@ -115,4 +115,10 @@ it('replays the requested answer, not the latest answer in the snapshot', async 
     },
   )
   expect(output).toBe('requested answer\n')
+})
+
+it('escapes terminal control sequences in model text but keeps newlines, tabs and emoji', () => {
+  expect(terminalSafe('a\u001b]52;c;aGk=\u0007b\n\tc \u202e👩\u200d💻')).toBe(
+    'a\\u001b]52;c;aGk=\\u0007b\n\tc \\u202e👩\u200d💻',
+  )
 })
