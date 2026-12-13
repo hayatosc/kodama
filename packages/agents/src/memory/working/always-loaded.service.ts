@@ -7,6 +7,7 @@
  * @module
  */
 import * as v from 'valibot'
+import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import {
   markMemoryChecked,
   saveLocalTasks,
@@ -37,13 +38,24 @@ function maxLines(budget: number): number {
   return Math.floor(budget / 4)
 }
 
-/** Lines of `records` that fit `budget` characters, in order. */
+const TRUNCATED = ' … (truncated; memory_search has the rest)'
+/** Space below which an oversized record is left out rather than cut to a stub. */
+const MIN_TRUNCATED_LINE = 80
+
+/**
+ * Lines of `records` that fit `budget` characters, in order. A record longer than the whole
+ * budget could never fit, so it is cut to the space left instead of silently disappearing.
+ */
 function fit(records: readonly MemoryRecord[], budget: number): string[] {
   const lines: string[] = []
   let used = 0
   for (const record of records) {
-    const line = `- ${record.content}`
-    if (used + line.length + 1 > budget) continue
+    let line = `- ${record.content}`
+    const left = budget - used - 1
+    if (line.length > left) {
+      if (line.length + 1 <= budget || left < MIN_TRUNCATED_LINE) continue
+      line = sliceCodePoints(line, 0, left - TRUNCATED.length) + TRUNCATED
+    }
     lines.push(line)
     used += line.length + 1
   }

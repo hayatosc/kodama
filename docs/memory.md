@@ -507,6 +507,8 @@ three sections, each with a separate character budget for its bullet lines:
 
 The renderer omits empty sections. Static headers and the introductory line are outside these
 budgets; no timestamps or utilization labels are added.
+A record longer than its whole section budget is cut to the space left, with a note that
+`memory_search` has the rest, rather than left out.
 
 The agent object stores four things in `kodama_always_loaded`:
 
