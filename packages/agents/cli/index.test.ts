@@ -74,6 +74,20 @@ describe('CLI entrypoint', () => {
     },
   )
 
+  it('refuses to read provider keys from an interactive terminal', async () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY')
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true })
+    try {
+      await run('dev', 'seed-credentials')
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, 'isTTY', tty)
+      else Reflect.deleteProperty(process.stdin, 'isTTY')
+    }
+    expect(process.exitCode).toBe(1)
+    expect(text).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('uploads a binary file without encoding it as text', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kodama-artifacts-'))
     try {

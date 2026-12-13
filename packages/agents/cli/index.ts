@@ -55,6 +55,7 @@ async function main(): Promise<void> {
             method: 'POST',
             headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify(input),
+            redirect: 'error',
             signal: AbortSignal.timeout(30_000),
           })
           if (!response.ok)
@@ -82,6 +83,9 @@ async function main(): Promise<void> {
       throw new Error('Pipe MCP request JSON on stdin; secrets must not be arguments')
     credentialJson = await readMcpInput(process.stdin)
   }
+  // Typed keys would echo on screen and stay in the terminal's scrollback.
+  if (command.action === 'dev/seed-credentials' && process.stdin.isTTY)
+    throw new Error('Pipe the provider keys JSON on stdin; interactive key input is disabled.')
   if (command.action === 'credentials/add') {
     if (!command.keyFromEnv && process.stdin.isTTY)
       throw new Error(
