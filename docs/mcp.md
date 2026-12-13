@@ -163,8 +163,9 @@ page without external content. These UI routes are intentionally not implemented
 MCP tokens, client secrets, initial registration tokens, and verifiers extend the existing encrypted
 vault under a separate MCP purpose. They never enter provider credential references. Refresh uses
 an exclusive persisted lease and revision checks; concurrent callers wait for its result. Uncertain
-exchange or rotation requires reauthentication rather than replay. A cancellation before refresh
-dispatch releases only that caller's lease. Similarly, a registration deadline before DCR dispatch
+exchange or rotation requires reauthentication rather than replay. A cancellation or a storage failure
+before refresh dispatch releases only that caller's lease; the call fails with `mcp_unavailable`
+and the grant stays usable. Similarly, a registration deadline before DCR dispatch
 releases the registration claim. If the registration endpoint rejects authorization (HTTP 401 or
 403), the operator may save a corrected initial token and begin again. An uncertain response,
 including a network or server failure, keeps the claim and prevents replay. Disconnect invalidates
