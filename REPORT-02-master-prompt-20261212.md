@@ -62,8 +62,8 @@ What's missing:
 What we think we have but don't:
 
 3. "Every request is authenticated" for the UI: static assets bypass the Worker (A-29).
-4. "A failure settles the occurrence, not the schedule": pre-admission failures kill
-   recurring schedules (A-04, open).
+4. "A failure settles the occurrence, not the schedule": pre-admission failures killed
+   recurring schedules (A-04, fixed in `3a48c2d5`).
 
 What should be good but is bad:
 
@@ -126,5 +126,22 @@ or should i just go ahead and fix everything?
 
 ## Work done without waiting for answers
 
-See the commits after `f7aa00f` on this branch and the table in section 5. Without an answer
-to questions 1-3, the larger deletions were not started.
+The standing answer to the last line is yes, so each question was decided with the recommended
+option and the work went on:
+
+1. `ingestEvent` stays. It is the documented entry for external services; removing it would cut
+   a feature, not dead code.
+2. MCP stays registered at runtime. The subsystem has its own doc, 5,278 test lines and
+   deliberate recovery design: that is evidence the owner wants it, and freezing it to config
+   would remove a feature on a guess. Option 3 is therefore not started.
+3. `docs/` is not shrunk on a guess. Prompt 01's ablation measures whether the agent uses the
+   longer text; see `REPORT-01-prose-to-code-20261212.md`.
+4. The e2e suite in the main checkout is someone else's uncommitted work and is left alone.
+
+Option 4 (one query module per table) conflicts with the repository's rule of one Reylo query
+per `.sql` file, so it is not started either. What was done instead, all in small commits:
+
+- Option 2 steps in the table above: 7 dead declarations deleted, 130 exports made
+  module-private, the unreachable image paths removed (`211bc48e`, `98772626`, `5c6e3ec1`).
+- Every remaining high-confidence audit item: 35 of 41 fixed, 5 skipped with a reason, 1 open
+  (see `AUDIT-20261212.md`).
