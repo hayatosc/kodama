@@ -1,4 +1,5 @@
 /** Decode bounded web documents and extract inert article/main/body text with HTMLRewriter. @module */
+import { decodeHTML, decodeHTMLAttribute } from 'entities'
 import { limitText } from './url.ts'
 
 // Canonical WHATWG names after label resolution; `replacement` and `x-user-defined` stay refused.
@@ -86,7 +87,8 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
   const rewriter = new HTMLRewriter().on('a[href]', {
     element(element) {
       const href = element.getAttribute('href')
-      if (href && hrefs.length < HREF_LIMIT) hrefs.push(href)
+      // lol-html hands out raw source: `&amp;` in an href is still encoded.
+      if (href && hrefs.length < HREF_LIMIT) hrefs.push(decodeHTMLAttribute(href))
     },
   })
   for (const key of ['title', 'article', 'main', 'body'] as const) {
@@ -115,6 +117,9 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
   }
   await rewriter.transform(new Response(clean)).arrayBuffer()
   signal.throwIfAborted()
+  // Text chunks are raw source too, and a character reference may span two chunks.
+  for (const key of ['title', 'article', 'main', 'body'] as const)
+    collected[key] = decodeHTML(collected[key])
   const body = (collected.article.trim() || collected.main.trim() || collected.body.trim()).replace(
     /\n[\t ]*\n(?:[\t ]*\n)+/gu,
     '\n\n',

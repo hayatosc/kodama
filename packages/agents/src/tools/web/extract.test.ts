@@ -65,3 +65,13 @@ it('prefers main then body, preserves blocks and distinguishes inert empty HTML'
     'empty_extraction',
   )
 })
+
+it('decodes character references in text and links', async () => {
+  const result = await extractHtml(
+    '<html><head><title>Q&amp;A</title></head><body><main><p>A &amp; B &lt;x&gt; &eacute;&#x1F600;</p><a href="/q?a=1&amp;b=2">l</a></main></body></html>',
+    1_000,
+    new AbortController().signal,
+  )
+  expect(result).toMatchObject({ title: 'Q&A', hrefs: ['/q?a=1&b=2'] })
+  expect(result.text).toContain('A & B <x> é😀')
+})
