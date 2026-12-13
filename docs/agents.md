@@ -1270,7 +1270,9 @@ boundary, so a later refusal or retry limit cannot turn uncertain acceptance int
 Confirmed pre-admission transient failures retry with exponential backoff (60 seconds to one hour),
 stopping after five attempts; permanent refusal stops immediately. Uncertain admission retries without
 that terminal cutoff. Current lifecycle, tool policy, credentials, and storage checks still apply.
-Accepted model failure settles that occurrence, not the recurring definition. `submitted` means
+Accepted model failure settles that occurrence, not the recurring definition; so do exhausted
+pre-admission retries and refusals while the agent is paused or archived. Only a refusal that
+applies to the definition itself (tool disabled, agent removed, credential revoked) ends it. `submitted` means
 accepted, not successful.
 
 Creation replays use the durable tool-task identity and canonical arguments before revalidating dates
