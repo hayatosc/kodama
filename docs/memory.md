@@ -286,21 +286,21 @@ in `src/memory/consolidation.service.ts`, backed by `src/memory/store/maintenanc
 
 The memory agent's tools are registered only in its own harness, so working agents never get them:
 
-| Tool                | Jobs                      | Effect                                                        |
-| ------------------- | ------------------------- | ------------------------------------------------------------- |
-| `memory_search`     | all model jobs            | search the job's scope and `shared:global`; ids and revisions |
-| `memory_write`      | all model jobs            | write a new record                                            |
-| `memory_supersede`  | all model jobs            | replace an active record named by id and revision             |
-| `memory_invalidate` | all model jobs            | mark an active record as no longer true                       |
-| `memory_decline`    | all model jobs            | decline the job's candidate, with the reason                  |
-| `read_entries`      | `extract`                 | page through the source agent's entries after the checkpoint  |
-| `finish_extraction` | `extract`                 | advance the checkpoint through the last entry covered         |
-| `list_records`      | `consolidate`             | the scope's active records, by kind and then most used        |
-| `list_skills`       | `consolidate` of an agent | the agent's skills with status and revision                   |
-| `read_skill`        | `consolidate` of an agent | the body and evidence of one skill                            |
-| `skill_write`       | `consolidate` of an agent | create or overwrite a skill                                   |
-| `skill_archive`     | `consolidate` of an agent | archive or restore a skill                                    |
-| `shared_write`      | `consolidate`             | write a shared record, checked first                          |
+| Tool                | Jobs                      | Effect                                                                                                                              |
+| ------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `memory_search`     | all model jobs            | consolidate: the job's scope and `shared:global`; other jobs: what the source agent can read, with its overrides; ids and revisions |
+| `memory_write`      | all model jobs            | write a new record                                                                                                                  |
+| `memory_supersede`  | all model jobs            | replace an active record named by id and revision                                                                                   |
+| `memory_invalidate` | all model jobs            | mark an active record as no longer true                                                                                             |
+| `memory_decline`    | all model jobs            | decline the job's candidate, with the reason                                                                                        |
+| `read_entries`      | `extract`                 | page through the source agent's entries after the checkpoint                                                                        |
+| `finish_extraction` | `extract`                 | advance the checkpoint through the last entry covered                                                                               |
+| `list_records`      | `consolidate`             | the scope's active records, by kind and then most used                                                                              |
+| `list_skills`       | `consolidate` of an agent | the agent's skills with status and revision                                                                                         |
+| `read_skill`        | `consolidate` of an agent | the body and evidence of one skill                                                                                                  |
+| `skill_write`       | `consolidate` of an agent | create or overwrite a skill                                                                                                         |
+| `skill_archive`     | `consolidate` of an agent | archive or restore a skill                                                                                                          |
+| `shared_write`      | `consolidate`             | write a shared record, checked first                                                                                                |
 
 Each writing tool applies its change as an operation (see [Applying a write](#applying-a-write)).
 During a `consolidate` job of a shared scope, every record write but a decline is refused, so that

@@ -348,8 +348,9 @@ rows are never deleted, so an agent ID is never reused.
   millisecond timestamp; ordering within a single millisecond is not guaranteed.
 - `display_name` and `slug`, a unique alias that is never UUID-shaped, can change at any time.
 - `object_name` is the Durable Object name and the storage key of the memory scope, skills, and
-  archive. It equals `agent_id`, except for dedicated agents; a check constraint allows the
-  exception only for `kind = 'dedicated'`. Every object is reached as
+  archive. It equals `agent_id`, except for dedicated agents. No database constraint enforces
+  this: `createAgent` writes `object_name = agent_id`, and admission accepts only
+  `kind = 'working'`. Every object is reached as
   `AGENTS.getByName(object_name)` read from the registry.
 
 `AgentService` admits a call right before it reaches the object
@@ -396,7 +397,9 @@ agent; any other move outside the table is refused with `lifecycle_conflict:`.
 Each move is also guarded by the row version it read (`updated_at`), so a move that read a state the
 agent has since left and come back to changes nothing and decides again from the latest row. Every
 change of an agent's lifecycle state, name, or desired version moves `updated_at` past its previous
-value even when the writer's clock is behind, so no row version is used twice. Confirming the
+value even when the writer's clock is behind, so no row version is used twice. The purge's own
+writes are the exception: they run only while the agent is `deleting`, which every guarded move
+refuses. Confirming the
 object's state (`object_status`) and reporting the applied version do not move it.
 
 The registry records the state each object last confirmed taking (`agents.object_status`). Every
