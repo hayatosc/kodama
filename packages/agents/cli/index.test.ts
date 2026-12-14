@@ -415,3 +415,26 @@ describe('CLI entrypoint', () => {
     expect(process.exitCode).toBeUndefined()
   })
 })
+
+it('sends the MCP login authorization with the CLI token and refuses redirects', async () => {
+  vi.doMock('./mcp-login.ts', () => ({
+    openMcpBrowser: vi.fn(),
+    loginMcp: async (options: { auth: (input: unknown) => Promise<unknown> }) =>
+      options.auth({ operation: 'begin-loopback' }),
+  }))
+  try {
+    fetchMock.mockResolvedValue(Response.json({ ok: true }))
+    await run('mcp', 'login', '0190f7a0-0000-7000-8000-000000000000')
+    expect(process.exitCode).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:5173/cli/mcp/auth',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { Authorization: 'Bearer local-secret', 'Content-Type': 'application/json' },
+        redirect: 'error',
+      }),
+    )
+  } finally {
+    vi.doUnmock('./mcp-login.ts')
+  }
+})
