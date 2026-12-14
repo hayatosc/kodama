@@ -1,7 +1,7 @@
 /**
  * Repository policy checks that Oxlint cannot express per file: layer import boundaries, TSDoc
- * headers, filename case, Svelte style/SVG exceptions, single Durable Object class, and tracked
- * plan folders. Run with `pnpm policy`; it exits non-zero and prints `path:line rule` per
+ * headers, filename case, Svelte style/SVG exceptions, single Durable Object class, tracked
+ * plan folders and SHA-pinned workflow actions. Run with `pnpm policy`; it exits non-zero and prints `path:line rule` per
  * violation.
  *
  * @module
@@ -276,6 +276,21 @@ function checkTracked(files: string[], out: Violation[]) {
   }
 }
 
+/** Every remote action pinned to a full commit SHA: a moved tag would run new code with the job's secrets. */
+function checkWorkflow(file: string, source: string, out: Violation[]) {
+  if (!/^\.github\/.*\.ya?ml$/.test(file)) return
+  for (const match of source.matchAll(/^[ \t-]*uses:[ \t]*['"]?([^'"\s#]+)/gm)) {
+    const target = match[1] ?? ''
+    if (target.startsWith('./') || /@[0-9a-f]{40}$/.test(target)) continue
+    out.push({
+      file,
+      line: lineAt(source, match.index),
+      rule: 'pinned-actions',
+      message: `Pin ${target} to a full commit SHA, with the tag in a comment.`,
+    })
+  }
+}
+
 /**
  * Deployment invariants: one Durable Object class, `CREDENTIAL_KEK_V1` as the only Worker secret,
  * no D1 in the UI Worker, and every object migration listed in `localMigrations`.
@@ -336,6 +351,7 @@ export function check(files: string[], read: (file: string) => string): Violatio
   const out: Violation[] = []
   checkTracked(files, out)
   for (const file of files) {
+    if (file.startsWith('.github/')) checkWorkflow(file, read(file), out)
     if (!/^packages\/(?:agents|ui)\/.*\.(?:ts|svelte)$/.test(file)) continue
     const source = read(file)
     checkBoundaries(file, source, out)

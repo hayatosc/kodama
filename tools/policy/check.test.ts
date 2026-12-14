@@ -125,6 +125,29 @@ describe('check', () => {
     ])
   })
 
+  it('requires remote workflow actions pinned to a commit SHA', () => {
+    const files: Record<string, string> = {
+      '.github/workflows/a.yml': [
+        'steps:',
+        '  - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+        '  - uses: ./.github/actions/setup',
+        '  - name: Run',
+        '    uses: vendor/action@v0',
+        "  - uses: 'other/action@main'",
+      ].join('\n'),
+      '.github/actions/setup/action.yml': '    - uses: jdx/mise-action@v2',
+    }
+    expect(
+      check(Object.keys(files), (file) => files[file] ?? '').map(
+        (violation) => `${violation.file}:${violation.line} ${violation.rule}`,
+      ),
+    ).toEqual([
+      '.github/workflows/a.yml:5 pinned-actions',
+      '.github/workflows/a.yml:6 pinned-actions',
+      '.github/actions/setup/action.yml:1 pinned-actions',
+    ])
+  })
+
   it('checks the deployment invariants', () => {
     const files: Record<string, string> = {
       'packages/agents/cloudflare.config.ts':
