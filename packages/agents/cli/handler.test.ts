@@ -434,3 +434,20 @@ it('reuses the single installation through authenticated CLI access and resolves
   const unknown = await post('snapshot/no-such-agent')
   expect(unknown.status).toBe(400)
 })
+
+it.each([
+  ['a same-length token', 'Bearer test-tokeN'],
+  ['another scheme', 'Basic test-token'],
+  ['no header', undefined],
+])('refuses %s before reading the request', async (_name, authorization) => {
+  const response = await handleCli(
+    new Request('http://localhost/cli/list', {
+      method: 'POST',
+      headers: authorization === undefined ? {} : { authorization },
+    }),
+    'test-token',
+    exports.default,
+    exports.default,
+  )
+  expect(response.status).toBe(401)
+})
