@@ -100,7 +100,7 @@ which parts nobody uses.
 | Dead declarations                            | 7                     | 0                           | done (`211bc48e`)                     |
 | Exports used only in their own module        | 135                   | 5 (130 made module-private) | done (`98772626`)                     |
 | Image rendering paths that can no longer run | 2 branches, 2 helpers | 0                           | done (`5c6e3ec1`)                     |
-| `AGENTS.md`                                  | 5,649 B               | 2,485 B                     | done (prompt 01)                      |
+| `AGENTS.md`                                  | 5,649 B               | 444 B                       | done (prompt 01, ablation rule)       |
 | Production exports used only by tests        | 85                    | —                           | open: each is a test seam to review   |
 | `AgentService` RPC methods                   | 50                    | 50                          | checked: 49 have UI/CLI callers       |
 | `src/mcp` lines                              | 6,449                 | —                           | open: needs your answer to question 2 |
@@ -136,8 +136,9 @@ option and the work went on:
 2. MCP stays registered at runtime. The subsystem has its own doc, 5,278 test lines and
    deliberate recovery design: that is evidence the owner wants it, and freezing it to config
    would remove a feature on a guess. Option 3 is therefore not started.
-3. `docs/` is not shrunk on a guess. Prompt 01's ablation measures whether the agent uses the
-   longer text; see `REPORT-01-prose-to-code-20261212.md`.
+3. `docs/` is not shrunk on a guess. Prompt 01's ablation found that no run opened any doc and
+   that the 444-byte root scored as well as the original, but its two tasks did not exercise the
+   docs, so it does not justify deleting them; see `REPORT-01-prose-to-code-20261212.md`.
 4. The e2e suite in the main checkout is someone else's uncommitted work and is left alone.
 
 Option 4 (one query module per table) conflicts with the repository's rule of one Reylo query

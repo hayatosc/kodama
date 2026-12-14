@@ -85,5 +85,6 @@ scored.
 - Wall time is not comparable across conditions: the C runs ran later on a less loaded machine.
 - Cost per run is not reported: the transcript's cost field covers only the last result event.
 - Data loss: the first, already graded C-T1-1 record was deleted by a cleanup mistake; C-T1-1 was
-  rerun and the table uses the rerun. The earlier run had also scored 10/10.
+  rerun and the table uses the rerun. The earlier run had scored 8/8 on
+  the automated checks and was never judged.
 - Harness and raw data (transcripts, diffs, grades, judge mapping): `~/claude-ablation-20261212/kodama/`.
