@@ -760,12 +760,12 @@ responding.
 
 The operator calls `AgentService.resolveDeferredCall(agentId, { approvalId, decision, note? })`,
 which updates the row to `approved` or `denied` and enqueues a `source: 'approval'` resume event into
-`kodama_event_inbox` (`approval-<approvalId>-<decision>`). When the tool is retried with matching
-canonicalized arguments (`stableArgsJson`), `consumeApprovedCall` consumes the single-use `approved`
-row atomically inside a transaction so one approval authorizes exactly one execution. For schedule
-mutations and `contact_agent`, the resume notice carries no execution authority. The operator can
-send a new owner message requesting the same operation before approval expires. Only an eligible
-run can consume that approval; a contact approval is also bound to the resolved target agent.
+`kodama_event_inbox` (`approval:<approvalId>:<decision>`). Approval automatically wakes the agent
+to retry the reviewed call. The retry checks its approval ID, canonical arguments, tool binding,
+and the configuration version at decision time. A changed call needs a new approval; a disabled
+tool stays disabled. Schedule mutations and `contact_agent` check the original adopted entries,
+not the notice, for owner authority and hop limits. A contact approval also pins the resolved
+agent ID. The mutation and single-use consumption commit together for these scoped tools.
 
 ### Creating agents from chat
 

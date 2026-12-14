@@ -228,6 +228,8 @@ export function coalesceInboxBatch(
   const first = rows[0]
   if (!first) return undefined
   const batch: InboxEventRow[] = [first]
+  // One decision must resume one reviewed call, not lend its authority to a batch.
+  if (first.source === 'approval') return buildCoalescedBatch(batch)
   for (const row of rows.slice(1)) {
     if (row.sessionMode !== first.sessionMode || row.source !== first.source) break
     batch.push(row)

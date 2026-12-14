@@ -186,7 +186,7 @@ describe('model contacts', () => {
     },
   )
 
-  it('records the bound UUID when contact by slug is deferred', async () => {
+  it('resumes contact by approved slug without resetting the incoming peer hop', async () => {
     const sender = await newAgentId()
     const receiver = await newAgentId()
     const slug = `peer-${receiver}`
@@ -204,11 +204,39 @@ describe('model contacts', () => {
         output = requestBody(init)
         return textResponse('Waiting for approval.')
       })
-    await exports.default.sendMessage(sender, { requestId: 'ask', content: 'Contact the peer' })
+    await env.AGENTS.getByName(sender).sendMessage(
+      { requestId: 'ask', content: 'Contact the peer' },
+      { senderAgentId: await newAgentId(), hop: 1 },
+    )
     await waitForAnswer(sender, 'ask')
     expect(output).toContain('\\"status\\":\\"deferred\\"')
     expect(output).toContain(`\\"agentId\\":\\"${receiver}\\"`)
     expect((await exports.default.snapshot(receiver)).snapshot.messages).toHaveLength(0)
+    const [pending] = await exports.default.deferredCalls(sender)
+    if (!pending) throw new Error('Expected a pending contact')
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'contact_agent',
+          arguments: { target: slug, message: 'Question' },
+        }),
+      )
+      .mockImplementationOnce(async () => textResponse('Peer answer'))
+      .mockImplementationOnce(async () => textResponse('Contact finished'))
+    await exports.default.resolveDeferredCall(sender, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    await runInDurableObject(env.AGENTS.getByName(sender), async (agent, state) => {
+      await setAlarm(state.storage, 'inbox', Date.now() - 1)
+      await agent.alarm()
+    })
+    await expect
+      .poll(async () => (await exports.default.snapshot(sender)).snapshot.messages.at(-1)?.text)
+      .toBe('Contact finished')
+    expect((await exports.default.snapshot(receiver)).snapshot.messages[0]?.text).toContain(
+      'delegation hop 2/3',
+    )
   })
 
   it('returns the exact retained answer even when a newer unrelated answer exists', async () => {

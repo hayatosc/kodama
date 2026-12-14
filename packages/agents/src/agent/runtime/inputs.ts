@@ -38,6 +38,11 @@ export async function currentRunInputs(
       throw new Error('Execution input provenance is unavailable')
     ids.push(status.entry)
   }
+  return readInputEntries(harness, ids, context)
+}
+
+/** Re-open immutable original inputs by ID; missing or pruned provenance never grants authority. */
+export function readInputEntries(harness: Harness, ids: readonly EntryId[], context: Context) {
   return harness.commit(async (tx) => {
     const inputs = []
     for (const id of ids) {

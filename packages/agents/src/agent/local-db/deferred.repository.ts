@@ -97,6 +97,7 @@ export function createDeferredCall(
   db: LocalDb,
   input: {
     toolName: string
+    inputEntries?: string
     toolDigest?: string | null
     argumentsJson: string
     reason: string
@@ -112,6 +113,7 @@ export function createDeferredCall(
     return parseDeferredCallRow(
       queries.insertDeferredCall.runSync(db.sql, {
         approvalId: uuidv7(),
+        inputEntries: input.inputEntries ?? null,
         toolName: input.toolName,
         toolDigest: input.toolDigest ?? null,
         argumentsJson: input.argumentsJson,
@@ -125,14 +127,16 @@ export function createDeferredCall(
 }
 
 /** Fetch a deferred call by its `approvalId`, expiring stale rows first. */
-export function getDeferredCall(
-  db: LocalDb,
-  approvalId: string,
-  now: number,
-): DeferredCallRow | undefined {
+export function getDeferredCall(db: LocalDb, approvalId: string, now: number) {
   expireDeferredCalls(db, now)
   const row = queries.getDeferredCallById.runSync(db.sql, { approvalId })
-  return row === null ? undefined : parseDeferredCallRow(row)
+  return row === null
+    ? undefined
+    : {
+        ...parseDeferredCallRow(row),
+        inputEntries: row.inputEntries,
+        decisionVersion: row.decisionVersion,
+      }
 }
 
 /** Find a matching, unexpired authorization without consuming it before authority is checked. */
@@ -169,11 +173,14 @@ export function consumeApprovedCall(
   return db.transactionSync(() => {
     const match = approvedCall(db, toolName, argumentsJson, now, toolDigest)
     if (!match) return undefined
-    const updated = queries.updateConsumeDeferredCall.runSync(db.sql, {
-      approvalId: match.approvalId,
-    })
-    return updated === null ? undefined : parseDeferredCallRow(updated)
+    return consumeApprovalById(db, match.approvalId, now)
   })
+}
+
+/** Consume this decision only; a concurrent identical call may have a different approval. */
+export function consumeApprovalById(db: LocalDb, approvalId: string, now: number) {
+  const updated = queries.updateConsumeDeferredCall.runSync(db.sql, { approvalId, now })
+  return updated === null ? undefined : parseDeferredCallRow(updated)
 }
 
 /** Record an operator decision inside an existing SQLite transaction. */
@@ -183,6 +190,7 @@ export function decideDeferredCallInTx(
   decision: 'approve' | 'deny',
   note: string | undefined,
   now: number,
+  decisionVersion?: number,
 ): { row: DeferredCallRow; alreadyDecided: boolean } {
   expireDeferredCalls(tx, now)
   const raw = queries.getDeferredCallById.runSync(tx.sql, { approvalId })
@@ -196,6 +204,7 @@ export function decideDeferredCallInTx(
     throw new Error(`approval_not_pending:${row.state}`)
   }
   const updated = queries.updateDecideDeferredCall.runSync(tx.sql, {
+    decisionVersion: decisionVersion ?? null,
     state: targetState,
     operatorNote: note ?? null,
     decidedAt: now,

@@ -283,7 +283,51 @@ describe('tool permissions and deferred approvals', () => {
     expect(await exports.default.deferredCalls(id)).toHaveLength(2)
   })
 
-  it('retains a schedule approval through the ineligible resume until an owner retries', async () => {
+  it.each(['unchanged', 'arguments', 'settings'] as const)(
+    'automatically resumes only a matching schedule approval (%s)',
+    async (change) => {
+      const id = await newAgentId()
+      await updateSettings(id, { tools: ['schedule_task'], toolPolicy: { schedule_task: 'ask' } })
+      const turn = (instruction: string, answer: string) =>
+        vi
+          .mocked(fetch)
+          .mockImplementationOnce(async () =>
+            toolCallResponse({
+              name: 'schedule_task',
+              arguments: { instruction, schedule: { kind: 'interval', every_seconds: 3600 } },
+            }),
+          )
+          .mockImplementationOnce(async () => textResponse(answer))
+      turn('Check status', 'Waiting')
+      await exports.default.sendMessage(id, {
+        requestId: 'start',
+        content: 'Schedule a status check',
+      })
+      await waitForAnswer(id, 'start')
+      const [pending] = await exports.default.deferredCalls(id)
+      if (!pending) throw new Error('Expected pending schedule')
+      await exports.default.resolveDeferredCall(id, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+      })
+      if (change === 'settings')
+        await updateSettings(id, { toolPolicy: { schedule_task: 'allow' } })
+      turn(change === 'arguments' ? 'Changed instruction' : 'Check status', 'Resume complete')
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Resume complete')
+      const tasks = (await exports.default.scheduledTasks(id)).tasks
+      const approvals = await exports.default.deferredCalls(id)
+      if (change === 'unchanged') {
+        expect(tasks).toHaveLength(1)
+        expect(approvals.map(({ state }) => state)).toEqual(['consumed'])
+      } else {
+        expect(tasks).toHaveLength(0)
+        expect(approvals.filter(({ state }) => state === 'pending')).toHaveLength(1)
+      }
+    },
+  )
+
+  it('retains a schedule approval when the resumed mutation cannot reserve capacity', async () => {
     const id = await newAgentId()
     await updateSettings(id, {
       tools: ['schedule_task'],
@@ -303,15 +347,6 @@ describe('tool permissions and deferred approvals', () => {
     await waitForAnswer(id, 'ask')
     const [row] = await exports.default.deferredCalls(id)
     if (!row) throw new Error('Expected deferred schedule')
-    turn('Finished resume')
-    await exports.default.resolveDeferredCall(id, {
-      approvalId: row.approvalId,
-      decision: 'approve',
-    })
-    await wakeInbox(id)
-    await waitForAssistantText(id, 'Finished resume')
-    expect((await exports.default.deferredCalls(id))[0]?.state).toBe('approved')
-    expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(0)
     const existing = await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
       const db = await openLocalDb(state.storage)
       return Array.from(
@@ -331,9 +366,13 @@ describe('tool permissions and deferred approvals', () => {
           ).id,
       )[0]
     })
-    turn()
-    await exports.default.sendMessage(id, { requestId: 'full', content: 'Retry at capacity' })
-    await waitForAnswer(id, 'full')
+    turn('Finished resume')
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: row.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(id)
+    await waitForAssistantText(id, 'Finished resume')
     expect((await exports.default.deferredCalls(id))[0]?.state).toBe('approved')
     if (!existing) throw new Error('Expected existing reservation')
     await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
