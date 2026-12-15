@@ -107,3 +107,10 @@ describe('validateMcpValue failures', () => {
     },
   )
 })
+
+it.each([['read'], [null], [[]]])(
+  'refuses a catalog entry that is not an object: %j',
+  async (value) => {
+    await expect(inspectMcpTool(value)).rejects.toThrow(/^mcp_catalog_invalid$/u)
+  },
+)

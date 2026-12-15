@@ -2,7 +2,8 @@
  * @module
  */
 import { normalizeUrl } from '../../tools/web/url.ts'
-import { array, decodeUtf8, parseJson, readBody, record, sseData } from '../../tools/web/stream.ts'
+import { isRecord } from '../../lib/record.ts'
+import { decodeUtf8, parseJson, readBody, record, sseData } from '../../tools/web/stream.ts'
 
 /** The only negotiated transport revision supported by this client. */
 export const MCP_PROTOCOL = '2025-11-25'
@@ -77,10 +78,19 @@ export async function openMcpSession(
   const session: McpSession = { endpoint: mcpEndpoint(endpoint), nextId: 1, stale: false, bytes: 0 }
   const initialization = AbortSignal.any([signal, AbortSignal.timeout(5_000)])
   try {
-    const result = record(
-      await mcpRequest(session, 'initialize', MCP_INITIALIZE_PARAMS, authorize, initialization),
+    const result = await mcpRequest(
+      session,
+      'initialize',
+      MCP_INITIALIZE_PARAMS,
+      authorize,
+      initialization,
     )
-    if (result.protocolVersion !== MCP_PROTOCOL || !record(result.capabilities).tools)
+    if (
+      !isRecord(result) ||
+      result.protocolVersion !== MCP_PROTOCOL ||
+      !isRecord(result.capabilities) ||
+      !result.capabilities.tools
+    )
       throw new Error('mcp_protocol_unsupported')
     // Server instructions are deliberately not adopted as instructions or permissions.
     await mcpRequest(
@@ -274,10 +284,15 @@ export async function listMcpTools(
   let cursor: string | undefined
   const startBytes = session.bytes
   for (let page = 0; page < 10; page++) {
-    const result = record(
-      await mcpRequest(session, 'tools/list', cursor ? { cursor } : {}, authorize, signal),
+    const result = await mcpRequest(
+      session,
+      'tools/list',
+      cursor ? { cursor } : {},
+      authorize,
+      signal,
     )
-    tools.push(...array(result.tools))
+    if (!isRecord(result) || !Array.isArray(result.tools)) throw new Error('mcp_catalog_invalid')
+    tools.push(...result.tools)
     if (tools.length > 100 || session.bytes - startBytes > MCP_MAX_BYTES)
       throw new Error('mcp_catalog_limit')
     if (result.nextCursor === undefined) return tools
