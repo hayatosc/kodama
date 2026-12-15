@@ -41,6 +41,13 @@ describe('sseFrames', () => {
       { event: 'message', data: 'x' },
     ])
   })
+
+  it('keeps one event together when a CRLF is split between chunks', async () => {
+    const frames = []
+    for await (const frame of sseFrames(streamOf('data: a\r', '\ndata: b\r', '\n\r', '\n')))
+      frames.push(frame)
+    expect(frames).toEqual([{ event: 'message', data: 'a\nb' }])
+  })
 })
 
 describe('mergeAgentEvents', () => {

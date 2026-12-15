@@ -32,11 +32,16 @@ export async function* sseFrames(
   const cancel = () => void reader.cancel().catch(() => undefined)
   signal?.addEventListener('abort', cancel, { once: true })
   let buffer = ''
+  let pending = ''
   try {
     while (true) {
       const chunk = await reader.read()
       if (chunk.done) return
-      buffer += decoder.decode(chunk.value, { stream: true }).replace(/\r\n?/g, '\n')
+      let text = pending + decoder.decode(chunk.value, { stream: true })
+      // A CR ending the chunk may be the first half of a CRLF; read alone it would end two lines.
+      pending = text.endsWith('\r') ? '\r' : ''
+      if (pending) text = text.slice(0, -1)
+      buffer += text.replace(/\r\n?/g, '\n')
       let boundary = buffer.indexOf('\n\n')
       while (boundary !== -1) {
         const block = buffer.slice(0, boundary)
