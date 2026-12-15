@@ -1,7 +1,9 @@
 /** Approval notices and original input provenance. @module */
 import { ROOT_CONVERSATION_ID, type EntryId, type EntryRecord } from '@earendil-works/pi-durable'
 import { expect, it } from 'vite-plus/test'
-import { approvalNotice } from './approval-resume.ts'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { withHarness } from '../testing/harness.ts'
+import { approvalNotice, mutationInputs } from './approval-resume.ts'
 
 function isEntryId(value: number): value is EntryId {
   return Number.isSafeInteger(value) && value >= 0
@@ -23,4 +25,16 @@ it('accepts an approval ID only from a single approval event', () => {
   expect(approvalNotice([approval])).toEqual({ approvalId: 'decision', entryId: approval.id })
   expect(approvalNotice([event('webhook')])).toBeUndefined()
   expect(approvalNotice([approval, event('webhook')])).toBeUndefined()
+})
+
+it('reports malformed stored input IDs as unavailable provenance', async () => {
+  await withHarness({}, async (harness) => {
+    const approval = event('approval')
+    await expect(
+      mutationInputs(harness, BACKGROUND_CONTEXT, [approval], {
+        entryId: approval.id,
+        inputEntries: '[1,',
+      }),
+    ).rejects.toThrow('approval_inputs_unavailable')
+  })
 })

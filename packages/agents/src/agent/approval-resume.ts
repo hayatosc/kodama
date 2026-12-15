@@ -37,7 +37,12 @@ export async function mutationInputs(
   if (!resume) return current
   if (approvalNotice(current)?.entryId !== resume.entryId)
     throw new Error('approval_execution_changed')
-  const ids: unknown = JSON.parse(resume.inputEntries)
+  let ids: unknown
+  try {
+    ids = JSON.parse(resume.inputEntries)
+  } catch {
+    throw new Error('approval_inputs_unavailable')
+  }
   if (
     !Array.isArray(ids) ||
     !ids.length ||
