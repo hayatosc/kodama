@@ -4,7 +4,7 @@ import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../../testing/management.ts'
-import { toolCallResponse } from '../../testing/model.ts'
+import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import { listMcpRequestsBySourceAgent } from '../../testing/test-db.repository.ts'
 
@@ -71,4 +71,41 @@ it('does not turn peer data or a model-invented endpoint into operator authority
   await exports.default.sendMessage(agentId, { requestId, content: `/mcp register ${name}` })
   await waitForAnswer(agentId, requestId)
   expect(await listMcpRequestsBySourceAgent(management, { sourceAgentId: agentId })).toEqual([])
+})
+
+/** Answer the tool call, then record the request that carries its result. */
+function scriptToolCall(args: Record<string, unknown>) {
+  const followUp: string[] = []
+  vi.mocked(fetch)
+    .mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'mcp_registration', arguments: args }),
+    )
+    .mockImplementationOnce(async (_input, init) => {
+      followUp.push(requestBody(init))
+      return textResponse('Done.')
+    })
+  return followUp
+}
+
+it('refuses register and assign unless exactly one operator input names that operation', async () => {
+  const agentId = await enabled()
+  const name = uuidv7()
+  const followUp = scriptToolCall({ operation: 'register', name })
+  const requestId = uuidv7()
+  await exports.default.sendMessage(agentId, {
+    requestId,
+    content: `Please register the ${name} MCP server.`,
+  })
+  await waitForAnswer(agentId, requestId)
+  expect(followUp.join('')).toContain('mcp_explicit_instruction_required')
+  expect(await listMcpRequestsBySourceAgent(management, { sourceAgentId: agentId })).toEqual([])
+})
+
+it('reads status from a still-running call without an operator instruction', async () => {
+  const agentId = await enabled()
+  const followUp = scriptToolCall({ operation: 'status' })
+  const peerId = uuidv7()
+  await env.AGENTS.getByName(uuidv7()).sendTo(agentId, { requestId: peerId, content: 'Status?' })
+  await waitForAnswer(agentId, peerId)
+  expect(followUp.join('')).toContain('registration_required')
 })
