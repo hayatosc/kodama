@@ -44,8 +44,6 @@ import { memoryDb } from '../store/db.ts'
 import type { NewRecord } from '../store/records.service.ts'
 import { applyOperation } from '../store/records.service.ts'
 import { DEFAULT_PRUNE_LIMITS, PRUNE_LIMITS_KEY, pruneLimits } from './runs.ts'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 import {
   desiredSettings,
   management,

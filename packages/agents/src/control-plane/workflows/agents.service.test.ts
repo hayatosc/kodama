@@ -31,8 +31,6 @@ import { listConfigVersionRows } from '../versions.repository.ts'
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 

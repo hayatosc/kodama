@@ -30,8 +30,6 @@ import * as working from './working.ts'
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 

@@ -27,8 +27,6 @@ import {
   waitForAnswer,
   waitForScheduledRun,
 } from '../testing/rpc.ts'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 

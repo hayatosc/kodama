@@ -31,8 +31,6 @@ import { FIRST_AGENT_PROMPT, FIRST_AGENT_SLUG, seed, seedProviders } from './see
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 afterEach(() => vi.restoreAllMocks())

@@ -10,8 +10,6 @@ import { waitForAnswer } from '../src/testing/rpc.ts'
 import { commandRequest, toCommand } from './command.ts'
 import { handleCli } from './handler.ts'
 import { decodeEvents, useMockModel } from '../src/testing/rpc.ts'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 

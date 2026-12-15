@@ -10,8 +10,6 @@ import { defaultAgentSettings } from './config.ts'
 import { insertAgentStatement } from './registry.repository.ts'
 import { discoverAgents, resolveAgentRef } from './registry.service.ts'
 import { insertConfigVersionStatement } from './versions.repository.ts'
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 

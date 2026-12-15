@@ -32,7 +32,6 @@ import {
 import { memoryDb } from '../memory/store/db.ts'
 import { PRUNE_LIMITS_KEY } from '../memory/prune/runs.ts'
 import { uuidv7 } from '../lib/uuid.ts'
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 

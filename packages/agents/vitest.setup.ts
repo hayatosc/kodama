@@ -8,6 +8,10 @@ import { applyD1Migrations, runInDurableObject } from 'cloudflare:test'
 import type { D1Migration } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterAll, vi } from 'vite-plus/test'
+// pi-ai imports a model API on its first request. Under the module runner that import is a Vite
+// fetch, slow under host load; loading it here keeps it out of each file's first turn, whose
+// answer wait it otherwise spends.
+import '@earendil-works/pi-ai/api/openai-responses'
 import { MEMORY_AGENT_NAME } from './src/memory/jobs.ts'
 import { forgetSeed } from './src/testing/management.ts'
 import { stopAgentObject } from './src/testing/rpc.ts'

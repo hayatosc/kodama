@@ -86,6 +86,12 @@ Before every file, `vitest.setup.ts` removes what the previous file left that th
 
 After each file it restores mocks, global stubs and real timers.
 
+It also imports `@earendil-works/pi-ai/api/openai-responses`. pi-ai otherwise loads the model API
+on the first model request, and under the module runner that import is a Vite fetch from the host.
+On a loaded host it took about 9 to 11 seconds, inside the first test's 10-second answer wait, so
+the first model-driven test of a file timed out and its still-running turn then consumed the next
+test's fetch mock. Do not repeat the import in test files.
+
 `reset()` from `cloudflare:test` is not used, because it leaves SQLite-backed object storage and
 D1 intact. `abortAllDurableObjects()` is not used either: alarms of objects created after it
 stopped firing.

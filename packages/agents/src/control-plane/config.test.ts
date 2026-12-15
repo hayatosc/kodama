@@ -8,8 +8,6 @@ import { parseInput } from '../validation.ts'
 import { agentSettingsSchema, defaultAgentSettings, parseSettings } from './config.ts'
 import { createAgentModels } from './models.ts'
 import { listConfigVersionRows } from './versions.repository.ts'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 const schema = agentSettingsSchema(createAgentModels())
 const valid = defaultAgentSettings({

@@ -11,7 +11,6 @@ import {
   settleContact,
 } from '../local-db/contacts.repository.ts'
 import { attentionOf } from './views.ts'
-import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 

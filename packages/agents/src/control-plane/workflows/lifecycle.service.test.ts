@@ -38,8 +38,6 @@ import {
   syncObject,
 } from './lifecycle.service.ts'
 import { reconcileAgents } from './reconcile.service.ts'
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 

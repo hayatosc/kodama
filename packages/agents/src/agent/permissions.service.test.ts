@@ -46,7 +46,6 @@ import {
 } from './permissions.service.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { setAlarm } from './runtime/alarms.ts'
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 

@@ -15,7 +15,6 @@ import { uuidv7 } from '../../../lib/uuid.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from '../../../testing/model.ts'
 import { APPLIED_SETTINGS_KEY, PENDING_CONFIG_KEY } from '../../runtime/config-apply.ts'
 import { waitForAllTasks } from '../../runtime/harness.ts'
-import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 

@@ -39,7 +39,6 @@ import {
   updateScheduledTaskHop,
   updateScheduledTaskHopAndRule,
 } from '../testing/test-db.repository.ts'
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 

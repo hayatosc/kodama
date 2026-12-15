@@ -23,8 +23,6 @@ import type { InsertAgentParams } from '../registry.repository.ts'
 import { findSettingJson } from '../settings.repository.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
 import { reconcileAgents } from './reconcile.service.ts'
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 

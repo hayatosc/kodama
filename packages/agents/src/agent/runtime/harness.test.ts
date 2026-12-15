@@ -10,8 +10,6 @@ import type { Harness } from '@earendil-works/pi-durable'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { withHarness } from '../../testing/harness.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
-// Load the provider before Durable Object work so Vite's module fetch is outside it.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 const context = BACKGROUND_CONTEXT
 

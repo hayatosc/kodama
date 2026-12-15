@@ -21,8 +21,6 @@ import { memoryRevisions } from './store/records.repository.ts'
 import { writeShared } from './shared.service.ts'
 import type { Scope } from './store/db.ts'
 import { invalidateRequiredOverride, visitRequiredOverrides } from './store/maintenance.service.ts'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 import {
   desiredSettings,
   management,

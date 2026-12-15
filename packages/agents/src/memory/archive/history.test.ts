@@ -12,8 +12,6 @@ import { toolCallResponse } from '../../testing/model.ts'
 import { catalogSegment } from '../store/archive.repository.ts'
 import { searchHistory } from './history.ts'
 import { buildSegment, exportSegment, segmentId, segmentPrefix } from './segment.ts'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 import { newAgentId, seedOnce } from '../../testing/management.ts'
 
 // The memory agent needs the seeded installation and its credentials.

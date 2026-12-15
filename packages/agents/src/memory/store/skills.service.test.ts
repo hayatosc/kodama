@@ -39,8 +39,6 @@ import * as skillsRepository from './skills.repository.ts'
 import { purgeAgentMemoryBatch } from './purge.repository.ts'
 import { jobOutcome } from './job-results.repository.ts'
 import { appliedResult } from './statements.repository.ts'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 import { newAgentId, seedOnce } from '../../testing/management.ts'
 
 // The memory agent needs the seeded installation and its credentials.
