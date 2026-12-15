@@ -336,3 +336,14 @@ it('counts Gemini thinking tokens as output, as the other providers already do',
     null,
   )
 })
+
+it('takes Anthropic input tokens from the cumulative message_delta usage when it has them', () => {
+  const final = messages.map((event) =>
+    event.type === 'message_delta'
+      ? { ...event, usage: { ...event.usage, input_tokens: 2048, output_tokens: 3 } }
+      : event,
+  )
+  const read = (events: unknown[]) => readMessages(events.map((event) => JSON.stringify(event)))
+  expect(read(final)).toMatchObject({ inputTokens: 2048, outputTokens: 3 })
+  expect(read(messages)).toMatchObject({ inputTokens: 8, outputTokens: 3 })
+})
