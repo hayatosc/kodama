@@ -1,7 +1,7 @@
 /** Approval notices and original input provenance. @module */
 import { ROOT_CONVERSATION_ID, type EntryId, type EntryRecord } from '@earendil-works/pi-durable'
 import { expect, it } from 'vite-plus/test'
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context'
 import { withHarness } from '../testing/harness.ts'
 import { approvalNotice, mutationInputs } from './approval-resume.ts'
 
@@ -37,6 +37,28 @@ it('rejects an archive record with a different ID even if it claims owner author
         archivedEntry: async () => ({ ...approval, kind: 'kodama.operator-message' }),
       }),
     ).rejects.toThrow('Execution input entry is unavailable')
+  })
+})
+
+it('rejects a cancelled resume while the archive lookup is still pending', async () => {
+  await withHarness({}, async (harness) => {
+    const approval = event('approval')
+    const { context, cancel } = withCancel(BACKGROUND_CONTEXT)
+    const started = Promise.withResolvers<void>()
+    const archive = Promise.withResolvers<EntryRecord | undefined>()
+    const inputs = mutationInputs(harness, context, [approval], {
+      entryId: approval.id,
+      inputEntries: '[42]',
+      archivedEntry: () => {
+        started.resolve()
+        return archive.promise
+      },
+    })
+    await started.promise
+    const reason = new Error('Resume cancelled')
+    cancel(reason)
+    await expect(inputs).rejects.toBe(reason)
+    archive.resolve(undefined)
   })
 })
 

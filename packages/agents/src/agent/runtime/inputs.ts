@@ -1,7 +1,7 @@
 /** Read the durable input set owned by the active root execution, not transcript order. @module */
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { EntryId, EntryRecord, Harness } from '@earendil-works/pi-durable'
-import type { Context } from '@earendil-works/chord/context'
+import { awaitWithContext, type Context } from '@earendil-works/chord/context'
 
 /** Read host-admitted operator text from the existing immutable conversation entry. */
 export function operatorInput(
@@ -56,7 +56,11 @@ export async function readInputEntries(
   }, context)
   const inputs = []
   for (const { id, entry } of local) {
-    const input = entry ?? (await archivedEntry?.(id))
+    let input = entry
+    if (!input && archivedEntry) {
+      context.abortSignal?.throwIfAborted()
+      input = await awaitWithContext(archivedEntry(id), context)
+    }
     if (!input || input.id !== id || input.conversationId !== ROOT_CONVERSATION_ID)
       throw new Error('Execution input entry is unavailable')
     inputs.push(input)
