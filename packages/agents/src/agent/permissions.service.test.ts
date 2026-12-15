@@ -327,6 +327,48 @@ describe('tool permissions and deferred approvals', () => {
     },
   )
 
+  it('requests a fresh owner message instead of replacing a legacy schedule approval', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, { tools: ['schedule_task'], toolPolicy: { schedule_task: 'ask' } })
+    const approvalId = uuidv7()
+    const args = {
+      instruction: 'Check status',
+      schedule: { kind: 'interval', every_seconds: 3600 },
+    }
+    await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const now = Date.now()
+      insertDeferredCallRaw(local.sql, {
+        approvalId,
+        toolName: 'schedule_task',
+        argumentsJson: stableArgsJson(args),
+        reason: 'Ask',
+        sourceTask: approvalId,
+        state: 'pending',
+        createdAt: now,
+        expiresAt: now + 60_000,
+        decidedAt: null,
+      })
+    })
+    let output = ''
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'schedule_task', arguments: args }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        output = requestBody(init)
+        return textResponse('Please submit the request again.')
+      })
+    await exports.default.resolveDeferredCall(id, { approvalId, decision: 'approve' })
+    await wakeInbox(id)
+    await waitForAssistantText(id, 'Please submit the request again.')
+    expect(output).toContain('fresh owner message')
+    expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(0)
+    expect(await exports.default.deferredCalls(id)).toMatchObject([
+      { approvalId, state: 'approved' },
+    ])
+  })
+
   it('retains a schedule approval when the resumed mutation cannot reserve capacity', async () => {
     const id = await newAgentId()
     await updateSettings(id, {

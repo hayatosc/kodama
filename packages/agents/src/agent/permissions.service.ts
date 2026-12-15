@@ -222,6 +222,21 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       const notice = approvalNotice(inputs)
       const resumed = notice && getDeferredCall(await deps.local(), notice.approvalId, Date.now())
       if (resumed?.toolName !== tool.name && !needsApproval(applied, tool.name)) return run(false)
+      const scoped = requiresEligibleRetry(tool.name)
+      if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
+        return {
+          output: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                status: 'approval_inputs_unavailable',
+                message:
+                  'The original inputs are missing. Ask the operator to repeat the request in a fresh owner message. Do not retry this call in this turn.',
+              }),
+            },
+          ],
+        }
+      }
       if (tool.name === 'task_write' && typeof args.slug === 'string') {
         const receipt = await deps.taskWriteReceipt?.(args.slug, String(api.taskId))
         if (receipt !== undefined) return { output: [{ type: 'text', text: receipt }] }
@@ -244,7 +259,6 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
           ? resumed
           : approvedCall(local, tool.name, argumentsJson, now, digest)
         const match = candidate && getDeferredCall(local, candidate.approvalId, now)
-        const scoped = requiresEligibleRetry(tool.name)
         const inputEntries =
           scoped &&
           (resumed?.toolName === tool.name

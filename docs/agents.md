@@ -766,6 +766,8 @@ and the configuration version at decision time. A changed call needs a new appro
 tool stays disabled. Schedule mutations and `contact_agent` check the original adopted entries,
 not the notice, for owner authority and hop limits. A contact approval also pins the resolved
 agent ID. The mutation and single-use consumption commit together for these scoped tools.
+If a legacy approval lacks the original input IDs, the tool asks for a fresh owner message
+instead of requesting another approval.
 
 ### Creating agents from chat
 
