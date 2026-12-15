@@ -53,6 +53,12 @@ export function readGoogle(events: readonly string[]) {
     const web = record(record(value)['web'])
     return { url: text(web['uri']), title: text(web['title'] ?? '') }
   })
+  // Gemini reports thinking apart from the answer; it is billed as output, and the other
+  // providers' output counts already include their reasoning.
+  const candidates = count(usage['candidatesTokenCount'])
+  const thoughts = count(usage['thoughtsTokenCount'])
+  const outputTokens =
+    candidates === null && thoughts === null ? null : (candidates ?? 0) + (thoughts ?? 0)
   return {
     result: boundedSearch({
       answer,
@@ -60,7 +66,7 @@ export function readGoogle(events: readonly string[]) {
       searchCount: queries.length || null,
       countKind: 'google_queries',
       inputTokens: count(usage['promptTokenCount']),
-      outputTokens: count(usage['candidatesTokenCount']),
+      outputTokens,
     }),
   }
 }

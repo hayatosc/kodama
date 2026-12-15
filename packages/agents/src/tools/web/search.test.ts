@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { nativeSearch, requireSearchCredential, searchRoute } from './search.ts'
 import { readResponses } from './providers/openai.ts'
 import { readMessages } from './providers/anthropic.ts'
+import { readGoogle } from './providers/google.ts'
 
 const models = [
   {
@@ -322,4 +323,16 @@ it('refuses partial and answer-only responses, and aborts before traffic', async
     nativeSearch(route, model, 'q', 'fixture', AbortSignal.abort(), async () => {}),
   ).rejects.toThrow()
   expect(fetch).not.toHaveBeenCalled()
+})
+
+it('counts Gemini thinking tokens as output, as the other providers already do', () => {
+  const thinking = { ...google, usageMetadata: { ...google.usageMetadata, thoughtsTokenCount: 5 } }
+  expect(readGoogle([JSON.stringify(thinking)]).result).toMatchObject({
+    inputTokens: 8,
+    outputTokens: 8,
+  })
+  expect(readGoogle([JSON.stringify(google)]).result.outputTokens).toBe(3)
+  expect(readGoogle([JSON.stringify({ ...google, usageMetadata: {} })]).result.outputTokens).toBe(
+    null,
+  )
 })
