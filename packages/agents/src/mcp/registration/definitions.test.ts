@@ -94,3 +94,16 @@ describe('MCP definitions', () => {
     expect(() => validateMcpValue({ type: 'string', maxLength: 1 }, '😀😀')).toThrow()
   })
 })
+
+describe('validateMcpValue failures', () => {
+  const nested = {
+    type: 'object',
+    properties: { filter: { type: 'object' } },
+  }
+  it.each([[[]], ['text'], [null], [{ filter: [1] }], [{ filter: 'x' }]])(
+    'reports a non-object where an object belongs as an invalid value: %j',
+    (value) => {
+      expect(() => validateMcpValue(nested, value)).toThrow('mcp_value_invalid')
+    },
+  )
+})
