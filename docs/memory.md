@@ -798,7 +798,7 @@ tool tells the memory agent why. Shared records are never rewritten in place.
 | job retries                        | 1 minute, 10 minutes, 1 hour                                                           | `src/agent/dedicated/memory/runner.ts`          |
 | job attempt time limit             | 15 minutes                                                                             | `src/agent/dedicated/memory/runner.ts`          |
 | job starvation limit               | 1 hour past its due time                                                               | `src/agent/local-db/memory-jobs.repository.ts`  |
-| consolidation job size             | one scope, 200 records; 200 scopes a day                                               | `consolidation.service.ts`                      |
+| consolidation job size             | one scope, 200 records; 200 scopes a day                                               | `store/maintenance.repository.ts`               |
 | ledger and claim retention         | 90 days                                                                                | `consolidation.service.ts`                      |
 | settled job retention              | 30 days                                                                                | `consolidation.service.ts`                      |
 | pruning threshold / hard limit     | 1 GiB / 8 GiB                                                                          | `prune/runs.ts`                                 |
