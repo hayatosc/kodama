@@ -124,7 +124,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   `subscribe` events (Pi's `AgentEvent`) into its conversation, pose, and current activity, and
   `model/live.svelte.ts` keeps every agent's state and the letters in the air.
 - `src/hooks.server.ts` and `src/shared/lib/access.ts`: Cloudflare Access authentication. Every
-  request needs an Access JWT (`Cf-Access-Jwt-Assertion` or the `CF_Authorization` cookie) whose
+  request that runs the Worker (pages, remote functions, `/api/events`; static assets are served
+  without it) needs an Access JWT (`Cf-Access-Jwt-Assertion` or the `CF_Authorization` cookie) whose
   RS256 signature, issuer, audience, and lifetime check out against the team's certs (verified
   with `jose`); the operator it names is `locals.operator`.
 - `src/shared/api/agent-service.ts`: `AgentServiceRpc`, the methods the UI calls, typed with the
