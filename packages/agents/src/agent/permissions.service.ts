@@ -44,6 +44,7 @@ export interface PermissionDeps {
   /** Read the exact committed task checkpoint result, never permission to perform a write. */
   taskWriteReceipt?: (slug: string, taskId: string) => Promise<string | undefined>
   inputs?: (context: Context) => Promise<readonly EntryRecord[] | undefined>
+  archivedEntry?: MutationResume['archivedEntry']
   configVersion?: () => number
   toolDigest?: string
   /**
@@ -283,7 +284,11 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
           }
           if (scoped) {
             if (notice && inputEntries)
-              mutationResumes.set(api, { entryId: notice.entryId, inputEntries })
+              mutationResumes.set(api, {
+                entryId: notice.entryId,
+                inputEntries,
+                archivedEntry: deps.archivedEntry,
+              })
             mutationApprovals.set(api, consume)
           } else consume()
           return { kind: 'approved' as const }

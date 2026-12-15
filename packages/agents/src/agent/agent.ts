@@ -533,6 +533,8 @@ export class Agent extends DurableObject<AgentEnv> {
       serialize: (operation) => this.#serial(operation),
       settings: async () => toolSettings(this.ctx.storage),
       inputs: async (invocation) => currentRunInputs(await this.#harness, invocation),
+      archivedEntry: (id) =>
+        archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
       configVersion: () => this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
       onDeferred: async () => rearmScheduling(await this.#local, this.ctx.storage),
       precheck: async (toolName, args, api) => {

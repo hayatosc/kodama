@@ -41,16 +41,25 @@ export async function currentRunInputs(
   return readInputEntries(harness, ids, context)
 }
 
-/** Re-open immutable original inputs by ID; missing or pruned provenance never grants authority. */
-export function readInputEntries(harness: Harness, ids: readonly EntryId[], context: Context) {
-  return harness.commit(async (tx) => {
-    const inputs = []
-    for (const id of ids) {
-      const entry = await tx.entry(id)
-      if (!entry || entry.conversationId !== ROOT_CONVERSATION_ID)
-        throw new Error('Execution input entry is unavailable')
-      inputs.push(entry)
-    }
-    return inputs
+/** Re-open the exact root inputs, consulting the agent's archive only for pruned approvals. */
+export async function readInputEntries(
+  harness: Harness,
+  ids: readonly EntryId[],
+  context: Context,
+  archivedEntry?: (id: EntryId) => Promise<EntryRecord | undefined>,
+) {
+  // Keep external archive reads off the harness mutation line.
+  const local = await harness.commit(async (tx) => {
+    const rows = []
+    for (const id of ids) rows.push({ id, entry: await tx.entry(id) })
+    return rows
   }, context)
+  const inputs = []
+  for (const { id, entry } of local) {
+    const input = entry ?? (await archivedEntry?.(id))
+    if (!input || input.id !== id || input.conversationId !== ROOT_CONVERSATION_ID)
+      throw new Error('Execution input entry is unavailable')
+    inputs.push(input)
+  }
+  return inputs
 }

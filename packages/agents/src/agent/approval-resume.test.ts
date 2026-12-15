@@ -27,6 +27,19 @@ it('accepts an approval ID only from a single approval event', () => {
   expect(approvalNotice([approval, event('webhook')])).toBeUndefined()
 })
 
+it('rejects an archive record with a different ID even if it claims owner authority', async () => {
+  await withHarness({}, async (harness) => {
+    const approval = event('approval')
+    await expect(
+      mutationInputs(harness, BACKGROUND_CONTEXT, [approval], {
+        entryId: approval.id,
+        inputEntries: '[42]',
+        archivedEntry: async () => ({ ...approval, kind: 'kodama.operator-message' }),
+      }),
+    ).rejects.toThrow('Execution input entry is unavailable')
+  })
+})
+
 it('reports malformed stored input IDs as unavailable provenance', async () => {
   await withHarness({}, async (harness) => {
     const approval = event('approval')

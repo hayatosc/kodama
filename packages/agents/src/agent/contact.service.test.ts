@@ -186,7 +186,7 @@ describe('model contacts', () => {
     },
   )
 
-  it('resumes contact by approved slug without resetting the incoming peer hop', async () => {
+  it('resumes contact by approved slug with the archived peer hop', async () => {
     const sender = await newAgentId()
     const receiver = await newAgentId()
     const slug = `peer-${receiver}`
@@ -214,6 +214,9 @@ describe('model contacts', () => {
     expect((await exports.default.snapshot(receiver)).snapshot.messages).toHaveLength(0)
     const [pending] = await exports.default.deferredCalls(sender)
     if (!pending) throw new Error('Expected a pending contact')
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(sender, 'pending-contact')
+    expect(await env.AGENTS.getByName(sender).prune({ force: true })).toBe('pruned')
     vi.mocked(fetch)
       .mockImplementationOnce(async () =>
         toolCallResponse({

@@ -16,6 +16,7 @@ import { discoverMcp } from '../mcp/registration/servers.service.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
+import { compactedAgent, COMPACT_AFTER_TURN_7, mockModel } from '../testing/conversation.ts'
 import { useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
 import {
   insertDeferredCallRaw,
@@ -283,7 +284,7 @@ describe('tool permissions and deferred approvals', () => {
     expect(await exports.default.deferredCalls(id)).toHaveLength(2)
   })
 
-  it.each(['unchanged', 'arguments', 'settings'] as const)(
+  it.each(['unchanged', 'pruned', 'arguments', 'settings'] as const)(
     'automatically resumes only a matching schedule approval (%s)',
     async (change) => {
       const id = await newAgentId()
@@ -306,6 +307,11 @@ describe('tool permissions and deferred approvals', () => {
       await waitForAnswer(id, 'start')
       const [pending] = await exports.default.deferredCalls(id)
       if (!pending) throw new Error('Expected pending schedule')
+      if (change === 'pruned') {
+        mockModel({ usage: COMPACT_AFTER_TURN_7 })
+        await compactedAgent(id, 'pending-schedule')
+        expect(await env.AGENTS.getByName(id).prune({ force: true })).toBe('pruned')
+      }
       await exports.default.resolveDeferredCall(id, {
         approvalId: pending.approvalId,
         decision: 'approve',
@@ -317,7 +323,7 @@ describe('tool permissions and deferred approvals', () => {
       await waitForAssistantText(id, 'Resume complete')
       const tasks = (await exports.default.scheduledTasks(id)).tasks
       const approvals = await exports.default.deferredCalls(id)
-      if (change === 'unchanged') {
+      if (change === 'unchanged' || change === 'pruned') {
         expect(tasks).toHaveLength(1)
         expect(approvals.map(({ state }) => state)).toEqual(['consumed'])
       } else {

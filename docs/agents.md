@@ -764,8 +764,9 @@ which updates the row to `approved` or `denied` and enqueues a `source: 'approva
 to retry the reviewed call. The retry checks its approval ID, canonical arguments, tool binding,
 and the configuration version at decision time. A changed call needs a new approval; a disabled
 tool stays disabled. Schedule mutations and `contact_agent` check the original adopted entries,
-not the notice, for owner authority and hop limits. A contact approval also pins the resolved
-agent ID. The mutation and single-use consumption commit together for these scoped tools.
+not the notice, for owner authority and hop limits. If pruning removed an entry, the retry
+requires the exact root conversation record from that agent's archive. A contact approval also
+pins the resolved agent ID. The mutation and single-use consumption commit together for these scoped tools.
 If a legacy approval lacks the original input IDs, the tool asks for a fresh owner message
 instead of requesting another approval.
 

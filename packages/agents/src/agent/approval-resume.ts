@@ -25,6 +25,7 @@ export function approvalNotice(inputs: readonly EntryRecord[] | undefined) {
 export interface MutationResume {
   entryId: EntryId
   inputEntries: string
+  archivedEntry?: (id: EntryId) => Promise<EntryRecord | undefined>
 }
 
 /** Use the original adopted entries, without promoting events or resetting hop limits. */
@@ -51,5 +52,5 @@ export async function mutationInputs(
     )
   )
     throw new Error('approval_inputs_unavailable')
-  return readInputEntries(harness, ids, context)
+  return readInputEntries(harness, ids, context, resume.archivedEntry)
 }
