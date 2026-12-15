@@ -67,7 +67,7 @@ async function main(): Promise<void> {
         open: openMcpBrowser,
         notify: (message) => console.error(message),
       })
-      console.log(JSON.stringify(result, null, 2))
+      console.log(terminalSafe(JSON.stringify(result, null, 2)))
       return
     } finally {
       process.off('SIGINT', cancel)
@@ -182,7 +182,7 @@ async function main(): Promise<void> {
       throw new Error(
         `Credential operation failed (${response.status}); check the local Worker, KEK and input.`,
       )
-    throw new Error(`RPC failed (${response.status}): ${await response.text()}`)
+    throw new Error(`RPC failed (${response.status}): ${terminalSafe(await response.text())}`)
   }
   if (command.action === 'artifact-download') {
     const bytes = new Uint8Array(await response.arrayBuffer())
@@ -192,7 +192,8 @@ async function main(): Promise<void> {
     return
   }
   if (command.action !== 'send') {
-    console.log(JSON.stringify(await response.json(), null, 2))
+    // JSON escapes only C0 controls; model text can still carry C1 and bidi controls.
+    console.log(terminalSafe(JSON.stringify(await response.json(), null, 2)))
     return
   }
   if (!response.body) throw new Error('Missing agent response stream')
@@ -209,6 +210,6 @@ async function main(): Promise<void> {
 try {
   await main()
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error))
+  console.error(terminalSafe(error instanceof Error ? error.message : String(error)))
   process.exitCode = 1
 }

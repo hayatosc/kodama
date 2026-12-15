@@ -309,6 +309,24 @@ describe('CLI entrypoint', () => {
     expect(process.exitCode).toBeUndefined()
   })
 
+  it('prints results without raw C1 or bidi controls from model text', async () => {
+    const reply = 'safe\u009b31m\u202egnp.exe\u007f'
+    fetchMock.mockResolvedValue(Response.json({ messages: [{ role: 'assistant', text: reply }] }))
+    await run('snapshot', 'assistant')
+    const printed = String(vi.mocked(console.log).mock.calls[0]?.[0])
+    expect(printed).not.toMatch(/[\u007f-\u009f\u202e]/u)
+    expect(JSON.parse(printed)).toEqual({ messages: [{ role: 'assistant', text: reply }] })
+  })
+
+  it('reports HTTP error text without raw C1 or bidi controls', async () => {
+    const reply = 'safe\u009b31m\u202egnp.exe\u007f'
+    fetchMock.mockResolvedValue(new Response(`bad ${reply}`, { status: 500 }))
+    await run('snapshot', 'assistant')
+    expect(console.error).toHaveBeenCalledWith(
+      'RPC failed (500): bad safe\\u009b31m\\u202egnp.exe\\u007f',
+    )
+  })
+
   it.each(['[]', '{"test-private-value"'])(
     'rejects invalid MCP stdin locally without exposing it: %s',
     async (input) => {
