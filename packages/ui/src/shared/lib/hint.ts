@@ -19,7 +19,8 @@ function textWithAlt(element: Element): string {
       if (node.getAttribute('aria-hidden') === 'true') continue
       if (node instanceof HTMLImageElement) parts.push(node.alt)
       else parts.push(textWithAlt(node))
-    } else {
+    } else if (node instanceof Text) {
+      // Only text counts: hydrated Svelte blocks keep comment anchors whose data is `[` or `]`.
       parts.push(node.textContent ?? '')
     }
   }
