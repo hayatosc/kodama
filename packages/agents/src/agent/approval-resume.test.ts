@@ -1,0 +1,26 @@
+/** Approval notices and original input provenance. @module */
+import { ROOT_CONVERSATION_ID, type EntryId, type EntryRecord } from '@earendil-works/pi-durable'
+import { expect, it } from 'vite-plus/test'
+import { approvalNotice } from './approval-resume.ts'
+
+function isEntryId(value: number): value is EntryId {
+  return Number.isSafeInteger(value) && value >= 0
+}
+
+function event(source: string): EntryRecord {
+  const id = 7
+  if (!isEntryId(id)) throw new Error('Invalid test entry ID')
+  return {
+    id,
+    conversationId: ROOT_CONVERSATION_ID,
+    kind: 'kodama.event-message',
+    data: { source, approvalId: 'decision' },
+  }
+}
+
+it('accepts an approval ID only from a single approval event', () => {
+  const approval = event('approval')
+  expect(approvalNotice([approval])).toEqual({ approvalId: 'decision', entryId: approval.id })
+  expect(approvalNotice([event('webhook')])).toBeUndefined()
+  expect(approvalNotice([approval, event('webhook')])).toBeUndefined()
+})

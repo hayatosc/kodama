@@ -12,6 +12,8 @@ export function approvalNotice(inputs: readonly EntryRecord[] | undefined) {
     entry?.kind !== 'kodama.event-message' ||
     !data ||
     typeof data !== 'object' ||
+    !('source' in data) ||
+    data.source !== 'approval' ||
     !('approvalId' in data) ||
     typeof data.approvalId !== 'string'
   )
