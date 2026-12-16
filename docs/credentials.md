@@ -102,8 +102,15 @@ data, until `putCredential` succeeds and the row is deleted.
   the credential.
 - Releasing a claim and keeping tokens both match the claim ID, so a holder whose claim was taken
   over neither deletes the new claim nor overwrites it.
-- An exchange the provider refused with a 4xx answer issued no tokens, so it releases the claim
-  and the operator can try again without waiting for it to go stale. The release is tried three
+- The holder records `posted_at` immediately before sending the code. `exchange_started_at` is
+  earlier, so a start that runs out of time still releases the claim: nothing was sent.
+  `delete_subscription_login_claim` matches the claim only while `posted_at` and `abandoned_at` are
+  null, so a post that may have spent the code cannot be deleted and retried. That finish records
+  `abandoned_at`.
+  Keeping the tokens also matches the claim and refuses a row whose `abandoned_at` is set.
+- An exchange the provider refused with a 4xx answer issued no tokens, so it deletes the claim
+  with `delete_subscription_login_refusal`, which requires `posted_at`, and the operator can try
+  again without waiting for the claim to go stale. The release is tried three
   times; when none commits, the finish fails with `sign_in_again`, since the unreleased claim
   leaves no later finish able to send the code. `invalid_grant` is the exception: the code itself
   can never be exchanged ([RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2)),

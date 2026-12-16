@@ -116,8 +116,26 @@ jobs:
           quint test tools/formal/oauth-callback/callback.qnt
           quint run tools/formal/oauth-callback/callback.qnt --backend rust --max-samples 400 --max-steps 10 --seed 1
           quint typecheck tools/formal/subscription-login/login.qnt
-          quint test tools/formal/subscription-login/login.qnt
-          quint run tools/formal/subscription-login/login.qnt --backend rust --max-samples 400 --max-steps 12 --seed 1
+          quint test tools/formal/subscription-login/login.qnt --main subscription_login
+          quint run tools/formal/subscription-login/login.qnt --main subscription_login --backend rust --max-samples 400 --max-steps 12 --seed 1
+          set +e
+          login_release_output=$(quint run tools/formal/subscription-login/login.qnt --main subscription_login_historical --backend rust --max-samples 400 --max-steps 12 --seed 1 --invariant oneSpentPost 2>&1)
+          login_release_status=$?
+          set -e
+          printf '%s\n' "$login_release_output"
+          if [ "$login_release_status" -ne 1 ] || ! printf '%s\n' "$login_release_output" | grep -q 'Invariant violated'; then
+            echo "expected oneSpentPost to be violated (exit 1 and 'Invariant violated'), got $login_release_status"
+            exit 1
+          fi
+          set +e
+          login_seal_output=$(quint run tools/formal/subscription-login/login.qnt --main subscription_login_historical --backend rust --max-samples 400 --max-steps 12 --seed 1 --invariant sealOrAbandonFollowsSend 2>&1)
+          login_seal_status=$?
+          set -e
+          printf '%s\n' "$login_seal_output"
+          if [ "$login_seal_status" -ne 1 ] || ! printf '%s\n' "$login_seal_output" | grep -q 'Invariant violated'; then
+            echo "expected sealOrAbandonFollowsSend to be violated (exit 1 and 'Invariant violated'), got $login_seal_status"
+            exit 1
+          fi
           quint typecheck tools/formal/approval/approval.qnt
           quint test tools/formal/approval/approval.qnt --main approval
           quint run tools/formal/approval/approval.qnt --main approval --backend rust --max-samples 400 --max-steps 8 --seed 1
