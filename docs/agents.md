@@ -894,7 +894,9 @@ few more methods, for other Durable Objects and for `AgentService`:
   content is dropped without an error. Generate a fresh ID, such as a UUID v7, for every message,
   and never derive it from a conversation or session alone.
 - Input that arrives while an agent is busy is handled according to `whenBusy`:
-  - `followUp` (the default) waits for the current run to answer and then starts the next run;
+  - `followUp` (the default) waits for the current run to answer and then starts the next run; when
+    that run instead ends unanswered, recovery still places the queued follow-ups without waiting
+    for new input (see [Alarms and recovery](#alarms-and-recovery));
   - `steer` joins the current run after its current tool round;
   - `interrupt` aborts the active run (`root.abort`) first and submits the new input immediately
     when idle (or immediately via `followUp` admission on direct `sendMessage` / `inbox` dispatch).
@@ -1162,7 +1164,10 @@ not the sole guarantee of another wake:
 The same file keeps the `recovery` purpose set while Pi has
 runnable tasks. The alarm is armed before input is admitted, which covers the window between
 admission and Pi's scheduler. Admissions and recovery refreshes run in one serial queue
-(`src/lib/serial.ts`), so a refresh never clears an alarm that an admission just armed.
+(`src/lib/serial.ts`), so a refresh never clears an alarm that an admission just armed. When a run
+ends in failure Pi leaves queued inputs in its inbox until the next admission, so a refresh that
+finds queued submissions but no live task admits a placement write (empty edits, so it changes no
+context) whose boundary starts their run instead of stranding them.
 
 On wake, Kodama opens the harness and enables Pi's scheduler. Pi Durable reconstructs pending
 tasks and handles their checkpoints, provider retries, and submission deduplication. Its

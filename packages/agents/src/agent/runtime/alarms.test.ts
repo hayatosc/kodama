@@ -2,9 +2,16 @@ import { uuidv7 } from '../../lib/uuid.ts'
 import { runInDurableObject, evictDurableObject, runDurableObjectAlarm } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { setAlarm, claimDueAlarms, acknowledgeAlarm, dispatchAlarms } from './alarms.ts'
+import {
+  setAlarm,
+  claimDueAlarms,
+  acknowledgeAlarm,
+  dispatchAlarms,
+  refreshRecovery,
+} from './alarms.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { Harness } from '@earendil-works/pi-durable'
+import type { Conversation } from '@earendil-works/pi-durable'
 import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/cloudflare'
 import { testCredentialStore } from '../../testing/credentials.ts'
 import { createAgentOptions } from '../config.ts'
@@ -140,6 +147,169 @@ describe('agent failures, cancellation, and recovery', () => {
       detail: expect.stringContaining('Invalid API key'),
     })
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts queued input after a run fails, without waiting for new input', async () => {
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let calls = 0
+    vi.mocked(globalThis.fetch).mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) {
+        started.resolve()
+        await release.promise
+        return Response.json(
+          { error: { message: 'Invalid API key', type: 'invalid_request_error' } },
+          { status: 401 },
+        )
+      }
+      return modelResponse()
+    })
+    const agentId = await newAgentId()
+    await exports.default.sendMessage(agentId, { requestId: 'failed-first', content: 'First' })
+    await exports.default.sendMessage(agentId, { requestId: 'queued-behind', content: 'Second' })
+    await started.promise
+    release.resolve()
+    await expect
+      .poll(
+        async () => (await exports.default.submission(agentId, 'failed-first'))?.submission.status,
+      )
+      .toBe('unanswered')
+    await expect
+      .poll(
+        async () => (await exports.default.submission(agentId, 'queued-behind'))?.submission.status,
+        {
+          timeout: 10_000,
+        },
+      )
+      .toBe('done')
+    expect((await exports.default.snapshot(agentId)).snapshot.busy).toBe(false)
+  })
+
+  it('places stranded queued input with exactly one model-less placement entry', async () => {
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let calls = 0
+    vi.mocked(globalThis.fetch).mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) {
+        started.resolve()
+        await release.promise
+        return Response.json(
+          { error: { message: 'Invalid API key', type: 'invalid_request_error' } },
+          { status: 401 },
+        )
+      }
+      return modelResponse()
+    })
+    const agentId = await newAgentId()
+    const stub = env.AGENTS.getByName(agentId)
+    await exports.default.sendMessage(agentId, { requestId: 'place-first', content: 'First' })
+    await exports.default.sendMessage(agentId, { requestId: 'place-queued', content: 'Second' })
+    await started.promise
+    release.resolve()
+    await expect
+      .poll(
+        async () => (await exports.default.submission(agentId, 'place-queued'))?.submission.status,
+        { timeout: 10_000 },
+      )
+      .toBe('done')
+
+    await evictDurableObject(stub)
+    const placements = () =>
+      runInDurableObject(stub, async (_instance, state) => {
+        const storage = await openDurableObjectSqliteStorage(state.storage)
+        const harness = await Harness.open(
+          storage,
+          createAgentOptions(env, [], undefined, await testCredentialStore(agentId)),
+          BACKGROUND_CONTEXT,
+        )
+        try {
+          const root = await harness.root(BACKGROUND_CONTEXT)
+          const page = await root.entries(
+            { order: 'ascending' },
+            100,
+            undefined,
+            BACKGROUND_CONTEXT,
+          )
+          return page.items.filter((entry) => entry.kind === 'kodama.queue-place')
+        } finally {
+          await harness.close(BACKGROUND_CONTEXT)
+        }
+      })
+
+    const placed = await placements()
+    expect(placed).toHaveLength(1)
+    // No model messages: the placement is invisible to the transcript, context, and extraction.
+    expect(placed[0]?.model).toBeUndefined()
+
+    // A later recovery alarm finds nothing stranded and writes no second placement.
+    await runDurableObjectAlarm(stub)
+    expect(await placements()).toHaveLength(1)
+  })
+
+  it('keeps the recovery alarm armed when a placement does not start a run', async () => {
+    const agentId = await newAgentId()
+    const stub = env.AGENTS.getByName(agentId)
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let calls = 0
+    vi.mocked(globalThis.fetch).mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) {
+        started.resolve()
+        await release.promise
+        return Response.json(
+          { error: { message: 'Invalid API key', type: 'invalid_request_error' } },
+          { status: 401 },
+        )
+      }
+      return modelResponse()
+    })
+    await runInDurableObject(stub, async (_instance, state) => {
+      const storage = await openDurableObjectSqliteStorage(state.storage)
+      const harness = await Harness.open(
+        storage,
+        createAgentOptions(env, [], undefined, await testCredentialStore(agentId)),
+        BACKGROUND_CONTEXT,
+      )
+      try {
+        const root = await harness.root(BACKGROUND_CONTEXT)
+        const first = await root.submit(
+          { type: 'input', requestId: 'arm-first', content: 'First' },
+          BACKGROUND_CONTEXT,
+        )
+        await root.submit(
+          { type: 'input', requestId: 'arm-queued', content: 'Second' },
+          BACKGROUND_CONTEXT,
+        )
+        await started.promise
+        // Placement submits resolve without placing anything, so the follow-up stays stranded.
+        const submits: string[] = []
+        const fakeConversation: Conversation = Object.create(root)
+        fakeConversation.submit = async (draft) => {
+          submits.push(draft.type)
+          return first
+        }
+        vi.spyOn(harness, 'conversation').mockImplementation(async () => fakeConversation)
+        release.resolve()
+        await first.wait(BACKGROUND_CONTEXT)
+        const onIdle = vi.fn(async () => undefined)
+        await refreshRecovery({
+          harness,
+          storage: state.storage,
+          watching: new Set(),
+          onIdle,
+          refreshAgain: vi.fn(async () => undefined),
+        })
+        expect(submits).toEqual(['write'])
+        expect(onIdle).not.toHaveBeenCalled()
+        expect(await state.storage.getAlarm()).not.toBeNull()
+      } finally {
+        vi.restoreAllMocks()
+        await harness.close(BACKGROUND_CONTEXT)
+      }
+    })
   })
 
   it('waits out transient provider failures and retries until an answer arrives', async () => {
