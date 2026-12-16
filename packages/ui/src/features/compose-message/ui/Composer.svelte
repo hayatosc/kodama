@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowUp, Square } from '@lucide/svelte'
+  import { untrack } from 'svelte'
   import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
@@ -24,6 +25,7 @@
     onsendunsent,
     onrestoreunsent,
     ondropunsent,
+    focusToken = '',
     class: className,
   }: {
     /** The text being typed; bind it to keep a draft. */
@@ -64,8 +66,34 @@
     onsendunsent?: (id: string) => void
     onrestoreunsent?: (id: string) => void
     ondropunsent?: (id: string) => void
+    /**
+     * Focus the field when the operator switches to another agent. The first value does not,
+     * so opening the screen leaves focus where it is.
+     */
+    focusToken?: string
     class?: string
   } = $props()
+
+  let field: HTMLTextAreaElement | undefined = $state()
+
+  function focusField(): void {
+    field?.focus({ preventScroll: true })
+  }
+
+  // Focus after the operator picks another agent, not on the first one: opening the screen must
+  // not move focus. preventScroll keeps that move from jumping the page. Sending focuses too.
+  let focusedToken = ''
+  $effect(() => {
+    const token = focusToken
+    if (!token || unavailable !== undefined) return
+    if (focusedToken === '') {
+      focusedToken = token
+      return
+    }
+    if (focusedToken === token) return
+    focusedToken = token
+    untrack(() => focusField())
+  })
 
   const id = $props.id()
   const hintId = `${id}-hint`
@@ -85,6 +113,7 @@
     if (!typed || tooLong || unavailable !== undefined) return
     onsend(typed)
     value = ''
+    focusField()
   }
 
   function addToQueue(): void {
@@ -274,8 +303,10 @@
       </Button>
     {/if}
     <textarea
+      bind:this={field}
       bind:value
       rows="1"
+      enterkeyhint="send"
       {placeholder}
       data-agent-name={agentName}
       aria-label={placeholder}
@@ -291,6 +322,7 @@
         class="rounded-full"
         aria-label="送信"
         disabled={!typed || tooLong || unavailable !== undefined}
+        onmousedown={(event) => event.preventDefault()}
       >
         <ArrowUp aria-hidden="true" />
       </Button>

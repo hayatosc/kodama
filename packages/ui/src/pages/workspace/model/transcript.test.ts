@@ -25,7 +25,11 @@ import {
   emptyLive,
   FLASH_MS,
   lookOf,
+  pendingEchoes,
+  pendingFollowUps,
+  workingCue,
   type AgentLive,
+  type OptimisticSend,
 } from './transcript.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
@@ -506,5 +510,83 @@ describe('activityOf', () => {
       activityOf(play([event.runStart(1), event.thinking('一行目\n公式と突き合わせ中')])),
     ).toBe('公式と突き合わせ中')
     expect(activityOf(play([event.runStart(1)]))).toBe('考えています')
+  })
+})
+
+describe('workingCue', () => {
+  test('shows a pill until text, thinking, or a tool is on screen', () => {
+    expect(workingCue(emptyLive())).toBe('none')
+    const waiting = play([event.snapshot([userEntry(1, 'hello')]), event.runStart(1)])
+    expect(workingCue(waiting)).toBe('pill')
+    expect(workingCue(play([event.runStart(1), event.messageStart(), event.text('途中')]))).toBe(
+      'none',
+    )
+    const thought = play([
+      event.snapshot([assistantEntry(1, [block.thinking('調べ中')])]),
+      event.runStart(1),
+    ])
+    expect(workingCue(thought)).toBe('typing')
+    expect(workingCue(thought, true)).toBe('pill')
+    const answered = play([
+      event.snapshot([assistantEntry(1, [block.text('done')])]),
+      event.runStart(1),
+    ])
+    expect(workingCue(answered)).toBe('none')
+    expect(workingCue(answered, true)).toBe('pill')
+  })
+})
+
+describe('pendingEchoes', () => {
+  const echo = (text: string, seenKeys: string[], requestId = text): OptimisticSend => ({
+    requestId,
+    agentId: 'agent',
+    text,
+    whenBusy: 'steer',
+    phase: 'sending',
+    seenKeys,
+  })
+
+  test('keeps a send until a new user item with the same text arrives', () => {
+    const hello = echo('hello', ['e1'])
+    expect(pendingEchoes([{ kind: 'user', key: 'e1', text: 'hello' }], [hello])).toEqual([hello])
+    expect(
+      pendingEchoes(
+        [
+          { kind: 'user', key: 'e1', text: 'hello' },
+          { kind: 'user', key: 'e2', text: 'hello' },
+        ],
+        [hello],
+      ),
+    ).toEqual([])
+  })
+
+  test('two sends of the same text consume two new items, in order', () => {
+    const first = echo('hello', ['e1'], 'a')
+    const second = echo('hello', ['e1'], 'b')
+    const items = [
+      { kind: 'user', key: 'e1', text: 'hello' },
+      { kind: 'user', key: 'e2', text: 'hello' },
+    ]
+    expect(pendingEchoes(items, [first, second]).map((send) => send.requestId)).toEqual(['b'])
+    expect(
+      pendingEchoes([...items, { kind: 'user', key: 'e3', text: 'hello' }], [first, second]),
+    ).toEqual([])
+  })
+})
+
+describe('pendingFollowUps', () => {
+  test('keeps an unacked follow-up and drops one the queue already lists', () => {
+    const waiting: OptimisticSend = {
+      requestId: 'a',
+      agentId: 'agent',
+      text: 'later',
+      whenBusy: 'followUp',
+      phase: 'sending',
+      seenKeys: [],
+    }
+    const queued: OptimisticSend = { ...waiting, requestId: 'b', submissionId: 4 }
+    expect(pendingFollowUps([], [waiting, queued])).toEqual([waiting, queued])
+    expect(pendingFollowUps([{ submissionId: 4 }], [waiting, queued])).toEqual([waiting])
+    expect(pendingFollowUps([], [{ ...waiting, phase: 'failed' }])).toEqual([])
   })
 })

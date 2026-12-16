@@ -2,7 +2,7 @@
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { Bird, Unplug } from '@lucide/svelte'
-  import { onDestroy, untrack } from 'svelte'
+  import { onDestroy, onMount, untrack } from 'svelte'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
@@ -11,6 +11,7 @@
   import { reasonOf } from '#shared/lib/failure.js'
   import { createQueryRefresh } from '#shared/lib/query-refresh.js'
   import { readAgain } from '#shared/lib/read-again.js'
+  import { isRecord } from '#shared/lib/record.js'
   import {
     parseSettingsHash,
     settingsHash,
@@ -19,6 +20,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
+  import { Skeleton } from '#shared/ui/skeleton/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import {
     agentDetails,
@@ -53,10 +55,16 @@
     streamOpenDuration,
     toolRows,
   } from '../model/connect.js'
-  import { createLiveWorkspace } from '../model/live.svelte.js'
+  import { createLiveWorkspace, UNLABELED_QUEUE_TEXT } from '../model/live.svelte.js'
   import { createApplyGate, createOutbox, type Outgoing } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
+  import {
+    pendingEchoes,
+    pendingFollowUps,
+    userItemKeys,
+    type OptimisticSend,
+  } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
@@ -393,6 +401,136 @@
   // boundary with the retryable draft; a reconnect may have skipped the terminal event.
   const unknownLabels = new SvelteMap<string, (submissionId: number) => void>()
 
+  /**
+   * Sends this screen has made and not yet dropped. Not state: the bubbles are a writable
+   * `$derived` of the committed user messages, assigned on send and reverted when those messages
+   * change. Streaming must not be a dependency, or the first token would wipe the echo.
+   */
+  let sends: OptimisticSend[] = []
+  const OUTGOING_KEY = 'kodama.outgoing'
+
+  // The agent id is part of the key: two empty conversations must not share an override.
+  const echoed = $derived(
+    `${currentAgentId ?? ''}\n${userItemKeys(currentAgentId ? live.live(currentAgentId).items : []).join('\n')}`,
+  )
+  const queueSig = $derived(
+    `${currentAgentId ?? ''}\n${(currentAgentId ? live.queue(currentAgentId) : []).map((item) => `${item.submissionId}:${item.text}`).join('\n')}`,
+  )
+
+  let optimistic = $derived.by(() => {
+    // `echoed` is the only dependency. An assignment below overrides this until it changes.
+    const keys = echoed
+    return pendingEchoes(
+      untrack(() => {
+        void keys
+        return currentAgentId ? live.live(currentAgentId).items : []
+      }),
+      untrack(() =>
+        sends.filter((send) => send.agentId === currentAgentId && send.whenBusy === 'steer'),
+      ),
+    )
+  })
+  let extraQueue = $derived.by(() => {
+    const signature = queueSig
+    return pendingFollowUps(
+      untrack(() => {
+        void signature
+        return currentAgentId ? live.queue(currentAgentId) : []
+      }),
+      untrack(() =>
+        sends.filter((send) => send.agentId === currentAgentId && send.whenBusy === 'followUp'),
+      ),
+    )
+  })
+
+  function saveOutgoing(next: readonly OptimisticSend[]): void {
+    try {
+      sessionStorage.setItem(OUTGOING_KEY, JSON.stringify(next))
+    } catch {
+      // Private mode, or a full store: the bubbles still last until this document unloads.
+    }
+  }
+
+  function loadOutgoing(): OptimisticSend[] {
+    try {
+      const parsed: unknown = JSON.parse(sessionStorage.getItem(OUTGOING_KEY) ?? '[]')
+      if (!Array.isArray(parsed)) return []
+      return parsed.filter(isOutgoing)
+    } catch {
+      return []
+    }
+  }
+
+  function isOutgoing(value: unknown): value is OptimisticSend {
+    if (!isRecord(value)) return false
+    const seen = value['seenKeys']
+    return (
+      typeof value['requestId'] === 'string' &&
+      typeof value['agentId'] === 'string' &&
+      typeof value['text'] === 'string' &&
+      (value['whenBusy'] === 'steer' || value['whenBusy'] === 'followUp') &&
+      (value['phase'] === 'sending' || value['phase'] === 'failed') &&
+      Array.isArray(seen) &&
+      seen.every((key) => typeof key === 'string') &&
+      (value['submissionId'] === undefined || typeof value['submissionId'] === 'number')
+    )
+  }
+
+  /** Shows `sends` immediately, ahead of the stream that will replace the override. */
+  function showOutgoing(): void {
+    const id = currentAgentId
+    optimistic = id
+      ? pendingEchoes(
+          live.live(id).items,
+          sends.filter((send) => send.agentId === id && send.whenBusy === 'steer'),
+        )
+      : []
+    extraQueue = id
+      ? pendingFollowUps(
+          live.queue(id),
+          sends.filter((send) => send.agentId === id && send.whenBusy === 'followUp'),
+        )
+      : []
+  }
+
+  function remember(next: OptimisticSend[]): void {
+    sends = next
+    saveOutgoing(next)
+    showOutgoing()
+  }
+
+  /** A negative id so an unacked follow-up can sit in the queue list without colliding. */
+  function localQueueId(requestId: string): number {
+    let hash = 0
+    for (const char of requestId) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0
+    return hash < 0 ? hash : hash === 0 ? -1 : -hash
+  }
+
+  const shownQueue = $derived.by(() => {
+    const server = currentAgentId ? live.queue(currentAgentId) : []
+    const extras = extraQueue.filter(
+      (send) =>
+        send.submissionId === undefined ||
+        !server.some((row) => row.submissionId === send.submissionId),
+    )
+    // An unlabeled server row is the same follow-up before its ack. Hide one placeholder per
+    // local echo so the sheet does not list the message twice.
+    let placeholders = extras.filter((send) => send.submissionId === undefined).length
+    const labeled = server.filter((row) => {
+      if (row.text !== UNLABELED_QUEUE_TEXT || placeholders === 0) return true
+      placeholders -= 1
+      return false
+    })
+    return [
+      ...extras.map((send) => ({
+        submissionId: send.submissionId ?? localQueueId(send.requestId),
+        mode: 'followUp' as const,
+        text: send.text,
+      })),
+      ...labeled,
+    ]
+  })
+
   // A message runs under the settings the pane shows, so it waits for their saves to be applied.
   const outbox = createOutbox(
     async (agentId) => {
@@ -426,6 +564,61 @@
    */
   let failed: Outgoing[] = $state([])
   let retrying: string[] = $state([])
+
+  /** Drops echoes the transcript or the queue has caught up with. */
+  function settleOutgoing(): void {
+    const id = currentAgentId
+    if (!id) return
+    const items = live.live(id).items
+    const queue = live.queue(id)
+    const queued = new Set(queue.map((item) => item.submissionId))
+    const keptSteers = new Set(
+      pendingEchoes(
+        items,
+        sends.filter((send) => send.agentId === id && send.whenBusy === 'steer'),
+      ).map((send) => send.requestId),
+    )
+    const next = sends.filter((send) => {
+      if (send.agentId !== id) return true
+      if (send.whenBusy === 'steer') return keptSteers.has(send.requestId)
+      if (send.phase === 'failed') return true
+      if (send.submissionId !== undefined && queued.has(send.submissionId)) return false
+      return true
+    })
+    if (next.length === sends.length) return
+    const gone = new Set(sends.filter((send) => !next.includes(send)).map((send) => send.requestId))
+    sends = next
+    failed = failed.filter((message) => !gone.has(message.requestId))
+    saveOutgoing(next)
+  }
+
+  // Failed sends stay until discard or until their entry arrives, so a refresh can still retry
+  // the same request. Streaming does not settle them: only the committed keys and the queue do.
+  $effect(() => {
+    void echoed
+    void queueSig
+    untrack(() => settleOutgoing())
+  })
+
+  onMount(() => {
+    const stored = loadOutgoing()
+    if (stored.length === 0) return
+    sends = stored
+    settleOutgoing()
+    failed = sends.flatMap((send) =>
+      send.phase === 'failed'
+        ? [
+            {
+              agentId: send.agentId,
+              content: send.text,
+              whenBusy: send.whenBusy,
+              requestId: send.requestId,
+            },
+          ]
+        : [],
+    )
+    showOutgoing()
+  })
   const failedNow = $derived(
     failed
       .filter((message) => message.agentId === currentAgentId)
@@ -440,12 +633,35 @@
   async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
     const agentId = currentAgentId
     if (!agentId) return
-    const outcome = await outbox.send(agentId, text, whenBusy)
+    const requestId = crypto.randomUUID()
+    const echo: OptimisticSend = {
+      requestId,
+      agentId,
+      text,
+      whenBusy,
+      phase: 'sending',
+      seenKeys: userItemKeys(live.live(agentId).items),
+    }
+    // On screen before admission. The derived drops the echo when the entry or queue row arrives.
+    remember([...sends, echo])
+    const outcome = await outbox.send(agentId, text, whenBusy, requestId)
     if (outcome.status === 'accepted') {
-      if (whenBusy === 'followUp') announce('メッセージが受け付けられました')
+      if (whenBusy === 'followUp') {
+        sends = sends.map((send) =>
+          send.requestId === requestId ? { ...send, submissionId: outcome.submissionId } : send,
+        )
+        saveOutgoing(sends)
+        showOutgoing()
+        announce('メッセージが受け付けられました')
+      }
       return
     }
     if (outcome.status === 'failed') {
+      sends = sends.map((send) =>
+        send.requestId === requestId ? { ...send, phase: 'failed' } : send,
+      )
+      saveOutgoing(sends)
+      showOutgoing()
       failed = [...failed, outcome.message]
       toast('送信に失敗しました', {
         description: reasonOf(outcome.error),
@@ -456,6 +672,7 @@
     if (outcome.status === 'sending') return
     // Nothing was sent, so the text is kept to be sent as a new message, in the input when that
     // is free and in the agent's unsent list otherwise, never over a newer draft.
+    remember(sends.filter((send) => send.requestId !== requestId))
     if (!(drafts[agentId] ?? '').trim()) drafts[agentId] = text
     else unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy }]
     if (outcome.status !== 'stopped') stopped(agentId, outcome.status)
@@ -499,6 +716,13 @@
     retrying = retrying.filter((each) => each !== requestId)
     if (outcome.status === 'accepted') {
       failed = failed.filter((each) => each.requestId !== requestId)
+      sends = sends.map((send) =>
+        send.requestId === requestId
+          ? { ...send, phase: 'sending', submissionId: outcome.submissionId }
+          : send,
+      )
+      saveOutgoing(sends)
+      showOutgoing()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {
       toast('再送に失敗しました', {
@@ -512,6 +736,7 @@
   function discard(requestId: string): void {
     unknownLabels.delete(requestId)
     failed = failed.filter((each) => each.requestId !== requestId)
+    remember(sends.filter((send) => send.requestId !== requestId))
   }
 
   function stopped(agentId: string, status: 'unsaved' | 'unapplied' | 'stale'): void {
@@ -605,8 +830,9 @@
     bind:value={() => draft, setDraft}
     agentName={current?.displayName ?? ''}
     {running}
-    queue={currentAgentId ? live.queue(currentAgentId) : []}
+    queue={shownQueue}
     {mobile}
+    focusToken={currentAgentId ?? ''}
     unavailable={refusal}
     failed={failedNow}
     onretry={(requestId) => void retry(requestId)}
@@ -674,6 +900,27 @@
       </Empty.Content>
     </Empty.Root>
   </main>
+{:else if !registry.current}
+  <!-- The same columns as the loaded screen, so the conversation does not appear by pushing the panes. -->
+  <div data-slot="workspace" class="flex h-dvh overflow-hidden bg-background" aria-busy="true">
+    <div data-slot="sidebar" class="hidden h-full w-sidebar shrink-0 bg-sidebar lg:block"></div>
+    <main class="flex min-w-0 flex-1 flex-col">
+      <header class="flex h-14 shrink-0 items-center border-b px-4 lg:hidden">
+        <Skeleton class="h-4 w-24" />
+      </header>
+      <div class="flex min-h-0 flex-1 flex-col justify-end gap-3 p-4 lg:px-10 lg:pt-12">
+        <span class="sr-only" role="status">読み込んでいます</span>
+        <div class="mx-auto flex w-full max-w-conversation flex-col gap-3">
+          <Skeleton class="ms-auto h-10 w-2/5 rounded-3xl" />
+          <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
+        </div>
+      </div>
+      <div class="shrink-0 px-3 pt-1 pb-safe lg:px-10 lg:pt-4">
+        <Skeleton class="mx-auto h-12 w-full max-w-composer rounded-3xl" />
+      </div>
+    </main>
+    <div data-slot="profile-panel" class="hidden h-full w-panel shrink-0 border-s xl:block"></div>
+  </div>
 {:else}
   <Workspace
     agents={agentsNow}
@@ -704,6 +951,12 @@
       <Transcript
         live={live.live(currentAgentId)}
         agents={agentsNow}
+        agentId={currentAgentId}
+        optimistic={optimistic.map((echo) => ({
+          requestId: echo.requestId,
+          text: echo.text,
+          phase: retrying.includes(echo.requestId) ? 'sending' : echo.phase,
+        }))}
         approvals={pendingApprovals}
         readOnly={selected?.status !== 'active'}
         onresolve={(approvalId, decision) => void decide(approvalId, decision)}

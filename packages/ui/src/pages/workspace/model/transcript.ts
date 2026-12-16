@@ -653,3 +653,88 @@ export function activityOf(
     .at(-1)
   return thinking || '考えています'
 }
+
+/**
+ * What the conversation shows while a run has not yet put text, thinking, or a tool on screen.
+ * `pill` is a fresh 「考えています」; `typing` keeps the dots on the latest committed thought.
+ * A reply that has already committed stays quiet while the run settles, unless `awaitingEcho`
+ * means the operator's message is still only on screen as an optimistic override.
+ */
+export function workingCue(live: AgentLive, awaitingEcho = false): 'none' | 'pill' | 'typing' {
+  if (!live.running) return 'none'
+  if (live.draft?.some((block) => block?.text)) return 'none'
+  if (
+    Object.values(live.tools).some((tool) => tool.state === 'running' || tool.state === 'pending')
+  )
+    return 'none'
+  const last = live.items.at(-1)
+  if (last?.kind === 'thinking' && !awaitingEcho) return 'typing'
+  if (
+    !awaitingEcho &&
+    (last?.kind === 'assistant' || last?.kind === 'failed' || last?.kind === 'attempt-error')
+  )
+    return 'none'
+  return 'pill'
+}
+
+/** A send shown before its transcript entry or queue row exists. */
+export type OptimisticSend = {
+  requestId: string
+  agentId: string
+  text: string
+  whenBusy: 'steer' | 'followUp'
+  phase: 'sending' | 'failed'
+  /** User-item keys already in the transcript when the send started. */
+  seenKeys: readonly string[]
+  submissionId?: number
+}
+
+/** Keys of the operator's committed messages, in order. */
+export function userItemKeys(items: readonly { kind: string; key: string }[]): string[] {
+  return items.flatMap((item) => (item.kind === 'user' ? [item.key] : []))
+}
+
+/**
+ * Steer sends still waiting for their transcript entry. Each new user item consumes the oldest
+ * unmatched send with the same text, and never a message that was already on screen.
+ */
+export function pendingEchoes<T extends OptimisticSend>(
+  items: readonly { kind: string; key: string; text?: string }[],
+  echoes: readonly T[],
+): T[] {
+  const used = new Set<string>()
+  const consumed = new Set<string>()
+  for (const echo of echoes) {
+    if (echo.whenBusy !== 'steer') continue
+    const seen = new Set(echo.seenKeys)
+    const match = items.find(
+      (item) =>
+        item.kind === 'user' &&
+        item.text === echo.text &&
+        !seen.has(item.key) &&
+        !used.has(item.key),
+    )
+    if (match) {
+      used.add(match.key)
+      consumed.add(echo.requestId)
+    }
+  }
+  return echoes.filter((echo) => echo.whenBusy === 'steer' && !consumed.has(echo.requestId))
+}
+
+/**
+ * Follow-ups still waiting to appear in the queue. A failed send stays in the retry list, and one
+ * the server has already queued is the server's row.
+ */
+export function pendingFollowUps<T extends OptimisticSend>(
+  queue: readonly { submissionId: number }[],
+  echoes: readonly T[],
+): T[] {
+  const ids = new Set(queue.map((item) => item.submissionId))
+  return echoes.filter(
+    (echo) =>
+      echo.whenBusy === 'followUp' &&
+      echo.phase === 'sending' &&
+      (echo.submissionId === undefined || !ids.has(echo.submissionId)),
+  )
+}

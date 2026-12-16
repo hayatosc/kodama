@@ -10,7 +10,14 @@
     children: Snippet
     class?: string
   } & (
-    | { role: 'user' }
+    | {
+        role: 'user'
+        /**
+         * Set while the transcript entry does not exist yet. The pill keeps the user's shape but
+         * is not a committed message: a failed admission must not count as one.
+         */
+        delivery?: 'sending' | 'failed'
+      }
     | {
         role: 'thinking'
         /** Only the latest thinking pill shows the typing dots. */
@@ -41,11 +48,14 @@
 {#if props.role === 'user'}
   <div
     data-slot="message"
-    data-role="user"
+    data-role={props.delivery ? 'outgoing' : 'user'}
+    data-delivery={props.delivery}
+    aria-busy={props.delivery === 'sending' ? true : undefined}
     class={cn(
       'ms-auto w-fit max-w-17/20 px-3.5 py-2 lg:max-w-3/4',
       'rounded-3xl bg-primary text-primary-foreground',
       'leading-7 font-semibold wrap-anywhere whitespace-pre-wrap',
+      props.delivery === 'sending' && 'opacity-80',
       props.class,
     )}
   >

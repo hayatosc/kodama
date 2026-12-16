@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronLeft, Info, Mail, X } from '@lucide/svelte'
+  import { ArrowDown, ChevronLeft, Info, Mail, X } from '@lucide/svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
@@ -106,6 +106,9 @@
   )
 
   let root: HTMLElement | undefined = $state()
+  let scroller: HTMLElement | undefined = $state()
+  /** False once the operator scrolls up, until they return to the latest turn. */
+  let followingLatest = $state(true)
 
   /**
    * Flies a letter from one agent's avatar to another's on an arc, with the Web Animations API.
@@ -149,27 +152,56 @@
     const viewport = content.parentElement
     if (!viewport) return
     let following = true
+    followingLatest = true
     let followedTop = 0
+    const publish = (value: boolean) => {
+      following = value
+      if (followingLatest !== value) followingLatest = value
+    }
     const updatePosition = () => {
       if (!following) return
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
     }
+    // Hidden until the snapshot is in place and scrolled, so the list does not jump into view.
+    const reveal = () => {
+      updatePosition()
+      const ready =
+        content.querySelector('[data-loaded="true"]') ??
+        content.querySelector('[data-slot="callout"]')
+      if (ready) content.classList.remove('invisible')
+    }
     const onscroll = () => {
       // Our scroll event may arrive after more content, but before its resize notification.
       if (following && viewport.scrollTop === followedTop) return
       // scrollTop can be fractional while the other two measurements are integers.
-      following = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
+      publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
     }
-    updatePosition()
-    const observer = new ResizeObserver(updatePosition)
+    const observer = new ResizeObserver(reveal)
     observer.observe(content)
     observer.observe(viewport)
+    const mutations = new MutationObserver(reveal)
+    mutations.observe(content, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-loaded'],
+    })
     viewport.addEventListener('scroll', onscroll)
+    const giveUp = setTimeout(() => content.classList.remove('invisible'), 8000)
+    reveal()
     return () => {
+      clearTimeout(giveUp)
       viewport.removeEventListener('scroll', onscroll)
       observer.disconnect()
+      mutations.disconnect()
     }
+  }
+
+  function jumpToLatest(): void {
+    const viewport = scroller
+    if (!viewport) return
+    viewport.scrollTop = viewport.scrollHeight
+    followingLatest = true
   }
 
   function choose(agentId: string): void {
@@ -204,46 +236,66 @@
       aria-label={`${current.displayName} との会話`}
       class="relative flex min-w-0 flex-1 flex-col"
     >
-      {#if phone.current}
-        <header class="flex h-14 shrink-0 items-center gap-2 border-b px-2">
-          <Button variant="ghost" size="icon" aria-label="戻る" onclick={() => (pane = 'list')}>
-            <ChevronLeft aria-hidden="true" strokeWidth={1.75} />
-          </Button>
-          <span class="contents" data-agent-id={current.agentId}>
-            <AgentAvatar {...current.avatar} size={32} />
-          </span>
-          <div class="flex min-w-0 flex-1 flex-col">
-            <h1 class="truncate font-display text-base/snug font-semibold">
-              {current.displayName}
-            </h1>
-            <p class="truncate text-xs text-muted-foreground">
-              <span class={statusTextVariants({ status: current.status }) || undefined}
-                >{STATUS_WORDS[current.status]}</span
-              >
-              {#if current.latest}· {current.latest}{/if}
-            </p>
-          </div>
-          {@render detailsButton()}
-        </header>
-      {:else}
-        <!-- No header bar here; the heading is for screen readers moving by headings. -->
-        <h1 class="sr-only">{current.displayName}</h1>
-        {#if !wide.current}
-          <div class="absolute inset-e-3 top-3 z-10">{@render detailsButton()}</div>
-        {/if}
-      {/if}
+      <!--
+        In the document at every width, and shown with CSS, so the first paint matches the
+        viewport before hydration learns it. From `lg` the header is hidden; the title below
+        stays for screen readers there and is hidden below `lg`.
+      -->
+      <header class="flex h-14 shrink-0 items-center gap-2 border-b px-2 lg:hidden">
+        <Button variant="ghost" size="icon" aria-label="戻る" onclick={() => (pane = 'list')}>
+          <ChevronLeft aria-hidden="true" strokeWidth={1.75} />
+        </Button>
+        <span class="contents" data-agent-id={current.agentId}>
+          <AgentAvatar {...current.avatar} size={32} />
+        </span>
+        <div class="flex min-w-0 flex-1 flex-col">
+          <h1 class="truncate font-display text-base/snug font-semibold">
+            {current.displayName}
+          </h1>
+          <p class="truncate text-xs text-muted-foreground">
+            <span class={statusTextVariants({ status: current.status }) || undefined}
+              >{STATUS_WORDS[current.status]}</span
+            >
+            {#if current.latest}· {current.latest}{/if}
+          </p>
+        </div>
+        {@render detailsButton()}
+      </header>
+      <h1 data-slot="desktop-title" class="sr-only">{current.displayName}</h1>
+      <div class="absolute inset-e-3 top-3 z-10 hidden lg:block xl:hidden">
+        {@render detailsButton()}
+      </div>
 
       {#key current.agentId}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
-        <div
-          role="region"
-          aria-label="会話履歴"
-          tabindex="0"
-          class="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12"
-        >
-          <div class="mx-auto max-w-conversation" {@attach followLatest}>
-            {@render children()}
+        <div class="relative min-h-0 flex-1">
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
+          <div
+            bind:this={scroller}
+            role="region"
+            aria-label="会話履歴"
+            tabindex="0"
+            class="h-full overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12"
+          >
+            <!-- At least the pane tall, so a short conversation sits on the composer instead of the top. -->
+            <div
+              class="invisible mx-auto flex min-h-full max-w-conversation flex-col justify-end"
+              {@attach followLatest}
+            >
+              {@render children()}
+            </div>
           </div>
+          {#if !followingLatest}
+            <div class="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
+              <Button
+                size="sm"
+                class="pointer-events-auto rounded-full shadow-lg"
+                onclick={jumpToLatest}
+              >
+                <ArrowDown aria-hidden="true" />
+                最新へ
+              </Button>
+            </div>
+          {/if}
         </div>
       {/key}
       <div class="shrink-0 px-3 pt-1 pb-safe lg:px-10 lg:pt-4">

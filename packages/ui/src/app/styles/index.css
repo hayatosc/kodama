@@ -249,3 +249,22 @@
     }
   }
 }
+
+/*
+ * The workspace is rendered for a wide screen before hydration can read the viewport.
+ * Unlayered so it wins over the panes' display utilities. The phone header and the desktop
+ * title use the same split.
+ */
+@media (width < 64rem) {
+  [data-slot='workspace'] > [data-slot='sidebar'] {
+    display: none;
+  }
+  [data-slot='workspace'] [data-slot='desktop-title'] {
+    display: none;
+  }
+}
+@media (width < 80rem) {
+  [data-slot='workspace'] > [data-slot='profile-panel'] {
+    display: none;
+  }
+}

@@ -22,6 +22,9 @@ import type { QueuedMessage } from '#features/compose-message/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
+/** Shown for a queued input this screen did not label, until its ack arrives. */
+export const UNLABELED_QUEUE_TEXT = 'メッセージ（本文なし）'
+
 /** A letter flying from one agent's avatar to another's, for `contact_agent`. */
 export type Flight = { id: number; from: string; to: string }
 
@@ -204,7 +207,7 @@ export function createLiveWorkspace(
               {
                 submissionId,
                 mode,
-                text: labels[agentId]?.[submissionId] ?? 'メッセージ（本文なし）',
+                text: labels[agentId]?.[submissionId] ?? UNLABELED_QUEUE_TEXT,
               },
             ],
       )
