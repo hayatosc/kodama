@@ -9,10 +9,11 @@ import type { SearchResult, SearchSource } from '../search-result.ts'
 import { array, count, parseJson, record, text } from '../stream.ts'
 
 /** Build a fixed search request without history, reasoning parameters, or other tools. */
-export function responsesRequest(model: string, query: string) {
+export function responsesRequest(provider: 'openai' | 'xai', model: string, query: string) {
   return {
     model,
-    input: query,
+    // ChatGPT plan usage requires array input, which also works with OpenAI API keys.
+    input: provider === 'openai' ? [{ role: 'user', content: query }] : query,
     stream: true,
     store: false,
     tools: [{ type: 'web_search' }],

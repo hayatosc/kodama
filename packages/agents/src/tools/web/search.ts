@@ -121,13 +121,13 @@ export async function nativeSearch(
   switch (route.dialect) {
     case 'responses':
       headers.set('authorization', `Bearer ${key}`)
-      body = responsesRequest(model.id, normalized)
+      body = responsesRequest(route.provider, model.id, normalized)
       break
     case 'anthropic-messages':
     case 'deepseek-messages':
       headers.set('x-api-key', key)
       headers.set('anthropic-version', '2023-06-01')
-      body = messagesRequest(model.id, normalized)
+      body = messagesRequest(route.provider, model.id, normalized)
       break
     case 'google':
       headers.set('x-goog-api-key', key)
@@ -145,6 +145,7 @@ export async function nativeSearch(
     signal,
   })
   if (!response.ok) {
+    console.warn('Native web search failed', { provider: route.provider, status: response.status })
     await response.body?.cancel()
     throw new Error(response.status === 429 ? 'provider_rate_limited' : 'provider_failed')
   }

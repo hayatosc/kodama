@@ -268,9 +268,37 @@ it.each(models)(
     const body = call?.[1]?.body
     if (typeof body !== 'string') throw new Error('Missing request body')
     expect(body).not.toMatch(/reasoning|thinking|history|memory/)
-    if (route.dialect !== 'google') expect(JSON.parse(body)).toMatchObject({ model: model.id })
-    else expect(body).toContain('google_search')
-    if (model.provider === 'xai') expect(body).not.toContain('.results')
+    const request: unknown = JSON.parse(body)
+    if (route.dialect === 'google') {
+      expect(call?.[0]).toBe(
+        `${route.endpoint}/models/gemini%2Fcurrent:streamGenerateContent?alt=sse`,
+      )
+      expect(request).toEqual({
+        contents: [{ role: 'user', parts: [{ text: 'question' }] }],
+        tools: [{ google_search: {} }],
+      })
+    } else if (route.dialect === 'responses') {
+      expect(request).toEqual({
+        model: model.id,
+        input: route.provider === 'openai' ? [{ role: 'user', content: 'question' }] : 'question',
+        stream: true,
+        store: false,
+        tools: [{ type: 'web_search' }],
+        tool_choice: 'required',
+        include: ['web_search_call.action.sources'],
+      })
+    } else {
+      const search = { type: 'web_search_20260209', name: 'web_search', max_uses: 3 }
+      expect(request).toEqual({
+        model: model.id,
+        messages: [{ role: 'user', content: 'question' }],
+        stream: true,
+        max_tokens: 4_096,
+        tools: [
+          route.provider === 'anthropic' ? { ...search, allowed_callers: ['direct'] } : search,
+        ],
+      })
+    }
     requireSearchCredential(route, 'api_key')
     if (model.provider !== 'openai')
       expect(() => requireSearchCredential(route, 'oauth_subscription')).toThrow(
@@ -288,11 +316,13 @@ it.each([400, 401, 404, 429, 500])(
     if (!model) throw new Error('Missing fixture')
     const route = searchRoute(model)
     if (!route) throw new Error('Missing fixture')
+    using warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const fetch = vi.fn(async () => new Response('private provider error', { status }))
     vi.stubGlobal('fetch', fetch)
     await expect(
       nativeSearch(route, model, 'q', 'fixture', new AbortController().signal, async () => {}),
-    ).rejects.toThrow(/provider_/)
+    ).rejects.toThrow(status === 429 ? 'provider_rate_limited' : 'provider_failed')
+    expect(warn.mock.calls).toEqual([['Native web search failed', { provider: 'openai', status }]])
     expect(fetch).toHaveBeenCalledOnce()
   },
 )
