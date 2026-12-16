@@ -7,8 +7,11 @@
  * @module
  */
 
-/** Stored with every indexed row; rows of an older version are segmented again. */
-export const SEARCH_VERSION = 1
+/**
+ * Stored with every indexed row; rows of an older version are segmented again. Bump this
+ * whenever the terms `storedSearchText` produces change, so consolidation rebuilds old rows.
+ */
+export const SEARCH_VERSION = 2
 
 const segmenter = new Intl.Segmenter('ja', { granularity: 'word' })
 const KATAKANA_WORD = /^[\p{Script=Katakana}ー]+$/u
