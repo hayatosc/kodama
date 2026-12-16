@@ -1,8 +1,14 @@
 /** Provider authentication never reads ambient keys and uses only the explicit store. @module */
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import workerConfig from '../../cloudflare.config.ts'
+import { resolveOpenaiBaseUrl } from '../env.ts'
+import { modelResponse } from '../testing/rpc.ts'
 import { createAgentModels } from './models.ts'
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
 
 it('cannot authenticate from provider environment keys', async () => {
   vi.stubEnv('OPENAI_API_KEY', 'sk-ambient-key')
@@ -44,4 +50,73 @@ it('authenticates through an explicit credential store', async () => {
     },
   })
   expect(await models.checkAuth('openai')).toEqual({ type: 'api_key', source: 'stored credential' })
+})
+
+it('routes OpenAI streams to the configured base URL', async () => {
+  const urls: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    urls.push(input instanceof Request ? input.url : String(input))
+    return modelResponse()
+  })
+  const models = createAgentModels(
+    {
+      read: async () => ({ type: 'api_key', key: 'sk-explicit-key' }),
+      list: async () => [{ providerId: 'openai', type: 'api_key' }],
+      modify: async () => {
+        throw new Error('Not supported')
+      },
+      delete: async () => {
+        throw new Error('Not supported')
+      },
+    },
+    'http://127.0.0.1:4010/v1',
+  )
+  const model = models.getModel('openai', 'gpt-4o-mini')
+  if (!model) throw new Error('Missing test model')
+  const stream = models.streamSimple(model, {
+    messages: [{ role: 'user', content: 'Summarize', timestamp: Date.now() } as const],
+  })
+  const events: string[] = []
+  for await (const event of stream) events.push(event.type)
+  expect(events.at(-1)).toBe('done')
+  expect(urls[0]).toContain('127.0.0.1:4010')
+})
+
+it('uses the catalog endpoint when no base URL override is configured', async () => {
+  const urls: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    urls.push(input instanceof Request ? input.url : String(input))
+    return modelResponse()
+  })
+  const models = createAgentModels({
+    read: async () => ({ type: 'api_key', key: 'sk-explicit-key' }),
+    list: async () => [{ providerId: 'openai', type: 'api_key' }],
+    modify: async () => {
+      throw new Error('Not supported')
+    },
+    delete: async () => {
+      throw new Error('Not supported')
+    },
+  })
+  const model = models.getModel('openai', 'gpt-4o-mini')
+  if (!model) throw new Error('Missing test model')
+  const stream = models.streamSimple(model, {
+    messages: [{ role: 'user', content: 'Summarize', timestamp: Date.now() } as const],
+  })
+  for await (const _event of stream) {
+    // drain
+  }
+  expect(urls[0]).toContain('https://api.openai.com/')
+})
+
+it('ignores the OpenAI base URL override outside dev builds', () => {
+  expect(resolveOpenaiBaseUrl('http://127.0.0.1:4010/v1', false)).toBeUndefined()
+  expect(resolveOpenaiBaseUrl('http://127.0.0.1:4010/v1', true)).toBe('http://127.0.0.1:4010/v1')
+  expect(resolveOpenaiBaseUrl('  ', true)).toBeUndefined()
+  expect(resolveOpenaiBaseUrl(undefined, true)).toBeUndefined()
+})
+
+it('declares no OpenAI base URL binding in the production config', () => {
+  const prod = workerConfig.worker({ mode: 'production', isPreview: false })
+  expect(Object.hasOwn(prod.env, 'OPENAI_BASE_URL')).toBe(false)
 })

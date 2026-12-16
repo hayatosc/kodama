@@ -9,7 +9,7 @@
 import { configure, createRegistry, defineExtension } from '@earendil-works/pi-durable'
 import type { AgentChange, HarnessOptions, ToolRegistration } from '@earendil-works/pi-durable'
 import { SETTINGS_SCHEMA_VERSION } from '../../../control-plane/config.ts'
-import type { AgentEnv } from '../../../env.ts'
+import { openaiBaseUrl, type AgentEnv } from '../../../env.ts'
 import type { DefaultModelEnv } from '../../../control-plane/config.ts'
 
 /** The variables that name the memory agent's initial model. */
@@ -104,7 +104,7 @@ export function memoryHarnessOptions(
   registry.install(extension)
   registry.install(guard)
   return {
-    models: guardedModels(createAgentModels(credentials), refusal),
+    models: guardedModels(createAgentModels(credentials, openaiBaseUrl(env)), refusal),
     registry,
     settings: harnessSettings([extension, guard]),
     conversationCreated: (tx, conversation) =>

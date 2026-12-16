@@ -100,7 +100,7 @@ import {
 } from './runtime/restrictions.ts'
 import type { Refusal } from './runtime/restrictions.ts'
 import { prepareAlwaysLoaded } from '../memory/working/always-loaded.service.ts'
-import type { AgentEnv } from '../env.ts'
+import { openaiBaseUrl, type AgentEnv } from '../env.ts'
 import { serialQueue } from '../lib/serial.ts'
 import { sendEvents, subscribeEvents } from './runtime/events.ts'
 import { exclusiveSection, isIdle, openHarness } from './runtime/harness.ts'
@@ -412,6 +412,7 @@ export class Agent extends DurableObject<AgentEnv> {
           this.ctx.abort('Agent usage storage failed')
           throw new Error('Agent usage storage failed')
         },
+        openaiBaseUrl(this.env),
       ),
       this.#refusal,
     )

@@ -10,6 +10,7 @@ import { configure, createRegistry, defineExtension, section } from '@earendil-w
 import type { Extension, HarnessOptions, Registry } from '@earendil-works/pi-durable'
 import { agentChange, defaultAgentConfig } from '../control-plane/config.ts'
 import type { DefaultModelEnv } from '../control-plane/config.ts'
+import { openaiBaseUrl } from '../env.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { createAgentTools } from '../tools/index.ts'
 import type { WebCall } from '../tools/web/search.ts'
@@ -73,7 +74,7 @@ export function createAgentOptions(
   registry.install(extension)
   for (const extra of always) registry.install(extra)
   return {
-    models: guardedModels(createAgentModels(credentials), refusal),
+    models: guardedModels(createAgentModels(credentials, openaiBaseUrl(env)), refusal),
     registry,
     settings: harnessSettings([extension, ...always]),
     conversationCreated: (tx, conversation) =>
