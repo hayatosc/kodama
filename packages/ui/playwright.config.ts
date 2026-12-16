@@ -1,60 +1,86 @@
 /**
- * Browser end-to-end config for the installation journey: Playwright drives a real Chromium
- * against the real UI and agents dev servers, started in registration order by
- * `e2e/serve-stack.ts`. Unless `KODAMA_E2E_OPENAI_KEY` is set, model calls go to a local fake
- * provider; with the env key the real OpenAI API is used instead.
+ * Browser end-to-end config. `KODAMA_E2E_SUITE` selects one isolated stack and its specs:
+ * `smoke` (default, the CI gate), `full` (the comprehensive serial suite), `random` (seeded
+ * journeys), or one of the edge suites that need a special stack shape. Every suite has its own
+ * ports and state root; never run two suites concurrently against the same ports.
  *
  * @module
  */
-import path from 'node:path'
-import { defineConfig, devices } from '@playwright/test'
+import { stackConfig, type StackPorts } from './playwright.shared.ts'
 
-const uiPort = 5174
-const agentsPort = 5187
-const fakePort = 4010
-const stateRoot = path.resolve(import.meta.dirname, 'test-results', '.stack-state')
-const registryPath = path.join(stateRoot, 'registry')
-process.env.MINIFLARE_REGISTRY_PATH = registryPath
-process.env.WRANGLER_REGISTRY_PATH = registryPath
-process.env.KODAMA_E2E_FAKE_PORT = String(fakePort)
-process.env.KODAMA_E2E_STATE_ROOT = stateRoot
-process.env.KODAMA_E2E_UI_PORT = String(uiPort)
-process.env.KODAMA_E2E_AGENTS_PORT = String(agentsPort)
+const suites = {
+  smoke: {
+    uiPort: 5174,
+    agentsPort: 5187,
+    fakePort: 4010,
+    stateSuffix: '.stack-state',
+    testMatch: 'installation.spec.ts',
+  },
+  full: {
+    uiPort: 5177,
+    agentsPort: 5190,
+    fakePort: 4013,
+    stateSuffix: '.stack-state-full',
+    testMatch: 'full/**/*.spec.ts',
+  },
+  random: {
+    uiPort: 5175,
+    agentsPort: 5188,
+    fakePort: 4011,
+    stateSuffix: '.stack-state-random',
+    testMatch: 'random.spec.ts',
+  },
+  'connection-error': {
+    uiPort: 5178,
+    agentsPort: 5191,
+    fakePort: 4014,
+    stateSuffix: '.stack-state-connerr',
+    testMatch: 'connection-error/**/*.spec.ts',
+    agentsDown: true,
+  },
+  clock: {
+    uiPort: 5180,
+    agentsPort: 5193,
+    fakePort: 4016,
+    stateSuffix: '.stack-state-clock',
+    testMatch: 'clock/**/*.spec.ts',
+    env: { KODAMA_E2E_CLOCK_RESTART: '1' },
+  },
+  'extract-origin': {
+    uiPort: 5181,
+    agentsPort: 5194,
+    fakePort: 4017,
+    stateSuffix: '.stack-state-extract',
+    testMatch: 'extract-origin/**/*.spec.ts',
+    env: { KODAMA_E2E_EXTRACT_IDLE_DELAY_MS: '1000' },
+  },
+  'shared-origin': {
+    uiPort: 5182,
+    agentsPort: 5195,
+    fakePort: 4018,
+    stateSuffix: '.stack-state-shared',
+    testMatch: 'shared-origin/**/*.spec.ts',
+  },
+  'slug-rename': {
+    uiPort: 5179,
+    agentsPort: 5192,
+    fakePort: 4015,
+    stateSuffix: '.stack-state-slugrename',
+    testMatch: 'slug-rename/**/*.spec.ts',
+  },
+} satisfies Record<string, StackPorts>
 
-const stackEnv = {
-  MINIFLARE_REGISTRY_PATH: registryPath,
-  WRANGLER_REGISTRY_PATH: registryPath,
-  KODAMA_E2E_STATE_ROOT: stateRoot,
-  KODAMA_E2E_UI_PORT: String(uiPort),
-  KODAMA_E2E_AGENTS_PORT: String(agentsPort),
-  KODAMA_E2E_FAKE_PORT: String(fakePort),
+export type Suite = keyof typeof suites
+
+function isSuite(value: string): value is Suite {
+  return Object.hasOwn(suites, value)
 }
 
-export default defineConfig({
-  testDir: './e2e',
-  testMatch: 'installation.spec.ts',
-  // One installation journey drives both servers in order; parallel files would share one database.
-  fullyParallel: false,
-  workers: 1,
-  forbidOnly: !!process.env.CI,
-  retries: 0,
-  reporter: process.env.CI ? 'github' : 'list',
-  timeout: 300_000,
-  expect: { timeout: 15_000 },
-  use: {
-    baseURL: `http://127.0.0.1:${uiPort}`,
-    actionTimeout: 30_000,
-    navigationTimeout: 60_000,
-    trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
-  },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: {
-    command: 'node --experimental-strip-types e2e/serve-stack.ts',
-    cwd: '.',
-    url: `http://127.0.0.1:${uiPort}/`,
-    reuseExistingServer: false,
-    timeout: 600_000,
-    env: stackEnv,
-  },
-})
+const requested = process.env.KODAMA_E2E_SUITE ?? 'smoke'
+if (!isSuite(requested)) {
+  throw new Error(
+    `Unknown KODAMA_E2E_SUITE: ${requested} (expected ${Object.keys(suites).join(', ')})`,
+  )
+}
+
+export default stackConfig(suites[requested])

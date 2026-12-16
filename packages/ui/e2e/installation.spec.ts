@@ -24,6 +24,18 @@ const FAKE_KEY = 'sk-fake-e2e-key-0123456789'
 const REAL_KEY = process.env.KODAMA_E2E_OPENAI_KEY
 const MESSAGE = 'こんにちは、ブラウザE2Eテストです'
 
+async function waitForStartedCall(message: string): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        (await fakeState()).calls.some(
+          (call) => call.lastUserText.includes(message) && call.status === 'started',
+        ),
+      { timeout: 30_000, intervals: [100] },
+    )
+    .toBe(true)
+}
+
 test.describe.serial('installationから最初のメッセージまで', () => {
   let page: Page
 
@@ -59,6 +71,16 @@ test.describe.serial('installationから最初のメッセージまで', () => {
       await expect(
         page.getByText(/fake-answer\[こんにちは、ブラウザE2Eテストです\]/).first(),
       ).toBeVisible()
+    } else {
+      await expect
+        .poll(
+          async () =>
+            (await page.locator('[data-role="assistant"]').allTextContents()).some(
+              (text) => text.trim().length > 0,
+            ),
+          { timeout: 60_000, intervals: [250] },
+        )
+        .toBe(true)
     }
     await expect(composer).toHaveValue('')
   })
@@ -96,79 +118,116 @@ test.describe.serial('installationから最初のメッセージまで', () => {
 
   test('実行中にキューしたメッセージはターンの後に一度だけ届く', async () => {
     test.skip(!!REAL_KEY, 'fake provider only')
-    await fakeControl({ reset: true, delayMs: 2_500 })
-    const composer = page.getByLabel(/にメッセージ/)
-    await composer.fill('キュー前のメッセージ')
-    await page.getByRole('button', { name: '送信' }).click()
-    await expect(page.getByText('キュー前のメッセージ')).toBeVisible()
-    await composer.fill('キューしたメッセージ')
-    await composer.press('Tab')
-    await expect(page.getByText('キューしたメッセージ')).toBeVisible()
-    await fakeControl({ delayMs: 0 })
-    await waitIdle(page)
-    expect(await userPillCount(page, 'キューしたメッセージ')).toBe(1)
-    expect(await userPillCount(page, 'キュー前のメッセージ')).toBe(1)
-    const calls = (await fakeState()).calls
-    const beforeIndex = calls.findIndex(
-      (c) => c.status === 'completed' && c.lastUserText.includes('キュー前のメッセージ'),
-    )
-    const queuedIndex = calls.findIndex(
-      (c) => c.status === 'completed' && c.lastUserText.includes('キューしたメッセージ'),
-    )
-    expect(beforeIndex).toBeGreaterThanOrEqual(0)
-    expect(queuedIndex).toBeGreaterThan(beforeIndex)
-    await expect(page.getByText(/fake-answer\[キューしたメッセージ\]/).first()).toBeVisible()
+    await fakeControl({ reset: true, hold: true })
+    try {
+      const composer = page.getByLabel(/にメッセージ/)
+      await composer.fill('キュー前のメッセージ')
+      await page.getByRole('button', { name: '送信' }).click()
+      await expect(page.getByText('キュー前のメッセージ')).toBeVisible()
+      await waitForStartedCall('キュー前のメッセージ')
+      await composer.fill('キューしたメッセージ')
+      await composer.press('Tab')
+      const queueGroup = page.locator('[aria-label="送信前のメッセージ"]')
+      await expect(queueGroup).toContainText('キュー 1')
+      await expect(queueGroup).toContainText('キューしたメッセージ')
+      await fakeControl({ hold: false })
+      await expect
+        .poll(async () => userPillCount(page, 'キューしたメッセージ'), {
+          timeout: 60_000,
+          intervals: [250],
+        })
+        .toBe(1)
+      await waitIdle(page)
+      expect(await userPillCount(page, 'キューしたメッセージ')).toBe(1)
+      expect(await userPillCount(page, 'キュー前のメッセージ')).toBe(1)
+      const calls = (await fakeState()).calls
+      const beforeCalls = calls.filter((c) => c.lastUserText.includes('キュー前のメッセージ'))
+      const queuedCalls = calls.filter((c) => c.lastUserText.includes('キューしたメッセージ'))
+      expect(beforeCalls).toHaveLength(1)
+      expect(beforeCalls[0]?.status).toBe('completed')
+      expect(queuedCalls).toHaveLength(1)
+      expect(queuedCalls[0]?.status).toBe('completed')
+      expect(beforeCalls[0]?.endedAt ?? Number.MAX_SAFE_INTEGER).toBeLessThanOrEqual(
+        queuedCalls[0]?.startedAt ?? Number.MIN_SAFE_INTEGER,
+      )
+      await expect(page.getByText(/fake-answer\[キューしたメッセージ\]/).first()).toBeVisible()
+    } finally {
+      await fakeControl({ reset: true }).catch(() => {})
+    }
   })
 
   test('失敗したターンの後ろのキューは次に実行される', async () => {
     test.skip(!!REAL_KEY, 'fake provider only')
-    await fakeControl({ reset: true, delayMs: 1_500, failNext401: 1 })
-    const composer = page.getByLabel(/にメッセージ/)
-    await composer.fill('失敗するメッセージ')
-    await page.getByRole('button', { name: '送信' }).click()
-    await expect(page.getByText('失敗するメッセージ')).toBeVisible()
-    await composer.fill('失敗の後ろのメッセージ')
-    await composer.press('Tab')
-    await fakeControl({ delayMs: 0 })
-    await expect(page.getByText(/OpenAI API error/)).toBeVisible({ timeout: 30_000 })
-    await waitIdle(page)
-    await expect
-      .poll(async () => userPillCount(page, '失敗の後ろのメッセージ'), {
-        timeout: 15_000,
-        intervals: [250],
-      })
-      .toBe(1)
-    const calls = (await fakeState()).calls
-    const failedIndex = calls.findIndex(
-      (c) => c.status === 'failed401' && c.lastUserText.includes('失敗するメッセージ'),
-    )
-    expect(failedIndex).toBeGreaterThanOrEqual(0)
-    const next = calls[failedIndex + 1]
-    expect(next?.status).toBe('completed')
-    expect(next?.lastUserText).toContain('失敗の後ろのメッセージ')
-    await expect(page.getByText(/fake-answer\[失敗の後ろのメッセージ\]/).first()).toBeVisible()
+    await fakeControl({ reset: true, hold: true, failNext401: 1 })
+    try {
+      const composer = page.getByLabel(/にメッセージ/)
+      await composer.fill('失敗するメッセージ')
+      await page.getByRole('button', { name: '送信' }).click()
+      await expect(page.getByText('失敗するメッセージ')).toBeVisible()
+      await waitForStartedCall('失敗するメッセージ')
+      await composer.fill('失敗の後ろのメッセージ')
+      await composer.press('Tab')
+      const queueGroup = page.locator('[aria-label="送信前のメッセージ"]')
+      await expect(queueGroup).toContainText('キュー 1')
+      await expect(queueGroup).toContainText('失敗の後ろのメッセージ')
+      await fakeControl({ hold: false })
+      await expect(page.getByText(/OpenAI API error/)).toBeVisible({ timeout: 30_000 })
+      await expect
+        .poll(async () => userPillCount(page, '失敗の後ろのメッセージ'), {
+          timeout: 15_000,
+          intervals: [250],
+        })
+        .toBe(1)
+      await waitIdle(page)
+      const calls = (await fakeState()).calls
+      const failedCalls = calls.filter(
+        (c) => c.status === 'failed401' && c.lastUserText.includes('失敗するメッセージ'),
+      )
+      const nextCalls = calls.filter((c) => c.lastUserText.includes('失敗の後ろのメッセージ'))
+      expect(failedCalls).toHaveLength(1)
+      expect(nextCalls).toHaveLength(1)
+      expect(nextCalls[0]?.status).toBe('completed')
+      expect(nextCalls[0]?.id ?? 0).toBeGreaterThan(failedCalls[0]?.id ?? 0)
+      await expect(page.getByText(/fake-answer\[失敗の後ろのメッセージ\]/).first()).toBeVisible()
+    } finally {
+      await fakeControl({ reset: true }).catch(() => {})
+    }
   })
 
   test('停止すると実行中のターンが止まる', async () => {
     test.skip(!!REAL_KEY, 'fake provider only')
-    await fakeControl({ reset: true, delayMs: 4_000 })
-    // The transcript already holds the intentional 401 from the previous test.
-    const apiErrorsBefore = await page.getByText(/OpenAI API error/).count()
-    const composer = page.getByLabel(/にメッセージ/)
-    await composer.fill('止めるメッセージ')
-    await page.getByRole('button', { name: '送信' }).click()
-    await expect(page.getByText('止めるメッセージ')).toBeVisible()
-    await page.getByRole('button', { name: '停止' }).click()
-    await fakeControl({ delayMs: 0 })
-    await waitIdle(page)
-    expect(await userPillCount(page, '止めるメッセージ')).toBe(1)
-    expect(await page.getByText(/OpenAI API error/).count()).toBe(apiErrorsBefore)
-    const calls = (await fakeState()).calls
-    expect(calls.some((c) => c.lastUserText.includes('止めるメッセージ') && c.aborted)).toBe(true)
-    expect(
-      calls.some((c) => c.status === 'completed' && c.lastUserText.includes('止めるメッセージ')),
-    ).toBe(false)
-    await expect(page.getByText(/fake-answer\[止めるメッセージ\]/)).toHaveCount(0)
-    await expect(composer).toBeEnabled()
+    await fakeControl({ reset: true, hold: true })
+    try {
+      // The transcript already holds the intentional 401 from the previous test.
+      const apiErrorsBefore = await page.getByText(/OpenAI API error/).count()
+      const composer = page.getByLabel(/にメッセージ/)
+      await composer.fill('止めるメッセージ')
+      await page.getByRole('button', { name: '送信' }).click()
+      await expect(page.getByText('止めるメッセージ')).toBeVisible()
+      await waitForStartedCall('止めるメッセージ')
+      await page.getByRole('button', { name: '停止' }).click()
+      await expect
+        .poll(
+          async () =>
+            (await fakeState()).calls.some(
+              (call) => call.lastUserText.includes('止めるメッセージ') && call.aborted,
+            ),
+          { timeout: 30_000, intervals: [100] },
+        )
+        .toBe(true)
+      await fakeControl({ hold: false })
+      await waitIdle(page)
+      expect(await userPillCount(page, '止めるメッセージ')).toBe(1)
+      expect(await page.getByText(/OpenAI API error/).count()).toBe(apiErrorsBefore)
+      const calls = (await fakeState()).calls
+      expect(calls.some((c) => c.lastUserText.includes('止めるメッセージ') && c.aborted)).toBe(true)
+      expect(
+        calls.some((c) => c.status === 'completed' && c.lastUserText.includes('止めるメッセージ')),
+      ).toBe(false)
+      await expect(page.getByText(/fake-answer\[止めるメッセージ\]/)).toHaveCount(0)
+      await expect(composer).toBeEnabled()
+    } finally {
+      await fakeControl({ reset: true }).catch(() => {})
+    }
   })
 })

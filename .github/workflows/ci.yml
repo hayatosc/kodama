@@ -113,6 +113,44 @@ jobs:
           path: packages/ui/test-results
           retention-days: 7
 
+  browser-e2e-full:
+    name: Browser end-to-end (full)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          policy-cache: reuse
+          # Same key as the static job and the Quint jobs.
+          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
+      - name: Resolve the Playwright version
+        id: playwright
+        working-directory: packages/ui
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Restore Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium
+        working-directory: packages/ui
+        run: pnpm exec playwright install chromium
+      - name: Test every browser end-to-end suite
+        working-directory: packages/ui
+        run: pnpm test:e2e:full
+      - name: Upload Playwright artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-full-test-results
+          path: packages/ui/test-results
+          retention-days: 7
+
   test:
     name: Test (${{ matrix.shard }}/4)
     if: github.event_name != 'schedule'

@@ -29,7 +29,8 @@ Toolchain is pinned in `mise.toml` (Node 24, pnpm 12.14.0). Run `mise install`, 
 - `pnpm --filter @kodama/agents db:prepare` / `cf:types` — rebuild Reylo `.d.sql.ts` / Worker types (required before typecheck/lint on a fresh clone).
 - `pnpm dev:agents` — local Worker RPC (requires `packages/agents/.dev.vars` with 32-byte base64 `CREDENTIAL_KEK_V1`).
 - `pnpm --filter @kodama/ui storybook` / `build-storybook` — Storybook mockups.
-- `pnpm test:e2e` — Playwright browser end-to-end tests in `packages/ui` (real UI and agents dev servers).
+- `pnpm test:e2e` — Playwright browser end-to-end tests in `packages/ui` (real UI and agents dev servers; the fast CI gate).
+- `pnpm test:e2e:full` — every browser suite (comprehensive, edge stacks, random); runs nightly, not on pull requests.
 
 ## Conventions
 
