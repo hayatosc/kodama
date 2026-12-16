@@ -69,6 +69,18 @@ export default defineConfig({
       ...(mode === 'development' && process.env.KODAMA_E2E_KEK
         ? { CREDENTIAL_KEK_V1: bindings.text(process.env.KODAMA_E2E_KEK) }
         : {}),
+      // Dev-only clock offset / extract-idle overrides for browser e2e (host env gated,
+      // binding absent in production builds; see env.ts resolvers).
+      ...(mode === 'development' && process.env.KODAMA_E2E_CLOCK_OFFSET_MS
+        ? { KODAMA_CLOCK_OFFSET_MS: bindings.text(process.env.KODAMA_E2E_CLOCK_OFFSET_MS) }
+        : {}),
+      ...(mode === 'development' && process.env.KODAMA_E2E_EXTRACT_IDLE_DELAY_MS
+        ? {
+            KODAMA_EXTRACT_IDLE_DELAY_MS: bindings.text(
+              process.env.KODAMA_E2E_EXTRACT_IDLE_DELAY_MS,
+            ),
+          }
+        : {}),
     },
   }),
 })

@@ -41,6 +41,8 @@ export interface PermissionDeps {
   serialize: <T>(operation: () => Promise<T>) => Promise<T>
   settings: ReadToolSettings
   onDeferred?: () => Promise<void>
+  /** Approval clock; defaults to the wall clock. Dev e2e overrides it via env (see env.ts). */
+  now?: () => number
   /** Read the exact committed task checkpoint result, never permission to perform a write. */
   taskWriteReceipt?: (slug: string, taskId: string) => Promise<string | undefined>
   inputs?: (context: Context) => Promise<readonly EntryRecord[] | undefined>
@@ -255,7 +257,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
-        const now = Date.now()
+        const now = deps.now?.() ?? Date.now()
         const candidate = notice
           ? resumed
           : approvedCall(local, tool.name, argumentsJson, now, digest)
@@ -278,7 +280,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
             if (
               (match.decisionVersion !== null &&
                 match.decisionVersion !== deps.configVersion?.()) ||
-              !consumeApprovalById(local, match.approvalId, Date.now())
+              !consumeApprovalById(local, match.approvalId, deps.now?.() ?? Date.now())
             )
               throw new Error('approval_unavailable')
           }

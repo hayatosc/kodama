@@ -1,7 +1,11 @@
 /** Provider authentication never reads ambient keys and uses only the explicit store. @module */
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import workerConfig from '../../cloudflare.config.ts'
-import { resolveOpenaiBaseUrl } from '../env.ts'
+import {
+  resolveDevClockOffsetMs,
+  resolveDevExtractIdleDelayMs,
+  resolveOpenaiBaseUrl,
+} from '../env.ts'
 import { modelResponse } from '../testing/rpc.ts'
 import { createAgentModels } from './models.ts'
 
@@ -119,4 +123,30 @@ it('ignores the OpenAI base URL override outside dev builds', () => {
 it('declares no OpenAI base URL binding in the production config', () => {
   const prod = workerConfig.worker({ mode: 'production', isPreview: false })
   expect(Object.hasOwn(prod.env, 'OPENAI_BASE_URL')).toBe(false)
+})
+
+it('resolves the dev clock offset only in dev builds', () => {
+  expect(resolveDevClockOffsetMs('90000000', true)).toBe(90_000_000)
+  expect(resolveDevClockOffsetMs('  5000  ', true)).toBe(5000)
+  expect(resolveDevClockOffsetMs('12.9', true)).toBe(12)
+  expect(resolveDevClockOffsetMs('-5', true)).toBe(0)
+  expect(resolveDevClockOffsetMs('abc', true)).toBe(0)
+  expect(resolveDevClockOffsetMs('', true)).toBe(0)
+  expect(resolveDevClockOffsetMs(undefined, true)).toBe(0)
+  expect(resolveDevClockOffsetMs('90000000', false)).toBe(0)
+})
+
+it('resolves the dev extraction idle delay only in dev builds', () => {
+  expect(resolveDevExtractIdleDelayMs('1000', true)).toBe(1000)
+  expect(resolveDevExtractIdleDelayMs('0', true)).toBe(0)
+  expect(resolveDevExtractIdleDelayMs('-1', true)).toBeUndefined()
+  expect(resolveDevExtractIdleDelayMs('abc', true)).toBeUndefined()
+  expect(resolveDevExtractIdleDelayMs(undefined, true)).toBeUndefined()
+  expect(resolveDevExtractIdleDelayMs('1000', false)).toBeUndefined()
+})
+
+it('declares no dev clock or extract bindings in the production config', () => {
+  const prod = workerConfig.worker({ mode: 'production', isPreview: false })
+  expect(Object.hasOwn(prod.env, 'KODAMA_CLOCK_OFFSET_MS')).toBe(false)
+  expect(Object.hasOwn(prod.env, 'KODAMA_EXTRACT_IDLE_DELAY_MS')).toBe(false)
 })

@@ -100,7 +100,7 @@ import {
 } from './runtime/restrictions.ts'
 import type { Refusal } from './runtime/restrictions.ts'
 import { prepareAlwaysLoaded } from '../memory/working/always-loaded.service.ts'
-import { openaiBaseUrl, type AgentEnv } from '../env.ts'
+import { devClockNowMs, devExtractIdleDelayMs, openaiBaseUrl, type AgentEnv } from '../env.ts'
 import { serialQueue } from '../lib/serial.ts'
 import { sendEvents, subscribeEvents } from './runtime/events.ts'
 import { exclusiveSection, isIdle, openHarness } from './runtime/harness.ts'
@@ -197,6 +197,7 @@ import type { EntryPage } from '../memory/transcript.ts'
 import type { ConfigStore } from '../control-plane/config.ts'
 import { pruneSlice, refuseWhenFull, schedulePruneIfNeeded } from './runtime/pruning.ts'
 import {
+  EXTRACT_IDLE_DELAY_MS,
   extracts,
   markActivity,
   createMemoryRefresh,
@@ -507,7 +508,7 @@ export class Agent extends DurableObject<AgentEnv> {
             .filter((tool) => settings.tools.includes(tool.modelName))
             .map((tool) => [tool.modelName, mcpApprovalBinding(tool)]),
         )
-        invalidateMcpDeferredCalls(await this.#local, activeMcp, Date.now())
+        invalidateMcpDeferredCalls(await this.#local, activeMcp, devClockNowMs(this.env))
       },
       report: async (agentId, version) => {
         await reportApplied(managementDb(this.env.MANAGEMENT_DB), agentId, version)
@@ -533,6 +534,7 @@ export class Agent extends DurableObject<AgentEnv> {
       local: () => this.#local,
       serialize: (operation) => this.#serial(operation),
       settings: async () => toolSettings(this.ctx.storage),
+      now: () => devClockNowMs(this.env),
       inputs: async (invocation) => currentRunInputs(await this.#harness, invocation),
       archivedEntry: (id) =>
         archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
@@ -811,7 +813,10 @@ export class Agent extends DurableObject<AgentEnv> {
    * deferred while busy, and apply a memory change that arrived while busy.
    */
   protected async onIdle(): Promise<void> {
-    await scheduleExtraction(this.ctx.storage)
+    await scheduleExtraction(
+      this.ctx.storage,
+      devExtractIdleDelayMs(this.env) ?? EXTRACT_IDLE_DELAY_MS,
+    )
     const local = await this.#local
     await schedulePruneIfNeeded(this.ctx.storage, local)
     const now = Date.now()
@@ -1296,19 +1301,24 @@ export class Agent extends DurableObject<AgentEnv> {
 
   /** Project existing execution, contact, and approval waits without changing execution or notifying. */
   async attention() {
-    return attentionOf(await this.#harness, await this.#local)
+    return attentionOf(await this.#harness, await this.#local, devClockNowMs(this.env))
   }
 
   /** List recent and pending deferred tool call approvals, newest first. */
   async deferredCalls(): Promise<DeferredCallView[]> {
-    const rows = listDeferredCalls(await this.#local, Date.now())
+    const rows = listDeferredCalls(await this.#local, devClockNowMs(this.env))
     return rows.map(deferredCallView)
   }
 
   /** Page pending approvals by stable ID without including settled decisions. */
   async pendingApprovals(page: { cursor?: string; limit?: number } = {}) {
     const input = parseInput(ExtensionPageSchema, page)
-    return pendingApprovalPage(await this.#local, Date.now(), input.cursor ?? '', input.limit)
+    return pendingApprovalPage(
+      await this.#local,
+      devClockNowMs(this.env),
+      input.cursor ?? '',
+      input.limit,
+    )
   }
 
   /**
@@ -1322,7 +1332,7 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.#serial(async () => {
       await armInbox(this.ctx.storage)
       const local = await this.#local
-      const now = Date.now()
+      const now = devClockNowMs(this.env)
       const existing = getDeferredCall(local, input.approvalId, now)
       if (!existing) throw new Error('approval_not_found')
       if (existing.state === 'expired') {
@@ -1484,7 +1494,10 @@ export class Agent extends DurableObject<AgentEnv> {
     this.ctx.storage.kv.put(STATUS_KEY, row.status)
     // Extraction held back while the agent could not call resumes from the idle delay.
     if (previous !== undefined && previous !== row.status && this.#refusal() === undefined)
-      await scheduleExtraction(this.ctx.storage)
+      await scheduleExtraction(
+        this.ctx.storage,
+        devExtractIdleDelayMs(this.env) ?? EXTRACT_IDLE_DELAY_MS,
+      )
     return { status: row.status, updatedAt: row.updatedAt }
   }
 
