@@ -3,7 +3,7 @@
  *
  * @module
  */
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import { MAX_SKILL_BODY, MAX_SKILL_DESCRIPTION } from '../../../memory/skills.ts'

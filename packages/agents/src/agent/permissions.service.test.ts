@@ -23,7 +23,7 @@ import {
   listAllDeferredCalls,
   listAllEventInbox,
 } from '../testing/test-db.repository.ts'
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import { defineExtension, defineTool, Harness } from '@earendil-works/pi-durable'
 import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/cloudflare'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'

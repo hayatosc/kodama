@@ -5,7 +5,7 @@
  * @module
  */
 import type { Context } from '@earendil-works/chord/context'
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import { createWorker } from '@cloudflare/worker-bundler'
 import { sha256Hex } from '../../lib/hash.ts'

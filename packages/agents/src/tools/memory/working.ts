@@ -5,7 +5,7 @@
  *
  * @module
  */
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { Harness, ToolRegistration } from '@earendil-works/pi-durable'
 import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'

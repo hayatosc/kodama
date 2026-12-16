@@ -329,6 +329,11 @@ describe('catalog', () => {
         modelId: env.DEFAULT_MODEL_ID,
       }),
     )
+    expect(catalog.models).toContainEqual({
+      provider: 'openai',
+      modelId: 'gpt-6.3-astra',
+      name: 'GPT-6.3 Astra',
+    })
     expect(catalog.models.some((model) => model.provider === 'google')).toBe(false)
   })
 })

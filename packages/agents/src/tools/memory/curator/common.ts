@@ -3,8 +3,7 @@
  *
  * @module
  */
-import { Type } from '@earendil-works/pi-ai'
-import type { Static, TSchema } from '@earendil-works/pi-ai'
+import { Type, type Static, type TSchema } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import type { MemoryJobDeps } from '../../../memory/extraction/context.ts'

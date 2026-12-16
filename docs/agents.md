@@ -1567,8 +1567,24 @@ The Worker exports one Durable Object class, `Agent`, with SQLite storage, bound
 memory agent is an object of it (see [Dedicated agents](#dedicated-agents)). It also exports the
 single default entrypoint `AgentService` for conversation and management RPC. Its cron trigger (`17 3 * * *`, UTC)
 reconciles configuration versions, ingests usage, purges deleted agents past their grace period, forgets expired subscription logins, checks consistency, recovers MCP authorizations and registrations, then runs the memory consolidation (`AgentService.scheduled` in `src/index.ts`). `workersDev` is disabled.
-This repository uses `cf`, `cloudflare.config.ts`, and the Cloudflare Vite plugin; Wrangler is only
-a transitive dependency.
+The agents package uses `cf`, `cloudflare.config.ts`, and the Cloudflare Vite plugin; Wrangler is only
+a transitive dependency there.
+
+### Production updates
+
+Cloudflare Workers Builds watches `main` for both Workers, with previews disabled. Each push
+starts two independent builds without waiting for GitHub Actions. Check CI before merging and keep
+RPC changes compatible with the previous deployment of either Worker.
+
+Both builds run `pnpm install --frozen-lockfile` from the repository root. The remaining commands
+and build variables live in each Worker's **Settings → Builds**:
+
+- `kodama-agents`: run `db:prepare` and `pnpm exec vp build` in `packages/agents`, then apply
+  management and memory migrations with `MANAGEMENT_DB_ID` and `MEMORY_DB_ID` before
+  `pnpm exec cf deploy --prebuilt`. The Worker inherits its KEK; do not add it to Builds.
+- `kodama-ui`: run `pnpm run build` in `packages/ui`, then pass the custom domain and both
+  `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` to `wrangler deploy` via `--domain` and `--var`.
+  The empty values in `wrangler.jsonc` are for local development, not production.
 
 ## Usage and audit reads
 

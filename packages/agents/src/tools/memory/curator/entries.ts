@@ -3,7 +3,7 @@
  *
  * @module
  */
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolRegistration } from '@earendil-works/pi-durable'
 import { text, writingTool } from './common.ts'

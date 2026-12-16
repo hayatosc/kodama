@@ -1,0 +1,24 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "enabledManagers": ["npm"],
+  "timezone": "Asia/Tokyo",
+  "schedule": ["* 0-7 * * *"],
+  "minimumReleaseAge": "1 day",
+  "rangeStrategy": "pin",
+  "packageRules": [
+    {
+      "matchPackageNames": ["*"],
+      "enabled": false
+    },
+    {
+      "matchPackageNames": ["@earendil-works/pi-ai"],
+      "enabled": true,
+      "groupName": "Pi model catalog"
+    },
+    {
+      "matchPackageNames": ["@earendil-works/chord", "@earendil-works/pi-durable"],
+      "enabled": true,
+      "groupName": "Pi Durable runtime"
+    }
+  ]
+}

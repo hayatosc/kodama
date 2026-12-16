@@ -53,13 +53,17 @@ export function createAgentModels(
     }
   }
   const baseUrl = openaiBaseUrl?.trim()
-  if (!baseUrl) return models
-  const overridden: Models = Object.create(models)
-  overridden.streamSimple = (model, context, options) =>
-    models.streamSimple(
-      model.provider === 'openai' ? { ...model, baseUrl } : model,
-      context,
-      options,
-    )
-  return overridden
+  const streamSimple = models.streamSimple.bind(models)
+  models.streamSimple = (model, context, options) => {
+    // Responses' incremental tool declarations cannot retract a tool when the operator disables it.
+    if (model.api === 'openai-responses') {
+      model = {
+        ...model,
+        compat: { ...model.compat, supportsAdditionalTools: false, supportsToolSearch: false },
+      }
+    }
+    if (baseUrl && model.provider === 'openai') model = { ...model, baseUrl }
+    return streamSimple(model, context, options)
+  }
+  return models
 }

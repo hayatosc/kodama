@@ -5,7 +5,7 @@
  * @module
  */
 import type { Context } from '@earendil-works/chord/context'
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import { messagesRequest, readMessages } from './providers/anthropic.ts'
 import { googleRequest, readGoogle } from './providers/google.ts'

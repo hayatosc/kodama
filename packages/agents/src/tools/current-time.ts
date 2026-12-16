@@ -3,7 +3,7 @@
  *
  * @module
  */
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 
 /** Read the current UTC time in ISO 8601 format. */

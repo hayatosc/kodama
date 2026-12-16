@@ -2,7 +2,7 @@
  * @see docs/extensions.md — A: artifacts
  * @module
  */
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ArtifactMetadata, ArtifactUpload } from '../extensions.ts'
 import { MAX_ARTIFACT_BYTES } from '../extensions.ts'

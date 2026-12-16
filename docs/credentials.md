@@ -144,13 +144,14 @@ it is logged and leaves the credential without a record.
 ### The CLI login patch
 
 `pnpm agent credentials login --provider openai` runs Pi's own loopback login, so the same checks
-are applied to Pi through [`patches/pi-ai-1.2.0-chatgpt-login.patch`](../patches/pi-ai-1.2.0-chatgpt-login.patch)
+are applied to Pi through [`patches/pi-ai-chatgpt-login.patch`](../patches/pi-ai-chatgpt-login.patch)
 (`patchedDependencies` in `pnpm-workspace.yaml`). It edits Pi's built `dist` file: a callback must
 carry each of `state`, `code`, `client_id` and `error` at most once and never a code with an
 error; the token request refuses redirects and any status but 200; and the token response must be
 a Bearer grant whose ID token names the issuer, the issued client, an unexpired time and the
-login's nonce. The patch pins Pi 1.2.0 exactly. When Pi ships these checks, or on any Pi upgrade,
-drop or regenerate it with `pnpm patch @earendil-works/pi-ai`.
+login's nonce. The patch applies to `pi-ai` 1.x from 1.10.0. Review the login checks on each
+Renovate PR. If the patch no longer applies, regenerate it with `pnpm patch @earendil-works/pi-ai`
+or remove it once upstream implements the same checks.
 
 ## OAuth refresh contract
 

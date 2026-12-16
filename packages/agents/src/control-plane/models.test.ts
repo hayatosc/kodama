@@ -86,10 +86,10 @@ it('routes OpenAI streams to the configured base URL', async () => {
   expect(urls[0]).toContain('127.0.0.1:4010')
 })
 
-it('uses the catalog endpoint when no base URL override is configured', async () => {
-  const urls: string[] = []
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
-    urls.push(input instanceof Request ? input.url : String(input))
+it('sends GPT-6.3 Astra to the OpenAI Responses endpoint without a base URL override', async () => {
+  const requests: Request[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push(new Request(input, init))
     return modelResponse()
   })
   const models = createAgentModels({
@@ -102,15 +102,16 @@ it('uses the catalog endpoint when no base URL override is configured', async ()
       throw new Error('Not supported')
     },
   })
-  const model = models.getModel('openai', 'gpt-4o-mini')
-  if (!model) throw new Error('Missing test model')
+  const model = models.getModel('openai', 'gpt-6.3-astra')
+  if (!model) throw new Error('Missing GPT-6.3 Astra')
   const stream = models.streamSimple(model, {
     messages: [{ role: 'user', content: 'Summarize', timestamp: Date.now() } as const],
   })
-  for await (const _event of stream) {
-    // drain
-  }
-  expect(urls[0]).toContain('https://api.openai.com/')
+  const events: string[] = []
+  for await (const event of stream) events.push(event.type)
+  expect(events.at(-1)).toBe('done')
+  expect(requests[0]?.url).toBe('https://api.openai.com/v1/responses')
+  expect(await requests[0]?.json()).toMatchObject({ model: 'gpt-6.3-astra' })
 })
 
 it('ignores the OpenAI base URL override outside dev builds', () => {
