@@ -201,7 +201,7 @@
             label="プロバイダー"
             options={providers}
             variant="inline"
-            {disabled}
+            disabled={disabled || operationsState === 'unsupported'}
             bind:value={provider}
           />
         </SettingsList.Row>
@@ -211,7 +211,7 @@
             options={models}
             variant="inline"
             mono
-            {disabled}
+            disabled={disabled || operationsState === 'unsupported'}
             bind:value={model}
           />
         </SettingsList.Row>
