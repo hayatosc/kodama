@@ -17,7 +17,6 @@
     confirmation,
     CONFIRMATIONS,
     setConfirmation,
-    standardCapabilities,
     toggleCapability,
   } from '../model/capabilities.js'
   import {
@@ -114,12 +113,6 @@
   const registration = $derived(tools.find((item) => item.name === 'mcp_registration'))
   const assignments = $derived(
     tools.filter((item) => item.external && item.enabled && item.policy !== 'deny'),
-  )
-  const standard = $derived(standardCapabilities(tools))
-  const isStandard = $derived(
-    standard.every(
-      (item, i) => item.enabled === tools[i]?.enabled && item.policy === tools[i]?.policy,
-    ),
   )
 </script>
 
@@ -338,22 +331,7 @@
               >
             {/each}
           </RadioGroup.Root>
-          {#if policy === 'standard'}
-            <p class="text-xs text-muted-foreground">
-              ファイル削除、他のエージェントへの送信、予約の追加・変更・取消、エージェント作成の前に確認します。
-            </p>
-          {/if}
         </section>
-        {#if !isStandard}
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={blocked}
-            onclick={() => {
-              tools = standard
-            }}>標準に戻す（全機能オン・重要時に確認）</Button
-          >
-        {/if}
       {:else if operationsState === 'unsupported'}
         <p class="text-sm text-muted-foreground">このエージェントの機能は変更できません。</p>
       {/if}

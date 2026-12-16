@@ -1,11 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import {
-  capabilityRows,
-  confirmation,
-  setConfirmation,
-  standardCapabilities,
-  toggleCapability,
-} from './capabilities.js'
+import { capabilityRows, confirmation, setConfirmation, toggleCapability } from './capabilities.js'
 import type { AgentTool } from './profile.js'
 
 const rows: AgentTool[] = [
@@ -41,9 +35,8 @@ it('restores catalog policies without granting external or memory permissions', 
   const allowed = setConfirmation(rows, 'allow')
   expect(confirmation(allowed)).toBe('allow')
   expect(allowed.slice(4)).toEqual(rows.slice(4))
-  const restored = standardCapabilities(allowed)
-  expect(restored[1]).toMatchObject({ enabled: true, policy: 'allow' })
-  expect(restored.slice(2)).toEqual(rows.slice(2))
+  const restored = setConfirmation(allowed, 'standard')
+  expect(restored).toEqual(rows)
   expect(confirmation(restored)).toBe('standard')
   expect(
     confirmation([

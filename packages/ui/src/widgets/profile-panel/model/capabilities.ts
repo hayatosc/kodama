@@ -36,7 +36,6 @@ export const CONFIRMATIONS = [
 ] as const
 
 const grouped = new Set(CAPABILITIES.flatMap(({ names }) => names))
-const basic = new Set(['current_time', 'send_outbox'])
 
 export function capabilityRows(tools: AgentTool[]) {
   return CAPABILITIES.flatMap(({ label, names }) => {
@@ -88,15 +87,5 @@ export function toggleCapability(
       enabled,
       policy: enabled && tool.policy === 'deny' ? policyFor(tool, policy) : tool.policy,
     }
-  })
-}
-
-export function standardCapabilities(tools: AgentTool[]): AgentTool[] {
-  return tools.map((tool) => {
-    if (tool.external || tool.locked) return tool
-    if (grouped.has(tool.name))
-      return { ...tool, enabled: true, policy: policyFor(tool, 'standard') }
-    if (basic.has(tool.name)) return { ...tool, enabled: true, policy: 'allow' }
-    return tool
   })
 }

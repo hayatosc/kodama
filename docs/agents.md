@@ -716,8 +716,8 @@ Agents enable registered tools by name in `tools`. New working agents, including
 with all six capabilities enabled: web, isolated code execution, files, peer collaboration,
 scheduling, and agent creation. They also get the clock, outbox and MCP registration, but no
 external assignments. The profile groups the six capabilities and manages MCP registration and
-conversation memory writes separately. Existing settings stay in effect until edited. Restoring
-the standard preset also enables the clock and outbox, without changing memory or MCP settings.
+conversation memory writes separately. Existing settings stay in effect until edited. Changing
+confirmation policies does not enable disabled tools or change memory or MCP settings.
 
 An explicit applied `tools: []` disables optional tools. Optional tools are `current_time`, `contact_agent`, `list_contacts`,
 `contact_status`, `contact_result`, `discover_agents`, `web_search`, `web_fetch`, `schedule_task`,
