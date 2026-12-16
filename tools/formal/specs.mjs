@@ -78,8 +78,24 @@ export const specs = [
     file: 'tools/formal/subscription-login/login.qnt',
     steps: [
       { kind: 'typecheck' },
-      { kind: 'test' },
-      { kind: 'run', maxSamples: 400, maxSteps: 12, seed: 1 },
+      { kind: 'test', main: 'subscription_login' },
+      { kind: 'run', main: 'subscription_login', maxSamples: 400, maxSteps: 12, seed: 1 },
+      {
+        kind: 'violates',
+        main: 'subscription_login_historical',
+        invariant: 'oneSpentPost',
+        maxSamples: 400,
+        maxSteps: 12,
+        seed: 1,
+      },
+      {
+        kind: 'violates',
+        main: 'subscription_login_historical',
+        invariant: 'sealOrAbandonFollowsSend',
+        maxSamples: 400,
+        maxSteps: 12,
+        seed: 1,
+      },
     ],
   },
   {
