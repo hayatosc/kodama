@@ -20,11 +20,11 @@ describe('parseSettingsHash', () => {
   })
 
   it('falls back to the nearest place it can show for a mistyped fragment', () => {
-    expect(parseSettingsHash('#settings/unknown')).toEqual({})
-    expect(parseSettingsHash('#settings/usage/extra')).toEqual({})
+    expect(parseSettingsHash('#settings/unknown')).toEqual({ section: 'agents' })
+    expect(parseSettingsHash('#settings/usage/extra')).toEqual({ section: 'agents' })
     expect(parseSettingsHash('#settings/agents/new')).toEqual({ section: 'agents' })
     expect(parseSettingsHash('#settings/agents/not-a-uuid')).toEqual({ section: 'agents' })
-    expect(parseSettingsHash(`#settings/agents/${AGENT}/more`)).toEqual({})
+    expect(parseSettingsHash(`#settings/agents/${AGENT}/more`)).toEqual({ section: 'agents' })
   })
 })
 

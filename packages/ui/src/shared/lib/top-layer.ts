@@ -104,6 +104,33 @@ export function closeOnBackdrop(
   }
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * Wraps Tab and Shift+Tab at the ends of a modal dialog's focusable descendants.
+ * Chromium's sequential navigation inside a modal dialog briefly stops on `body`
+ * at the wrap point (observed in e2e: last focusable -> BODY -> first); handling
+ * the wrap explicitly keeps focus inside without that dead stop. Nested dialogs
+ * compose because the innermost handler runs first and marks the event defaulted.
+ */
+export function containTab(element: HTMLElement, event: KeyboardEvent): void {
+  if (event.key !== 'Tab' || event.defaultPrevented) return
+  const focusable = [...element.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
+    (candidate) => candidate.getClientRects().length > 0,
+  )
+  const first = focusable[0]
+  const last = focusable.at(-1)
+  if (first === undefined || last === undefined) return
+  if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  }
+}
+
 /** Where a popover sits relative to its trigger. */
 type Placement = 'below-start' | 'below-center' | 'below-end' | 'above-center'
 
