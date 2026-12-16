@@ -325,7 +325,7 @@
     {agents}
     {mainAgentId}
     {account}
-    currentAgentId={phone.current ? undefined : current?.agentId}
+    currentAgentId={current?.agentId}
     onselect={choose}
     {onsettings}
     mobile={phone.current}
