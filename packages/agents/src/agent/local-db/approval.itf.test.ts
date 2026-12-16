@@ -18,6 +18,7 @@ import {
   createDeferredCall,
   decideDeferredCall,
   expireDeferredCalls,
+  pendingApprovalPage,
 } from './deferred.repository.ts'
 import { openLocalDb } from './local.ts'
 import type { LocalDb } from './local.ts'
@@ -97,6 +98,28 @@ describe('deferred approval ITF replay', () => {
       }
     })
   }, 30_000)
+
+  it('pendingApprovalPage settles overdue rows durably', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+      const db = await openLocalDb(state.storage)
+      const created = createDeferredCall(
+        db,
+        {
+          toolName: 'tool',
+          argumentsJson: '{}',
+          reason: 'test',
+          sourceTask: 'pending-page-expiry',
+        },
+        1_700_000_000_000,
+      )
+      const overdue = created.expiresAt + 1
+      expect(pendingApprovalPage(db, overdue, '', 10).calls).toEqual([])
+      expect(stored(db, 'pending-page-expiry')?.state).toBe('expired')
+      // A clock moved back does not resurrect the settled row.
+      expect(pendingApprovalPage(db, 1_700_000_000_000, '', 10).calls).toEqual([])
+      db.sql.exec('DELETE FROM kodama_deferred_calls')
+    })
+  })
 })
 
 function rowId(db: LocalDb, sourceTask: string): string {

@@ -12,7 +12,9 @@ export const nodeTestFiles = [
   'cli/token.test.ts',
   // Interval ticks are BigInt arithmetic. Cron and calendar schedule tests stay
   // on workerd because they call the native Temporal global.
+  'src/agent/cron.pbt.test.ts',
   'src/agent/schedule-spec.oracle.test.ts',
+  'src/agent/schedule-spec.pbt.test.ts',
   'src/credentials/encryption.test.ts',
   'src/credentials/local-login.test.ts',
   'src/credentials/refresh.test.ts',
@@ -24,6 +26,7 @@ export const nodeTestFiles = [
   'src/mcp/registration/chat-tool.test.ts',
   'src/mcp/registration/definitions.test.ts',
   'src/memory/extraction/records.test.ts',
+  'src/memory/jobs.test.ts',
   'src/memory/skills.test.ts',
   'src/tools/web/providers/keyless.test.ts',
   'src/tools/web/search-result.test.ts',

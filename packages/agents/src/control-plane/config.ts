@@ -20,7 +20,10 @@ import { agentTools, isRegisteredTool, resolveTools } from '../tools/index.ts'
 import { parseInput } from '../validation.ts'
 
 /** The variables that name the default model. */
-export type DefaultModelEnv = Pick<AgentEnv, 'DEFAULT_MODEL_PROVIDER' | 'DEFAULT_MODEL_ID'>
+export type DefaultModelEnv = Pick<AgentEnv, 'DEFAULT_MODEL_PROVIDER' | 'DEFAULT_MODEL_ID'> & {
+  /** Dev/e2e-only OpenAI base URL override; absent or empty uses the catalog endpoint. */
+  OPENAI_BASE_URL?: string
+}
 
 const THINKING_LEVELS = [
   'off',

@@ -18,6 +18,7 @@ export function usageModels(
   attribution: () => Promise<UsageAttribution>,
   scoped: (observe: ObserveCredential) => CredentialStore,
   fatal: () => never,
+  openaiBaseUrl?: string,
 ): Models {
   const recorded: Models = Object.create(models)
   recorded.streamSimple = (model, context, options) => {
@@ -34,7 +35,11 @@ export function usageModels(
           fatal()
         }
       })
-      const input = createAgentModels(credentials).streamSimple(model, context, options)
+      const input = createAgentModels(credentials, openaiBaseUrl).streamSimple(
+        model,
+        context,
+        options,
+      )
       for await (const event of input) {
         if (event.type === 'done' || event.type === 'error') {
           finishUsage(local, seq, event.type === 'done' ? event.message : event.error)

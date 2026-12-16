@@ -33,8 +33,12 @@ function isSection(value: string): value is Section {
 export function parseSettingsHash(hash: string): SettingsRoute | undefined {
   if (hash !== PREFIX && !hash.startsWith(`${PREFIX}/`)) return undefined
   const [section = '', detail, ...rest] = hash.slice(PREFIX.length + 1).split('/')
-  if (!isSection(section) || rest.length > 0) return {}
-  if (section !== 'agents') return detail === undefined ? { section } : {}
+  // Bare `#settings` (empty section) intentionally opens the dialog with no section
+  // selected; an unknown or malformed section falls back to the first section instead
+  // of a section-less dialog a phone user cannot navigate from.
+  if (section === '') return rest.length > 0 ? { section: 'agents' } : {}
+  if (!isSection(section) || rest.length > 0) return { section: 'agents' }
+  if (section !== 'agents') return detail === undefined ? { section } : { section: 'agents' }
   if (detail === undefined) return { section }
   return validate(detail) ? { section, agentId: detail.toLowerCase() } : { section }
 }

@@ -107,6 +107,56 @@ Stop such agents in `afterEach` with `stopAgentObject` from `src/testing/rpc.ts`
 `src/mcp/registration/chat.service.test.ts` does. A test that passes alone but fails in the full run
 usually depends on state another test or file left behind.
 
+## End-to-end scenarios
+
+Browser end-to-end tests live in `packages/ui/e2e/` and run with Playwright against a real
+Chromium. `KODAMA_E2E_SUITE` selects one isolated stack and its specs; every suite gets its own
+ports, Miniflare dev registry, and persist directory under `packages/ui/test-results/`, so a run
+never touches the developer's global registry or `packages/agents/.wrangler/state`, and a
+concurrently running `pnpm dev:agents` is unaffected.
+
+`installation.spec.ts` (suite `smoke`, the default) is the fast CI gate: a fresh installation
+registers a provider credential, creates the first agent, sends a chat message and sees the
+answer, pauses and resumes from settings, and — against the fake provider — proves a queued
+follow-up is delivered exactly once, a fatally failed turn still runs its queued follow-up (the
+recovery regression from [Alarms and recovery](agents.md#alarms-and-recovery)), and stop aborts a
+running turn.
+
+`e2e/full/` is the comprehensive serial suite for behaviours only the browser can show: composer
+and queue states, streaming drafts, markdown rendering, focus and responsive layouts, routing and
+multi-tab recovery, settings and credential flows, approvals and notifications, memory and usage
+screens, and the tool rows. It keeps the generator's numeric file prefixes because the files
+share one serial stack in that order; later scenarios assume earlier history. `e2e/random.spec.ts`
+adds seeded random journeys on top of the same stack shape.
+
+The remaining suites need a special stack and run in their own isolated state:
+`e2e/connection-error/` starts the UI against an empty registry and enables the agents Worker
+through a trigger file; `e2e/clock/` restarts the agents Worker with a dev clock offset for
+approval expiry; `e2e/extract-origin/` shortens the extraction idle delay; `e2e/shared-origin/`
+dispatches the scheduled handler and checks shared-space memory display; `e2e/slug-rename/`
+renames the seeded agent's slug.
+
+Run the CI-sized journey with `pnpm test:e2e` (or `pnpm --filter @kodama/ui test:e2e`). Run every
+suite in order with `pnpm test:e2e:full`; that takes roughly an hour and is the scheduled nightly
+run, not the pull-request gate. To run one suite directly, set `KODAMA_E2E_SUITE` and invoke
+Playwright yourself: `KODAMA_E2E_SUITE=clock pnpm --filter @kodama/ui exec playwright test -c
+playwright.config.ts`. CI installs Chromium, uploads `test-results` on failure, and the
+`browser-e2e` job is required by `check`; `browser-e2e-full` only runs for the nightly schedule.
+
+Model calls go to a local fake OpenAI-compatible provider (`e2e/fake-provider.ts`, streaming
+Responses SSE with a `__control` surface for latency, request hold, and 401 injection) by default
+— no network or API key needed, deterministic in CI. The agents Worker reaches it through the
+dev-only `OPENAI_BASE_URL` override (`cloudflare.config.ts` fills it from
+`KODAMA_E2E_OPENAI_BASE_URL` in development mode only; deployed vars leave it empty and
+`createAgentModels` applies it only when set). With `KODAMA_E2E_OPENAI_KEY` set (for example loaded
+via `op read` from 1Password) the fake is skipped and the real OpenAI API is used instead; the
+fake-only steps skip in that mode.
+
+Not covered here: the deployed Cloudflare Access check, the local CLI adapter
+(`cli/*.test.ts`), web search/fetch providers or MCP servers, or an object crashing while a
+model request is in flight, which the Vitest pool cannot reproduce from outside the object
+(`src/agent/runtime/alarms.test.ts` covers that recovery from inside).
+
 ## Test scripts and Vite+
 
 `vite-plus` is managed solely as a workspace dependency in `pnpm-workspace.yaml`, rather than
@@ -122,6 +172,7 @@ From the workspace root:
 pnpm --filter @kodama/agents test --project node
 pnpm --filter @kodama/agents test --project workerd
 pnpm --filter @kodama/agents test src/agent/contact.service.test.ts
+pnpm test:e2e
 pnpm --filter @kodama/agents test --reporter=json --outputFile=/tmp/kodama-tests.json
 ```
 

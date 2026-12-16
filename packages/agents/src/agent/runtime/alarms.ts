@@ -11,7 +11,13 @@
  */
 import { safeFailure } from '../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import type { Harness, TaskId } from '@earendil-works/pi-durable'
+import type {
+  ConversationId,
+  Harness,
+  SubmissionRecord,
+  TaskId,
+  TaskInspection,
+} from '@earendil-works/pi-durable'
 
 /** Why an object wants to be woken. */
 export type AlarmPurpose =
@@ -178,10 +184,32 @@ interface RecoveryRefresh {
 }
 
 /**
+ * Conversations with queued submissions but no live task to place them.
+ *
+ * @remarks
+ * When a run ends in failure Pi leaves queued inputs in its inbox until the next admission places
+ * them, and no task remains for recovery to watch. Without a nudge they would wait indefinitely.
+ */
+function strandedConversations(
+  tasks: readonly TaskInspection[],
+  submissions: readonly SubmissionRecord[],
+): ConversationId[] {
+  const busy = new Set(tasks.map((task) => task.record.conversationId))
+  const stranded = new Set<ConversationId>()
+  for (const submission of submissions) {
+    if (submission.status === 'queued' && !busy.has(submission.conversationId)) {
+      stranded.add(submission.conversationId)
+    }
+  }
+  return [...stranded]
+}
+
+/**
  * Keep the recovery alarm in step with Pi's tasks.
  *
  * With runnable tasks, arm the alarm and watch each task, refreshing again when it ends. With
- * none, clear the alarm and run `onIdle`.
+ * none, clear the alarm and run `onIdle` — unless queued submissions are stranded without a task,
+ * which a placement write first sets running.
  *
  * @remarks
  * Run it in the object's serial queue, together with admissions, so a refresh never clears an
@@ -189,23 +217,47 @@ interface RecoveryRefresh {
  */
 export async function refreshRecovery(refresh: RecoveryRefresh): Promise<void> {
   const { harness, watching } = refresh
-  const { tasks } = await harness.inspect(BACKGROUND_CONTEXT)
-  const runnable = tasks.filter((task) => task.state.kind !== 'blocked')
-  if (runnable.length === 0) {
-    await setAlarm(refresh.storage, 'recovery', undefined)
-    await refresh.onIdle()
+  const attempted = new Set<ConversationId>()
+  for (;;) {
+    const { tasks, submissions } = await harness.inspect(BACKGROUND_CONTEXT)
+    const runnable = tasks.filter((task) => task.state.kind !== 'blocked')
+    if (runnable.length === 0) {
+      const stranded = strandedConversations(tasks, submissions).filter((id) => !attempted.has(id))
+      if (stranded.length === 0) {
+        if (attempted.size > 0) {
+          // A nudge did not start a run; keep the recovery wake so a later refresh retries
+          // instead of stranding the queued submissions until the next admission.
+          await armRecovery(refresh.storage)
+          return
+        }
+        await setAlarm(refresh.storage, 'recovery', undefined)
+        await refresh.onIdle()
+        return
+      }
+      for (const id of stranded) {
+        attempted.add(id)
+        const conversation = await harness.conversation(id, BACKGROUND_CONTEXT)
+        // A write with empty edits is not display-only: it queues behind the stranded items, and
+        // placing it at the next boundary starts their run. Empty edits change no context.
+        await conversation?.submit(
+          { type: 'write', entry: { kind: 'kodama.queue-place', edits: [] } },
+          BACKGROUND_CONTEXT,
+        )
+      }
+      continue
+    }
+    await armRecovery(refresh.storage)
+    // waitForTask enables Pi's scheduler; the recovery alarm must already be durable.
+    for (const task of runnable) {
+      const id = task.record.id
+      if (watching.has(id)) continue
+      watching.add(id)
+      void harness
+        .waitForTask(id, BACKGROUND_CONTEXT)
+        .then(refresh.refreshAgain)
+        .catch((error: unknown) => console.error('Agent recovery failed', safeFailure(error)))
+        .finally(() => watching.delete(id))
+    }
     return
-  }
-  await armRecovery(refresh.storage)
-  // waitForTask enables Pi's scheduler; the recovery alarm must already be durable.
-  for (const task of runnable) {
-    const id = task.record.id
-    if (watching.has(id)) continue
-    watching.add(id)
-    void harness
-      .waitForTask(id, BACKGROUND_CONTEXT)
-      .then(refresh.refreshAgain)
-      .catch((error: unknown) => console.error('Agent recovery failed', safeFailure(error)))
-      .finally(() => watching.delete(id))
   }
 }

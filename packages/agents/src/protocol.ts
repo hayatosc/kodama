@@ -355,7 +355,7 @@ export interface ScheduledTaskPage {
 /** What a memory record holds (docs/memory.md — Kinds). */
 export type MemoryKind = 'fact' | 'instruction' | 'event' | 'task'
 
-/** One active record of an agent's own memory scope; records are replaced, never edited. */
+/** One active record in an agent's readable scopes (own + shared spaces); records are replaced, never edited. */
 export interface MemoryView {
   memoryId: string
   kind: MemoryKind

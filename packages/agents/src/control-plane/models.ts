@@ -17,8 +17,15 @@ export type AgentCredentialStore = CredentialStore & {
   ) => Promise<{ apiKey: string; source: 'OAuth' | 'stored credential' }>
 }
 
-/** A catalog without a store validates model names but cannot authenticate requests. */
-export function createAgentModels(credentials?: AgentCredentialStore): Models {
+/**
+ * A catalog without a store validates model names but cannot authenticate requests. A non-empty
+ * `openaiBaseUrl` (dev/e2e only; see cloudflare.config.ts) routes OpenAI requests there instead
+ * of the catalog endpoint.
+ */
+export function createAgentModels(
+  credentials?: AgentCredentialStore,
+  openaiBaseUrl?: string,
+): Models {
   const models = builtinModels({
     ...(credentials ? { credentials } : {}),
     authContext: { env: async () => undefined, fileExists: async () => false },
@@ -45,5 +52,14 @@ export function createAgentModels(credentials?: AgentCredentialStore): Models {
       return result && { ...result, source: selected.source }
     }
   }
-  return models
+  const baseUrl = openaiBaseUrl?.trim()
+  if (!baseUrl) return models
+  const overridden: Models = Object.create(models)
+  overridden.streamSimple = (model, context, options) =>
+    models.streamSimple(
+      model.provider === 'openai' ? { ...model, baseUrl } : model,
+      context,
+      options,
+    )
+  return overridden
 }

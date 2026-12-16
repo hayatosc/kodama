@@ -63,8 +63,8 @@ import { managementDb } from './control-plane/db.ts'
 import type { AgentUse } from './control-plane/lifecycle.ts'
 import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
-import { agentScope, memoryDb } from './memory/store/db.ts'
-import { listScopeMemories } from './memory/store/records.repository.ts'
+import { memoryDb, readableScopes } from './memory/store/db.ts'
+import { listMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
 import { defaultToolPolicy } from './agent/runtime/tool-permissions.ts'
@@ -657,14 +657,16 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   /**
-   * The admitted working agent's own active memories, newest first. Shared spaces are not
-   * included, and reading does not count as a use.
+   * The admitted agent's readable active memories (its own scope plus its configured
+   * shared spaces), newest first. Reading does not count as a use.
    */
   async memories(agentId: string, query: MemoryQuery = {}): Promise<MemoryPage> {
     const input = parseInput(MemoryQuerySchema, query)
     const id = parseAgentId(agentId)
     await admitAgent(managementDb(this.env.MANAGEMENT_DB), id, 'read')
-    const page = await listScopeMemories(memoryDb(this.env.MEMORY_DB), agentScope(id), input)
+    const config = await (await this.#agent(id, 'read')).getConfig()
+    const scopes = readableScopes(id, config.sharedSpaces)
+    const page = await listMemories(memoryDb(this.env.MEMORY_DB), scopes, input)
     return {
       memories: page.memories,
       ...(page.nextBefore === undefined ? {} : { nextBefore: page.nextBefore }),

@@ -7,8 +7,11 @@
  * @module
  */
 
-/** Stored with every indexed row; rows of an older version are segmented again. */
-export const SEARCH_VERSION = 1
+/**
+ * Stored with every indexed row; rows of an older version are segmented again. Bump this
+ * whenever the terms `storedSearchText` produces change, so consolidation rebuilds old rows.
+ */
+export const SEARCH_VERSION = 2
 
 const segmenter = new Intl.Segmenter('ja', { granularity: 'word' })
 const KATAKANA_WORD = /^[\p{Script=Katakana}ー]+$/u
@@ -33,8 +36,11 @@ function* wordSegments(normalized: string) {
       previousWasKatakana = false
       continue
     }
-    const word = segment.replace(LONG_VOWEL_AFTER_KATAKANA, '$1')
-    const katakana = KATAKANA_WORD.test(word)
+    let word = segment.replace(LONG_VOWEL_AFTER_KATAKANA, '$1')
+    // A segment may start with ー after a katakana segment; the segment-local fold above
+    // cannot see the preceding katakana, so drop the leading marks here as well.
+    if (previousWasKatakana) word = word.replace(/^ー+/, '')
+    const katakana = KATAKANA_WORD.test(segment)
     yield {
       word,
       start: index,
@@ -50,7 +56,7 @@ function words(text: string): Words {
   const segments: string[] = []
   const merged: string[] = []
   for (const { word, joinsPrevious } of wordSegments(normalizedText(text).normalized)) {
-    segments.push(word)
+    if (word.length > 0) segments.push(word)
     if (joinsPrevious) merged[merged.length - 1] += word
     else merged.push(word)
   }

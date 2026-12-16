@@ -24,6 +24,17 @@ Run these from `packages/ui`:
 - `pnpm test:storybook`: render every story in headless Chromium, styled by `vite.config.ts`, and
   run its `play` function (the screens' interaction tests) and the axe accessibility check. It needs
   Playwright's Chromium (`pnpm exec playwright install chromium`).
+- `pnpm test:e2e`: run the fast browser end-to-end smoke journey (`e2e/`) in Chromium against the
+  real UI and agents dev servers, which Playwright starts itself via `e2e/serve-stack.ts` (an
+  isolated dev registry and persist directory under `test-results/`, so a concurrently running
+  `pnpm dev:agents` is unaffected). It needs Playwright's Chromium
+  (`pnpm exec playwright install chromium`). Model calls go to a local fake provider by default
+  (deterministic, including latency/401 injection); with `KODAMA_E2E_OPENAI_KEY` set (e.g. loaded
+  via `op read`) they go to the real OpenAI API instead, and the fake-only steps skip.
+- `pnpm test:e2e:full`: run every browser suite in order — the comprehensive serial UI suite, the
+  connection-error/clock/extraction/shared-memory/slug-rename stacks, and the seeded random
+  journeys. This is the nightly run. For one suite directly, set `KODAMA_E2E_SUITE` (for example
+  `KODAMA_E2E_SUITE=clock pnpm exec playwright test -c playwright.config.ts`).
 
 Format from the repository root with `pnpm format` (Vite+ formats all files including `.svelte`).
 

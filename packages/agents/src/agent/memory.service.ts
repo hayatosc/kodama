@@ -63,10 +63,13 @@ export async function markActivity(storage: DurableObjectStorage): Promise<void>
  * Once idle after activity, set the extraction deadline. Only activity starts an idle period, so
  * reopening keeps an existing deadline.
  */
-export async function scheduleExtraction(storage: DurableObjectStorage): Promise<void> {
+export async function scheduleExtraction(
+  storage: DurableObjectStorage,
+  idleDelayMs: number = EXTRACT_IDLE_DELAY_MS,
+): Promise<void> {
   if (!(await extracts(storage))) return
   if (await storage.get<boolean>(EXTRACT_PENDING_KEY)) {
-    await setAlarmNoLaterThan(storage, 'extract', Date.now() + EXTRACT_IDLE_DELAY_MS)
+    await setAlarmNoLaterThan(storage, 'extract', Date.now() + idleDelayMs)
   }
 }
 

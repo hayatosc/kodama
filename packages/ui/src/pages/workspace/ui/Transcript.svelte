@@ -89,7 +89,7 @@
   then the calls waiting for approval and the reply being written. Replies and peer requests are
   Markdown, rendered by Streamdown as they stream.
 -->
-<div data-slot="transcript" class="flex flex-col gap-3">
+<div data-slot="transcript" data-loaded={live.loaded} class="flex flex-col gap-3">
   {#each live.items as item (item.key)}
     {#if item.kind === 'user'}
       <Message role="user">{item.text}</Message>

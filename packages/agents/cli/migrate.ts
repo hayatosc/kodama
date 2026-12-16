@@ -75,4 +75,4 @@ export async function migrateLocal(persistencePath?: string): Promise<void> {
   }
 }
 
-if (import.meta.main) await migrateLocal()
+if (import.meta.main) await migrateLocal(process.argv[2])

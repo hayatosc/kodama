@@ -26,6 +26,7 @@
     agentOperations,
     agentVersions,
     missingSeedProviders,
+    readNotifications,
     cancelRun,
     catalog,
     createFirstAgent,
@@ -104,6 +105,22 @@
     return () => clearTimeout(timer)
   })
   const operations = $derived(readable ? agentOperations(readable) : undefined)
+  // Opening an agent acknowledges its notifications: while the registry counts unread rows for
+  // it, mark them read (exact-seq acks server-side) so the sidebar badge and bold activity rows
+  // clear on the following recount. The unread count, not the activity page, decides whether an
+  // ack is needed; in-flight calls are untracked so a failed ack retries on a later refresh
+  // instead of looping immediately.
+  const ackInFlight = new SvelteSet<string>()
+  $effect(() => {
+    const agentId = readable
+    if (!agentId) return
+    const unread = registry.current?.unread[agentId] ?? 0
+    if (unread <= 0 || untrack(() => ackInFlight.has(agentId))) return
+    untrack(() => ackInFlight.add(agentId))
+    void readNotifications(agentId)
+      .catch(() => {})
+      .finally(() => ackInFlight.delete(agentId))
+  })
   const live = createLiveWorkspace(
     () => rows,
     Date.now,

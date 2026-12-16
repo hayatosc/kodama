@@ -1,7 +1,12 @@
 <script lang="ts">
   import XIcon from '@lucide/svelte/icons/x'
   import { topLayerFadeScale } from '#shared/lib/styles.js'
-  import { closeDialog, closeOnBackdrop, supportsTopLayerExit } from '#shared/lib/top-layer.js'
+  import {
+    closeDialog,
+    closeOnBackdrop,
+    containTab,
+    supportsTopLayerExit,
+  } from '#shared/lib/top-layer.js'
   import { cn, variants, type WithElementRef } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { getDialogState } from './context.js'
@@ -116,12 +121,15 @@
         close()
       }
     }
+    const onKeydown = (event: KeyboardEvent): void => containTab(element, event)
     element.addEventListener('command', onCommand)
     element.addEventListener('cancel', onCancel)
+    element.addEventListener('keydown', onKeydown)
     const stopBackdrop = closedby === 'any' ? closeOnBackdrop(element, close) : undefined
     return () => {
       element.removeEventListener('command', onCommand)
       element.removeEventListener('cancel', onCancel)
+      element.removeEventListener('keydown', onKeydown)
       stopBackdrop?.()
     }
   }

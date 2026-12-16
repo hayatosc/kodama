@@ -105,7 +105,23 @@
       <AgentAvatar {...main.avatar} size={56} />
       <span class="min-w-0 flex-1">
         <span class="block text-xs text-muted-foreground">メイン</span>
-        <span class="type-lg block truncate">{main.displayName}</span>
+        <span class="flex items-baseline gap-2">
+          <span class="type-lg min-w-0 flex-1 truncate">{main.displayName}</span>
+          {#if main.unread === null}
+            <span class="shrink-0 text-xs text-muted-foreground">未読数不明</span>
+          {:else if main.unread > 0}
+            <Badge
+              class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
+              ><span class="sr-only">未読 </span>{formatUnread(main.unread)}<span class="sr-only"
+                >件</span
+              ></Badge
+            >
+          {:else}
+            <time datetime={main.latestAt} class="shrink-0 text-xs text-muted-foreground"
+              >{formatRelativeTime(main.latestAt, now)}</time
+            >
+          {/if}
+        </span>
         <span class="block truncate text-sm text-muted-foreground"
           ><span class={statusTextVariants({ status: main.status }) || undefined}
             >{STATUS_WORDS[main.status]}</span

@@ -58,6 +58,29 @@ export default defineConfig({
     env: {
       ...agentConfig.env,
       CLI_TOKEN: bindings.text(mode === 'development' ? createLocalToken() : ''),
+      // Dev-only OpenAI base URL override for browser e2e (fake provider). The binding exists
+      // solely in the development config and only when the host env var is set; production
+      // builds have no OPENAI_BASE_URL binding at all.
+      ...(mode === 'development' && process.env.KODAMA_E2E_OPENAI_BASE_URL
+        ? { OPENAI_BASE_URL: bindings.text(process.env.KODAMA_E2E_OPENAI_BASE_URL) }
+        : {}),
+      // Browser e2e passes its test vault key through the host env so no .dev.vars file in the
+      // developer's tree is created or read by the e2e servers.
+      ...(mode === 'development' && process.env.KODAMA_E2E_KEK
+        ? { CREDENTIAL_KEK_V1: bindings.text(process.env.KODAMA_E2E_KEK) }
+        : {}),
+      // Dev-only clock offset / extract-idle overrides for browser e2e (host env gated,
+      // binding absent in production builds; see env.ts resolvers).
+      ...(mode === 'development' && process.env.KODAMA_E2E_CLOCK_OFFSET_MS
+        ? { KODAMA_CLOCK_OFFSET_MS: bindings.text(process.env.KODAMA_E2E_CLOCK_OFFSET_MS) }
+        : {}),
+      ...(mode === 'development' && process.env.KODAMA_E2E_EXTRACT_IDLE_DELAY_MS
+        ? {
+            KODAMA_EXTRACT_IDLE_DELAY_MS: bindings.text(
+              process.env.KODAMA_E2E_EXTRACT_IDLE_DELAY_MS,
+            ),
+          }
+        : {}),
     },
   }),
 })

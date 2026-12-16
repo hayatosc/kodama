@@ -41,7 +41,11 @@ export async function submissionOf(
 }
 
 /** Project execution/contact/approval waits; unknown progress timestamps remain null. */
-export async function attentionOf(harness: Harness, db: LocalDb): Promise<AttentionItem[]> {
+export async function attentionOf(
+  harness: Harness,
+  db: LocalDb,
+  now: number = Date.now(),
+): Promise<AttentionItem[]> {
   const watch = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
   try {
     const view = watch.snapshot
@@ -68,7 +72,6 @@ export async function attentionOf(harness: Harness, db: LocalDb): Promise<Attent
         actions: ['cancel'],
       })
     }
-    const now = Date.now()
     for (const row of pendingContacts(db)) {
       items.push({
         source: 'contact',

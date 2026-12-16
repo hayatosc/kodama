@@ -248,6 +248,9 @@ export function deferredCallView(row: DeferredCallRow): DeferredCallView {
 
 /** Read pending calls independently of the recent decision history. */
 export function pendingApprovalPage(db: LocalDb, now: number, after: string, limit: number) {
+  // Settle overdue rows like every other read path (getDeferredCall, listDeferredCalls):
+  // filtering by expiresAt alone would resurrect the card if the clock moved back.
+  expireDeferredCalls(db, now)
   const rows = queries.listPendingApprovalPage.runSync(db.sql, { now, after, limit: limit + 1 })
   const calls = rows.slice(0, limit).map((row) => deferredCallView(parseDeferredCallRow(row)))
   const cursor = calls.at(-1)?.approvalId

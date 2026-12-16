@@ -247,6 +247,52 @@ describe('memories', () => {
     ).toEqual([fact])
   })
 
+  it('includes configured shared spaces newest-first and still rejects foreign cursors', async () => {
+    const agentId = await newAgentId()
+    const scope = agentScope(agentId)
+    const at = (now: number, record: Omit<NewRecord, 'origin' | 'observedAt'>) =>
+      applyOperation(db, context(now), {
+        type: 'write',
+        record: { origin: 'remember', observedAt: now, ...record },
+      }).then((result) => (result.status === 'applied' ? result.recordId : ''))
+    const own = await at(1000, {
+      scope,
+      kind: 'fact',
+      content: '自分の記憶',
+      sourceAgentId: agentId,
+    })
+    const sharedResult = await applyOperation(db, context(2000), {
+      type: 'write',
+      record: {
+        scope: 'shared:global',
+        kind: 'fact',
+        content: '共有の記憶',
+        origin: 'shared',
+        observedAt: 2000,
+        sourceAgentId: 'memory',
+      },
+    })
+    expect(sharedResult.status).toBe('applied')
+    const sharedId = sharedResult.status === 'applied' ? sharedResult.recordId : ''
+    const otherShared = await at(3000, {
+      scope: 'shared:other',
+      kind: 'fact',
+      content: '別の共有',
+      sourceAgentId: 'memory',
+    })
+
+    const page = await exports.default.memories(agentId, {})
+    expect(page.memories.map((m) => m.memoryId)).toEqual([sharedId, own])
+    expect(page.memories[0]).toMatchObject({ origin: 'shared', content: '共有の記憶' })
+
+    const older = await exports.default.memories(agentId, { before: sharedId })
+    expect(older.memories.map((m) => m.memoryId)).toEqual([own])
+
+    await expect(
+      Promise.resolve(exports.default.memories(agentId, { before: otherShared })),
+    ).rejects.toThrow(TypeError)
+  })
+
   it('rejects an unknown agent and an invalid page', async () => {
     const agentId = await newAgentId()
     await expect(Promise.resolve(exports.default.memories(uuidv7()))).rejects.toThrow(TypeError)
