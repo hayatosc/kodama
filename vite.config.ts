@@ -25,6 +25,55 @@ const tailwindLintOptions = {
   attributes: ['class', 'valueClass'],
 }
 
+const agentsSqlImportPatterns = [
+  {
+    regex: '\\.sql(?:\\?.*)?$',
+    message: 'Import .sql query files only from feature queries/index.ts barrels.',
+  },
+  {
+    regex: '(?:^|/)queries(?:/index\\.ts)?$',
+    message: 'Import queries/index.ts barrels only from *.repository.ts modules.',
+  },
+]
+
+const repositorySqlImportPattern = {
+  regex: '\\.sql(?:\\?.*)?$',
+  message:
+    'Repositories must import queries from their feature queries/index.ts barrel rather than .sql files directly.',
+}
+
+const testingImportPattern = {
+  regex: '(?:^|/)testing/|^#testing/',
+  message: 'Shared test helpers (src/testing/) are never imported by production code.',
+}
+
+const memoryBoundaryPattern = {
+  regex: '(?:^|/)(?:agent/(?!local-db/)|tools/|agent-object\\.ts$)',
+  message: 'src/memory/ imports only agent/local-db/ from the agent layer, and never tools/.',
+}
+
+const controlPlaneBoundaryPattern = {
+  regex: '(?:^|/)agent/|agent-object\\.ts$',
+  allowTypeImports: true,
+  message: 'control-plane/ (outside workflows/) imports no agent code (types are allowed).',
+}
+
+const uiBaseImportPatterns = [
+  {
+    regex: '^(?:clsx|tailwind-merge|tailwind-variants)(?:/.*)?$',
+    message: 'Use `cn` and `variants` from `#shared/lib/utils.js` instead.',
+  },
+  {
+    regex: '^@kodama/agents(?!\\/protocol$)',
+    message: 'The UI reads agents data shapes only from @kodama/agents/protocol.',
+  },
+  {
+    regex: '^@kodama/agents/protocol$',
+    allowTypeImports: true,
+    message: 'Import @kodama/agents/protocol with `import type` only.',
+  },
+]
+
 export default defineConfig({
   fmt: {
     semi: false,
@@ -112,17 +161,28 @@ export default defineConfig({
     ],
     overrides: [
       {
+        files: [
+          'packages/agents/src/**/*.ts',
+          'packages/agents/cli/**/*.ts',
+          'packages/ui/src/**/*.ts',
+        ],
+        rules: {
+          'unicorn/filename-case': [
+            'error',
+            {
+              case: 'kebabCase',
+              ignore: ['^\\+', '\\.d(?:\\.sql)?\\.ts$'],
+            },
+          ],
+        },
+      },
+      {
         files: ['packages/ui/src/**/*.ts', 'packages/ui/src/**/*.svelte'],
         rules: {
           'no-restricted-imports': [
             'error',
             {
-              patterns: [
-                {
-                  regex: '^(?:clsx|tailwind-merge|tailwind-variants)(?:/.*)?$',
-                  message: 'Use `cn` and `variants` from `#shared/lib/utils.js` instead.',
-                },
-              ],
+              patterns: [...uiBaseImportPatterns, testingImportPattern],
             },
           ],
           'better-tailwindcss/no-duplicate-classes': ['error', tailwindLintOptions],
@@ -203,6 +263,21 @@ export default defineConfig({
         },
       },
       {
+        files: [
+          'packages/ui/src/**/*.test.ts',
+          'packages/ui/src/**/*.stories.svelte',
+          'packages/ui/src/testing/**/*.ts',
+        ],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: uiBaseImportPatterns,
+            },
+          ],
+        },
+      },
+      {
         files: ['packages/agents/src/mcp/authorization/**/*.ts'],
         rules: {
           'no-restricted-properties': [
@@ -235,14 +310,98 @@ export default defineConfig({
           'no-restricted-imports': [
             'error',
             {
+              patterns: [...agentsSqlImportPatterns, testingImportPattern],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/lib/**/*.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
               patterns: [
+                ...agentsSqlImportPatterns,
+                testingImportPattern,
                 {
-                  regex: '\\.sql(?:\\?.*)?$',
-                  message: 'Import .sql query files only from feature queries/index.ts barrels.',
+                  regex: '^\\.\\./',
+                  message: 'src/lib/ imports nothing else from src/.',
                 },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/agent/runtime/**/*.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                ...agentsSqlImportPatterns,
+                testingImportPattern,
                 {
-                  regex: '(?:^|/)queries(?:/index\\.ts)?$',
-                  message: 'Import queries/index.ts barrels only from *.repository.ts modules.',
+                  regex: '^\\.\\./(?!\\.\\./|local-db/)',
+                  message:
+                    'agent/runtime/ never imports the agent or dedicated layers (only ../local-db/).',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/memory/**/*.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [...agentsSqlImportPatterns, testingImportPattern, memoryBoundaryPattern],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/control-plane/**/*.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                ...agentsSqlImportPatterns,
+                testingImportPattern,
+                controlPlaneBoundaryPattern,
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/control-plane/workflows/**/*.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [...agentsSqlImportPatterns, testingImportPattern],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/tools/**/*.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                ...agentsSqlImportPatterns,
+                testingImportPattern,
+                {
+                  regex:
+                    '(?:^|/)(?:agent/agent\\.ts|agent-object\\.ts|agent/dedicated/)$|/dedicated/',
+                  message: 'tools/ never imports agent classes.',
                 },
               ],
             },
@@ -255,13 +414,55 @@ export default defineConfig({
           'no-restricted-imports': [
             'error',
             {
+              patterns: [repositorySqlImportPattern, testingImportPattern],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/memory/**/*.repository.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [repositorySqlImportPattern, testingImportPattern, memoryBoundaryPattern],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/control-plane/**/*.repository.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
               patterns: [
-                {
-                  regex: '\\.sql(?:\\?.*)?$',
-                  message:
-                    'Repositories must import queries from their feature queries/index.ts barrel rather than .sql files directly.',
-                },
+                repositorySqlImportPattern,
+                testingImportPattern,
+                controlPlaneBoundaryPattern,
               ],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/**/*.test.ts', 'packages/agents/src/testing/**/*.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: agentsSqlImportPatterns,
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/testing/**/*.repository.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [repositorySqlImportPattern],
             },
           ],
         },
@@ -288,6 +489,7 @@ export default defineConfig({
                   regex: '(?:^|/)queries(?:/index\\.ts)?$',
                   message: 'Import queries/index.ts barrels only from *.repository.ts modules.',
                 },
+                testingImportPattern,
               ],
             },
           ],
