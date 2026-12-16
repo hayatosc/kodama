@@ -64,6 +64,8 @@
   const config = $derived(loaded.error ? undefined : loaded.current?.config)
   /** How many older pages of versions were opened, by agent, so another agent starts from one. */
   let opened: Record<string, number> = $state({})
+  /** Whether the discard confirmation for reloading over unsaved edits is open. */
+  let confirmReload = $state(false)
   const olderPages = $derived(
     olderHistoryCursors(
       loaded.current?.history ?? [],
@@ -335,13 +337,36 @@
             <Button disabled={!dirty || draft.saving || draft.reloading} onclick={() => void save()}
               >新しいバージョンとして保存</Button
             >
-            <Button
-              variant="ghost"
-              disabled={draft.saving || draft.reloading || (!dirty && !stale)}
-              onclick={() => void reload()}
-            >
-              読み込み直す
-            </Button>
+            {#if dirty}
+              <AlertDialog.Root bind:open={confirmReload}>
+                <AlertDialog.Trigger variant="ghost" disabled={draft.saving || draft.reloading}>
+                  読み込み直す
+                </AlertDialog.Trigger>
+                <AlertDialog.Content>
+                  <AlertDialog.Header>
+                    <AlertDialog.Title>編集中の内容を破棄して読み込み直しますか？</AlertDialog.Title
+                    >
+                    <AlertDialog.Description>
+                      保存していないJSONの編集とメモは破棄され、最新の設定に置き換わります。破棄した内容は元に戻りません。
+                    </AlertDialog.Description>
+                  </AlertDialog.Header>
+                  <AlertDialog.Footer>
+                    <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+                    <AlertDialog.Action onclick={() => void reload()}
+                      >読み込み直す</AlertDialog.Action
+                    >
+                  </AlertDialog.Footer>
+                </AlertDialog.Content>
+              </AlertDialog.Root>
+            {:else}
+              <Button
+                variant="ghost"
+                disabled={draft.saving || draft.reloading || (!dirty && !stale)}
+                onclick={() => void reload()}
+              >
+                読み込み直す
+              </Button>
+            {/if}
           </div>
         </Card.Content>
       </Card.Root>
