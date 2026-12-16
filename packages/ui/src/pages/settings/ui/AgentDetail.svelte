@@ -110,6 +110,7 @@
   })
 
   const dirty = $derived(draft.base !== undefined && draft.json !== draft.base.json)
+  const memoDirty = $derived(draft.base !== undefined && draft.comment !== '')
   const stale = $derived(
     draft.base !== undefined && config !== undefined && draft.base.version !== config.version,
   )
@@ -337,7 +338,7 @@
             <Button disabled={!dirty || draft.saving || draft.reloading} onclick={() => void save()}
               >新しいバージョンとして保存</Button
             >
-            {#if dirty}
+            {#if dirty || (stale && memoDirty)}
               <AlertDialog.Root bind:open={confirmReload}>
                 <AlertDialog.Trigger variant="ghost" disabled={draft.saving || draft.reloading}>
                   読み込み直す
