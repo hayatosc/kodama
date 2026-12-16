@@ -105,21 +105,21 @@
     return () => clearTimeout(timer)
   })
   const operations = $derived(readable ? agentOperations(readable) : undefined)
-  // Opening an agent acknowledges its notifications: once its operations have loaded
-  // with unread rows, mark them read (exact-seq acks server-side) so the sidebar
-  // badge and bold activity rows clear on the following recount. Guarded per
-  // (agent, seq-set) so the refresh it triggers does not loop.
-  const readRequested = new SvelteSet<string>()
+  // Opening an agent acknowledges its notifications: while the registry counts unread rows for
+  // it, mark them read (exact-seq acks server-side) so the sidebar badge and bold activity rows
+  // clear on the following recount. The unread count, not the activity page, decides whether an
+  // ack is needed; in-flight calls are untracked so a failed ack retries on a later refresh
+  // instead of looping immediately.
+  const ackInFlight = new SvelteSet<string>()
   $effect(() => {
     const agentId = readable
-    const unreadSeqs = (operations?.current?.notifications ?? [])
-      .filter((notification) => notification.readAt === null)
-      .map((notification) => notification.seq)
-    if (!agentId || unreadSeqs.length === 0) return
-    const key = agentId + ':' + unreadSeqs.join(',')
-    if (readRequested.has(key)) return
-    readRequested.add(key)
-    void readNotifications(agentId).catch(() => {})
+    if (!agentId) return
+    const unread = registry.current?.unread[agentId] ?? 0
+    if (unread <= 0 || untrack(() => ackInFlight.has(agentId))) return
+    untrack(() => ackInFlight.add(agentId))
+    void readNotifications(agentId)
+      .catch(() => {})
+      .finally(() => ackInFlight.delete(agentId))
   })
   const live = createLiveWorkspace(
     () => rows,

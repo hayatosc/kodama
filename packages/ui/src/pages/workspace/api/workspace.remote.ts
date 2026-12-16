@@ -99,21 +99,28 @@ export const agentOperations = query(AgentId, async (agentId) => {
 
 /**
  * Acknowledge every unread notification of the agent the operator opened (exact-seq
- * acks, capped at the sidebar counting limit). Opening a conversation is the read
- * transition: afterwards the registry recount drops the badge and the activity feed
- * is no longer bold for those rows.
+ * acks). Opening a conversation is the read transition: afterwards the registry recount
+ * drops the badge and the activity feed is no longer bold for those rows. Reads and acks
+ * in batches of the sidebar counting limit so older unread rows remain reachable when
+ * more than that are pending.
  */
 export const readNotifications = command(AgentId, async (agentId) => {
   const rpc = service()
-  const page = await rpc.notifications(agentId, { unreadOnly: true, limit: UNREAD_COUNTED })
-  await Promise.all(
-    page.notifications.map((notification) =>
-      rpc.readNotification(agentId, { seq: notification.seq }),
-    ),
-  )
+  let acknowledged = 0
+  for (;;) {
+    const page = await rpc.notifications(agentId, { unreadOnly: true, limit: UNREAD_COUNTED })
+    if (page.notifications.length === 0) break
+    await Promise.all(
+      page.notifications.map((notification) =>
+        rpc.readNotification(agentId, { seq: notification.seq }),
+      ),
+    )
+    acknowledged += page.notifications.length
+    if (page.notifications.length < UNREAD_COUNTED) break
+  }
   void workspace().refresh()
   void agentOperations(agentId).refresh()
-  return page.notifications.length
+  return acknowledged
 })
 
 /** Pending approvals are paged independently from decision history. */
