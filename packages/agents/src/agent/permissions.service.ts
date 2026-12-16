@@ -10,6 +10,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { AgentSettings } from '../protocol.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
+import type { Context } from '@earendil-works/chord/context'
+import type { EntryRecord } from '@earendil-works/pi-durable'
+import { approvalNotice, type MutationResume } from './approval-resume.ts'
 import type { JsonValue } from '@earendil-works/chord'
 import type { TSchema } from '@earendil-works/pi-ai'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
@@ -17,7 +20,8 @@ import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import {
   approvedCall,
-  consumeApprovedCall,
+  consumeApprovalById,
+  getDeferredCall,
   createDeferredCall,
 } from './local-db/deferred.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
@@ -39,6 +43,9 @@ export interface PermissionDeps {
   onDeferred?: () => Promise<void>
   /** Read the exact committed task checkpoint result, never permission to perform a write. */
   taskWriteReceipt?: (slug: string, taskId: string) => Promise<string | undefined>
+  inputs?: (context: Context) => Promise<readonly EntryRecord[] | undefined>
+  archivedEntry?: MutationResume['archivedEntry']
+  configVersion?: () => number
   toolDigest?: string
   /**
    * Checks a call before it is deferred, so one that cannot succeed fails without asking the
@@ -80,8 +87,15 @@ function mutationReceipt(db: LocalDb, tool: string, task: string, args: unknown)
 const approvedBindings = new WeakMap<ToolExecutionApi, string>()
 const mutationApprovals = new WeakMap<ToolExecutionApi, () => void>()
 
+const mutationResumes = new WeakMap<ToolExecutionApi, MutationResume>()
+
+/** Return original provenance only for this approved tool invocation. */
+export function mutationResume(api: ToolExecutionApi) {
+  return mutationResumes.get(api)
+}
+
 /** These tools derive authority from the adopted input, not an approval notification. */
-export function requiresEligibleRetry(tool: string): boolean {
+function requiresEligibleRetry(tool: string): boolean {
   return [
     'contact_agent',
     'schedule_task',
@@ -205,7 +219,25 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
         if (receipt !== undefined)
           return { output: [{ type: 'text', text: JSON.stringify(receipt) }] }
       }
-      if (!needsApproval(applied, tool.name)) return run(false)
+      const inputs = await deps.inputs?.(context)
+      const notice = approvalNotice(inputs)
+      const resumed = notice && getDeferredCall(await deps.local(), notice.approvalId, Date.now())
+      if (resumed?.toolName !== tool.name && !needsApproval(applied, tool.name)) return run(false)
+      const scoped = requiresEligibleRetry(tool.name)
+      if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
+        return {
+          output: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                status: 'approval_inputs_unavailable',
+                message:
+                  'The original inputs are missing. Ask the operator to repeat the request in a fresh owner message. Do not retry this call in this turn.',
+              }),
+            },
+          ],
+        }
+      }
       if (tool.name === 'task_write' && typeof args.slug === 'string') {
         const receipt = await deps.taskWriteReceipt?.(args.slug, String(api.taskId))
         if (receipt !== undefined) return { output: [{ type: 'text', text: receipt }] }
@@ -224,15 +256,41 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
         const now = Date.now()
-        if (requiresEligibleRetry(tool.name)) {
-          if (approvedCall(local, tool.name, argumentsJson, now, digest)) {
-            mutationApprovals.set(api, () => {
-              if (!consumeApprovedCall(local, tool.name, argumentsJson, Date.now(), digest))
-                throw new Error('approval_unavailable')
-            })
-            return { kind: 'approved' as const }
+        const candidate = notice
+          ? resumed
+          : approvedCall(local, tool.name, argumentsJson, now, digest)
+        const match = candidate && getDeferredCall(local, candidate.approvalId, now)
+        const inputEntries =
+          scoped &&
+          (resumed?.toolName === tool.name
+            ? resumed.inputEntries
+            : inputs && JSON.stringify(inputs.map(({ id }) => id)))
+        if (
+          match?.state === 'approved' &&
+          match.expiresAt > now &&
+          match.toolName === tool.name &&
+          match.argumentsJson === argumentsJson &&
+          match.toolDigest === digest &&
+          (match.decisionVersion === null || match.decisionVersion === deps.configVersion?.()) &&
+          (!notice || !scoped || inputEntries)
+        ) {
+          const consume = () => {
+            if (
+              (match.decisionVersion !== null &&
+                match.decisionVersion !== deps.configVersion?.()) ||
+              !consumeApprovalById(local, match.approvalId, Date.now())
+            )
+              throw new Error('approval_unavailable')
           }
-        } else if (consumeApprovedCall(local, tool.name, argumentsJson, now, digest)) {
+          if (scoped) {
+            if (notice && inputEntries)
+              mutationResumes.set(api, {
+                entryId: notice.entryId,
+                inputEntries,
+                archivedEntry: deps.archivedEntry,
+              })
+            mutationApprovals.set(api, consume)
+          } else consume()
           return { kind: 'approved' as const }
         }
         const row = createDeferredCall(
@@ -240,6 +298,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
           {
             toolName: tool.name,
             toolDigest: digest,
+            ...(inputEntries ? { inputEntries } : {}),
             argumentsJson,
             reason,
             sourceTask,

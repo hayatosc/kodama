@@ -85,6 +85,7 @@ import {
   appliedSettings,
   toolSettings,
   appliedVersion,
+  CONFIG_VERSION_KEY,
   pullIfBehind,
 } from './runtime/config-apply.ts'
 import type { ApplyDeps, PushedConfig } from './runtime/config-apply.ts'
@@ -226,7 +227,7 @@ import {
 import {
   approvedBinding,
   consumeMutationApproval,
-  requiresEligibleRetry,
+  mutationResume,
   type PermissionDeps,
   assertExecutionPermission,
 } from './permissions.service.ts'
@@ -531,6 +532,10 @@ export class Agent extends DurableObject<AgentEnv> {
       local: () => this.#local,
       serialize: (operation) => this.#serial(operation),
       settings: async () => toolSettings(this.ctx.storage),
+      inputs: async (invocation) => currentRunInputs(await this.#harness, invocation),
+      archivedEntry: (id) =>
+        archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
+      configVersion: () => this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
       onDeferred: async () => rearmScheduling(await this.#local, this.ctx.storage),
       precheck: async (toolName, args, api) => {
         if (
@@ -610,6 +615,7 @@ export class Agent extends DurableObject<AgentEnv> {
             invocation,
             () => assertAllowed(this.#refusal),
             () => consumeMutationApproval(api),
+            mutationResume(api),
           )
           await this.#rearmContacts()
           return reserved
@@ -686,6 +692,7 @@ export class Agent extends DurableObject<AgentEnv> {
             invocation,
             () => assertAllowed(this.#refusal),
             () => consumeMutationApproval(api),
+            mutationResume(api),
           )
           await rearmScheduling(local, this.ctx.storage)
           return JSON.stringify(result)
@@ -1329,6 +1336,7 @@ export class Agent extends DurableObject<AgentEnv> {
           input.decision,
           input.note,
           now,
+          this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
         )
         const finalState: ResolveDeferredCallResponse['state'] =
           row.state === 'consumed'
@@ -1345,9 +1353,7 @@ export class Agent extends DurableObject<AgentEnv> {
         const noteText = effectiveNote ? ` Operator note: ${effectiveNote}.` : ''
         const resumeContent =
           input.decision === 'approve'
-            ? requiresEligibleRetry(row.toolName)
-              ? `[Operator approved ${row.toolName}.${noteText} This notice does not authorize execution. Tell the operator to send a new owner message requesting the same call before approval expires. Approved arguments: ${row.argumentsJson}]`
-              : `[Operator approved deferred tool call ${row.approvalId} (${row.toolName}).${noteText} Call ${row.toolName} now with the exact approved arguments: ${row.argumentsJson}]`
+            ? `[Operator approved deferred tool call ${row.approvalId} (${row.toolName}).${noteText} Call ${row.toolName} now with the exact approved arguments: ${row.argumentsJson}]`
             : `[Operator denied deferred tool call ${row.approvalId} (${row.toolName}).${noteText} Do NOT invoke ${row.toolName}; acknowledge the decision and proceed accordingly.]`
         const { row: inboxRow } = enqueueInboxEventInTx(
           local,

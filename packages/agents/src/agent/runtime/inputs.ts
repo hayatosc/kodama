@@ -1,7 +1,7 @@
 /** Read the durable input set owned by the active root execution, not transcript order. @module */
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { EntryId, EntryRecord, Harness } from '@earendil-works/pi-durable'
-import type { Context } from '@earendil-works/chord/context'
+import { awaitWithContext, type Context } from '@earendil-works/chord/context'
 
 /** Read host-admitted operator text from the existing immutable conversation entry. */
 export function operatorInput(
@@ -38,14 +38,32 @@ export async function currentRunInputs(
       throw new Error('Execution input provenance is unavailable')
     ids.push(status.entry)
   }
-  return harness.commit(async (tx) => {
-    const inputs = []
-    for (const id of ids) {
-      const entry = await tx.entry(id)
-      if (!entry || entry.conversationId !== ROOT_CONVERSATION_ID)
-        throw new Error('Execution input entry is unavailable')
-      inputs.push(entry)
-    }
-    return inputs
+  return readInputEntries(harness, ids, context)
+}
+
+/** Re-open the exact root inputs, consulting the agent's archive only for pruned approvals. */
+export async function readInputEntries(
+  harness: Harness,
+  ids: readonly EntryId[],
+  context: Context,
+  archivedEntry?: (id: EntryId) => Promise<EntryRecord | undefined>,
+) {
+  // Keep external archive reads off the harness mutation line.
+  const local = await harness.commit(async (tx) => {
+    const rows = []
+    for (const id of ids) rows.push({ id, entry: await tx.entry(id) })
+    return rows
   }, context)
+  const inputs = []
+  for (const { id, entry } of local) {
+    let input = entry
+    if (!input && archivedEntry) {
+      context.abortSignal?.throwIfAborted()
+      input = await awaitWithContext(archivedEntry(id), context)
+    }
+    if (!input || input.id !== id || input.conversationId !== ROOT_CONVERSATION_ID)
+      throw new Error('Execution input entry is unavailable')
+    inputs.push(input)
+  }
+  return inputs
 }

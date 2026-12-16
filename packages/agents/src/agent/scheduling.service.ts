@@ -35,6 +35,7 @@ import {
 } from './local-db/scheduled-tasks.repository.ts'
 import type { ScheduledOccurrence, ScheduledTask } from './local-db/scheduled-tasks.repository.ts'
 import { latestAtOrBefore, nextAfter, normalizeSchedule, ScheduleSchema } from './schedule-spec.ts'
+import { mutationInputs, type MutationResume } from './approval-resume.ts'
 import { currentRunInputs } from './runtime/inputs.ts'
 import { setAlarm, setAlarmNoLaterThan } from './runtime/alarms.ts'
 import { isIdle } from './runtime/harness.ts'
@@ -87,11 +88,17 @@ export async function mutateSchedule(
   invocation: Context,
   checkAllowed: () => void,
   consumeApproval?: () => void,
+  resume?: MutationResume,
 ): Promise<unknown> {
   invocation.abortSignal?.throwIfAborted()
   if (api.conversationId !== ROOT_CONVERSATION_ID) throw new Error('schedule_owner_required')
   const live = await harness.snapshot(LiveDoc, ROOT_CONVERSATION_ID, invocation)
-  const inputs = await currentRunInputs(harness, invocation)
+  const inputs = await mutationInputs(
+    harness,
+    invocation,
+    await currentRunInputs(harness, invocation),
+    resume,
+  )
   if (!live?.run || !inputs?.length)
     throw new Error('schedule_owner_required: current execution must contain input provenance')
   const ownerOnly = inputs.every(

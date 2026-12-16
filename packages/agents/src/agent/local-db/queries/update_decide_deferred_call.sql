@@ -1,5 +1,5 @@
 UPDATE kodama_deferred_calls
-SET state = :state, operator_note = :operatorNote, decided_at = :decidedAt
+SET state = :state, operator_note = :operatorNote, decided_at = :decidedAt, decision_version = :decisionVersion::nullable(integer)
 WHERE approval_id = :approvalId AND state = 'pending'
 RETURNING
   approval_id AS approvalId,
