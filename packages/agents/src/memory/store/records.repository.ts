@@ -157,23 +157,25 @@ export function invalidateMemoryRecordStatement(
 }
 
 /**
- * One page of the active records stored under `scope`, newest first, optionally of one kind;
- * reads `limit + 1` rows to tell whether another page follows.
+ * One page of the active records stored under any of `scopes`, newest first, optionally of one
+ * kind; reads `limit + 1` rows to tell whether another page follows. The cursor is global
+ * over the combined set (created_at, id), so pages cross scopes seamlessly.
  *
- * @throws {@link TypeError} When `before` names no record of `scope`, so a stale or foreign
+ * @throws {@link TypeError} When `before` names no record in `scopes`, so a stale or foreign
  * cursor fails instead of reading as an empty page.
  */
-export async function listScopeMemories(
+export async function listMemories(
   db: MemoryDb,
-  scope: Scope,
+  scopes: readonly Scope[],
   page: { kind?: RecordKind; before?: string; limit: number },
 ) {
   if (page.before !== undefined) {
     const cursor = await findMemoryRecordById(db, page.before)
-    if (cursor?.scope !== scope) throw new TypeError(`Unknown memory cursor: ${page.before}`)
+    if (cursor === undefined || !scopes.includes(cursor.scope))
+      throw new TypeError(`Unknown memory cursor: ${page.before}`)
   }
-  const rows = await queries.listAgentMemories.run(db, {
-    scope,
+  const rows = await queries.listMemories.run(db, {
+    scopesJson: JSON.stringify(scopes),
     kind: page.kind ?? null,
     before: page.before ?? null,
     limit: page.limit + 1,
@@ -193,4 +195,13 @@ export async function listScopeMemories(
     memories,
     nextBefore: rows.length > page.limit ? memories.at(-1)?.memoryId : undefined,
   }
+}
+
+/** One page of the active records stored under the single `scope`; see {@link listMemories}. */
+export async function listScopeMemories(
+  db: MemoryDb,
+  scope: Scope,
+  page: { kind?: RecordKind; before?: string; limit: number },
+) {
+  return listMemories(db, [scope], page)
 }
