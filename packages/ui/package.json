@@ -20,6 +20,7 @@
     "typecheck": "svelte-kit sync && rsvelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",
     "typecheck:compat": "pnpm run typecheck",
     "test": "vitest run --project unit",
+    "test:e2e": "playwright test -c playwright.config.ts",
     "test:storybook": "vitest run --project storybook",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
@@ -53,6 +54,7 @@
   },
   "devDependencies": {
     "@kodama/agents": "workspace:*",
+    "@playwright/test": "1.63.0",
     "@rsvelte/svelte-check": "0.5.32",
     "@storybook/addon-a11y": "10.6.5",
     "@storybook/addon-docs": "10.6.5",

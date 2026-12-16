@@ -11,6 +11,13 @@ export default defineConfig({
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
   plugins: lazyPlugins(() => [
     reylo(),
-    cloudflare({ experimental: { newConfig: { cfBuildOutput: true } } }),
+    cloudflare({
+      // Browser e2e runs set KODAMA_E2E_PERSIST_PATH so the dev servers never touch the
+      // developer's own local state; normal dev keeps the default .wrangler/state.
+      ...(process.env.KODAMA_E2E_PERSIST_PATH
+        ? { persistState: { path: process.env.KODAMA_E2E_PERSIST_PATH } }
+        : {}),
+      experimental: { newConfig: { cfBuildOutput: true } },
+    }),
   ]),
 })

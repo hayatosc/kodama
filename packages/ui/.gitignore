@@ -1,5 +1,8 @@
 /.svelte-kit
 /build
 storybook-static
+test-results
+playwright-report
+/.playwright-mcp
 *storybook.log
 vite.config.ts.timestamp-*

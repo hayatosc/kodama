@@ -107,6 +107,43 @@ Stop such agents in `afterEach` with `stopAgentObject` from `src/testing/rpc.ts`
 `src/mcp/registration/chat.service.test.ts` does. A test that passes alone but fails in the full run
 usually depends on state another test or file left behind.
 
+## End-to-end scenarios
+
+Browser end-to-end tests live in `packages/ui/e2e/` and run with Playwright against a real
+Chromium. `installation.spec.ts` is the single journey kept as a regression gate: a fresh
+installation registers a provider credential through the settings screen, creates the first
+agent, sends a chat message and sees the answer, pauses and resumes from settings, and — against
+the fake provider — proves a queued follow-up is delivered exactly once, a fatally failed turn
+still runs its queued follow-up (the recovery regression from
+[Alarms and recovery](agents.md#alarms-and-recovery)), and stop aborts a running turn.
+
+One launcher (`e2e/serve-stack.ts`, the single Playwright webServer) starts the stack in
+registration order — fake provider (unless a real key is configured), then the agents Worker on
+port 5187, and only once it has registered in the dev registry and answers HTTP, the UI on port
+5174 — so the journey crosses the same boundaries as production: browser → UI Worker →
+`AGENT_SERVICE` binding → D1 registry and Durable Objects → credential vault → provider HTTPS
+API. Both dev servers use an isolated Miniflare dev registry and a separate persist directory
+under `packages/ui/test-results/.stack-state` (wiped per run), so a run never touches the
+developer's global registry or `packages/agents/.wrangler/state`, and a concurrently running
+`pnpm dev:agents` is unaffected.
+
+Model calls go to a local fake OpenAI-compatible provider (`e2e/fake-provider.ts`, streaming
+Responses SSE with a `__control` surface for latency and 401 injection) by default — no network
+or API key needed, deterministic in CI. The agents Worker reaches it through the dev-only
+`OPENAI_BASE_URL` override (`cloudflare.config.ts` fills it from `KODAMA_E2E_OPENAI_BASE_URL` in
+development mode only; deployed vars leave it empty and `createAgentModels` applies it only when
+set). With `KODAMA_E2E_OPENAI_KEY` set (for example loaded via `op read` from 1Password) the
+fake is skipped and the real OpenAI API is used instead; the fake-only steps skip in that mode.
+
+Run it with `pnpm test:e2e` from the workspace root (or `pnpm --filter @kodama/ui test:e2e`);
+CI runs it in the dedicated `browser-e2e` job (Chromium installed there, artifacts uploaded on
+failure, no retries).
+
+Not covered here: the deployed Cloudflare Access check, the local CLI adapter
+(`cli/*.test.ts`), web search/fetch providers or MCP servers, or an object crashing while a
+model request is in flight, which the Vitest pool cannot reproduce from outside the object
+(`src/agent/runtime/alarms.test.ts` covers that recovery from inside).
+
 ## Test scripts and Vite+
 
 `vite-plus` is managed solely as a workspace dependency in `pnpm-workspace.yaml`, rather than
@@ -122,6 +159,7 @@ From the workspace root:
 pnpm --filter @kodama/agents test --project node
 pnpm --filter @kodama/agents test --project workerd
 pnpm --filter @kodama/agents test src/agent/contact.service.test.ts
+pnpm test:e2e
 pnpm --filter @kodama/agents test --reporter=json --outputFile=/tmp/kodama-tests.json
 ```
 

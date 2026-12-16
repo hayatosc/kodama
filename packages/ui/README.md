@@ -24,6 +24,13 @@ Run these from `packages/ui`:
 - `pnpm test:storybook`: render every story in headless Chromium, styled by `vite.config.ts`, and
   run its `play` function (the screens' interaction tests) and the axe accessibility check. It needs
   Playwright's Chromium (`pnpm exec playwright install chromium`).
+- `pnpm test:e2e`: run the browser end-to-end installation journey (`e2e/`) in Chromium against the
+  real UI and agents dev servers, which Playwright starts itself via `e2e/serve-stack.ts` (an
+  isolated dev registry and persist directory under `test-results/`, so a concurrently running
+  `pnpm dev:agents` is unaffected). It needs Playwright's Chromium
+  (`pnpm exec playwright install chromium`). Model calls go to a local fake provider by default
+  (deterministic, including latency/401 injection); with `KODAMA_E2E_OPENAI_KEY` set (e.g. loaded
+  via `op read`) they go to the real OpenAI API instead, and the fake-only steps skip.
 
 Format from the repository root with `pnpm format` (Vite+ formats all files including `.svelte`).
 

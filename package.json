@@ -9,6 +9,7 @@
     "typecheck:compat": "pnpm -r typecheck:compat",
     "test": "pnpm -r test",
     "test:coverage": "pnpm -r test:coverage",
+    "test:e2e": "pnpm --filter @kodama/ui test:e2e",
     "lint": "vp lint --type-aware",
     "format": "vp fmt",
     "format:check": "vp fmt --check",

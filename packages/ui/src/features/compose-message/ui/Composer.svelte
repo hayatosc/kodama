@@ -277,6 +277,7 @@
       bind:value
       rows="1"
       {placeholder}
+      data-agent-name={agentName}
       aria-label={placeholder}
       aria-invalid={tooLong}
       aria-describedby={tooLong ? `${id}-length` : canQueue && !mobile ? hintId : undefined}
