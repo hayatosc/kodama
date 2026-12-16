@@ -46,8 +46,7 @@
  * dispatching scheduled() there - a dispatch from this session would hit
  * the wrong stack, not the shared-origin stack, so the dispatch /
  * shared_write legs could not be spiked in-session. Verified in session:
- * Kodama composer, ツール tab remember switch checked+disabled with
- * 許可 selected, 記憶 tab searchbox (記憶を検索), sidebar main button
+ * Kodama composer, 記憶 tab searchbox (記憶を検索), sidebar main button
  * data-agent-id present. The dispatch and shared_write legs run only
  * under playwright.config.ts with KODAMA_E2E_SUITE=shared-origin
  * (supervisor-run); this spec is therefore NOT fixme, and no assertion
@@ -114,17 +113,11 @@ test.describe
     })
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const tabs = panel.getByRole('tablist', { name: '表示する内容' })
-    const toolsTab = tabs.getByRole('tab', { name: 'ツール' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
     const memoryTab = tabs.getByRole('tab', { name: '記憶' })
     const memoryPanel = panel.getByRole('tabpanel', { name: '記憶' })
     const searchBox = memoryPanel.getByRole('searchbox', { name: '記憶を検索' })
     const transcript = page.locator('[data-slot="transcript"]')
-    const rememberSwitch = toolsPanel.getByRole('switch', { name: 'remember', exact: true })
-    const rememberSelect = toolsPanel.getByRole('combobox', {
-      name: 'remember の方針',
-      exact: true,
-    })
+    const rememberSwitch = memoryPanel.getByRole('switch', { name: '会話中の記憶の保存' })
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const kodamaSidebarButton = sidebarNav.getByRole('button').filter({ hasText: 'メイン' })
     const probeSidebarButton = sidebarNav
@@ -381,15 +374,10 @@ test.describe
     }
 
     try {
-      // 1. Enable nothing (remember locked baseline verified in Kodama ツール tab: switch checked+disabled, policy 許可, never toggle locked tools); capture Kodama agentId from the sidebar main button data-agent-id for fakeState scope assertions; fresh-stack baseline: zero consolidate calls and no SHARED118TOKEN memory row yet.
       await expect(panel).toBeVisible()
-      await toolsTab.click()
-      await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
-      await expect(toolsPanel).toBeVisible()
+      await memoryTab.click()
       await expect(rememberSwitch).toBeChecked()
-      await expect(rememberSwitch).toBeDisabled()
-      await expect(rememberSelect).toBeEnabled()
-      await expect(rememberSelect).toHaveValue('allow')
+      await expect(rememberSwitch).toBeEnabled()
       kodamaUuid = (await kodamaMainButton.getAttribute('data-agent-id').catch(() => null)) ?? ''
       expect(kodamaUuid).toMatch(UUID_RE)
       test.info().annotations.push({

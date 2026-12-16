@@ -9,7 +9,12 @@ import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
-import { useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
+import {
+  rejectionInObject,
+  useMockModel,
+  waitForAssistantText,
+  waitForAnswer,
+} from '../testing/rpc.ts'
 import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
 import * as audit from '../control-plane/audit.service.ts'
 import { classifyToolRisk } from './permissions.service.ts'
@@ -32,80 +37,110 @@ describe('create_agent', () => {
     expect(classifyToolRisk('create_agent', {})).toBe('high')
   })
 
-  it('creates the approved agent with the creator’s model', async () => {
-    const id = await newAgentId()
-    const creator = await exports.default.getConfig(id)
-    const slug = `made-${id.slice(-12)}`
-    const args = {
-      displayName: 'Researcher',
-      slug,
-      systemPrompt: 'You research papers.',
-      extraTools: ['current_time'],
-    }
+  it.each([
+    { proposal: undefined, override: undefined, expected: 'standard' },
+    { proposal: 'ask', override: undefined, expected: 'ask' },
+    { proposal: 'standard', override: 'web', expected: 'web' },
+    { proposal: 'web', override: 'ask', expected: 'ask' },
+  ] as const)(
+    'creates the approved agent with permissions $expected ($proposal → $override)',
+    async ({ proposal, override, expected }) => {
+      const id = await newAgentId()
+      const creator = await exports.default.getConfig(id)
+      const slug = `made-${id.slice(-12)}`
+      const args = {
+        displayName: 'Researcher',
+        slug,
+        systemPrompt: 'You research papers.',
+        ...(proposal && { permissions: proposal }),
+        extraTools: ['current_time', 'execute_code'],
+      }
 
-    let deferredOutput = ''
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () =>
-        toolCallResponse({ name: 'create_agent', arguments: args }),
-      )
-      .mockImplementationOnce(async (_input, init) => {
-        deferredOutput = requestBody(init)
-        return textResponse('Waiting for your approval.')
+      let deferredOutput = ''
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () =>
+          toolCallResponse({ name: 'create_agent', arguments: args }),
+        )
+        .mockImplementationOnce(async (_input, init) => {
+          deferredOutput = requestBody(init)
+          return textResponse('Waiting for your approval.')
+        })
+      await exports.default.sendMessage(id, {
+        requestId: 'req-create-agent',
+        content: 'Make a research agent.',
       })
-    await exports.default.sendMessage(id, {
-      requestId: 'req-create-agent',
-      content: 'Make a research agent.',
-    })
-    await waitForAnswer(id, 'req-create-agent')
+      await waitForAnswer(id, 'req-create-agent')
 
-    expect(deferredOutput).toContain('\\"status\\":\\"deferred\\"')
-    expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
-    const [pending] = await exports.default.deferredCalls(id)
-    if (!pending) throw new Error('Expected a pending approval')
-    expect(pending.toolName).toBe('create_agent')
-    const { provider, modelId } = creator.settings.model
-    expect(pending.reason).toContain(`model ${provider}/${modelId}`)
+      expect(deferredOutput).toContain('\\"status\\":\\"deferred\\"')
+      expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
+      const [pending] = await exports.default.deferredCalls(id)
+      if (!pending) throw new Error('Expected a pending approval')
+      expect(pending.toolName).toBe('create_agent')
+      const { provider, modelId } = creator.settings.model
+      expect(pending.reason).toContain(`model ${provider}/${modelId}`)
 
-    await exports.default.resolveDeferredCall(id, {
-      approvalId: pending.approvalId,
-      decision: 'approve',
-    })
-    let created = ''
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () =>
-        toolCallResponse({ name: 'create_agent', arguments: args }),
-      )
-      .mockImplementationOnce(async (_input, init) => {
-        created = requestBody(init)
-        return textResponse('Created Researcher.')
+      await exports.default.resolveDeferredCall(id, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+        ...(override && { agentPermissions: override }),
       })
-    await wakeInbox(id)
-    await waitForAssistantText(id, 'Created Researcher.')
+      if (override)
+        expect(
+          await rejectionInObject(env.AGENTS.getByName(id), (agent) =>
+            agent.resolveDeferredCall({
+              approvalId: pending.approvalId,
+              decision: 'approve',
+              agentPermissions: 'standard',
+            }),
+          ),
+        ).toContain('approval_permissions_conflict')
+      let created = ''
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () =>
+          toolCallResponse({ name: 'create_agent', arguments: args }),
+        )
+        .mockImplementationOnce(async (_input, init) => {
+          created = requestBody(init)
+          return textResponse('Created Researcher.')
+        })
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Created Researcher.')
 
-    const agent = (await exports.default.listAgents()).find((row) => row.slug === slug)
-    if (!agent) throw new Error('Expected the new agent')
-    expect(created).toContain(agent.agentId)
-    expect(agent).toMatchObject({ displayName: 'Researcher', status: 'active' })
-    const { settings } = await exports.default.getConfig(agent.agentId)
-    expect(settings.systemPrompt).toBe('You research papers.')
-    expect(settings.model).toEqual(creator.settings.model)
-    expect(settings.tools).toEqual([
-      'web_search',
-      'web_fetch',
-      'mcp_registration',
-      'send_outbox',
-      'create_agent',
-      'current_time',
-    ])
-    using audit = await exports.default.audit({ targetId: agent.agentId })
-    expect(audit.entries).toContainEqual(
-      expect.objectContaining({
-        action: 'agent.create',
-        source: 'system',
-        detail: { displayName: 'Researcher', slug, createdBy: id },
-      }),
-    )
-  })
+      const agent = (await exports.default.listAgents()).find((row) => row.slug === slug)
+      if (!agent) throw new Error('Expected the new agent')
+      expect(created).toContain(agent.agentId)
+      expect(agent).toMatchObject({ displayName: 'Researcher', status: 'active' })
+      const { settings } = await exports.default.getConfig(agent.agentId)
+      expect(settings.systemPrompt).toBe('You research papers.')
+      expect(settings.model).toEqual(creator.settings.model)
+      if (expected === 'web') {
+        expect(settings.tools).toEqual(['current_time', 'send_outbox', 'web_search', 'web_fetch'])
+      } else {
+        expect(settings.tools).toEqual(creator.settings.tools)
+        expect(settings.tools.filter((name) => name === 'current_time')).toHaveLength(1)
+        const effective = (name: string) => settings.toolPolicy?.[name] ?? defaultToolPolicy(name)
+        expect(effective('create_agent')).toBe('ask')
+        for (const name of ['execute_code', 'web_search', 'create_artifact', 'read_artifact'])
+          expect(effective(name)).toBe(expected === 'ask' ? 'ask' : 'allow')
+        for (const name of [
+          'contact_agent',
+          'delete_artifact',
+          'schedule_task',
+          'update_scheduled_task',
+          'cancel_scheduled_task',
+        ])
+          expect(effective(name)).toBe(expected === 'ask' ? 'ask' : 'auto')
+      }
+      using audit = await exports.default.audit({ targetId: agent.agentId })
+      expect(audit.entries).toContainEqual(
+        expect.objectContaining({
+          action: 'agent.create',
+          source: 'system',
+          detail: { displayName: 'Researcher', slug, createdBy: id },
+        }),
+      )
+    },
+  )
 
   it.each(['ask', 'deny'] as const)(
     'honors a pending %s received during the final creation audit lookup',

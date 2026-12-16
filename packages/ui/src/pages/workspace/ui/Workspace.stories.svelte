@@ -417,7 +417,7 @@
       live={live.live(currentAgentId)}
       agents={agentsNow}
       approvals={approvals[currentAgentId] ?? []}
-      onresolve={(approvalId, decision) => {
+      onresolve={({ approvalId, decision }) => {
         approvals = {
           ...approvals,
           [currentAgentId]: (approvals[currentAgentId] ?? []).map((call) =>

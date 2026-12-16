@@ -1,9 +1,7 @@
 /**
  * Memory tools via fake task_write/remember (exploratory materialization) (§5/§7, §11).
  *
- * Generator probe verified: in the ツール tab both task_write and remember are
- * locked on (switch checked+disabled, policy select enabled at 許可） and are
- * never toggled here. '[e2e:task] MEMTASK65 body' emits task_write at step 0
+ * Memory writes use the agent's independent memory preference. '[e2e:task] MEMTASK65 body' emits task_write at step 0
  * and completes with 結果 JSON {"status":"applied",...}; '[e2e:remember]
  * Prefer tabs MEMREM65' emits remember at step 0 and completes with a 結果
  * text starting 'accepted (job' (enqueue receipt only). No approval cards.
@@ -63,31 +61,17 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const tabs = panel.getByRole('tablist', { name: '表示する内容' })
-    const toolsTab = tabs.getByRole('tab', { name: 'ツール' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
+    const memoryTab = tabs.getByRole('tab', { name: '記憶' })
     const transcript = page.locator('[data-slot="transcript"]')
-    const switchFor = (tool: string) => toolsPanel.getByRole('switch', { name: tool, exact: true })
-    const selectFor = (tool: string) =>
-      toolsPanel.getByRole('combobox', { name: tool + ' の方針', exact: true })
     const countInTranscript = (text: string, needle: string): number =>
       text.split(needle).length - 1
     const transcriptText = async (): Promise<string> =>
       (await transcript.textContent().catch(() => '')) ?? ''
 
     try {
-      // 1. Fresh seeded stack + fake-memory ([e2e:task] -> task_write{slug,title,status,summary,body}; [e2e:remember] -> remember{content}; Appendix 82). Tools locked on (probe: switches checked+disabled, policy 許可). Send '[e2e:task] MEMTASK65 body' and '[e2e:remember] Prefer tabs MEMREM65', waitIdle each.
       await expect(panel).toBeVisible()
-      await toolsTab.click()
-      await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
-      await expect(toolsPanel).toBeVisible()
-      // Locked on in-session (verify only, never toggle): checked+disabled
-      // switches with enabled 許可 selects for both memory tools.
-      for (const tool of ['task_write', 'remember']) {
-        await expect(switchFor(tool)).toBeChecked()
-        await expect(switchFor(tool)).toBeDisabled()
-        await expect(selectFor(tool)).toBeEnabled()
-        await expect(selectFor(tool)).toHaveValue('allow')
-      }
+      await memoryTab.click()
+      await expect(panel.getByRole('switch', { name: '会話中の記憶の保存' })).toBeChecked()
 
       // --- task_write send: poll the token-scoped pill before waitIdle ---
       const taskPillsBefore = await userPillCount(page, TASK_TOKEN)

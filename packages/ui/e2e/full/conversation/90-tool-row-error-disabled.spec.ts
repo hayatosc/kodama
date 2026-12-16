@@ -2,8 +2,7 @@
  * Tool-row error state via a disabled schedule_task emission (§5).
  *
  * Generator probe verified the flow end to end on the seeded stack with
- * NO toggling: baseline ツール tab shows schedule_task unchecked with its
- * policy select disabled at 許可 (never toggled in this scenario), and
+ * Explicitly disable scheduling before the fake model emits the call, and
  * '[e2e:schedule] ERR90TOKEN instruction' completes idle with the fake
  * echo exactly once and exactly one user pill (baseline-delta, token-
  * scoped). The harness refuses the unavailable tool before execution:
@@ -61,15 +60,11 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const tabs = panel.getByRole('tablist', { name: '表示する内容' })
-    const toolsTab = tabs.getByRole('tab', { name: 'ツール' })
+    const toolsTab = tabs.getByRole('tab', { name: 'できること' })
     const detailsTab = tabs.getByRole('tab', { name: '詳細' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
+    const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
     const scheduleSwitch = toolsPanel.getByRole('switch', {
-      name: 'schedule_task',
-      exact: true,
-    })
-    const scheduleSelect = toolsPanel.getByRole('combobox', {
-      name: 'schedule_task の方針',
+      name: 'タスクの予約・定期実行',
       exact: true,
     })
     const transcript = page.locator('[data-slot="transcript"]')
@@ -93,28 +88,19 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
       await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
       await expect(toolsPanel).toBeVisible()
     }
-    const expectBaselineSwitch = async (): Promise<void> => {
-      await expect
-        .poll(async () => scheduleSwitch.isChecked().catch(() => null), {
-          timeout: 30_000,
-          intervals: [250],
-        })
-        .toBe(false)
-      await expect
-        .poll(async () => scheduleSelect.isDisabled().catch(() => null), {
-          timeout: 30_000,
-          intervals: [250],
-        })
-        .toBe(true)
-      await expect(scheduleSelect).toHaveValue('allow')
+    const setSchedule = async (enabled: boolean): Promise<void> => {
+      await openToolsTab()
+      if ((await scheduleSwitch.isChecked()) === enabled) return
+      const saved = page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith('/saveSettings'),
+      )
+      await scheduleSwitch.setChecked(enabled)
+      expect((await saved).ok()).toBe(true)
     }
 
     try {
-      // 1. Fresh seeded full-suite stack. Verify baseline WITHOUT toggling anything: ツール tab schedule_task switch unchecked, select disabled at 許可 (round-3 session-verified). Send '[e2e:schedule] ERR90TOKEN instruction' from Kodama; poll pill delta, then waitIdle (round-3 probed end-to-end with the existing fake - no new fixture).
-      await expect(panel).toBeVisible()
-      await openToolsTab()
-      await expect(scheduleSwitch).toBeEnabled()
-      await expectBaselineSwitch()
+      await setSchedule(false)
+      await expect(scheduleSwitch).not.toBeChecked()
       const tokenPillsBefore = await userPillCount(page, TOKEN)
       const echoesBefore = countInTranscript(
         await transcriptText(),
@@ -192,11 +178,11 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
 
-      // 3. No cleanup needed/erred state to restore: verify schedule_task switch still unchecked + select disabled, fakeControl({delayMs:0}) reset.
       await openToolsTab()
-      await expectBaselineSwitch()
+      await expect(scheduleSwitch).not.toBeChecked()
     } finally {
       await fakeControl({ delayMs: 0 }).catch(() => {})
+      await setSchedule(true)
     }
   })
 })

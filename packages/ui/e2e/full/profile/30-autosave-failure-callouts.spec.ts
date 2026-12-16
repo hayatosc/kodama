@@ -60,7 +60,7 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
   const detailsTab = () =>
     panel().getByRole('tablist', { name: '表示する内容' }).getByRole('tab', { name: '詳細' })
   const toolsTab = () =>
-    panel().getByRole('tablist', { name: '表示する内容' }).getByRole('tab', { name: 'ツール' })
+    panel().getByRole('tablist', { name: '表示する内容' }).getByRole('tab', { name: 'できること' })
   const modelButton = () => panel().getByRole('button', { name: /^モデル / })
   const providerButton = () => panel().getByRole('button', { name: /^プロバイダー / })
   const jsonBox = () => page.getByRole('textbox', { name: '設定（JSON）' })
@@ -276,9 +276,7 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       // Applied in settings — now judge the profile panel.
       await closeSettings()
       await expect(panel().getByText('このモデルは現在選べません')).toBeVisible({ timeout: 30_000 })
-      await expect(
-        panel().getByText('別のモデルを選ぶまで、ツールは変更できません。'),
-      ).toBeVisible()
+      await expect(panel().getByText('別のモデルを選ぶまで、機能は変更できません。')).toBeVisible()
       // Provider/model pickers still work while the model is unusable.
       await expect(providerButton()).toBeEnabled({ timeout: 30_000 })
       await expect(modelButton()).toBeEnabled({ timeout: 30_000 })
@@ -288,12 +286,12 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       // Tool policy edits are blocked under the unusable-model callout.
       await toolsTab().click()
       await expect(toolsTab()).toHaveAttribute('aria-selected', 'true')
-      const toolsPanel = panel().getByRole('tabpanel', { name: 'ツール' })
+      const toolsPanel = panel().getByRole('tabpanel', { name: 'できること' })
       await expect(
-        toolsPanel.getByRole('combobox', { name: 'current_time の方針', exact: true }),
+        toolsPanel.getByRole('radio', { name: '重要な操作のみ確認する', exact: true }),
       ).toBeDisabled()
       await expect(
-        toolsPanel.getByRole('switch', { name: 'current_time', exact: true }),
+        toolsPanel.getByRole('switch', { name: 'コードの実行', exact: true }),
       ).toBeDisabled()
 
       // 3. Check failure conditions: tool edits remain enabled under the unusable-model callout — covered by the disabled switch/select assertions above (only reachable when the bogus version applies; today Part B is fixme per step 2).

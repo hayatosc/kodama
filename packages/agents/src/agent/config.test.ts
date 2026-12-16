@@ -52,6 +52,7 @@ it('preserves tool argument keys rather than guessing whether they contain crede
 
 it('does not run a registered tool that the applied version does not enable', async () => {
   const id = await newAgentId()
+  await updateSettings(id, { tools: [] })
   const execute = vi.spyOn(currentTimeTool, 'execute')
   let calls = 0
   vi.mocked(globalThis.fetch).mockImplementation(async () =>
@@ -72,6 +73,7 @@ it('executes selected binary files through the real tool loop and persists downl
   const id = await newAgentId()
   await updateSettings(id, {
     tools: ['execute_code', 'list_artifacts', 'delete_artifact'],
+    toolPolicy: { delete_artifact: 'allow' },
     memoryPolicy: { remember: true, extract: false },
   })
   const bytes = new Uint8Array([80, 75, 5, 6, ...Array.from({ length: 18 }, () => 0)])

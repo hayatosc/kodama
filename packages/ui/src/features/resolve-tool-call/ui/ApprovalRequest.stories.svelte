@@ -15,10 +15,10 @@
       slug: 'research',
       systemPrompt: 'You research a topic and report what the sources say, with links.',
       model: { provider: 'openai', modelId: 'gpt-6-luna' },
-      extraTools: ['current_time'],
+      permissions: 'web',
     }),
     reason:
-      'Tool create_agent requires operator approval before execution. New agent: model openai/gpt-6-luna, tools web_search, web_fetch, mcp_registration, send_outbox, create_agent, current_time.',
+      'Tool create_agent requires operator approval before execution. New agent: model openai/gpt-6-luna, permissions web.',
   }
 
   const { Story } = defineMeta({
@@ -66,8 +66,7 @@
   parameters={{
     docs: {
       description: {
-        story:
-          'An agent asked to make another: the reason names the model and the tools it would start with.',
+        story: 'The operator can change the proposed permissions before approving creation.',
       },
     },
   }}

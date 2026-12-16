@@ -28,8 +28,7 @@
  * 600s idle floor, so extraction materialization could NOT be spiked
  * in-session: in-session
  * verification covered only the locators and the remember baseline
- * (ツール tab remember/task_write switches checked+disabled with 許可
- * selected; 記憶 tab tabpanel + 記憶を検索 searchbox +
+ * (記憶 tab tabpanel + 記憶を検索 searchbox +
  * まだ何も覚えていません empty text on the fresh stack). Materialization
  * proof happens in the supervisor's extract-config run; this test is
  * not fixme for that reason and assertions stay strict - if the row
@@ -87,14 +86,9 @@ test.describe.serial('7. Profile panel - memory extraction origin (idle-delay se
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const tabs = panel.getByRole('tablist', { name: '表示する内容' })
-    const toolsTab = tabs.getByRole('tab', { name: 'ツール' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
     const memoryTab = tabs.getByRole('tab', { name: '記憶' })
     const memoryPanel = panel.getByRole('tabpanel', { name: '記憶' })
     const searchBox = memoryPanel.getByRole('searchbox', { name: '記憶を検索' })
-    const switchFor = (tool: string) => toolsPanel.getByRole('switch', { name: tool, exact: true })
-    const selectFor = (tool: string) =>
-      toolsPanel.getByRole('combobox', { name: tool + ' の方針', exact: true })
     const tokenRow = memoryPanel.locator('li').filter({ hasText: MESSAGE })
     const row = tokenRow.first()
     const extractStep0ToolCalls = async () => {
@@ -110,17 +104,8 @@ test.describe.serial('7. Profile panel - memory extraction origin (idle-delay se
     }
 
     try {
-      // 1. Baseline: ツール tab remember/task_write locked (checked+disabled, 許可) — verify, never toggle; fresh-stack fakeState has zero extract step-0 calls before sending.
-      await expect(panel).toBeVisible()
-      await toolsTab.click()
-      await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
-      await expect(toolsPanel).toBeVisible()
-      for (const tool of ['remember', 'task_write']) {
-        await expect(switchFor(tool)).toBeChecked()
-        await expect(switchFor(tool)).toBeDisabled()
-        await expect(selectFor(tool)).toBeEnabled()
-        await expect(selectFor(tool)).toHaveValue('allow')
-      }
+      await memoryTab.click()
+      await expect(memoryPanel.getByRole('switch', { name: '会話中の記憶の保存' })).toBeChecked()
       expect(await extractStep0ToolCalls()).toHaveLength(0)
 
       // 2. Send ONE chat message containing the unique fact sentence with token EXTRACT117TOKEN; poll pill delta +1 before waitIdle; waitIdle. From here send NOTHING further to Kodama (each send resets the extraction idle floor; polls/reloads are safe).

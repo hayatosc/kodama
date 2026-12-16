@@ -55,14 +55,10 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const toolsTab = panel
       .getByRole('tablist', { name: '表示する内容' })
-      .getByRole('tab', { name: 'ツール' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
-    const createSelect = toolsPanel.getByRole('combobox', {
-      name: 'create_agent の方針',
-      exact: true,
-    })
+      .getByRole('tab', { name: 'できること' })
+    const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
     const createSwitch = toolsPanel.getByRole('switch', {
-      name: 'create_agent',
+      name: 'エージェントの作成',
       exact: true,
     })
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
@@ -86,13 +82,12 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     let cleaned = false
 
     try {
-      // 1. Fresh seeded stack + fixture fake-create ([e2e:create] emits create_agent; Appendix 82). Precondition in ツール tab: create_agent switch checked, select 'create_agent の方針' = 確認 (probe: defaultToolPolicy ask, risk high). Send '[e2e:create] ProbeFiftySix | probe56 | You are a probe.', poll waitIdle.
       await expect(panel).toBeVisible()
       await toolsTab.click()
       await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
       // Precondition only: poll the seeded ask policy, never change it.
       await expect(createSwitch).toBeChecked({ timeout: 30_000 })
-      await expect(createSelect).toHaveValue('ask')
+      await expect(toolsPanel.getByRole('radio', { name: '重要な操作のみ確認する' })).toBeChecked()
       await composer.fill(MESSAGE)
       await composer.press('Enter')
       // Poll the pill before waitIdle: right after send the run may not be visible
@@ -119,6 +114,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         'Tool create_agent requires operator approval before execution.',
       )
       await expect(card).toContainText('New agent: model openai/gpt-6-luna')
+      await expect(card.getByRole('radio', { name: /^標準/ })).toBeChecked()
+      await card.getByRole('radio', { name: /^ウェブのみ/ }).check()
       const argsPre = card.locator('pre')
       await expect(argsPre).toBeVisible()
       await expect(argsPre).toContainText('"displayName": "ProbeFiftySix"')

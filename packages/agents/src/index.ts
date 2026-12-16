@@ -68,6 +68,7 @@ import { listMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
 import { defaultToolPolicy } from './agent/runtime/tool-permissions.ts'
+import { standardToolPolicy } from './control-plane/config.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed, seedProviders } from './control-plane/workflows/seed.service.ts'
@@ -303,6 +304,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
         name: tool.name,
         description: tool.description,
         policy: defaultToolPolicy(tool.name),
+        standardPolicy: standardToolPolicy(tool.name) ?? defaultToolPolicy(tool.name),
       })),
       models: createAgentModels()
         .getModels()

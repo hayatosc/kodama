@@ -226,6 +226,7 @@ import {
   pendingApprovalPage,
 } from './local-db/deferred.repository.ts'
 import {
+  approvedAgentPermissions,
   approvedBinding,
   consumeMutationApproval,
   mutationResume,
@@ -787,6 +788,7 @@ export class Agent extends DurableObject<AgentEnv> {
           String(api.taskId),
           approvedBinding(api),
           () => this.#assertToolAllowed(),
+          approvedAgentPermissions(),
         )
       },
     )
@@ -1348,6 +1350,7 @@ export class Agent extends DurableObject<AgentEnv> {
           input.note,
           now,
           this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
+          input.agentPermissions,
         )
         const finalState: ResolveDeferredCallResponse['state'] =
           row.state === 'consumed'

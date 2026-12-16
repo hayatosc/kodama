@@ -4,7 +4,25 @@
  * @module
  */
 
-import type { DeferredCallView } from '@kodama/agents/protocol'
+import { isRecord } from '#shared/lib/record.js'
+import type { AgentPermissions, DeferredCallView } from '@kodama/agents/protocol'
+
+export const PERMISSIONS = [
+  { value: 'standard', label: '標準', detail: '全機能を許可し、重要な操作のみ確認します。' },
+  { value: 'web', label: 'ウェブのみ', detail: '基本機能に加えて、ウェブ検索と閲覧を許可します。' },
+  { value: 'ask', label: '毎回確認', detail: '基本機能を除き、各機能の実行前に確認します。' },
+] as const satisfies readonly { value: AgentPermissions; label: string; detail: string }[]
+
+export function proposedPermissions(argumentsJson: string): AgentPermissions {
+  try {
+    const input: unknown = JSON.parse(argumentsJson)
+    if (isRecord(input))
+      return PERMISSIONS.find(({ value }) => value === input.permissions)?.value ?? 'standard'
+  } catch {
+    // A malformed legacy request still needs to be dismissible.
+  }
+  return 'standard'
+}
 
 /** What became of a request that is no longer pending. */
 export const APPROVAL_STATE_WORDS: Record<DeferredCallView['state'], string> = {

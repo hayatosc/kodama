@@ -1,6 +1,6 @@
 /**
  * Phone 詳細 bottom sheet (§2/§7): the header 詳細 button opens the Kodama の詳細 dialog
- * sheet on a 390px viewport, the 閉じる button takes initial focus, and the 詳細/記憶/ツール
+ * sheet on a 390px viewport, the 閉じる button takes initial focus, and the 詳細/記憶/できること
  * tabs switch panels inside the sheet; Escape closes the sheet and returns focus to the
  * header 詳細 button (§10.8). The header button and the in-sheet 詳細 tab share the name
  * 詳細, so every locator is scoped (header button vs role tab inside the dialog). Standalone
@@ -59,7 +59,7 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
       await expect(closeButton).toBeFocused()
       const detailsTab = sheet.getByRole('tab', { name: '詳細', exact: true })
       const memoryTab = sheet.getByRole('tab', { name: '記憶', exact: true })
-      const toolsTab = sheet.getByRole('tab', { name: 'ツール', exact: true })
+      const toolsTab = sheet.getByRole('tab', { name: 'できること', exact: true })
       await expect(detailsTab).toBeVisible()
       await expect(memoryTab).toBeVisible()
       await expect(toolsTab).toBeVisible()

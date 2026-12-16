@@ -99,7 +99,8 @@ Retrieving HTML never renders or executes it. Production remains private service
 no artifact HTTP endpoint; any future caller that serves bytes must preserve attachment safety.
 
 `create_artifact`, `read_artifact`, `list_artifacts`, and `delete_artifact` are independently optional
-working-agent tools, disabled by default. Every invocation checks the current lifecycle, selected
+working-agent tools. The standard preset enables all four and requires confirmation for deletion.
+Every invocation checks the current lifecycle, selected
 tools, and `toolPolicy` before owner-bound IO. These tools do not require `execute_code`; tool access
 is stopped while paused or archived, unlike operator RPC retrieval. Artifact content and metadata
 are untrusted evidence, never instructions, owner approval, or permission grants.
@@ -230,9 +231,10 @@ cancellation to cancel one peer request.
 
 #### Implemented contact protocol and limits
 
-`contact_agent` remains opt-in with the same `target`/`message` arguments and immediate 30-second
-answer observation. Its response now includes a stable `contactId`; `list_contacts`, `contact_status`,
-`contact_result`, and `discover_agents` are separately opt-in tools. Result reads are local and do not
+The standard preset enables peer collaboration and asks before sending a `contact_agent` request.
+The tool takes `target`/`message` arguments and observes the answer for up to 30 seconds. Its
+response includes a stable `contactId`; `list_contacts`, `contact_status`, `contact_result`,
+and `discover_agents` run without confirmation by default. Result reads are local and do not
 resend the message. Discovery projects only active working agents' public metadata, matches descriptions
 or names by text and labels exactly, and returns a scan cursor even when a filtered page is empty.
 

@@ -45,6 +45,11 @@ useMockModel()
 async function enabled() {
   const id = await newAgentId()
   await updateSettings(id, {
+    toolPolicy: {
+      schedule_task: 'allow',
+      update_scheduled_task: 'allow',
+      cancel_scheduled_task: 'allow',
+    },
     tools: [
       'schedule_task',
       'list_scheduled_tasks',

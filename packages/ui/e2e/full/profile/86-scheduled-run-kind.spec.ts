@@ -2,9 +2,7 @@
  * Scheduled-run transcript kind after a 60s once reservation fires (67 Part B, §7/§5).
  *
  * Generator probe verified in-session on the seeded agents stack: both
- * schedule_task and cancel_scheduled_task start off with the policy select
- * disabled at 許可； enabling each polls to checked + select enabled at 許可
- * (autosave, no save button). '[e2e:schedule60] SCHED86TOKEN scheduled probe
+ * allow scheduling and cancellation without confirmation for this scenario. '[e2e:schedule60] SCHED86TOKEN scheduled probe
  * instruction' completes its schedule_task row with 結果 JSON whose reservation
  * id field is "id" (UUID; parse only after 結果 — the collapsed summary shows a
  * truncated id), and 詳細 > 予約 shows the SCHED86TOKEN row plus 次回の実行.
@@ -27,11 +25,11 @@ import {
   waitIdle,
   waitTranscriptLoaded,
 } from '../../boot.ts'
+import { setConfirmation } from '../confirmation.ts'
 
 const TOKEN = 'SCHED86TOKEN'
 const MESSAGE = '[e2e:schedule60] SCHED86TOKEN scheduled probe instruction'
 const INSTRUCTION = 'SCHED86TOKEN scheduled probe instruction'
-const SCHEDULE_TOOLS = ['schedule_task', 'cancel_scheduled_task']
 
 test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', () => {
   let page: Page
@@ -59,14 +57,12 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const tabs = panel.getByRole('tablist', { name: '表示する内容' })
-    const toolsTab = tabs.getByRole('tab', { name: 'ツール' })
+    const toolsTab = tabs.getByRole('tab', { name: 'できること' })
     const detailsTab = tabs.getByRole('tab', { name: '詳細' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
+    const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
     const transcript = page.locator('[data-slot="transcript"]')
     const activityFeed = panel.locator('[data-slot="activity-feed"]')
-    const switchFor = (tool: string) => toolsPanel.getByRole('switch', { name: tool, exact: true })
-    const selectFor = (tool: string) =>
-      toolsPanel.getByRole('combobox', { name: tool + ' の方針', exact: true })
+    const schedule = toolsPanel.getByRole('switch', { name: 'タスクの予約・定期実行' })
     const countInTranscript = (text: string, needle: string): number =>
       text.split(needle).length - 1
     const transcriptText = async (): Promise<string> =>
@@ -90,34 +86,6 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       await expect(panel.getByRole('heading', { name: '予約' })).toBeVisible({
         timeout: 30_000,
       })
-    }
-    // Restore one tool switch to its observed baseline (off, select disabled,
-    // 許可): toggle only if needed, then poll the restored state (67 technique).
-    const restoreSwitch = async (tool: string): Promise<void> => {
-      await openToolsTab()
-      const toolSwitch = switchFor(tool)
-      if (await toolSwitch.isChecked().catch(() => false)) {
-        await toolSwitch.click()
-      }
-      await expect
-        .poll(async () => toolSwitch.isChecked().catch(() => null), {
-          timeout: 30_000,
-          intervals: [250],
-        })
-        .toBe(false)
-      await expect
-        .poll(
-          async () =>
-            selectFor(tool)
-              .isDisabled()
-              .catch(() => null),
-          {
-            timeout: 30_000,
-            intervals: [250],
-          },
-        )
-        .toBe(true)
-      await expect(selectFor(tool)).toHaveValue('allow')
     }
     let taskId = ''
     // Timeout-path cleanup only: if the SCHED86TOKEN reservation is still open
@@ -169,32 +137,11 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
     }
 
     try {
-      // 1. Fresh seeded full-suite stack + fixtures fake-schedule60 and fake-cancel-schedule (Appendix 95). Enable in ツール tab: schedule_task switch ON and cancel_scheduled_task switch ON (both baseline off, select disabled at 許可 - round-3 session-verified), poll checked + selects enabled (autosave, no save button, SPEC section 7). Capture baselines before sending: Kodama 詳細 > アクティビティ row texts and the 予約 section row texts (serial stacks may already carry 67's 3600s SCHED67TOKEN row - always scope assertions to SCHED86TOKEN and baseline-delta the activity list).
+      // Serial runs can include scenario 67's reservation, so isolate this token.
       await expect(panel).toBeVisible()
       await openToolsTab()
-      // Record initial switch states instead of demanding baseline-off: scenario 67's
-      // restore save can lag application in serial runs (its finally now force-applies,
-      // but stay tolerant). cancel_scheduled_task is untouched by 67: baseline off.
-      const initiallyChecked = new Map<string, boolean>()
-      for (const tool of SCHEDULE_TOOLS) {
-        await expect(switchFor(tool)).toBeEnabled({ timeout: 30_000 })
-        const wasChecked = await switchFor(tool)
-          .isChecked()
-          .catch(() => false)
-        initiallyChecked.set(tool, wasChecked)
-        if (!wasChecked) {
-          await expect(selectFor(tool)).toBeDisabled()
-        }
-        await expect(selectFor(tool)).toHaveValue('allow')
-      }
-      for (const tool of SCHEDULE_TOOLS) {
-        if (initiallyChecked.get(tool) !== true) {
-          await switchFor(tool).click()
-        }
-        await expect(switchFor(tool)).toBeChecked()
-        await expect(selectFor(tool)).toBeEnabled({ timeout: 30_000 })
-        await expect(selectFor(tool)).toHaveValue('allow')
-      }
+      await expect(schedule).toBeChecked()
+      await setConfirmation(toolsPanel, 'allow')
       // Autosave: no save button in the tools panel (§7).
       await expect(toolsPanel.getByRole('button', { name: '保存' })).toHaveCount(0)
       await openDetailsTab()
@@ -338,16 +285,15 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
-      // 4. Cleanup in finally (both paths): if the SCHED86TOKEN reservation row is still present (timeout path), send '[e2e:cancel-schedule] <task_id>' using the id parsed earlier, poll the cancel_scheduled_task tool row completion and the reservation row's disappearance; then disable schedule_task and cancel_scheduled_task switches back to baseline (off, select disabled, polled per 67 restore technique) and fakeControl reset. Never leave a reservation with a due time beyond the session.
+      // Cancel before restoring confirmation so cleanup cannot leave a pending approval.
       try {
         await cancelReservationIfStillPresent()
       } catch {
         // Best-effort cancel only; the original failure stays the signal.
       }
       try {
-        for (const tool of SCHEDULE_TOOLS) {
-          await restoreSwitch(tool)
-        }
+        await openToolsTab()
+        await setConfirmation(toolsPanel, 'standard')
       } catch {
         // Best-effort restore only; the original failure stays the signal.
       }

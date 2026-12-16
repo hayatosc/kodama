@@ -3,9 +3,7 @@
  * failNext401 (round-4 §2.1, §7/§5).
  *
  * Generator probe verified in-session on the seeded agents stack: both
- * schedule_task and cancel_scheduled_task start off with the policy select
- * disabled at 許可； enabling each polls to checked + select enabled at 許可
- * (autosave, no save button). '[e2e:schedule60] SCHED99TOKEN scheduled
+ * allow scheduling and cancellation without confirmation for this scenario. '[e2e:schedule60] SCHED99TOKEN scheduled
  * failure probe instruction' completes its schedule_task row with 結果 JSON
  * whose reservation id field is "id" (UUID; parse only after 結果 — the
  * collapsed summary shows a truncated id), and 詳細 > 予約 shows the
@@ -38,13 +36,13 @@ import {
   waitIdle,
   waitTranscriptLoaded,
 } from '../../boot.ts'
+import { setConfirmation } from '../confirmation.ts'
 
 const TOKEN = 'SCHED99TOKEN'
 // Instruction kept ≤40 chars: the 予約 row renders only the first 40 chars
 // (profile.ts truncation), so a longer instruction is never fully present in the DOM.
 const MESSAGE = '[e2e:schedule60] SCHED99TOKEN scheduled failure probe'
 const INSTRUCTION = 'SCHED99TOKEN scheduled failure probe'
-const SCHEDULE_TOOLS = ['schedule_task', 'cancel_scheduled_task']
 
 test.describe
   .serial('7. Profile panel - reservations and memory (scheduled failure, memory origins)', () => {
@@ -73,16 +71,14 @@ test.describe
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const tabs = panel.getByRole('tablist', { name: '表示する内容' })
-    const toolsTab = tabs.getByRole('tab', { name: 'ツール' })
+    const toolsTab = tabs.getByRole('tab', { name: 'できること' })
     const detailsTab = tabs.getByRole('tab', { name: '詳細' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
+    const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
     const transcript = page.locator('[data-slot="transcript"]')
     const activityFeed = panel.locator('[data-slot="activity-feed"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const kodamaMainButton = sidebarNav.getByRole('button').filter({ hasText: 'Kodama' })
-    const switchFor = (tool: string) => toolsPanel.getByRole('switch', { name: tool, exact: true })
-    const selectFor = (tool: string) =>
-      toolsPanel.getByRole('combobox', { name: tool + ' の方針', exact: true })
+    const schedule = toolsPanel.getByRole('switch', { name: 'タスクの予約・定期実行' })
     const countInTranscript = (text: string, needle: string): number =>
       text.split(needle).length - 1
     const transcriptText = async (): Promise<string> =>
@@ -125,34 +121,6 @@ test.describe
       await expect(panel.getByRole('heading', { name: '予約' })).toBeVisible({
         timeout: 30_000,
       })
-    }
-    // Restore one tool switch to its observed baseline (off, select disabled,
-    // 許可): toggle only if needed, then poll the restored state (67 technique).
-    const restoreSwitch = async (tool: string): Promise<void> => {
-      await openToolsTab()
-      const toolSwitch = switchFor(tool)
-      if (await toolSwitch.isChecked().catch(() => false)) {
-        await toolSwitch.click()
-      }
-      await expect
-        .poll(async () => toolSwitch.isChecked().catch(() => null), {
-          timeout: 30_000,
-          intervals: [250],
-        })
-        .toBe(false)
-      await expect
-        .poll(
-          async () =>
-            selectFor(tool)
-              .isDisabled()
-              .catch(() => null),
-          {
-            timeout: 30_000,
-            intervals: [250],
-          },
-        )
-        .toBe(true)
-      await expect(selectFor(tool)).toHaveValue('allow')
     }
     let taskId = ''
     // Timeout-path cleanup only: if the SCHED99TOKEN reservation is still open
@@ -204,53 +172,11 @@ test.describe
     }
 
     try {
-      // 1. Starting state: fresh seeded full-suite stack; EXISTING fixtures only (fake-schedule60 + fake-cancel-schedule already in fake-provider.ts, fakeControl failNext401 - no new fixture). Enable in ツール tab: schedule_task AND cancel_scheduled_task switches ON (baseline both off, select disabled at 許可; poll checked + select enabled at 'allow', autosave no 保存 button, SPEC section 7; 86 parity). Open 詳細 tab; capture activity baseline rows ([data-slot=activity-feed] li texts) and panel text (token SCHED99TOKEN absent). Keep switches ON until the occurrence settles: #prepareScheduled refuses a disabled/deny schedule_task at fire time (schedule_disabled).
+      // Scheduling must remain enabled at fire time.
       await expect(panel).toBeVisible()
       await openToolsTab()
-      // Record initial switch states instead of demanding baseline-off: scenario 67's
-      // restore save can lag application in serial runs (86 hardened technique).
-      const initiallyChecked = new Map<string, boolean>()
-      for (const tool of SCHEDULE_TOOLS) {
-        await expect(switchFor(tool)).toBeEnabled({ timeout: 30_000 })
-        const wasChecked = await switchFor(tool)
-          .isChecked()
-          .catch(() => false)
-        initiallyChecked.set(tool, wasChecked)
-        if (!wasChecked) {
-          await expect(selectFor(tool)).toBeDisabled()
-        }
-        await expect(selectFor(tool)).toHaveValue('allow')
-      }
-      for (const tool of SCHEDULE_TOOLS) {
-        if (initiallyChecked.get(tool) !== true) {
-          await switchFor(tool).click()
-        }
-        await expect
-          .poll(
-            async () =>
-              switchFor(tool)
-                .isChecked()
-                .catch(() => null),
-            {
-              timeout: 30_000,
-              intervals: [250],
-            },
-          )
-          .toBe(true)
-        await expect
-          .poll(
-            async () =>
-              selectFor(tool)
-                .isEnabled()
-                .catch(() => null),
-            {
-              timeout: 30_000,
-              intervals: [250],
-            },
-          )
-          .toBe(true)
-        await expect(selectFor(tool)).toHaveValue('allow')
-      }
+      await expect(schedule).toBeChecked()
+      await setConfirmation(toolsPanel, 'allow')
       // Autosave: no save button in the tools panel (§7).
       await expect(toolsPanel.getByRole('button', { name: '保存' })).toHaveCount(0)
       await openDetailsTab()
@@ -476,7 +402,7 @@ test.describe
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
-      // 6. CLEANUP in finally (mandatory, both paths): FIRST fakeControl({failNext401:0, delayMs:0}) so no cleanup send can eat a stray 401; if the SCHED99TOKEN reservation is still present (timeout path only), cancel via '[e2e:cancel-schedule] <taskId>' (86 helper: poll echo/結果 deltas, row completion, reservation disappearance); restore BOTH switches to baseline off (poll unchecked + select disabled + value 'allow', 67/86 restore technique). Never leave a due reservation, an armed 401, or a toggled switch behind. Cleanup assertions: fake control reset echoed 0 via __state, reservation token absent from 予約 section, switches polled back to baseline.
+      // Reset the simulated failure first so cancellation cannot consume a stray 401.
       try {
         await fakeControl({ failNext401: 0, delayMs: 0, chunkDelayMs: 0 })
       } catch {
@@ -487,13 +413,8 @@ test.describe
       } catch {
         // Best-effort cancel only; the token-absence assertion below is the signal.
       }
-      try {
-        for (const tool of SCHEDULE_TOOLS) {
-          await restoreSwitch(tool)
-        }
-      } catch {
-        // Best-effort restore only; the strict switch polls below are the signal.
-      }
+      await openToolsTab()
+      await setConfirmation(toolsPanel, 'standard')
       const resetState = await fakeState()
       expect(resetState.failNext401).toBe(0)
       expect(resetState.delayMs).toBe(0)
@@ -505,9 +426,8 @@ test.describe
           intervals: [500],
         })
         .toBe(false)
-      for (const tool of SCHEDULE_TOOLS) {
-        await restoreSwitch(tool)
-      }
+      await openToolsTab()
+      await expect(toolsPanel.getByRole('radio', { name: '重要な操作のみ確認する' })).toBeChecked()
     }
   })
 })

@@ -3,9 +3,7 @@
 /**
  * Unread badge after peer contact_agent (fake-contact) (§4/§5/§7).
  *
- * Generator probe verified the reachable flow end to end: contact_agent is
- * off by default (switch unchecked, policy select disabled at 許可）, enabling
- * it polls to checked + select enabled; probe64 is created via the
+ * Only allow calls without confirmation after probe64 is created via the
  * fake-create approve flow; '[e2e:contact] probe64 | Please reply
  * PEER64TOKEN' from Kodama completes with exactly one pill, no approval card
  * (policy 許可）, and a tool row summary ending '返信あり'; in probe64 the
@@ -24,8 +22,7 @@
  * (87-unread-badge-notification.spec.ts, D16/D17 recorded there). The
  * main test therefore records the pre-open badge observation as an
  * annotation after a bounded poll, and the test.fixme below is only a
- * pointer to 87/88. Cleanup restores the contact_agent switch to its
- * observed baseline (off, select disabled; polled) and deletes
+ * pointer to 87/88. Cleanup restores standard confirmation and deletes
  * probe64 (poll 削除待ち）; Kodama is never deleted or paused.
  * Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
  *
@@ -39,6 +36,7 @@ import {
   waitIdle,
   waitTranscriptLoaded,
 } from '../../boot.ts'
+import { setConfirmation } from '../confirmation.ts'
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
 const SLUG = 'probe64'
@@ -80,13 +78,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const toolsTab = panel
       .getByRole('tablist', { name: '表示する内容' })
-      .getByRole('tab', { name: 'ツール' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
-    const contactSwitch = toolsPanel.getByRole('switch', { name: 'contact_agent', exact: true })
-    const contactSelect = toolsPanel.getByRole('combobox', {
-      name: 'contact_agent の方針',
-      exact: true,
-    })
+      .getByRole('tab', { name: 'できること' })
+    const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
     const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     // hasNotText メイン: Kodama's main-row latest-line preview can itself contain the
@@ -119,10 +112,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       .filter({ hasText: '7日後に設定・記憶・履歴・ファイルを削除します' })
     const deleteToast = settingsDialog.getByText(DISPLAY_NAME + ' は削除予定です').first()
     let deleted = false
-    // Observed baseline (generator probe): contact_agent switch off, select
-    // disabled at 許可. Restore polls back to exactly this state in finally.
-    const baselineChecked = false
-    const baselineSelectDisabled = true
 
     const openAgentsSection = async (): Promise<void> => {
       if (!(await settingsDialog.isVisible().catch(() => false))) {
@@ -160,30 +149,13 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
       await expect(toolsPanel).toBeVisible()
     }
-    // Restore the Kodama contact_agent switch to its observed baseline (off):
-    // return to Kodama first (the detail panel follows the open agent), then
-    // toggle only if needed and poll the restored state.
+    // The detail panel follows the open agent.
     const restoreContactSwitch = async (): Promise<void> => {
       await kodamaSidebarButton.first().click()
       await waitTranscriptLoaded(page)
       await waitIdle(page)
       await openToolsTab()
-      const checked = await contactSwitch.isChecked().catch(() => baselineChecked)
-      if (checked !== baselineChecked) {
-        await contactSwitch.click()
-      }
-      await expect
-        .poll(async () => contactSwitch.isChecked().catch(() => null), {
-          timeout: 30_000,
-          intervals: [250],
-        })
-        .toBe(baselineChecked)
-      await expect
-        .poll(async () => contactSelect.isDisabled().catch(() => null), {
-          timeout: 30_000,
-          intervals: [250],
-        })
-        .toBe(baselineSelectDisabled)
+      await setConfirmation(toolsPanel, 'standard')
     }
     // Cleanup deletes only the probe64 row — never Kodama. Success is a
     // 削除待ち row or the row being gone.
@@ -229,16 +201,10 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     }
 
     try {
-      // 1. Fresh seeded stack + fake-create + fake-contact. Enable in-test: Kodama ツール tab contact_agent switch ON, poll checked + select enabled (baseline probe: switch off, select disabled). Create probe64 via approve; return to Kodama.
       await openToolsTab()
-      await expect(contactSwitch).toBeEnabled()
-      await expect(contactSwitch).toBeChecked({ checked: baselineChecked })
-      await expect(contactSelect).toBeDisabled()
-      await expect(contactSelect).toHaveValue('allow')
-      await contactSwitch.click()
-      await expect(contactSwitch).toBeChecked()
-      await expect(contactSelect).toBeEnabled({ timeout: 30_000 })
-      await expect(contactSelect).toHaveValue('allow')
+      await expect(
+        toolsPanel.getByRole('switch', { name: '他のエージェントとの連携' }),
+      ).toBeChecked()
       const slugPillsBefore = await userPillCount(page, SLUG)
       await kodamaComposer.fill(MESSAGE)
       await kodamaComposer.press('Enter')
@@ -288,6 +254,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         await transcriptText(),
         '· ProbeSixtyFour · 返信あり',
       )
+      await openToolsTab()
+      await setConfirmation(toolsPanel, 'allow')
       await kodamaComposer.fill(CONTACT_MESSAGE)
       await kodamaComposer.press('Enter')
       // Poll the reply delta + pill delta before waitIdle (false-idle guard).
@@ -379,8 +347,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
-      // Restore the contact_agent switch to its observed baseline (off,
-      // select disabled; polled inside restoreContactSwitch), then delete
+      // Restore standard confirmation before deleting
       // probe64 if still present (poll 削除待ち）. Never Kodama.
       try {
         await restoreContactSwitch()
