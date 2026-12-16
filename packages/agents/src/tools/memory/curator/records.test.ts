@@ -28,7 +28,6 @@ import { mockModel, say } from '../../../testing/conversation.ts'
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
-import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 

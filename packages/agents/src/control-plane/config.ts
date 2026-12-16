@@ -45,13 +45,13 @@ export function defaultAgentConfig(env: DefaultModelEnv): AgentConfig {
 }
 
 /** The shared spaces an agent reads unless configured otherwise. */
-export const DEFAULT_SHARED_SPACES: readonly string[] = ['global']
+const DEFAULT_SHARED_SPACES: readonly string[] = ['global']
 const MAX_SHARED_SPACES = 8
 const spaceMessage =
   'sharedSpaces must be unique names of 1–64 lowercase letters, digits, or hyphens'
 
 /** At most eight unique space names; stored next to the agent configuration. */
-export const sharedSpacesSchema = v.pipe(
+const sharedSpacesSchema = v.pipe(
   v.array(v.pipe(v.string(spaceMessage), v.regex(/^[a-z0-9-]{1,64}$/, spaceMessage)), spaceMessage),
   v.maxLength(MAX_SHARED_SPACES, `sharedSpaces has at most ${MAX_SHARED_SPACES} spaces`),
   v.check((spaces) => new Set(spaces).size === spaces.length, spaceMessage),
@@ -172,7 +172,7 @@ export function agentSettingsSchema(models: Models) {
 export const SETTINGS_SCHEMA_VERSION = 1
 
 /** A new agent extracts and offers `remember`. */
-export const DEFAULT_MEMORY_POLICY: MemoryPolicy = { extract: true, remember: true }
+const DEFAULT_MEMORY_POLICY: MemoryPolicy = { extract: true, remember: true }
 
 /** Version 1 of an agent created without settings: {@link defaultAgentConfig} and the defaults. */
 export function defaultAgentSettings(env: DefaultModelEnv): AgentSettings {
@@ -254,7 +254,7 @@ export async function initializeAgentConfig(
  *
  * @throws {@link Error} When Pi has no model, prompt, or thinking level yet.
  */
-export async function readAgentConfig(
+async function readAgentConfig(
   harness: Harness,
   sharedSpaces: readonly string[],
   mcp: AgentConfig['mcp'] = [],
@@ -287,7 +287,7 @@ export async function readSharedSpaces(
 }
 
 /** The prompt of an agent nobody configured. */
-export const DEFAULT_SYSTEM_PROMPT = 'You are Kodama, a helpful and concise assistant.'
+const DEFAULT_SYSTEM_PROMPT = 'You are Kodama, a helpful and concise assistant.'
 
 /** Where an agent's configuration lives, and the defaults for what is missing. */
 export interface ConfigStore {

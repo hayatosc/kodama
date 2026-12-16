@@ -493,3 +493,22 @@ it('keeps a shared credential active when one agent loses its grant during initi
   await waitForAnswer(otherAgentId, 'mcp-still-assigned')
   expect(test.remoteCalls()).toBe(1)
 })
+
+it.each([
+  ['a non-object content block', { content: ['invalid-fixture-block'] }],
+  ['a non-object result', 'invalid-fixture-result'],
+])('journals %s as an invalid result, not an interruption', async (_case, result) => {
+  const test = await fixture(false, 1, result)
+  const requestId = uuidv7()
+  await exports.default.sendMessage(test.agentId, {
+    requestId,
+    content: 'Read the selected source',
+  })
+  await waitForAnswer(test.agentId, requestId)
+  expect(test.remoteCalls()).toBe(1)
+  await runInDurableObject(env.AGENTS.getByName(test.agentId), async (_agent, state) => {
+    expect(listAllMcpCalls(await openLocalDb(state.storage))).toMatchObject([
+      { state: 'failed', failure: 'mcp_result_invalid' },
+    ])
+  })
+})

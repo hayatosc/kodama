@@ -25,7 +25,7 @@ export interface InsertAgentParams {
 }
 
 /** Parameters required to record an MCP assignment commit fence. */
-export interface McpFenceAssignmentParams {
+interface McpFenceAssignmentParams {
   operationId: string
   agentId: string
   toolId: string
@@ -90,12 +90,12 @@ export async function listRegistryAgents(
   return rows.map(parseAgentRow)
 }
 
-/** List agents ordered after `cursor` for usage sweeps. */
+/** List usage sources ordered after `cursor`, leaving out deleted and object-purged agents. */
 export async function listAgentsAfterCursor(db: ManagementDb, cursor: string, limit: number) {
   return queries.listAgentsAfterCursor.run(db, { cursor, limit })
 }
 
-/** List wrapped-around agents up to `cursor` for usage sweeps. */
+/** List wrapped-around usage sources up to `cursor`, leaving out deleted and object-purged agents. */
 export async function listAgentsWrap(db: ManagementDb, cursor: string, limit: number) {
   return queries.listAgentsWrap.run(db, { cursor, limit })
 }

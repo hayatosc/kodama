@@ -19,7 +19,7 @@ import { completePause, syncObject } from './lifecycle.service.ts'
 const RECONCILE_BATCH = 100
 
 /** How many agents reconciliation pushed to, and how many of those are still behind. */
-export interface ReconcileResult {
+interface ReconcileResult {
   pushed: number
   behind: number
 }

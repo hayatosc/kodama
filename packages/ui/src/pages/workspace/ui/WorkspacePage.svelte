@@ -604,7 +604,8 @@
   />
 {/snippet}
 
-{#if registry.error}
+<!-- A failed background refresh keeps the last registry: only a first read that failed blocks the page. -->
+{#if registry.error && !registry.current}
   <main class="grid min-h-dvh place-items-center p-6">
     <Empty.Root class="max-w-md">
       <Empty.Media><Unplug strokeWidth={1.75} aria-hidden="true" /></Empty.Media>

@@ -1,15 +1,29 @@
 /** Decode bounded web documents and extract inert article/main/body text with HTMLRewriter. @module */
+import { decodeHTML, decodeHTMLAttribute } from 'entities'
 import { limitText } from './url.ts'
 
+// Canonical WHATWG names after label resolution; `replacement` and `x-user-defined` stay refused.
 const encodings = new Set([
   'utf-8',
-  'utf8',
   'utf-16le',
   'utf-16be',
   'windows-1252',
-  'iso-8859-1',
   'shift_jis',
+  'euc-jp',
+  'iso-2022-jp',
+  'gbk',
+  'gb18030',
+  'big5',
+  'euc-kr',
 ])
+
+function supportedEncoding(label: string): boolean {
+  try {
+    return encodings.has(new TextDecoder(label).encoding)
+  } catch {
+    return false
+  }
+}
 
 /** Decode BOM, then HTTP charset, then initial HTML metadata, otherwise UTF-8. */
 export function decodeDocument(bytes: Uint8Array, contentType: string, html: boolean) {
@@ -25,7 +39,7 @@ export function decodeDocument(bytes: Uint8Array, contentType: string, html: boo
   const prefix = new TextDecoder().decode(bytes.slice(0, 1_024))
   const meta = html ? /<meta\b[^>]*charset\s*=\s*["']?([^\s;"'/>]+)/iu.exec(prefix)?.[1] : undefined
   const charset = (bom ?? header ?? meta ?? 'utf-8').toLowerCase()
-  if (!encodings.has(charset)) throw new Error('unsupported_charset')
+  if (!supportedEncoding(charset)) throw new Error('unsupported_charset')
   try {
     const decoded = new TextDecoder(charset, { fatal: true, ignoreBOM: false }).decode(bytes)
     if (new TextEncoder().encode(decoded).byteLength > 2 * 1_024 * 1_024)
@@ -73,7 +87,8 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
   const rewriter = new HTMLRewriter().on('a[href]', {
     element(element) {
       const href = element.getAttribute('href')
-      if (href && hrefs.length < HREF_LIMIT) hrefs.push(href)
+      // lol-html hands out raw source: `&amp;` in an href is still encoded.
+      if (href && hrefs.length < HREF_LIMIT) hrefs.push(decodeHTMLAttribute(href))
     },
   })
   for (const key of ['title', 'article', 'main', 'body'] as const) {
@@ -83,7 +98,7 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
       },
     })
     rewriter.on(
-      `${key} p,${key} h1,${key} h2,${key} h3,${key} h4,${key} h5,${key} h6,${key} li,${key} pre,${key} br,${key} div`,
+      `${key} p,${key} h1,${key} h2,${key} h3,${key} h4,${key} h5,${key} h6,${key} li,${key} pre,${key} div`,
       {
         element(element) {
           collected[key] += '\n'
@@ -93,9 +108,18 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
         },
       },
     )
+    // `br` is void: lol-html throws when an end-tag handler is attached to it.
+    rewriter.on(`${key} br`, {
+      element() {
+        collected[key] += '\n'
+      },
+    })
   }
   await rewriter.transform(new Response(clean)).arrayBuffer()
   signal.throwIfAborted()
+  // Text chunks are raw source too, and a character reference may span two chunks.
+  for (const key of ['title', 'article', 'main', 'body'] as const)
+    collected[key] = decodeHTML(collected[key])
   const body = (collected.article.trim() || collected.main.trim() || collected.body.trim()).replace(
     /\n[\t ]*\n(?:[\t ]*\n)+/gu,
     '\n\n',

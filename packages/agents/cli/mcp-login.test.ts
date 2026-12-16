@@ -1,5 +1,6 @@
 /** Real loopback HTTP fixtures for CLI OAuth, without a browser or external services. @module */
 import { once } from 'node:events'
+import { request } from 'node:http'
 import { createConnection } from 'node:net'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import * as v from 'valibot'
@@ -90,6 +91,77 @@ describe('CLI MCP login', () => {
     expect(options.auth).toHaveBeenCalledTimes(2)
     expect(JSON.stringify(options.notify.mock.calls)).not.toContain('single-use-code')
     await expect(fetch(endpoint)).rejects.toThrow()
+  })
+
+  it('rejects a foreign Host header and repeated state, iss or error parameters', async () => {
+    const options = fixture()
+    const statusWithHost = (url: URL, host: string) =>
+      new Promise<number | undefined>((resolve, reject) => {
+        const sent = request(url.href, { headers: { host } }, (response) => {
+          response.resume()
+          resolve(response.statusCode)
+        })
+        sent.once('error', reject)
+        sent.end()
+      })
+    const result = await loginMcp({
+      ...options,
+      async open(url) {
+        const valid = callback(url)
+        expect(await statusWithHost(valid, 'attacker.example')).toBe(400)
+        expect(await statusWithHost(valid, `localhost:${valid.port}`)).toBe(400)
+        for (const [key, value] of [
+          ['state', valid.searchParams.get('state') ?? ''],
+          ['iss', 'https://as.example.com'],
+          ['error', 'access_denied'],
+        ] as const) {
+          const repeated = new URL(valid)
+          if (key === 'iss') repeated.searchParams.append(key, value)
+          repeated.searchParams.append(key, value)
+          if (key === 'error') repeated.searchParams.delete('code')
+          if (key === 'error') repeated.searchParams.append(key, value)
+          expect((await fetch(repeated)).status, key).toBe(400)
+        }
+        expect(options.auth).toHaveBeenCalledTimes(1)
+        expect((await fetch(valid)).status).toBe(200)
+      },
+    })
+    expect(result).toEqual({ status: 'completed', credentialId: 'vault-id' })
+  })
+
+  it.each([
+    [
+      'plain-http authorization endpoint',
+      (url: string) => url.replace('https:', 'http:'),
+      (uri: string) => uri,
+    ],
+    [
+      'different redirect_uri',
+      (url: string) => url.replace('callback', 'other'),
+      (uri: string) => uri,
+    ],
+    ['different consent redirect', (url: string) => url, (uri: string) => `${uri}/other`],
+  ])('refuses a begin response with a %s before opening the browser', async (_name, url, uri) => {
+    const options = fixture()
+    const auth = async (input: unknown): Promise<unknown> => {
+      const started = v.parse(
+        v.object({
+          authorizationUrl: v.string(),
+          consent: v.looseObject({ redirectUri: v.string() }),
+        }),
+        await options.auth(input),
+      )
+      return {
+        ...started,
+        authorizationUrl: url(started.authorizationUrl),
+        consent: { ...started.consent, redirectUri: uri(started.consent.redirectUri) },
+      }
+    }
+    const open = vi.fn(async () => {})
+    await expect(loginMcp({ ...options, auth, open })).rejects.toThrow(
+      'Invalid MCP authorization response',
+    )
+    expect(open).not.toHaveBeenCalled()
   })
 
   it('escapes remote consent control characters without changing the browser URL', async () => {

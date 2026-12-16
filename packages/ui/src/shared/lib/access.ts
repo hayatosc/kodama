@@ -18,7 +18,7 @@ export type Operator = {
 }
 
 /** Where Access settings and keys come from; tests pass their own. */
-export type AccessConfig = {
+type AccessConfig = {
   /** The team domain, such as `example.cloudflareaccess.com`. */
   teamDomain: string
   /** The application's audience (AUD) tag. */

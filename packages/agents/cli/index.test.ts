@@ -74,6 +74,20 @@ describe('CLI entrypoint', () => {
     },
   )
 
+  it('refuses to read provider keys from an interactive terminal', async () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY')
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true })
+    try {
+      await run('dev', 'seed-credentials')
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, 'isTTY', tty)
+      else Reflect.deleteProperty(process.stdin, 'isTTY')
+    }
+    expect(process.exitCode).toBe(1)
+    expect(text).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('uploads a binary file without encoding it as text', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kodama-artifacts-'))
     try {
@@ -295,6 +309,24 @@ describe('CLI entrypoint', () => {
     expect(process.exitCode).toBeUndefined()
   })
 
+  it('prints results without raw C1 or bidi controls from model text', async () => {
+    const reply = 'safe\u009b31m\u202egnp.exe\u007f'
+    fetchMock.mockResolvedValue(Response.json({ messages: [{ role: 'assistant', text: reply }] }))
+    await run('snapshot', 'assistant')
+    const printed = String(vi.mocked(console.log).mock.calls[0]?.[0])
+    expect(printed).not.toMatch(/[\u007f-\u009f\u202e]/u)
+    expect(JSON.parse(printed)).toEqual({ messages: [{ role: 'assistant', text: reply }] })
+  })
+
+  it('reports HTTP error text without raw C1 or bidi controls', async () => {
+    const reply = 'safe\u009b31m\u202egnp.exe\u007f'
+    fetchMock.mockResolvedValue(new Response(`bad ${reply}`, { status: 500 }))
+    await run('snapshot', 'assistant')
+    expect(console.error).toHaveBeenCalledWith(
+      'RPC failed (500): bad safe\\u009b31m\\u202egnp.exe\\u007f',
+    )
+  })
+
   it.each(['[]', '{"test-private-value"'])(
     'rejects invalid MCP stdin locally without exposing it: %s',
     async (input) => {
@@ -400,4 +432,27 @@ describe('CLI entrypoint', () => {
     expect(console.error).toHaveBeenCalledWith(`Completed. History: pnpm agent snapshot ${id}`)
     expect(process.exitCode).toBeUndefined()
   })
+})
+
+it('sends the MCP login authorization with the CLI token and refuses redirects', async () => {
+  vi.doMock('./mcp-login.ts', () => ({
+    openMcpBrowser: vi.fn(),
+    loginMcp: async (options: { auth: (input: unknown) => Promise<unknown> }) =>
+      options.auth({ operation: 'begin-loopback' }),
+  }))
+  try {
+    fetchMock.mockResolvedValue(Response.json({ ok: true }))
+    await run('mcp', 'login', '0190f7a0-0000-7000-8000-000000000000')
+    expect(process.exitCode).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:5173/cli/mcp/auth',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { Authorization: 'Bearer local-secret', 'Content-Type': 'application/json' },
+        redirect: 'error',
+      }),
+    )
+  } finally {
+    vi.doUnmock('./mcp-login.ts')
+  }
 })

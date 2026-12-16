@@ -31,8 +31,6 @@ import { FIRST_AGENT_PROMPT, FIRST_AGENT_SLUG, seed, seedProviders } from './see
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 afterEach(() => vi.restoreAllMocks())
@@ -269,7 +267,14 @@ describe('seed', () => {
         expectedVersion: current.version,
         settings: { ...current.settings, model },
       })
-      expect(next.apply.state).toBe(agentId === MEMORY_AGENT_ID ? 'failed' : 'applied')
+      // An evicted object applies the new version while reopening, before the push arrives; the
+      // push then reports `stale`, which the protocol defines as already applied.
+      if (agentId === MEMORY_AGENT_ID) expect(next.apply.state).toBe('failed')
+      else
+        expect(next.apply).toEqual({
+          state: expect.stringMatching(/^(?:applied|stale)$/),
+          appliedVersion: next.version,
+        })
     }
     const versions = await listAllConfigVersions(management)
     retireModel(call.models, env.DEFAULT_MODEL_PROVIDER, env.DEFAULT_MODEL_ID)

@@ -88,7 +88,7 @@ export function sidebarRows(
 }
 
 /** Tools every working agent has through its memory extension; only their policy can change. */
-export const MEMORY_TOOLS: readonly { name: string; description: string }[] = [
+const MEMORY_TOOLS: readonly { name: string; description: string }[] = [
   { name: 'memory_search', description: '記憶を検索する（記憶の拡張）' },
   { name: 'remember', description: '記憶を保存する（記憶の拡張）' },
   { name: 'history_search', description: '会話履歴を検索する' },
@@ -134,7 +134,7 @@ export function providerOptions(catalog: AgentCatalog, saved?: string): Combobox
 }
 
 /** A model the agent's saved settings name, which stays visible even if the catalog dropped it. */
-export type SavedModel = { provider: string; modelId: string }
+type SavedModel = { provider: string; modelId: string }
 
 /** The models of one provider, with the saved model first when it is that provider's. */
 export function modelOptions(
@@ -171,7 +171,7 @@ export function isSavable(catalog: AgentCatalog, edit: SettingsEdit): boolean {
 }
 
 /** What the details pane edits: the model and the tools. */
-export type SettingsEdit = {
+type SettingsEdit = {
   provider: string
   modelId: string
   tools: readonly Pick<AgentTool, 'name' | 'enabled' | 'policy' | 'locked'>[]
@@ -265,7 +265,7 @@ export function sendRefusal(
 }
 
 /** One event of the merged stream: the agent it came from and its event. */
-export type AgentFrame = { agentId: string; event: AgentEvent }
+type AgentFrame = { agentId: string; event: AgentEvent }
 
 function isAgentEvent(value: unknown): value is AgentEvent {
   return (
@@ -299,8 +299,9 @@ export function streamOpenDuration(
   return () => (openedAt === undefined ? 0 : now() - openedAt)
 }
 
-/** The first and the longest wait before the event stream is opened again. */
-export const RECONNECT_MIN_MS = 1_000
+/** The first wait before the event stream is opened again. */
+const RECONNECT_MIN_MS = 1_000
+/** The longest wait before the event stream is opened again. */
 export const RECONNECT_MAX_MS = 30_000
 /** A connection that stayed open this long was healthy, and the next wait starts over. */
 export const HEALTHY_STREAM_MS = 10_000

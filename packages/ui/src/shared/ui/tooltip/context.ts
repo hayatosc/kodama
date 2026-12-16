@@ -7,7 +7,7 @@
 import { createContext } from 'svelte'
 
 /** Shared by Root, which owns it, and Trigger and Content. */
-export type TooltipState = {
+type TooltipState = {
   /** The hint's id, which Trigger names in `interestfor`. */
   readonly id: string
   /** The trigger, which Content is placed by where anchor positioning is missing. */

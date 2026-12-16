@@ -21,7 +21,7 @@ import { appliedResult } from './store/statements.repository.ts'
 import type { OperationContext, OperationResult } from './store/statements.repository.ts'
 
 /** The source agent of shared records, which belong to no single agent. */
-export const SHARED_SOURCE_AGENT = 'memory'
+const SHARED_SOURCE_AGENT = 'memory'
 /** Agents whose own active records must back a record brought into a space. */
 export const MIN_SOURCE_AGENTS = 2
 

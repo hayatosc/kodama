@@ -78,7 +78,7 @@ export function insertUsageIngestionIgnoreStatement(
 }
 
 /** Parameters for upserting one usage daily bucket. */
-export interface UpsertUsageDailyParams {
+interface UpsertUsageDailyParams {
   bucket: string
   day: string
   chargedAgentId: string

@@ -106,7 +106,7 @@ function messageText(content: Extract<PiModelMessage, { role: 'user' | 'assistan
 }
 
 /** Reduce Pi's session snapshot to the user-visible transcript. */
-export function toAgentSnapshot(snapshot: PiSnapshot): AgentSnapshot {
+function toAgentSnapshot(snapshot: PiSnapshot): AgentSnapshot {
   const messages: AgentMessage[] = []
   for (const entry of snapshot.entries) {
     for (const message of entry.model ?? []) {

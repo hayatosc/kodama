@@ -416,6 +416,8 @@ export function recordAccepted(db: LocalDb, id: string, submissionId: number, no
 /**
  * Settle a receipt and complete an exhausted definition, never revive a cancelled one.
  * Successful scheduled runs finish silently unless the agent explicitly emits via `send_outbox`.
+ * A failed occurrence also ends a definition with future runs only when `finishDefinition` says
+ * the failure applies to the definition itself rather than to this one run.
  */
 export function settleOccurrence(
   db: LocalDb,
@@ -423,6 +425,7 @@ export function settleOccurrence(
   outcome: string,
   now: number,
   failed = false,
+  finishDefinition = failed,
 ): void {
   if (
     !Number.isSafeInteger(now) ||
@@ -469,7 +472,7 @@ export function settleOccurrence(
     queries.updateFinishScheduledTask.runSync(db.sql, {
       id: settled.taskId,
       state: failed ? 'failed' : 'completed',
-      failed: failed ? 1 : 0,
+      failed: finishDefinition ? 1 : 0,
     })
   })
 }

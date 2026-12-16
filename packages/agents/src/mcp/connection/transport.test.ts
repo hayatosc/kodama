@@ -282,6 +282,26 @@ describe('MCP Streamable HTTP', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['not-an-object', { protocolVersion: MCP_PROTOCOL, capabilities: [] }])(
+    'reports a malformed initialization as an unsupported protocol: %j',
+    async (result) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(1, result)))
+      await expect(openMcpSession(endpoint, authorize, signal())).rejects.toThrow(
+        /^mcp_protocol_unsupported$/u,
+      )
+    },
+  )
+
+  it.each(['not-an-object', { tools: 'not-a-list' }])(
+    'reports a malformed tool list as an invalid catalog: %j',
+    async (result) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(1, result)))
+      await expect(listMcpTools(session(), authorize, signal())).rejects.toThrow(
+        /^mcp_catalog_invalid$/u,
+      )
+    },
+  )
+
   it.each([
     'http://mcp.vendor.com/mcp',
     'https://localhost/mcp',

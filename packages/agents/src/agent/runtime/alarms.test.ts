@@ -9,8 +9,6 @@ import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/stora
 import { testCredentialStore } from '../../testing/credentials.ts'
 import { createAgentOptions } from '../config.ts'
 import { decodeEvents, modelResponse, useMockModel, waitForAnswer } from '../../testing/rpc.ts'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 import { newAgentId, updateSettings } from '../../testing/management.ts'
 
 afterEach(() => vi.restoreAllMocks())

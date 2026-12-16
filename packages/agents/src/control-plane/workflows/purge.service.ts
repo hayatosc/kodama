@@ -72,7 +72,7 @@ const USAGE_PAGES = 20
 export type PurgeHold = 'lease' | 'stop' | 'usage' | 'memory_job'
 
 /** How many due agents a run finished, and how many it left for a later run. */
-export interface PurgeResult {
+interface PurgeResult {
   purged: number
   pending: number
 }

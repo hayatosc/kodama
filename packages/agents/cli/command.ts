@@ -34,9 +34,10 @@ export const USAGE = `Usage:
   pnpm agent seed
   pnpm agent list
   pnpm agent mcp login <server-id> [--callback-port PORT] [--issuer URL] [--scope SCOPES]
+                       [--request-id ID] [--initial-token-id ID]
   pnpm agent mcp list
   pnpm agent mcp connect|status|auth-status <server-id>
-  pnpm agent mcp add|update|discover|assign|unassign|bearer|client|initial-token|attach|disconnect < request.json
+  pnpm agent mcp add|update|discover|assign|unassign|bearer|client|client-loopback|initial-token|attach|disconnect < request.json
   pnpm agent create <slug> [--name NAME]
   pnpm agent tools <agent> [tool ...]
   pnpm agent tools <agent-uuid> [tool ...] --request-id ID --expected-version N
@@ -76,7 +77,7 @@ credential: adding a key or logging in replaces the provider's previous one, and
 agent on that provider uses it. Login does not seed or create agents.`
 
 /** The lifecycle moves the CLI can ask for. */
-export const LIFECYCLE_ACTIONS = ['pause', 'resume', 'archive', 'restore', 'delete'] as const
+const LIFECYCLE_ACTIONS = ['pause', 'resume', 'archive', 'restore', 'delete'] as const
 
 /** One of {@link LIFECYCLE_ACTIONS}. */
 export type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number]
@@ -146,7 +147,7 @@ export const CLI_OPTIONS = {
 } as const
 
 /** What `parseArgs` returns for {@link CLI_OPTIONS}. */
-export interface ParsedArgs {
+interface ParsedArgs {
   values: {
     help?: boolean
     'callback-port'?: string

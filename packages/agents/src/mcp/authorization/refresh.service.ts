@@ -4,6 +4,7 @@
  *
  * @module
  */
+import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { credentialFingerprint, encryptCredential } from '../../credentials/encryption.ts'
@@ -41,6 +42,17 @@ async function waitForRefresh(signal: AbortSignal) {
     signal.addEventListener('abort', abort, { once: true })
   })
   signal.throwIfAborted()
+}
+
+/** A failure that says nothing about the grant: not a known MCP refusal or a corrupt envelope. */
+function transientFailure(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    !error.message.startsWith('mcp_') &&
+    !(error instanceof SyntaxError) &&
+    !(error instanceof v.ValiError) &&
+    !(error instanceof DOMException)
+  )
 }
 
 /** Release a bearer only after live binding, grant, expiry, and refresh checks. */
@@ -145,6 +157,11 @@ export async function authorizeMcp(
     if (!exchangeStarted && signal.aborted) {
       await releaseCredentialLease(db, credentialId, leaseId)
       signal.throwIfAborted()
+    }
+    // Nothing was sent, so a storage failure leaves the refresh token valid: retry, not reauth.
+    if (!exchangeStarted && transientFailure(error)) {
+      await releaseCredentialLease(db, credentialId, leaseId)
+      throw new Error('mcp_unavailable')
     }
     if (error instanceof Error && error.message === 'mcp_assignment_revoked') throw error
     const reason =

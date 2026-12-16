@@ -309,6 +309,53 @@ describe('always-loaded budgets', () => {
     expect(text).not.toContain('Shared fact 5.')
   })
 
+  it('cuts a required shared record longer than the whole budget instead of dropping it', async () => {
+    const agentId = uuidv7()
+    const space = uuidv7()
+    const rule = 'Team rule: '.padEnd(1_100, 'x')
+    await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: rule,
+      sourceAgentId: agentId,
+      importance: 1,
+      required: true,
+    })
+
+    const { text } = await renderAlwaysLoaded(db, agentId, [space])
+
+    const shared = block(text, 'SHARED')
+    expect(shared.body).toHaveLength(1)
+    expect(shared.body[0]).toMatch(/^- Team rule: x+ … \(truncated; memory_search has the rest\)$/)
+    expect(shared.used).toBe(SHARED_MEMORY_BUDGET)
+  })
+
+  it('leaves out an oversized record when too little budget is left for a useful cut', async () => {
+    const agentId = uuidv7()
+    const space = uuidv7()
+    await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: 'First rule '.padEnd(950, 'a'),
+      sourceAgentId: agentId,
+      importance: 1,
+      required: true,
+    })
+    await write({
+      scope: `shared:${space}`,
+      kind: 'instruction',
+      content: 'Second rule '.padEnd(1_100, 'b'),
+      sourceAgentId: agentId,
+      importance: 0.5,
+    })
+
+    const { text } = await renderAlwaysLoaded(db, agentId, [space])
+
+    const shared = block(text, 'SHARED')
+    expect(shared.body).toEqual([`- ${'First rule '.padEnd(950, 'a')}`])
+    expect(text).not.toContain('Second rule')
+  })
+
   it('fits shared records by priority across spaces, not by configured space order', async () => {
     const agentId = uuidv7()
     const first = uuidv7()

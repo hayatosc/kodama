@@ -308,10 +308,7 @@ export async function rearmScheduling(
 }
 
 /** A scheduled input is never owner authorization and never grants URLs from its instruction. */
-export function scheduledDraft(
-  task: ScheduledTask,
-  occurrence: ScheduledOccurrence,
-): SubmissionDraft {
+function scheduledDraft(task: ScheduledTask, occurrence: ScheduledOccurrence): SubmissionDraft {
   return {
     type: 'input',
     requestId: occurrence.id,
@@ -332,6 +329,10 @@ function permanentRefusal(error: unknown): boolean {
       error.message,
     )
   )
+}
+
+function restrictedRefusal(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith('agent_restricted')
 }
 
 /** Deliver at most ten claims, releasing the object's serial queue before normal admission. */
@@ -408,6 +409,8 @@ export async function dispatchSchedules(
             permanentRefusal(error) ? 'admission_refused' : 'admission_retry_exhausted',
             Date.now(),
             true,
+            // A pause, archive or outage refuses this run only; resuming brings the schedule back.
+            permanentRefusal(error) && !restrictedRefusal(error),
           )
         else retryOccurrence(local, occurrence, Date.now())
       })

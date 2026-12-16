@@ -38,8 +38,6 @@ import { CHECK_LIMIT, checkConsistency, consistencyReport } from './consistency.
 import { upsertSetting } from '../settings.repository.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
 import { agentR2Prefixes, continuePurge, purgeAgent } from './purge.service.ts'
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 beforeAll(seedOnce)
 afterEach(() => vi.restoreAllMocks())

@@ -252,9 +252,9 @@ const context = BACKGROUND_CONTEXT
  *
  * @remarks
  * The class serves RPC and holds the object's in-memory state in private fields; the work is done
- * by plain functions in `src/agent/`, `src/runtime/`, and `src/memory/`.
+ * by plain functions in `src/agent/`, `src/agent/runtime/`, and `src/memory/`.
  *
- * System agents such as `MemoryAgent` (`src/system-agents/memory/agent.ts`) extend it, live in the
+ * System agents such as `MemoryAgent` (`src/agent/dedicated/memory/agent.ts`) extend it, live in the
  * same `AGENTS` namespace under reserved names (see `src/agent-object.ts`), and override the protected
  * hooks: {@link Agent.harnessOptions}, {@link Agent.defaultConfig}, {@link Agent.prepare},
  * {@link Agent.onIdle}, {@link Agent.onAlarm}, {@link Agent.archivesPrunedEntries},

@@ -19,7 +19,7 @@ const LONG_VOWEL_AFTER_KATAKANA = /([ァ-ヴ])ー+/g
  * The words of a text: `segments` as the segmenter split them, and `merged` with adjacent katakana
  * segments joined into one word.
  */
-export type Words = { segments: string[]; merged: string[] }
+type Words = { segments: string[]; merged: string[] }
 
 function normalizedText(text: string) {
   const composed = text.normalize('NFKC')
@@ -161,11 +161,6 @@ export function* indexedTermRanges(text: string, { terms, prefix }: TermSet) {
       yield { term: match.term, start: match.start, end: offset(end, 'end') }
     }
   }
-}
-
-/** The words of a query or of stored text: merged words and the original segments. */
-export function searchWords(text: string): Words {
-  return words(text)
 }
 
 /** Text for an indexed column: merged words, then the original segments that differ. */

@@ -130,6 +130,9 @@ export function readMessages(events: readonly string[]): SearchResult {
         terminal = true
         reason = record(event['delta'])['stop_reason']
         const usage = record(event['usage'] ?? {})
+        // message_delta usage is cumulative and includes the search results read into the
+        // context; message_start's count is kept when a proxy leaves it out.
+        inputTokens = count(usage['input_tokens']) ?? inputTokens
         outputTokens = count(usage['output_tokens'])
         searchCount = count(record(usage['server_tool_use'] ?? {})['web_search_requests'])
         break

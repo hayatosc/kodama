@@ -39,7 +39,7 @@ export function createWebSearchTool(call?: WebCall) {
 }
 
 /** The applied conversation model; its ID passes through unchanged. */
-export interface SearchModel {
+interface SearchModel {
   provider: string
   api: string
   id: string
@@ -85,7 +85,7 @@ const ROUTES = [
 ] as const
 
 /** A fixed native destination, with explicit DeepSeek transport translation. */
-export type NativeRoute = (typeof ROUTES)[number]
+type NativeRoute = (typeof ROUTES)[number]
 
 /** Choose keyless before any send; a native failure must never call this again to reroute. */
 export function searchRoute(

@@ -12,7 +12,7 @@ import { queries } from './queries/index.ts'
 const PRUNE_STATES = ['prepared', 'exported', 'indexed', 'deleted'] as const
 
 /** Permitted lifecycle state of a pruning run. */
-export type PruneRunState = (typeof PRUNE_STATES)[number]
+type PruneRunState = (typeof PRUNE_STATES)[number]
 
 /** A persisted pruning run and its state. */
 export interface Run {

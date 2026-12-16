@@ -2,6 +2,7 @@
  * Unsupported keywords are rejected, never silently stripped or fetched.
  * @module
  */
+import { isRecord } from '../../lib/record.ts'
 import { array, record } from '../../tools/web/stream.ts'
 
 const keywords = new Set([
@@ -119,7 +120,8 @@ export function validateMcpValue(schema: Record<string, unknown>, value: unknown
     fail()
   switch (schema.type) {
     case 'object': {
-      const object = record(value)
+      if (!isRecord(value)) return fail()
+      const object = value
       const properties = schema.properties === undefined ? {} : record(schema.properties)
       if (schema.required !== undefined)
         for (const name of array(schema.required))
@@ -167,7 +169,8 @@ export function validateMcpValue(schema: Record<string, unknown>, value: unknown
 
 /** Discovery retains rejected definitions for operator review, but cannot expose them as tools. */
 export async function inspectMcpTool(value: unknown) {
-  const definition = record(value)
+  if (!isRecord(value)) throw new Error('mcp_catalog_invalid')
+  const definition = value
   const digest = await mcpDigest(definition)
   if (typeof definition.name !== 'string' || !definition.name || definition.name.length > 256)
     throw new Error('mcp_catalog_invalid')

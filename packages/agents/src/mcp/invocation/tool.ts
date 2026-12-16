@@ -8,6 +8,7 @@ import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-dura
 import type { Context } from '@earendil-works/chord/context'
 import type { McpToolSelection } from '../../protocol.ts'
 import { inspectMcpSchema, validateMcpValue } from '../registration/definitions.ts'
+import { isRecord } from '../../lib/record.ts'
 import { record } from '../../tools/web/stream.ts'
 
 /** Host-owned lifecycle operation; tool arguments cannot select a server, credential or endpoint. */
@@ -20,7 +21,8 @@ export type McpCall = (
 
 /** Validate before the host records a successful call, not after the replay fence is released. */
 export function validateMcpResult(definition: unknown, value: unknown) {
-  const response = record(value)
+  if (!isRecord(value)) throw new Error('mcp_result_invalid')
+  const response = value
   if (
     !Array.isArray(response.content) ||
     (response.structuredContent !== undefined &&
@@ -30,9 +32,12 @@ export function validateMcpResult(definition: unknown, value: unknown) {
     (response.isError !== undefined && typeof response.isError !== 'boolean')
   )
     throw new Error('mcp_result_invalid')
-  for (const item of response.content) {
-    const block = record(item)
-    if (typeof block.type !== 'string' || (block.type === 'text' && typeof block.text !== 'string'))
+  for (const block of response.content) {
+    if (
+      !isRecord(block) ||
+      typeof block.type !== 'string' ||
+      (block.type === 'text' && typeof block.text !== 'string')
+    )
       throw new Error('mcp_result_invalid')
   }
   const schema = record(definition).outputSchema

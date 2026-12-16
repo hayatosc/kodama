@@ -24,8 +24,6 @@ import { EXTRACT_IDLE_DELAY_MS, runExtraction } from './memory.service.ts'
 import { withHarness } from '../testing/harness.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 import { newAgentId, updateSettings, seedOnce } from '../testing/management.ts'
 import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
 import { listAllMemoryJobs } from '../testing/test-db.repository.ts'

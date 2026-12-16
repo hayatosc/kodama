@@ -32,7 +32,6 @@ import {
 import { memoryDb } from '../memory/store/db.ts'
 import { PRUNE_LIMITS_KEY } from '../memory/prune/runs.ts'
 import { uuidv7 } from '../lib/uuid.ts'
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 
@@ -672,4 +671,51 @@ describe('event inbox', () => {
       replacementFinish.resolve(textResponse('Late replacement'))
     }
   })
+})
+
+describe('inbox admission failures', () => {
+  it.each([
+    ['transient', new Error('D1_ERROR: database is locked'), 'queued', 1],
+    ['permanent', new Error('credential_unavailable: openai needs_reauth'), 'settled', 0],
+  ] as const)(
+    'backs off a %s refusal or settles it without retrying',
+    async (_kind, refusal, state, attempts) => {
+      await withHarness({}, async (harness, storage) => {
+        const local = await openLocalDb(storage.storage)
+        const now = Date.now()
+        enqueueInboxEvent(
+          local,
+          {
+            requestId: `refused-${_kind}`,
+            source: 'webhook',
+            sessionMode: 'resume',
+            whenBusy: 'followUp',
+            content: 'Build failed',
+          },
+          now - 10,
+        )
+        let calls = 0
+        await dispatchInbox(
+          local,
+          harness,
+          storage.storage,
+          (operation) => operation(),
+          async () => {},
+          async () => {
+            calls++
+            throw refusal
+          },
+          async () => undefined,
+        )
+        // One refusal ends the drain: a backed-off batch is not retried within the same wake.
+        expect(calls).toBe(1)
+        const [row] = listAllEventInbox(local.sql)
+        expect(row).toMatchObject({ state, attempts, batchRequestId: null })
+        if (state === 'queued') {
+          expect(row?.nextRetryAt).toBeGreaterThanOrEqual(now + 10_000)
+          expect(row?.settledAt).toBeNull()
+        } else expect(row?.settledAt).toBeGreaterThanOrEqual(now)
+      })
+    },
+  )
 })

@@ -13,14 +13,14 @@ export type Scope = `agent:${string}` | `shared:${string}`
 /** What a record holds; only facts and instructions are always loaded. */
 export const RECORD_KINDS = ['fact', 'event', 'instruction', 'task'] as const
 /** Only `active` records are searched and loaded; the others are kept for the ledger. */
-export const RECORD_STATUSES = ['active', 'superseded', 'invalid', 'archived'] as const
+const RECORD_STATUSES = ['active', 'superseded', 'invalid', 'archived'] as const
 /** How a record came to be written. */
 export const RECORD_ORIGINS = ['remember', 'extraction', 'consolidation', 'shared'] as const
 
 /** A record's kind: `fact`, `instruction`, `event`, or `task`. */
 export type RecordKind = (typeof RECORD_KINDS)[number]
 /** A record's lifecycle status. */
-export type RecordStatus = (typeof RECORD_STATUSES)[number]
+type RecordStatus = (typeof RECORD_STATUSES)[number]
 /**
  * Where a record came from: a request, the agent's judgment, extraction, consolidation, or a shared write.
  */

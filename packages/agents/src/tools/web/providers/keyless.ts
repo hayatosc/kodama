@@ -11,13 +11,13 @@ import { array, count, decodeUtf8, parseJson, readBody, record, sseData, text } 
 import { limitText, normalizeQuery, normalizeUrl } from '../url.ts'
 
 /** Fixed provisional order; no dynamic quality ranking or identity evasion. */
-export const KEYLESS_PROVIDERS = ['exa', 'firecrawl', 'parallel', 'tavily'] as const
+const KEYLESS_PROVIDERS = ['exa', 'firecrawl', 'parallel', 'tavily'] as const
 
 /** Providers with anonymous contracts to be verified by the owner before release. */
 export type KeylessProvider = (typeof KEYLESS_PROVIDERS)[number]
 
 /** Source data before mechanical answer construction. */
-export interface KeylessSource {
+interface KeylessSource {
   url: string
   title: string
   excerpt: string
@@ -57,7 +57,7 @@ function mcpCall(name: string, args: Record<string, unknown>) {
 }
 
 /** Return the single tool result matching `id` from a JSON or SSE MCP response. */
-export function mcpResult(body: string, contentType: string, id = 1): Record<string, unknown> {
+function mcpResult(body: string, contentType: string, id = 1): Record<string, unknown> {
   const events = contentType.toLowerCase().startsWith('text/event-stream')
     ? sseData(body).map(parseJson)
     : [parseJson(body)]
@@ -79,7 +79,7 @@ export function mcpResult(body: string, contentType: string, id = 1): Record<str
 }
 
 /** Read only declared text blocks; arbitrary prose is never searched for URLs. */
-export function mcpText(result: Record<string, unknown>): string {
+function mcpText(result: Record<string, unknown>): string {
   return array(result['content'])
     .map((value) => {
       const block = record(value)

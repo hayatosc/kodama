@@ -166,7 +166,7 @@ export function armRecovery(storage: DurableObjectStorage): Promise<void> {
 }
 
 /** What {@link refreshRecovery} needs from the object. */
-export interface RecoveryRefresh {
+interface RecoveryRefresh {
   harness: Harness
   storage: DurableObjectStorage
   /** Tasks already watched, kept by the object across refreshes. */

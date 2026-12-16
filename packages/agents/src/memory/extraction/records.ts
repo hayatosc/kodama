@@ -24,7 +24,7 @@ function sourceAgentOf(job: MemoryJob, scope: Scope): string {
 }
 
 /** What the caller chooses about a record; ownership and provenance come from the job. */
-export interface RecordArgs {
+interface RecordArgs {
   kind: RecordKind
   content: string
   importance?: number

@@ -245,6 +245,3 @@ export function createLiveWorkspace(
     },
   }
 }
-
-/** The live workspace {@link createLiveWorkspace} returns. */
-export type LiveWorkspace = ReturnType<typeof createLiveWorkspace>

@@ -60,9 +60,6 @@ const metadataSchema = v.looseObject({
   client_id_metadata_document_supported: v.optional(v.boolean(), false),
 })
 
-/** Immutable issuer endpoints presented to the operator before authorization. */
-export type McpOAuthMetadata = v.InferOutput<typeof metadataSchema>
-
 /** Reject missing configuration rather than constructing a callback from a request Host. */
 export function mcpUiOrigin(value: string): string {
   const url = new URL(mcpEndpoint(value))
@@ -259,7 +256,7 @@ export const mcpClientSchema = v.strictObject({
   registration: v.picklist(['preregistered', 'metadata', 'dynamic']),
 })
 /** Client metadata carries no secrets. */
-export type McpOAuthClient = v.InferOutput<typeof mcpClientSchema>
+type McpOAuthClient = v.InferOutput<typeof mcpClientSchema>
 
 /** Prepare client authentication without placing secrets into a URL. */
 export function mcpClientAuthentication(client: McpOAuthClient, secret?: string) {

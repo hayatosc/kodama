@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from 'vite-plus/test'
-import { attributesOf, codeBlockOf, holdsOnlyImage, isIncompleteImage } from './hast.js'
+import { attributesOf, codeBlockOf } from './hast.js'
 import { markdownToHast } from './processor.js'
 import type { Element } from 'hast'
 
@@ -36,14 +36,5 @@ describe('codeBlockOf', () => {
     })
     expect(codeBlockOf(first('```\nplain\n```'))).toEqual({ language: '', code: 'plain' })
     expect(codeBlockOf(first('段落'))).toBeUndefined()
-  })
-})
-
-describe('images', () => {
-  test('a paragraph with only an image, and an image still being written', () => {
-    expect(holdsOnlyImage(first('![alt](https://example.com/a.png)'))).toBe(true)
-    expect(holdsOnlyImage(first('文 ![alt](https://example.com/a.png)'))).toBe(false)
-    const image = first('![alt](streamdown:incomplete-image)').children[0]
-    expect(image?.type === 'element' && isIncompleteImage(image)).toBe(true)
   })
 })

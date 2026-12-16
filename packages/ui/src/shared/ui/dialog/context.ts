@@ -8,7 +8,7 @@
 import { createContext } from 'svelte'
 
 /** Shared by Root, which owns it, and the parts inside it. */
-export type DialogState = {
+type DialogState = {
   /** The <dialog>'s id, which Trigger and Close name in `commandfor`. */
   readonly id: string
   open: boolean

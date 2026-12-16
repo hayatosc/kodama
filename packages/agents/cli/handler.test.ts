@@ -10,8 +10,6 @@ import { waitForAnswer } from '../src/testing/rpc.ts'
 import { commandRequest, toCommand } from './command.ts'
 import { handleCli } from './handler.ts'
 import { decodeEvents, useMockModel } from '../src/testing/rpc.ts'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 
@@ -433,4 +431,48 @@ it('reuses the single installation through authenticated CLI access and resolves
   expect(JSON.stringify(decodeEvents(await sent.text()))).toContain('Hello from Kodama')
   const unknown = await post('snapshot/no-such-agent')
   expect(unknown.status).toBe(400)
+})
+
+it.each([
+  ['a same-length token', 'Bearer test-tokeN'],
+  ['another scheme', 'Basic test-token'],
+  ['no header', undefined],
+])('refuses %s before reading the request', async (_name, authorization) => {
+  const response = await handleCli(
+    new Request('http://localhost/cli/list', {
+      method: 'POST',
+      headers: authorization === undefined ? {} : { authorization },
+    }),
+    'test-token',
+    exports.default,
+    exports.default,
+  )
+  expect(response.status).toBe(401)
+})
+
+it('runs and reads the consistency report, and refuses unknown MCP routes', async () => {
+  const post = (path: string, body?: string) =>
+    handleCli(
+      new Request(`http://localhost/cli/${path}`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-token' },
+        ...(body === undefined ? {} : { body }),
+      }),
+      'test-token',
+      exports.default,
+      exports.default,
+    )
+  const checked = await post('consistency/check')
+  expect(checked.status).toBe(200)
+  expect(await checked.json()).toMatchObject({
+    counts: expect.any(Object),
+    failed: expect.any(Array),
+  })
+  const read = await post('consistency')
+  expect(read.status).toBe(200)
+  // Other files may run a check concurrently; the stored report only has to be one run's report.
+  expect(await read.json()).toMatchObject({ counts: expect.any(Object), failed: expect.any(Array) })
+
+  const unknown = await post('mcp/other', '{}')
+  expect(unknown.status).toBe(404)
 })

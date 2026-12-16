@@ -15,10 +15,7 @@ The Vitest projects use different runtimes rather than different levels of cover
   Unlisted test files default to this project; review their runtime dependencies before
   adding them to the portable list. `src/lib/*.test.ts` covers the portable helper layer.
 
-## Runtime review
-
-The review covered every test file's imports, cases, timers, fixtures and runtime dependencies.
-Tests moved to Node retain their existing assertions and mocks. Production code is unchanged.
+## Which runtime a test needs
 
 | Test concern                                                           | Runtime | Reason                                                                       |
 | ---------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------- |
@@ -51,22 +48,6 @@ real recovery passes with D1 requests, completed transactions, credential and ex
 catalog publication. It verifies all 101 discovered requests and their notice IDs, with no code
 exchange or assignment. Only the completion-notice RPC is mocked to avoid launching model runs;
 adjacent single-request tests exercise durable notice delivery. The batch test has a 30-second timeout.
-
-## Measured full-stack result
-
-The complete review covered 101 test files: 25 now run in Node and 76 in workerd. Twenty
-files moved out of workerd; no test cases or assertions were removed. The full local check
-retained **1,029 passed / 1 skipped**, with TypeScript, lint and formatting passing.
-
-| Configuration                            | Local full-suite wall time |
-| ---------------------------------------- | -------------------------: |
-| Before the review                        |                   430.63 s |
-| Runtime separation only                  |                   393.84 s |
-| Separation plus bounded recovery fixture |                   344.99 s |
-
-This is about a 20% local improvement, not a claimed GitHub-hosted runner result. The Node
-project alone ran its 351 tests in 9.41 seconds. Most remaining time belongs to the genuine
-Workers integration suite; isolation and storage checks were not disabled to reduce it.
 
 ## CI sharding
 
@@ -104,6 +85,12 @@ Before every file, `vitest.setup.ts` removes what the previous file left that th
 - the cached seed in `src/testing/management.ts`.
 
 After each file it restores mocks, global stubs and real timers.
+
+It also imports `@earendil-works/pi-ai/api/openai-responses`. pi-ai otherwise loads the model API
+on the first model request, and under the module runner that import is a Vite fetch from the host.
+On a loaded host it took about 9 to 11 seconds, inside the first test's 10-second answer wait, so
+the first model-driven test of a file timed out and its still-running turn then consumed the next
+test's fetch mock. Do not repeat the import in test files.
 
 `reset()` from `cloudflare:test` is not used, because it leaves SQLite-backed object storage and
 D1 intact. `abortAllDurableObjects()` is not used either: alarms of objects created after it

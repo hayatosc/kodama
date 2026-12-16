@@ -39,7 +39,6 @@ import {
   updateScheduledTaskHop,
   updateScheduledTaskHopAndRule,
 } from '../testing/test-db.repository.ts'
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 
@@ -386,6 +385,61 @@ describe('scheduled dispatch and receipts', () => {
       expect(vi.mocked(fetch).mock.calls).toHaveLength(0)
     },
   )
+
+  it('keeps a recurring schedule active when retries run out or the agent is paused', async () => {
+    await withHarness({}, async (harness, state) => {
+      const local = await openLocalDb(state.storage)
+      const start = Date.now() - 1000
+      insertReservation(
+        local,
+        {
+          sourceTask: 'recurring-outage',
+          sourceEntry: 1,
+          arguments: '{}',
+          instruction: 'Every minute',
+          rule: { kind: 'interval', start, every: 60_000 },
+          nextDue: start,
+        },
+        start - 1,
+      )
+      const fail = (message: string) => async () => {
+        throw new Error(message)
+      }
+      const admit = vi.fn(async () => {})
+      const dispatch = (prepare: () => Promise<void>) =>
+        dispatchSchedules(local, harness, state.storage, (operation) => operation(), prepare, admit)
+      await dispatch(fail('credential_unavailable: credential is busy'))
+      updateScheduledOccurrencesAttemptsRetry(local.sql, { attempts: 4, retryAt: Date.now() - 1 })
+      await dispatch(fail('credential_unavailable: credential is busy'))
+      const afterOutage = listReservations(local).tasks[0]
+      expect(afterOutage).toMatchObject({
+        state: 'active',
+        latest: { outcome: 'admission_retry_exhausted' },
+      })
+      expect(afterOutage?.nextDue).not.toBeNull()
+
+      const paused = insertReservation(
+        local,
+        {
+          sourceTask: 'recurring-paused',
+          sourceEntry: 1,
+          arguments: '{}',
+          instruction: 'Every minute',
+          rule: { kind: 'interval', start, every: 60_000 },
+          nextDue: start,
+        },
+        start - 1,
+      )
+      await dispatch(fail('agent_restricted: external calls are stopped while the agent is paused'))
+      expect(listReservations(local).tasks.find((task) => task.taskId === paused.id)).toMatchObject(
+        {
+          state: 'active',
+          latest: { outcome: 'admission_refused' },
+        },
+      )
+      expect(admit).not.toHaveBeenCalled()
+    })
+  })
 
   it.each([
     'credential_unavailable: credential is busy',

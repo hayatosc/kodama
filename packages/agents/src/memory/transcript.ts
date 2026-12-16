@@ -21,7 +21,7 @@ import type { LocalDb } from '../agent/local-db/local.ts'
 export const TOOL_RESULT_TEXT_LIMIT = 2_000
 
 /** Who an entry's text came from; `summary` is a compaction summary. */
-export type EntryRole =
+type EntryRole =
   | 'user'
   | 'peer'
   | 'event'
@@ -103,7 +103,7 @@ export interface EntryPage {
 /**
  * Where an agent's entries are: live in its harness, or archived in R2 below the pruned boundary.
  */
-export interface EntrySources {
+interface EntrySources {
   agentId: string
   harness: () => Promise<Harness>
   local: () => Promise<LocalDb>

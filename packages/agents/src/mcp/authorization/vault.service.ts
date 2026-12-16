@@ -33,7 +33,7 @@ const binding = {
   expiresAt: v.nullable(v.number()),
 }
 /** Payload validation is independent from Pi's provider credential decoder. */
-export const mcpTokenSchema = v.variant('kind', [
+const mcpTokenSchema = v.variant('kind', [
   v.strictObject({ kind: v.literal('mcp_bearer'), ...binding }),
   v.strictObject({
     kind: v.literal('mcp_oauth'),
@@ -48,8 +48,6 @@ export const mcpTokenSchema = v.variant('kind', [
     clientSecretId: v.optional(v.string()),
   }),
 ])
-/** Only this validated payload may be supplied to the MCP authorization resolver. */
-export type McpToken = v.InferOutput<typeof mcpTokenSchema>
 
 /** Bind a client secret to its exact client and issuer inside the server-bound encrypted payload. */
 export function mcpClientSecretPayload(

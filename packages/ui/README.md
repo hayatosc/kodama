@@ -37,7 +37,8 @@ Format from the repository root with `pnpm format` (Vite+ formats all files incl
    `packages/ui/wrangler.jsonc`. Copy your Zero Trust organization's team domain (from Settings →
    Custom Pages, e.g. `my-team.cloudflareaccess.com`, without `https://` or a path) into
    `vars.ACCESS_TEAM_DOMAIN`. Wrangler publishes these config values over dashboard variables;
-   leaving either empty makes the deployed UI refuse every request.
+   leaving either empty makes the deployed UI refuse every request that runs the Worker. Static
+   assets (the built JavaScript and CSS) are served without running it, so only Access protects them.
 3. Bind the same hostname to **`kodama-ui`**: add a top-level `routes` entry to the UI's
    `wrangler.jsonc`, replacing the example with your hostname:
 
@@ -123,7 +124,8 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   `subscribe` events (Pi's `AgentEvent`) into its conversation, pose, and current activity, and
   `model/live.svelte.ts` keeps every agent's state and the letters in the air.
 - `src/hooks.server.ts` and `src/shared/lib/access.ts`: Cloudflare Access authentication. Every
-  request needs an Access JWT (`Cf-Access-Jwt-Assertion` or the `CF_Authorization` cookie) whose
+  request that runs the Worker (pages, remote functions, `/api/events`; static assets are served
+  without it) needs an Access JWT (`Cf-Access-Jwt-Assertion` or the `CF_Authorization` cookie) whose
   RS256 signature, issuer, audience, and lifetime check out against the team's certs (verified
   with `jose`); the operator it names is `locals.operator`.
 - `src/shared/api/agent-service.ts`: `AgentServiceRpc`, the methods the UI calls, typed with the

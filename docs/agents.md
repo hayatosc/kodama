@@ -348,8 +348,9 @@ rows are never deleted, so an agent ID is never reused.
   millisecond timestamp; ordering within a single millisecond is not guaranteed.
 - `display_name` and `slug`, a unique alias that is never UUID-shaped, can change at any time.
 - `object_name` is the Durable Object name and the storage key of the memory scope, skills, and
-  archive. It equals `agent_id`, except for dedicated agents; a check constraint allows the
-  exception only for `kind = 'dedicated'`. Every object is reached as
+  archive. It equals `agent_id`, except for dedicated agents. No database constraint enforces
+  this: `createAgent` writes `object_name = agent_id`, and admission accepts only
+  `kind = 'working'`. Every object is reached as
   `AGENTS.getByName(object_name)` read from the registry.
 
 `AgentService` admits a call right before it reaches the object
@@ -396,7 +397,9 @@ agent; any other move outside the table is refused with `lifecycle_conflict:`.
 Each move is also guarded by the row version it read (`updated_at`), so a move that read a state the
 agent has since left and come back to changes nothing and decides again from the latest row. Every
 change of an agent's lifecycle state, name, or desired version moves `updated_at` past its previous
-value even when the writer's clock is behind, so no row version is used twice. Confirming the
+value even when the writer's clock is behind, so no row version is used twice. The purge's own
+writes are the exception: they run only while the agent is `deleting`, which every guarded move
+refuses. Confirming the
 object's state (`object_status`) and reporting the applied version do not move it.
 
 The registry records the state each object last confirmed taking (`agents.object_status`). Every
@@ -1144,16 +1147,17 @@ before domain dispatch. Pruning performs one bounded slice per wake, and the mem
 starts a coalesced drain without waiting for model completion. Platform alarm retries are a fallback,
 not the sole guarantee of another wake:
 
-| Purpose    | Meaning                                                                    |
-| ---------- | -------------------------------------------------------------------------- |
-| `recovery` | resume Pi's scheduler after eviction while work is pending                 |
-| `schedule` | reconcile reservations and admit a bounded batch of due inputs             |
-| `inbox`    | drain `kodama_event_inbox`, retry transient failures, and prune aged items |
-| `outbox`   | flush paced `send_outbox` notifications after the coalesce window expires  |
-| `contact`  | retry peer delivery, collect receipts, acknowledge and expire results      |
-| `extract`  | hand new entries to the memory agent after 10 minutes idle                 |
-| `prune`    | archive and delete old entries when storage is over its threshold          |
-| `jobs`     | the memory agent's job runner                                              |
+| Purpose     | Meaning                                                                    |
+| ----------- | -------------------------------------------------------------------------- |
+| `recovery`  | resume Pi's scheduler after eviction while work is pending                 |
+| `schedule`  | reconcile reservations and admit a bounded batch of due inputs             |
+| `inbox`     | drain `kodama_event_inbox`, retry transient failures, and prune aged items |
+| `outbox`    | flush paced `send_outbox` notifications after the coalesce window expires  |
+| `contact`   | retry peer delivery, collect receipts, acknowledge and expire results      |
+| `extract`   | hand new entries to the memory agent after 10 minutes idle                 |
+| `prune`     | archive and delete old entries when storage is over its threshold          |
+| `jobs`      | the memory agent's job runner                                              |
+| `artifacts` | collect interrupted uploads, expired artifacts and failed deletes          |
 
 The same file keeps the `recovery` purpose set while Pi has
 runnable tasks. The alarm is armed before input is admitted, which covers the window between
@@ -1184,7 +1188,7 @@ provides a fast-ack ingestion boundary backed by object-local SQLite (`kodama_ev
 
 - `ingestEvent` persists the event inside `#serial` and arms the `inbox` alarm purpose without
   awaiting Pi admission, D1 revision catch-up, or OAuth refresh. Duplicate `requestId` values return
-  the first queued row (`queued: true`, same `eventId`).
+  the first row's `eventId`; `queued` is true only while that row still waits for dispatch.
 - On the `inbox` alarm (or immediately when Pi transitions idle), `dispatchInbox` reads up to 10 due
   rows ordered by `(createdAt, id)`. An existing Pi receipt for a caller's `requestId` settles only
   its matching row. Dispatch coalesces contiguous remaining events sharing both `sessionMode` and
@@ -1272,7 +1276,9 @@ boundary, so a later refusal or retry limit cannot turn uncertain acceptance int
 Confirmed pre-admission transient failures retry with exponential backoff (60 seconds to one hour),
 stopping after five attempts; permanent refusal stops immediately. Uncertain admission retries without
 that terminal cutoff. Current lifecycle, tool policy, credentials, and storage checks still apply.
-Accepted model failure settles that occurrence, not the recurring definition. `submitted` means
+Accepted model failure settles that occurrence, not the recurring definition; so do exhausted
+pre-admission retries and refusals while the agent is paused or archived. Only a refusal that
+applies to the definition itself (tool disabled, agent removed, credential revoked) ends it. `submitted` means
 accepted, not successful.
 
 Creation replays use the durable tool-task identity and canonical arguments before revalidating dates
@@ -1481,8 +1487,8 @@ Tests use Vitest with the Cloudflare plugin, so they run inside workerd with rea
 SQLite, D1, R2, eviction, and alarms. Only the external model request is mocked, and no API key is
 needed. `vitest.worker.config.ts` reads the SQL migrations of both D1 databases and Durable Object
 local storage, computing expected column snapshots in SQLite so tests fail when migrated schemas
-differ. `vitest.config.ts` runs this project alongside a Node project for the CLI
-entrypoint and token filesystem tests. Both projects run with `pnpm check` and share the Istanbul
+differ. `vitest.config.ts` runs this project alongside a Node project for portable unit tests and
+the native CLI tests (the list is in `vitest.node.config.ts`; see [testing.md](testing.md)). Both projects run with `pnpm check` and share the Istanbul
 coverage report from `pnpm test:coverage`. The entrypoint tests mock token access and HTTP transport,
 not argument parsing or stream output; the token tests use temporary directories and remove them.
 
@@ -1554,8 +1560,8 @@ From `packages/agents`:
 
 The Worker exports one Durable Object class, `Agent`, with SQLite storage, bound as `AGENTS`; the
 memory agent is an object of it (see [Dedicated agents](#dedicated-agents)). It also exports the
-single default entrypoint `AgentService` for conversation and management RPC. Its cron trigger (`17 3 * * *`, UTC) reconciles configuration
-versions, ingests usage from registered objects, then runs the daily memory consolidation. `workersDev` is disabled.
+single default entrypoint `AgentService` for conversation and management RPC. Its cron trigger (`17 3 * * *`, UTC)
+reconciles configuration versions, ingests usage, purges deleted agents past their grace period, forgets expired subscription logins, checks consistency, recovers MCP authorizations and registrations, then runs the memory consolidation (`AgentService.scheduled` in `src/index.ts`). `workersDev` is disabled.
 This repository uses `cf`, `cloudflare.config.ts`, and the Cloudflare Vite plugin; Wrangler is only
 a transitive dependency.
 

@@ -265,7 +265,7 @@ async function notifySource(ctx: MemoryAgentContext, job: MemoryJob): Promise<vo
 }
 
 /** What one model job needs. */
-export interface ModelJobDeps {
+interface ModelJobDeps {
   harness: Harness
   admit: (draft: SubmissionDraft) => Promise<Submission>
   db: MemoryDb
@@ -282,7 +282,7 @@ export interface ModelJobDeps {
  * context. A resumed attempt finds its submission by request ID and waits for it instead of
  * submitting again.
  */
-export async function runModelJob(
+async function runModelJob(
   deps: ModelJobDeps,
   row: JobRow,
   job: MemoryJob,

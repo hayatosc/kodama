@@ -6,6 +6,7 @@ import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { record } from '../../tools/web/stream.ts'
 import { mcpToken } from '../authorization/vault.service.ts'
+import { mcpEndpoint } from '../connection/transport.ts'
 import {
   mcpCatalogTools,
   mcpCommit,
@@ -39,11 +40,7 @@ import type { McpRequestRow } from './requests.repository.ts'
 import { assignMcp, discoverMcp } from './servers.service.ts'
 
 /** A request is scoped to its source agent and conversation, not merely its identifier. */
-export async function mcpChatRequest(
-  call: ManagementCall,
-  evidence: McpEvidence,
-  serverId?: string,
-) {
+async function mcpChatRequest(call: ManagementCall, evidence: McpEvidence, serverId?: string) {
   return findMcpRequestLatestCreated(
     call.db,
     evidence.sourceAgentId,
@@ -97,7 +94,7 @@ export async function completeMcpRegistration(
 }
 
 /** Deliver a terminal notice without making a committed authentication depend on inbox availability. */
-export async function deliverMcpRegistrationNotice(
+async function deliverMcpRegistrationNotice(
   call: ManagementCall,
   request: Pick<McpRequestRow, 'sourceAgentId' | 'requestId'>,
 ) {
@@ -289,6 +286,20 @@ export async function readMcpChatStatus(
   return proposal({ db }, request, input)
 }
 
+/**
+ * The model copies the endpoint as the operator typed it, while the instruction stores it
+ * normalized (`https://Host` becomes `https://host/`); compare both in normalized form. An endpoint
+ * that does not normalize matches nothing.
+ */
+function modelEndpoint(endpoint: string | undefined): string | null | undefined {
+  if (endpoint === undefined) return undefined
+  try {
+    return mcpEndpoint(endpoint)
+  } catch {
+    return null
+  }
+}
+
 /** Invoked only after the host verifies the still-running operator input receipts. */
 export async function chatMcp(
   call: ManagementCall,
@@ -305,7 +316,7 @@ export async function chatMcp(
       !intent ||
       intent.instruction.operation !== 'register' ||
       intent.instruction.name !== input.name ||
-      intent.instruction.endpoint !== input.endpoint
+      intent.instruction.endpoint !== modelEndpoint(input.endpoint)
     )
       throw new Error('mcp_intent_required')
     const instruction = intent.instruction

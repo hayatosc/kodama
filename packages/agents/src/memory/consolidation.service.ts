@@ -23,7 +23,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** How long ledger rows and revision claims are kept. */
 export const LEDGER_RETENTION_MS = 90 * DAY_MS
 /** How long settled jobs are kept in the memory agent's queue. */
-export const SETTLED_JOB_RETENTION_MS = 30 * DAY_MS
+const SETTLED_JOB_RETENTION_MS = 30 * DAY_MS
 /** Bound daily retention work per table; any remaining expired rows wait for the next run. */
 const RETENTION_BATCHES_PER_DAY = 20
 
@@ -39,7 +39,7 @@ export interface ConsolidationCursor {
 }
 
 /** What the daily consolidation needs from the memory agent. */
-export interface DailyConsolidationDeps {
+interface DailyConsolidationDeps {
   db: MemoryDb
   cleanupRequiredOverrides: (runId: string, now: number) => Promise<void>
   /** Remove settled jobs older than the time given. */

@@ -28,7 +28,7 @@ import {
 } from '../agent/local-db/artifacts.repository.ts'
 
 /** Persist the next cleanup wake before starting an operation with external effects. */
-export type ArtifactWake = (at: number | undefined) => Promise<void>
+type ArtifactWake = (at: number | undefined) => Promise<void>
 
 function prefix(owner: string): string {
   return `artifacts/${encodeURIComponent(owner)}/`

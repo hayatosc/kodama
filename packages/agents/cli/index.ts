@@ -18,7 +18,7 @@ import { readMcpInput } from './mcp-input.ts'
 import { loginMcp, openMcpBrowser } from './mcp-login.ts'
 import { LOCAL_WORKER_URL } from './command.ts'
 import { readLocalToken } from './token.ts'
-import { printStream } from './stream.ts'
+import { printStream, terminalSafe } from './stream.ts'
 
 async function main(): Promise<void> {
   let args
@@ -55,6 +55,7 @@ async function main(): Promise<void> {
             method: 'POST',
             headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify(input),
+            redirect: 'error',
             signal: AbortSignal.timeout(30_000),
           })
           if (!response.ok)
@@ -66,7 +67,7 @@ async function main(): Promise<void> {
         open: openMcpBrowser,
         notify: (message) => console.error(message),
       })
-      console.log(JSON.stringify(result, null, 2))
+      console.log(terminalSafe(JSON.stringify(result, null, 2)))
       return
     } finally {
       process.off('SIGINT', cancel)
@@ -82,6 +83,9 @@ async function main(): Promise<void> {
       throw new Error('Pipe MCP request JSON on stdin; secrets must not be arguments')
     credentialJson = await readMcpInput(process.stdin)
   }
+  // Typed keys would echo on screen and stay in the terminal's scrollback.
+  if (command.action === 'dev/seed-credentials' && process.stdin.isTTY)
+    throw new Error('Pipe the provider keys JSON on stdin; interactive key input is disabled.')
   if (command.action === 'credentials/add') {
     if (!command.keyFromEnv && process.stdin.isTTY)
       throw new Error(
@@ -178,7 +182,7 @@ async function main(): Promise<void> {
       throw new Error(
         `Credential operation failed (${response.status}); check the local Worker, KEK and input.`,
       )
-    throw new Error(`RPC failed (${response.status}): ${await response.text()}`)
+    throw new Error(`RPC failed (${response.status}): ${terminalSafe(await response.text())}`)
   }
   if (command.action === 'artifact-download') {
     const bytes = new Uint8Array(await response.arrayBuffer())
@@ -188,14 +192,15 @@ async function main(): Promise<void> {
     return
   }
   if (command.action !== 'send') {
-    console.log(JSON.stringify(await response.json(), null, 2))
+    // JSON escapes only C0 controls; model text can still carry C1 and bidi controls.
+    console.log(terminalSafe(JSON.stringify(await response.json(), null, 2)))
     return
   }
   if (!response.body) throw new Error('Missing agent response stream')
   await printStream(
     response.body,
     (text) => {
-      process.stdout.write(text)
+      process.stdout.write(terminalSafe(text))
     },
     command.events,
   )
@@ -205,6 +210,6 @@ async function main(): Promise<void> {
 try {
   await main()
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error))
+  console.error(terminalSafe(error instanceof Error ? error.message : String(error)))
   process.exitCode = 1
 }

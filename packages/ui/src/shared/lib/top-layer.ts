@@ -105,7 +105,7 @@ export function closeOnBackdrop(
 }
 
 /** Where a popover sits relative to its trigger. */
-export type Placement = 'below-start' | 'below-center' | 'below-end' | 'above-center'
+type Placement = 'below-start' | 'below-center' | 'below-end' | 'above-center'
 
 /**
  * Places an open popover by its trigger with fixed coordinates, for browsers without anchor

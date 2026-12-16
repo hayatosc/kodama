@@ -13,5 +13,7 @@ SELECT
   updated_at AS updatedAt
 FROM agents
 WHERE agent_id > :cursor
+  AND status <> 'deleted'
+  AND (purge_state IS NULL OR purge_state NOT IN ('object', 'done'))
 ORDER BY agent_id ASC
 LIMIT :limit;

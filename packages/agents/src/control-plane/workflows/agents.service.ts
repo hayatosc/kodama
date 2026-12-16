@@ -105,7 +105,7 @@ async function storedProvider(call: ManagementCall, agentId: string, version: nu
  * Push one version to the agent's object and record what it applied. The registry write is the
  * commitment; a lost or failed push is applied later, when the object opens or at reconciliation.
  */
-export async function pushVersion(
+async function pushVersion(
   env: ManagementEnv,
   db: ManagementDb,
   row: Pick<AgentRow, 'agentId' | 'objectName' | 'appliedVersion'>,

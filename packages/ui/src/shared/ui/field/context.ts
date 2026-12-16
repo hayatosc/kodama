@@ -10,7 +10,7 @@ import { getContext, setContext } from 'svelte'
 const key = Symbol('field')
 
 /** Shared by Field.Root, which owns it, and the parts and controls inside it. */
-export type FieldState = {
+type FieldState = {
   /** The base of the ids: the control is `${id}-control`. */
   readonly id: string
   /** Set by Field.Root; controls mark themselves invalid while it is true. */
@@ -32,7 +32,7 @@ export function getFieldState(): FieldState | undefined {
 }
 
 /** The ids and ARIA states a control takes from its field. */
-export type FieldControlAttributes = {
+type FieldControlAttributes = {
   id: string | undefined
   'aria-describedby': string | undefined
   'aria-invalid': boolean | 'true' | 'false' | 'grammar' | 'spelling' | undefined

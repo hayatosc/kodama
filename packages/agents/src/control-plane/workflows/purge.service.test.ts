@@ -60,8 +60,6 @@ import { agentR2Prefixes, continuePurge, purgeAgent, purgeAgents } from './purge
 import { aggregateUsage } from './usage.service.ts'
 import { ingestUsage, usageCheckpoint } from '../usage.service.ts'
 import { usageRecord } from '../../testing/usage.ts'
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 beforeAll(seedOnce)
 afterEach(() => vi.restoreAllMocks())

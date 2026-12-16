@@ -21,7 +21,7 @@ export type DropdownMenuState = {
 export const [getDropdownMenuState, setDropdownMenuState] = createContext<DropdownMenuState>()
 
 /** Shared by RadioGroup with its RadioItems. */
-export type DropdownMenuRadioState = {
+type DropdownMenuRadioState = {
   value: string
 }
 

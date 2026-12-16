@@ -34,7 +34,7 @@ import type { MemoryJob } from '../../../memory/jobs.ts'
  * The memory agent's initial model: `MEMORY_MODEL_*`, or the default model when they are empty. Only
  * the seed's version 1 and a new object read it; afterwards the registry's versions decide.
  */
-export function memoryModel(env: MemoryModelEnv): { provider: string; modelId: string } {
+function memoryModel(env: MemoryModelEnv): { provider: string; modelId: string } {
   return {
     provider: env.MEMORY_MODEL_PROVIDER || env.DEFAULT_MODEL_PROVIDER,
     modelId: env.MEMORY_MODEL_ID || env.DEFAULT_MODEL_ID,
@@ -120,7 +120,7 @@ export function createMemoryAgentTools(deps: MemoryJobDeps): ToolRegistration[] 
 }
 
 /** The memory agent's instructions. */
-export const MEMORY_SYSTEM_PROMPT = `You keep the long-term memory of the Kodama agents. Each message is one job. Do the job with your tools, then answer with one short line that says what you did.
+const MEMORY_SYSTEM_PROMPT = `You keep the long-term memory of the Kodama agents. Each message is one job. Do the job with your tools, then answer with one short line that says what you did.
 
 Records have a kind:
 - fact: something durable and true about the work, the project, or the environment.

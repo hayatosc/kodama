@@ -30,8 +30,6 @@ import * as working from './working.ts'
 
 // The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -365,5 +363,34 @@ describe('working memory tools', () => {
       },
     )
     expect(JSON.stringify(tool.parameters)).not.toContain('"archived"')
+  })
+
+  it('lists active and completed checkpoints when task_read has no slug', async () => {
+    const agentId = await newAgentId()
+    const empty = scriptedTurn([{ name: 'task_read', arguments: {} }])
+    await say(agentId, 'task-list-empty', 'Any tasks?')
+    expect(empty.at(-1)).toContain('No task checkpoints.')
+
+    const checkpoint = (slug: string, status: string) => ({
+      name: 'task_write',
+      arguments: {
+        slug,
+        title: `Task ${slug}`,
+        status,
+        summary: `${slug} summary`,
+        body: 'Notes.',
+      },
+    })
+    const listed = scriptedTurn([
+      checkpoint('open-task', 'in_progress'),
+      checkpoint('done-task', 'completed'),
+      { name: 'task_read', arguments: {} },
+    ])
+    await say(agentId, 'task-list', 'Record both tasks, then list them')
+    const listing = listed.at(-1) ?? ''
+    expect(listing).toContain(
+      '- [in_progress] open-task (rev 1): Task open-task — open-task summary',
+    )
+    expect(listing).toContain('- [completed] done-task (rev 1): Task done-task — done-task summary')
   })
 })

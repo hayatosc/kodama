@@ -10,6 +10,7 @@ import { AccessError, authenticate } from '#shared/lib/access.js'
 import { accessSettings } from '#shared/server/agent-service.server.js'
 import type { Handle } from '@sveltejs/kit/hooks'
 
+/** Rejects requests without a valid Access token, then resolves them with the operator in `locals`. */
 export const handle: Handle = async ({ event, resolve }) => {
   try {
     event.locals.operator = await authenticate(event.request, accessSettings(), { dev })

@@ -13,7 +13,7 @@ import type { Attachment } from 'svelte/attachments'
 export const CHECKED_CLOSE_DELAY = 300
 
 /** Whether the browser has native focusgroup, which moves focus with the arrow keys. */
-export function supportsFocusgroup(): boolean {
+function supportsFocusgroup(): boolean {
   return typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype
 }
 
@@ -21,7 +21,7 @@ export function supportsFocusgroup(): boolean {
  * The items of a menu's focusgroup, in order. Items marked aria-disabled stay in, as they do in
  * native focusgroup; only natively disabled buttons, which cannot take focus, are left out.
  */
-export function menuItems(group: Element): HTMLButtonElement[] {
+function menuItems(group: Element): HTMLButtonElement[] {
   return [...group.querySelectorAll('button')].filter(
     (item) => item.closest('[focusgroup]') === group && !item.disabled,
   )

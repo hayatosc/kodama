@@ -30,7 +30,7 @@ const LEASE_MS = 30_000
 const REFRESH_PERSIST_MS = 5_000
 
 /** Safe identity of the credential actually selected by this invocation. */
-export type CredentialSelection = { credentialId: string; kind: 'api_key' | 'oauth_subscription' }
+type CredentialSelection = { credentialId: string; kind: 'api_key' | 'oauth_subscription' }
 
 /** Persist selection before a secret is released to model authentication. */
 export type ObserveCredential = (selection: CredentialSelection) => void

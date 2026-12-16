@@ -23,7 +23,7 @@ const contactResultSchema = v.object({
 })
 
 /** Immutable sender identity and recoverable delivery progress. */
-export interface ContactRequest {
+interface ContactRequest {
   id: string
   sourceTask: string
   sourceEntry: number
@@ -43,7 +43,7 @@ export interface ContactRequest {
 }
 
 /** A receiver admission fence; submissionId zero means acceptance must be recovered from Pi. */
-export interface ContactReceipt {
+interface ContactReceipt {
   senderAgentId: string
   requestId: string
   submissionId: number

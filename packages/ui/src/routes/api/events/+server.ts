@@ -10,6 +10,7 @@ import { agentService } from '#shared/server/agent-service.server.js'
 import { mergeAgentEvents } from '#shared/server/events.server.js'
 import type { RequestHandler } from './$types'
 
+/** Streams the merged events of every readable working agent. */
 export const GET: RequestHandler = async () => {
   const service = agentService()
   const agents = (await service.listAgents({ kind: 'working' })).filter((agent) =>

@@ -137,6 +137,14 @@ describe('fetchPage', () => {
       'One\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix',
     )
   })
+  it('breaks lines at void <br> elements', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('<body><article><p>a<br>b<br/>c</p></article></body>', {
+        headers: { 'content-type': 'text/html' },
+      }),
+    )
+    expect((await fetchPage('https://example.org/')).text).toBe('a\nb\nc')
+  })
   it('never sends after cancellation', async () => {
     const request = vi.spyOn(globalThis, 'fetch')
     await expect(fetchPage('https://example.org/', 1_000, AbortSignal.abort())).rejects.toThrow()

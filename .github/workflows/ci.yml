@@ -41,6 +41,8 @@ jobs:
         run: pnpm lint
       - name: Check formatting
         run: pnpm format:check
+      - name: Check repository policy
+        run: pnpm policy
       - name: Build agents
         working-directory: packages/agents
         run: pnpm build

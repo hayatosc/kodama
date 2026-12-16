@@ -85,6 +85,13 @@ async function agentIdOf(management: Management, ref: string): Promise<string> {
   return (await management.resolveAgent(ref)).agentId
 }
 
+function sameSecret(given: string, expected: string): boolean {
+  const encoder = new TextEncoder()
+  const a = encoder.encode(given)
+  const b = encoder.encode(expected)
+  return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b)
+}
+
 /** Development-only HTTP adapter; service methods deliver through Durable Object RPC. */
 export async function handleCli(
   request: Request,
@@ -92,7 +99,7 @@ export async function handleCli(
   service: Service,
   management: Management & Partial<Pick<AgentService, 'mcpManage' | 'mcpAuth'>>,
 ): Promise<Response> {
-  if (!token || request.headers.get('authorization') !== `Bearer ${token}`) {
+  if (!token || !sameSecret(request.headers.get('authorization') ?? '', `Bearer ${token}`)) {
     return new Response('Unauthorized', { status: 401 })
   }
   if (request.method !== 'POST') return new Response('Use POST', { status: 405 })

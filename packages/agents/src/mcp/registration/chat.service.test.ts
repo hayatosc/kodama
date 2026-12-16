@@ -30,6 +30,7 @@ import {
   readMcpChatStatus,
   recoverMcpRegistrations,
 } from './chat.service.ts'
+import { parseMcpInstruction } from './chat-tool.ts'
 import { rememberMcpIntent } from './intents.service.ts'
 import {
   findMcpRequestById,
@@ -922,5 +923,36 @@ it('keeps OAuth completion committed between the terminal read and expiry sweep 
   expect(fetcher.mock.calls.every(([url]) => url === server?.endpoint)).toBe(true)
   expect(await listMcpAssignmentsByAgent(management, { agentId: evidence.sourceAgentId })).toEqual(
     [],
+  )
+})
+
+it('matches the endpoint the model copies from the operator before normalization', async () => {
+  const { call, evidence } = await fixture()
+  const name = uuidv7()
+  const typed = `https://${uuidv7().toUpperCase()}.example.com`
+  const instruction = parseMcpInstruction(`/mcp register ${name} ${typed}`)
+  if (instruction?.operation !== 'register') throw new Error('Missing instruction')
+  // The stored instruction is normalized (lower-case host, root path); the model echoes the text.
+  expect(instruction.endpoint).not.toBe(typed)
+  const intent = await rememberMcpIntent(management, evidence, instruction)
+  const asTyped = { operation: 'register', name, endpoint: typed } as const
+  await expect(
+    chatMcp(
+      call,
+      env.CREDENTIAL_KEK_V1,
+      '',
+      evidence,
+      { ...asTyped, endpoint: 'not a url' },
+      intent,
+    ),
+  ).rejects.toThrow('mcp_intent_required')
+  await chatMcp(call, env.CREDENTIAL_KEK_V1, '', evidence, asTyped, intent)
+  const [request] = await listMcpRequestsBySourceAgent(management, {
+    sourceAgentId: evidence.sourceAgentId,
+  })
+  expect(request?.serverId).toBeTruthy()
+  if (!request?.serverId) throw new Error('Missing request')
+  expect((await findMcpServerById(management, request.serverId))?.endpoint).toBe(
+    instruction.endpoint,
   )
 })

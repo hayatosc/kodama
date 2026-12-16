@@ -38,8 +38,6 @@ import {
   updateReopenRunningMemoryJobRaw,
 } from '../../../testing/test-db.repository.ts'
 import { waitForAnswer } from '../../../testing/rpc.ts'
-// Load the provider before RPC calls so Vite's module fetch is outside a short-lived DO request.
-import '@earendil-works/pi-ai/api/openai-responses'
 import { management, newAgentId, seedOnce } from '../../../testing/management.ts'
 
 // The memory agent needs the seeded installation and its credentials.

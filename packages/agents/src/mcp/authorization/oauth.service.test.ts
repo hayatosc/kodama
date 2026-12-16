@@ -1094,6 +1094,52 @@ describe('MCP OAuth transactions', () => {
     },
   )
 
+  it('keeps the grant when the refresh fails in storage before anything is sent', async () => {
+    const { server, fetcher, credentialId } = await connectedFixture()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+    vi.spyOn(vaultService, 'mcpClientSecret').mockRejectedValueOnce(
+      new Error('D1_ERROR: Network connection lost.'),
+    )
+    const authorize = () =>
+      authorizeMcp(
+        management,
+        kek,
+        server.serverId,
+        credentialId,
+        server.endpoint,
+        new AbortController().signal,
+      )
+    await expect(authorize()).rejects.toThrow('mcp_unavailable')
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+    expect(await findCredentialById(management, credentialId)).toMatchObject({
+      status: 'active',
+      leaseId: null,
+    })
+    await expect(authorize()).resolves.toMatchObject({ revision: 2 })
+  })
+
+  it('still requires reauthentication when the stored client secret is unreadable', async () => {
+    const { server, fetcher, credentialId } = await connectedFixture()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+    vi.spyOn(vaultService, 'mcpClientSecret').mockRejectedValueOnce(
+      new SyntaxError('Unexpected token'),
+    )
+    await expect(
+      authorizeMcp(
+        management,
+        kek,
+        server.serverId,
+        credentialId,
+        server.endpoint,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('mcp_reauth_required')
+    expect(tokenCalls(fetcher.mock.calls)).toHaveLength(1)
+    expect(await findCredentialById(management, credentialId)).toMatchObject({
+      status: 'needs_reauth',
+    })
+  })
+
   it.each(unusableTokenResponses)(
     'does not save or replay a refresh with HTTP $status and expires_in=$expiresIn',
     async ({ status, expiresIn }) => {

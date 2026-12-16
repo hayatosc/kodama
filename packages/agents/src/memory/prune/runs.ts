@@ -61,6 +61,15 @@ export const PRUNE_RETRY_MS = 10 * 60_000
 
 /** The object's limits: the defaults, lowered by its stored override if it has one. */
 export async function pruneLimits(storage: DurableObjectStorage): Promise<PruneLimits> {
-  const stored = v.safeParse(limitsSchema, await storage.get(PRUNE_LIMITS_KEY))
-  return { ...DEFAULT_PRUNE_LIMITS, ...(stored.success ? stored.output : {}) }
+  const parsed = v.safeParse(limitsSchema, await storage.get(PRUNE_LIMITS_KEY))
+  const stored = parsed.success ? parsed.output : {}
+  // The defaults keep one run within the object's memory and CPU limits, so they are ceilings.
+  return {
+    thresholdBytes: Math.min(
+      DEFAULT_PRUNE_LIMITS.thresholdBytes,
+      stored.thresholdBytes ?? Infinity,
+    ),
+    hardBytes: Math.min(DEFAULT_PRUNE_LIMITS.hardBytes, stored.hardBytes ?? Infinity),
+    runBytes: Math.min(DEFAULT_PRUNE_LIMITS.runBytes, stored.runBytes ?? Infinity),
+  }
 }

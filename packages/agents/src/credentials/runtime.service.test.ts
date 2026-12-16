@@ -12,7 +12,6 @@ import { modelResponse, waitForAnswer } from '../testing/rpc.ts'
 import { putCredential } from './management.service.ts'
 import { agentCredentialStore } from './runtime.service.ts'
 import { findCredentialById } from './vault.repository.ts'
-import '@earendil-works/pi-ai/api/openai-responses'
 
 const db = managementDb(env.MANAGEMENT_DB)
 afterEach(() => vi.restoreAllMocks())

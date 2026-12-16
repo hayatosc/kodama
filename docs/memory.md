@@ -286,21 +286,21 @@ in `src/memory/consolidation.service.ts`, backed by `src/memory/store/maintenanc
 
 The memory agent's tools are registered only in its own harness, so working agents never get them:
 
-| Tool                | Jobs                      | Effect                                                        |
-| ------------------- | ------------------------- | ------------------------------------------------------------- |
-| `memory_search`     | all model jobs            | search the job's scope and `shared:global`; ids and revisions |
-| `memory_write`      | all model jobs            | write a new record                                            |
-| `memory_supersede`  | all model jobs            | replace an active record named by id and revision             |
-| `memory_invalidate` | all model jobs            | mark an active record as no longer true                       |
-| `memory_decline`    | all model jobs            | decline the job's candidate, with the reason                  |
-| `read_entries`      | `extract`                 | page through the source agent's entries after the checkpoint  |
-| `finish_extraction` | `extract`                 | advance the checkpoint through the last entry covered         |
-| `list_records`      | `consolidate`             | the scope's active records, by kind and then most used        |
-| `list_skills`       | `consolidate` of an agent | the agent's skills with status and revision                   |
-| `read_skill`        | `consolidate` of an agent | the body and evidence of one skill                            |
-| `skill_write`       | `consolidate` of an agent | create or overwrite a skill                                   |
-| `skill_archive`     | `consolidate` of an agent | archive or restore a skill                                    |
-| `shared_write`      | `consolidate`             | write a shared record, checked first                          |
+| Tool                | Jobs                      | Effect                                                                                                                              |
+| ------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `memory_search`     | all model jobs            | consolidate: the job's scope and `shared:global`; other jobs: what the source agent can read, with its overrides; ids and revisions |
+| `memory_write`      | all model jobs            | write a new record                                                                                                                  |
+| `memory_supersede`  | all model jobs            | replace an active record named by id and revision                                                                                   |
+| `memory_invalidate` | all model jobs            | mark an active record as no longer true                                                                                             |
+| `memory_decline`    | all model jobs            | decline the job's candidate, with the reason                                                                                        |
+| `read_entries`      | `extract`                 | page through the source agent's entries after the checkpoint                                                                        |
+| `finish_extraction` | `extract`                 | advance the checkpoint through the last entry covered                                                                               |
+| `list_records`      | `consolidate`             | the scope's active records, by kind and then most used                                                                              |
+| `list_skills`       | `consolidate` of an agent | the agent's skills with status and revision                                                                                         |
+| `read_skill`        | `consolidate` of an agent | the body and evidence of one skill                                                                                                  |
+| `skill_write`       | `consolidate` of an agent | create or overwrite a skill                                                                                                         |
+| `skill_archive`     | `consolidate` of an agent | archive or restore a skill                                                                                                          |
+| `shared_write`      | `consolidate`             | write a shared record, checked first                                                                                                |
 
 Each writing tool applies its change as an operation (see [Applying a write](#applying-a-write)).
 During a `consolidate` job of a shared scope, every record write but a decline is refused, so that
@@ -507,6 +507,8 @@ three sections, each with a separate character budget for its bullet lines:
 
 The renderer omits empty sections. Static headers and the introductory line are outside these
 budgets; no timestamps or utilization labels are added.
+A record longer than its whole section budget is cut to the space left, with a note that
+`memory_search` has the rest, rather than left out.
 
 The agent object stores four things in `kodama_always_loaded`:
 
@@ -796,7 +798,7 @@ tool tells the memory agent why. Shared records are never rewritten in place.
 | job retries                        | 1 minute, 10 minutes, 1 hour                                                           | `src/agent/dedicated/memory/runner.ts`          |
 | job attempt time limit             | 15 minutes                                                                             | `src/agent/dedicated/memory/runner.ts`          |
 | job starvation limit               | 1 hour past its due time                                                               | `src/agent/local-db/memory-jobs.repository.ts`  |
-| consolidation job size             | one scope, 200 records; 200 scopes a day                                               | `consolidation.service.ts`                      |
+| consolidation job size             | one scope, 200 records; 200 scopes a day                                               | `store/maintenance.repository.ts`               |
 | ledger and claim retention         | 90 days                                                                                | `consolidation.service.ts`                      |
 | settled job retention              | 30 days                                                                                | `consolidation.service.ts`                      |
 | pruning threshold / hard limit     | 1 GiB / 8 GiB                                                                          | `prune/runs.ts`                                 |

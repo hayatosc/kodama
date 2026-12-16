@@ -150,7 +150,7 @@ function declarationPathFor(sqlFile: string): string {
  * Rebuild `.reylo/typecheck.sqlite` when schemas change and emit `.d.sql.ts` mirrors for all
  * `.sql` query files under `src/` and `cli/`.
  */
-export async function prepareReylo(): Promise<void> {
+async function prepareReylo(): Promise<void> {
   const schemaChanged = rebuildTypecheckDb()
   const queryFiles = [
     ...listSqlFiles(join(packageRoot, 'src')),

@@ -33,7 +33,7 @@ export type TurnItem =
   | { kind: 'tool'; key: string; toolCallId: string; name: string; args: ToolArgs }
 
 /** How a tool call stands, from its events and its result entry. */
-export type ToolProgress = {
+type ToolProgress = {
   state: ToolCallState
   /** The result's text, once it has one. */
   result: string
@@ -49,7 +49,7 @@ export type ToolProgress = {
 export type Outcome = { status: 'done' } | { status: 'unanswered'; reason: string }
 
 /** A pose held for a moment after an event, such as `happy` after a tool returns. */
-export type Flash = { look: Omit<AgentLook, 'color'>; until: number }
+type Flash = { look: Omit<AgentLook, 'color'>; until: number }
 
 /** One agent's live state. */
 export type AgentLive = {
@@ -116,7 +116,7 @@ function dataString(entry: EntryRecord, key: string): string {
 }
 
 /** The conversation items an entry adds; bookkeeping entries add none. */
-export function itemsOf(entry: EntryRecord): TurnItem[] {
+function itemsOf(entry: EntryRecord): TurnItem[] {
   const key = `e${entry.id}`
   const message = firstMessage(entry)
   switch (entry.kind) {

@@ -34,8 +34,6 @@ import {
   PENDING_CONFIG_KEY,
 } from './config-apply.ts'
 import { withHarness } from '../../testing/harness.ts'
-// Load the provider outside short-lived DO requests.
-import '@earendil-works/pi-ai/api/openai-responses'
 
 afterEach(() => vi.restoreAllMocks())
 

@@ -15,7 +15,6 @@ import * as audit from '../control-plane/audit.service.ts'
 import { classifyToolRisk } from './permissions.service.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
 import { setAlarm } from './runtime/alarms.ts'
-import '@earendil-works/pi-ai/api/openai-responses'
 
 useMockModel()
 

@@ -8,7 +8,7 @@ import { createContext } from 'svelte'
 import type { ToggleSize, ToggleVariant } from '../toggle/variants.js'
 
 /** Shared by ToggleGroup.Root with its items. */
-export type ToggleGroupState = {
+type ToggleGroupState = {
   isPressed(value: string): boolean
   press(value: string): void
   readonly variant: ToggleVariant
