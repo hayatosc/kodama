@@ -53,6 +53,8 @@ type Flash = { look: Omit<AgentLook, 'color'>; until: number }
 
 /** One agent's live state. */
 export type AgentLive = {
+  /** Whether a snapshot has been applied; before that the transcript is still loading. */
+  loaded: boolean
   items: (TurnItem & { entryId: number })[]
   headId?: number
   /** Progress by assistant block key, or an unbound slot key when its entry is absent. */
@@ -69,6 +71,7 @@ export type AgentLive = {
 /** The state before any event. */
 export function emptyLive(): AgentLive {
   return {
+    loaded: false,
     items: [],
     tools: {},
     draft: undefined,
@@ -147,6 +150,10 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
     case 'pi.assistant': {
       const content: unknown = message?.['content']
       if (!Array.isArray(content)) return []
+      // An aborted partial reply is not an answer: the operator stopped the run, so
+      // neither its text nor thinking blocks commit (live via message_end or from a
+      // snapshot after reload). The user entry stays; nothing else is rendered.
+      if (message?.['stopReason'] === 'aborted') return []
       // An attempt may be retried. Only a submission receipt proves the run went unanswered.
       const failure: TurnItem[] =
         message?.['stopReason'] === 'error'
@@ -311,6 +318,7 @@ function append(
 function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): AgentLive {
   let live: AgentLive = {
     ...emptyLive(),
+    loaded: true,
     running: event.run !== undefined,
     inbox: event.inbox,
   }

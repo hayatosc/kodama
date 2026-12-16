@@ -184,7 +184,13 @@ export function createLiveWorkspace(
     },
     /** One agent's conversation and run. */
     live(agentId: string): AgentLive {
-      return lives[agentId] ?? emptyLive()
+      const existing = lives[agentId]
+      if (existing) return existing
+      const row = registry().find((candidate) => candidate.agentId === agentId)
+      // Dedicated agents are never subscribed (the events route serves working agents
+      // only), so no snapshot will ever arrive: their conversation is settled-empty,
+      // not perpetually loading.
+      return row && row.kind !== 'working' ? { ...emptyLive(), loaded: true } : emptyLive()
     },
     /**
      * The admitted inputs and their boundary modes. The inbox omits message text, so only

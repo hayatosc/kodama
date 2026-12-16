@@ -234,6 +234,13 @@ describe('applyEvent on a snapshot mid-tool', () => {
     expect(applyEvent(emptyLive(), snapshot, 31_000).tools['e2.0']?.startedAt).toBe(31_000)
   })
 
+  test('loaded is false until a snapshot is applied, then stays true', () => {
+    expect(emptyLive().loaded).toBe(false)
+    const loaded = applyEvent(emptyLive(), event.snapshot([]), 1000)
+    expect(loaded.loaded).toBe(true)
+    expect(applyEvent(loaded, event.runStart(1), 2000).loaded).toBe(true)
+  })
+
   test('a running slot without an assistant entry still requires the observed tool name', () => {
     const running = play([event.toolStart('t1', 'web_fetch', {})])
     const reconnect = (name: string) =>
@@ -410,6 +417,18 @@ describe('a reply the provider failed to give', () => {
   test('a reply that ended normally adds no failure', () => {
     const live = play([event.snapshot([assistantEntry(2, [block.text('了解')])])])
     expect(live.items.map((item) => item.kind)).toEqual(['assistant'])
+  })
+
+  test('an aborted partial reply commits no bubble, live or from a snapshot', () => {
+    const blocks = [block.thinking('考え中'), block.text('途中')]
+    const aborted = {
+      ...assistantEntry(2, blocks),
+      model: [{ ...assistantMessage(blocks), stopReason: 'aborted' as const }],
+    }
+    const live = play([event.runStart(1), event.messageEnd(aborted), event.runEnd(1)])
+    expect(live.items).toEqual([])
+    expect(live.draft).toBeUndefined()
+    expect(play([event.snapshot([aborted])]).items).toEqual([])
   })
 })
 
