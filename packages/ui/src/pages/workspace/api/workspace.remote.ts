@@ -97,6 +97,25 @@ export const agentOperations = query(AgentId, async (agentId) => {
   }
 })
 
+/**
+ * Acknowledge every unread notification of the agent the operator opened (exact-seq
+ * acks, capped at the sidebar counting limit). Opening a conversation is the read
+ * transition: afterwards the registry recount drops the badge and the activity feed
+ * is no longer bold for those rows.
+ */
+export const readNotifications = command(AgentId, async (agentId) => {
+  const rpc = service()
+  const page = await rpc.notifications(agentId, { unreadOnly: true, limit: UNREAD_COUNTED })
+  await Promise.all(
+    page.notifications.map((notification) =>
+      rpc.readNotification(agentId, { seq: notification.seq }),
+    ),
+  )
+  void workspace().refresh()
+  void agentOperations(agentId).refresh()
+  return page.notifications.length
+})
+
 /** Pending approvals are paged independently from decision history. */
 export const agentApprovals = query(
   v.object({ agentId: AgentId, cursor: v.optional(v.pipe(v.string(), v.uuid())) }),

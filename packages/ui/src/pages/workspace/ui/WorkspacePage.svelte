@@ -26,6 +26,7 @@
     agentOperations,
     agentVersions,
     missingSeedProviders,
+    readNotifications,
     cancelRun,
     catalog,
     createFirstAgent,
@@ -104,6 +105,22 @@
     return () => clearTimeout(timer)
   })
   const operations = $derived(readable ? agentOperations(readable) : undefined)
+  // Opening an agent acknowledges its notifications: once its operations have loaded
+  // with unread rows, mark them read (exact-seq acks server-side) so the sidebar
+  // badge and bold activity rows clear on the following recount. Guarded per
+  // (agent, seq-set) so the refresh it triggers does not loop.
+  const readRequested = new SvelteSet<string>()
+  $effect(() => {
+    const agentId = readable
+    const unreadSeqs = (operations?.current?.notifications ?? [])
+      .filter((notification) => notification.readAt === null)
+      .map((notification) => notification.seq)
+    if (!agentId || unreadSeqs.length === 0) return
+    const key = agentId + ':' + unreadSeqs.join(',')
+    if (readRequested.has(key)) return
+    readRequested.add(key)
+    void readNotifications(agentId).catch(() => {})
+  })
   const live = createLiveWorkspace(
     () => rows,
     Date.now,
