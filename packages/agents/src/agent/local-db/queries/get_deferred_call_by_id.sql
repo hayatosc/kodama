@@ -3,6 +3,8 @@ SELECT
   tool_name AS toolName,
   tool_digest AS toolDigest,
   arguments_json AS argumentsJson,
+  input_entries AS inputEntries,
+  decision_version AS decisionVersion,
   reason,
   source_task AS sourceTask,
   state,

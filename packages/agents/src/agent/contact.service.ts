@@ -27,6 +27,7 @@ import { isRemovedStatus } from './runtime/restrictions.ts'
 import { submissionOf, toSubmissionStatus } from './runtime/views.ts'
 import { MAX_CONTACT_RESULT_BYTES } from '../extensions.ts'
 import type { ContactResult } from '../extensions.ts'
+import { mutationInputs, type MutationResume } from './approval-resume.ts'
 import { currentRunInputs } from './runtime/inputs.ts'
 import type { AgentOrigin } from '../protocol.ts'
 
@@ -95,6 +96,10 @@ export async function contactOrigin(harness: Harness, senderAgentId: string): Pr
           return 0
         }, BACKGROUND_CONTEXT)
       : Math.max(...inputs.map(inputHop))
+  return outgoingOrigin(senderAgentId, hop)
+}
+
+function outgoingOrigin(senderAgentId: string, hop: number) {
   if (hop >= MAX_CONTACT_HOPS)
     throw new Error(`Agent contact refused: delegation hop limit ${MAX_CONTACT_HOPS} reached`)
   return { senderAgentId, hop: hop + 1 }
@@ -112,13 +117,19 @@ export async function reserveToolContact(
   invocation: Context,
   checkAllowed: () => void,
   consumeApproval?: () => void,
+  resume?: MutationResume,
 ) {
   invocation.abortSignal?.throwIfAborted()
   if (api.conversationId !== ROOT_CONVERSATION_ID) throw new Error('contact_execution_required')
   const live = await harness.snapshot(LiveDoc, ROOT_CONVERSATION_ID, invocation)
-  const inputs = await currentRunInputs(harness, invocation)
+  const inputs = await mutationInputs(
+    harness,
+    invocation,
+    await currentRunInputs(harness, invocation),
+    resume,
+  )
   if (!live?.run || !inputs?.length) throw new Error('contact_execution_required')
-  const origin = await contactOrigin(harness, senderAgentId)
+  const origin = outgoingOrigin(senderAgentId, Math.max(...inputs.map(inputHop)))
   const runId = live.run.taskId
   const inputIds = JSON.stringify(live.run.inputs)
   return harness.commit(async (tx) => {

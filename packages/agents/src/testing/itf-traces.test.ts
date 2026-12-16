@@ -66,6 +66,14 @@ const models: {
     seeds: seeds(16),
   },
   {
+    name: 'subscription-login-historical',
+    spec: 'tools/formal/subscription-login/login.qnt',
+    main: 'subscription_login_historical',
+    seeds: seeds(16),
+    // The historical module violates its invariants; the trace is still the execution.
+    noInvariant: true,
+  },
+  {
     name: 'approval',
     spec: 'tools/formal/approval/approval.qnt',
     main: 'approval',

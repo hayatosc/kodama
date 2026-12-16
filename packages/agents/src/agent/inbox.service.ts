@@ -177,7 +177,16 @@ export async function dispatchInbox(
             ? { kind: 'kodama.operator-message' }
             : {
                 kind: 'kodama.event-message',
-                data: { source: batch.primarySource, count: batch.batch.length },
+                data: {
+                  source: batch.primarySource,
+                  count: batch.batch.length,
+                  // Only the internal decision path can mint a colon-delimited request ID.
+                  ...(batch.primarySource === 'approval' &&
+                  batch.batch.length === 1 &&
+                  batch.batch[0]?.requestId.endsWith(':approve')
+                    ? { approvalId: batch.batch[0].requestId.split(':')[1] ?? '' }
+                    : {}),
+                },
               },
       }
       const submission = await admit(draft, actorKind, {
