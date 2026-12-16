@@ -84,7 +84,13 @@ export function jobId(job: MemoryJob): Promise<string> {
   switch (job.kind) {
     case 'remember':
       return sha256Hex(
-        JSON.stringify([job.kind, job.sourceAgentId, job.sourceEntries.from, job.content]),
+        JSON.stringify([
+          job.kind,
+          job.sourceAgentId,
+          job.sourceEntries.from,
+          job.sourceEntries.to,
+          job.content,
+        ]),
       )
     case 'extract':
       return sha256Hex(
