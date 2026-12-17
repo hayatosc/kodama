@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props()
 </script>
 
-<!-- The label and description beside a control in a horizontal field. -->
 <div
   bind:this={ref}
   data-slot="field-content"

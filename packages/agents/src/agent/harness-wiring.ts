@@ -1,0 +1,304 @@
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import type { CredentialStore } from '@earendil-works/pi-ai'
+import type {
+  Extension,
+  Harness,
+  HarnessOptions,
+  Registry,
+  SubmissionId,
+} from '@earendil-works/pi-durable'
+import { managementDb } from '../control-plane/db.ts'
+import { agentRowByObjectName, resolveAgentRef } from '../control-plane/registry.service.ts'
+import type { agentCredentialStore } from '../credentials/runtime.service.ts'
+import { devClockNowMs, type AgentEnv } from '../env.ts'
+import { createMcpRegistrationCall } from '../mcp/registration/chat-input.ts'
+import { archivedEntryById } from '../memory/archive/reader.ts'
+import { memoryDb } from '../memory/store/db.ts'
+import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
+import type { AgentSettings } from '../protocol.ts'
+import { artifactReadResult } from '../tools/artifacts.ts'
+import type { createCodeExecutor } from '../tools/code/execute.ts'
+import type { ContactAgent } from '../tools/contact.ts'
+import { executeWeb, type createWebState } from '../tools/web/execute.ts'
+import {
+  deleteArtifact,
+  downloadArtifact,
+  readArtifacts,
+  uploadArtifact,
+} from './artifacts.service.ts'
+import { createAgentOptions } from './config.ts'
+import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
+import type { LocalDb } from './local-db/local.ts'
+import type { UsageAttribution } from './local-db/usage.repository.ts'
+import { createWorkingMemoryExtension } from './memory-extension.ts'
+import { sendAgentOutbox } from './outbox.service.ts'
+import {
+  approvedAgentPermissions,
+  approvedBinding,
+  consumeMutationApproval,
+  currentToolTrace,
+  mutationResume,
+  type PermissionDeps,
+} from './permissions.service.ts'
+import type { chatRecorder } from './runtime/chat-archive.ts'
+import { CONFIG_VERSION_KEY, toolSettings } from './runtime/config-apply.ts'
+import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
+import { currentRunProvenance } from './runtime/inputs.ts'
+import { assertAllowed, toolGuardExtension, type Refusal } from './runtime/restrictions.ts'
+import { USAGE_CONTEXT_KEY } from './runtime/usage.ts'
+import {
+  armScheduling,
+  mutateSchedule,
+  readSchedules,
+  rearmScheduling,
+} from './scheduling/scheduling.service.ts'
+
+export interface PermissionWiringDeps {
+  env: AgentEnv
+  storage: DurableObjectStorage
+  agentId: () => string
+  local: () => Promise<LocalDb>
+  harness: () => Promise<Harness>
+  serial: <T>(operation: () => Promise<T>) => Promise<T>
+  recordChat: ReturnType<typeof chatRecorder>
+  toolSettings: () => Promise<AgentSettings | undefined>
+}
+
+export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps {
+  return {
+    local: deps.local,
+    serialize: (operation) => deps.serial(operation),
+    settings: async () => toolSettings(deps.storage),
+    now: () => devClockNowMs(deps.env),
+    recordChat: deps.recordChat,
+    provenance: async (invocation) => currentRunProvenance(await deps.harness(), invocation),
+    archivedEntry: (id) =>
+      archivedEntryById(memoryDb(deps.env.MEMORY_DB), deps.env.ARCHIVE, deps.agentId(), id),
+    configVersion: () => deps.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
+    onDeferred: async () => rearmScheduling(await deps.local(), deps.storage),
+    precheck: async (toolName, args, api) => {
+      if (
+        toolName === 'contact_agent' &&
+        typeof args === 'object' &&
+        args !== null &&
+        'target' in args &&
+        typeof args.target === 'string'
+      ) {
+        const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
+        return { binding: target.agentId, detail: `Contact agent ${target.agentId}` }
+      }
+      if (toolName !== 'create_agent') return undefined
+      const applied = await deps.toolSettings()
+      if (!applied) return undefined
+      return checkAgentFromChat(deps.env, deps.agentId(), applied, args, String(api.taskId))
+    },
+  }
+}
+
+export interface AgentHarnessDeps {
+  env: AgentEnv
+  storage: DurableObjectStorage
+  agentId: () => string
+  local: () => Promise<LocalDb>
+  harness: () => Promise<Harness>
+  serial: <T>(operation: () => Promise<T>) => Promise<T>
+  refusal: Refusal
+  credentials: CredentialStore
+  scopedCredentials: ReturnType<typeof agentCredentialStore>['scoped']
+  registry: Registry
+  mcpExtension: Extension
+  recordChat: ReturnType<typeof chatRecorder>
+  web: ReturnType<typeof createWebState>
+  executeCode: ReturnType<typeof createCodeExecutor>
+  workingMemory: () => WorkingMemoryDeps
+  toolSettings: () => Promise<AgentSettings | undefined>
+  assertToolAllowed: () => void
+  artifactWake: (at: number | undefined) => Promise<void>
+  contactTool: ContactAgent
+  permissions: PermissionDeps
+}
+
+export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions {
+  return createAgentOptions(
+    deps.env,
+    [
+      deps.mcpExtension,
+      chatDiagnosticsExtension(deps.recordChat, deps.harness),
+      createWorkingMemoryExtension(deps.workingMemory(), deps.harness, deps.permissions),
+      toolGuardExtension(deps.refusal, deps.toolSettings, 'working'),
+    ],
+    deps.refusal,
+    deps.credentials,
+    deps.contactTool,
+    async (tool, argument, context, maximum) =>
+      executeWeb(
+        await deps.local(),
+        deps.web,
+        await deps.harness(),
+        deps.toolSettings,
+        deps.scopedCredentials,
+        deps.serial,
+        deps.refusal,
+        tool,
+        argument,
+        context,
+        maximum,
+        { agentId: deps.agentId(), recordChat: deps.recordChat, ...currentToolTrace() },
+      ),
+    (call, api, invocation) =>
+      deps.serial(async () => {
+        assertAllowed(deps.refusal)
+        const settings = await deps.toolSettings()
+        const tool =
+          call.operation === 'create'
+            ? 'schedule_task'
+            : call.operation === 'cancel'
+              ? 'cancel_scheduled_task'
+              : call.operation === 'update'
+                ? 'update_scheduled_task'
+                : 'list_scheduled_tasks'
+        if (!settings?.tools.includes(tool) || settings.toolPolicy?.[tool] === 'deny')
+          throw new Error('schedule_disabled')
+        const local = await deps.local()
+        if (call.operation === 'list') return JSON.stringify(readSchedules(local, call))
+        await armScheduling(deps.storage)
+        const result = await mutateSchedule(
+          local,
+          await deps.harness(),
+          call,
+          api,
+          invocation,
+          () => assertAllowed(deps.refusal),
+          () => consumeMutationApproval(api),
+          mutationResume(api),
+        )
+        await rearmScheduling(local, deps.storage)
+        return JSON.stringify(result)
+      }),
+    (input, context) =>
+      deps.executeCode(
+        input,
+        () =>
+          deps.serial(async () => {
+            assertAllowed(deps.refusal)
+            const settings = await deps.toolSettings()
+            if (
+              !settings?.tools.includes('execute_code') ||
+              settings.toolPolicy?.execute_code === 'deny'
+            )
+              throw new Error('code_disabled')
+          }),
+        context.abortSignal,
+      ),
+    async (call) => {
+      await deps.harness()
+      return deps.serial(async () => {
+        assertAllowed(deps.refusal)
+        const name = {
+          create: 'create_artifact',
+          read: 'read_artifact',
+          list: 'list_artifacts',
+          delete: 'delete_artifact',
+        }[call.operation]
+        const settings = await deps.toolSettings()
+        if (!settings?.tools.includes(name) || settings.toolPolicy?.[name] === 'deny')
+          throw new Error('artifacts_disabled')
+        const local = await deps.local()
+        if (call.operation === 'create')
+          return JSON.stringify(
+            await uploadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.upload, (at) =>
+              deps.artifactWake(at),
+            ),
+          )
+        if (call.operation === 'read')
+          return artifactReadResult(
+            await downloadArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId),
+          )
+        if (call.operation === 'list') {
+          const { operation: _operation, ...page } = call
+          return JSON.stringify(readArtifacts(local, page))
+        }
+        await deleteArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId, (at) =>
+          deps.artifactWake(at),
+        )
+        return JSON.stringify({ deleted: true })
+      })
+    },
+    deps.registry,
+    createMcpRegistrationCall(deps.env, deps.agentId(), deps.harness, deps.assertToolAllowed),
+    (call, api, invocation) =>
+      deps.serial(async () => {
+        assertAllowed(deps.refusal)
+        const settings = await deps.toolSettings()
+        if (!settings?.tools.includes('send_outbox') || settings.toolPolicy?.send_outbox === 'deny')
+          throw new Error('outbox_disabled')
+        return sendAgentOutbox(await deps.local(), deps.storage, api, invocation, call, () =>
+          assertAllowed(deps.refusal),
+        )
+      }),
+    deps.permissions,
+    async (input, api) => {
+      assertAllowed(deps.refusal)
+      const settings = await deps.toolSettings()
+      if (!settings?.tools.includes('create_agent') || settings.toolPolicy?.create_agent === 'deny')
+        throw new Error('create_agent_disabled')
+      return createAgentFromChat(
+        deps.env,
+        deps.agentId(),
+        settings,
+        input,
+        String(api.taskId),
+        approvedBinding(api),
+        deps.assertToolAllowed,
+        approvedAgentPermissions(),
+      )
+    },
+  )
+}
+
+export async function resolveUsageAttribution(deps: {
+  env: AgentEnv
+  storage: DurableObjectStorage
+  agentId: () => string
+  harness: () => Promise<Harness>
+}): Promise<UsageAttribution & { submissionIds?: readonly SubmissionId[] }> {
+  const active = deps.storage.kv.get<UsageAttribution>(USAGE_CONTEXT_KEY)
+  if (active?.jobId) return active
+  const provenance = await currentRunProvenance(await deps.harness(), BACKGROUND_CONTEXT)
+  if (
+    provenance &&
+    provenance.entries.some((entry) =>
+      [
+        'pi.user',
+        'kodama.operator-message',
+        'kodama.agent-message',
+        'kodama.scheduled-message',
+        'kodama.event-message',
+        'kodama.mcp-notice',
+      ].includes(entry.kind),
+    )
+  ) {
+    const inputs = provenance.entries
+    const owner = inputs.some(
+      (entry) => entry.kind === 'pi.user' || entry.kind === 'kodama.operator-message',
+    )
+    const peer = inputs.some(
+      ({ kind, data }) =>
+        kind === 'kodama.agent-message' ||
+        (kind === 'kodama.event-message' &&
+          typeof data === 'object' &&
+          data !== null &&
+          'source' in data &&
+          data.source === 'peer'),
+    )
+    return {
+      chargedAgentId: deps.agentId(),
+      actorKind: owner ? 'user' : peer ? 'agent' : 'system',
+      submissionIds: provenance.submissionIds,
+    }
+  }
+  if (active) return active
+  const agent = await agentRowByObjectName(managementDb(deps.env.MANAGEMENT_DB), deps.agentId())
+  if (!agent) throw new Error('Agent is not registered')
+  return { chargedAgentId: agent.agentId, actorKind: 'system' }
+}

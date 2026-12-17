@@ -1,10 +1,3 @@
-/**
- * Plans of the operations that write, supersede, or invalidate memory records.
- *
- * @see docs/memory.md — Applying a write
- *
- * @module
- */
 import { sha256Hex } from '../../lib/hash.ts'
 import { SEARCH_VERSION } from '../../lib/search-text.ts'
 import type { MemoryDb, MemoryRecord, RecordKind } from './db.ts'
@@ -32,12 +25,6 @@ import type {
   Statements,
 } from './statements.repository.ts'
 
-/**
- * A record's ID: a hash of its scope, kind, content, source agent, and first source entry.
- *
- * @remarks
- * The same content from the same source gets the same ID, so a second insert fails.
- */
 export function recordId(record: NewRecord): Promise<string> {
   return sha256Hex(
     JSON.stringify([
@@ -50,18 +37,15 @@ export function recordId(record: NewRecord): Promise<string> {
   )
 }
 
-/** A record can change the prompt directly or by hiding a shared fact or instruction. */
 function affectsAlwaysLoaded(record: { kind: RecordKind; overrides?: string | null }): boolean {
   return record.kind === 'fact' || record.kind === 'instruction' || record.overrides != null
 }
 
-/** Rejects a candidate built on older evidence than the record it would replace. */
 function isStale(old: MemoryRecord, record: RecordEvidence): boolean {
   const newer = record.sourceEntries?.to
   return newer === undefined || (old.sourceEntryTo !== null && newer <= old.sourceEntryTo)
 }
 
-/** Rules the typed columns cannot express; a record that breaks one is a bug in the caller. */
 function validateRecord(record: NewRecord): void {
   if (record.content.length === 0 || record.content.length > 2_000) {
     throw new TypeError('A record has 1–2000 characters')
@@ -82,7 +66,6 @@ function validateRecord(record: NewRecord): void {
   }
 }
 
-/** The record row and its search terms. */
 function insertRecord(
   db: MemoryDb,
   context: OperationContext,
@@ -111,7 +94,6 @@ function insertRecord(
   return [row, ...termStatements(db, id, record.content)]
 }
 
-/** Move an active record at `revision` to `status`, claiming the next revision. */
 function guardedStatusUpdate(
   db: MemoryDb,
   context: OperationContext,
@@ -138,11 +120,6 @@ function guardedStatusUpdate(
   return [update, claimRevision(db, context, 'record', id, nextRevision)]
 }
 
-/**
- * Plan a new record.
- *
- * @throws {@link TypeError} When the record breaks a rule the columns cannot express.
- */
 export async function planWrite(
   db: MemoryDb,
   context: OperationContext,
@@ -161,12 +138,6 @@ export async function planWrite(
   return { result, statements }
 }
 
-/**
- * Plan replacing an active record, named by ID at the revision the writer read.
- *
- * @returns A `conflict` plan when the record changed or is of another scope or agent, and a
- * `stale` plan when the candidate rests on older entries than the record.
- */
 export async function planSupersede(
   db: MemoryDb,
   context: OperationContext,
@@ -180,8 +151,6 @@ export async function planSupersede(
   if (old.sourceAgentId !== op.record.sourceAgentId) {
     return conflict(db, context, op.oldId, 'other_agent')
   }
-  // Consolidation reorganizes existing records, and a shared write rests on agents' records;
-  // neither brings newer evidence of the record's own source.
   const reorganizes = op.record.origin === 'consolidation' || op.record.origin === 'shared'
   const record: NewRecord =
     reorganizes && op.record.sourceEntries === undefined && old.sourceEntryTo !== null
@@ -251,7 +220,6 @@ export async function planSupersede(
   return { result, statements, claim: { target: 'record', id: op.oldId } }
 }
 
-/** Plan marking an active record as no longer true, at the revision the writer read. */
 export async function planInvalidate(
   db: MemoryDb,
   context: OperationContext,

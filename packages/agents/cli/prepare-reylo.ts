@@ -1,10 +1,3 @@
-/**
- * Builds the combined local SQLite database used by Reylo for static typechecking (`.reylo/typecheck.sqlite`)
- * and emits matching `.d.sql.ts` declaration mirrors under `.reylo/types/` so type-aware Oxlint
- * resolves `.sql` imports identically to TypeScript's content mapper.
- *
- * @module
- */
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -146,10 +139,6 @@ function declarationPathFor(sqlFile: string): string {
   return join(typesRoot, `${withoutExt}.d.sql.ts`)
 }
 
-/**
- * Rebuild `.reylo/typecheck.sqlite` when schemas change and emit `.d.sql.ts` mirrors for all
- * `.sql` query files under `src/` and `cli/`.
- */
 async function prepareReylo(): Promise<void> {
   const schemaChanged = rebuildTypecheckDb()
   const queryFiles = [

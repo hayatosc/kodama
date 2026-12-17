@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { getDialogState } from './context.js'
+  import type { Attachment } from 'svelte/attachments'
   import type { HTMLAttributes } from 'svelte/elements'
 
   let {
@@ -13,15 +13,20 @@
 
   const dialog = getDialogState()
   dialog.labelled = true
-  onDestroy(() => (dialog.labelled = false))
+  const register: Attachment = () => {
+    dialog.labelled = true
+    return () => {
+      dialog.labelled = false
+    }
+  }
 </script>
 
-<!-- Every dialog title is an h2, so dialogs share one heading level (dialog guide). -->
 <h2
   bind:this={ref}
   id={`${dialog.id}-title`}
   data-slot="dialog-title"
   class={cn('type-lg', className)}
+  {@attach register}
   {...restProps}
 >
   {@render children?.()}

@@ -1,8 +1,6 @@
-/** Portable unit tests and native CLI tests, without Worker bindings or database setup. @module */
 import reylo from 'reylo/vite'
 import { defineConfig } from 'vite-plus'
 
-/** Reviewed portable tests; unlisted tests default to the real Workers integration project. */
 export const nodeTestFiles = [
   'cli/command.test.ts',
   'cli/index.test.ts',
@@ -10,11 +8,9 @@ export const nodeTestFiles = [
   'cli/migrate.test.ts',
   'cli/stream.test.ts',
   'cli/token.test.ts',
-  // Interval ticks are BigInt arithmetic. Cron and calendar schedule tests stay
-  // on workerd because they call the native Temporal global.
-  'src/agent/cron.pbt.test.ts',
-  'src/agent/schedule-spec.oracle.test.ts',
-  'src/agent/schedule-spec.pbt.test.ts',
+  'src/agent/scheduling/cron.pbt.test.ts',
+  'src/agent/scheduling/schedule-spec.oracle.test.ts',
+  'src/agent/scheduling/schedule-spec.pbt.test.ts',
   'src/credentials/encryption.test.ts',
   'src/credentials/local-login.test.ts',
   'src/credentials/oauth-refresh.test.ts',
@@ -43,7 +39,6 @@ export default defineConfig({
   test: {
     name: 'node',
     environment: 'node',
-    // Real OAuth callback tests share the fixed loopback port 1455.
     fileParallelism: false,
     include: nodeTestFiles,
   },

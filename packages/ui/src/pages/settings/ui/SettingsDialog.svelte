@@ -11,7 +11,6 @@
     ScrollText,
     ShieldCheck,
   } from '@lucide/svelte'
-  import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import {
     parseSettingsHash,
@@ -19,7 +18,8 @@
     settingsHash,
     type Section,
     type SettingsRoute,
-  } from '#shared/lib/settings-route.js'
+  } from '#shared/config/settings-route.js'
+  import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -44,6 +44,7 @@
   import UsagePanel from './UsagePanel.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
     workspaceSaves = 0,
@@ -91,56 +92,57 @@
     consistency: ShieldCheck,
   }
 
-  /** The `md` breakpoint, from which the navigation and a section sit side by side. */
   const wide = new MediaQuery('min-width: 48rem')
 
   const route = $derived(parseSettingsHash(page.url.hash))
   const open = $derived(route !== undefined)
-  /** The place last open, kept while the dialog plays its closing transition. */
   let last: SettingsRoute | undefined = $state.raw()
-  $effect(() => {
-    if (route) last = route
-  })
-  /** Where the dialog is; nothing is read before it first opens. */
+  watch(
+    () => route,
+    (next) => {
+      if (next) last = next
+    },
+  )
   const place = $derived(route ?? last)
-  /** The section on screen; side by side, the first one stands in for none. */
   const section = $derived(place?.section ?? (wide.current ? SECTIONS[0] : undefined))
   const agentId = $derived(place?.section === 'agents' ? place.agentId : undefined)
   const titleId = $props.id()
-  let dialog: HTMLDialogElement | null = $state(null)
 
-  // Forward can restore the mounted editor before a flushed workspace save has finished.
   const registry = $derived(
     open ? registryRevision(workspaceSaves, observedAgents ?? []) : undefined,
   )
-  $effect(() => {
-    if (registry !== undefined) untrack(() => void registryReads.refresh())
-  })
+  watch(
+    () => registry,
+    (revision) => {
+      if (revision !== undefined) void registryReads.refresh()
+    },
+  )
   const observed = $derived(
     open && agentId ? observedAgents?.find((row) => row.agentId === agentId) : undefined,
   )
   const detailRevision = $derived(
     open && agentId ? registryRevision(workspaceSaves, [observed]) : undefined,
   )
-  $effect(() => {
-    const id = detailRevision !== undefined ? agentId : undefined
-    if (id) untrack(() => void configReads.refresh(id))
-  })
+  watch(
+    () => (detailRevision !== undefined ? agentId : undefined),
+    (id) => {
+      if (id) void configReads.refresh(id)
+    },
+  )
 
-  $effect(() => {
-    if (open && section === 'credentials') untrack(() => void credentialReads.refresh())
-    if (open && section === 'consistency') untrack(() => void consistencyReads.refresh())
-  })
+  watch(
+    () => (open ? section : undefined),
+    (current) => {
+      if (current === 'credentials') void credentialReads.refresh()
+      if (current === 'consistency') void consistencyReads.refresh()
+    },
+  )
 
-  // Native confirmations have their own top-layer entries even when their parent closes.
-  $effect.pre(() => {
-    if (!open && dialog) {
-      for (const nested of dialog.querySelectorAll<HTMLDialogElement>('dialog[open]'))
-        nested.close()
-    }
-  })
+  const closeNestedDialogs: Attachment<HTMLDialogElement> = (element) => {
+    if (open) return
+    for (const nested of element.querySelectorAll<HTMLDialogElement>('dialog[open]')) nested.close()
+  }
 
-  /** Move within the dialog; the history entry is replaced, so Back leaves the dialog. */
   function show(next: SettingsRoute): void {
     void goto(resolve(`/${settingsHash(next)}`), {
       reset: false,
@@ -150,7 +152,6 @@
     })
   }
 
-  /** Close: back to the entry that opened the dialog, or drop the fragment of a direct link. */
   function close(): void {
     if (page.state.settingsOpened) {
       history.back()
@@ -165,13 +166,6 @@
   )
 </script>
 
-<!--
-  The operator's settings in one modal over the workspace: navigation on the start side and the
-  chosen section beside it, which scrolls by itself. On a phone the dialog fills the screen and
-  shows one of the two at a time: the navigation, or a section under a back button. The URL
-  fragment holds the place, so Back closes the dialog and a link opens it there. Toasts about
-  work done here appear in the dialog's own Toaster.
--->
 <Dialog.Root
   bind:open={
     () => open,
@@ -181,10 +175,10 @@
   }
 >
   <Dialog.Content
-    bind:ref={dialog}
     presentation="large"
     class="open:flex-row"
     closeLabel="設定を閉じる"
+    {@attach closeNestedDialogs}
   >
     <nav
       aria-label="設定の項目"
@@ -250,7 +244,6 @@
       <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
         {#if place}
           {#if agentId}
-            <!-- A view per agent, so no draft of one agent's settings or name reaches another. -->
             {#key agentId}
               <AgentDetail
                 {agentId}

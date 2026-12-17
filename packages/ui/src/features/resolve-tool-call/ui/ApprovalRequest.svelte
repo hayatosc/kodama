@@ -23,10 +23,8 @@
     onresolve,
     class: className,
   }: {
-    /** One of `AgentService.deferredCalls`. */
     call: DeferredCallView
     readOnly?: boolean
-    /** 承認 or 拒否: the caller passes it to `resolveDeferredCall` with the request's ID. */
     onresolve: (
       decision: ResolveDeferredCallRequest['decision'],
       agentPermissions?: AgentPermissions,
@@ -36,17 +34,10 @@
 
   const id = $props.id()
   const creating = $derived(call.toolName === 'create_agent')
-  // Live updates can replace the same request object while the operator is choosing.
   let selectedPermissions = $state<AgentPermissions>()
   const permissions = $derived(selectedPermissions ?? proposedPermissions(call.argumentsJson))
 </script>
 
-<!--
-  A tool call the agent deferred because its policy is 確認, or 自動 judged it risky (docs/agents.md
-  — Tool approvals). It sits in the conversation where the call happened: the tool, why it waits,
-  the arguments, and 承認 or 拒否 until its deadline. The turn has already finished, so the
-  conversation goes on meanwhile; approving lets one retry with these exact arguments run once.
--->
 <section
   aria-labelledby={`${id}-title`}
   data-slot="approval-request"

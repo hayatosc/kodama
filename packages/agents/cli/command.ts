@@ -1,11 +1,3 @@
-/**
- * The local agent CLI's parsed arguments as a command, and the request each command sends to the
- * local Worker. Parsing stays in `index.ts`, since workerd has no `parseArgs`.
- *
- * @see docs/agents.md — Local agent CLI
- *
- * @module
- */
 import { isOAuthProvider } from '../src/credentials/provider-catalog.ts'
 import { uuidv7 } from '../src/lib/uuid.ts'
 import type {
@@ -26,10 +18,8 @@ import {
   NotificationReadSchema,
 } from '../src/validation.ts'
 
-/** Where the local Worker listens. */
 export const LOCAL_WORKER_URL = 'http://127.0.0.1:5173'
 
-/** The help text. */
 export const USAGE = `Usage:
   pnpm agent dev seed-credentials < /secure/path/provider-keys.json
   pnpm agent seed
@@ -77,17 +67,14 @@ until write-only registration; reads return metadata only. Each provider has one
 credential: adding a key or logging in replaces the provider's previous one, and every
 agent on that provider uses it. Login does not seed or create agents.`
 
-/** The lifecycle moves the CLI can ask for. */
 const LIFECYCLE_ACTIONS = ['pause', 'resume', 'archive', 'restore', 'delete'] as const
 
-/** One of {@link LIFECYCLE_ACTIONS}. */
 export type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number]
 
 function isLifecycleAction(action: string | undefined): action is LifecycleAction {
   return LIFECYCLE_ACTIONS.some((candidate) => candidate === action)
 }
 
-/** One CLI invocation. */
 export type Command =
   | { action: 'help' }
   | {
@@ -126,7 +113,6 @@ export type Command =
   | { action: 'notification-read'; agentRef: string; request: NotificationRead }
   | { action: 'send'; agentRef: string; message: SendMessageRequest; events: boolean }
 
-/** The CLI's options, for `parseArgs` from `node:util`. */
 export const CLI_OPTIONS = {
   help: { type: 'boolean', short: 'h' },
   'callback-port': { type: 'string' },
@@ -147,7 +133,6 @@ export const CLI_OPTIONS = {
   cursor: { type: 'string' },
 } as const
 
-/** What `parseArgs` returns for {@link CLI_OPTIONS}. */
 interface ParsedArgs {
   values: {
     help?: boolean
@@ -171,13 +156,6 @@ interface ParsedArgs {
   positionals: string[]
 }
 
-/**
- * The command of the parsed arguments.
- *
- * @param newRequestId - Supplies the request ID when `--request-id` is absent.
- * @throws {@link Error} When the action or the number of arguments is wrong.
- * @throws {@link TypeError} When the agent reference or the message is invalid.
- */
 export function toCommand(
   { values, positionals }: ParsedArgs,
   newRequestId: () => string = uuidv7,
@@ -370,7 +348,6 @@ export function toCommand(
   return { action, agentRef, message, events: values.events === true }
 }
 
-/** The URL and request that run `command` on the local Worker's CLI adapter. */
 export function commandRequest(
   command: Exclude<Command, { action: 'help' }>,
   token: string,

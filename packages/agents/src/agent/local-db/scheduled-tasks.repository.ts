@@ -1,14 +1,8 @@
-/**
- * Local reservation persistence and atomic cursor transitions; no model or network operations.
- *
- * @see docs/agents.md — Scheduled tasks
- * @module
- */
 import * as v from 'valibot'
-import { EXTENSION_RETENTION_MS } from '../../extensions.ts'
+import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
 import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import type { ScheduleSpec } from '../schedule-spec.ts'
+import type { ScheduleSpec } from '../scheduling/schedule-spec.ts'
 import type { LocalDb } from './local.ts'
 import { insertNotificationRow } from './notifications.repository.ts'
 import { queries } from './queries/index.ts'
@@ -35,7 +29,6 @@ const scheduleSpecSchema = v.variant('kind', [
   }),
 ])
 
-/** Immutable rule and its durable progress. */
 export interface ScheduledTask {
   id: string
   sourceTask: string
@@ -52,7 +45,6 @@ export interface ScheduledTask {
   createdAt: number
 }
 
-/** A materialized, uniquely addressed execution. */
 export interface ScheduledOccurrence {
   id: string
   taskId: string
@@ -118,12 +110,9 @@ function parseScheduledOccurrence(row: {
   }
 }
 
-/** Maximum autonomous follow-up chain depth without owner intervention. */
 export const MAX_FOLLOWUP_HOPS = 5
-/** Maximum concurrently active follow-up reservations per agent. */
 export const MAX_ACTIVE_FOLLOWUPS = 10
 
-/** Read a replay before validating temporal limits or generating a new default anchor. */
 export function reservationReplay(
   db: LocalDb,
   sourceTask: string,
@@ -136,7 +125,6 @@ export function reservationReplay(
   return parsed
 }
 
-/** Read one reservation by ID, if it exists. */
 export function getReservation(db: LocalDb, id: string): ScheduledTask | undefined {
   const row = queries.getScheduledTaskById.runSync(db.sql, { id })
   return row === null ? undefined : parseScheduledTask(row)
@@ -144,7 +132,6 @@ export function getReservation(db: LocalDb, id: string): ScheduledTask | undefin
 
 const MAX_OPEN_RESERVATIONS = 100
 
-/** Insert under the caller's serialized mutation guard; stopped-but-unsettled definitions count. */
 export function insertReservation(
   db: LocalDb,
   input: {
@@ -194,7 +181,6 @@ export function insertReservation(
   })
 }
 
-/** Return the cancellation outcome recorded by this exact tool task. */
 export function cancellationReplay(db: LocalDb, sourceTask: string, id: string) {
   const row = db.kv.get<{ id: string; inFlight?: string }>(`kodama:cancelled-by:${sourceTask}`)
   if (!row) return undefined
@@ -206,7 +192,6 @@ export function cancellationReplay(db: LocalDb, sourceTask: string, id: string) 
   }
 }
 
-/** Stop future materialization without aborting a claimed or admitted execution. */
 export function cancelReservation(
   db: LocalDb,
   id: string,
@@ -232,7 +217,6 @@ export function cancelReservation(
   })
 }
 
-/** Update an active or paused reservation (pause, resume, or revise instruction/schedule/mode). */
 export function updateReservation(
   db: LocalDb,
   id: string,
@@ -283,7 +267,6 @@ export function updateReservation(
   })
 }
 
-/** Page stable UUID ordering, including the latest retained execution receipt. */
 export function listReservations(
   db: LocalDb,
   filter?: ScheduledTask['state'] | 'open',
@@ -316,22 +299,18 @@ export function listReservations(
   }
 }
 
-/** At most ten eligible definitions; unfinished occurrences block only their own parent. */
 export function dueReservations(db: LocalDb, now: number): ScheduledTask[] {
   return queries.listDueScheduledTasks.runSync(db.sql, { now }).map(parseScheduledTask)
 }
 
-/** A Pi key outside the alphabet accepted for public submissions. */
 export function scheduledRequestId(taskId: string, nominalAt: number): string {
   return `scheduled:${taskId}:${nominalAt}`
 }
 
-/** Move an unfinished claim with no matching acceptance to its private Pi key. */
 export function rekeyOccurrence(db: LocalDb, id: string, newId: string): void {
   queries.updateRekeyScheduledOccurrence.runSync(db.sql, { id, newId })
 }
 
-/** Commit the chosen nominal time, coalesced range, replay ID and next cursor as one unit. */
 export function claimOccurrence(
   db: LocalDb,
   task: ScheduledTask,
@@ -364,7 +343,6 @@ export function claimOccurrence(
   })
 }
 
-/** Unresolved receipts, optionally restricted to attempts due now. */
 export function pendingOccurrences(
   db: LocalDb,
   now?: number,
@@ -403,22 +381,14 @@ export function pendingOccurrences(
     }))
 }
 
-/** Persist uncertainty before crossing the Pi admission boundary; never infer rejection later. */
 export function markAdmissionStarted(db: LocalDb, id: string): void {
   queries.updateMarkOccurrenceAdmissionStarted.runSync(db.sql, { id })
 }
 
-/** Save acceptance independently of execution success. */
 export function recordAccepted(db: LocalDb, id: string, submissionId: number, now: number): void {
   queries.updateAcceptOccurrence.runSync(db.sql, { id, submissionId, retryAt: now + 60_000 })
 }
 
-/**
- * Settle a receipt and complete an exhausted definition, never revive a cancelled one.
- * Successful scheduled runs finish silently unless the agent explicitly emits via `send_outbox`.
- * A failed occurrence also ends a definition with future runs only when `finishDefinition` says
- * the failure applies to the definition itself rather than to this one run.
- */
 export function settleOccurrence(
   db: LocalDb,
   occurrence: ScheduledOccurrence,
@@ -441,7 +411,6 @@ export function settleOccurrence(
       outcome,
       settledAt: now,
     })
-    // Terminal rows and deleted receipts cannot recreate an expired notification on replay.
     if (settled === null) return
     const completion =
       failed || outcome === 'unanswered:model_error' || outcome === 'unanswered:faulted'
@@ -477,7 +446,6 @@ export function settleOccurrence(
   })
 }
 
-/** Persist domain backoff, distinct from the shared alarm's wake retry. */
 export function retryOccurrence(db: LocalDb, occurrence: ScheduledOccurrence, now: number): void {
   queries.updateRetryOccurrence.runSync(db.sql, {
     id: occurrence.id,
@@ -486,7 +454,6 @@ export function retryOccurrence(db: LocalDb, occurrence: ScheduledOccurrence, no
   })
 }
 
-/** Postpone a dispatching occurrence without incrementing attempts (e.g. waiting for idle before reset). */
 export function deferOccurrence(
   db: LocalDb,
   occurrence: ScheduledOccurrence,
@@ -495,7 +462,6 @@ export function deferOccurrence(
   queries.updateDeferOccurrence.runSync(db.sql, { id: occurrence.id, retryAt })
 }
 
-/** Select actionable deadlines; blocked definitions use receipt polling, not past-due spinning. */
 export function nextScheduleWake(db: LocalDb): number | undefined {
   const pending = queries.getNextPendingOccurrenceRetry.runSync(db.sql)?.at
   const next = queries.getNextActiveTaskDue.runSync(db.sql)?.at
@@ -503,7 +469,6 @@ export function nextScheduleWake(db: LocalDb): number | undefined {
   return times.length ? Math.min(...times) : undefined
 }
 
-/** Retain replay tombstones; only settled occurrence details older than thirty days are removed. */
 export function retainScheduledReceipts(db: LocalDb, now: number): void {
   queries.deleteRetainScheduledOccurrences.runSync(db.sql, { before: now - EXTENSION_RETENTION_MS })
 }

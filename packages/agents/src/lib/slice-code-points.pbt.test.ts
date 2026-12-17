@@ -1,9 +1,3 @@
-/**
- * Property test for `sliceCodePoints`: the result is exactly the whole code points whose
- * UTF-16 range lies inside the requested half-open range.
- *
- * @module
- */
 import { gen, propTest, property } from '../testing/property.ts'
 import { expect } from 'vite-plus/test'
 import { sliceCodePoints } from './slice-code-points.ts'
@@ -24,7 +18,6 @@ const input = gen
     return { text, start: low, end: high }
   })
 
-/** Whole code points fully inside [start, end), in UTF-16 offsets. */
 function wholeCodePoints(text: string, start: number, end: number): string {
   let out = ''
   let offset = 0

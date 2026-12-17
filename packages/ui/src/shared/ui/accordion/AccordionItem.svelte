@@ -19,11 +19,6 @@
   )
 </script>
 
-<!--
-  One item: a native <details>, sharing the group's name when only one may be open. The content
-  slides through ::details-content, only without a reduced-motion request; where
-  interpolate-size is missing it opens at once.
--->
 <details
   bind:this={ref}
   bind:open

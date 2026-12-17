@@ -1,14 +1,6 @@
-/**
- * Repository policy checks that Oxlint cannot express: UI Feature-Sliced Design layer boundaries,
- * SHA-pinned workflow actions, and deployment invariants. Run with `pnpm policy`; it exits
- * non-zero and prints `file:line [rule] message` per violation.
- *
- * @module
- */
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
-/** One violation, printed as `file:line [rule] message`. */
 export interface Violation {
   file: string
   line: number
@@ -16,7 +8,6 @@ export interface Violation {
   message: string
 }
 
-/** One import or re-export specifier with its line number. */
 export interface ImportRef {
   specifier: string
   line: number
@@ -28,7 +19,6 @@ const AGENTS = 'packages/agents/'
 const UI = 'packages/ui/src/'
 const LAYERS: readonly string[] = ['app', 'pages', 'widgets', 'features', 'entities', 'shared']
 
-/** Every `import`/`export ... from`/dynamic `import()` specifier in `source`. */
 export function importsOf(source: string): ImportRef[] {
   const found: ImportRef[] = []
   const pattern =
@@ -48,7 +38,6 @@ function lineAt(source: string, offset: number): number {
   return line
 }
 
-/** The script section of a Svelte component, or the whole source of a TS file. */
 function scriptOf(file: string, source: string): string {
   if (!file.endsWith('.svelte')) return source
   return source.replace(/<\/script>[\s\S]*?(?=<script\b|$)/g, (block) => '\n'.repeat(lines(block)))
@@ -58,7 +47,6 @@ function lines(text: string): number {
   return text.split('\n').length - 1
 }
 
-/** FSD: a layer imports only lower layers; same-layer slices only through `@x`. */
 function checkFsdLayers(file: string, source: string, out: Violation[]) {
   if (!file.startsWith(UI) || TEST_FILE.test(file)) return
   const own = /^packages\/ui\/src\/([a-z]+)\/([^/]+)/.exec(file)
@@ -96,7 +84,6 @@ function checkFsdLayers(file: string, source: string, out: Violation[]) {
   }
 }
 
-/** Every remote action pinned to a full commit SHA: a moved tag would run new code with the job's secrets. */
 function checkWorkflow(file: string, source: string, out: Violation[]) {
   if (!/^\.github\/.*\.ya?ml$/.test(file)) return
   for (const match of source.matchAll(/^[ \t-]*uses:[ \t]*['"]?([^'"\s#]+)/gm)) {
@@ -111,10 +98,6 @@ function checkWorkflow(file: string, source: string, out: Violation[]) {
   }
 }
 
-/**
- * Deployment invariants: one Durable Object class, `CREDENTIAL_KEK_V1` as the only Worker secret,
- * no D1 in the UI Worker, and every object migration listed in `localMigrations`.
- */
 export function checkConfig(files: string[], read: (file: string) => string): Violation[] {
   const out: Violation[] = []
   const config = `${AGENTS}cloudflare.config.ts`
@@ -166,7 +149,6 @@ export function checkConfig(files: string[], read: (file: string) => string): Vi
   return out
 }
 
-/** Run every policy over the given tracked files (paths relative to the repository root). */
 export function check(files: string[], read: (file: string) => string): Violation[] {
   const out: Violation[] = []
   for (const file of files) {

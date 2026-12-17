@@ -3,7 +3,6 @@
   import ActivityFeed from './ActivityFeed.svelte'
   import type { ActivityItem } from '../model/activity.js'
 
-  /** The mock "now" every story writes its times against. */
   const now = new Date(2026, 10, 25, 9, 30)
   const at = (day: number, hour: number, minute: number) =>
     new Date(2026, 10, day, hour, minute).toISOString()

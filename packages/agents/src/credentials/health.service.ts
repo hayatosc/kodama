@@ -1,4 +1,3 @@
-/** Lease-guarded refresh health and safe failure audit, independent of secret persistence. @module */
 import type { ManagementDb } from '../control-plane/db.ts'
 import { applyRefreshFailure } from './health.repository.ts'
 import { REFRESH_REJECTED } from './refresh.ts'
@@ -23,7 +22,6 @@ function category(error: unknown): FailureCategory {
   return 'failed'
 }
 
-/** Count a failed refresh once, only while its original active revision/lease is still live. */
 export async function recordRefreshFailure(
   db: ManagementDb,
   leased: CredentialRow,

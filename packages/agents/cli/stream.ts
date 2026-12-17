@@ -1,8 +1,3 @@
-/**
- * Prints an agent's SSE stream as text, or as JSON events.
- *
- * @module
- */
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -20,10 +15,6 @@ function entryText(value: unknown): string {
   return object(value) && Array.isArray(value.model) ? value.model.map(messageText).join('') : ''
 }
 
-/**
- * Model text with terminal control characters (escape sequences, C1 controls, bidi overrides)
- * shown as `\\uXXXX`, so a reply cannot drive the operator's terminal. Newlines and tabs stay.
- */
 export function terminalSafe(text: string): string {
   return text.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (character) =>
     character === '\n' || character === '\t'
@@ -32,7 +23,6 @@ export function terminalSafe(text: string): string {
   )
 }
 
-/** Decode SSE incrementally, including UTF-8 and frames split across RPC chunks. */
 export async function printStream(
   stream: ReadableStream<Uint8Array>,
   write: (text: string) => void,

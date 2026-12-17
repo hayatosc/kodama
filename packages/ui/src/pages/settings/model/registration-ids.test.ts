@@ -1,4 +1,3 @@
-/** Replay IDs survive uncertain and interleaved registration outcomes. @module */
 import { expect, test } from 'vite-plus/test'
 import { createRegistrationIds } from './registration-ids.js'
 

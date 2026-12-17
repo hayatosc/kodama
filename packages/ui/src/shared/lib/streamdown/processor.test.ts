@@ -1,9 +1,3 @@
-/**
- * Checks the Markdown-to-hast pipeline: GFM, raw HTML, sanitizing, and footnote IDs.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
 import { parseMarkdownIntoBlocks } from './blocks.js'
 import { htmlIds, markdownToHast } from './processor.js'

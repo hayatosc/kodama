@@ -1,13 +1,3 @@
-/**
- * How the memory agent takes its input: one job at a time from its queue.
- *
- * The `MemoryAgent` object keeps one drain running and starts it again when a job is queued or its
- * alarm fires. Each job is one Pi input in a fresh context.
- *
- * @see docs/memory.md — Jobs
- *
- * @module
- */
 import { managementDb } from '../../../control-plane/db.ts'
 import { admitAgent, isRemovedAgent } from '../../../control-plane/registry.service.ts'
 import { safeFailure } from '../../../lib/errors.ts'
@@ -46,24 +36,13 @@ import type { JobRow } from '../../local-db/memory-jobs.repository.ts'
 
 const context = BACKGROUND_CONTEXT
 
-/** While a job runs, the object wakes this often, so the job resumes after an eviction. */
 export const HEARTBEAT_MS = 60_000
-/**
- * Waits before the second, third, and fourth attempt; a job that fails a fourth time settles `failed`.
- */
 export const JOB_RETRY_DELAYS_MS: readonly number[] = [60_000, 10 * 60_000, 60 * 60_000]
-/**
- * How long one attempt may run. Provider failures are retried without limit inside an attempt, so
- * without this a failing provider would hold the one job in progress, and every job behind it,
- * forever. An attempt over its limit is stopped and retried like a failure.
- */
 export const JOB_TIME_LIMIT_MS = 15 * 60_000
-/** The changed-scope window checkpoint (or a scope string from before window checkpoints). */
 const CONSOLIDATE_CURSOR_KEY = 'kodama:consolidate-cursor'
 const REQUIRED_OVERRIDE_CURSOR_KEY = 'kodama:required-override-cursor'
 const FAILED_JOB_AUDIT_KEY = 'kodama:failed-job-audit'
 
-/** What the job functions need from the `MemoryAgent` object they run in. */
 export interface MemoryAgentContext {
   env: AgentEnv
   storage: DurableObjectStorage
@@ -73,12 +52,6 @@ export interface MemoryAgentContext {
   prune: () => Promise<unknown>
 }
 
-/**
- * Queue a job and make sure the `jobs` alarm wakes the object. The caller starts the drain.
- *
- * @returns The job's status; the same job delivered again returns the existing one.
- * @throws {@link TypeError} When `value` is not a valid memory job.
- */
 export async function enqueueJob(ctx: MemoryAgentContext, value: unknown): Promise<JobStatus> {
   const job = parseMemoryJob(value)
   const checkpoint =
@@ -90,11 +63,6 @@ export async function enqueueJob(ctx: MemoryAgentContext, value: unknown): Promi
   return status
 }
 
-/**
- * The daily consolidation, called by the scheduled handler.
- *
- * @param enqueue - Queues one `consolidate` job, and starts the drain.
- */
 export function consolidate(
   ctx: MemoryAgentContext,
   now: number,
@@ -111,7 +79,6 @@ export function consolidate(
           const name = await admitAgent(managementDb(ctx.env.MANAGEMENT_DB), owner, 'read')
           await ctx.env.AGENTS.getByName(name).cleanupRequiredOverride(row, runId, at)
         } catch (error) {
-          // Unavailable owners stay untouched. Retry on the next pass without blocking this page.
           console.warn('Required override cleanup deferred', row.id, safeFailure(error))
         }
       })
@@ -125,14 +92,6 @@ export function consolidate(
   })
 }
 
-/**
- * Run jobs one at a time until none is due, then set the alarm for the next delayed one.
- *
- * @remarks
- * Pruning closes the harness, so it runs here, after each job and before the next. Under a steady
- * stream of jobs the queue may never empty, so waiting for the end would let the session grow
- * without bound. The caller never runs two drains at once.
- */
 export async function drainJobs(ctx: MemoryAgentContext): Promise<void> {
   await ctx.harness()
   for (;;) {
@@ -152,21 +111,10 @@ export async function drainJobs(ctx: MemoryAgentContext): Promise<void> {
     }
     await pruneIfNeeded(ctx)
   }
-  // Also when no job ran: a deferred pruning run resumes through this drain.
   await pruneIfNeeded(ctx)
   await setAlarm(ctx.storage, 'jobs', nextDueAt(await ctx.local()))
 }
 
-/**
- * Stop the attempt in progress once it has run past {@link JOB_TIME_LIMIT_MS}; its submission then
- * settles unanswered, and the drain retries the job like a failure.
- *
- * @remarks
- * The heartbeat alarm calls it every minute while a job runs. The limit counts from the attempt's
- * stored start, so an eviction does not restart it.
- *
- * @returns Whether an attempt was stopped.
- */
 export async function stopOverdueJob(ctx: MemoryAgentContext, now: number): Promise<boolean> {
   const row = nextJob(await ctx.local(), now)
   if (row?.status !== 'running' || row.startedAt === null) return false
@@ -176,12 +124,6 @@ export async function stopOverdueJob(ctx: MemoryAgentContext, now: number): Prom
   return true
 }
 
-/**
- * Stop the running job when it is about `agentId`. A stopped job retries later, and is declined
- * when it starts again, since its agent is removed by then.
- *
- * @returns Whether a job about the agent was running.
- */
 export async function stopJobAbout(ctx: MemoryAgentContext, agentId: string): Promise<boolean> {
   const running = runningJob(await ctx.local())
   if (running === undefined || jobAgentId(running.job) !== agentId) return false
@@ -194,7 +136,6 @@ async function pruneIfNeeded(ctx: MemoryAgentContext): Promise<void> {
   if (await needsPrune(ctx.storage, await ctx.local())) await ctx.prune()
 }
 
-/** The working agent a job is about, if any: its source, or the owner of the scope it consolidates. */
 function jobAgentId(job: MemoryJob): string | undefined {
   if ('sourceAgentId' in job) return job.sourceAgentId
   return job.scope.startsWith('agent:') ? job.scope.slice('agent:'.length) : undefined
@@ -205,21 +146,17 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   const started = startJob(local, queued)
   if (started === undefined) return
   const { row, job } = started
-  // A deleted agent's object must not be reached again, and its memory is being purged.
   const agentId = jobAgentId(job)
   if (
     agentId !== undefined &&
     (await isRemovedAgent(managementDb(ctx.env.MANAGEMENT_DB), agentId))
   ) {
-    // A job recovered after eviction may have work Pi resumed; once settled, the purge no longer
-    // waits for it, so it is stopped before it can write memory.
     const harness = await ctx.harness()
     await (await harness.root(context)).abort(context)
     await waitForAllTasks(harness)
     settleJob(local, row.jobId, 'declined')
     return
   }
-  // This survives eviction before Pi resumes. Every stream freezes its own copy.
   ctx.storage.kv.put(USAGE_CONTEXT_KEY, {
     jobId: row.jobId,
     chargedAgentId: 'sourceAgentId' in job ? job.sourceAgentId : MEMORY_AGENT_ID,
@@ -237,7 +174,6 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
     console.error('Memory job failed', row.jobId, safeFailure(error))
     outcome = 'retry'
   }
-  // Submission completion excludes background compaction. Do not change its cost owner yet.
   await waitForAllTasks(await ctx.harness())
   ctx.storage.kv.delete(USAGE_CONTEXT_KEY)
   if (outcome !== 'retry') return settleJob(local, row.jobId, outcome)
@@ -252,11 +188,9 @@ async function runJob(ctx: MemoryAgentContext, queued: JobRow): Promise<void> {
   } satisfies FailedJobAudit)
 }
 
-/** Tell the source agent its memory may have changed; a lost notice only delays its refresh. */
 async function notifySource(ctx: MemoryAgentContext, job: MemoryJob): Promise<void> {
   if (!('sourceAgentId' in job)) return
   try {
-    // A job can outlast its agent's purge; reaching the object would recreate its storage.
     if (await isRemovedAgent(managementDb(ctx.env.MANAGEMENT_DB), job.sourceAgentId)) return
     await ctx.env.AGENTS.getByName(job.sourceAgentId).memoryChanged()
   } catch (error) {
@@ -264,24 +198,12 @@ async function notifySource(ctx: MemoryAgentContext, job: MemoryJob): Promise<vo
   }
 }
 
-/** What one model job needs. */
 interface ModelJobDeps {
   harness: Harness
   admit: (draft: SubmissionDraft) => Promise<Submission>
   db: MemoryDb
 }
 
-/**
- * Run one attempt of a job as a Pi input, and derive its outcome from the operations it applied.
- *
- * @returns `retry` when the submission did not finish with an answer, including when
- * {@link stopOverdueJob} stopped it.
- *
- * @remarks
- * The conversation is reset while idle first, so the job starts without the previous job's
- * context. A resumed attempt finds its submission by request ID and waits for it instead of
- * submitting again.
- */
 async function runModelJob(
   deps: ModelJobDeps,
   row: JobRow,
@@ -298,7 +220,6 @@ async function runModelJob(
     existing === undefined ? undefined : await harness.submission(existing.id, context)
   if (submission === undefined) {
     await waitForAllTasks(harness)
-    // Placed at once while idle, so the job starts without the previous job's context.
     await root.reset(undefined, context)
     submission = await deps.admit({
       type: 'input',

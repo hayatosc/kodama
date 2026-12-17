@@ -2,6 +2,7 @@
   import { defineMeta } from '@storybook/addon-svelte-csf'
   import { expect, userEvent, waitFor } from 'storybook/test'
   import { tick } from 'svelte'
+  import { on } from 'svelte/events'
   import { Button } from '../button/index.js'
   import * as KeyboardKey from '../keyboard-key/index.js'
   import { Switch } from '../switch/index.js'
@@ -70,7 +71,7 @@
     const dialog = canvas.getByRole('dialog', { name: 'Kodama 0.1.0' })
     if (!(dialog instanceof HTMLDialogElement)) throw new Error('Expected a native dialog')
     const closed = new Promise<void>((resolve) => {
-      dialog.addEventListener('close', () => resolve(), { once: true })
+      on(dialog, 'close', () => resolve(), { once: true })
     })
     dialog.close()
     dialog.showModal()

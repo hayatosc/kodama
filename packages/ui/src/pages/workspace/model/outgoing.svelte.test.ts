@@ -1,5 +1,3 @@
-/** The queue the composer shows while a follow-up has not been labeled yet. @module */
-
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import { createOutgoing, shownQueue } from './outgoing.svelte.js'
 import type { OptimisticSend } from './transcript.js'

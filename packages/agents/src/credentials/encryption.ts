@@ -1,11 +1,3 @@
-/**
- * Envelope encryption with independent AES-256-GCM data and wrapping nonces.
- * Authentication binds every envelope to its immutable identity and revision.
- *
- * @module
- */
-
-/** Identity authenticated by both layers of an envelope in this installation. */
 export interface CredentialIdentity {
   credentialId: string
   kind:
@@ -20,7 +12,6 @@ export interface CredentialIdentity {
   revision: number
 }
 
-/** Base64 storage representation; never return this through a public RPC. */
 export interface Envelope {
   ciphertext: string
   iv: string
@@ -60,7 +51,6 @@ async function key(
   return crypto.subtle.importKey('raw', value, 'AES-GCM', false, usage)
 }
 
-/** Keyed comparison tag: metadata cannot verify guessed secrets without the Worker Secret. */
 export async function credentialFingerprint(secret: string, kek: string): Promise<string> {
   try {
     const bytes = decode(kek)
@@ -85,7 +75,6 @@ export async function credentialFingerprint(secret: string, kek: string): Promis
   }
 }
 
-/** Encrypt a secret with a fresh DEK; KEKs are canonical base64-encoded 32-byte secrets. */
 export async function encryptCredential(
   identity: CredentialIdentity,
   secret: string,
@@ -117,7 +106,6 @@ export async function encryptCredential(
   }
 }
 
-/** Fail closed on an unavailable KEK, a changed identity, or a damaged envelope. */
 export async function decryptCredential(
   identity: CredentialIdentity,
   envelope: Envelope,

@@ -1,10 +1,3 @@
-/**
- * Write operations service on memory records, and applying each at most once.
- *
- * @see docs/memory.md — Applying a write, Freshness
- *
- * @module
- */
 import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import type { MemoryDb, RecordKind, RecordOrigin, Scope } from './db.ts'
@@ -19,31 +12,23 @@ import {
 } from './statements.repository.ts'
 import type { OperationContext, OperationResult, Plan } from './statements.repository.ts'
 
-/** A record to write. The code that builds it from a job sets the scope, origin, and evidence. */
 export interface NewRecord {
   scope: Scope
   kind: RecordKind
   content: string
   origin: RecordOrigin
   sourceAgentId: string
-  /** Inclusive range of the entries of the source agent that the record rests on. */
   sourceEntries?: { from: number; to: number }
-  /** 0 to 1; defaults to 0.5. */
   importance?: number
-  /** For an agent record: the ID of the shared record it replaces for this agent. */
   overrides?: string
-  /** For a shared fact or instruction that agent records cannot override. */
   required?: boolean
   observedAt: number
 }
 
-/** Trusted ownership and evidence of a record change, supplied by the running job or maintenance. */
 export type RecordEvidence = Pick<NewRecord, 'scope' | 'origin' | 'sourceAgentId' | 'sourceEntries'>
 
-/** A change the memory agent makes, applied as one operation. */
 export type Operation =
   | { type: 'write'; record: NewRecord }
-  /** Replace an active record of the same scope, named by ID at the revision the writer read. */
   | { type: 'supersede'; oldId: string; oldRevision: number; record: NewRecord }
   | {
       type: 'invalidate'
@@ -52,9 +37,7 @@ export type Operation =
       reason: string
       evidence: RecordEvidence
     }
-  /** Keep a declined candidate in the ledger only. */
   | { type: 'decline'; candidate: string; reason: string }
-  /** Record that extraction has covered an agent's entries through `lastEntryId`. */
   | { type: 'checkpoint'; agentId: string; lastEntryId: number }
 
 async function plan(db: MemoryDb, context: OperationContext, op: Operation): Promise<Plan> {
@@ -72,13 +55,6 @@ async function plan(db: MemoryDb, context: OperationContext, op: Operation): Pro
   }
 }
 
-/**
- * Apply one operation at most once.
- *
- * @returns The operation's result, with `replayed` when an earlier attempt with the same `opId`
- * already applied it. A broken precondition returns `conflict` and writes only to the ledger.
- * @throws {@link TypeError} When the record breaks a rule the columns cannot express.
- */
 export function applyOperation(
   db: MemoryDb,
   context: OperationContext,
@@ -87,7 +63,6 @@ export function applyOperation(
   return applyPlan(db, context, () => plan(db, context, op))
 }
 
-/** Record a rejected shared write in the ledger without changing any records. */
 export function recordSharedRejection(
   db: MemoryDb,
   context: OperationContext,
@@ -110,14 +85,6 @@ export function recordSharedRejection(
   })
 }
 
-/**
- * Apply the batch `makePlan` builds at most once per `opId`, for changes other modules plan, such
- * as skills.
- *
- * @remarks
- * The plan reads its targets; if one changed before the batch, a revision claim fails, the batch
- * rolls back, and the result is `conflict`.
- */
 export async function applyPlan(
   db: MemoryDb,
   context: OperationContext,

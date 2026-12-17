@@ -60,42 +60,25 @@
     class: className,
   }: {
     agent: ProfileAgent
-    /** `AgentService.scheduledTasks`: the panel lists the active and paused ones. */
     tasks: readonly ScheduledTaskView[]
-    /** `AgentConfig.model.provider`. */
     provider?: string
     providers: readonly ComboboxOption[]
-    /** `AgentConfig.model.modelId`. */
     model?: string
     models: readonly ComboboxOption[]
-    /** Newest first. */
     activity: readonly ActivityItem[]
-    /** `AgentService.memories`: the agent's own memories, newest first. They can only be read. */
     memories: readonly MemoryView[]
     moreMemories?: boolean
     operationsState?: 'ready' | 'loading' | 'error' | 'unsupported'
     retryOperations?: () => void
-    /** Grouped controls preserve individual rows until explicitly edited. */
     tools?: AgentTool[]
-    /** The provider, model, and tools cannot be changed, as while they are read again. */
     disabled?: boolean
     modelUnavailable?: boolean
     saveConflict?: boolean
     onresolveconflict?: (keep: boolean) => void
     retrySave?: (() => void) | undefined
     tab?: 'details' | 'memory' | 'tools'
-    /**
-     * The phone's bottom sheet: the avatar and name sit in a row with
-     * `close`, there is no share button, and the settings come before the reservations. The sheet
-     * itself is the landmark, so the panel is no longer an `<aside>`.
-     */
     sheet?: boolean
-    /**
-     * The button that closes the drawer or sheet holding the panel: beside the share button, or
-     * at the end of the name row in the sheet.
-     */
     close?: Snippet
-    /** The time activity is written against; mock data passes a fixed one. */
     now?: Date
     class?: string
   } = $props()
@@ -116,13 +99,6 @@
   )
 </script>
 
-<!--
-  The agent's profile in the right pane, 320px wide. A 72px
-  avatar with the name and status badge, then three tabs: 詳細 (its reservations and next run,
-  its provider and model, and a compact activity feed), 記憶 (a search and its own memories,
-  read-only because no RPC edits them), and できること (capabilities and confirmation).
-  Below 1280px the Workspace opens it in a drawer, and on a phone as a sheet.
--->
 <svelte:element
   this={sheet ? 'div' : 'aside'}
   aria-label={sheet ? undefined : 'エージェントの詳細'}
@@ -155,7 +131,6 @@
     </div>
   {/if}
 
-  <!-- A live region from the start, so a notice that appears later is read. -->
   <div role="status" class="flex flex-col gap-3">
     {#if saveConflict}
       <Callout.Root>

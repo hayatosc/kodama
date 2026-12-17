@@ -1,19 +1,10 @@
-/**
- * Common bounded search data and untrusted external data envelopes, separate from
- * application-only Google display artifacts.
- *
- * @see docs/agents.md — Web Tools
- * @module
- */
 import { limitText, normalizeUrl } from './url.ts'
 
-/** A validated source grants URL provenance required by every `web_fetch` call. */
 export interface SearchSource {
   url: string
   title: string
 }
 
-/** Provider measurements are observations, not monetary authorizations. */
 export interface SearchResult {
   answer: string
   sources: SearchSource[]
@@ -25,11 +16,6 @@ export interface SearchResult {
   sourcesTruncated: boolean
 }
 
-/**
- * Normalize, deduplicate, and bound sources without truncating a URL into another destination.
- * When a later duplicate URL supplies a non-empty title for an earlier untitled source, upgrade
- * the title in place.
- */
 function searchSources(sources: readonly SearchSource[]): SearchSource[] {
   const seen = new Map<string, { index: number; hasTitle: boolean }>()
   const normalized: SearchSource[] = []
@@ -56,7 +42,6 @@ function searchSources(sources: readonly SearchSource[]): SearchSource[] {
   return normalized
 }
 
-/** Assemble a valid JSON envelope after limiting fields; never slice serialized JSON. */
 export function externalEnvelope(
   tool: 'web_search' | 'web_fetch',
   ref: string,
@@ -72,7 +57,6 @@ export function externalEnvelope(
   return result
 }
 
-/** Apply shared answer/source bounds to validated provider data. */
 export function boundedSearch(
   result: Omit<SearchResult, 'answerTruncated' | 'sourcesTruncated'>,
 ): SearchResult {

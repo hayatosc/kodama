@@ -1,0 +1,969 @@
+import { createHash } from 'node:crypto'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+
+const port = Number(process.env.FAKE_PROVIDER_PORT ?? 4010)
+
+interface CallRecord {
+  id: number
+  lastUserText: string
+  userTexts: string[]
+  toolNames: string[]
+  step: number
+  kind: string
+  status: string
+  aborted: boolean
+  startedAt: number
+  endedAt: number | null
+}
+
+interface ProviderState {
+  delayMs: number
+  hold: boolean
+  failNext401: number
+  chunkDelayMs: number
+  nextId: number
+  calls: CallRecord[]
+}
+
+const state: ProviderState = {
+  delayMs: 0,
+  hold: false,
+  failNext401: 0,
+  chunkDelayMs: 0,
+  nextId: 1,
+  calls: [],
+}
+const holdWaiters = new Set<() => void>()
+
+function releaseHold(): void {
+  state.hold = false
+  for (const finish of holdWaiters) finish()
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json' })
+  res.end(JSON.stringify(body))
+}
+
+function toolNamesOf(body: unknown): string[] {
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !('tools' in body) ||
+    !Array.isArray(body.tools)
+  ) {
+    return []
+  }
+  const names: string[] = []
+  for (const tool of body.tools) {
+    if (typeof tool !== 'object' || tool === null) continue
+    if ('name' in tool && typeof tool.name === 'string') names.push(tool.name)
+    else if (
+      'function' in tool &&
+      typeof tool.function === 'object' &&
+      tool.function !== null &&
+      'name' in tool.function &&
+      typeof tool.function.name === 'string'
+    ) {
+      names.push(tool.function.name)
+    }
+  }
+  return names
+}
+
+function curatedEmissionFor(
+  toolNames: string[],
+  lastUserText: string,
+): { name: string; args: Record<string, unknown> } | undefined {
+  if (!toolNames.includes('memory_write') || !lastUserText.includes('Job: remember,')) {
+    return undefined
+  }
+  const match = /Candidate:\s*("(?:\\.|[^"\\])*")/s.exec(lastUserText)
+  if (match?.[1] === undefined) return undefined
+  let candidate: unknown
+  try {
+    candidate = JSON.parse(match[1])
+  } catch {
+    return undefined
+  }
+  if (typeof candidate !== 'string') return undefined
+  const kindMatch = /^\[(fact|instruction|event|task)\]\s*/.exec(candidate)
+  const kind = kindMatch?.[1] ?? 'fact'
+  const content = (kindMatch === null ? candidate : candidate.slice(kindMatch[0].length))
+    .trim()
+    .slice(0, 2_000)
+  if (content === '') return undefined
+  captureSharedRecord(toolNames, lastUserText, kind, content)
+  return { name: 'memory_write', args: { kind, content, importance: 0.5 } }
+}
+
+interface ListedRecord {
+  id: string
+  revision: number
+  kind: string
+  importance: number
+  content: string
+}
+
+function parseListedRecords(text: string): ListedRecord[] {
+  const linePattern =
+    /^- id=([0-9a-f-]{36,64}) revision=(\d+) kind=(fact|instruction|event|task) importance=([0-9.]+)[^\n]*: ([^\n]*)$/gm
+  const records: ListedRecord[] = []
+  for (let found: RegExpExecArray | null; (found = linePattern.exec(text)) !== null;) {
+    if (
+      found[1] === undefined ||
+      found[2] === undefined ||
+      found[3] === undefined ||
+      found[4] === undefined ||
+      found[5] === undefined
+    )
+      continue
+    records.push({
+      id: found[1],
+      revision: Number(found[2]),
+      kind: found[3],
+      importance: Number(found[4]),
+      content: found[5],
+    })
+  }
+  return records
+}
+
+function stringsContaining(value: unknown, needle: string, depth = 0): string[] {
+  if (depth > 12) return []
+  if (typeof value === 'string') return value.includes(needle) ? [value] : []
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => stringsContaining(item, needle, depth + 1))
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.values(value).flatMap((item) => stringsContaining(item, needle, depth + 1))
+  }
+  return []
+}
+
+function allDecodedStrings(value: unknown, depth = 0): string[] {
+  if (depth > 12) return []
+  if (typeof value === 'string') {
+    const out = [value]
+    const trimmed = value.trim()
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        out.push(...allDecodedStrings(JSON.parse(value), depth + 1))
+      } catch {}
+    }
+    return out
+  }
+  if (Array.isArray(value)) return value.flatMap((item) => allDecodedStrings(item, depth + 1))
+  if (typeof value === 'object' && value !== null) {
+    return Object.values(value).flatMap((item) => allDecodedStrings(item, depth + 1))
+  }
+  return []
+}
+
+function listedRecordsFrom(parsed: unknown, raw: string): ListedRecord[] {
+  let records: ListedRecord[] = []
+  for (const text of stringsContaining(parsed, '- id=')) {
+    records.push(...parseListedRecords(text))
+    if (records.length > 0) break
+    try {
+      const inner: unknown = JSON.parse(text)
+      for (const innerText of stringsContaining(inner, '- id=')) {
+        records.push(...parseListedRecords(innerText))
+        if (records.length > 0) break
+      }
+    } catch {}
+    if (records.length > 0) break
+  }
+  if (records.length === 0) {
+    const rawPattern =
+      /- id=([0-9a-f-]{36,64}) revision=(\d+) kind=(fact|instruction|event|task) importance=([0-9.]+)[^\\]*?: ((?:[^\\]|\\.)*?)(?=\\n- id=|\\n"|\\n\)|$)/g
+    for (let found: RegExpExecArray | null; (found = rawPattern.exec(raw)) !== null;) {
+      if (
+        found[1] === undefined ||
+        found[2] === undefined ||
+        found[3] === undefined ||
+        found[4] === undefined ||
+        found[5] === undefined
+      )
+        continue
+      let content = found[5]
+      try {
+        const decoded: unknown = JSON.parse('"' + content + '"')
+        if (typeof decoded === 'string') content = decoded
+      } catch {}
+      records.push({
+        id: found[1],
+        revision: Number(found[2]),
+        kind: found[3],
+        importance: Number(found[4]),
+        content,
+      })
+    }
+  }
+  const seenIds = new Set<string>()
+  return records.filter((record) => {
+    if (seenIds.has(record.id)) return false
+    seenIds.add(record.id)
+    return true
+  })
+}
+
+function functionCallNamesAfterLastUser(parsed: unknown): string[] {
+  const items =
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    'input' in parsed &&
+    Array.isArray(parsed.input)
+      ? parsed.input
+      : typeof parsed === 'object' &&
+          parsed !== null &&
+          'messages' in parsed &&
+          Array.isArray(parsed.messages)
+        ? parsed.messages
+        : []
+  let lastUser = -1
+  items.forEach((item: unknown, index: number) => {
+    if (typeof item === 'object' && item !== null && 'role' in item && item.role === 'user') {
+      lastUser = index
+    }
+  })
+  const names: string[] = []
+  items.forEach((item: unknown, index: number) => {
+    if (index <= lastUser || typeof item !== 'object' || item === null) return
+    if (
+      'type' in item &&
+      item.type === 'function_call' &&
+      'name' in item &&
+      typeof item.name === 'string'
+    ) {
+      names.push(item.name)
+    }
+    if ('tool_calls' in item && Array.isArray(item.tool_calls)) {
+      for (const call of item.tool_calls) {
+        if (
+          typeof call === 'object' &&
+          call !== null &&
+          'function' in call &&
+          typeof call.function === 'object' &&
+          call.function !== null &&
+          'name' in call.function &&
+          typeof call.function.name === 'string'
+        ) {
+          names.push(call.function.name)
+        }
+      }
+    }
+  })
+  return names
+}
+
+function extractionEmissionFor(
+  toolNames: string[],
+  lastUserText: string,
+  parsed: unknown,
+): { name: string; args: Record<string, unknown> } | undefined {
+  if (!toolNames.includes('read_entries') || !lastUserText.includes('Job: extract,')) {
+    return undefined
+  }
+  const calls = functionCallNamesAfterLastUser(parsed)
+  if (calls.includes('finish_extraction')) return undefined
+  if (!calls.includes('read_entries')) return { name: 'read_entries', args: {} }
+  const joined = allDecodedStrings(parsed).join('\n')
+  const markers = [...joined.matchAll(/\((?:end of entries, through|more after) #(\d+)\)/g)]
+  const lastMarker = markers.at(-1)
+  if (calls.includes('memory_write')) {
+    return {
+      name: 'finish_extraction',
+      args: { lastEntryId: lastMarker?.[1] === undefined ? 0 : Number(lastMarker[1]) },
+    }
+  }
+  if (lastMarker?.[0].startsWith('(more after')) {
+    return { name: 'read_entries', args: { after: Number(lastMarker[1]) } }
+  }
+  const afterEntry = Number(/entries after (\d+)\./.exec(lastUserText)?.[1] ?? 0)
+  const entries = [...joined.matchAll(/^#(\d+) ([a-z]+): (.*)$/gm)].map((match) => ({
+    id: Number(match[1]),
+    text: match[3] ?? '',
+  }))
+  const cited = entries.filter(
+    (entry) => /EXTRACT\d+TOKEN/.test(entry.text) && entry.id > afterEntry,
+  )
+  const first = cited[0]
+  if (first === undefined) return { name: 'memory_decline', args: { reason: 'Nothing lasting' } }
+  const maxId = Math.max(...cited.map((entry) => entry.id))
+  return {
+    name: 'memory_write',
+    args: {
+      kind: 'fact',
+      content: first.text.trim().slice(0, 2_000),
+      importance: 0.5,
+      sourceEntryFrom: first.id,
+      sourceEntryTo: maxId,
+    },
+  }
+}
+
+const sharedCaptures = new Map<string, Array<{ agentId: string; id: string; content: string }>>()
+
+function captureSharedRecord(
+  toolNames: string[],
+  lastUserText: string,
+  kind: string,
+  content: string,
+): void {
+  void toolNames
+  const token = /SHARED\d+TOKEN/.exec(content)?.[0]
+  if (token === undefined) return
+  const parsedPrompt = /Job: remember, from agent ([0-9a-f-]{36}), entries (\d+)-(\d+)\./.exec(
+    lastUserText,
+  )
+  const agentId = parsedPrompt?.[1]
+  const from = parsedPrompt?.[2]
+  if (agentId === undefined || from === undefined) return
+  const id = createHash('sha256')
+    .update(JSON.stringify([`agent:${agentId}`, kind, content, agentId, Number(from)]))
+    .digest('hex')
+  const entries = sharedCaptures.get(token) ?? []
+  if (!entries.some((entry) => entry.id === id)) entries.push({ agentId, id, content })
+  sharedCaptures.set(token, entries)
+}
+
+function sharedEmissionFor(
+  step: number,
+  toolNames: string[],
+  lastUserText: string,
+  parsed: unknown,
+  raw: string,
+): { name: string; args: Record<string, unknown> } | undefined {
+  if (
+    !toolNames.includes('shared_write') ||
+    !lastUserText.includes('Job: consolidate scope agent:')
+  ) {
+    return undefined
+  }
+  const scopeUuid = /consolidate scope agent:([0-9a-f-]{36})/.exec(lastUserText)?.[1]
+  if (scopeUuid === undefined) return undefined
+  let chosen:
+    | { token: string; kodamaEntry: { agentId: string; id: string; content: string } }
+    | undefined
+  for (const [token, entries] of sharedCaptures) {
+    const kodamaEntry = entries.find((entry) => entry.content.includes(' kodama fact'))
+    if (kodamaEntry !== undefined && kodamaEntry.agentId === scopeUuid) {
+      chosen = { token, kodamaEntry }
+      break
+    }
+  }
+  if (chosen === undefined) return undefined
+  if (step === 0) return { name: 'list_records', args: {} }
+  if (step !== 1) return undefined
+  const listing = listedRecordsFrom(parsed, raw)
+  const kodamaList = listing.find(
+    (record) => record.id === chosen.kodamaEntry.id && record.content.includes(chosen.token),
+  )
+  const probeEntry = (sharedCaptures.get(chosen.token) ?? []).find(
+    (entry) => entry.agentId !== scopeUuid,
+  )
+  if (kodamaList === undefined || probeEntry === undefined) return undefined
+  return {
+    name: 'shared_write',
+    args: {
+      space: 'global',
+      kind: 'fact',
+      content: `${chosen.token} shared fact`,
+      importance: 0.5,
+      sourceIds: [kodamaList.id, probeEntry.id],
+    },
+  }
+}
+
+function consolidatedEmissionFor(
+  step: number,
+  toolNames: string[],
+  lastUserText: string,
+  parsed: unknown,
+  raw: string,
+): { name: string; args: Record<string, unknown> } | undefined {
+  if (
+    !toolNames.includes('list_records') ||
+    !lastUserText.includes('Job: consolidate scope agent:')
+  ) {
+    return undefined
+  }
+  if (step === 0) return { name: 'list_records', args: {} }
+  if (step !== 1) return undefined
+  const records = listedRecordsFrom(parsed, raw)
+  const byToken = new Map<string, typeof records>()
+  for (const record of records) {
+    const token = /CONSOL\d+TOKEN/.exec(record.content)?.[0]
+    if (token === undefined) continue
+    byToken.set(token, [...(byToken.get(token) ?? []), record])
+  }
+  for (const group of byToken.values()) {
+    const base = group.find((r) => !r.content.endsWith(' duplicate')) ?? group[0]
+    const dup =
+      group.find((r) => r !== base && r.content.endsWith(' duplicate')) ??
+      group.find((r) => r !== base)
+    if (base !== undefined && dup !== undefined) {
+      return {
+        name: 'memory_supersede',
+        args: {
+          oldId: dup.id,
+          oldRevision: dup.revision,
+          kind: base.kind,
+          content: base.content + ' merged',
+          importance: base.importance,
+        },
+      }
+    }
+  }
+  return { name: 'memory_decline', args: { reason: 'Nothing to merge' } }
+}
+
+function userTextsOf(body: unknown): string[] {
+  if (typeof body !== 'object' || body === null) return []
+  const items =
+    'input' in body && Array.isArray(body.input)
+      ? body.input
+      : 'messages' in body && Array.isArray(body.messages)
+        ? body.messages
+        : []
+  const texts: string[] = []
+  for (const item of items) {
+    if (typeof item !== 'object' || item === null || !('role' in item) || item.role !== 'user') {
+      continue
+    }
+    const content = 'content' in item ? item.content : undefined
+    if (typeof content === 'string') texts.push(content)
+    else if (Array.isArray(content)) {
+      texts.push(
+        content
+          .map((part: unknown) =>
+            typeof part === 'object' &&
+            part !== null &&
+            'text' in part &&
+            typeof part.text === 'string'
+              ? part.text
+              : '',
+          )
+          .join(''),
+      )
+    }
+  }
+  return texts
+}
+
+function waitDelay(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  return new Promise((resolve) => {
+    if (state.delayMs <= 0) {
+      resolve()
+      return
+    }
+    const timer = setTimeout(resolve, state.delayMs)
+    const done = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    res.on('close', done)
+    req.on('close', done)
+  })
+}
+
+function waitHold(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!state.hold) return Promise.resolve()
+  return new Promise((resolve) => {
+    let finished = false
+    const done = () => {
+      if (finished) return
+      finished = true
+      holdWaiters.delete(done)
+      res.off('close', done)
+      req.off('close', done)
+      resolve()
+    }
+    holdWaiters.add(done)
+    res.on('close', done)
+    req.on('close', done)
+  })
+}
+
+function toolEmissionFor(
+  text: string,
+): { name: string; args: Record<string, unknown> } | undefined {
+  const after = (prefix: string): string | undefined => {
+    const at = text.indexOf(prefix)
+    return at < 0 ? undefined : text.slice(at + prefix.length).trim()
+  }
+  const createRest = after('[e2e:create]')
+  if (createRest !== undefined) {
+    const [displayName = 'Probe Agent', slug, ...promptParts] = createRest
+      .split('|')
+      .map((part) => part.trim())
+    const args: Record<string, unknown> = { displayName: displayName || 'Probe Agent' }
+    if (slug !== undefined && /^[a-z0-9-]{1,48}$/.test(slug)) args.slug = slug
+    const systemPrompt = promptParts.join(' | ').trim()
+    if (systemPrompt !== '') args.systemPrompt = systemPrompt
+    return { name: 'create_agent', args }
+  }
+  const schedule60Rest = after('[e2e:schedule60]')
+  if (schedule60Rest !== undefined) {
+    return {
+      name: 'schedule_task',
+      args: {
+        instruction: schedule60Rest || 'probe schedule',
+        schedule: { kind: 'once', delay_seconds: 60 },
+      },
+    }
+  }
+  const cancelScheduleRest = after('[e2e:cancel-schedule]')
+  if (cancelScheduleRest !== undefined) {
+    return { name: 'cancel_scheduled_task', args: { task_id: cancelScheduleRest.trim() } }
+  }
+  const scheduleRest = after('[e2e:schedule]')
+  if (scheduleRest !== undefined) {
+    return {
+      name: 'schedule_task',
+      args: {
+        instruction: scheduleRest || 'probe schedule',
+        schedule: { kind: 'once', delay_seconds: 3600 },
+      },
+    }
+  }
+  const taskRest = after('[e2e:task]')
+  if (taskRest !== undefined) {
+    const body = taskRest || 'probe task'
+    return {
+      name: 'task_write',
+      args: {
+        slug: 'probe-task',
+        title: body.split('\n')[0]?.slice(0, 128) || 'Probe task',
+        status: 'in_progress',
+        summary: body.slice(0, 280),
+        body,
+      },
+    }
+  }
+  const rememberRest = after('[e2e:remember]')
+  if (rememberRest !== undefined) {
+    return { name: 'remember', args: { content: (rememberRest || 'probe memory').slice(0, 2_000) } }
+  }
+  const contactRest = after('[e2e:contact]')
+  if (contactRest !== undefined) {
+    const [target = '', ...messageParts] = contactRest.split('|')
+    return {
+      name: 'contact_agent',
+      args: { target: target.trim(), message: messageParts.join('|').trim() || 'probe' },
+    }
+  }
+  if (text.includes('[e2e:tool]')) return { name: 'current_time', args: {} }
+  return undefined
+}
+
+function waitChunk(req: IncomingMessage, res: ServerResponse, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (ms <= 0) {
+      resolve()
+      return
+    }
+    const timer = setTimeout(resolve, ms)
+    const done = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    res.on('close', done)
+    req.on('close', done)
+  })
+}
+
+async function sseStreamChunked(
+  req: IncomingMessage,
+  res: ServerResponse,
+  call: number,
+  token: string,
+): Promise<void> {
+  const thinkingFull = '考え中 ' + token
+  const splitAt = Math.ceil(thinkingFull.length / 2)
+  const reasoningItem = {
+    type: 'reasoning',
+    id: `rs_fake_${call}`,
+    summary: [{ type: 'summary_text', text: thinkingFull }],
+  }
+  const messageItem = {
+    type: 'message',
+    id: `msg_fake_${call}`,
+    role: 'assistant',
+    status: 'completed',
+    content: [
+      {
+        type: 'output_text',
+        text: `fake-stream[${token}] chunk-one chunk-two`,
+        annotations: [],
+      },
+    ],
+  }
+  const events: Array<[string, unknown]> = [
+    [
+      'response.created',
+      { type: 'response.created', response: { id: `resp_fake_${call}`, status: 'in_progress' } },
+    ],
+    [
+      'response.output_item.added',
+      {
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: { type: 'reasoning', id: reasoningItem.id, summary: [] },
+      },
+    ],
+    [
+      'response.reasoning_summary_text.delta',
+      {
+        type: 'response.reasoning_summary_text.delta',
+        output_index: 0,
+        item_id: reasoningItem.id,
+        delta: thinkingFull.slice(0, splitAt),
+      },
+    ],
+  ]
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+  const write = (event: string, data: unknown) =>
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+  for (const [event, data] of events) {
+    if (res.destroyed) return
+    write(event, data)
+  }
+  await waitChunk(req, res, state.chunkDelayMs)
+  if (res.destroyed) return
+  write('response.reasoning_summary_text.delta', {
+    type: 'response.reasoning_summary_text.delta',
+    output_index: 0,
+    item_id: reasoningItem.id,
+    delta: thinkingFull.slice(splitAt),
+  })
+  if (res.destroyed) return
+  write('response.output_item.done', {
+    type: 'response.output_item.done',
+    output_index: 0,
+    item: reasoningItem,
+  })
+  if (res.destroyed) return
+  write('response.output_item.added', {
+    type: 'response.output_item.added',
+    output_index: 1,
+    item: { ...messageItem, content: [], status: 'in_progress' },
+  })
+  if (res.destroyed) return
+  write('response.output_text.delta', {
+    type: 'response.output_text.delta',
+    output_index: 1,
+    content_index: 0,
+    item_id: messageItem.id,
+    delta: `fake-stream[${token}] chunk-one`,
+  })
+  await waitChunk(req, res, state.chunkDelayMs)
+  if (res.destroyed) return
+  write('response.output_text.delta', {
+    type: 'response.output_text.delta',
+    output_index: 1,
+    content_index: 0,
+    item_id: messageItem.id,
+    delta: ' chunk-two',
+  })
+  if (res.destroyed) return
+  write('response.output_item.done', {
+    type: 'response.output_item.done',
+    output_index: 1,
+    item: messageItem,
+  })
+  if (res.destroyed) return
+  write('response.completed', {
+    type: 'response.completed',
+    response: {
+      id: `resp_fake_${call}`,
+      status: 'completed',
+      output: [reasoningItem, messageItem],
+      usage: { input_tokens: 5, output_tokens: 4, total_tokens: 9 },
+    },
+  })
+  res.end()
+}
+
+function sseToolCall(res: ServerResponse, call: number, name: string, args: unknown): void {
+  const argumentsJson = JSON.stringify(args)
+  const item = {
+    type: 'function_call',
+    id: `fc_fake_${call}`,
+    call_id: `call_fake_${call}`,
+    name,
+    arguments: argumentsJson,
+    status: 'completed',
+  }
+  const events: Array<[string, unknown]> = [
+    [
+      'response.created',
+      { type: 'response.created', response: { id: `resp_fake_${call}`, status: 'in_progress' } },
+    ],
+    [
+      'response.output_item.added',
+      {
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: { ...item, arguments: '', status: 'in_progress' },
+      },
+    ],
+    [
+      'response.function_call_arguments.delta',
+      {
+        type: 'response.function_call_arguments.delta',
+        output_index: 0,
+        item_id: item.id,
+        delta: argumentsJson,
+      },
+    ],
+    ['response.output_item.done', { type: 'response.output_item.done', output_index: 0, item }],
+    [
+      'response.completed',
+      {
+        type: 'response.completed',
+        response: {
+          id: `resp_fake_${call}`,
+          status: 'completed',
+          output: [item],
+          usage: { input_tokens: 5, output_tokens: 4, total_tokens: 9 },
+        },
+      },
+    ],
+  ]
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+  for (const [event, data] of events)
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+  res.end()
+}
+
+function sse(res: ServerResponse, text: string, call: number): void {
+  const item = {
+    type: 'message',
+    id: `msg_fake_${call}`,
+    role: 'assistant',
+    status: 'completed',
+    content: [{ type: 'output_text', text, annotations: [] }],
+  }
+  const events: Array<[string, unknown]> = [
+    [
+      'response.created',
+      { type: 'response.created', response: { id: `resp_fake_${call}`, status: 'in_progress' } },
+    ],
+    [
+      'response.output_item.added',
+      { type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } },
+    ],
+    [
+      'response.output_text.delta',
+      {
+        type: 'response.output_text.delta',
+        output_index: 0,
+        content_index: 0,
+        item_id: item.id,
+        delta: text,
+      },
+    ],
+    ['response.output_item.done', { type: 'response.output_item.done', output_index: 0, item }],
+    [
+      'response.completed',
+      {
+        type: 'response.completed',
+        response: {
+          id: `resp_fake_${call}`,
+          status: 'completed',
+          output: [item],
+          usage: { input_tokens: 5, output_tokens: 4, total_tokens: 9 },
+        },
+      },
+    ],
+  ]
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+  for (const [event, data] of events)
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+  res.end()
+}
+
+const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+  if (req.method === 'POST' && url.pathname === '/__control') {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const control: unknown = JSON.parse(body || '{}')
+    if (typeof control !== 'object' || control === null) {
+      sendJson(res, 400, { error: 'control must be an object' })
+      return
+    }
+    if ('reset' in control && control.reset === true) {
+      state.delayMs = 0
+      releaseHold()
+      state.failNext401 = 0
+      state.chunkDelayMs = 0
+    }
+    if ('delayMs' in control && typeof control.delayMs === 'number') {
+      state.delayMs = control.delayMs
+    }
+    if ('hold' in control && typeof control.hold === 'boolean') {
+      if (control.hold) state.hold = true
+      else releaseHold()
+    }
+    if ('failNext401' in control && typeof control.failNext401 === 'number') {
+      state.failNext401 = control.failNext401
+    }
+    if ('chunkDelayMs' in control && typeof control.chunkDelayMs === 'number') {
+      state.chunkDelayMs = Math.min(30_000, Math.max(0, control.chunkDelayMs))
+    }
+    sendJson(res, 200, {
+      delayMs: state.delayMs,
+      hold: state.hold,
+      failNext401: state.failNext401,
+      chunkDelayMs: state.chunkDelayMs,
+      calls: state.calls.length,
+    })
+    return
+  }
+  if (req.method === 'GET' && url.pathname === '/__state') {
+    sendJson(res, 200, {
+      delayMs: state.delayMs,
+      hold: state.hold,
+      failNext401: state.failNext401,
+      chunkDelayMs: state.chunkDelayMs,
+      calls: state.calls,
+    })
+    return
+  }
+  if (req.method === 'POST' && url.pathname === '/v1/responses') {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw || '{}')
+    } catch {
+      parsed = null
+    }
+    const step = (() => {
+      const body: unknown = parsed
+      const items =
+        typeof body === 'object' && body !== null && 'input' in body && Array.isArray(body.input)
+          ? body.input
+          : typeof body === 'object' &&
+              body !== null &&
+              'messages' in body &&
+              Array.isArray(body.messages)
+            ? body.messages
+            : []
+      let lastUser = -1
+      items.forEach((item: unknown, index: number) => {
+        if (typeof item === 'object' && item !== null && 'role' in item && item.role === 'user') {
+          lastUser = index
+        }
+      })
+      if (lastUser < 0) return (raw.match(/"function_call_output"/g) ?? []).length
+      return items.filter((item: unknown, index: number) => {
+        if (index <= lastUser || typeof item !== 'object' || item === null) return false
+        const type = 'type' in item ? item.type : undefined
+        const role = 'role' in item ? item.role : undefined
+        return type === 'function_call_output' || role === 'tool'
+      }).length
+    })()
+    const userTexts = userTextsOf(parsed)
+    const toolNames = toolNamesOf(parsed)
+    const record: CallRecord = {
+      id: state.nextId,
+      lastUserText: userTexts.at(-1) ?? '',
+      userTexts,
+      toolNames,
+      step,
+      kind: '',
+      status: 'started',
+      aborted: false,
+      startedAt: Date.now(),
+      endedAt: null,
+    }
+    state.nextId += 1
+    state.calls.push(record)
+    let finished = false
+    res.on('close', () => {
+      if (!finished) {
+        record.aborted = true
+        record.status = 'aborted'
+        record.endedAt = Date.now()
+      }
+    })
+    const fail = state.failNext401 > 0
+    if (fail) state.failNext401 -= 1
+    await waitDelay(req, res)
+    await waitHold(req, res)
+    if (res.destroyed || record.aborted) return
+    finished = true
+    record.endedAt = Date.now()
+    if (fail) {
+      record.status = 'failed401'
+      record.kind = 'failed401'
+      sendJson(res, 401, {
+        error: {
+          message: 'Incorrect API key provided: sk-fake-e2e. (fake provider)',
+          type: 'invalid_request_error',
+          code: 'invalid_api_key',
+        },
+      })
+      return
+    }
+    record.status = 'completed'
+    let emission =
+      step === 0
+        ? (curatedEmissionFor(toolNames, record.lastUserText) ??
+          extractionEmissionFor(toolNames, record.lastUserText, parsed) ??
+          sharedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
+          consolidatedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
+          toolEmissionFor(record.lastUserText))
+        : (sharedEmissionFor(step, toolNames, record.lastUserText, parsed, raw) ??
+          extractionEmissionFor(toolNames, record.lastUserText, parsed) ??
+          consolidatedEmissionFor(step, toolNames, record.lastUserText, parsed, raw))
+    if (
+      emission === undefined &&
+      step === 0 &&
+      record.lastUserText.includes('Operator approved deferred tool call')
+    ) {
+      const match = /\{[^{}]*"displayName"[^{}]*\}/g
+      let argsText: string | undefined
+      for (let found: RegExpExecArray | null; (found = match.exec(record.lastUserText)) !== null;) {
+        argsText = found[0]
+      }
+      if (argsText !== undefined) {
+        try {
+          const parsedArgs: unknown = JSON.parse(argsText)
+          if (typeof parsedArgs === 'object' && parsedArgs !== null) {
+            const args: Record<string, unknown> = {}
+            for (const [key, value] of Object.entries(parsedArgs)) args[key] = value
+            emission = { name: 'create_agent', args }
+          }
+        } catch {}
+      }
+    }
+    if (step === 0 && record.lastUserText.includes('[e2e:stream]')) {
+      record.kind = 'stream'
+      const token =
+        record.lastUserText
+          .slice(record.lastUserText.indexOf('[e2e:stream]') + '[e2e:stream]'.length)
+          .trim()
+          .split(/\s+/)[0] ?? 'STREAM'
+      await sseStreamChunked(req, res, record.id, token)
+      return
+    }
+    if (emission !== undefined) {
+      record.kind = 'tool'
+      sseToolCall(res, record.id, emission.name, emission.args)
+      return
+    }
+    record.kind = 'text'
+    sse(res, `fake-answer[${record.lastUserText.slice(0, 4_000)}]#${record.id}`, record.id)
+    return
+  }
+  sendJson(res, 404, { error: { message: 'not found (fake provider)' } })
+})
+
+server.listen(port, '127.0.0.1', () => {
+  console.log(`fake-provider listening on ${port}`)
+})

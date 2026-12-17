@@ -1,8 +1,3 @@
-/**
- * Archive word indexes preserve arbitrary normalized words through R2 and validation.
- *
- * @module
- */
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -13,7 +8,6 @@ import { searchHistory } from './history.ts'
 import { indexSchema, readArchivedText, readJson, readSegment } from './reader.ts'
 import { buildSegment, exportSegment, segmentId, segmentPrefix } from './segment.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 async function archive(content: string, kind = 'pi.user') {

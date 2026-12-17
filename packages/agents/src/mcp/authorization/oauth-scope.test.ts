@@ -1,12 +1,6 @@
-/**
- * Exhaustive checks of OAuth scope tokens against an oracle that never emits an empty token.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { oauthScopeTokens, oauthScopeWithinGrant, validOAuthScopeList } from './oauth-http.ts'
 
-/** A token is a maximal run of non-whitespace. A space is a separator, not a token. */
 function scopeWords(scope: string): string[] {
   const words: string[] = []
   let current = ''

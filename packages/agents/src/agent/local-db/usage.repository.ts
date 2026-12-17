@@ -1,4 +1,3 @@
-/** Durable per-invocation usage, independent of Pi transcript commits. @module */
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { parseEnum, parseNullableEnum } from '../../lib/reylo.ts'
 import type { LocalDb } from './local.ts'
@@ -9,14 +8,12 @@ const CREDENTIAL_KINDS = ['api_key', 'oauth_subscription'] as const
 const USAGE_STATUSES = ['in_flight', 'succeeded', 'failed', 'aborted', 'interrupted'] as const
 const USAGE_STATES = ['reported', 'partial', 'unknown', 'not_applicable'] as const
 
-/** An invocation's frozen cost owner; never contains message content. */
 export interface UsageAttribution {
   chargedAgentId: string
   actorKind: (typeof ACTOR_KINDS)[number]
   jobId?: string | null
 }
 
-/** Local usage rows exported in start order. */
 export interface UsageRow {
   seq: number
   startedAt: number
@@ -85,7 +82,6 @@ function parseUsageRow(row: {
   }
 }
 
-/** Persist intent before invoking the lazy provider stream. */
 export function startUsage(
   local: LocalDb,
   attribution: UsageAttribution,
@@ -101,7 +97,6 @@ export function startUsage(
   }).seq
 }
 
-/** Attach only the selected credential's public identity, before releasing its secret. */
 export function selectUsageCredential(
   local: LocalDb,
   seq: number,
@@ -114,7 +109,6 @@ export function selectUsageCredential(
   })
 }
 
-/** Terminal delivery is idempotent; absent or ambiguous measurements stay nullable. */
 export function finishUsage(local: LocalDb, seq: number, message: AssistantMessage): void {
   const failed = message.stopReason === 'error' || message.stopReason === 'aborted'
   const counts = message.usage
@@ -150,14 +144,12 @@ export function finishUsage(local: LocalDb, seq: number, message: AssistantMessa
   })
 }
 
-/** A bounded terminal prefix; more includes an unfinished invocation blocking export. */
 export interface UsagePage {
   rows: UsageRow[]
   through: number
   more: boolean
 }
 
-/** Never skip an older unfinished call when exporting in start order. */
 export function usageSince(local: LocalDb, after: number, limit: number): UsagePage {
   if (
     !Number.isSafeInteger(after) ||
@@ -178,7 +170,6 @@ export function usageSince(local: LocalDb, after: number, limit: number): UsageP
   return { rows, through: rows.at(-1)?.seq ?? after, more: candidates.length > rows.length }
 }
 
-/** Prune thirty-day acknowledged details without deleting unaggregated rows. */
 export function acknowledgeUsage(local: LocalDb, through: number, now = Date.now()): void {
   if (!Number.isSafeInteger(through) || through < 0)
     throw new TypeError('Invalid usage acknowledgment')
@@ -189,7 +180,6 @@ export function acknowledgeUsage(local: LocalDb, through: number, now = Date.now
   queries.deleteExpiredUsage.runSync(local.sql, { before: now - 30 * 86_400_000 })
 }
 
-/** Only call before opening a new harness epoch, never while old calls can still finish. */
 export function interruptUsage(local: LocalDb): void {
   queries.updateInterruptUsage.runSync(local.sql, { finishedAt: Date.now() })
 }

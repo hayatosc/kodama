@@ -9,7 +9,6 @@
   }: WithElementRef<HTMLAttributes<HTMLHRElement>, HTMLHRElement> = $props()
 </script>
 
-<!-- A native <hr>: a separator role, never focusable, skipped by focusgroup. -->
 <hr
   bind:this={ref}
   data-slot="dropdown-menu-separator"

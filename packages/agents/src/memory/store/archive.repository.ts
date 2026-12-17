@@ -1,14 +1,6 @@
-/**
- * Data-access repository for D1 archive segment catalog reads and writes.
- *
- * @see docs/memory.md — Archive index
- *
- * @module
- */
 import type { MemoryDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
-/** A catalog row describing one archived conversation segment in R2. */
 interface ArchiveSegment {
   id: string
   agentId: string
@@ -23,7 +15,6 @@ interface ArchiveSegment {
   createdAt: number
 }
 
-/** A registered archive segment, including its R2 location. */
 async function archivedSegment(
   db: MemoryDb,
   segmentId: string,
@@ -32,7 +23,6 @@ async function archivedSegment(
   return row ?? undefined
 }
 
-/** The oldest segment containing entries after the requested position. */
 export async function nextArchivedSegment(
   db: MemoryDb,
   agentId: string,
@@ -42,7 +32,6 @@ export async function nextArchivedSegment(
   return row ?? undefined
 }
 
-/** Newest segments first, including the segment at the cursor. */
 export function historySegments(
   db: MemoryDb,
   agentId: string,
@@ -57,11 +46,6 @@ export function historySegments(
   })
 }
 
-/**
- * Persist a segment once and verify it can be read before pruning advances.
- *
- * @throws {@link Error} When the catalog row cannot be read back.
- */
 export async function catalogSegment(db: MemoryDb, row: ArchiveSegment): Promise<void> {
   if ((await archivedSegment(db, row.id)) !== undefined) return
   await queries.insertArchiveSegment.run(db, row)

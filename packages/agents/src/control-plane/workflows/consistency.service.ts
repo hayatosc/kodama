@@ -1,24 +1,3 @@
-/**
- * The daily consistency check: a bounded, resumable sweep that finds drift the immediate paths
- * let slip, fixes what only repeats a commitment, and reports the rest.
- *
- * | Check               | Anomaly                                                        | Action   |
- * | ------------------- | -------------------------------------------------------------- | -------- |
- * | `credential_status` | an agent's model provider credential needs signing in again    | report   |
- * | `coverage`          | an agent's model provider has no credential                    | report   |
- * | `stuck_purge`       | a purge not finished 24 hours after it became due              | resume   |
- * | `orphan_memory`     | memory D1 data of an agent the registry lacks or has deleted   | report   |
- * | `version_drift`     | a desired version not applied for more than an hour            | re-push  |
- *
- * Each check reads at most {@link CHECK_LIMIT} rows per run after its own cursor, kept in
- * `consistency_cursors`, and commits its cursor before the next check starts, so a run that fails
- * part-way resumes from the last committed cursor. A run moves a cursor only from the one it read,
- * so overlapping runs never move another's progress back. Nothing in memory D1 or R2 is deleted here.
- *
- * @see docs/agents.md — Consistency check
- *
- * @module
- */
 import * as v from 'valibot'
 import { safeFailure } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
@@ -41,16 +20,11 @@ import { pushDesired } from './agents.service.ts'
 import { continuePurge } from './purge.service.ts'
 import type { PurgeCall, PurgeHold } from './purge.service.ts'
 
-/** Rows each check reads per run. */
 export const CHECK_LIMIT = 500
-/** How long a desired version may stay unapplied before it counts as drift. */
 const DRIFT_AFTER_MS = 60 * 60_000
-/** How long a due purge may stay unfinished before it counts as stuck. */
 const STUCK_PURGE_AFTER_MS = 24 * 60 * 60_000
-/** Findings kept in the stored report. */
 const MAX_FINDINGS = 100
 
-/** The checks in the order a run makes them. */
 const CONSISTENCY_CHECKS = [
   'credential_status',
   'coverage',
@@ -59,13 +33,11 @@ const CONSISTENCY_CHECKS = [
   'version_drift',
 ] as const satisfies readonly ConsistencyCheck[]
 
-/** What one check found in its page, and the cursor to continue from; none once it reached the end. */
 interface CheckResult {
   findings: ConsistencyFinding[]
   next?: string
 }
 
-/** The cursor after a page: its last key when the page was full, none when the check reached the end. */
 function nextCursor(keys: readonly string[]): string | undefined {
   return keys.length >= CHECK_LIMIT ? keys.at(-1) : undefined
 }
@@ -118,7 +90,6 @@ async function stuckPurges(call: PurgeCall, cursor: string): Promise<CheckResult
     try {
       const { row: after, held } = await continuePurge(call, row.agentId)
       const to = after.status === 'deleted' ? 'deleted' : (after.purgeState ?? 'management')
-      // A step that used up this run's bounds made progress, and the next purge run continues it.
       findings.push({
         check: 'stuck_purge',
         agentId: row.agentId,
@@ -129,7 +100,6 @@ async function stuckPurges(call: PurgeCall, cursor: string): Promise<CheckResult
         action: held && to === from ? 'reported' : 'resumed',
       })
     } catch (error) {
-      // One agent's failure is reported and does not hold back the rest of the page.
       const failure = safeFailure(error)
       findings.push({
         check: 'stuck_purge',
@@ -154,7 +124,6 @@ async function orphanMemory(call: PurgeCall, cursor: string): Promise<CheckResul
   const findings: ConsistencyFinding[] = []
   for (const agentId of agentIds) {
     const status = statuses.get(agentId)
-    // Provisioning, pausing, and deleting agents are mid-change; the purge removes a deleting one's data.
     if (status !== undefined && status !== 'deleted') continue
     findings.push({
       check: 'orphan_memory',
@@ -259,10 +228,6 @@ const ReportSchema = v.object({
   ),
 })
 
-/**
- * A stored setting parsed with `schema`, or `undefined` when it is missing or unreadable. The
- * report is rebuilt by the next run, so a hand-edited or older row must not stop the checks.
- */
 async function storedSetting<T extends v.GenericSchema>(
   call: Pick<PurgeCall, 'db'>,
   key: 'consistency_report',
@@ -283,11 +248,6 @@ async function storedSetting<T extends v.GenericSchema>(
   return undefined
 }
 
-/**
- * Run every check once, within its bound. A failing check is recorded and skipped; the others
- * still run. The report is stored for {@link consistencyReport}, and the run is audited as
- * `consistency.check` with its counts and whether it was complete.
- */
 export async function checkConsistency(call: PurgeCall): Promise<ConsistencyReport> {
   const cursors = await readConsistencyCursors(call.db)
   const counts: Record<ConsistencyCheck, number> = {
@@ -337,7 +297,6 @@ export async function checkConsistency(call: PurgeCall): Promise<ConsistencyRepo
   return report
 }
 
-/** The latest stored run, or `undefined` before the first or when the stored one is unreadable. */
 export async function consistencyReport(
   call: Pick<PurgeCall, 'db'>,
 ): Promise<ConsistencyReport | undefined> {

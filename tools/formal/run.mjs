@@ -1,11 +1,3 @@
-/**
- * Runs one Quint spec the way CI used to, in its own process.
- *
- * `node tools/formal/run.mjs plan` prints the spec matrix for GitHub Actions.
- * `node tools/formal/run.mjs run <spec>` runs that spec. `run --all` runs
- * every spec one after another, for a local check of the full set.
- */
-
 import { execFile, execFileSync } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -17,11 +9,6 @@ import { specs } from './specs.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..')
 
-/**
- * @param {import('./specs.mjs').Spec} spec
- * @param {import('./specs.mjs').Step} step
- * @returns {string[]}
- */
 export function commandArgs(spec, step) {
   if (step.kind === 'typecheck') return ['typecheck', spec.file]
   if (step.kind === 'test') {
@@ -48,10 +35,6 @@ export function commandArgs(spec, step) {
   return args
 }
 
-/**
- * @param {string[]} args
- * @returns {Promise<{ code: number, output: string }>}
- */
 function quint(args) {
   const binary = join(root, 'node_modules/.bin/quint')
   return new Promise((resolve) => {
@@ -77,10 +60,6 @@ function requireEvaluator() {
   }
 }
 
-/**
- * @param {import('./specs.mjs').Spec} spec
- * @returns {Promise<boolean>}
- */
 export async function runSpec(spec) {
   let ok = true
   for (const step of spec.steps) {
@@ -109,15 +88,6 @@ export async function runSpec(spec) {
   return ok
 }
 
-/**
- * Files this commit changed relative to `base`. The three-dot diff starts at
- * the merge base, so commits that landed on the base branch after the fork
- * are not treated as changes in the pull request.
- *
- * @param {string} base
- * @param {string} [cwd]
- * @returns {string[]}
- */
 export function changedFiles(base, cwd = root) {
   if (!/^[0-9a-f]{40}$/.test(base)) {
     throw new Error(`Refusing to diff against an unexpected base: ${base}`)

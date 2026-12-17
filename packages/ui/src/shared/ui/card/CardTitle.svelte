@@ -9,7 +9,6 @@
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLHeadingElement>> & {
-    /** The heading level, so cards fit the page's outline; h3 by default. */
     level?: 2 | 3 | 4 | 5 | 6
   } = $props()
 </script>

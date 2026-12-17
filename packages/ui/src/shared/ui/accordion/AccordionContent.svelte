@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props()
 </script>
 
-<!-- The disclosed content, indented to the label past the chevron. Closed, it stays findable with find-in-page. -->
 <div
   bind:this={ref}
   data-slot="accordion-content"

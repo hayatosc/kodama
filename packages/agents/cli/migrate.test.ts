@@ -1,8 +1,3 @@
-/**
- * Local migrations initialize both databases and preserve data across repeated dev starts.
- *
- * @module
- */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

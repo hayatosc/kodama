@@ -20,13 +20,10 @@
     content,
     streaming = false,
   }: {
-    /** The reply's Markdown, as far as it has arrived. */
     content: string
-    /** The reply is still arriving: the last block may be cut off and the caret follows it. */
     streaming?: boolean
   } = $props()
 
-  /** The last repair, so a growing reply repairs only what follows its settled blocks. */
   let lastRepair: Repair | undefined
 
   const repaired = $derived.by(() => {
@@ -45,7 +42,6 @@
     return split
   })
 
-  // The IDs as one string, so the set (and every block drawn with it) changes only with them.
   const idList = $derived([...htmlIds(repaired)].join('\n'))
   const ids = $derived(new Set(idList ? idList.split('\n') : []))
 
@@ -55,7 +51,6 @@
 
   const incomplete = $derived(streaming && last !== undefined && hasIncompleteCodeFence(last))
 
-  /** An open fence or a table at the end draws its own progress, so the caret stays away. */
   const caretHidden = $derived(incomplete || (streaming && last !== undefined && hasTable(last)))
 </script>
 
@@ -90,16 +85,6 @@
   {/each}
 {/snippet}
 
-<!--
-  Markdown rendered as it streams, a port of Streamdown 2.8.1 to Svelte (shared/lib/streamdown has
-  the pipeline). The reply is repaired where it was cut off (remend), split into blocks, and each
-  block is parsed, sanitized, and drawn on its own, so while a reply grows only its last block is
-  drawn again. Code blocks go to StreamdownCode, tables to ProseTable, and the rest are the plain
-  elements Prose styles, so place it inside Prose (Message wraps its children in one). Non-fragment links open
-  in a new tab; one whose URL has not arrived only looks like one. Before the first block arrives an
-  empty element carries Prose's caret; while the last block is an open code fence or a table, a
-  hidden last element keeps the caret away from it.
--->
 {#each blocks as block, index (index)}
   {@const tree = markdownToHast(block, ids, scope)}
   {@render nodes(tree.children, incomplete && index === blocks.length - 1)}

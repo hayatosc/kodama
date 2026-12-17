@@ -1,16 +1,3 @@
-/**
- * Sign in with ChatGPT from the settings UI. Pi's login runs a callback server on port 1455, which a
- * Worker cannot, so this follows the same public-client flow with the manual step Pi also offers:
- * the operator signs in, and pastes the `127.0.0.1:1455` address the browser could not open. The
- * PKCE verifier and state travel to the UI sealed with a key derived from the KEK. Finishing claims
- * the login's single-use code in `subscription_logins`, so only one finish exchanges it, and keeps
- * the exchanged tokens sealed there until they are registered, so a failed registration is retried
- * without a second exchange. The registered subscription replaces its provider's credential, and
- * the client it was issued is recorded with it, so signing in again for the provider reuses that
- * client.
- * @see docs/credentials.md — Signing in from the UI
- * @module
- */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import { oauthTokenExpiry } from '../lib/oauth-token-expiry.ts'
@@ -46,27 +33,17 @@ const ISSUER = 'https://auth.openai.com'
 const AUTHORIZE_URL = `${ISSUER}/api/accounts/authorize`
 const TOKEN_URL = `${ISSUER}/api/accounts/oauth/token`
 const RESOURCE = 'https://api.openai.com/v1'
-/** The entry point of a first sign-in; the callback names the client issued to this installation. */
 const DYNAMIC_CLIENT = 'dynamic_agent_client'
-// OpenAI registers only this redirect for the dynamic client; the browser never reaches it here.
 const REDIRECT_URI = 'http://127.0.0.1:1455/auth/callback'
 const DIRECT_SCOPE = 'chatgpt.tokens.use.direct'
 const SCOPE = `openid profile email offline_access resource.invoke ${DIRECT_SCOPE}`
 const LOGIN_TTL_MS = 15 * 60_000
 /** How long kept tokens wait for a retried registration after the login itself expires. */
 const KEEP_MS = 60 * 60_000
-/** How long one exchange may take. */
 const EXCHANGE_MS = 15_000
-/**
- * A claim this old may be taken over. Its holder starts an exchange only while the exchange would
- * end before then, so two finishes never spend the same code.
- */
 const CLAIM_MS = 30_000
-/** Attempts at keeping exchanged tokens before registering them without a kept copy. */
 const KEEP_ATTEMPTS = 3
-/** Attempts at releasing a claim so the same address can be finished again. */
 const RELEASE_ATTEMPTS = 3
-/** How long a finish waits for a concurrent one holding the claim. */
 const WAIT_MS = 25_000
 const POLL_MS = 500
 
@@ -76,7 +53,6 @@ const pendingSchema = v.strictObject({
   state: v.string(),
   verifier: v.string(),
   nonce: v.string(),
-  /** The issued client a sign-in again reuses; a first sign-in learns it from the callback. */
   clientId: v.optional(v.string()),
   expiresAt: v.number(),
 })
@@ -108,7 +84,6 @@ const tokenSchema = v.object({
     v.check((value) => value.toLowerCase() === 'bearer'),
   ),
 })
-/** What a login keeps until registration: the tokens and their client. */
 const keptSchema = v.strictObject({
   secret: v.string(),
   clientId: v.string(),
@@ -141,14 +116,8 @@ async function unsealPending(login: string, kek: string): Promise<PendingLogin> 
   }
 }
 
-/** Tokens kept for one login are sealed for that login only. */
 const credentialContext = (requestId: string) => `${SEAL_INFO}:credential:${requestId}`
 
-/**
- * Build the ChatGPT sign-in address for this installation and seal what finishing needs. Signing
- * in again for a provider whose credential recorded its client reuses that client, so ChatGPT
- * keeps it in the same workspace; otherwise it is a first sign-in.
- */
 export async function startSubscriptionLogin(
   call: ManagementCall,
   env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
@@ -175,7 +144,6 @@ export async function startSubscriptionLogin(
   }
   const authorizationUrl = new URL(AUTHORIZE_URL)
   authorizationUrl.search = new URLSearchParams({
-    // Only a first sign-in, which registers the client, sends the agent name.
     ...(clientId === undefined
       ? { client_id: DYNAMIC_CLIENT, agent_name_hint: 'kodama' }
       : { client_id: clientId }),
@@ -198,10 +166,6 @@ export async function startSubscriptionLogin(
   }
 }
 
-/**
- * The code and issued client from the address the browser was sent to. Signing in again may leave
- * the client out, but never names another one.
- */
 function authorization(
   callbackUrl: string,
   pending: PendingLogin,
@@ -230,7 +194,6 @@ function authorization(
   return { code, clientId }
 }
 
-/** How an exchange failed: `spent` unless the provider answered that it issued no tokens. */
 type ExchangeFailure = { error: Error; spent: boolean }
 
 const claimsSchema = v.object({
@@ -243,8 +206,6 @@ const claimsSchema = v.object({
   nonce: v.string(),
 })
 
-// OIDC Core §3.1.3.7 permits TLS server validation in place of signature verification only
-// for an ID token received directly from the token endpoint (never one from the callback).
 function validEndpointIdToken(
   token: string,
   clientId: string,
@@ -302,7 +263,6 @@ async function exchange(
     })
     body = await response.json().catch(() => undefined)
   } catch {
-    // The request may have reached the provider before the answer was lost.
     return { error: failed('network'), spent: true }
   }
   if (!response.ok) {
@@ -312,22 +272,17 @@ async function exchange(
         ? parsed.output.error
         : parsed.output.error.code
       : undefined
-    // Provider bodies are untrusted, so only a known OAuth error code is passed on.
     const known = ['invalid_grant', 'invalid_client', 'invalid_request', 'access_denied']
     return {
       error: failed(
         `token_rejected_${response.status}${reason && known.includes(reason) ? `_${reason}` : ''}`,
       ),
-      // Only a 4xx refusal shows the provider issued no tokens. A server error may have failed
-      // after spending the code, and a redirect, left unfollowed, says nothing about it.
-      // `invalid_grant` means the code itself can never be exchanged (RFC 6749 section 5.2).
       spent: response.status < 400 || response.status >= 500 || reason === 'invalid_grant',
     }
   }
   const parsed = v.safeParse(tokenSchema, body)
   if (response.status !== 200 || !parsed.success)
     return { error: failed('invalid_token_response'), spent: true }
-  // Match Pi's login payload: keep three minutes of clock/network margin.
   const expires = oauthTokenExpiry(now, parsed.output.expires_in, 3 * 60_000)
   if (expires === undefined) return { error: failed('invalid_token_response'), spent: true }
   const scopes = parsed.output.scope.trim().split(/\s+/)
@@ -366,25 +321,16 @@ async function register(
       clientId: kept.clientId,
     })
   } catch {
-    // Without it, signing in again starts as a first sign-in.
     console.error(`Recording the client of credential ${registered.credentialId} failed`)
   }
   try {
     await forgetSubscriptionLogin(call.db, pending.requestId)
   } catch {
-    // The credential is registered either way; the daily sweep forgets the login once it expires.
     console.error(`Forgetting subscription login ${pending.requestId} failed`)
   }
   return registered
 }
 
-/**
- * Exchange the code under the claim `claimId` took at `claimedAt`, keep the tokens, and register
- * them.
- *
- * @returns The registered credential, or `undefined` when the claim no longer leaves time for an
- *   exchange and was given up.
- */
 async function finishClaimed(
   call: ManagementCall,
   env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
@@ -394,19 +340,12 @@ async function finishClaimed(
   expectedCredentialId: string | null | undefined,
 ): Promise<CredentialMetadata | undefined> {
   const { requestId } = pending
-  /**
-   * @returns Whether the release committed. Before the exchange starts, the claim also lapses on
-   *   its own after CLAIM_MS; after it, an unreleased claim makes every later finish ask to sign
-   *   in again.
-   */
   const release = async (): Promise<boolean> => {
     for (let attempt = 0; attempt < RELEASE_ATTEMPTS; attempt++) {
       try {
         await releaseSubscriptionLogin(call.db, requestId, claim.claimId)
         return true
-      } catch {
-        // Try again; the delete changes nothing once it committed.
-      }
+      } catch {}
     }
     console.error(`Releasing subscription login ${requestId} failed`)
     return false
@@ -416,9 +355,7 @@ async function finishClaimed(
       try {
         await releaseRefusedSubscriptionLogin(call.db, requestId, claim.claimId)
         return true
-      } catch {
-        // Try again; the delete changes nothing once it committed.
-      }
+      } catch {}
     }
     console.error(`Releasing refused subscription login ${requestId} failed`)
     return false
@@ -427,15 +364,12 @@ async function finishClaimed(
     try {
       await abandonSubscriptionLogin(call.db, { requestId, claimId: claim.claimId, at: Date.now() })
     } catch {
-      // Later finishes still ask to sign in again once the claim lapses.
       console.error(`Abandoning subscription login ${requestId} failed`)
     }
   }
   const timeLeft = () => Date.now() + EXCHANGE_MS < claim.claimedAt + CLAIM_MS
-  // A finish may claim the code after waiting for another past the login's expiry.
   const expired = () => pending.expiresAt <= Date.now()
   try {
-    // A finish that registered after this one's first check has already forgotten its claim.
     const late = await registeredCredential(call, requestId)
     if (late) {
       await release()
@@ -449,15 +383,12 @@ async function finishClaimed(
       await release()
       return undefined
     }
-    // From here on the code may be spent, so the claim can no longer be taken over.
     if (!(await startSubscriptionExchange(call.db, { ...claim, requestId, startedAt: Date.now() })))
       return undefined
   } catch (error) {
     await release()
     throw error
   }
-  // Recording the start may have taken the time the exchange needed; nothing was sent yet, and a
-  // released claim leaves the login to expire or be finished again.
   if (expired()) {
     if (!(await release())) throw failed('sign_in_again')
     throw failed('expired')
@@ -466,8 +397,6 @@ async function finishClaimed(
     if (!(await release())) throw failed('sign_in_again')
     return undefined
   }
-  // Record the post before the request. The generic release then refuses, so a possibly-spent
-  // code cannot be deleted and sent again; a refusal deletes through its own statement.
   try {
     if (
       !(await markSubscriptionCodePosted(call.db, {
@@ -484,11 +413,9 @@ async function finishClaimed(
   const exchanged = await exchange(code.code, code.clientId, pending, Date.now())
   if (!('tokens' in exchanged)) {
     if (exchanged.spent) await abandon()
-    // Finishing again works only once this refused post is deleted.
     else if (!(await releaseRefused())) throw failed('sign_in_again')
     throw exchanged.error
   }
-  // The code is spent: these tokens are the only result this login can have.
   const kept = { secret: JSON.stringify(exchanged.tokens), clientId: code.clientId }
   const sealedCredential = await seal(
     JSON.stringify(kept),
@@ -504,16 +431,11 @@ async function finishClaimed(
         sealedCredential,
       })
       break
-    } catch {
-      // Registration below can still succeed without a kept copy.
-    }
+    } catch {}
   }
   try {
     return await register(call, env, pending, kept, expectedCredentialId)
   } catch (error) {
-    // The registration may have committed before a later step of it failed, and a keep whose
-    // answer was lost may have committed too. Finishing again finds either one first, so the
-    // failure stays retryable unless both are read and absent.
     let registered: CredentialMetadata | undefined
     let copy: string | null | undefined
     try {
@@ -525,27 +447,11 @@ async function finishClaimed(
     }
     if (registered) return registered
     if (keptCopy || copy) throw error
-    // Without a kept copy a retry would exchange the spent code, which the provider refuses.
     await abandon()
     throw failed('sign_in_again')
   }
 }
 
-/**
- * Exchange the code in the pasted address and register the subscription as its provider's
- * credential, replacing the one it had.
- * Finishing the same login again returns the credential it registered, a finish that overlaps
- * another waits for it, and one after a failed registration registers the kept tokens; none of
- * them exchanges the code a second time.
- *
- * @throws {@link Error} `credential_login: in_progress` when another finish still holds the code
- *   after waiting; finishing again later picks up its result. `credential_login: sign_in_again`
- *   when the exchange succeeded but its tokens could be neither kept nor registered, when an
- *   earlier finish sent the code and could not tell whether it was spent (a lost answer, a server
- *   error, or a token response it could not use), or when the finish that started the exchange
- *   has held the code past its claim without keeping any tokens. The finish that sent the code
- *   throws its own category in that case; one the provider refused can be finished again.
- */
 export async function finishSubscriptionLogin(
   call: ManagementCall,
   env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
@@ -578,7 +484,6 @@ export async function finishSubscriptionLogin(
       }
       return register(call, env, pending, kept, input.output.expectedCredentialId)
     }
-    // Its holder spent the code, or may have, and stopped before keeping or registering tokens.
     if (
       login?.abandonedAt != null ||
       (login?.exchangeStartedAt != null && login.claimedAt <= Date.now() - CLAIM_MS)

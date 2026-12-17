@@ -1,9 +1,3 @@
-/**
- * Property tests for memory job identity: the same job always gets the same ID, and
- * different jobs get different IDs.
- *
- * @module
- */
 import { assume, gen, propTest, property } from '../testing/property.ts'
 import { expect, it } from 'vite-plus/test'
 import { jobId, parseMemoryJob } from './jobs.ts'
@@ -35,7 +29,6 @@ const job = gen.oneOf([
   }),
 ])
 
-/** A drawn job before `gen.option`'s null is dropped from an extraction. */
 type DrawnJob =
   | {
       kind: 'remember'
@@ -46,7 +39,6 @@ type DrawnJob =
   | { kind: 'extract'; sourceAgentId: string; afterEntry: number; throughEntry: number | null }
   | { kind: 'consolidate'; scope: string; day: string }
 
-/** Drop the through-entry of an extraction drawn without one, then validate as a job. */
 function valid(value: DrawnJob): MemoryJob {
   if (value.kind === 'extract' && value.throughEntry === null) {
     return parseMemoryJob({

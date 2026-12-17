@@ -1,15 +1,9 @@
-/**
- * The development Worker: the agent and management services plus the CLI's HTTP adapter.
- *
- * @module
- */
 import AgentService from '../src/index.ts'
 import { seedLocalCredentials } from '../src/credentials/bootstrap.service.ts'
 import { handleCli } from './handler.ts'
 
 export { AgentObject as Agent } from '../src/agent-object.ts'
 
-/** The agent service, answering the CLI's HTTP requests. */
 export default class CliService extends AgentService {
   override async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === '/cli/dev/seed-credentials') {

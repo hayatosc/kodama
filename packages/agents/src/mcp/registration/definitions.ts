@@ -1,7 +1,3 @@
-/** Strict, bounded MCP JSON Schema subset and pinned external definitions.
- * Unsupported keywords are rejected, never silently stripped or fetched.
- * @module
- */
 import { isRecord } from '../../lib/record.ts'
 import { array, record } from '../../tools/web/stream.ts'
 
@@ -37,7 +33,6 @@ const bounds = [
   'maxItems',
 ]
 
-/** Validate the complete schema, retaining the exact object used for model and runtime validation. */
 export function inspectMcpSchema(value: unknown, depth = 0): Record<string, unknown> {
   if (depth > 20) throw new Error('mcp_schema_depth')
   const schema = record(value)
@@ -101,13 +96,11 @@ function canonical(value: unknown): string {
     .join(',')}}`
 }
 
-/** Stable SHA-256 digest over the entire definition, including external descriptions and annotations. */
 export async function mcpDigest(value: unknown): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical(value)))
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** Validate input or structured output against precisely the supported schema semantics. */
 export function validateMcpValue(schema: Record<string, unknown>, value: unknown, depth = 0): void {
   if (depth > 20) throw new Error('mcp_value_invalid')
   const fail = () => {
@@ -167,7 +160,6 @@ export function validateMcpValue(schema: Record<string, unknown>, value: unknown
   }
 }
 
-/** Discovery retains rejected definitions for operator review, but cannot expose them as tools. */
 export async function inspectMcpTool(value: unknown) {
   if (!isRecord(value)) throw new Error('mcp_catalog_invalid')
   const definition = value

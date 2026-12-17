@@ -1,4 +1,3 @@
-/** The memory purge removes ledger rows with the records they name, batch by batch. @module */
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -24,7 +23,6 @@ describe('purgeAgentMemoryBatch', () => {
       sourceEntries: { from: 1, to: 1 },
     })
     await write({ scope, kind: 'fact', content: 'uses vite', sourceAgentId: agentId })
-    // A conflict logs a second ledger row for the first record, after the second record's row.
     const late = await applyOperation(db, context(), {
       type: 'supersede',
       oldId: first,

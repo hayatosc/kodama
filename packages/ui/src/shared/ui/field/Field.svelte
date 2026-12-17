@@ -11,9 +11,7 @@
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
-    /** `vertical` stacks the label above the control; `horizontal` puts a checkbox or switch first. */
     orientation?: 'vertical' | 'horizontal'
-    /** Marks the control invalid, for errors found outside the browser's own validation. */
     invalid?: boolean
   } = $props()
 
@@ -54,12 +52,6 @@
   })
 </script>
 
-<!--
-  One control with its label, description, and error. The label sits right above the control,
-  closer than fields sit to each other (forms guide, proximity). In a horizontal field the
-  label's hit area covers the whole 44px row, so a click anywhere in it toggles the control
-  (checkbox guide); the control itself sits above that area and takes its own clicks.
--->
 <div
   bind:this={ref}
   data-slot="field"

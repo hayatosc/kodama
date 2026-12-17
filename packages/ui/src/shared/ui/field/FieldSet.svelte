@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLFieldsetAttributes, HTMLFieldSetElement> = $props()
 </script>
 
-<!-- A native fieldset for related controls; its first child is a Field.Legend (forms guide). -->
 <fieldset
   bind:this={ref}
   data-slot="field-set"

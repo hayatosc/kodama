@@ -1,15 +1,9 @@
-/**
- * Data-access repository for memory term search and usage counter updates in memory D1.
- *
- * @module
- */
 import { prepareQuery, runBatch } from '../../lib/reylo.ts'
 import { agentScope, parseMemoryRecord } from './db.ts'
 import type { MemoryDb, MemoryRecord, Scope } from './db.ts'
 import { newScopeRevision } from './statements.repository.ts'
 import { queries } from './queries/index.ts'
 
-/** Visible active records matching every search term either exactly or by prefix range. */
 export async function listMatchingRecords(
   db: MemoryDb,
   terms: readonly string[],
@@ -31,7 +25,6 @@ export async function listMatchingRecords(
   return rows.map(parseMemoryRecord)
 }
 
-/** Increment `useCount` and update `lastUsedAt` for returned search results in one batch. */
 export async function incrementMemoryRecordUses(
   db: MemoryDb,
   records: readonly MemoryRecord[],

@@ -10,10 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLSpanElement>, HTMLSpanElement> = $props()
 </script>
 
-<!--
-  The shortcut at the row's end, hidden from assistive technology; give the item
-  aria-keyshortcuts to announce it.
--->
 <span
   bind:this={ref}
   aria-hidden="true"

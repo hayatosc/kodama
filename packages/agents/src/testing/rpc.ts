@@ -1,17 +1,7 @@
-/**
- * Helpers of the agent RPC tests: a scripted default model and SSE readers.
- *
- * @module
- */
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, vi } from 'vite-plus/test'
 
-/**
- * End an agent object's background work so it cannot reach a later test's mocks: delete its alarm
- * and drop its instance, aborting it when a request that never ends keeps eviction from finishing.
- * Its storage stays.
- */
 export async function stopAgentObject(name: string): Promise<void> {
   const stub = env.AGENTS.getByName(name)
   await runInDurableObject(stub, (_, state) => state.storage.deleteAlarm())
@@ -20,7 +10,6 @@ export async function stopAgentObject(name: string): Promise<void> {
   )
 }
 
-/** The SSE text of a model answer of `text`. */
 export function modelResponseText(text = 'Hello from Kodama'): string {
   const item = {
     type: 'message',
@@ -47,19 +36,10 @@ export function modelResponseText(text = 'Hello from Kodama'): string {
   return events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
 }
 
-/** A model answer of `text`. */
 export function modelResponse(text = 'Hello from Kodama'): Response {
   return new Response(modelResponseText(text), { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
-/**
- * The error of a method that should reject, called inside the object; empty when it resolves.
- *
- * @remarks
- * Under the Vitest plugin, a Durable Object RPC that rejects leaves the object with an active
- * reference, so a later `evictDurableObject` on it times out after 30 seconds. Calling the method
- * inside the object checks the same rejection without that.
- */
 export function rejectionInObject<O extends Rpc.DurableObjectBranded>(
   stub: DurableObjectStub<O>,
   call: (instance: O) => Promise<unknown>,
@@ -72,7 +52,6 @@ export function rejectionInObject<O extends Rpc.DurableObjectBranded>(
   )
 }
 
-/** Observe RPC thenable rejection immediately, avoiding workerd's rejected-proxy diagnostics. */
 export function rpcRejection(promise: PromiseLike<unknown>): Promise<string> {
   return Promise.resolve(promise).then(
     () => 'accepted',
@@ -80,7 +59,6 @@ export function rpcRejection(promise: PromiseLike<unknown>): Promise<string> {
   )
 }
 
-/** Wait until the submission of `requestId` is done. */
 export async function waitForAnswer(agentId: string, requestId: string) {
   await expect
     .poll(
@@ -93,7 +71,6 @@ export async function waitForAnswer(agentId: string, requestId: string) {
     .toBe('done')
 }
 
-/** Observe an internal inbox turn by its committed answer, not a public request ID. */
 export async function waitForAssistantText(agentId: string, text: string) {
   await expect
     .poll(
@@ -106,7 +83,6 @@ export async function waitForAssistantText(agentId: string, text: string) {
     .toMatchObject({ role: 'assistant', text })
 }
 
-/** Wait for the scheduled execution receipt without using a public message key. */
 export async function waitForScheduledRun(agentId: string, taskId: string, nominalAt: number) {
   await expect
     .poll(
@@ -119,7 +95,6 @@ export async function waitForScheduledRun(agentId: string, taskId: string, nomin
     .toMatchObject({ nominalAt, outcome: 'done' })
 }
 
-/** Every model request answers `Hello from Kodama` unless a test mocks fetch itself. */
 export function useMockModel(): void {
   beforeEach(() => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
@@ -127,7 +102,6 @@ export function useMockModel(): void {
   afterEach(() => vi.restoreAllMocks())
 }
 
-/** Read SSE events from a stream one at a time. */
 export function readEvents(stream: ReadableStream<Uint8Array>) {
   const reader = stream.getReader()
   const decoder = new TextDecoder()
@@ -157,7 +131,6 @@ export function readEvents(stream: ReadableStream<Uint8Array>) {
   }
 }
 
-/** Decode a whole SSE text into its events. */
 export function decodeEvents(text: string): { type: string; data: unknown }[] {
   return text
     .trim()

@@ -1,8 +1,3 @@
-/**
- * Applied-version reports cannot move backwards or exceed the desired registry version.
- *
- * @module
- */
 import { expect, it } from 'vite-plus/test'
 import { management, newAgentId } from '../testing/management.ts'
 import { findAgentById } from './registry.repository.ts'

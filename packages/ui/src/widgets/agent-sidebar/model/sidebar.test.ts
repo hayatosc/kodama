@@ -1,9 +1,3 @@
-/**
- * Checks the sidebar's order, its relative times, and its unread counter.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
 import { formatRelativeTime, formatUnread, sortAgents, type SidebarAgent } from './sidebar.js'
 

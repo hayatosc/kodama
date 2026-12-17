@@ -1,10 +1,3 @@
-/**
- * The memory tools every working agent gets.
- *
- * @see docs/memory.md — Working agents
- *
- * @module
- */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { Harness, ToolRegistration } from '@earendil-works/pi-durable'
@@ -28,7 +21,6 @@ import { searchMemory } from '../../memory/store/search.service.ts'
 import { requestRemember } from '../../memory/working/remember.service.ts'
 import type { WorkingMemoryDeps } from '../../memory/working/deps.ts'
 
-/** `memory_search`: searches the agent's records and its shared spaces. */
 export function memorySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
   return defineTool({
     name: 'memory_search',
@@ -71,7 +63,6 @@ function formatHistory(result: HistoryResult): string {
   return lines.join('\n')
 }
 
-/** `history_search`: searches the agent's archived conversation. */
 export function historySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
   return defineTool({
     name: 'history_search',
@@ -105,10 +96,6 @@ export function historySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
   })
 }
 
-/**
- * `remember`: queues a memory agent job to save something worth keeping. The memory agent decides
- * what to write; the tool only records the request.
- */
 export function rememberTool(
   deps: WorkingMemoryDeps,
   harness: () => Promise<Harness>,
@@ -138,7 +125,6 @@ export function rememberTool(
   })
 }
 
-/** `skill_read`: returns the body of one of the agent's active skills and counts the use. */
 export function skillReadTool(deps: WorkingMemoryDeps): ToolRegistration {
   return defineTool({
     name: 'skill_read',
@@ -177,7 +163,6 @@ async function taskWriteText(
   return JSON.stringify(result)
 }
 
-/** Resume a committed task_write, including its local prompt refresh, without executing a write. */
 export async function taskWriteReceipt(
   deps: WorkingMemoryDeps,
   slug: string,
@@ -191,7 +176,6 @@ export async function taskWriteReceipt(
   return result === undefined ? undefined : taskWriteText(deps, { ...result, replayed: true })
 }
 
-/** `task_write`: creates or updates a durable task progress checkpoint across session resets. */
 export function taskWriteTool(
   deps: WorkingMemoryDeps,
   harness: () => Promise<Harness>,
@@ -256,7 +240,6 @@ export function taskWriteTool(
   })
 }
 
-/** `task_read`: reads full details of one task checkpoint, or lists non-archived checkpoints. */
 export function taskReadTool(deps: WorkingMemoryDeps): ToolRegistration {
   return defineTool({
     name: 'task_read',

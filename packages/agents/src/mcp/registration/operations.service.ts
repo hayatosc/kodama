@@ -1,4 +1,3 @@
-/** Validated private MCP management entry points shared by the CLI and authenticated hosts. @module */
 import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import { parseSettings } from '../../control-plane/config.ts'
@@ -62,14 +61,12 @@ const requestSchema = v.variant('operation', [
   v.strictObject({ operation: v.literal('disconnect'), serverId: id, credentialId: id }),
 ])
 
-/** A display-only future UI link: this does not start OAuth or create browser state. */
 export function mcpConnectLink(origin: string, serverId: string) {
   const url = new URL('/auth/mcp/connect', mcpUiOrigin(origin))
   url.searchParams.set('server', serverId)
   return { status: 'awaiting_owner_auth', url: url.href }
 }
 
-/** Validate before dispatch; credentials are accepted only by private RPC or stdin, never chat. */
 export async function manageMcp(
   call: ManagementCall,
   kek: string,
@@ -103,9 +100,7 @@ export async function manageMcp(
       for (const recipient of recipients) {
         try {
           await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(input.credentialId)
-        } catch {
-          /* The daily sweep retries notices, not the revocation. */
-        }
+        } catch {}
       }
       return result
     }
@@ -151,7 +146,6 @@ export async function manageMcp(
   }
 }
 
-/** Remove the live reference before push; the old applied version is already unable to send. */
 export async function unassignMcp(call: ManagementCall, agentId: string, serverId: string) {
   const agent = await findWorkingAgent(call.db, agentId)
   if (!agent) throw new Error('mcp_agent_unavailable')

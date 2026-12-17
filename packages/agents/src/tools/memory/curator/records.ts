@@ -1,8 +1,3 @@
-/**
- * Tools that search and change memory records, and `shared_write` for shared spaces.
- *
- * @module
- */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolRegistration, ToolExecutionApi } from '@earendil-works/pi-durable'
@@ -28,7 +23,6 @@ import { requireMemoryJob } from '../../../memory/extraction/context.ts'
 import type { MemoryJobDeps } from '../../../memory/extraction/context.ts'
 import { MIN_SOURCE_AGENTS } from '../../../memory/shared.service.ts'
 
-/** Maintenance inspects raw records; duplicate decisions use the requester's working view. */
 async function searchVisibility(
   deps: MemoryJobDeps,
   job: MemoryJob,
@@ -43,7 +37,6 @@ async function searchVisibility(
   }
 }
 
-/** The record tools every job gets: search, write, supersede, invalidate, decline, and list. */
 export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
   const db = memoryDb(deps.env.MEMORY_DB)
   const search = defineTool({
@@ -153,10 +146,6 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
   return [search, write, supersede, invalidate, decline, listRecords]
 }
 
-/**
- * `shared_write`, which writes a shared record only when its sources pass the checks of
- * the memory workflow.
- */
 export function sharedTools(deps: MemoryJobDeps): ToolRegistration[] {
   return [
     defineTool({

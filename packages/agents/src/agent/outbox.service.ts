@@ -1,9 +1,3 @@
-/**
- * Outbox submission validation, burst pacing, and alarm-driven dispatch for a working agent.
- *
- * @see docs/extensions.md — Outbox
- * @module
- */
 import * as v from 'valibot'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
@@ -19,7 +13,7 @@ import {
   type NotificationRow,
 } from './local-db/notifications.repository.ts'
 import { setAlarm, setAlarmNoLaterThan } from './runtime/alarms.ts'
-import { MAX_NOTIFICATION_SUMMARY_BYTES, MAX_OUTBOX_DETAILS_BYTES } from '../extensions.ts'
+import { MAX_NOTIFICATION_SUMMARY_BYTES, MAX_OUTBOX_DETAILS_BYTES } from '../contracts.ts'
 import type { OutboxCall } from '../tools/outbox.ts'
 
 const encoder = new TextEncoder()
@@ -63,7 +57,6 @@ function outboxSource(task: string) {
   return `outbox-${task}`
 }
 
-/** Read the committed result without claiming a new send or touching the outbox alarm. */
 export function outboxReplay(local: LocalDb, task: string) {
   const sourceId = outboxSource(task)
   if (!hasOutboxReceipt(local, sourceId)) return undefined
@@ -71,7 +64,6 @@ export function outboxReplay(local: LocalDb, task: string) {
   return outboxResult(row && row.expiresAt > Date.now() ? row : undefined)
 }
 
-/** Validate and enqueue an explicit outbox message, arming the outbox alarm when paced. */
 export async function sendAgentOutbox(
   local: LocalDb,
   storage: DurableObjectStorage,
@@ -101,7 +93,6 @@ export async function sendAgentOutbox(
   return JSON.stringify(outboxResult(row))
 }
 
-/** Flush any paced outbox messages whose delivery window has arrived and rearm the wake. */
 export async function processOutbox(
   local: LocalDb,
   storage: DurableObjectStorage,
@@ -112,7 +103,6 @@ export async function processOutbox(
   return dispatched
 }
 
-/** Align the `outbox` alarm purpose with the earliest pending paced delivery. */
 export function rearmOutbox(local: LocalDb, storage: DurableObjectStorage): Promise<void> {
   return setAlarm(storage, 'outbox', nextOutboxWake(local))
 }

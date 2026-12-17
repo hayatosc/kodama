@@ -1,4 +1,3 @@
-/** Each policy rule fires on a minimal violating fixture and stays quiet on the allowed form. @module */
 import { describe, expect, it } from 'vite-plus/test'
 import { check, checkConfig, importsOf } from './check.ts'
 

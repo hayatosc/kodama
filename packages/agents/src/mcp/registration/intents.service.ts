@@ -1,4 +1,3 @@
-/** Host-only management intent persistence and atomic single-use consumption service. @module */
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { findActiveWorkingAgent } from './catalog.repository.ts'
 import type { McpInstruction } from './chat-tool.ts'
@@ -9,7 +8,6 @@ import {
   insertMcpIntentIgnore,
 } from './requests.repository.ts'
 
-/** Trusted transport evidence. This type is never parsed from RPC or tool input. */
 export interface McpEvidence {
   sourceAgentId: string
   conversationId: string
@@ -18,21 +16,18 @@ export interface McpEvidence {
   createdAt: number
 }
 
-/** One host-recognized instruction bound to its immutable input receipt. */
 export interface McpIntent extends McpEvidence {
   intentId: string
   instruction: McpInstruction
   expiresAt: number
 }
 
-/** Chat management is available only on an active working agent, never a dedicated agent. */
 export async function requireMcpAgent(db: ManagementDb, agentId: string) {
   const row = await findActiveWorkingAgent(db, agentId)
   if (!row) throw new Error('mcp_agent_unavailable')
   return row
 }
 
-/** Re-observation cannot renew an old instruction or change its normalized meaning. */
 export async function rememberMcpIntent(
   db: ManagementDb,
   evidence: McpEvidence,
@@ -57,7 +52,6 @@ export async function rememberMcpIntent(
   return { ...evidence, intentId, instruction, expiresAt }
 }
 
-/** Both statements belong to the mutation batch; a failed fence rolls back every write. */
 export function consumeMcpIntent(
   db: ManagementDb,
   intent: McpIntent,
@@ -78,7 +72,6 @@ export function consumeMcpIntent(
   ] as const
 }
 
-/** Audit only references, not the operator's message text or any credentials. */
 export function mcpIntentAudit(intent: McpIntent) {
   return {
     origin: 'chat',

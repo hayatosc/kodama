@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ChevronRight } from '@lucide/svelte'
+  import { useInterval } from '#shared/lib/effects/index.js'
   import { cn, variants } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Progress } from '#shared/ui/progress/index.js'
@@ -7,17 +8,11 @@
   import CopyButton from './CopyButton.svelte'
 
   type Props = {
-    /** The tool's name, such as `web_search`. */
     name: string
-    /** One line after the name: a count, the query, or the peer agent. */
     summary?: string
-    /** Elapsed time; while running it keeps counting up from this value. */
     durationMs: number
-    /** Time of the running call's start event, retained across conversation switches. */
     startedAt?: number | undefined
-    /** The arguments, a JSON value. */
     args: unknown
-    /** Closed by default; a failed call may start open. */
     open?: boolean
     class?: string
   } & (
@@ -25,22 +20,16 @@
     | {
         state: 'done'
         result: string
-        /** Shown after 結果, such as `4 件` or `2.4 KB`. */
         resultSize?: string
       }
     | {
         state: 'error'
-        /** The tool's error as it came, on one line, such as `403 Forbidden`. */
         error: string
       }
   )
 
   let { open = $bindable(false), ...props }: Props = $props()
 
-  /**
-   * A result taller than five 20px lines and its 16px padding, wrapped lines included, is clipped
-   * to 104px until 「すべて表示」.
-   */
   const longAfterPx = 5 * 20 + 16
 
   const id = $props.id()
@@ -57,7 +46,6 @@
       },
     },
   })
-  /** The printed arguments, each token keyed by where it starts in the text. */
   const tokens = $derived.by(() => {
     let offset = 0
     return jsonTokens(props.args).map((token) => {
@@ -68,7 +56,6 @@
   })
 
   let now = $state(Date.now())
-  /** When the call started, by this device's clock; follows a new durationMs from the caller. */
   const startedAt = $derived(props.startedAt ?? Date.now() - props.durationMs)
   const elapsedMs = $derived(
     props.state === 'running' ? Math.max(props.durationMs, now - startedAt) : props.durationMs,
@@ -77,19 +64,17 @@
     props.state === 'running' ? formatElapsed(elapsedMs) : formatDuration(elapsedMs),
   )
 
-  $effect(() => {
-    if (props.state !== 'running') return
-    const interval = setInterval(() => {
+  useInterval(
+    () => {
       now = Date.now()
-    }, 1000)
-    return () => clearInterval(interval)
-  })
+    },
+    () => (props.state === 'running' ? 1000 : null),
+  )
 
   let showAll = $state(false)
   let resultHeight = $state(0)
   const long = $derived(resultHeight > longAfterPx)
 
-  /** Follows the result's rendered height, which changes with the width it wraps at. */
   function measure(pre: HTMLPreElement): () => void {
     const observer = new ResizeObserver(() => {
       resultHeight = pre.offsetHeight
@@ -98,21 +83,12 @@
     return () => observer.disconnect()
   }
 
-  /** Clips long results to five lines with a fade into the muted background. */
   const resultClipped = cn(
     'relative max-h-28 overflow-hidden',
     'after:absolute after:inset-x-0 after:bottom-0 after:h-10 after:bg-linear-to-b after:from-transparent after:to-muted',
   )
 </script>
 
-<!--
-  One tool execution folded into a row, on a native <details>: the
-  summary is the toggle, which screen readers announce as an expanded or collapsed button, and
-  Enter or Space opens it. Open, it shows the arguments and the result. A running call shows a
-  dot instead of the chevron and counts its time up; a failed one turns its name and time red and
-  says so to screen readers, since color alone does not. The state comes from
-  tool_execution_start, _update, and _end.
--->
 <details
   bind:open
   data-slot="tool-call"
@@ -189,7 +165,6 @@
           <span>結果{props.resultSize ? ` · ${props.resultSize}` : ''}</span>
           <CopyButton for={resultId} what="結果" />
         </div>
-        <!-- Clipped to five lines with a fade into the muted section; 「すべて表示」 lifts the clip. -->
         <div class={cn(long && !showAll && resultClipped)}>
           <pre
             id={resultId}
@@ -197,7 +172,6 @@
             class="mono-sm m-0 px-3 pt-1.5 pb-2.5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">{props.result}</pre>
         </div>
         {#if long}
-          <!-- Positioned so the button's focus ring paints above the fade it overlaps. -->
           <div class="relative flex justify-center pb-2">
             <Button
               variant="ghost"

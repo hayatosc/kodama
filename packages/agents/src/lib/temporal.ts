@@ -1,13 +1,3 @@
-/**
- * Types for the native Temporal global.
- *
- * Workers expose it by default from compatibility date 2026-12-01. The agent
- * Worker uses 2026-12-07, the newest date workerd 1.20261207.1 supports.
- * Node 24 does not provide this global.
- *
- * @module
- */
-
 interface TemporalDurationLike {
   days?: number
   hours?: number

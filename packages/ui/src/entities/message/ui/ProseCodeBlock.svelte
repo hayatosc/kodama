@@ -12,9 +12,7 @@
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLElement>> & {
-    /** The fence's language, shown in the bar above the code. */
     language: string
-    /** Sanitized fragment targets on the original pre and code. */
     preId?: string | undefined
     codeId?: string | undefined
   } = $props()
@@ -23,12 +21,6 @@
   const copyTarget = $derived(preId ?? fallbackId)
 </script>
 
-<!--
-  A fenced code block in a reply: a bar with the language and a copy button above the code. The
-  code is the children, plain or with highlighted spans (live keywords, running strings,
-  destructive numbers, muted-foreground comments, the same colors as ToolCall); Streamdown fills
-  it with Shiki's tokens. Long lines wrap.
--->
 <figure
   bind:this={ref}
   data-slot="prose-code-block"

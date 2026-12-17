@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isRefused, reasonOf } from '#shared/lib/failure.js'
+  import { isRefused, reasonOf } from '#shared/api/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -61,12 +61,6 @@
         : 'ログインを完了',
   )
 
-  // A start can settle in another instance after this form mounts. Its callback must be repasted.
-  $effect(() => {
-    if (session.pending) callbackUrl = ''
-  })
-
-  /** Start a sign-in; finishing it replaces the provider's credential. */
   export async function begin(): Promise<void> {
     const run = ++session.starts
     session.starting = true
@@ -86,7 +80,6 @@
     }
   }
 
-  /** Drop the sign-in under way, and any start still answering, which would reopen it. */
   function cancel(): void {
     session.starts++
     session.starting = false

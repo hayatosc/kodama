@@ -28,7 +28,6 @@
   })
 </script>
 
-<!-- A 32px circle holding a person's picture, or their initials until it loads or if it fails. -->
 <span
   bind:this={ref}
   data-slot="avatar"

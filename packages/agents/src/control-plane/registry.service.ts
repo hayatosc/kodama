@@ -1,16 +1,9 @@
-/**
- * The agent registry service: reading rows, admitting public calls, and resolving what a person types.
- *
- * @see docs/agents.md — Registry and admission
- *
- * @module
- */
 import * as v from 'valibot'
 import { isUuid } from '../lib/uuid.ts'
 import type { AgentStatus, AgentSummary } from '../protocol.ts'
 import type { AgentRow, ManagementDb } from './db.ts'
-import { ADMITTED_STATUSES } from './lifecycle.ts'
-import type { AgentUse } from './lifecycle.ts'
+import { ADMITTED_STATUSES } from './lifecycle-rules.ts'
+import type { AgentUse } from './lifecycle-rules.ts'
 import {
   findAgentById,
   findAgentByObjectName,
@@ -20,28 +13,17 @@ import {
   listRegistryAgents,
 } from './registry.repository.ts'
 
-/**
- * The registry row of `agentId`.
- *
- * @throws {@link TypeError} When the registry has no such agent.
- */
 export async function agentRow(db: ManagementDb, agentId: string): Promise<AgentRow> {
   const row = await findAgentById(db, agentId)
   if (row === undefined) throw new TypeError(`Unknown agent: ${agentId}`)
   return row
 }
 
-/**
- * Whether the registry holds `agentId` as `deleting` or `deleted`. Paths that reach an agent's
- * object without admission check this first, so a removed agent's storage is never recreated.
- * An agent the registry does not know is not reported as removed.
- */
 export async function isRemovedAgent(db: ManagementDb, agentId: string): Promise<boolean> {
   const row = await findAgentById(db, agentId)
   return row !== undefined && (row.status === 'deleting' || row.status === 'deleted')
 }
 
-/** The registry row of the object named `objectName`, if it has one. */
 export async function agentRowByObjectName(
   db: ManagementDb,
   objectName: string,
@@ -49,7 +31,6 @@ export async function agentRowByObjectName(
   return findAgentByObjectName(db, objectName)
 }
 
-/** A registry row as `AgentService` returns it. */
 export function summaryOf(row: AgentRow): AgentSummary {
   return {
     agentId: row.agentId,
@@ -66,13 +47,6 @@ export function summaryOf(row: AgentRow): AgentSummary {
   }
 }
 
-/**
- * The object name of a working agent the registry admits for `use`. It reads the registry on every
- * call, right before the object is reached, so an unknown ID never creates an object.
- *
- * @throws {@link TypeError} When the registry has no working agent with this ID.
- * @throws {@link Error} Starting `agent_unavailable:`, when the agent's state does not allow `use`.
- */
 export async function admitAgent(
   db: ManagementDb,
   agentId: string,
@@ -87,9 +61,7 @@ export async function admitAgent(
   return row.objectName
 }
 
-/** The shortest UUID prefix accepted, so a short slug is never read as a prefix by accident. */
 const MIN_PREFIX_LENGTH = 4
-/** Candidates listed in an ambiguous-prefix error. */
 const MAX_CANDIDATES = 10
 
 async function prefixMatches(db: ManagementDb, prefix: string): Promise<AgentRow[]> {
@@ -101,17 +73,6 @@ function ambiguous(ref: string, rows: readonly AgentRow[]): TypeError {
   return new TypeError(`Ambiguous agent prefix ${ref}; candidates: ${candidates.join(', ')}`)
 }
 
-/**
- * The registry row a person named: a full UUID, then a slug, then a unique UUID prefix.
- *
- * @remarks
- * A slug of hex digits can also read as a UUID prefix. When it is the prefix of another agent,
- * the reference is ambiguous rather than silently the slug's agent, so renaming an agent cannot
- * capture messages addressed to another one by prefix.
- *
- * @throws {@link TypeError} When nothing matches, or a reference matches several agents (the
- * message lists them).
- */
 export async function resolveAgentRef(db: ManagementDb, ref: string): Promise<AgentRow> {
   if (isUuid(ref)) return agentRow(db, ref)
   const bySlug = await findAgentBySlug(db, ref)
@@ -128,7 +89,6 @@ export async function resolveAgentRef(db: ManagementDb, ref: string): Promise<Ag
   return first
 }
 
-/** Bounded discovery exposes only an allowlisted projection of public configuration metadata. */
 export async function discoverAgents(
   db: ManagementDb,
   filter: { query?: string; label?: string; cursor?: string },
@@ -158,7 +118,6 @@ export async function discoverAgents(
   return { agents: found, nextCursor: rows.length > 50 ? rows[49]?.agentId : undefined }
 }
 
-/** Registry rows, newest first, optionally of one kind or state. */
 export async function listAgentRows(
   db: ManagementDb,
   filter: { kind?: AgentRow['kind']; status?: AgentStatus },

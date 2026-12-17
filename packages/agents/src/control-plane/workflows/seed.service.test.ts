@@ -1,4 +1,3 @@
-/** Seed initialization validates both models before creating agents; identity is independent. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
@@ -30,7 +29,6 @@ import {
 import { findAgentById, findAgentBySlug } from '../registry.repository.ts'
 import { FIRST_AGENT_PROMPT, FIRST_AGENT_SLUG, seed, seedProviders } from './seed.service.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 useMockModel()
@@ -42,7 +40,6 @@ async function firstAgent() {
   return row
 }
 
-// The fixture seeds in beforeAll. Keep credentials, but start with no installation rows.
 async function clearSeedRows() {
   const tables = [
     'audit_log',
@@ -130,7 +127,6 @@ describe('seed', () => {
   )
 
   it('registers the memory agent on its existing object, and the first agent like any other', async () => {
-    // State the memory agent's object holds from before the registry existed.
     await runInDurableObject(memoryAgent(), async (_instance, state) => {
       await state.storage.put('test:marker', 'kept')
     })
@@ -282,8 +278,6 @@ describe('seed', () => {
         expectedVersion: current.version,
         settings: { ...current.settings, model },
       })
-      // An evicted object applies the new version while reopening, before the push arrives; the
-      // push then reports `stale`, which the protocol defines as already applied.
       if (agentId === MEMORY_AGENT_ID) expect(next.apply.state).toBe('failed')
       else
         expect(next.apply).toEqual({

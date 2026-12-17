@@ -1,4 +1,3 @@
-/** Only explicit, whole-message owner syntax can become a management instruction. @module */
 import { describe, expect, it } from 'vite-plus/test'
 import { parseMcpInstruction, createMcpRegistrationTool } from './chat-tool.ts'
 

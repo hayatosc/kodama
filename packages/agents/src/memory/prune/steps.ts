@@ -1,11 +1,3 @@
-/**
- * The steps of a pruning run before the delete: prepare the range, export it to R2, and catalog it
- * in D1.
- *
- * @see docs/memory.md — Pruning
- *
- * @module
- */
 import { extractionJobs } from '../jobs.ts'
 import { safeFailure } from '../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -28,7 +20,6 @@ import type { PruneDeps } from './prune.ts'
 
 const context = BACKGROUND_CONTEXT
 
-/** Memory is an aid: a failing job enqueue is logged and pruning goes on. */
 async function enqueueQuietly(deps: PruneDeps, job: unknown): Promise<void> {
   try {
     await deps.enqueueIfExtracting(job)
@@ -37,12 +28,6 @@ async function enqueueQuietly(deps: PruneDeps, job: unknown): Promise<void> {
   }
 }
 
-/**
- * Fix the next range: entries after the last pruned one and before the newest head, within the
- * run's byte budget.
- *
- * @returns The `prepared` run, or undefined when nothing is prunable.
- */
 export async function prepare(
   deps: PruneDeps,
   local: LocalDb,
@@ -58,7 +43,6 @@ export async function prepare(
   const { first, last } = range
   const now = deps.now?.() ?? Date.now()
   const run = createRun(local, first, last, head, now)
-  // Extraction is off for some agents; pruning must not hand their entries over behind its back.
   if (deps.archive && (await deps.extracts())) {
     const checkpoint = await extractionCheckpoint(memoryDb(deps.env.MEMORY_DB), deps.agentId())
     for (const job of extractionJobs(deps.agentId(), checkpoint, last))
@@ -67,7 +51,6 @@ export async function prepare(
   return run
 }
 
-/** Write the run's segment to R2, verify it, and record `exported`. */
 export async function exportRun(
   deps: PruneDeps,
   local: LocalDb,
@@ -98,11 +81,6 @@ export async function exportRun(
   )
 }
 
-/**
- * Insert the segment's catalog row, read it back, and record `indexed`.
- *
- * @throws When the catalog row cannot be read back.
- */
 export async function catalog(
   deps: PruneDeps,
   local: LocalDb,

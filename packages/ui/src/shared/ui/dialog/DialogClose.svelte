@@ -7,7 +7,6 @@
   const dialog = getDialogState()
 </script>
 
-<!-- Closes the dialog with an invoker command; Content plays the exit transition. -->
 <Button
   bind:ref
   data-slot="dialog-close"

@@ -1,0 +1,281 @@
+import { readFileSync, statSync } from 'node:fs'
+import { expect, type Page } from '@playwright/test'
+
+const DEBUG = !!process.env.KODAMA_E2E_DEBUG
+const FAKE_PORT = process.env.KODAMA_E2E_FAKE_PORT ?? '4010'
+
+export function registryInfo(): string {
+  const registryPath = process.env.MINIFLARE_REGISTRY_PATH ?? process.env.WRANGLER_REGISTRY_PATH
+  if (!registryPath) return 'none'
+  const path = `${registryPath}/kodama-agents`
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
+    const instance =
+      typeof parsed === 'object' && parsed !== null && 'instanceId' in parsed
+        ? String(parsed.instanceId).slice(0, 8)
+        : '?'
+    return `${instance} age=${Math.round((Date.now() - statSync(path).mtimeMs) / 1000)}s`
+  } catch {
+    return 'none'
+  }
+}
+
+export async function namedComposerVisible(page: Page): Promise<boolean> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('textarea[data-agent-name]')].some(
+      (el) =>
+        el instanceof HTMLElement &&
+        el.offsetWidth > 0 &&
+        (el.getAttribute('data-agent-name') ?? '') !== '',
+    ),
+  )
+}
+
+export async function waitTranscriptLoaded(page: Page): Promise<void> {
+  await expect(page.locator('[data-slot="transcript"][data-loaded="true"]')).toBeAttached({
+    timeout: 60_000,
+  })
+}
+
+export async function gotoEmptyState(page: Page): Promise<void> {
+  await page.goto('/')
+  await expect(page.getByText('エージェントはまだいません')).toBeVisible({ timeout: 120_000 })
+  await expect(
+    page.getByText('プロバイダーを接続すると、最初のエージェントを作成できます。'),
+  ).toBeVisible()
+}
+
+export async function registerCredential(page: Page, secret: string): Promise<void> {
+  await page.getByRole('button', { name: '認証情報を登録' }).click()
+  await expect(page.getByText('API キーを登録')).toBeVisible()
+  await expect(page.getByText('まだ登録されていません。')).toBeVisible()
+  await expect(page.locator('input[name="provider"]')).toHaveValue('openai')
+  await page.locator('input[name="secret"]').fill(secret)
+  await expect(page.getByRole('button', { name: '登録', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: '登録', exact: true }).click()
+  await expect(page.getByText('認証情報を登録しました')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '最初のエージェントを作成' })).toBeVisible()
+}
+
+export async function createFirstAgent(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '最初のエージェントを作成' }).click()
+  await expect
+    .poll(async () => namedComposerVisible(page), { timeout: 120_000, intervals: [500] })
+    .toBe(true)
+}
+
+export async function ensureWorkspace(page: Page, secret: string): Promise<void> {
+  await page.goto('/')
+  let state: string = 'waiting'
+  await expect
+    .poll(
+      async () => {
+        if (
+          await page
+            .getByText('エージェントはまだいません')
+            .isVisible()
+            .catch(() => false)
+        ) {
+          state = 'empty'
+          return true
+        }
+        if (await namedComposerVisible(page)) {
+          state = 'ready'
+          return true
+        }
+        return false
+      },
+      { timeout: 180_000, intervals: [1_000] },
+    )
+    .toBe(true)
+  if (state === 'empty') {
+    await registerCredential(page, secret)
+    await createFirstAgent(page)
+  }
+  if (DEBUG) console.log(`[boot] state=${state} registry=${registryInfo()}`)
+}
+
+export async function isRunning(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const visible = (el: Element) => el instanceof HTMLElement && el.offsetWidth > 0
+    const stop = [...document.querySelectorAll('button[aria-label="停止"]')].some(visible)
+    const badge = [...document.querySelectorAll('[data-status="running"]')].some(visible)
+    return stop || badge
+  })
+}
+
+export async function waitIdle(page: Page, timeout = 120_000): Promise<void> {
+  await expect.poll(async () => isRunning(page), { timeout, intervals: [250] }).toBe(false)
+}
+
+export async function userPillCount(page: Page, marker: string): Promise<number> {
+  return page.evaluate((m) => {
+    const standalone = new RegExp(`(?<![0-9a-zA-Z-])${m}(?![0-9])`)
+    return [...document.querySelectorAll('[data-role="user"]')].filter((el) =>
+      standalone.test(el.textContent ?? ''),
+    ).length
+  }, marker)
+}
+
+export interface FakeCall {
+  id: number
+  lastUserText: string
+  userTexts: string[]
+  toolNames: string[]
+  step: number
+  kind: string
+  status: string
+  aborted: boolean
+  startedAt: number
+  endedAt: number | null
+}
+
+export interface FakeState {
+  delayMs: number
+  hold: boolean
+  failNext401: number
+  chunkDelayMs: number
+  calls: FakeCall[]
+}
+
+export async function fakeControl(control: {
+  delayMs?: number
+  hold?: boolean
+  failNext401?: number
+  chunkDelayMs?: number
+  reset?: boolean
+}): Promise<void> {
+  const res = await fetch(`http://127.0.0.1:${FAKE_PORT}/__control`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(control),
+  })
+  if (!res.ok) throw new Error(`fakeControl failed: HTTP ${res.status}`)
+}
+
+export async function dispatchScheduled(cron: string, scheduledTimeMs: number): Promise<unknown> {
+  const port = process.env.KODAMA_E2E_AGENTS_PORT ?? '5190'
+  const res = await fetch(
+    `http://127.0.0.1:${port}/cdn-cgi/local/explorer/api/local/scheduled?worker=kodama-agents`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cron, scheduled_time: scheduledTimeMs }),
+    },
+  )
+  const text = await res.text()
+  if (!res.ok)
+    throw new Error(`dispatchScheduled failed: HTTP ${res.status}: ${text.slice(0, 300)}`)
+  const parsed: unknown = JSON.parse(text || '{}')
+  return parsed
+}
+
+export async function advanceServerClock(offsetMs: number): Promise<void> {
+  const stateRoot = process.env.KODAMA_E2E_STATE_ROOT
+  if (!stateRoot) throw new Error('advanceServerClock: KODAMA_E2E_STATE_ROOT is not set')
+  const agentsPort = process.env.KODAMA_E2E_AGENTS_PORT ?? '5190'
+  const registryPath = process.env.MINIFLARE_REGISTRY_PATH ?? process.env.WRANGLER_REGISTRY_PATH
+  const triggerPath = `${stateRoot}/clock-offset`
+  const { mkdirSync, writeFileSync, statSync } = await import('node:fs')
+  mkdirSync(stateRoot, { recursive: true })
+  writeFileSync(triggerPath, String(offsetMs))
+  const writtenAt = Date.now()
+  const deadline = Date.now() + 180_000
+  for (;;) {
+    let registryFresh = false
+    if (registryPath) {
+      try {
+        registryFresh = statSync(`${registryPath}/kodama-agents`).mtimeMs > writtenAt
+      } catch {
+        registryFresh = false
+      }
+    }
+    let portAnswers = false
+    try {
+      portAnswers =
+        (
+          await fetch(`http://127.0.0.1:${agentsPort}/`, {
+            signal: AbortSignal.timeout(2_000),
+          })
+        ).status >= 0
+    } catch {
+      portAnswers = false
+    }
+    if (registryFresh && portAnswers) return
+    if (Date.now() > deadline) {
+      throw new Error(
+        `advanceServerClock: agents did not restart with offset ${String(offsetMs)} within 180s ` +
+          `(registryFresh=${String(registryFresh)}, portAnswers=${String(portAnswers)})`,
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+}
+
+export async function fakeState(): Promise<FakeState> {
+  const res = await fetch(`http://127.0.0.1:${FAKE_PORT}/__state`)
+  if (!res.ok) throw new Error(`fakeState failed: HTTP ${res.status}`)
+  const parsed: unknown = await res.json()
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error('fakeState: malformed response')
+  }
+  const delayMs = 'delayMs' in parsed ? parsed.delayMs : undefined
+  const hold = 'hold' in parsed ? parsed.hold : undefined
+  const failNext401 = 'failNext401' in parsed ? parsed.failNext401 : undefined
+  const chunkDelayMsRaw = 'chunkDelayMs' in parsed ? parsed.chunkDelayMs : undefined
+  const chunkDelayMs = chunkDelayMsRaw === undefined ? 0 : chunkDelayMsRaw
+  const rawCalls = 'calls' in parsed ? parsed.calls : undefined
+  if (
+    typeof delayMs !== 'number' ||
+    typeof hold !== 'boolean' ||
+    typeof failNext401 !== 'number' ||
+    typeof chunkDelayMs !== 'number' ||
+    !Array.isArray(rawCalls)
+  ) {
+    throw new Error('fakeState: malformed response')
+  }
+  const calls: FakeCall[] = []
+  for (const call of rawCalls) {
+    if (typeof call !== 'object' || call === null) throw new Error('fakeState: malformed call')
+    const id = 'id' in call ? call.id : undefined
+    const lastUserText = 'lastUserText' in call ? call.lastUserText : undefined
+    const userTexts = 'userTexts' in call ? call.userTexts : undefined
+    const toolNames = 'toolNames' in call ? call.toolNames : undefined
+    const step = 'step' in call ? call.step : undefined
+    const kind = 'kind' in call ? call.kind : undefined
+    const status = 'status' in call ? call.status : undefined
+    const aborted = 'aborted' in call ? call.aborted : undefined
+    const startedAt = 'startedAt' in call ? call.startedAt : undefined
+    const endedAt = 'endedAt' in call ? call.endedAt : undefined
+    if (
+      typeof id !== 'number' ||
+      typeof lastUserText !== 'string' ||
+      !Array.isArray(userTexts) ||
+      userTexts.some((text) => typeof text !== 'string') ||
+      !Array.isArray(toolNames) ||
+      toolNames.some((name) => typeof name !== 'string') ||
+      typeof step !== 'number' ||
+      typeof kind !== 'string' ||
+      typeof status !== 'string' ||
+      typeof aborted !== 'boolean' ||
+      typeof startedAt !== 'number' ||
+      (endedAt !== null && typeof endedAt !== 'number')
+    ) {
+      throw new Error('fakeState: malformed call')
+    }
+    calls.push({
+      id,
+      lastUserText,
+      userTexts,
+      toolNames,
+      step,
+      kind,
+      status,
+      aborted,
+      startedAt,
+      endedAt,
+    })
+  }
+  return { delayMs, hold, failNext401, chunkDelayMs, calls }
+}

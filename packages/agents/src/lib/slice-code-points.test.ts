@@ -1,11 +1,6 @@
-/**
- * Code-point walk oracle for `sliceCodePoints`. A span is kept only when it lies wholly inside.
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { sliceCodePoints } from './slice-code-points.ts'
 
-/** Include a code point only when both of its UTF-16 units sit inside [start, end). */
 function walk(text: string, start: number, end: number): string {
   let out = ''
   let offset = 0

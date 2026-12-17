@@ -1,35 +1,23 @@
-/**
- * Anonymous MCP/REST web search (`exa`, `firecrawl`, `parallel`, `tavily`) with durable
- * cooldown callbacks, bounded serial attempts, and HTTP 429-only rotation.
- *
- * @see docs/agents.md — Web Tools
- * @module
- */
 import { deadline as timed } from '../../../lib/deadline.ts'
 import { boundedSearch } from '../search-result.ts'
 import { array, count, decodeUtf8, parseJson, readBody, record, sseData, text } from '../stream.ts'
 import { limitText, normalizeQuery, normalizeUrl } from '../url.ts'
 
-/** Fixed provisional order; no dynamic quality ranking or identity evasion. */
 const KEYLESS_PROVIDERS = ['exa', 'firecrawl', 'parallel', 'tavily'] as const
 
-/** Providers with anonymous contracts to be verified by the owner before release. */
 export type KeylessProvider = (typeof KEYLESS_PROVIDERS)[number]
 
-/** Source data before mechanical answer construction. */
 interface KeylessSource {
   url: string
   title: string
   excerpt: string
 }
 
-/** Durable cooldown state, retained across calls and eviction. */
 export interface ProviderState {
   blockedUntil: number
   consecutive429: number
 }
 
-/** Metadata only; never contains bodies, session identifiers, or credentials. */
 export interface KeylessAttempt {
   provider: KeylessProvider
   startedAt: number
@@ -56,7 +44,6 @@ function mcpCall(name: string, args: Record<string, unknown>) {
   }
 }
 
-/** Return the single tool result matching `id` from a JSON or SSE MCP response. */
 function mcpResult(body: string, contentType: string, id = 1): Record<string, unknown> {
   const events = contentType.toLowerCase().startsWith('text/event-stream')
     ? sseData(body).map(parseJson)
@@ -78,7 +65,6 @@ function mcpResult(body: string, contentType: string, id = 1): Record<string, un
   return result
 }
 
-/** Read only declared text blocks; arbitrary prose is never searched for URLs. */
 function mcpText(result: Record<string, unknown>): string {
   return array(result['content'])
     .map((value) => {
@@ -112,7 +98,6 @@ function normalizeSources(results: KeylessSource[]): KeylessSource[] {
   return valid
 }
 
-/** Decode only the fixed schema for the selected provider; malformed is not empty success. */
 export function keylessResults(provider: KeylessProvider, body: string, contentType: string) {
   let sessionId: string | undefined
   let results: KeylessSource[]
@@ -166,7 +151,6 @@ export function keylessResults(provider: KeylessProvider, body: string, contentT
   return { results: normalizeSources(results), sessionId }
 }
 
-/** Retry-After is a lower bound, never shortened by our conservative fallback. */
 export function cooldown(
   provider: KeylessProvider,
   previous: number,
@@ -189,7 +173,6 @@ export function cooldown(
   return resets.length ? Math.max(now + 60_000, ...resets) : now + fallback
 }
 
-/** Fixed protocol calls only, with honest identification and no auth/cookie headers. */
 export function keylessRequest(provider: KeylessProvider, query: string, sessionId?: string) {
   const headers = new Headers({
     'content-type': 'application/json',
@@ -223,7 +206,6 @@ export function keylessRequest(provider: KeylessProvider, query: string, session
   return { endpoint: ENDPOINTS[provider], headers, body: JSON.stringify(body) }
 }
 
-/** Coordination callbacks must persist attempts/cooldowns before allowing the next send. */
 export async function keylessSearch(
   query: string,
   signal: AbortSignal,
@@ -249,8 +231,6 @@ export async function keylessSearch(
     }
     const request = keylessRequest(provider, normalized, sessionId)
     await beforeSend(provider, deadline)
-    // Admission checks the logical deadline before recording a send. The transport
-    // budget starts only afterward, so queue time cannot create a phantom attempt.
     using attemptLimit = timed(5_000, deadline)
     const attemptSignal = attemptLimit.signal
     const startedAt = Date.now()
@@ -293,9 +273,7 @@ export async function keylessSearch(
             wait = count(
               record(record(parseJson(decodeUtf8(bytes)))['error'])['retry_after_seconds'],
             )
-          } catch {
-            /* HTTP 429 remains authoritative. */
-          }
+          } catch {}
         }
         const until = cooldown(
           provider,

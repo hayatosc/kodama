@@ -1,28 +1,12 @@
-/**
- * One SSE stream of every agent's `AgentService.subscribe` events, so the browser holds a single
- * `EventSource` for the whole workspace. Each upstream event becomes an `agent` event whose data is
- * `{"agentId": …, "event": <the upstream JSON>}`; the upstream JSON is passed through untouched.
- *
- * When any upstream ends or fails, the merged stream closes: the workspace opens it again, waiting
- * longer each time a stream fails soon after opening, and every agent starts again from a fresh
- * `snapshot`, which the screen treats as a state replacement.
- *
- * @module
- */
-
-/** One agent's event stream, opened when the merged stream starts. */
 type AgentStreamSource = {
   agentId: string
   open: () => Promise<ReadableStream<Uint8Array>>
 }
 
-/** One SSE frame: its event name and its data lines joined. */
 type SseFrame = { event: string; data: string }
 
-/** How often a comment keeps idle connections open through proxies. */
 const HEARTBEAT_MS = 25_000
 
-/** The frames of an SSE byte stream, in order; aborting `signal` cancels the stream. */
 export async function* sseFrames(
   stream: ReadableStream<Uint8Array>,
   signal?: AbortSignal,
@@ -38,7 +22,6 @@ export async function* sseFrames(
       const chunk = await reader.read()
       if (chunk.done) return
       let text = pending + decoder.decode(chunk.value, { stream: true })
-      // A CR ending the chunk may be the first half of a CRLF; read alone it would end two lines.
       pending = text.endsWith('\r') ? '\r' : ''
       if (pending) text = text.slice(0, -1)
       buffer += text.replace(/\r\n?/g, '\n')
@@ -62,12 +45,10 @@ export async function* sseFrames(
   }
 }
 
-/** The merged frame of one upstream event. */
 export function agentFrame(agentId: string, data: string): string {
   return `event: agent\ndata: {"agentId":${JSON.stringify(agentId)},"event":${data}}\n\n`
 }
 
-/** Merge every source's events into one SSE byte stream. */
 export function mergeAgentEvents(
   sources: readonly AgentStreamSource[],
   options: { heartbeatMs?: number } = {},
@@ -122,7 +103,6 @@ export function mergeAgentEvents(
               controller.enqueue(encoder.encode(agentFrame(source.agentId, frame.data)))
             }
           } catch {
-            // The client reconnects and resynchronizes from fresh snapshots.
           } finally {
             finish()
           }

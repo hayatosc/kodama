@@ -1,9 +1,3 @@
-/**
- * The service entrypoint refuses HTTP, and its daily cron pushes lost versions and queues the
- * memory agent's consolidation even when reconciliation fails.
- *
- * @module
- */
 import { createExecutionContext, createScheduledController } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
@@ -29,19 +23,15 @@ import { agentScope } from './memory/store/db.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from './testing/model.ts'
 import { updateAgentVersionsStatement } from './testing/test-db.repository.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
 
-/** Run the cron handler once at `now`. */
 function runCron(now: number): Promise<void> {
-  // The test Env types CLI_TOKEN as any string; the Worker declares it empty outside development.
   const service = new AgentService(createExecutionContext(), { ...env, CLI_TOKEN: '' })
   return service.scheduled(createScheduledController({ scheduledTime: now, cron: '0 3 * * *' }))
 }
 
-/** An agent whose version 1 is in the registry but never reached its object. */
 async function agentWithLostVersion(systemPrompt: string): Promise<string> {
   const agentId = await newAgentId(undefined, false)
   await runBatch(management, [
@@ -133,7 +123,6 @@ describe('AgentService', () => {
       content: 'Uses pnpm',
       sourceAgentId: owner,
     })
-    // The scan is half-open at this instant. A write stamped in the same millisecond is excluded.
     const now = Date.now() + 1
 
     await runCron(now)
@@ -164,7 +153,6 @@ describe('AgentService', () => {
       content: 'Uses pnpm',
       sourceAgentId: owner,
     })
-    // The scan is half-open at this instant. A write stamped in the same millisecond is excluded.
     const now = Date.now() + 1
 
     await runCron(now)
@@ -203,7 +191,6 @@ describe('memories', () => {
     const agentId = await newAgentId()
     const other = await newAgentId()
     const scope = agentScope(agentId)
-    // Record IDs hash their content, so the order comes from the time each one was written.
     const at = (now: number, record: Omit<NewRecord, 'origin' | 'observedAt'>) =>
       applyOperation(db, context(now), {
         type: 'write',

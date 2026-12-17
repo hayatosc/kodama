@@ -1,4 +1,3 @@
-/** Agent management commits registry and configuration together, on providers with a credential. @module */
 import { env, exports } from 'cloudflare:workers'
 import { createModels } from '@earendil-works/pi-ai'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
@@ -29,7 +28,6 @@ import { defaultAgentSettings } from '../config.ts'
 import { findAgentById } from '../registry.repository.ts'
 import { listConfigVersionRows } from '../versions.repository.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 useMockModel()

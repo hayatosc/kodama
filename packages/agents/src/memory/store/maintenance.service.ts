@@ -1,10 +1,3 @@
-/**
- * Bounded D1 maintenance service used by daily consolidation.
- *
- * @see docs/memory.md — Consolidate
- *
- * @module
- */
 import { parseScope } from './db.ts'
 import type { MemoryDb } from './db.ts'
 import {
@@ -35,10 +28,8 @@ export {
   SCOPES_PER_DAY,
 }
 
-/** A candidate, not evidence that the shared space is currently readable. */
 export type RequiredOverride = Awaited<ReturnType<typeof listOverridesOfRequired>>[number]
 
-/** Visit one bounded page, advancing even past unavailable owners and unsubscribed spaces. */
 export async function visitRequiredOverrides(
   db: MemoryDb,
   after: string,
@@ -50,7 +41,6 @@ export async function visitRequiredOverrides(
   return rows.length === limit ? (rows.at(-1)?.id ?? '') : ''
 }
 
-/** Commit only under the owner's applied configuration lock; D1 also fences the shared target. */
 export async function invalidateRequiredOverride(
   db: MemoryDb,
   row: RequiredOverride,

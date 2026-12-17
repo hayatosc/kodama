@@ -10,10 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props()
 </script>
 
-<!--
-  What a place shows while it has nothing yet: what will appear here, and the action that adds
-  the first one. Centered, in quiet text.
--->
 <div
   bind:this={ref}
   data-slot="empty"

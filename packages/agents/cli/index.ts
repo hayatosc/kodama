@@ -1,13 +1,6 @@
-/**
- * Local agent management, authentication and streamed conversation through the dev-only adapter.
- *
- * @see docs/agents.md — Local agent CLI
- *
- * @module
- */
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { MAX_ARTIFACT_BYTES } from '../src/extensions.ts'
+import { MAX_ARTIFACT_BYTES } from '../src/contracts.ts'
 import { parseArgs } from 'node:util'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
@@ -83,7 +76,6 @@ async function main(): Promise<void> {
       throw new Error('Pipe MCP request JSON on stdin; secrets must not be arguments')
     credentialJson = await readMcpInput(process.stdin)
   }
-  // Typed keys would echo on screen and stay in the terminal's scrollback.
   if (command.action === 'dev/seed-credentials' && process.stdin.isTTY)
     throw new Error('Pipe the provider keys JSON on stdin; interactive key input is disabled.')
   if (command.action === 'credentials/add') {
@@ -212,7 +204,6 @@ async function main(): Promise<void> {
     return
   }
   if (command.action !== 'send') {
-    // JSON escapes only C0 controls; model text can still carry C1 and bidi controls.
     console.log(terminalSafe(JSON.stringify(await response.json(), null, 2)))
     return
   }

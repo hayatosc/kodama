@@ -1,8 +1,3 @@
-/**
- * Helpers of the long-term memory tests: the memory database, records, and the memory agent.
- *
- * @module
- */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { vi } from 'vite-plus/test'
@@ -30,10 +25,8 @@ import {
 } from './model.ts'
 import type { ToolCall } from './model.ts'
 
-/** The memory database of the tests. */
 export const db = memoryDb(env.MEMORY_DB)
 
-/** Real D1 queries with the production parameter limit enforced even in the local emulator. */
 export const parameterLimitedDb: MemoryDb = {
   prepare(query) {
     const statement = env.MEMORY_DB.prepare(query)
@@ -52,10 +45,6 @@ export const parameterLimitedDb: MemoryDb = {
   dump: () => env.MEMORY_DB.dump(),
 }
 
-/**
- * Interleave one write after a real record query has captured its rows: the next one, or the one
- * after `skip` others.
- */
 export function afterNextMemoryRecordsRead(
   database: D1Database,
   write: () => Promise<void>,
@@ -83,16 +72,13 @@ export function afterNextMemoryRecordsRead(
   })
 }
 
-/** The memory agent's stub. */
 export const memoryAgent = () => env.AGENTS.getByName(MEMORY_AGENT_NAME)
 
-/** A fresh operation, as if from its own job. */
 export function context(now = Date.now()): OperationContext {
   const opId = uuidv7()
   return { opId, jobId: opId, runId: opId, actor: 'test', now }
 }
 
-/** Write a record directly, as the memory agent would; returns its ID. */
 export async function write(record: Omit<NewRecord, 'origin' | 'observedAt'>): Promise<string> {
   const result = await applyOperation(db, context(), {
     type: 'write',
@@ -102,17 +88,14 @@ export async function write(record: Omit<NewRecord, 'origin' | 'observedAt'>): P
   return result.recordId
 }
 
-/** A record by ID, in any status. */
 export function record(id: string): Promise<MemoryRecord | undefined> {
   return findMemoryRecordById(db, id)
 }
 
-/** The contents of an agent's active records. */
 export function activeContents(agentId: string): Promise<string[]> {
   return listActiveRecordContents(db, agentScope(agentId))
 }
 
-/** The always-loaded text an agent object has stored. */
 export function storedAlwaysLoaded(agentId: string): Promise<string> {
   return runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) => {
     const local = await openLocalDb(state.storage)
@@ -120,7 +103,6 @@ export function storedAlwaysLoaded(agentId: string): Promise<string> {
   })
 }
 
-/** The always-loaded text rendered now for an agent that reads `spaces`. */
 export function renderedAlwaysLoaded(agentId: string, spaces: string[]): Promise<string> {
   return runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) => {
     const local = await openLocalDb(state.storage)
@@ -135,7 +117,6 @@ export function renderedAlwaysLoaded(agentId: string, spaces: string[]): Promise
   })
 }
 
-/** The text of every tool result a Responses request body carries, in order. */
 function toolOutputs(body: string): string[] {
   const parsed: unknown = JSON.parse(body)
   if (typeof parsed !== 'object' || parsed === null || !('input' in parsed)) return []
@@ -152,11 +133,6 @@ function toolOutputs(body: string): string[] {
   return texts
 }
 
-/**
- * Run a memory job whose model makes `calls` one per step, then finishes.
- *
- * @returns The job's status and the output of each tool call, in order.
- */
 export async function runScriptedJob(job: MemoryJob, calls: readonly ToolCall[]) {
   let last = ''
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {

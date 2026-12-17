@@ -1,9 +1,3 @@
-/**
- * Property tests for Japanese search-word indexing: reported ranges must stay in bounds,
- * match their term, arrive in ending order, and every stored term must be findable again.
- *
- * @module
- */
 import { gen, propTest, property } from '../testing/property.ts'
 import { expect, it } from 'vite-plus/test'
 import { indexedTermRanges, searchTermSets, storedTerms } from './search-text.ts'
@@ -33,7 +27,6 @@ const token = gen.constantFrom(
 )
 const text = gen.array(token, { minLength: 0, maxLength: 6 }).map((parts) => parts.join(''))
 
-/** Fold a source slice the way indexing folds a word: NFKC, lowercase, long vowels dropped. */
 function folded(slice: string): string {
   return slice
     .normalize('NFKC')

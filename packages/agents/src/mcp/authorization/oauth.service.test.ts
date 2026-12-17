@@ -1,4 +1,3 @@
-/** Local OAuth fixtures exercise PKCE, single-use callbacks and purpose isolation, not real servers. @module */
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { findAuditByOpId } from '../../control-plane/audit.repository.ts'
 import { findCredentialById } from '../../credentials/vault.repository.ts'
@@ -167,7 +166,6 @@ describe('MCP OAuth transactions', () => {
           },
         }),
       )
-      // Drive the cleanup deadline without waiting a real second or aborting discovery.
       const deadline = new AbortController()
       const timeout = AbortSignal.timeout.bind(AbortSignal)
       vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
@@ -200,7 +198,6 @@ describe('MCP OAuth transactions', () => {
     { override: 'read', grant: 'read', scope: 'read', accepted: true },
     { override: 'read', grant: 'write', scope: 'read', accepted: false },
     { override: '', grant: 'read', scope: '', accepted: false },
-    // A surrounding space is not a scope token, so it is not an escalation.
     { override: 'read', grant: ' read ', scope: 'read', accepted: true },
     { override: undefined, grant: 'read write ', scope: 'read write', accepted: true },
   ])(
@@ -1494,7 +1491,6 @@ describe('MCP OAuth transactions', () => {
         status === 401 ? 'mcp_auth_required' : 'mcp_scope_required',
       )
       await sent.promise
-      // A concurrent caller refreshes while the resource still owes revision 1 a response.
       vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
       const rotation = authorize(AbortSignal.timeout(5_000), 'request')
       await exchangeStarted.promise
@@ -1518,7 +1514,6 @@ describe('MCP OAuth transactions', () => {
       expect(
         (await mcpToken(management, kek, server.serverId, completed.credentialId)).row,
       ).toMatchObject({ status: 'active', revision: 2 })
-      // A current-revision failure still requires operator reauthorization.
       await markMcpAuthenticationFailure(
         management,
         server.serverId,
@@ -1552,7 +1547,6 @@ describe('MCP OAuth transactions', () => {
       })
       const batch = management.batch.bind(management)
       vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
-        // Disconnect already decrypted revision 1. Interleave the actual refresh before its erase.
         const refreshing = authorizeMcp(
           management,
           kek,

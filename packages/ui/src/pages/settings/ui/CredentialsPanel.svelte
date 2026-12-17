@@ -1,7 +1,7 @@
 <script lang="ts">
   import { KeyRound, Search } from '@lucide/svelte'
   import { tick } from 'svelte'
-  import { reasonOf } from '#shared/lib/failure.js'
+  import { reasonOf } from '#shared/api/failure.js'
   import { cn } from '#shared/lib/utils.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'

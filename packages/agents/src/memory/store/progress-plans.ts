@@ -1,8 +1,3 @@
-/**
- * Plans of the operations that record progress: extraction checkpoints and declined candidates.
- *
- * @module
- */
 import {
   findExtractionCheckpointRow,
   insertExtractionCheckpointStatement,
@@ -13,7 +8,6 @@ import type { Operation } from './records.service.ts'
 import { claimRevision, insertOp, recordLedger } from './statements.repository.ts'
 import type { OperationContext, OperationResult, Plan, Statement } from './statements.repository.ts'
 
-/** Plan advancing an agent's extraction checkpoint; a checkpoint already past it stays. */
 export async function planCheckpoint(
   db: MemoryDb,
   context: OperationContext,
@@ -43,7 +37,6 @@ export async function planCheckpoint(
   }
 }
 
-/** Plan logging a declined candidate in the ledger only. */
 export async function planDecline(
   db: MemoryDb,
   context: OperationContext,

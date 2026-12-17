@@ -1,15 +1,7 @@
-/**
- * Seeded concurrent-sequence tests for `serialQueue` and `coalescingRunner`: operations
- * launched in the same tick still run one at a time in order, failures do not drop queued
- * work, and starts issued while a run is in flight collapse into one extra run.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { seededRng } from '../testing/property.ts'
 import { coalescingRunner, serialQueue } from './serial.ts'
 
-/** Wrap a serial queue; the ticket counter is the enqueue order. */
 function serialApp() {
   const serial = serialQueue()
   let issued = 0
@@ -41,7 +33,6 @@ function serialApp() {
   }
 }
 
-/** Wrap a coalescing runner; the work yields twice so same-tick starts coalesce. */
 function coalesceApp() {
   let starts = 0
   let runs = 0
@@ -69,7 +60,6 @@ function coalesceApp() {
   }
 }
 
-/** Drain queued microtask runs until the runner is idle. */
 async function flush(running: () => boolean): Promise<void> {
   for (let attempt = 0; attempt < 1000 && running(); attempt += 1) await Promise.resolve()
 }

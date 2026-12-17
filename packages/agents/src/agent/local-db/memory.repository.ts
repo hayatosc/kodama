@@ -1,12 +1,6 @@
-/**
- * Object-local persistence for memory: extraction read progress, turn quotas, and prompt copies.
- *
- * @module
- */
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
-/** Cached always-loaded prompt copy stored per agent Durable Object. */
 interface AlwaysLoadedCopy {
   id: number
   text: string
@@ -16,7 +10,6 @@ interface AlwaysLoadedCopy {
   checkedAt: number
 }
 
-/** Input payload for replacing the cached always-loaded prompt copy. */
 interface AlwaysLoadedCopyInput {
   id?: number
   text: string
@@ -26,16 +19,13 @@ interface AlwaysLoadedCopyInput {
   checkedAt: number
 }
 
-/** Durable high-water mark of pages read by the current extraction job. */
 export const EXTRACTION_READ_KEY = 'kodama:extraction-read'
 
-/** Read progress only for the requested job; another job's progress is not evidence. */
 export async function extractionProgress(storage: DurableObjectStorage, jobId: string) {
   const progress = await storage.get<{ jobId: string; through: number }>(EXTRACTION_READ_KEY)
   return progress?.jobId === jobId ? progress.through : undefined
 }
 
-/** Advance the job's read range monotonically, including concurrent page reads. */
 export function advanceExtractionProgress(
   storage: DurableObjectStorage,
   jobId: string,
@@ -51,12 +41,10 @@ export function advanceExtractionProgress(
   })
 }
 
-/** The evidence and quota anchor already committed for this Pi tool task, if any. */
 export function rememberClaimEntry(local: LocalDb, taskId: string): number | undefined {
   return queries.getRememberClaim.runSync(local.sql, { taskId })?.entryId
 }
 
-/** Recover this task's anchor, or atomically claim a remaining slot against the proposed entry. */
 export function claimRememberTurn(
   local: LocalDb,
   taskId: string,
@@ -74,12 +62,10 @@ export function claimRememberTurn(
   })
 }
 
-/** The most recent cached prompt copy, if it has been built. */
 export function storedMemoryCopy(local: LocalDb): AlwaysLoadedCopy | undefined {
   return queries.getAlwaysLoaded.runSync(local.sql) ?? undefined
 }
 
-/** Replace the prompt, skills, tasks, revisions, and check time together. */
 export function saveMemoryCopy(local: LocalDb, row: AlwaysLoadedCopyInput): void {
   queries.insertAlwaysLoadedUpsert.runSync(local.sql, {
     id: row.id ?? 1,
@@ -91,12 +77,10 @@ export function saveMemoryCopy(local: LocalDb, row: AlwaysLoadedCopyInput): void
   })
 }
 
-/** Update the cached active task index immediately when the agent writes a task checkpoint. */
 export function saveLocalTasks(local: LocalDb, tasksJson: string): void {
   queries.insertLocalTasksUpsert.runSync(local.sql, { tasksJson })
 }
 
-/** Mark a revision check without changing the rendered copy. */
 export function markMemoryChecked(local: LocalDb, now: number): void {
   queries.updateMarkMemoryChecked.runSync(local.sql, { checkedAt: now })
 }

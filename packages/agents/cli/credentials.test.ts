@@ -1,4 +1,3 @@
-/** Local credential commands use only the authenticated write-only adapter. @module */
 import { exports } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { useMockModel } from '../src/testing/rpc.ts'

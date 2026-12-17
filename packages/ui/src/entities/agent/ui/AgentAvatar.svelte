@@ -23,22 +23,12 @@
     label,
     class: className,
   }: {
-    /** `ink` is reserved for the main agent, `system` for dedicated agents. */
     color: AgentColor
-    /** Derived from the event stream; `sleep` and `paused` draw the birdhouse instead. */
     pose?: AgentPose
-    /** Defaults by pose (`work` holds the lens, `write` the pen); `null` holds nothing. */
     prop?: AgentProp | null
     mark?: AgentMark
-    /** 72 profile, 56 main row, 40 phone list, 36 list rows, 32 phone app bar, 20 inline. */
     size?: 20 | 32 | 36 | 40 | 56 | 72
-    /** The lower-right status badge; hidden at 20px and while the bird holds something. */
     badge?: boolean
-    /**
-     * The accessible name; without it the avatar is decorative. Name the agent (its slug) when
-     * the text beside the avatar already says what it is doing, as a list row's second line does;
-     * when the avatar stands alone, include the state too, such as `research: 書いています`.
-     */
     label?: string
     class?: string
   } = $props()
@@ -46,10 +36,6 @@
   const discClip = $props.id()
 
   const home = $derived(isHome(pose))
-  /**
-   * At 20px the face alone has to carry the pose: no fine detail (the design's 28px-and-below
-   * rule, and 20 is the only size that small), no prop, no mark, no badge.
-   */
   const tiny = $derived(size <= 20)
   const held = $derived(
     size <= 20 ? undefined : prop === undefined ? defaultProp(pose) : (prop ?? undefined),
@@ -104,10 +90,6 @@
     width: var(--size);
     height: var(--size);
   }
-  /*
-   * The avatar looks exactly the same in light and dark, so the surfaces it draws with are fixed
-   * to the light values. Only the badge's ring follows the surface the avatar sits on.
-   */
   .disc {
     --background: #ffffff;
     --foreground: #0a0a0a;
@@ -123,7 +105,6 @@
   .fill {
     fill: color-mix(in oklab, var(--hue) 18%, var(--background));
   }
-  /* Not `paused`: tw-animate-css declares a global .paused. */
   .gray {
     filter: grayscale(1);
   }
@@ -149,7 +130,6 @@
     background: #c42020;
   }
 
-  /* While asleep, z's rise from the hole one after another and fade. */
   .z text {
     font: 600 7px var(--font-sans);
     fill: var(--bird-face);

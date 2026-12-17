@@ -1,0 +1,145 @@
+/** Archive retries, lifecycle and event-time provenance across real storage boundaries. @module */
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { expect, it, vi } from 'vite-plus/test'
+import { holdStatus, newAgentId, updateSettings } from '../../testing/management.ts'
+import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
+import { pendingChatSteps, recentChatSteps } from '../local-db/chat.repository.ts'
+import { alarmAt, setAlarm } from './alarms.ts'
+import { archiveChatBatch, chatRecorder } from './chat-archive.ts'
+
+useMockModel()
+
+async function send(id: string, requestId: string) {
+  using sent = await exports.default.sendMessage(id, { requestId, content: 'private prompt' })
+  await waitForAnswer(id, requestId)
+  return sent.submissionId
+}
+
+async function readArchive(id: string) {
+  const { objects } = await env.ARCHIVE.list({ prefix: `archive/${id}/diagnostics/v1/` })
+  const lines: string[] = []
+  for (const { key } of objects) {
+    const object = await env.ARCHIVE.get(key)
+    if (!object) throw new Error('Missing archive')
+    const text = await new Response(object.body.pipeThrough(new DecompressionStream('gzip'))).text()
+    expect(text).not.toMatch(/private prompt|private-id|Hello from Kodama/)
+    expect(text.endsWith('\n')).toBe(true)
+    lines.push(...text.trimEnd().split('\n'))
+  }
+  return {
+    keys: objects.map((object) => object.key),
+    events: lines.map((line): unknown => JSON.parse(line)),
+  }
+}
+
+it('archives via the alarm after eviction, using each event’s original version and submission', async () => {
+  const id = await newAgentId()
+  const stub = env.AGENTS.getByName(id)
+  const first = await send(id, 'private-id-1')
+  await updateSettings(id, { tools: [] })
+  const second = await send(id, 'private-id-2')
+  await expect
+    .poll(async () => {
+      using snapshot = await exports.default.diagnostics(id)
+      return snapshot.events.filter((event) => event.message === 'chat.settled').length
+    })
+    .toBe(2)
+  using report = await exports.default.diagnostics(id)
+  await evictDurableObject(stub)
+  await runInDurableObject(stub, async (agent, { storage }) => {
+    expect(alarmAt(storage, 'chat-archive')).toBeDefined()
+    await setAlarm(storage, 'chat-archive', Date.now())
+    await agent.alarm()
+    expect(pendingChatSteps(storage)).toBe(0)
+  })
+  const { events, keys } = await readArchive(id)
+  expect(keys).toHaveLength(1)
+  expect(events).toEqual(report.events.map((step) => ({ agentId: id, ...step })))
+  for (const [submission, version] of [
+    [first, 1],
+    [second, 2],
+  ] as const) {
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        message: 'chat.settled',
+        status: 'done',
+        submissionIds: [submission],
+        inputEntryId: expect.any(Number),
+        answerEntryId: expect.any(Number),
+      }),
+    )
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        message: 'chat.model.finished',
+        submissionIds: [submission],
+        version: {
+          workerVersion: env.WORKER_VERSION.id,
+          commit: '1234567890abcdef1234567890abcdef12345678',
+          piDurable: '1.2.0',
+          configVersion: version,
+        },
+      }),
+    )
+  }
+})
+
+it('pins an unverified R2 range across eviction and concurrent appends, then drains without gaps or duplicates', async () => {
+  const id = await newAgentId()
+  const stub = env.AGENTS.getByName(id)
+  await send(id, 'private-id')
+  await expect
+    .poll(async () => {
+      using snapshot = await exports.default.diagnostics(id)
+      return snapshot.events.at(-1)?.message
+    })
+    .toBe('chat.settled')
+  await runInDurableObject(stub, async (_agent, { storage }) => {
+    const before = recentChatSteps(storage)
+    const first = before[0]
+    if (!first) throw new Error('Missing submission')
+    using missing = vi.spyOn(env.ARCHIVE, 'get').mockResolvedValueOnce(null)
+    await expect(archiveChatBatch(storage, env.ARCHIVE, id)).rejects.toThrow(
+      'Chat archive verification failed',
+    )
+    expect(missing).toHaveBeenCalledOnce()
+    const record = chatRecorder(storage, env)
+    for (let i = 0; i < 513; i++)
+      record(first.submissionIds, {
+        message: 'chat.model.started',
+        usageSeq: i,
+        model: 'fixture',
+        provider: 'openai',
+      })
+    expect(pendingChatSteps(storage)).toBe(before.length + 513)
+  })
+  const unconfirmed = await readArchive(id)
+  expect(unconfirmed.keys).toHaveLength(1)
+  await evictDurableObject(stub)
+  await runInDurableObject(stub, async (_agent, { storage }) => {
+    for (const count of [513, 257, 1, 0]) {
+      await archiveChatBatch(storage, env.ARCHIVE, id)
+      expect(pendingChatSteps(storage)).toBe(count)
+    }
+    expect(recentChatSteps(storage)).toHaveLength(512)
+    expect(Array.from(storage.kv.list({ prefix: 'kodama:chat-step:' }))).toHaveLength(512)
+  })
+  const { events, keys } = await readArchive(id)
+  expect(keys).toHaveLength(4)
+  expect(keys[0]).toBe(unconfirmed.keys[0])
+  expect(events).toHaveLength(unconfirmed.events.length + 513)
+  expect(events.slice(0, unconfirmed.events.length)).toEqual(unconfirmed.events)
+  expect(events).toMatchObject(events.map((_, i) => ({ seq: i + 1 })))
+})
+
+it('does not recreate a deleted agent’s archive on a late alarm', async () => {
+  const id = await newAgentId()
+  await send(id, 'private-id')
+  await holdStatus(id, 'deleting')
+  await runInDurableObject(env.AGENTS.getByName(id), async (agent, { storage }) => {
+    await setAlarm(storage, 'chat-archive', Date.now())
+    await agent.alarm()
+    expect(pendingChatSteps(storage)).toBeGreaterThan(0)
+  })
+  expect((await readArchive(id)).keys).toEqual([])
+})

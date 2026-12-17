@@ -14,10 +14,6 @@
     ...restProps
   }: WithElementRef<Omit<HTMLInputAttributes, 'type' | 'role'>, HTMLInputElement> = $props()
 
-  /**
-   * The native switch attribute, which Svelte's attribute types do not list yet. Where it is
-   * missing, `role="switch"` gives the same semantics and the styles below give the same look.
-   */
   const nativeSwitch = { switch: true }
 
   const field = getFieldState()
@@ -42,13 +38,6 @@
   )
 </script>
 
-<!--
-  34×20, inverted when on, the 16px knob moves in 150ms.
-  A native checkbox (switch guide): it submits with forms and toggles with Space. The input is the
-  track, and the knob is a sibling span, since inputs cannot hold pseudo-elements everywhere.
-  In forced colors mode, the transparent borders turn into outlines, so the track and the knob's
-  position still show.
--->
 <span data-slot="switch" class={cn('relative z-1 inline-flex h-5 w-9 shrink-0', className)}>
   <input
     bind:this={ref}

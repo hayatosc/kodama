@@ -10,10 +10,6 @@
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLElement>> & {
     orientation?: 'horizontal' | 'vertical'
-    /**
-     * A purely visual line, hidden from assistive technology (the default). Set it to false for a
-     * line that separates sections, which is then exposed as a separator.
-     */
     decorative?: boolean
   } = $props()
 
@@ -31,7 +27,6 @@
   })
 </script>
 
-<!-- A 1px line in the border color. A semantic horizontal one is a native <hr>. -->
 {#if !decorative && orientation === 'horizontal'}
   <hr
     bind:this={ref}

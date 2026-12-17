@@ -1,8 +1,3 @@
-/**
- * Barrel of typed Reylo SQL queries for `testing`.
- *
- * @module
- */
 import countAgentSkills from './count_agent_skills.sql'
 import countLedgerRows from './count_ledger_rows.sql'
 import countRevisionClaims from './count_revision_claims.sql'
@@ -105,7 +100,6 @@ import updateScheduledTaskRule from './update_scheduled_task_rule.sql'
 import updateSkillLastUsedAt from './update_skill_last_used_at.sql'
 import upsertTestIngestionCaughtUp from './upsert_test_ingestion_caught_up.sql'
 
-/** Typed SQL queries owned by `testing`. */
 export const queries = {
   countAgentSkills,
   countLedgerRows,

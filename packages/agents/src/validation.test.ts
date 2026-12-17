@@ -1,8 +1,3 @@
-/**
- * Public agent IDs must be v7, and UUID-shaped values cannot bypass the rule as slugs.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import {
   ArtifactUploadSchema,
@@ -15,7 +10,7 @@ import {
   parseRequestId,
   SlugSchema,
 } from './validation.ts'
-import { MAX_ARTIFACT_BYTES } from './extensions.ts'
+import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 
 describe('extension boundaries', () => {
   it('accepts arbitrary binary files, including empty files, without an extension allowlist', () => {

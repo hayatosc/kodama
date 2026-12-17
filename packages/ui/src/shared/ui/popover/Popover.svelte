@@ -6,7 +6,6 @@
     open = $bindable(false),
     children,
   }: {
-    /** Whether the popover is open; bind it to close the popover from code, such as on a choice. */
     open?: boolean
     children?: Snippet
   } = $props()

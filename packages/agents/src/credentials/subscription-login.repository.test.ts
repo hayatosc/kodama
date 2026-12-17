@@ -1,8 +1,3 @@
-/**
- * The claim SQL, against the management D1 database the other credential tests use.
- *
- * @module
- */
 import { expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management } from '../testing/management.ts'

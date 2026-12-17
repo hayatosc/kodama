@@ -1,8 +1,7 @@
-/** Completion deduplication and transaction boundaries in real object SQLite. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
-import { EXTENSION_RETENTION_MS } from '../extensions.ts'
+import { EXTENSION_RETENTION_MS } from '../contracts.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import {
   deleteAllContactRequests,
@@ -34,7 +33,6 @@ const notice = {
   artifactIds: ['artifact-1'],
 } as const
 
-// Each insert receives an owned mutable array, like decoded RPC data.
 function completion() {
   return { ...notice, artifactIds: [...notice.artifactIds] }
 }
@@ -222,7 +220,6 @@ describe('outbox pacing and coalescing', () => {
         urgency: 'immediate' as const,
       }
       const enqueue = (now: number) => enqueueOutboxNotification(db, alert, now)
-      // Validation fails after the receipt claim: rollback must allow the valid retry.
       expect(() => enqueueOutboxNotification(db, { ...alert, artifactIds: [''] }, 999)).toThrow(
         'Invalid notification artifact references',
       )

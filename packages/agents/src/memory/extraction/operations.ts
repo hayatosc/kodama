@@ -1,8 +1,3 @@
-/**
- * Apply a memory job's operation after checking its read evidence and write permissions.
- *
- * @module
- */
 import { extractionProgress } from '../../agent/local-db/memory.repository.ts'
 import { jobOperationContext, requireMemoryJob } from './context.ts'
 import type { MemoryJobDeps, RunningJob } from './context.ts'
@@ -13,7 +8,6 @@ import type { Operation } from '../store/records.service.ts'
 import { writeShared } from '../shared.service.ts'
 import type { SharedWrite } from '../shared.service.ts'
 
-/** Read evidence survives eviction, but cannot leak from a different job. */
 export async function extractionReadThrough(
   deps: MemoryJobDeps,
   running: RunningJob,
@@ -24,7 +18,6 @@ export async function extractionReadThrough(
   )
 }
 
-/** Check consolidation permission before applying a shared write with source checks. */
 export async function executeSharedWrite(deps: MemoryJobDeps, callId: string, input: SharedWrite) {
   const running = await deps.runningJob()
   if (running?.job.kind !== 'consolidate') throw new Error('shared_write needs a consolidate job')
@@ -36,7 +29,6 @@ export async function executeSharedWrite(deps: MemoryJobDeps, callId: string, in
   )
 }
 
-/** Resolve the only agent whose skills the running consolidation job may read or change. */
 export async function skillJobContext(deps: MemoryJobDeps, callId = '') {
   const running = await deps.runningJob()
   if (running?.job.kind !== 'consolidate' || !running.job.scope.startsWith('agent:')) {
@@ -48,10 +40,6 @@ export async function skillJobContext(deps: MemoryJobDeps, callId = '') {
   }
 }
 
-/**
- * Enforce job permissions, then record the operation once.
- * The caller supplies a stable call ID, not a tool execution API.
- */
 export async function executeJobOperation(
   deps: MemoryJobDeps,
   callId: string,

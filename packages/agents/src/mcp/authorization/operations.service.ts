@@ -1,4 +1,3 @@
-/** Secret-safe OAuth management facade for the future authenticated UI and local CLI. @module */
 import * as v from 'valibot'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { runBatch } from '../../lib/reylo.ts'
@@ -62,7 +61,6 @@ const schema = v.variant('operation', [
   v.strictObject({ operation: v.literal('attach'), requestId: id, credentialId: id }),
 ])
 
-/** Recover only expired transactions; an uncertain code exchange is never retried. */
 export async function recoverMcpOAuth(db: ManagementDb, now = Date.now()) {
   const expired = await listExpiredMcpOAuthTransactions(db, now)
   for (const transaction of expired)
@@ -72,7 +70,6 @@ export async function recoverMcpOAuth(db: ManagementDb, now = Date.now()) {
     ])
 }
 
-/** Private management supplies a server-side browser nonce; models cannot invoke this facade. */
 export async function manageMcpOAuth(
   db: ManagementDb,
   kek: string,
@@ -116,7 +113,6 @@ export async function manageMcpOAuth(
         throw new Error('mcp_registration_expired')
       const { server } = await mcpToken(db, kek, request.serverId, input.credentialId)
       if (server.revision !== request.serverRevision) throw new Error('mcp_registration_changed')
-      // Persist consumed attachment permission before the service attempts discovery.
       const attachedChanges = await attachMcpRequest(
         db,
         input.credentialId,

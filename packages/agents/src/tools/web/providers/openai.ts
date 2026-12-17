@@ -1,18 +1,10 @@
-/**
- * OpenAI and xAI Responses search dialects; query-only and no continuation.
- *
- * @see docs/agents.md — Web Tools
- * @module
- */
 import { boundedSearch } from '../search-result.ts'
 import type { SearchResult, SearchSource } from '../search-result.ts'
 import { array, count, parseJson, record, text } from '../stream.ts'
 
-/** Build a fixed search request without history, reasoning parameters, or other tools. */
 export function responsesRequest(provider: 'openai' | 'xai', model: string, query: string) {
   return {
     model,
-    // ChatGPT plan usage requires array input, which also works with OpenAI API keys.
     input: provider === 'openai' ? [{ role: 'user', content: query }] : query,
     stream: true,
     store: false,
@@ -50,15 +42,12 @@ function completedOutput(events: readonly string[]) {
   ) {
     throw new Error('provider_response_invalid', { cause: 'completion' })
   }
-  // ChatGPT may send only usage at completion. Never mix a terminal copy with the
-  // streamed items, or count partial output_item.added events as completed searches.
   const output = completed['output'] === undefined ? [] : array(completed['output'])
   if (!output.length && !streamed.length)
     throw new Error('provider_response_invalid', { cause: 'empty_output' })
   return { items: output.length ? output : streamed, usage: record(completed['usage'] ?? {}) }
 }
 
-/** Require a complete response and completed search calls; never accept answer-only output. */
 export function readResponses(events: readonly string[]): SearchResult {
   const { items, usage } = completedOutput(events)
   let answer = ''
@@ -70,7 +59,6 @@ export function readResponses(events: readonly string[]): SearchResult {
       if (output['status'] !== 'completed')
         throw new Error('provider_response_invalid', { cause: 'search_status' })
       const action = record(output['action'])
-      // This validates returned evidence, not provider-side retrieval prevention.
       if (action['type'] !== 'search')
         throw new Error('provider_response_invalid', { cause: 'search_action' })
       if (action['query'] !== undefined && !text(action['query']).trim()) {

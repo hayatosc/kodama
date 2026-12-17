@@ -1,9 +1,3 @@
-/**
- * The memory agent is a `MemoryAgent` in the `AGENTS` namespace that takes input only through its
- * job queue and refuses the calls of a working agent.
- *
- * @module
- */
 import { uuidv7 } from '../../../lib/uuid.ts'
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { setAlarm } from '../../runtime/alarms.ts'
@@ -20,7 +14,6 @@ import { MEMORY_AGENT_NAME } from '../../../memory/jobs.ts'
 import { MemoryAgent } from './agent.ts'
 import { seedOnce } from '../../../testing/management.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
@@ -28,7 +21,6 @@ afterEach(() => vi.restoreAllMocks())
 describe('the memory agent', () => {
   it('preserves dedicated hooks when development RPC dispatches from the exported prototype', async () => {
     await runInDurableObject(memoryAgent(), async (instance) => {
-      // Vite resolves RPC methods on the exported constructor, not the returned subclass.
       const rpc = AgentObject.prototype
       await expect(rpc.enqueue.call(instance, { kind: 'unknown' })).rejects.toThrow('Invalid type')
       expect(await rpc.jobStatus.call(instance, 'unknown-job')).toBeUndefined()
@@ -101,7 +93,6 @@ describe('the memory agent', () => {
       await runDurableObjectAlarm(memoryAgent())
     }
 
-    // Within its limit, a heartbeat leaves the attempt running.
     await heartbeat()
     expect(await memoryAgent().jobStatus(jobId)).toMatchObject({ status: 'running', attempts: 1 })
 

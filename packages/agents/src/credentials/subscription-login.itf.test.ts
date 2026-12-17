@@ -1,14 +1,3 @@
-/**
- * Replays Quint's subscription-login traces against the claim SQL.
- *
- * `sent`, `spent`, and the post counters are the finish's memory of the token
- * request. The row stores the holder, the recorded exchange, the post, the
- * seal, and the abandonment. A refused post deletes through the refusal
- * statement. The historical traces are the old SQL, which deletes a spent post
- * and seals an abandoned login; this code refuses both.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../lib/uuid.ts'
 import historicalTraces from '../testing/itf-traces/subscription-login-historical.json'
@@ -49,7 +38,6 @@ function freshReplay(): Replay {
   }
 }
 
-/** Apply one repaired action. A spent release and an abandoned seal are not repaired actions. */
 async function replayStep(seed: number, step: ItfStep, replay: Replay): Promise<void> {
   const before = await findSubscriptionLogin(management, replay.requestId)
   if (step.action === 'age') {

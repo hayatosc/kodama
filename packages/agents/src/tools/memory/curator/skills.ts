@@ -1,8 +1,3 @@
-/**
- * Tools of a consolidate job of an agent scope that list, read, write, and archive its skills.
- *
- * @module
- */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
@@ -20,7 +15,6 @@ import type { MemoryJobDeps } from '../../../memory/extraction/context.ts'
 
 const NAME = Type.String({ pattern: '^[a-z0-9-]{1,64}$' })
 
-/** The skill tools; each refuses to run outside a consolidate job of an agent scope. */
 export function skillTools(deps: MemoryJobDeps): ToolRegistration[] {
   const db = memoryDb(deps.env.MEMORY_DB)
 

@@ -1,10 +1,3 @@
-/**
- * Safety checks before pruning deletes Pi's rows.
- *
- * @see docs/memory.md — Pruning
- *
- * @module
- */
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness } from '@earendil-works/pi-durable'
@@ -13,10 +6,6 @@ import type { Run } from '../../agent/local-db/pruning.repository.ts'
 
 const context = BACKGROUND_CONTEXT
 
-/**
- * Whether nothing can still read the run's entries: no live task, background compaction included,
- * no queued input, only the root conversation, and a head at or past the run.
- */
 export async function safeToDelete(
   storage: DurableObjectStorage,
   harness: Harness,

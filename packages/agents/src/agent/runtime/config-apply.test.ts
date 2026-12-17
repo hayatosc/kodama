@@ -126,7 +126,6 @@ describe('retirement of a held model', () => {
         systemPrompt: 'Held prompt.',
       })
       expect(written.apply).toEqual({ state: 'pending', appliedVersion: 1 })
-      // The next deployment's catalog no longer offers the held model.
       const create = modelCatalog.createAgentModels
       vi.spyOn(modelCatalog, 'createAgentModels').mockImplementation((credentials) => {
         const models = create(credentials)
@@ -153,7 +152,6 @@ describe('retirement of a held model', () => {
     const original = await desiredSettings(agentId)
     const stub = env.AGENTS.getByName(agentId)
     expect(await stub.getConfig()).toMatchObject({ model: original.model })
-    // Persist the state a busy object held before deployment, using a model absent today.
     const settings = { ...original, model: { ...original.model, modelId: 'retired' } }
     const ceiling = { ...original, toolPolicy: { remember: 'deny' } }
     await insertConfigVersionStatement(management, {
@@ -431,7 +429,6 @@ describe('convergence', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
     const agentId = await newAgentId()
     using before = await env.AGENTS.getByName(agentId).getConfig()
-    // The memory rebuild reads D1; make it fail.
     const prepare = vi.spyOn(env.MEMORY_DB, 'prepare').mockImplementation(() => {
       throw new Error('D1 unavailable')
     })
@@ -460,7 +457,6 @@ describe('ordering', () => {
     await updateSettings(agentId, { systemPrompt: 'Version two' })
     const stub = env.AGENTS.getByName(agentId)
 
-    // A delayed push of version 1 arrives after version 2 was applied.
     expect(await stub.applyConfig({ agentId, version: 1, settings: first })).toEqual({
       state: 'stale',
       appliedVersion: 2,
@@ -485,7 +481,6 @@ describe('restrictions', () => {
     const input = { requestId: 'original', content: 'Hello' }
     const accepted = await env.AGENTS.getByName(id).sendMessage(input)
     await waitForAnswer(id, input.requestId)
-    // Isolate the local admission fence while the registry still has a callable row.
     await runInDurableObject(env.AGENTS.getByName(id), (_, state) =>
       state.storage.kv.put(STATUS_KEY, 'paused'),
     )
@@ -504,7 +499,6 @@ describe('restrictions', () => {
     const agentId = await newAgentId()
     await updateSettings(agentId, { tools: ['current_time'] })
     const execute = vi.spyOn(currentTimeTool, 'execute')
-    // A fresh stub per call: the continuation after `started` may run in another object's context.
     const stub = () => env.AGENTS.getByName(agentId)
     const started = Promise.withResolvers<void>()
     const response = Promise.withResolvers<Response>()
@@ -516,15 +510,12 @@ describe('restrictions', () => {
       return response.promise
     })
     await exports.default.sendMessage(agentId, { requestId: 'restricted', content: 'Time?' })
-    // Restricted while the first model request is in flight: the turn is still running.
     await started.promise
-    // Only the object's copy changes, so the turn keeps running into the restriction itself.
     await runInDurableObject(stub(), (_, state) => state.storage.kv.put(STATUS_KEY, 'paused'))
     response.resolve(toolCallResponse({ name: 'current_time', arguments: {} }))
     const submission = await settled(agentId, 'restricted')
     expect(submission).toMatchObject({ status: 'unanswered', reason: 'model_error' })
     expect(submission?.status === 'unanswered' ? submission.detail : '').toMatch(/agent_restricted/)
-    // The tool call was blocked and the next model request never left the object.
     expect(requests).toBe(1)
     expect(execute).not.toHaveBeenCalled()
 

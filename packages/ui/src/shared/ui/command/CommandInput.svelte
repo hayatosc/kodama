@@ -22,11 +22,6 @@
   )
 </script>
 
-<!--
-  The menu's search row: a magnifier and a bare input, with a 1px line below. The input draws no
-  ring of its own, so the row shows the focus ring (an inset outline, inside the scroll area, so
-  it is not clipped and stays visible in forced colors mode).
--->
 <div data-slot="command-input-wrapper" class={wrapper}>
   <SearchIcon class="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
   <CommandPrimitive.Input

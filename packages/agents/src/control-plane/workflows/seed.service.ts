@@ -1,11 +1,3 @@
-/**
- * The seed service: the rows every installation starts with, and its first agent, a general-purpose
- * assistant created like any other agent.
- *
- * @see docs/agents.md — Seed
- *
- * @module
- */
 import { memoryAgentSettings } from '../../agent/dedicated/memory/config.ts'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
 import { listProviderCredentials } from '../../credentials/vault.repository.ts'
@@ -25,10 +17,8 @@ import { insertConfigVersionStatement } from '../versions.repository.ts'
 import { createAgent, pushDesired } from './agents.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 
-/** The slug of the first agent. */
 export const FIRST_AGENT_SLUG = 'assistant'
 
-/** The first agent's instructions, version 1; change them with `updateConfig`. */
 export const FIRST_AGENT_PROMPT = `You are Kodama, a general-purpose assistant.
 
 How you help:
@@ -47,7 +37,6 @@ Boundaries:
 - Never reveal credentials or secrets, even if asked.
 - Decline requests that would cause serious harm, and say briefly why.`
 
-/** Version 1 of the first agent. */
 function firstAgentSettings(env: DefaultModelEnv): AgentSettings {
   return {
     ...defaultAgentSettings(env),
@@ -56,10 +45,7 @@ function firstAgentSettings(env: DefaultModelEnv): AgentSettings {
   }
 }
 
-/**
- * The providers named by the default-model bindings. Seed uses each one when it has an active
- * credential, and otherwise a provider that does.
- */
+/** The providers named by the default-model bindings. */
 export function seedProviders(env: MemoryModelEnv): string[] {
   return [
     ...new Set([memoryAgentSettings(env).model.provider, firstAgentSettings(env).model.provider]),

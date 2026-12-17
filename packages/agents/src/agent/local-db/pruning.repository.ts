@@ -1,9 +1,3 @@
-/**
- * SQLite queries for pruning runs and Pi rows, without harness or archive orchestration.
- *
- * @see docs/memory.md — Pruning
- * @module
- */
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { parseEnum } from '../../lib/reylo.ts'
 import type { LocalDb } from './local.ts'
@@ -11,10 +5,8 @@ import { queries } from './queries/index.ts'
 
 const PRUNE_STATES = ['prepared', 'exported', 'indexed', 'deleted'] as const
 
-/** Permitted lifecycle state of a pruning run. */
 type PruneRunState = (typeof PRUNE_STATES)[number]
 
-/** A persisted pruning run and its state. */
 export interface Run {
   id: number
   firstEntry: number
@@ -50,18 +42,15 @@ function parseRun(row: {
   }
 }
 
-/** The last entry pruned so far, or 0. */
 export function prunedThrough(local: LocalDb): number {
   return queries.getPrunedThrough.runSync(local.sql).last ?? 0
 }
 
-/** The run not yet deleted, if any; there is at most one. */
 export function unfinishedRun(local: LocalDb): Run | undefined {
   const row = queries.getUnfinishedPruneRun.runSync(local.sql)
   return row === null ? undefined : parseRun(row)
 }
 
-/** Whether an unpruned entry precedes the newest root compaction or reset head. */
 export function hasPrunableEntries(storage: DurableObjectStorage, after: number): boolean {
   const head = queries.getLatestPiHead.runSync(storage.sql, {
     conversationId: ROOT_CONVERSATION_ID,
@@ -76,7 +65,6 @@ export function hasPrunableEntries(storage: DurableObjectStorage, after: number)
   )
 }
 
-/** Record a run's next state, with what the step confirmed. */
 export function setState(
   local: LocalDb,
   run: Run,
@@ -101,7 +89,6 @@ export function setState(
   return parseRun(updated)
 }
 
-/** Fix a prepared run's range before external archive work begins. */
 export function createRun(
   local: LocalDb,
   first: number,
@@ -122,7 +109,6 @@ export function createRun(
 
 const MEASURE_PAGE = 200
 
-/** Read a bounded range of root entries, including at least one record within the byte budget. */
 export function measureRange(
   storage: DurableObjectStorage,
   after: number,
@@ -151,7 +137,6 @@ export function measureRange(
   }
 }
 
-/** Root entry records in a prepared run, oldest first. */
 export function runEntries(storage: DurableObjectStorage, run: Run) {
   return queries.listPiEntriesBetween.runSync(storage.sql, {
     conversationId: ROOT_CONVERSATION_ID,
@@ -160,16 +145,10 @@ export function runEntries(storage: DurableObjectStorage, run: Run) {
   })
 }
 
-/** Whether Pi has exactly one conversation, as required before deleting root history. */
 export function hasSingleConversation(storage: DurableObjectStorage): boolean {
   return queries.getPiConversationsCount.runSync(storage.sql).n === 1
 }
 
-/**
- * Delete the run's entries, terminal tasks with their documents, and their ID records; mark deleted.
- *
- * @remarks Call inside one storage transaction, with the harness closed.
- */
 export function deleteRows(
   storage: DurableObjectStorage,
   local: LocalDb,
@@ -183,7 +162,6 @@ export function deleteRows(
     after,
     before,
   })
-  // Live MCP receipts need Pi's committed outcome even after their transcript is archived.
   queries.deletePrunedPiDocumentRevisions.runSync(storage.sql)
   queries.deletePrunedPiDocuments.runSync(storage.sql)
   queries.deletePrunedPiTasks.runSync(storage.sql)
