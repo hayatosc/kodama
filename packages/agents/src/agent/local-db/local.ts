@@ -10,6 +10,7 @@ import m0001 from '../../../sql/durable-object/migrations/0001_promote_recurring
 import m0002 from '../../../sql/durable-object/migrations/0002_outbox_receipts.sql?raw'
 import m0003 from '../../../sql/durable-object/migrations/0003_remember_claims.sql?raw'
 import m0004 from '../../../sql/durable-object/migrations/0004_approval_resume.sql?raw'
+import m0005 from '../../../sql/durable-object/migrations/0005_agent_permissions.sql?raw'
 import { splitSqlStatements } from '../../lib/reylo.ts'
 
 /** Handle of one object's local SQLite storage and synchronous transaction boundary. */
@@ -22,6 +23,7 @@ export const localMigrations = [
   { name: '0002_outbox_receipts.sql', sql: m0002 },
   { name: '0003_remember_claims.sql', sql: m0003 },
   { name: '0004_approval_resume.sql', sql: m0004 },
+  { name: '0005_agent_permissions.sql', sql: m0005 },
 ] as const
 
 /** Table recording applied local SQLite migrations in each Durable Object. */

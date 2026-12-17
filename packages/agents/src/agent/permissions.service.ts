@@ -7,7 +7,7 @@
  * @module
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { AgentSettings } from '../protocol.ts'
+import type { AgentPermissions, AgentSettings } from '../protocol.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
@@ -178,7 +178,15 @@ function needsApproval(settings: AgentSettings | undefined, name: string): boole
 }
 
 // A later transport/loader check must know whether this invocation actually obtained approval.
-const execution = new AsyncLocalStorage<{ name: string; approved: boolean }>()
+const execution = new AsyncLocalStorage<{
+  name: string
+  approved: boolean
+  agentPermissions?: AgentPermissions
+}>()
+
+export function approvedAgentPermissions(): AgentPermissions | undefined {
+  return execution.getStore()?.agentPermissions
+}
 
 /** Recheck authority after a yield without re-consuming a one-shot approval. */
 export function assertExecutionPermission(
@@ -206,11 +214,14 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       const policy = applied?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)
       const refusal = toolRefusal(applied, tool.name, 'working')
       if (refusal) throw new Error(refusal)
-      const run = (approved: boolean) =>
-        execution.run({ name: tool.name, approved }, async () => {
-          assertExecutionPermission(await deps.settings())
-          return tool.execute(args, api, context)
-        })
+      const run = (approved: boolean, agentPermissions?: AgentPermissions) =>
+        execution.run(
+          { name: tool.name, approved, ...(agentPermissions && { agentPermissions }) },
+          async () => {
+            assertExecutionPermission(await deps.settings())
+            return tool.execute(args, api, context)
+          },
+        )
       if (
         tool.name === 'send_outbox' ||
         tool.name === 'schedule_task' ||
@@ -293,7 +304,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
               })
             mutationApprovals.set(api, consume)
           } else consume()
-          return { kind: 'approved' as const }
+          return { kind: 'approved' as const, agentPermissions: match.agentPermissions }
         }
         const row = createDeferredCall(
           local,
@@ -323,7 +334,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       })
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)
-        return run(true)
+        return run(true, outcome.agentPermissions)
       }
       await deps.onDeferred?.()
       return {

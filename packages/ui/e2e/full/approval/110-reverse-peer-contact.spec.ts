@@ -1,10 +1,7 @@
 /**
  * Reverse peer contact probe->Kodama (§4/§5) — mirror of scenarios 64/88.
  *
- * Generator probe verified the flow end to end on the agents stack: the
- * Kodama-side contact_agent baseline is switch unchecked with the policy
- * select disabled at 許可， and the probe side is identical (same baseline
- * polled live before toggling). Only the probe switch is enabled;
+ * Only the probe can send peer messages without confirmation.
  * '[e2e:contact] assistant | Please reply REVERSETOKEN' from ProbeRev110
  * resolves slug 'assistant' to Kodama and completes with the tool summary
  * prefix 'contact_agent · Kodama · 返信あり' (duration never asserted), no
@@ -16,9 +13,8 @@
  * post-creation baseline) and Kodama's main-row badge state is recorded
  * as a D16 annotation only. Kodama shows exactly one peer item
  * 'ProbeRev110 · hop 1' with the REVERSETOKEN echo exactly once. Cleanup
- * restores the probe contact_agent switch to baseline off (polled) before
- * deleting ProbeRev110 (poll 削除待ち） and verifies Kodama's switch still
- * baseline off; Kodama is never deleted or paused. Standalone under
+ * restores standard confirmation before deleting ProbeRev110 and verifies
+ * Kodama's policy was never changed. Standalone under
  * playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
  *
  * @module
@@ -31,6 +27,7 @@ import {
   waitIdle,
   waitTranscriptLoaded,
 } from '../../boot.ts'
+import { setConfirmation } from '../confirmation.ts'
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
 const SLUG = 'proberev110'
@@ -74,14 +71,11 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
     })
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const tabs = panel.getByRole('tablist', { name: '表示する内容' })
-    const toolsTab = tabs.getByRole('tab', { name: 'ツール' })
+    const toolsTab = tabs.getByRole('tab', { name: 'できること' })
     const detailsTab = tabs.getByRole('tab', { name: '詳細' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
-    const contactSwitch = toolsPanel.getByRole('switch', { name: 'contact_agent', exact: true })
-    const contactSelect = toolsPanel.getByRole('combobox', {
-      name: 'contact_agent の方針',
-      exact: true,
-    })
+    const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
+    const contactSwitch = toolsPanel.getByRole('switch', { name: '他のエージェントとの連携' })
+    const standard = toolsPanel.getByRole('radio', { name: '重要な操作のみ確認する' })
     const activityFeed = panel.locator('[data-slot="activity-feed"]')
     const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
@@ -119,11 +113,6 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
     let deleted = false
     let probeSwitchRestored = false
     let kodamaSwitchVerified = false
-    // Observed baseline on both sides (generator probe): contact_agent switch
-    // off, select disabled at 許可. The probe is restored to exactly this
-    // state in finally; Kodama's is only verified, never toggled.
-    const baselineChecked = false
-    const baselineSelectDisabled = true
 
     const openAgentsSection = async (): Promise<void> => {
       if (!(await settingsDialog.isVisible().catch(() => false))) {
@@ -208,38 +197,18 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await waitTranscriptLoaded(page)
       await waitIdle(page)
     }
-    // Cleanup (probe side): restore the probe contact_agent switch to its
-    // observed baseline (off, select disabled; polled) BEFORE deletion.
     const restoreProbeContactSwitch = async (): Promise<void> => {
       if ((await probeSidebarButton.count().catch(() => 0)) === 0) return
       await openConversation(probeSidebarButton)
       await openToolsTab()
-      const checked = await contactSwitch.isChecked().catch(() => baselineChecked)
-      if (checked !== baselineChecked) {
-        await contactSwitch.click()
-      }
-      await expect
-        .poll(async () => contactSwitch.isChecked().catch(() => null), {
-          timeout: 30_000,
-          intervals: [250],
-        })
-        .toBe(baselineChecked)
-      await expect
-        .poll(async () => contactSelect.isDisabled().catch(() => null), {
-          timeout: 30_000,
-          intervals: [250],
-        })
-        .toBe(baselineSelectDisabled)
+      await setConfirmation(toolsPanel, 'standard')
       probeSwitchRestored = true
     }
-    // Cleanup (second switch-restoration assertion): verify Kodama's
-    // contact_agent switch is still baseline off — checked, never toggled.
     const verifyKodamaContactBaseline = async (): Promise<void> => {
       await openConversation(kodamaSidebarButton)
       await openToolsTab()
-      await expect(contactSwitch).toBeChecked({ checked: baselineChecked })
-      await expect(contactSelect).toBeDisabled()
-      await expect(contactSelect).toHaveValue('allow')
+      await expect(contactSwitch).toBeChecked()
+      await expect(standard).toBeChecked()
       kodamaSwitchVerified = true
     }
     // Cleanup deletes only the ProbeRev110 row — never Kodama. Success is a
@@ -289,12 +258,11 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
     }
 
     try {
-      // 1. Starting state: fresh seeded full-suite stack + fake-create (existing). Verify Kodama contact_agent baseline (switch unchecked, select disabled at 許可) WITHOUT touching it, then create probe110 from Kodama via '[e2e:create] ProbeRev110 | proberev110' approve flow (56/57 technique: pill poll, card, approve, echo delta baseline, sidebar row poll ≤60s). Capture Kodama 詳細 > アクティビティ baseline row texts AFTER creation (includes the approval row), plus Kodama peer/echo/pill baselines before any reverse contact.
+      // Measure the activity delta after creation, which has its own approval row.
       await openToolsTab()
       await expect(contactSwitch).toBeEnabled()
-      await expect(contactSwitch).toBeChecked({ checked: baselineChecked })
-      await expect(contactSelect).toBeDisabled()
-      await expect(contactSelect).toHaveValue('allow')
+      await expect(contactSwitch).toBeChecked()
+      await expect(standard).toBeChecked()
       const slugPillsBefore = await userPillCount(page, SLUG)
       await kodamaComposer.fill(MESSAGE)
       await kodamaComposer.press('Enter')
@@ -345,7 +313,6 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       const kodamaPeerEchoBubblesBefore = await assistantBubbleCountContaining(PEER_ECHO_PREFIX)
       const kodamaTokenPillsBefore = await userPillCount(page, TOKEN)
 
-      // 2. Open probe110 (sidebar section button, hasNotText メイン filter per 88); capture its 詳細 > アクティビティ baseline (expected empty on a fresh probe — baseline-delta regardless). Open ツール tab: verify probe-side contact_agent baseline IDENTICAL to Kodama-side (switch unchecked, combobox 'contact_agent の方針' disabled at 許可); click the switch; poll checked + select enabled at 許可 (30s, autosave). Kodama's contact switch is not touched.
       await openConversation(probeSidebarButton)
       await expect(page.getByRole('main', { name: 'ProbeRev110 との会話' })).toBeVisible()
       await expect(probeComposer).toBeEnabled()
@@ -353,13 +320,9 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       const probeActivityBaseline = await activityTexts()
       await openToolsTab()
       await expect(contactSwitch).toBeEnabled()
-      await expect(contactSwitch).toBeChecked({ checked: baselineChecked })
-      await expect(contactSelect).toBeDisabled()
-      await expect(contactSelect).toHaveValue('allow')
-      await contactSwitch.click()
       await expect(contactSwitch).toBeChecked()
-      await expect(contactSelect).toBeEnabled({ timeout: 30_000 })
-      await expect(contactSelect).toHaveValue('allow')
+      await expect(standard).toBeChecked()
+      await setConfirmation(toolsPanel, 'allow')
 
       // 3. From the probe composer ('ProbeRev110にメッセージ') send '[e2e:contact] assistant | Please reply REVERSETOKEN'; poll probe user-pill delta +1 and the contact summary prefix delta BEFORE waitIdle (false-idle guard). Assert no 'contact_agent の実行に承認が必要です' card (policy 許可） and the probe continuation echo exactly once by committed-bubble count (baseline-delta — the token also appears in the pill, tool args and 結果 JSON).
       const tokenPillsBefore = await userPillCount(page, TOKEN)
@@ -548,7 +511,6 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
-      // 7. Cleanup in finally (both paths): (1) restore the PROBE contact_agent switch to baseline off (poll unchecked + select disabled) BEFORE deleting probe110; (2) verify Kodama's contact_agent switch is still baseline off (untouched, never toggled); (3) delete probe110 (poll 削除待ち）; (4) close settings, poll sidebar back to メイン Kodama + Memory agent only; (5) fakeControl reset. Kodama is never paused/deleted.
       try {
         await restoreProbeContactSwitch()
       } catch {
@@ -588,7 +550,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await fakeControl({ delayMs: 0, chunkDelayMs: 0, failNext401: 0 }).catch(() => {})
     }
     // Reached only when the step assertions passed: cleanup restored the
-    // probe switch (polled), verified Kodama's switch untouched-baseline,
+    // probe policy, verified Kodama's unchanged policy,
     // and deleted probe110 (polled 削除待ち or row gone inside deleteProbe110).
     expect(probeSwitchRestored).toBe(true)
     expect(kodamaSwitchVerified).toBe(true)

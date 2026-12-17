@@ -448,7 +448,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
 
       const profileTabs = async (): Promise<void> => {
         log('profile-tabs')
-        for (const tab of ['記憶', 'ツール', '詳細']) {
+        for (const tab of ['記憶', 'できること', '詳細']) {
           const handle = page.getByRole('tab', { name: tab, exact: true })
           await handle.click()
           await expect(handle).toHaveAttribute('aria-selected', 'true')

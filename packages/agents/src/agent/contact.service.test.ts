@@ -58,6 +58,7 @@ async function waitForAnswer(id: string, request: string) {
 async function enabled() {
   const id = await newAgentId()
   await updateSettings(id, {
+    toolPolicy: { contact_agent: 'allow' },
     tools: [
       'contact_agent',
       'list_contacts',
@@ -305,9 +306,11 @@ describe('model contacts', () => {
   it.each(['unknown', 'ambiguous', 'not-admitting', 'missing-credentials', 'disabled', 'self'])(
     'returns a model-visible error for %s',
     async (kind) => {
-      const sender = kind === 'disabled' ? await newAgentId() : await enabled()
+      const sender = await enabled()
+      if (kind === 'disabled') await updateSettings(sender, { tools: [] })
+      // UUIDv7 time prefixes can roll over between the two registrations.
       let target = await newAgentId(
-        undefined,
+        kind === 'ambiguous' ? sender.slice(0, 8) + uuidv7().slice(8) : undefined,
         kind === 'missing-credentials'
           ? {
               ...defaultAgentSettings(env),

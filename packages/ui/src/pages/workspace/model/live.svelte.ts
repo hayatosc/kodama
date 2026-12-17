@@ -25,6 +25,9 @@ import type { AgentEvent } from '@kodama/agents/protocol'
 /** Shown for a queued input this screen did not label, until its ack arrives. */
 export const UNLABELED_QUEUE_TEXT = 'メッセージ（本文なし）'
 
+// Admission is committed before the RPC returns. This is not a deadline for the model's reply.
+const ADMISSION_GRACE_MS = 3_000
+
 /** A letter flying from one agent's avatar to another's, for `contact_agent`. */
 export type Flight = { id: number; from: string; to: string }
 
@@ -76,6 +79,7 @@ export function createLiveWorkspace(
   clock: () => number = Date.now,
   onapprovals: (agentId: string) => void = () => {},
   references: () => readonly Pick<SidebarAgent, 'agentId' | 'slug'>[] = registry,
+  onstalled?: () => void,
 ) {
   const lives: Record<string, AgentLive> = $state({})
   const lastAt: Record<string, number> = $state({})
@@ -84,6 +88,26 @@ export function createLiveWorkspace(
   // stream rules out retaining an earlier, absent ID, without keeping a tombstone per send.
   const lastObserved = new Map<string, number>()
   const snapshots = new Map<string, number>()
+  const checks = new Set<ReturnType<typeof setTimeout>>()
+
+  function clearChecks(): void {
+    for (const check of checks) clearTimeout(check)
+    checks.clear()
+  }
+
+  // A deployment can leave the old stream open and heartbeating without new agent events.
+  function checkAdmission(agentId: string, id: number): void {
+    if (!onstalled || id <= (lastObserved.get(agentId) ?? -1)) return
+    const snapshot = snapshots.get(agentId)
+    const check = setTimeout(() => {
+      checks.delete(check)
+      if (snapshot !== snapshots.get(agentId) || id <= (lastObserved.get(agentId) ?? -1)) return
+      // All agents share a stream; one replacement snapshot per agent covers every pending ack.
+      clearChecks()
+      onstalled?.()
+    }, ADMISSION_GRACE_MS)
+    checks.add(check)
+  }
 
   function reconcileLabels(agentId: string, item: AgentEvent): void {
     const before = lastObserved.get(agentId) ?? -1
@@ -232,6 +256,7 @@ export function createLiveWorkspace(
     labelOnAck(agentId: string, text: string): (submissionId: number) => void {
       const snapshot = snapshots.get(agentId)
       return (id) => {
+        checkAdmission(agentId, id)
         const queued = lives[agentId]?.inbox.some((item) => item.id === id && item.mode !== 'write')
         // An ack can beat its stream event. After a replacement snapshot, though, the
         // stream may already have skipped removal/settlement: only an exact queued ID is safe.
@@ -248,8 +273,10 @@ export function createLiveWorkspace(
     land(id: number): void {
       flights = flights.filter((flight) => flight.id !== id)
     },
-    /** Stops the timer; call when the screen goes away. */
+    /** Stop timers and ignore acknowledgements arriving after the screen goes away. */
     dispose(): void {
+      onstalled = undefined
+      clearChecks()
       clearTimeout(timer)
     },
   }

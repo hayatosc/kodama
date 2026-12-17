@@ -14,7 +14,7 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 import type { Models } from '@earendil-works/pi-ai'
 import type { AgentEnv } from '../env.ts'
-import type { AgentConfig, AgentSettings, MemoryPolicy } from '../protocol.ts'
+import type { AgentConfig, AgentPermissions, AgentSettings, MemoryPolicy } from '../protocol.ts'
 import { UUID_PATTERN } from '../lib/uuid.ts'
 import { agentTools, isRegisteredTool, resolveTools } from '../tools/index.ts'
 import { parseInput } from '../validation.ts'
@@ -36,13 +36,48 @@ const THINKING_LEVELS = [
 ] as const satisfies readonly ModelThinkingLevel[]
 const SYSTEM_PROMPT_MAX_LENGTH = 64_000
 
-/** The configuration of a new agent: the default model and prompt, web tools, outbox, the `global` space. */
+// New registrations must not silently become available to every new agent.
+const WEB_TOOLS = ['web_search', 'web_fetch']
+const DEFAULT_CAPABILITY_TOOLS = [
+  ...WEB_TOOLS,
+  'execute_code',
+  'create_artifact',
+  'read_artifact',
+  'list_artifacts',
+  'delete_artifact',
+  'contact_agent',
+  'list_contacts',
+  'contact_status',
+  'contact_result',
+  'discover_agents',
+  'schedule_task',
+  'list_scheduled_tasks',
+  'update_scheduled_task',
+  'cancel_scheduled_task',
+  'create_agent',
+]
+
+// Unlisted policies retain the stored-settings fallback (allow, except ask for create_agent).
+const STANDARD_OVERRIDES: Record<string, 'auto'> = {
+  delete_artifact: 'auto',
+  contact_agent: 'auto',
+  schedule_task: 'auto',
+  update_scheduled_task: 'auto',
+  cancel_scheduled_task: 'auto',
+}
+
+/** Policy overrides for a new agent, distinct from the fallback for existing settings. */
+export function standardToolPolicy(name: string): 'auto' | undefined {
+  return STANDARD_OVERRIDES[name]
+}
+
+/** The initial configuration of a working agent. */
 export function defaultAgentConfig(env: DefaultModelEnv): AgentConfig {
   return {
     model: { provider: env.DEFAULT_MODEL_PROVIDER, modelId: env.DEFAULT_MODEL_ID },
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
     thinkingLevel: 'off',
-    tools: ['web_search', 'web_fetch', 'mcp_registration', 'send_outbox', 'create_agent'],
+    tools: ['current_time', 'send_outbox', 'mcp_registration', ...DEFAULT_CAPABILITY_TOOLS],
     sharedSpaces: [...DEFAULT_SHARED_SPACES],
   }
 }
@@ -178,11 +213,20 @@ export const SETTINGS_SCHEMA_VERSION = 1
 const DEFAULT_MEMORY_POLICY: MemoryPolicy = { extract: true, remember: true }
 
 /** Version 1 of an agent created without settings: {@link defaultAgentConfig} and the defaults. */
-export function defaultAgentSettings(env: DefaultModelEnv): AgentSettings {
+export function defaultAgentSettings(
+  env: DefaultModelEnv,
+  permissions: AgentPermissions = 'standard',
+): AgentSettings {
+  const toolPolicy =
+    permissions === 'ask'
+      ? Object.fromEntries(DEFAULT_CAPABILITY_TOOLS.map((name) => [name, 'ask' as const]))
+      : { ...STANDARD_OVERRIDES }
   return {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     ...defaultAgentConfig(env),
     memoryPolicy: { ...DEFAULT_MEMORY_POLICY },
+    ...(permissions === 'web' && { tools: ['current_time', 'send_outbox', ...WEB_TOOLS] }),
+    toolPolicy,
   }
 }
 

@@ -43,10 +43,14 @@ export interface IngestEventResponse {
   queued: boolean
 }
 
+/** Initial permissions of a working agent created from chat. */
+export type AgentPermissions = 'standard' | 'ask' | 'web'
+
 /** Operator resolution of a deferred side-effecting tool call. */
 export interface ResolveDeferredCallRequest {
   approvalId: string
   decision: 'approve' | 'deny'
+  agentPermissions?: AgentPermissions
   note?: string
 }
 
@@ -451,7 +455,13 @@ export interface AgentCatalog {
    * Optional tools agents enable by name in `AgentSettings.tools`, with the policy that applies
    * when `toolPolicy` leaves the tool out.
    */
-  tools: { name: string; description: string; policy: 'allow' | 'ask' }[]
+  tools: {
+    name: string
+    description: string
+    policy: 'allow' | 'ask'
+    /** Initial policy for new agents; older catalogs omit it. */
+    standardPolicy?: 'allow' | 'ask' | 'auto'
+  }[]
   /** The installed Pi catalog's models whose provider has an active credential. */
   models: { provider: string; modelId: string; name: string }[]
 }

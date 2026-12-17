@@ -43,22 +43,15 @@ export const MEMORY_ORIGIN_WORDS: Record<MemoryView['origin'], string> = {
 /** What the agent does when it calls a tool (docs/agents.md — Tool approvals). */
 export type ToolPolicy = NonNullable<AgentSettings['toolPolicy']>[string]
 
-/** The words for each policy, in the order the select lists them. */
-export const TOOL_POLICY_WORDS: Record<ToolPolicy, string> = {
-  allow: '許可',
-  auto: '自動',
-  ask: '確認',
-  deny: '拒否',
-}
-
 /** One tool the agent may use. */
 export type AgentTool = {
   name: string
   description: string
   /** Listed in `AgentSettings.tools`. */
   enabled: boolean
-  /** `toolPolicy[name]`; a tool missing there is allowed. */
+  /** Effective policy, including the fallback for missing entries. */
   policy: ToolPolicy
+  standardPolicy?: Exclude<ToolPolicy, 'deny'>
   /** Assigned MCP tools are displayed, not managed, in this pane. */
   external?: boolean
   /** Membership cannot be changed here. */

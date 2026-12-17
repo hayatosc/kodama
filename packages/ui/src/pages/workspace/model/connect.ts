@@ -87,7 +87,7 @@ export function sidebarRows(
   }))
 }
 
-/** Tools every working agent has through its memory extension; only their policy can change. */
+/** Extension membership is fixed; the remember gate is a separate memory preference. */
 const MEMORY_TOOLS: readonly { name: string; description: string }[] = [
   { name: 'memory_search', description: '記憶を検索する（記憶の拡張）' },
   { name: 'remember', description: '記憶を保存する（記憶の拡張）' },
@@ -107,6 +107,7 @@ export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentT
       description: tool.description,
       enabled: settings.tools.includes(tool.name),
       policy: policy(tool.name, tool.policy),
+      ...(tool.standardPolicy && { standardPolicy: tool.standardPolicy }),
     })),
     ...MEMORY_TOOLS.map((tool) => ({
       ...tool,
@@ -198,7 +199,10 @@ export function rebaseEdit(base: PaneEdit, draft: PaneEdit, latest: PaneEdit): P
       if (!before || !after || before.external || after.external || row.external) return row
       return {
         ...row,
-        enabled: !row.locked && before.enabled !== after.enabled ? after.enabled : row.enabled,
+        enabled:
+          (!row.locked || row.name === 'remember') && before.enabled !== after.enabled
+            ? after.enabled
+            : row.enabled,
         policy: before.policy !== after.policy ? after.policy : row.policy,
       }
     }),
@@ -228,18 +232,23 @@ export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSet
       (!tool.locked || MEMORY_TOOLS.some(({ name }) => name === tool.name)),
   )
   const registered = editable.filter((tool) => tool.locked !== true)
-  const listed = new Set(registered.map((tool) => tool.name))
+  const enabled = new Set(settings.tools)
+  for (const tool of registered) {
+    if (tool.enabled) enabled.add(tool.name)
+    else enabled.delete(tool.name)
+  }
+  const remember = editable.find((tool) => tool.name === 'remember')
+  const toolPolicy = { ...settings.toolPolicy }
+  for (const tool of editable) {
+    const fallback = tool.name === 'create_agent' ? 'ask' : 'allow'
+    if ((toolPolicy[tool.name] ?? fallback) !== tool.policy) toolPolicy[tool.name] = tool.policy
+  }
   return {
     ...settings,
     model: { ...settings.model, provider: edit.provider, modelId: edit.modelId },
-    tools: [
-      ...settings.tools.filter((name) => !listed.has(name)),
-      ...registered.filter((tool) => tool.enabled).map((tool) => tool.name),
-    ],
-    toolPolicy: {
-      ...settings.toolPolicy,
-      ...Object.fromEntries(editable.map((tool) => [tool.name, tool.policy])),
-    },
+    tools: [...enabled],
+    ...(remember && { memoryPolicy: { ...settings.memoryPolicy, remember: remember.enabled } }),
+    ...(Object.keys(toolPolicy).length && { toolPolicy }),
   }
 }
 

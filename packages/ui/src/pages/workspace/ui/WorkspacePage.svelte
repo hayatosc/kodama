@@ -68,7 +68,7 @@
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
-  import type { AgentSummary } from '@kodama/agents/protocol'
+  import type { AgentSummary, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let { onsettingssaved }: { onsettingssaved: () => void } = $props()
 
@@ -129,6 +129,7 @@
       .catch(() => {})
       .finally(() => ackInFlight.delete(agentId))
   })
+  let recoverStream: (() => void) | undefined
   const live = createLiveWorkspace(
     () => rows,
     Date.now,
@@ -139,6 +140,7 @@
       if (operations) void readAgain(operations)
     },
     () => summaries,
+    () => recoverStream?.(),
   )
   onDestroy(() => live.dispose())
   const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)
@@ -196,8 +198,16 @@
         retry = setTimeout(open, wait)
       })
     }
+    recoverStream = () => {
+      if (!source) return // A failed connection already has a backoff retry.
+      source.close()
+      snapshots.clear()
+      disconnected = true
+      open()
+    }
     open()
     return () => {
+      recoverStream = undefined
       clearTimeout(retry)
       source?.close()
       source = undefined
@@ -637,11 +647,20 @@
     }
   }
 
-  async function decide(approvalId: string, decision: 'approve' | 'deny'): Promise<void> {
+  async function decide({
+    approvalId,
+    decision,
+    agentPermissions,
+  }: ResolveDeferredCallRequest): Promise<void> {
     if (!currentAgentId || selected?.status !== 'active') return
     try {
       const page = approvals
-      const result = await resolveApproval({ agentId: currentAgentId, approvalId, decision })
+      const result = await resolveApproval({
+        agentId: currentAgentId,
+        approvalId,
+        decision,
+        ...(agentPermissions && { agentPermissions }),
+      })
       if (page) void readAgain(page)
       if (result.state === 'expired') toast('期限切れのため操作は反映されませんでした')
       else if (result.state !== (decision === 'approve' ? 'approved' : 'denied'))
@@ -831,7 +850,7 @@
         }))}
         approvals={pendingApprovals}
         readOnly={selected?.status !== 'active'}
-        onresolve={(approvalId, decision) => void decide(approvalId, decision)}
+        onresolve={(request) => void decide(request)}
       />
       {#if approvals?.current?.nextCursor}
         <p class="mt-3 text-sm text-muted-foreground">
@@ -851,7 +870,7 @@
           <Callout.Root variant="destructive">
             <Callout.Title>設定を読み込めませんでした</Callout.Title>
             <Callout.Description>
-              読み込めるまで、モデルとツールは変更できません。
+              読み込めるまで、モデルと機能は変更できません。
             </Callout.Description>
             <div class="col-start-2 mt-2">
               <Button

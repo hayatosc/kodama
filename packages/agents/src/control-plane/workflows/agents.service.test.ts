@@ -507,7 +507,7 @@ describe('configuration versions', () => {
     const enable = {
       requestId: uuidv7(),
       expectedVersion: 1,
-      settings: { ...settings, tools: [...settings.tools, 'current_time'] },
+      settings: { ...settings, tools: settings.tools.filter((name) => name !== 'current_time') },
     }
     const rollback = { requestId: uuidv7(), expectedVersion: 2, toVersion: 1 }
     {

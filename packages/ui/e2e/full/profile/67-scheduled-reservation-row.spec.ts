@@ -1,9 +1,7 @@
 /**
  * Scheduled reservation row via fake schedule_task (§7/§5).
  *
- * Generator probe verified: schedule_task is off by default (switch
- * unchecked, policy select disabled at 許可 preselected); toggling it on
- * polls to checked + select enabled at 許可 (autosave, no save button), and
+ * This scenario temporarily allows scheduling without confirmation, and
  * the send path settles the autosave before admission. '[e2e:schedule]
  * SCHED67TOKEN daily probe instruction' then completes its tool row with
  * 結果 JSON (no approval card, policy 許可）, and 詳細 > 予約 shows the row
@@ -15,8 +13,7 @@
  * fixture ([e2e:cancel] is absent from fake-provider.ts) and clicking the
  * reservation row exposes no cancel control in the UI (generator probe), so
  * the created once-reservation cannot be cancelled from the browser. The
- * finally block disables the schedule_task switch back to its observed
- * baseline (off, select disabled; polled) and the row text is recorded as
+ * finally block restores standard confirmation and the row text is recorded as
  * an annotation — the reservation itself remains until it fires or the
  * stack state is wiped. Part B (scheduled-run transcript kind) is the
  * separate test.fixme() below: blocked-timing (alarm min-delay), never a
@@ -65,24 +62,15 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const tabs = panel.getByRole('tablist', { name: '表示する内容' })
-    const toolsTab = tabs.getByRole('tab', { name: 'ツール' })
+    const toolsTab = tabs.getByRole('tab', { name: 'できること' })
     const detailsTab = tabs.getByRole('tab', { name: '詳細' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
-    const scheduleSwitch = toolsPanel.getByRole('switch', {
-      name: 'schedule_task',
-      exact: true,
-    })
-    const scheduleSelect = toolsPanel.getByRole('combobox', {
-      name: 'schedule_task の方針',
-      exact: true,
-    })
+    const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
+    const scheduleSwitch = toolsPanel.getByRole('switch', { name: 'タスクの予約・定期実行' })
     const transcript = page.locator('[data-slot="transcript"]')
     const scheduleCard = page
       .locator('[data-slot="approval-request"]')
       .filter({ hasText: 'schedule_task' })
-    // Observed baseline (generator probe): switch off, select disabled, 許可.
-    const baselineChecked = false
-    const baselineSelectDisabled = true
+    const standard = toolsPanel.getByRole('radio', { name: '重要な操作のみ確認する' })
     let reservationRowText = ''
 
     const countInTranscript = (text: string, needle: string): number =>
@@ -94,30 +82,10 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
       await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
       await expect(toolsPanel).toBeVisible()
     }
-    // Restore schedule_task to its observed baseline (off): toggle only if
-    // needed, then poll the restored switch + select-disabled state.
     const restoreScheduleSwitch = async (): Promise<void> => {
       await openToolsTab()
-      const checked = await scheduleSwitch.isChecked().catch(() => baselineChecked)
-      if (checked !== baselineChecked) {
-        await scheduleSwitch.click()
-      }
-      await expect
-        .poll(async () => scheduleSwitch.isChecked().catch(() => null), {
-          timeout: 30_000,
-          intervals: [250],
-        })
-        .toBe(baselineChecked)
-      await expect
-        .poll(async () => scheduleSelect.isDisabled().catch(() => null), {
-          timeout: 30_000,
-          intervals: [250],
-        })
-        .toBe(baselineSelectDisabled)
-      // Force the restored desired state through idle application: the polls above
-      // only prove the local draft; without a following idle turn the debounced save
-      // can be dropped on page close (observed: scenario 86 later saw the switch
-      // still applied-on). Send one token, wait for its turn, re-poll the switch.
+      await standard.check()
+      // Admission waits for the debounced settings save before the page closes.
       const restoreToken = 'SCHED67RESTORE'
       const restorePillsBefore = await userPillCount(page, restoreToken)
       await composer.fill(restoreToken)
@@ -129,21 +97,16 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
         })
         .toBe(1)
       await waitIdle(page)
-      await expect(scheduleSwitch).toBeChecked({ checked: baselineChecked })
+      await expect(standard).toBeChecked()
     }
 
     try {
-      // 1. Fresh seeded stack + fake-schedule ([e2e:schedule] -> schedule_task{instruction, schedule once delay_seconds 3600}). Enable first: ツール tab schedule_task switch ON (probe baseline: unchecked, select disabled, 許可 preselected), poll select enabled (autosave, no save button, section 7).
       await expect(panel).toBeVisible()
       await openToolsTab()
       await expect(scheduleSwitch).toBeEnabled()
-      await expect(scheduleSwitch).toBeChecked({ checked: baselineChecked })
-      await expect(scheduleSelect).toBeDisabled()
-      await expect(scheduleSelect).toHaveValue('allow')
-      await scheduleSwitch.click()
       await expect(scheduleSwitch).toBeChecked()
-      await expect(scheduleSelect).toBeEnabled({ timeout: 30_000 })
-      await expect(scheduleSelect).toHaveValue('allow')
+      await expect(standard).toBeChecked()
+      await toolsPanel.getByRole('radio', { name: 'すべて許可する' }).check()
       // Autosave: no save button in the tools panel (§7).
       await expect(toolsPanel.getByRole('button', { name: '保存' })).toHaveCount(0)
 
@@ -228,7 +191,7 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
         description:
           'reservation remains (no cancel tool/UI path): ' +
           JSON.stringify(reservationRowText) +
-          '; schedule_task switch disabled to baseline in finally',
+          '; standard confirmation restored in finally',
       })
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])

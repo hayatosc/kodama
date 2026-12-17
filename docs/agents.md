@@ -226,8 +226,8 @@ the `kodama-memory` extension with its memory tools and prompt sections, whateve
 ## Code execution
 
 `execute_code` is an optional working-agent tool, implemented in
-[`src/tools/code/execute.ts`](../packages/agents/src/tools/code/execute.ts). Add its name to the agent's
-`settings.tools` to enable it; it is not enabled by default and is not registered for the memory
+[`src/tools/code/execute.ts`](../packages/agents/src/tools/code/execute.ts). The standard preset includes
+it in `settings.tools`. It is not registered for the memory
 agent. `toolPolicy.execute_code: 'deny'` blocks it even when selected. The current lifecycle and tool
 permissions are checked before compilation/cache lookup and again before invoking the generated
 Worker, including cache hits, without holding the agent's serial lock during compilation or execution.
@@ -596,8 +596,8 @@ interface AgentSettings {
 A new agent's version 1 holds the defaults of its creation: the model `DEFAULT_MODEL_PROVIDER` and
 `DEFAULT_MODEL_ID` from `cloudflare.config.ts`, the prompt `DEFAULT_SYSTEM_PROMPT` in
 `src/control-plane/config.ts`, thinking off, `sharedSpaces` `["global"]`, and both memory policies on.
-The enabled tools are `web_search`, `web_fetch`, `mcp_registration`, `send_outbox`, and `create_agent`.
-`create_agent` defaults to `ask`. Changing the defaults later changes no existing agent.
+The standard [tool preset](#tools) applies unless creation requests different permissions.
+Changing the defaults later changes no existing agent.
 
 ### Configuration versions
 
@@ -712,9 +712,14 @@ To add a tool:
 1. Implement it in `src/tools/`, in a lowercase hyphenated file such as `current-time.ts`.
 2. Register it in [`src/tools/index.ts`](../packages/agents/src/tools/index.ts).
 
-Agents enable registered tools by name in `tools`. New working agents default to `web_search`,
-`web_fetch`, `mcp_registration`, `send_outbox`, and `create_agent`, and the first agent to
-`current_time` and `create_agent`; an explicit applied `tools: []` disables optional tools. Optional tools are `current_time`, `contact_agent`, `list_contacts`,
+Agents enable registered tools by name in `tools`. New working agents, including the first, start
+with all six capabilities enabled: web, isolated code execution, files, peer collaboration,
+scheduling, and agent creation. They also get the clock, outbox and MCP registration, but no
+external assignments. The profile groups the six capabilities and manages MCP registration and
+conversation memory writes separately. Existing settings stay in effect until edited. Changing
+confirmation policies does not enable disabled tools or change memory or MCP settings.
+
+An explicit applied `tools: []` disables optional tools. Optional tools are `current_time`, `contact_agent`, `list_contacts`,
 `contact_status`, `contact_result`, `discover_agents`, `web_search`, `web_fetch`, `schedule_task`,
 `list_scheduled_tasks`, `update_scheduled_task`, `cancel_scheduled_task`, `execute_code`,
 `create_artifact`, `read_artifact`, `list_artifacts`, `delete_artifact`, `mcp_registration`,
@@ -755,13 +760,19 @@ without blocking the conversation loop:
   `create_agent`, schedule mutations, and write-capable (`readOnly: false`) or unknown tools classify as `high` risk and
   defer for approval.
 
+The standard preset uses `auto` only for file deletion, sending peer requests, and creating,
+updating or cancelling reservations. These operations currently require confirmation. It leaves
+`create_agent` at `ask` and allows the rest, including file creation and isolated code execution.
+`catalog().tools[].standardPolicy` describes this preset; `policy` is still the fallback when an
+existing agent has no override. The profile's confirmation controls only affect the six groups.
+
 When a call is deferred, Kodama persists a `pending` row in `kodama_deferred_calls` (24-hour TTL),
 records a `source: 'approval'` notification, exposes the wait in `attention()` with
 `actions: ['approve', 'deny']`, and returns a non-error JSON result `{ status: 'deferred', approvalId, toolName, reason }`
 to the model so the current turn finishes and concurrent `sendMessage` / `ingestEvent` Q&A keeps
 responding.
 
-The operator calls `AgentService.resolveDeferredCall(agentId, { approvalId, decision, note? })`,
+The operator calls `AgentService.resolveDeferredCall(agentId, { approvalId, decision, note?, agentPermissions? })`,
 which updates the row to `approved` or `denied` and enqueues a `source: 'approval'` resume event into
 `kodama_event_inbox` (`approval:<approvalId>:<decision>`). Approval automatically wakes the agent
 to retry the reviewed call. The retry checks its approval ID, canonical arguments, tool binding,
@@ -778,10 +789,12 @@ instead of requesting another approval.
 There is no form for new agents: the operator asks an agent in chat, and the agent calls
 `create_agent` ([`src/tools/create-agent.ts`](../packages/agents/src/tools/create-agent.ts)) with a
 display name, an optional slug, and the new agent's instructions (`systemPrompt`), plus a model only
-when the operator named one. The new agent always gets the default tools; `extraTools` adds tools
-the operator asked for beyond them. The tool asks for approval unless `toolPolicy` says otherwise,
-so the approval card shows the exact request before anything is created; the agent retries the
-approved call from its resume event.
+when the operator named one. The model may propose `permissions`: `standard` (default), `ask`
+(confirm each call in the six groups), or `web` (web search and reading plus the clock, outbox
+and memory extension). Legacy `extraTools` cannot expand these permissions. Unless `toolPolicy`
+says otherwise, the operator reviews the request and can override the proposal on the approval
+card. Only approval of `create_agent` accepts `agentPermissions`. The decision stores this choice
+alongside the approval, so the model retries the original arguments unchanged.
 
 [`src/agent/create-agent.service.ts`](../packages/agents/src/agent/create-agent.service.ts) builds
 the new agent's settings from the current defaults, the requested fields, and the creator's model
@@ -789,8 +802,8 @@ unless another was named. Like every agent, it uses the provider's credential; w
 has no active credential, the call fails with `credential_required:` and nothing is created.
 Before the call is deferred, the permission wrapper runs the same checks (name, slug, model, tools,
 the provider's credential, and that the slug is free), so a request that cannot succeed fails at
-once instead of consuming an approval. The approval reason then names the model and the full tool
-list. The approval is bound to a digest of the new agent's settings, stored as the deferred call's
+once instead of consuming an approval. The approval reason names the model and proposed preset.
+The approval is bound to a digest of all three selectable configurations, stored as the deferred call's
 `tool_digest` (which the MCP invalidation sweep leaves alone): a retry consumes it only while the
 creator's model and tools still produce the same settings, and otherwise asks for a new approval;
 the creation checks the digest once more and refuses with `create_agent_changed:` if the settings
@@ -803,10 +816,8 @@ credential changed. Another task never matches that audit row, so it still needs
 version and audit row record `system` as their source, and the audit row's `detail.createdBy`
 names the creator.
 
-`create_agent` is one of the default tools, so agents created since have it. An agent created
-before it was (such as an `assistant` seeded earlier) does not, and seeding again leaves existing
-settings as they are. To create agents from chat on such an installation, open Settings, choose the
-agent, add `"create_agent"` to `tools` in its configuration, and save the new version.
+Seeding again leaves existing settings as they are. If an older agent lacks `create_agent`,
+enable agent creation in its profile.
 
 ## RPC contract
 

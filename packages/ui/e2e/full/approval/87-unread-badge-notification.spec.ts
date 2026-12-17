@@ -316,21 +316,11 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       // switch back to Kodama, while probe87 is closed, so the badge must appear.
       const toolsTab = panel
         .getByRole('tablist', { name: '表示する内容' })
-        .getByRole('tab', { name: 'ツール' })
+        .getByRole('tab', { name: 'できること' })
       await toolsTab.click()
       await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
-      for (const tool of ['schedule_task', 'cancel_scheduled_task'] as const) {
-        const toolSwitch = panel.getByRole('switch', { name: tool, exact: true })
-        await expect(toolSwitch).toBeEnabled({ timeout: 30_000 })
-        if (!(await toolSwitch.isChecked().catch(() => false))) {
-          await toolSwitch.click()
-        }
-        await expect(toolSwitch).toBeChecked()
-        await expect(panel.getByRole('combobox', { name: tool + ' の方針' })).toBeEnabled({
-          timeout: 30_000,
-        })
-        await expect(panel.getByRole('combobox', { name: tool + ' の方針' })).toHaveValue('allow')
-      }
+      await expect(panel.getByRole('switch', { name: 'タスクの予約・定期実行' })).toBeChecked()
+      await panel.getByRole('radio', { name: 'すべて許可する' }).check()
       const badgePillsBefore = await userPillCount(page, 'BADGE87TOKEN')
       await probeComposer.fill('[e2e:schedule60] BADGE87TOKEN scheduled badge probe')
       await probeComposer.press('Enter')

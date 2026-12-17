@@ -8,14 +8,20 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import { Combobox, type ComboboxOption } from '#shared/ui/combobox/index.js'
   import * as InputGroup from '#shared/ui/input-group/index.js'
-  import * as Select from '#shared/ui/select/index.js'
+  import * as RadioGroup from '#shared/ui/radio-group/index.js'
   import * as SettingsList from '#shared/ui/settings-list/index.js'
   import { Switch } from '#shared/ui/switch/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
   import {
+    capabilityRows,
+    confirmation,
+    CONFIRMATIONS,
+    setConfirmation,
+    toggleCapability,
+  } from '../model/capabilities.js'
+  import {
     MEMORY_KIND_WORDS,
     MEMORY_ORIGIN_WORDS,
-    TOOL_POLICY_WORDS,
     currentTasks,
     filterMemories,
     formatMemoryDate,
@@ -69,7 +75,7 @@
     moreMemories?: boolean
     operationsState?: 'ready' | 'loading' | 'error' | 'unsupported'
     retryOperations?: () => void
-    /** Each tool's switch writes back to its `enabled`, and its select to its `policy`. */
+    /** Grouped controls preserve individual rows until explicitly edited. */
     tools?: AgentTool[]
     /** The provider, model, and tools cannot be changed, as while they are read again. */
     disabled?: boolean
@@ -100,14 +106,22 @@
   const shownMemories = $derived(filterMemories(memories, query))
   const shownTasks = $derived(currentTasks(tasks))
   const next = $derived(nextRun(tasks))
+  const blocked = $derived(disabled || modelUnavailable || operationsState === 'unsupported')
+  const capabilities = $derived(capabilityRows(tools))
+  const policy = $derived(confirmation(tools))
+  const remember = $derived(tools.find((item) => item.name === 'remember'))
+  const registration = $derived(tools.find((item) => item.name === 'mcp_registration'))
+  const assignments = $derived(
+    tools.filter((item) => item.external && item.enabled && item.policy !== 'deny'),
+  )
 </script>
 
 <!--
   The agent's profile in the right pane, 320px wide. A 72px
   avatar with the name and status badge, then three tabs: 詳細 (its reservations and next run,
   its provider and model, and a compact activity feed), 記憶 (a search and its own memories,
-  read-only because no RPC edits them), and ツール (each tool with a switch and a policy; the
-  memory tools are always on, so only their policy changes). Arrow keys move between the tabs. Below 1280px the Workspace opens it in a drawer, and on a phone as a sheet.
+  read-only because no RPC edits them), and できること (capabilities and confirmation).
+  Below 1280px the Workspace opens it in a drawer, and on a phone as a sheet.
 -->
 <svelte:element
   this={sheet ? 'div' : 'aside'}
@@ -167,7 +181,7 @@
     {#if modelUnavailable}
       <Callout.Root>
         <Callout.Title>このモデルは現在選べません</Callout.Title>
-        <Callout.Description>別のモデルを選ぶまで、ツールは変更できません。</Callout.Description>
+        <Callout.Description>別のモデルを選ぶまで、機能は変更できません。</Callout.Description>
       </Callout.Root>
     {/if}
     {#if operationsState === 'error'}
@@ -188,7 +202,7 @@
     <Tabs.List aria-label="表示する内容">
       <Tabs.Trigger value="details">詳細</Tabs.Trigger>
       <Tabs.Trigger value="memory">記憶</Tabs.Trigger>
-      <Tabs.Trigger value="tools">ツール</Tabs.Trigger>
+      <Tabs.Trigger value="tools">できること</Tabs.Trigger>
     </Tabs.List>
 
     <Tabs.Content value="details" class="gap-4">
@@ -230,6 +244,9 @@
     </Tabs.Content>
 
     <Tabs.Content value="memory">
+      {#if remember}
+        {@render separateSetting(remember, '会話中の記憶の保存')}
+      {/if}
       {#if operationsState === 'ready'}
         {#if moreMemories}
           <p class="px-1 text-xs text-muted-foreground">
@@ -272,56 +289,88 @@
       {/if}
     </Tabs.Content>
 
-    <Tabs.Content value="tools">
-      <ul class="flex flex-col">
-        {#each tools as tool (tool.name)}
-          <li class="flex items-center gap-2 px-2.5 py-2">
-            <span class="min-w-0 flex-1">
-              <span id={`${id}-${tool.name}`} class="mono-sm block truncate font-semibold"
-                >{tool.name}</span
-              >
-              <span
-                id={`${id}-${tool.name}-description`}
-                class="block text-xs text-muted-foreground">{tool.description}</span
-              >
-            </span>
-            <Select.Root
-              size="sm"
-              bind:value={
-                () => tool.policy,
-                (policy) => {
-                  tools = tools.map((item) =>
-                    item.name === tool.name ? { ...item, policy } : item,
-                  )
+    <Tabs.Content value="tools" class="gap-4">
+      {#if capabilities.length}
+        <ul class="flex flex-col divide-y">
+          {#each capabilities as row (row.label)}
+            <li class="flex min-h-11 items-center gap-2 px-1 py-2 text-sm">
+              <span class="flex-1">{row.label}</span>
+              {#if row.partial}<Badge id={`${id}-${row.names[0]}`}>一部のみ</Badge>{/if}
+              <Switch
+                aria-label={row.label}
+                aria-describedby={row.partial ? `${id}-${row.names[0]}` : undefined}
+                disabled={blocked}
+                bind:checked={
+                  () => row.checked,
+                  (enabled) => {
+                    tools = toggleCapability(tools, row.names, enabled)
+                  }
                 }
+              />
+            </li>
+          {/each}
+        </ul>
+        <section class="flex flex-col gap-1 px-1">
+          <h3 class="text-xs text-muted-foreground" id={`${id}-confirm`}>実行時の確認</h3>
+          {#if !policy}<p class="text-xs text-muted-foreground">
+              個別設定を使用中です。選ぶと上の機能に一括で適用します。
+            </p>{/if}
+          <RadioGroup.Root
+            aria-labelledby={`${id}-confirm`}
+            disabled={blocked}
+            bind:value={
+              () => policy ?? '',
+              (value) => {
+                tools = setConfirmation(tools, value)
               }
-              disabled={disabled || modelUnavailable || !tool.enabled || tool.external}
-              aria-label={`${tool.name} の方針`}
-              class="w-auto shrink-0"
-            >
-              {#each Object.entries(TOOL_POLICY_WORDS) as [policy, word] (policy)}
-                <Select.Item value={policy}>{word}</Select.Item>
-              {/each}
-            </Select.Root>
-            <Switch
-              bind:checked={
-                () => tool.enabled,
-                (enabled) => {
-                  tools = tools.map((item) =>
-                    item.name === tool.name ? { ...item, enabled } : item,
-                  )
-                }
-              }
-              disabled={disabled || modelUnavailable || tool.locked}
-              aria-labelledby={`${id}-${tool.name}`}
-              aria-describedby={`${id}-${tool.name}-description`}
-            />
-          </li>
-        {/each}
-      </ul>
+            }
+          >
+            {#each CONFIRMATIONS as choice (choice.value)}
+              <label class="flex min-h-9 items-center gap-2 text-sm"
+                ><RadioGroup.Item value={choice.value} />{choice.label}</label
+              >
+            {/each}
+          </RadioGroup.Root>
+        </section>
+      {:else if operationsState === 'unsupported'}
+        <p class="text-sm text-muted-foreground">このエージェントの機能は変更できません。</p>
+      {/if}
+      {#if registration || assignments.length}
+        <section class="border-t pt-3" aria-labelledby={`${id}-mcp`}>
+          <h3 class="px-1 text-xs text-muted-foreground" id={`${id}-mcp`}>外部連携（MCP）</h3>
+          {#if registration}{@render separateSetting(registration, 'チャットからの登録')}{/if}
+          {#if assignments.length}<p class="px-1 text-xs text-muted-foreground">
+              割り当て済み：{assignments.length} 件
+            </p>{/if}
+        </section>
+      {/if}
     </Tabs.Content>
   </Tabs.Root>
 </svelte:element>
+
+{#snippet separateSetting(tool: AgentTool, label: string)}
+  <div class="flex min-h-11 items-center justify-between gap-2 px-1 text-sm">
+    {label}
+    <Switch
+      aria-label={label}
+      disabled={blocked}
+      bind:checked={
+        () => tool.enabled && tool.policy !== 'deny',
+        (enabled) => {
+          tools = tools.map((item) =>
+            item.name === tool.name
+              ? {
+                  ...item,
+                  enabled,
+                  policy: enabled && item.policy === 'deny' ? 'allow' : item.policy,
+                }
+              : item,
+          )
+        }
+      }
+    />
+  </div>
+{/snippet}
 
 {#snippet routineList()}
   <SettingsList.Root heading="予約">

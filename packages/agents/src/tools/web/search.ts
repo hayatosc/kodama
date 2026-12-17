@@ -105,6 +105,34 @@ export function requireSearchCredential(route: NativeRoute, kind: string): void 
   throw new Error('unsupported_credential_kind')
 }
 
+// Provider bodies and exception text may contain queries or credentials.
+const responseFailures = new Set([
+  'stream_failure',
+  'completion',
+  'empty_output',
+  'search_status',
+  'search_action',
+  'message_status',
+  'empty_answer',
+])
+
+function parseSearch(route: NativeRoute, bytes: Uint8Array) {
+  try {
+    const events = sseData(decodeUtf8(bytes))
+    if (route.dialect === 'google') return readGoogle(events)
+    return { result: route.dialect === 'responses' ? readResponses(events) : readMessages(events) }
+  } catch (error) {
+    if (error instanceof Error && error.message === 'provider_response_invalid') {
+      const reason =
+        typeof error.cause === 'string' && responseFailures.has(error.cause)
+          ? error.cause
+          : 'schema'
+      console.warn('Native web search response invalid', { provider: route.provider, reason })
+    }
+    throw error
+  }
+}
+
 /** Send only to the selected fixed endpoint, with no retry or keyless error fallback. */
 export async function nativeSearch(
   route: NativeRoute,
@@ -121,13 +149,13 @@ export async function nativeSearch(
   switch (route.dialect) {
     case 'responses':
       headers.set('authorization', `Bearer ${key}`)
-      body = responsesRequest(model.id, normalized)
+      body = responsesRequest(route.provider, model.id, normalized)
       break
     case 'anthropic-messages':
     case 'deepseek-messages':
       headers.set('x-api-key', key)
       headers.set('anthropic-version', '2023-06-01')
-      body = messagesRequest(model.id, normalized)
+      body = messagesRequest(route.provider, model.id, normalized)
       break
     case 'google':
       headers.set('x-goog-api-key', key)
@@ -145,21 +173,20 @@ export async function nativeSearch(
     signal,
   })
   if (!response.ok) {
+    console.warn('Native web search failed', { provider: route.provider, status: response.status })
     await response.body?.cancel()
     throw new Error(response.status === 429 ? 'provider_rate_limited' : 'provider_failed')
   }
   if (!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) {
+    console.warn('Native web search response invalid', {
+      provider: route.provider,
+      reason: 'content_type',
+    })
     await response.body?.cancel()
     throw new Error('provider_response_invalid')
   }
   const bytes = await readBody(response, 512 * 1_024, signal)
-  const events = sseData(decodeUtf8(bytes))
-  const parsed =
-    route.dialect === 'google'
-      ? readGoogle(events)
-      : {
-          result: route.dialect === 'responses' ? readResponses(events) : readMessages(events),
-        }
+  const parsed = parseSearch(route, bytes)
   signal.throwIfAborted()
   return {
     ...parsed,

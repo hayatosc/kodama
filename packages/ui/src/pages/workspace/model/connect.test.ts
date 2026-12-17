@@ -139,6 +139,13 @@ describe('settings', () => {
     ])
   })
 
+  it('keeps sparse legacy policies and tool order on an unrelated edit', () => {
+    const saved = { ...settings, tools: ['create_agent', 'web_search'], toolPolicy: {} }
+    const edit = editOf(saved, toolRows(catalog, saved))
+    const model = { provider: 'xai', modelId: 'grok-4.3' }
+    expect(applyEdit(saved, { ...edit, ...model })).toEqual({ ...saved, model })
+  })
+
   it('keeps extension membership independent of the remember gate and each tool policy', () => {
     const base = {
       ...settings,
@@ -184,7 +191,7 @@ describe('settings', () => {
   it('keeps selected tools the pane does not list when only the model changes', () => {
     const withMcp = { ...settings, tools: ['web_search', 'mcp_linear_search'] }
     const edit = { provider: 'xai', modelId: 'grok-4.3', tools: toolRows(catalog, withMcp) }
-    expect(applyEdit(withMcp, edit).tools).toEqual(['mcp_linear_search', 'web_search'])
+    expect(applyEdit(withMcp, edit).tools).toEqual(withMcp.tools)
     const off = edit.tools.map((tool) =>
       tool.name === 'web_search' ? { ...tool, enabled: false } : tool,
     )

@@ -9,7 +9,7 @@ import type { SearchResult, SearchSource } from '../search-result.ts'
 import { array, count, parseJson, record, text } from '../stream.ts'
 
 /** Build a Messages API streaming request with the server-executed `web_search` tool. */
-export function messagesRequest(model: string, query: string) {
+export function messagesRequest(provider: 'anthropic' | 'deepseek', model: string, query: string) {
   return {
     model,
     stream: true,
@@ -20,7 +20,8 @@ export function messagesRequest(model: string, query: string) {
         type: 'web_search_20260209',
         name: 'web_search',
         max_uses: 3,
-        allowed_callers: ['direct'],
+        // Disable Claude's dynamic filtering. DeepSeek's web search schema has no caller option.
+        ...(provider === 'anthropic' && { allowed_callers: ['direct'] }),
       },
     ],
   }

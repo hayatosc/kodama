@@ -359,6 +359,7 @@ describe('always-on proactive behavior', () => {
     await updateSettings(id, {
       memoryPolicy: { remember: true, extract: false },
       tools: ['schedule_task', 'list_scheduled_tasks', 'send_outbox'],
+      toolPolicy: { schedule_task: 'allow' },
     })
 
     const hop1Due = Date.now() - 1000

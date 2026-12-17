@@ -164,10 +164,11 @@ export const resolveApproval = command(
     agentId: AgentId,
     approvalId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
     decision: v.picklist(['approve', 'deny']),
+    agentPermissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
   }),
-  async ({ agentId, approvalId, decision }) => {
+  async ({ agentId, ...request }) => {
     try {
-      const result = await service().resolveDeferredCall(agentId, { approvalId, decision })
+      const result = await service().resolveDeferredCall(agentId, request)
       void agentApprovals({ agentId }).refresh()
       return result
     } catch (error) {

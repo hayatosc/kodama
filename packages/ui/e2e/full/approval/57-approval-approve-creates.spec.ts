@@ -150,6 +150,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         ((await transcript.textContent()) ?? '').split(
           'fake-answer[[Event source=approval (create_agent)]',
         ).length - 1
+      await card.getByRole('radio', { name: /^ウェブのみ/ }).check()
       await approveButton.click()
       // Pending card disappears (pending-only feed); solved-state rendering is
       // SPEC §12 S8 suspect, so disappearance only is asserted.
@@ -237,6 +238,14 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         timeout: 30_000,
       })
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
+      await probeSidebarButton.click()
+      await expect(page.getByRole('textbox', { name: `${DISPLAY_NAME}にメッセージ` })).toBeVisible()
+      await panel.getByRole('tab', { name: 'できること' }).click()
+      await expect(panel.getByRole('switch', { name: 'ウェブ検索・閲覧' })).toBeChecked()
+      await expect(panel.getByRole('switch', { name: 'コードの実行' })).not.toBeChecked()
+      await expect(panel.getByRole('switch', { name: 'エージェントの作成' })).not.toBeChecked()
+      await kodamaSidebarButton.click()
+      await expect(composer).toBeEnabled()
       expect(pageErrors).toEqual([])
 
       // 3. Cleanup finally: 設定 > probe57 row 削除, confirm, poll 削除待ち. Never delete Kodama.

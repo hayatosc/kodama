@@ -82,17 +82,11 @@ test.describe.serial('2. 7. Profile panel - memory consolidation via scheduled d
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const tabs = panel.getByRole('tablist', { name: '表示する内容' })
-    const toolsTab = tabs.getByRole('tab', { name: 'ツール' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
     const memoryTab = tabs.getByRole('tab', { name: '記憶' })
     const memoryPanel = panel.getByRole('tabpanel', { name: '記憶' })
     const searchBox = memoryPanel.getByRole('searchbox', { name: '記憶を検索' })
     const transcript = page.locator('[data-slot="transcript"]')
-    const rememberSwitch = toolsPanel.getByRole('switch', { name: 'remember', exact: true })
-    const rememberSelect = toolsPanel.getByRole('combobox', {
-      name: 'remember の方針',
-      exact: true,
-    })
+    const rememberSwitch = memoryPanel.getByRole('switch', { name: '会話中の記憶の保存' })
     const countInTranscript = (text: string, needle: string): number =>
       text.split(needle).length - 1
     const transcriptText = async (): Promise<string> =>
@@ -191,19 +185,15 @@ test.describe.serial('2. 7. Profile panel - memory consolidation via scheduled d
 
     try {
       // 1. SPIKE GATE first (generator, once; exact spec in Appendix 112): preflight GET workers on the MCP agents port (5189), seed two records, dispatch once via the Local Explorer POST, and dump the fake __state consolidate sequence plus the raw '- id=' snippet shape into the spec header; if both dispatch routes fail, STOP and keep 109 as test.fixme (never manufacture rows via DB). Spike evidence is in the module header: preflight 200 kodama-agents, dispatch HTTP 200 outcome ok, fake sequence tool/tool/text - but the step1 parse defect documented there (greedy regex over JSON-escaped raw -> memory_decline) means the intended 整理から assertion below must fail loudly until the fake regex is fixed; it is never weakened.
-      // 2. Starting state: fresh seeded full-suite stack. Baseline guard: fakeState() has ZERO calls whose lastUserText contains 'Job: consolidate' (first dispatch in this stack; serial discipline - no other scenario dispatches). Verify remember baseline in ツール tab (switch checked+disabled locked, policy 許可, 84 parity - never toggle locked tools). Seed TWO same-scope records via fake-curated remember (84 flow), sequentially, each: send -> poll pill delta +1 -> waitIdle -> poll 記憶 row: (a) '[e2e:remember] [fact] CONSOL109TOKEN alpha fact' (b) '[e2e:remember] [fact] CONSOL109TOKEN alpha fact duplicate'.
+      // No other scenario dispatches consolidation on this stack.
       const priorConsolidate = (await fakeState()).calls.filter((call) =>
         call.lastUserText.includes('Job: consolidate'),
       )
       expect(priorConsolidate).toHaveLength(0)
       await expect(panel).toBeVisible()
-      await toolsTab.click()
-      await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
-      await expect(toolsPanel).toBeVisible()
+      await memoryTab.click()
       await expect(rememberSwitch).toBeChecked()
-      await expect(rememberSwitch).toBeDisabled()
-      await expect(rememberSelect).toBeEnabled()
-      await expect(rememberSelect).toHaveValue('allow')
+      await expect(rememberSwitch).toBeEnabled()
       await seedRemember(FIRST_CONTENT)
       await seedRemember(DUPLICATE_CONTENT)
 
@@ -300,8 +290,6 @@ test.describe.serial('2. 7. Profile panel - memory consolidation via scheduled d
       })
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
-
-      // 6. CLEANUP in finally (both paths): fakeControl({delayMs:0, chunkDelayMs:0, failNext401:0}); send nothing further to Kodama/Memory. No switches were toggled (remember locked baseline verified, never touched), no reservations created, no agents created/deleted. Record in test annotations: dispatch response summary, fake consolidate call ids/steps, and the 整理から row text observed.
     } finally {
       await fakeControl({ delayMs: 0, chunkDelayMs: 0, failNext401: 0 }).catch(() => {})
     }

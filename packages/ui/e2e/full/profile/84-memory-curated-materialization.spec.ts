@@ -52,15 +52,10 @@ test.describe
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const tabs = panel.getByRole('tablist', { name: '表示する内容' })
-    const toolsTab = tabs.getByRole('tab', { name: 'ツール' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
     const memoryTab = tabs.getByRole('tab', { name: '記憶' })
     const memoryPanel = panel.getByRole('tabpanel', { name: '記憶' })
     const searchBox = memoryPanel.getByRole('searchbox', { name: '記憶を検索' })
     const transcript = page.locator('[data-slot="transcript"]')
-    const switchFor = (tool: string) => toolsPanel.getByRole('switch', { name: tool, exact: true })
-    const selectFor = (tool: string) =>
-      toolsPanel.getByRole('combobox', { name: tool + ' の方針', exact: true })
     const countInTranscript = (text: string, needle: string): number =>
       text.split(needle).length - 1
     const transcriptText = async (): Promise<string> =>
@@ -70,17 +65,10 @@ test.describe
       // 1. Spike gate first (generator, once): implement fake-curated-memory per Appendix 95 in e2e/fake-provider.ts only (detect Memory-agent requests by tools list containing memory_write at step 0, parse the Candidate JSON from jobPrompt, emit one memory_write). Verify with ONE [e2e:remember] send and measure latency L from send to the record appearing in the 記憶 tab. Proceed only if L <= 10s; if the tools shape differs from the spec, log the raw request-tool names (new __state toolNames field) and adapt detection before writing scenario assertions.
       // Generator spike evidence is in the module header; the fakeState poll after the send below re-checks the curator discriminator (toolNames contains memory_write, kind 'tool') inside this test instead of claiming coverage from tool rows alone.
 
-      // 2. Fresh seeded full-suite stack (playwright.config.ts (KODAMA_E2E_SUITE=full)). Verify baseline in ツール tab: remember and task_write switches checked+disabled, policy 許可 (65 parity; never toggle locked tools). Send '[e2e:remember] [instruction] Prefer tabs CUR84TOKEN' from Kodama; poll the CUR84TOKEN user pill delta, then waitIdle. The [instruction] marker is fixture syntax consumed by fake-curated-memory and must never reach the stored record.
+      // The [instruction] fixture marker must never reach the stored record.
       await expect(panel).toBeVisible()
-      await toolsTab.click()
-      await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
-      await expect(toolsPanel).toBeVisible()
-      for (const tool of ['remember', 'task_write']) {
-        await expect(switchFor(tool)).toBeChecked()
-        await expect(switchFor(tool)).toBeDisabled()
-        await expect(selectFor(tool)).toBeEnabled()
-        await expect(selectFor(tool)).toHaveValue('allow')
-      }
+      await memoryTab.click()
+      await expect(memoryPanel.getByRole('switch', { name: '会話中の記憶の保存' })).toBeChecked()
       const callsBefore = (await fakeState()).calls.length
       const pillsBefore = await userPillCount(page, TOKEN)
       const echoesBefore = countInTranscript(

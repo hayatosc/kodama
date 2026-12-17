@@ -112,6 +112,7 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   of taking text.
 - `src/features/resolve-tool-call/`: `ui/ApprovalRequest.svelte`, a tool call the agent deferred
   for approval (`pendingApprovals`, with paging), with 承認 and 拒否 for `resolveDeferredCall`.
+  For `create_agent`, the operator can change the proposed permission preset before approval.
 - `src/widgets/agent-sidebar/`: `ui/Sidebar.svelte`, the agent list in the left pane, from the
   registry rows (`listAgents`): the main agent, the other working agents, and the dedicated
   ones. The main agent is the listed working agent with slug `assistant`, or the first listed working
@@ -121,8 +122,10 @@ working agent is the main one, and each agent's color (`agentColor`, from its ID
   and writes a row's time and unread count. With `mobile` it
   is the phone's list screen under a 「Kodama」 heading.
 - `src/widgets/profile-panel/`: `ui/ProfilePanel.svelte`, an agent's profile in the right pane,
-  with its 詳細, 記憶, and ツール tabs: its reservations (`scheduledTasks`), provider and model,
-  notifications, its own memories (`memories`, read-only), and its tools with their policies.
+  with its 詳細, 記憶, and できること tabs: reservations (`scheduledTasks`), provider and model,
+  notifications, read-only memories and the conversation memory switch. `model/capabilities.ts`
+  groups tools into six capabilities and maps confirmation choices to their policies. MCP
+  registration and assignments are separate from those choices.
   `model/profile.ts` writes reservation rules in words and filters the memories. With `sheet` it
   is the content of the phone's details sheet.
 - `src/pages/workspace/`: `ui/Workspace.svelte`, the whole screen, one layout that changes with

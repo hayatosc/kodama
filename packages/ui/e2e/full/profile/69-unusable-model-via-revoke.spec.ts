@@ -2,8 +2,8 @@
  * Unusable-model callout via credential revoke (§7, replaces round-1 scenario 30 Part B):
  * catalog() filters models to ACTIVE-credential providers, so revoking the seeded openai
  * credential removes openai/gpt-6-luna from the catalog while Kodama's saved settings still
- * name it. The profile 詳細 tab then shows このモデルは現在選べません, tool policy selects
- * (current_time の方針） are disabled and tool switches are blocked, while the provider/model
+ * name it. The profile 詳細 tab then shows このモデルは現在選べません, confirmation and
+ * capability controls are disabled, while the provider/model
  * pickers themselves still open. Generator probe (revoked): provider button stayed enabled
  * showing openai, the model button stayed enabled showing the raw saved id, and opening the
  * model picker showed the モデルを検索 combobox — NOT a disabled 選択してください placeholder,
@@ -31,7 +31,7 @@ const REVOKE_HEADING = 'openai の認証情報を失効させますか？'
 const AFFECTED_TEXT =
   'openai を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：Memory agent、Kodama。'
 const CALLOUT = 'このモデルは現在選べません'
-const CALLOUT_DETAIL = '別のモデルを選ぶまで、ツールは変更できません。'
+const CALLOUT_DETAIL = '別のモデルを選ぶまで、機能は変更できません。'
 
 test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
   let page: Page
@@ -81,16 +81,16 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       .getByRole('tab', { name: '詳細' })
     const toolsTab = panel
       .getByRole('tablist', { name: '表示する内容' })
-      .getByRole('tab', { name: 'ツール' })
-    const toolsPanel = panel.getByRole('tabpanel', { name: 'ツール' })
+      .getByRole('tab', { name: 'できること' })
+    const toolsPanel = panel.getByRole('tabpanel', { name: 'できること' })
     const providerButton = panel.getByRole('button', { name: /^プロバイダー / })
     const modelButton = panel.getByRole('button', { name: /^モデル / })
     const modelSearch = page.getByRole('combobox', { name: 'モデルを検索' })
-    const currentSelect = toolsPanel.getByRole('combobox', {
-      name: 'current_time の方針',
+    const currentSelect = toolsPanel.getByRole('radio', {
+      name: '重要な操作のみ確認する',
       exact: true,
     })
-    const currentSwitch = toolsPanel.getByRole('switch', { name: 'current_time', exact: true })
+    const currentSwitch = toolsPanel.getByRole('switch', { name: 'コードの実行', exact: true })
     let restored = false
     let echoVerified = false
 
@@ -200,7 +200,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       await page.keyboard.press('Escape')
       await expect(settingsDialog).toBeHidden()
 
-      // 2. While revoked open 詳細 + ツール tabs, sample pickers/controls. Restore immediately: fill seeded key sk-fake-e2e-key-0123456789, click 登録, poll 有効 + '認証情報を登録しました', reopen profile, send chat token.
       await expect(panel.getByText(CALLOUT, { exact: true })).toBeVisible({ timeout: 30_000 })
       await expect(panel.getByText(CALLOUT_DETAIL, { exact: true })).toBeVisible()
       // Pickers still work while tool edits are blocked: both picker buttons stay enabled and
@@ -213,8 +212,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       await expect(modelSearch).toBeVisible({ timeout: 30_000 })
       await page.keyboard.press('Escape')
       await expect(modelSearch).toBeHidden()
-      // Tool edits blocked under the callout (modelUnavailable): current_time select and
-      // switch are both disabled in the ツール tab.
       await toolsTab.click()
       await expect(toolsTab).toHaveAttribute('aria-selected', 'true')
       await expect(currentSelect).toBeDisabled()
@@ -223,7 +220,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       await registerSeededKey()
       await page.keyboard.press('Escape')
       await expect(settingsDialog).toBeHidden()
-      // After restore: callout gone, tool select enabled again, captured model name back.
       await expect(panel.getByText(CALLOUT, { exact: true })).toHaveCount(0, { timeout: 30_000 })
       await expect(currentSelect).toBeEnabled()
       await expect(currentSwitch).toBeEnabled()

@@ -42,7 +42,7 @@
     optimistic?: readonly { requestId: string; text: string; phase: 'sending' | 'failed' }[]
     readOnly?: boolean
     /** 承認 or 拒否 on a pending call. */
-    onresolve?: (approvalId: string, decision: ResolveDeferredCallRequest['decision']) => void
+    onresolve?: (request: ResolveDeferredCallRequest) => void
   } = $props()
 
   const pending = $derived(approvals.filter((call) => call.state === 'pending'))
@@ -220,7 +220,12 @@
     <ApprovalRequest
       {call}
       {readOnly}
-      onresolve={(decision) => onresolve?.(call.approvalId, decision)}
+      onresolve={(decision, agentPermissions) =>
+        onresolve?.({
+          approvalId: call.approvalId,
+          decision,
+          ...(agentPermissions && { agentPermissions }),
+        })}
     />
   {/each}
   {#each live.draft ?? [] as block, index (index)}

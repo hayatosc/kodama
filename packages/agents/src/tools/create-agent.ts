@@ -9,6 +9,7 @@ import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
+import type { AgentPermissions } from '../protocol.ts'
 
 /** Validated arguments passed to `create_agent`. */
 export interface CreateAgentInput {
@@ -16,7 +17,8 @@ export interface CreateAgentInput {
   slug?: string
   systemPrompt?: string
   model?: { provider: string; modelId: string }
-  /** Tools added to the default ones; the defaults stay. */
+  permissions?: AgentPermissions
+  /** Accepted for older calls only; it cannot extend a permission preset. */
   extraTools?: string[]
 }
 
@@ -32,7 +34,7 @@ export function createCreateAgentTool(call?: CreateAgentCall) {
   return defineTool({
     name: 'create_agent',
     description:
-      "Create a new working agent when the operator asks for one. Fill in what the operator asked for: a display name, an optional slug, and the new agent's instructions as systemPrompt. Leave model out unless the operator named one; the new agent then uses your model. It always gets the default tools; put only tools the operator asked for beyond those in extraTools. The operator approves each request before it runs; after a deferred result, tell the operator and wait.",
+      "Create a new working agent when the operator asks for one. Fill in what the operator asked for: a display name, an optional slug, and the new agent's instructions as systemPrompt. Leave model out unless the operator named one; the new agent then uses your model. Propose permissions for its role: standard (default, all capabilities with confirmation for important actions), ask (confirm each capability call), or web (web search and reading only, plus built-in basics). The operator can change this on approval. After a deferred result, tell the operator and wait.",
     replay: 'safe',
     parameters: Type.Object(
       {
@@ -47,6 +49,9 @@ export function createCreateAgentTool(call?: CreateAgentCall) {
             },
             { additionalProperties: false },
           ),
+        ),
+        permissions: Type.Optional(
+          Type.Union([Type.Literal('standard'), Type.Literal('ask'), Type.Literal('web')]),
         ),
         extraTools: Type.Optional(
           Type.Array(Type.String({ minLength: 1, maxLength: 64 }), { maxItems: 32 }),

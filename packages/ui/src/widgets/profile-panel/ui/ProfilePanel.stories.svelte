@@ -42,7 +42,7 @@
       docs: {
         description: {
           component:
-            'An agent’s profile in the right pane, 320px wide: a 72px avatar with its name and status badge, then three tabs. **詳細** holds its reservations (`scheduledTasks`: the active and paused ones, with their rule in words) and next run, its provider and model (`AgentConfig.model`, searchable selects without an outline), and a compact activity feed of its notifications. **記憶** holds a search and its own memories (`memories`), each with its kind (事実, 指示, 出来事, タスク), how it was written, and its date; they are read-only, since no RPC edits them. **ツール** lists each tool with its policy (許可, 自動, 確認, 拒否 from `toolPolicy`) and a switch for whether it is in `tools`; the memory extension’s tools are always on, so only their policy changes.',
+            'An agent’s profile in the right pane, 320px wide: a 72px avatar with its name and status badge, then three tabs. **詳細** holds its reservations (`scheduledTasks`: the active and paused ones, with their rule in words) and next run, its provider and model (`AgentConfig.model`, searchable selects without an outline), and a compact activity feed of its notifications. **記憶** holds a search and its own memories (`memories`), each with its kind (事実, 指示, 出来事, タスク), how it was written, and its date; they are read-only, since no RPC edits them. **できること** groups capabilities and confirmation settings, separately from external connections.',
         },
       },
     },
@@ -77,8 +77,7 @@
   parameters={{
     docs: {
       description: {
-        story:
-          'The ツール tab: a disabled tool keeps its policy for when it is turned back on; memory_search and remember come from the memory extension, so their switches stay on.',
+        story: 'The できること tab preserves custom settings until the operator changes them.',
       },
     },
   }}
@@ -118,11 +117,8 @@
   }}
   {template}
   play={async ({ canvas }) => {
-    const toggle = canvas.getByRole('switch', { name: 'mcp_calendar_write' })
-    const policy = canvas.getByRole('combobox', { name: 'mcp_calendar_write の方針' })
-    await expect(toggle).toBeChecked()
-    await expect(toggle).toBeDisabled()
-    await expect(policy).toHaveValue('ask')
-    await expect(policy).toBeDisabled()
+    await expect(canvas.getByText('割り当て済み：1 件')).toBeVisible()
+    await expect(canvas.queryByText('mcp_calendar_write')).not.toBeInTheDocument()
+    await expect(canvas.getByRole('switch', { name: 'ウェブ検索・閲覧' })).toBeChecked()
   }}
 />
