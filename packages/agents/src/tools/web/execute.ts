@@ -11,6 +11,7 @@ import type { LocalDb } from '../../agent/local-db/local.ts'
 import { admitWeb, grantUrls } from '../../agent/local-db/external-data.repository.ts'
 import { containsUrl, normalizeQuery, normalizeUrl } from './url.ts'
 import {
+  chooseSearchModel,
   nativeSearch,
   requireSearchCredential,
   searchRoute,
@@ -181,6 +182,7 @@ export async function executeWeb(
     taskId?: number
     submissionIds?: readonly SubmissionId[]
   },
+  searchModelFor?: (provider: string) => Promise<string | null>,
 ): Promise<string> {
   const startedAt = Date.now()
   const diagnostics: NativeSearchDiagnostics = {}
@@ -192,6 +194,7 @@ export async function executeWeb(
   let admitted = false
   let credentialRefusal: string | undefined
   let releaseSlot: (() => void) | undefined
+  let usedModel: string | undefined
   try {
     context.abortSignal?.throwIfAborted()
     const normalized = tool === 'web_search' ? normalizeQuery(argument) : normalizeUrl(argument)
@@ -213,11 +216,22 @@ export async function executeWeb(
         }
       }),
     )
-    const model = state?.model
+    let model = state?.model
       ? models.getModel(state.model.provider, state.model.modelId)
       : undefined
     if (!model) throw new Error('web_failed')
+    if (tool === 'web_search' && applied?.webSearchRoute !== 'keyless' && searchModelFor) {
+      context.abortSignal?.throwIfAborted()
+      const configured = await searchModelFor(model.provider)
+      model = chooseSearchModel(
+        model,
+        configured,
+        (provider, id) => models.getModel(provider, id),
+        applied?.webSearchRoute,
+      )
+    }
     const route = tool === 'web_search' ? searchRoute(model, applied?.webSearchRoute) : undefined
+    if (route) usedModel = model.id
     routeKind = tool === 'web_fetch' ? 'page' : route ? 'native' : 'keyless'
     // Native providers generate an answer after retrieval, unlike keyless search and page fetches.
     const remaining = (route ? 60_000 : 15_000) - (Date.now() - startedAt)
@@ -325,6 +339,7 @@ export async function executeWeb(
       tool,
       route: routeKind,
       credentialKind,
+      ...(usedModel ? { model: usedModel } : {}),
       admitted,
       ...diagnostics,
       sourceCount,

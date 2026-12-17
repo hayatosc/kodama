@@ -160,6 +160,21 @@ export const registerCredential = command(
 /** Pi's providers, which of them are subscriptions, and which one new agents use. */
 export const providerCatalog = query(() => attempt(() => agentService().providerCatalog()))
 
+/** Save or clear the model native web_search uses for one provider. */
+export const setProviderSearchModel = command(
+  v.object({
+    provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
+    searchModel: v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(256))),
+  }),
+  async (request) => {
+    try {
+      return await attempt(() => agentService().setProviderSearchModel(request))
+    } finally {
+      await providerCatalog().refresh()
+    }
+  },
+)
+
 /** Confirm a stored credential can authenticate, without returning the secret. */
 export const probeCredential = command(
   v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),

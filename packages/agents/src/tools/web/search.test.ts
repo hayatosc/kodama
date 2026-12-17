@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { nativeSearch, requireSearchCredential, searchRoute } from './search.ts'
+import {
+  chooseSearchModel,
+  nativeSearch,
+  nativeSearchProviders,
+  requireSearchCredential,
+  searchRoute,
+} from './search.ts'
 import { readResponses } from './providers/openai.ts'
 import { readMessages } from './providers/anthropic.ts'
 import { readGoogle } from './providers/google.ts'
@@ -762,6 +768,25 @@ it('counts Gemini thinking tokens as output, as the other providers already do',
   expect(readGoogle([JSON.stringify({ ...google, usageMetadata: {} })]).result.outputTokens).toBe(
     null,
   )
+})
+
+it('uses a saved search model only when it still matches the native route', () => {
+  const agent = models[0]
+  if (!agent) throw new Error('missing search fixture')
+  const saved = { ...agent, id: 'saved-model' }
+  const otherApi = { ...agent, id: 'other-api', api: 'other-api' }
+  const lookup = (provider: string, id: string) =>
+    provider === agent.provider && id === saved.id
+      ? saved
+      : provider === agent.provider && id === otherApi.id
+        ? otherApi
+        : undefined
+  expect(chooseSearchModel(agent, saved.id, lookup).id).toBe(saved.id)
+  expect(chooseSearchModel(agent, undefined, lookup).id).toBe(agent.id)
+  expect(chooseSearchModel(agent, 'missing', lookup).id).toBe(agent.id)
+  expect(chooseSearchModel(agent, otherApi.id, lookup).id).toBe(agent.id)
+  expect(chooseSearchModel(agent, saved.id, lookup, 'keyless').id).toBe(agent.id)
+  expect(nativeSearchProviders()).toEqual(models.map((model) => model.provider))
 })
 
 it('takes Anthropic input tokens from the cumulative message_delta usage when it has them', () => {

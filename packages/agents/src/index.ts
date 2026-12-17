@@ -17,6 +17,11 @@ import {
 } from './credentials/subscription-login.ts'
 import { createCredentialStore } from './credentials/store.service.ts'
 import { listProviderCatalog } from './credentials/provider-catalog.ts'
+import { listProviderSearchModels } from './control-plane/search-model.repository.ts'
+import {
+  searchModelsByProvider,
+  setProviderSearchModel as writeProviderSearchModel,
+} from './control-plane/search-model.service.ts'
 import { listProviderCredentials } from './credentials/vault.repository.ts'
 import type { AgentEnv } from './env.ts'
 import type {
@@ -50,6 +55,7 @@ import type {
   AgentCatalog,
   CredentialProbe,
   ProviderCatalog,
+  ProviderSearchSetting,
 } from './protocol.ts'
 import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
 import { aggregateUsage } from './control-plane/workflows/usage-sync.service.ts'
@@ -257,6 +263,8 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   async providerCatalog(): Promise<ProviderCatalog> {
     const call = this.#call()
     const providers = listProviderCatalog()
+    const searchModels = searchModelsByProvider()
+    const stored = await listProviderSearchModels(call.db)
     const active = (await listProviderCredentials(call.db))
       .filter((credential) => credential.status === 'active')
       .map((credential) => credential.provider)
@@ -265,9 +273,18 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const fallback = withModels.filter((id) => connected.has(id)).sort()
     const preferred = this.env.DEFAULT_MODEL_PROVIDER
     return {
-      providers,
+      providers: providers.map((entry) => {
+        const choices = searchModels.get(entry.id)
+        if (!choices) return entry
+        return { ...entry, searchModels: choices, searchModel: stored.get(entry.id) ?? null }
+      }),
       defaultProvider: connected.has(preferred) ? preferred : (fallback[0] ?? null),
     }
+  }
+
+  /** Save or clear the model native web_search uses for one provider. */
+  async setProviderSearchModel(request: unknown): Promise<ProviderSearchSetting> {
+    return writeProviderSearchModel(this.#call().db, request)
   }
 
   /**

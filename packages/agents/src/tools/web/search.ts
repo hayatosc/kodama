@@ -89,6 +89,33 @@ export function searchRoute(
   )
 }
 
+/** Providers with a native web_search route. Derived from `ROUTES`, not a second list. */
+export function nativeSearchProviders(): string[] {
+  return [...new Set(ROUTES.map((route) => route.provider))]
+}
+
+/**
+ * The model that runs native web_search. A saved id is used only when it is still in the
+ * catalog and matches `searchRoute`; otherwise the agent's own model is used.
+ */
+export function chooseSearchModel<T extends SearchModel>(
+  agentModel: T,
+  configured: string | null | undefined,
+  lookup: (provider: string, id: string) => T | undefined,
+  mode: 'auto' | 'keyless' = 'auto',
+): T {
+  if (mode === 'keyless' || !configured) return agentModel
+  const candidate = lookup(agentModel.provider, configured)
+  if (
+    !candidate ||
+    candidate.provider !== agentModel.provider ||
+    candidate.id !== configured ||
+    !searchRoute(candidate, mode)
+  )
+    return agentModel
+  return candidate
+}
+
 export function requireSearchCredential(route: NativeRoute, kind: string): void {
   if (kind === 'api_key' || (route.provider === 'openai' && kind === 'oauth_subscription')) return
   throw new Error('unsupported_credential_kind')

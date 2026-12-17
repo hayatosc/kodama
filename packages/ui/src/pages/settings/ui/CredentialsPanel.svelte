@@ -33,6 +33,7 @@
   import { credentialReads } from '../model/settings-reads.js'
   import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
   import ReadFailed from './ReadFailed.svelte'
+  import SearchModelField from './SearchModelField.svelte'
   import SubscriptionLogin from './SubscriptionLogin.svelte'
   import type { createRegistrationIds } from '../model/registration-ids.js'
   import type { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
@@ -362,6 +363,15 @@
 
   {#if !customOpen && visible.some((entry) => entry.id === selected)}
     <section bind:this={detail} class="flex min-w-0 scroll-mt-4 flex-col gap-4">
+      {#if selectedEntry?.searchModels}
+        {#key selected}
+          <SearchModelField
+            provider={selected}
+            models={selectedEntry.searchModels}
+            current={selectedEntry.searchModel ?? null}
+          />
+        {/key}
+      {/if}
       <Card.Root>
         <Card.Header>
           <Card.Title>API キー</Card.Title>

@@ -147,6 +147,11 @@ const providerCatalogValue: ProviderCatalog = {
   ],
 }
 
+export const setProviderSearchModel = fn(
+  (request: { provider: string; searchModel: string | null }) =>
+    answer({ provider: request.provider, searchModel: request.searchModel }),
+)
+
 export const providerCatalog = fn(() => ({
   current: providerCatalogValue,
   error: undefined,
