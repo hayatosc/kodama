@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { CredentialStore } from '@earendil-works/pi-ai'
+import { defineExtension } from '@earendil-works/pi-durable'
 import type {
   Extension,
   Harness,
@@ -16,6 +17,7 @@ import { archivedEntryById } from '../memory/archive/reader.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import type { AgentSettings } from '../protocol.ts'
+import { statusTools } from '../tools/status.ts'
 import { artifactReadResult } from '../tools/artifacts.ts'
 import type { createCodeExecutor } from '../tools/code/execute.ts'
 import type { ContactAgent } from '../tools/contact.ts'
@@ -38,6 +40,7 @@ import {
   consumeMutationApproval,
   currentToolTrace,
   mutationResume,
+  wrapToolsWithPermissions,
   type PermissionDeps,
 } from './permissions.service.ts'
 import type { chatRecorder } from './runtime/chat-archive.ts'
@@ -124,6 +127,10 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
     [
       deps.mcpExtension,
       chatDiagnosticsExtension(deps.recordChat, deps.harness),
+      defineExtension({
+        name: 'kodama-status',
+        tools: wrapToolsWithPermissions(statusTools(deps.env, deps.permissions), deps.permissions),
+      }),
       createWorkingMemoryExtension(deps.workingMemory(), deps.harness, deps.permissions),
       toolGuardExtension(deps.refusal, deps.toolSettings, 'working'),
     ],

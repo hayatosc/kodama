@@ -79,7 +79,18 @@ export function toolRefusal(
   const policy = settings?.toolPolicy?.[name] ?? 'allow'
   if (policy === 'deny' || (kind === 'dedicated' && policy !== 'allow'))
     return `tool ${name} is denied by the agent's tool policy`
-  if (name === 'remember' && settings?.memoryPolicy.remember === false)
+  // A new listing tool must not bypass a restricted lookup tool.
+  const lookup =
+    name === 'memory_list' ? 'memory_search' : name === 'list_skills' ? 'skill_read' : undefined
+  if (lookup) {
+    const required = settings?.toolPolicy?.[lookup]
+    if (required === 'deny' || (required === 'ask' && policy !== 'ask'))
+      return `tool ${name} requires ${lookup} access`
+  }
+  if (
+    (name === 'remember' || name === 'memory_job_status') &&
+    settings?.memoryPolicy.remember === false
+  )
     return "remember is disabled by the agent's memory policy"
   return undefined
 }

@@ -5,7 +5,9 @@ import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
 import { searchHistory } from '../../memory/archive/history.ts'
 import type { HistoryResult } from '../../memory/archive/history.ts'
 import { isSkillName } from '../../memory/skills.ts'
-import { useSkill } from '../../memory/store/skills.service.ts'
+import { useSkill, visibleSkills } from '../../memory/store/skills.service.ts'
+import { promptRecords } from '../../memory/store/records.repository.ts'
+import { MEMORY_AGENT_NAME } from '../../memory/jobs.ts'
 import { appliedResult } from '../../memory/store/statements.repository.ts'
 import type { OperationResult } from '../../memory/store/statements.repository.ts'
 import { isTaskSlug } from '../../memory/tasks.ts'
@@ -16,7 +18,7 @@ import {
   writeTaskProgress,
 } from '../../memory/store/tasks.service.ts'
 import { updateLocalTasks } from '../../memory/working/always-loaded.service.ts'
-import { memoryDb, readableScopes } from '../../memory/store/db.ts'
+import { memoryDb, readableScopes, RECORD_KINDS } from '../../memory/store/db.ts'
 import { searchMemory } from '../../memory/store/search.service.ts'
 import { requestRemember } from '../../memory/working/remember.service.ts'
 import type { WorkingMemoryDeps } from '../../memory/working/deps.ts'
@@ -44,6 +46,57 @@ export function memorySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
       return { output: [{ type: 'text', text: lines }] }
     },
   })
+}
+
+export function memoryInspectionTools(deps: WorkingMemoryDeps): ToolRegistration[] {
+  return [
+    defineTool({
+      name: 'memory_list',
+      description:
+        'List up to ten high-priority active memories visible to this agent. Use memory_search for a specific topic.',
+      replay: 'safe',
+      parameters: Type.Object({}),
+      execute: async () => {
+        const scopes = readableScopes(deps.agentId(), await deps.sharedSpaces())
+        deps.checkToolCall?.()
+        const records = await promptRecords(
+          memoryDb(deps.env.MEMORY_DB),
+          deps.agentId(),
+          scopes,
+          scopes,
+          10,
+          RECORD_KINDS,
+        )
+        const memories = records.map(({ kind, content }) => ({ kind, content }))
+        return { output: [{ type: 'text', text: JSON.stringify({ memories }) }] }
+      },
+    }),
+    defineTool({
+      name: 'list_skills',
+      description:
+        'List currently visible skill names and descriptions. Use skill_read for the procedure.',
+      replay: 'safe',
+      parameters: Type.Object({}),
+      execute: async () => {
+        const skills = await visibleSkills(memoryDb(deps.env.MEMORY_DB), deps.agentId())
+        return { output: [{ type: 'text', text: JSON.stringify({ skills }) }] }
+      },
+    }),
+    defineTool({
+      name: 'memory_job_status',
+      description:
+        'Check this agent’s asynchronous remember job by jobId. Only a settled persisted outcome confirms a write. Do not poll in a tight loop.',
+      replay: 'safe',
+      parameters: Type.Object({ jobId: Type.String({ pattern: '^[a-f0-9]{64}$' }) }),
+      execute: async ({ jobId }) => {
+        const job = await deps.env.AGENTS.getByName(MEMORY_AGENT_NAME).jobStatus(
+          jobId,
+          deps.agentId(),
+        )
+        return { output: [{ type: 'text', text: JSON.stringify(job ?? { status: 'not_found' }) }] }
+      },
+    }),
+  ]
 }
 
 function formatHistory(result: HistoryResult): string {
@@ -118,7 +171,17 @@ export function rememberTool(
         return anchor.id
       })
       return {
-        output: [{ type: 'text', text: `accepted (job ${status.jobId})` }],
+        output: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              status: 'accepted',
+              jobId: status.jobId,
+              message:
+                'Asynchronous request only. Not necessarily searchable yet. Check memory_job_status before relying on persistence.',
+            }),
+          },
+        ],
         details: { jobId: status.jobId },
       }
     },

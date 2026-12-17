@@ -14,6 +14,7 @@ import type { PermissionDeps } from './permissions.service.ts'
 import {
   historySearchTool,
   memorySearchTool,
+  memoryInspectionTools,
   rememberTool,
   skillReadTool,
   taskReadTool,
@@ -59,6 +60,7 @@ export function createWorkingMemoryExtension(
     skillReadTool(deps),
     taskWriteTool(deps, harness),
     taskReadTool(deps),
+    ...memoryInspectionTools(deps),
   ]
   return defineExtension({
     name: 'kodama-memory',

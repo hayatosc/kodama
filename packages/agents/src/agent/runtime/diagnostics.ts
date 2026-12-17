@@ -13,15 +13,8 @@ import { isRegisteredTool } from '../../tools/index.ts'
 import type { LocalDb } from '../local-db/local.ts'
 import { recentChatSteps, unsettledChatIds, type RecordChat } from '../local-db/chat.repository.ts'
 import { getDeferredCall } from '../local-db/deferred.repository.ts'
+import { workingExtensionTools } from './tool-permissions.ts'
 
-const memoryTools = new Set([
-  'memory_search',
-  'history_search',
-  'remember',
-  'skill_read',
-  'task_write',
-  'task_read',
-])
 const toolErrors = new Set([
   'aborted',
   'blocked',
@@ -35,7 +28,7 @@ const toolErrors = new Set([
 
 // Unknown tool names and diagnostic messages can be arbitrary model output.
 function toolLabel(name: string) {
-  if (isRegisteredTool(name) || memoryTools.has(name)) return name
+  if (isRegisteredTool(name) || workingExtensionTools.has(name)) return name
   return name.startsWith('mcp_') ? 'mcp' : 'unknown'
 }
 

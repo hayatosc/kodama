@@ -1323,11 +1323,11 @@ export class Agent extends DurableObject<AgentEnv> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
   }
 
-  jobStatus(jobId: string): Promise<JobStatus | undefined> {
-    return this.onJobStatus(jobId)
+  jobStatus(jobId: string, rememberOwner?: string): Promise<JobStatus | undefined> {
+    return this.onJobStatus(jobId, rememberOwner)
   }
 
-  protected onJobStatus(_jobId: string): Promise<JobStatus | undefined> {
+  protected onJobStatus(_jobId: string, _rememberOwner?: string): Promise<JobStatus | undefined> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
   }
 

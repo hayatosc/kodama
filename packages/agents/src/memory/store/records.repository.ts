@@ -27,7 +27,7 @@ export async function promptRecords(
   scopes: readonly Scope[],
   readable: readonly Scope[],
   limit: number,
-  kinds: readonly ('fact' | 'instruction')[] = ['fact', 'instruction'],
+  kinds: readonly RecordKind[] = ['fact', 'instruction'],
 ): Promise<MemoryRecord[]> {
   if (scopes.length === 0 || kinds.length === 0 || limit <= 0) return []
   const rows = await queries.listPromptRecords.run(db, {

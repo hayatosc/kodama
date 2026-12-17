@@ -6,6 +6,22 @@ export function defaultToolPolicy(name: string): 'ask' | 'allow' {
   return name === 'create_agent' ? 'ask' : 'allow'
 }
 
+export const workingExtensionTools = new Set([
+  'runtime_info',
+  'get_usage',
+  'list_approvals',
+  'approval_status',
+  'memory_list',
+  'list_skills',
+  'memory_job_status',
+  'memory_search',
+  'history_search',
+  'remember',
+  'skill_read',
+  'task_write',
+  'task_read',
+])
+
 const priority = { allow: 0, auto: 1, ask: 2, deny: 3 }
 
 export function narrowToolPermissions(
