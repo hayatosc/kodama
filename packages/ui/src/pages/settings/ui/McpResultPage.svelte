@@ -99,7 +99,7 @@
       {/if}
       <div class="flex flex-wrap gap-2">
         <a
-          href={resolve(`/(workspace)${settingsHash({ section: 'mcp' })}`)}
+          href={resolve(settingsHash({ section: 'mcp' }))}
           class={buttonVariants({ variant: 'primary' })}
         >
           MCP 設定を開く

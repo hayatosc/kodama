@@ -354,15 +354,16 @@
   async function openSettings(route: SettingsRoute = {}): Promise<void> {
     await Promise.all(Array.from(editors.values(), (editor) => editor.settle()))
     const hash = settingsHash(route)
-    const target =
+    await goto(
       page.route.id === '/(workspace)/agents/[id]' && page.params.id
         ? resolve(`/(workspace)/agents/[id]${hash}`, { id: page.params.id })
-        : resolve(`/(workspace)${hash}`)
-    await goto(target, {
-      reset: false,
-      state: { settingsOpened: true },
-      persistState: true,
-    })
+        : resolve(hash),
+      {
+        reset: false,
+        state: { settingsOpened: true },
+        persistState: true,
+      },
+    )
   }
 
   function choose(agentId: string | undefined): void {

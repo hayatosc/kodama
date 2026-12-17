@@ -59,7 +59,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
     const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav
-      .getByRole('button')
+      .getByRole('link')
       .filter({ hasText: DISPLAY_NAME })
       .filter({ hasNotText: 'メイン' })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })

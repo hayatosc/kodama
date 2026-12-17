@@ -61,7 +61,7 @@ test.describe
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'メイン' })
     const probeSidebarButton = sidebarNav
-      .getByRole('button')
+      .getByRole('link')
       .filter({ hasText: DISPLAY_NAME })
       .filter({ hasNotText: 'メイン' })
     const kodamaMainButton = page.locator('a[data-agent-id]').filter({ hasText: 'メイン' }).first()

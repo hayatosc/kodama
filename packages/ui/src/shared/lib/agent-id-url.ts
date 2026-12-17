@@ -55,7 +55,3 @@ export function decodeAgentId(token: string): string | undefined {
   const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
   return UUID_V7_PATTERN.test(uuid) ? uuid : undefined
 }
-
-export function agentPath(agentId: string): `/agents/${string}` {
-  return `/agents/${encodeAgentId(agentId)}`
-}

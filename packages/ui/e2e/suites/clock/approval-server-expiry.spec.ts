@@ -45,7 +45,7 @@ test.describe.serial('5. Conversation - approvals (server clock seam)', () => {
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav
-      .getByRole('button')
+      .getByRole('link')
       .filter({ hasText: DISPLAY_NAME })
       .filter({ hasNotText: 'メイン' })
     const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
@@ -186,7 +186,7 @@ test.describe.serial('5. Conversation - approvals (server clock seam)', () => {
       const cardB = freshPage.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
       const probeSidebarButtonB = freshPage
         .getByRole('navigation', { name: 'エージェント' })
-        .getByRole('button')
+        .getByRole('link')
         .filter({ hasText: DISPLAY_NAME })
         .filter({ hasNotText: 'メイン' })
       await freshPage.goto('/')

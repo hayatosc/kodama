@@ -69,9 +69,7 @@
                     `/(workspace)/agents/[id]${settingsHash({ section: 'agents', agentId: agent.agentId })}`,
                     { id: page.params.id },
                   )
-                : resolve(
-                    `/(workspace)${settingsHash({ section: 'agents', agentId: agent.agentId })}`,
-                  )}
+                : resolve(settingsHash({ section: 'agents', agentId: agent.agentId }))}
               onclick={(event) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
                 event.preventDefault()

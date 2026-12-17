@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { agentPath, decodeAgentId, encodeAgentId } from './agent-id-url.js'
+import { decodeAgentId, encodeAgentId } from './agent-id-url.js'
 
 const AGENT_ID = '0195a3f1-7c2b-7d4e-8f12-3456789abcde'
 const UPPER_AGENT_ID = AGENT_ID.toUpperCase()
@@ -11,7 +11,6 @@ describe('agent-id-url', () => {
     expect(encoded).toMatch(/^[A-Za-z0-9_-]{22}$/)
     expect(decodeAgentId(encoded)).toBe(AGENT_ID)
     expect(encodeAgentId(UPPER_AGENT_ID)).toBe(encoded)
-    expect(agentPath(AGENT_ID)).toBe(`/agents/${encoded}`)
   })
 
   it('rejects non-UUIDv7 inputs on encode', () => {
