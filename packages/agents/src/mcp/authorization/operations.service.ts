@@ -2,6 +2,7 @@ import * as v from 'valibot'
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { mcpEndpoint } from '../connection/transport.ts'
+import { guardMcpRevision } from '../registration/catalog.repository.ts'
 import { mcpServer } from '../registration/catalog.service.ts'
 import { findMcpRequestById } from '../registration/requests.repository.ts'
 import {
@@ -17,15 +18,22 @@ import {
   listExpiredMcpOAuthTransactions,
   listMcpOAuthTransactionsByServer,
 } from './oauth.repository.ts'
-import { completeMcpOAuth, configureMcpOAuthClient, startMcpOAuth } from './oauth.service.ts'
+import {
+  completeMcpOAuth,
+  configureMcpOAuthClient,
+  prepareMcpOAuth,
+  startMcpOAuth,
+} from './oauth.service.ts'
 import { listMcpServerCredentials } from './vault.repository.ts'
 import { eraseMcpSecretStatement, mcpSecretInsert, mcpToken } from './vault.service.ts'
 
 const id = v.pipe(v.string(), v.uuid())
+const expectedRevision = v.optional(v.pipe(v.number(), v.integer(), v.minValue(1)))
 const nonce = v.pipe(v.string(), v.minLength(32), v.maxLength(256))
 const schema = v.variant('operation', [
   v.strictObject({
-    operation: v.picklist(['begin', 'begin-loopback']),
+    operation: v.picklist(['begin', 'begin-loopback', 'prepare']),
+    expectedRevision,
     loopbackRedirectUri: v.optional(v.string()),
     requestId: v.optional(id),
     serverId: id,
@@ -45,6 +53,7 @@ const schema = v.variant('operation', [
   }),
   v.strictObject({
     operation: v.picklist(['client', 'client-loopback']),
+    expectedRevision,
     serverId: id,
     client: mcpClientSchema,
     secret: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(16_384))),
@@ -53,6 +62,7 @@ const schema = v.variant('operation', [
   v.strictObject({ operation: v.literal('metadata') }),
   v.strictObject({
     operation: v.literal('initial-token'),
+    expectedRevision,
     serverId: id,
     issuer: v.string(),
     registrationEndpoint: v.string(),
@@ -84,7 +94,7 @@ export async function manageMcpOAuth(
     case 'metadata':
       return mcpClientDocument(origin)
     case 'initial-token': {
-      await mcpServer(db, input.serverId)
+      const server = await mcpServer(db, input.serverId, input.expectedRevision)
       mcpEndpoint(input.issuer)
       mcpOAuthEndpoint(input.registrationEndpoint)
       const envelope = await mcpSecretInsert(
@@ -100,7 +110,7 @@ export async function manageMcpOAuth(
         }),
         Date.now(),
       )
-      await envelope.statement.run()
+      await runBatch(db, [guardMcpRevision(db, server), envelope.statement])
       return { credentialId: envelope.credentialId }
     }
     case 'attach': {
@@ -122,13 +132,16 @@ export async function manageMcpOAuth(
       if (attachedChanges === 0) throw new Error('mcp_registration_expired')
       return { status: 'completed', requestId: input.requestId, credentialId: input.credentialId }
     }
+    case 'prepare':
     case 'begin':
     case 'begin-loopback': {
       if (input.operation === 'begin-loopback') mcpLoopbackRedirect(input.loopbackRedirectUri ?? '')
       else if (input.loopbackRedirectUri !== undefined) throw new Error('mcp_redirect_invalid')
+      let revision = input.expectedRevision
       if (input.requestId) {
         const request = await findMcpRequestById(db, input.requestId)
-        const server = await mcpServer(db, input.serverId)
+        const server = await mcpServer(db, input.serverId, revision)
+        revision = server.revision
         if (
           !request ||
           request.serverId !== server.serverId ||
@@ -138,7 +151,8 @@ export async function manageMcpOAuth(
         )
           throw new Error('mcp_registration_expired')
       }
-      return startMcpOAuth(
+      const begin = input.operation === 'prepare' ? prepareMcpOAuth : startMcpOAuth
+      return begin(
         db,
         kek,
         origin,
@@ -150,6 +164,7 @@ export async function manageMcpOAuth(
         Date.now(),
         input.requestId,
         input.loopbackRedirectUri,
+        revision,
       )
     }
     case 'complete':
@@ -171,7 +186,15 @@ export async function manageMcpOAuth(
       if (input.operation === 'client-loopback') mcpLoopbackRedirect(input.client.redirectUri)
       else if (input.client.redirectUri !== mcpClientDocument(origin).redirect_uris[0])
         throw new Error('mcp_redirect_invalid')
-      return configureMcpOAuthClient(db, kek, input.serverId, input.client, input.secret)
+      return configureMcpOAuthClient(
+        db,
+        kek,
+        input.serverId,
+        input.client,
+        input.secret,
+        Date.now(),
+        input.expectedRevision,
+      )
     }
     case 'status': {
       await mcpServer(db, input.serverId)

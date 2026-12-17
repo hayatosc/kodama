@@ -1,8 +1,7 @@
 import * as v from 'valibot'
 import { oauthTokenExpiry } from '../../lib/oauth-token-expiry.ts'
 import {
-  MCP_INITIALIZE_PARAMS,
-  MCP_REQUEST_HEADERS,
+  probeMcpAuthorization,
   closeMcpSession,
   mcpEndpoint,
   validMcpSessionId,
@@ -40,7 +39,21 @@ const endpoint = v.pipe(
   }),
 )
 const stringList = v.array(v.string())
-const resourceSchema = v.looseObject({ resource: https, authorization_servers: v.array(https) })
+const resourceSchema = v.looseObject({
+  resource: https,
+  authorization_servers: v.array(https),
+  scopes_supported: v.optional(stringList),
+})
+
+export function matchesMcpResource(endpoint: string, resource: string): boolean {
+  const { origin } = new URL(endpoint)
+  return resource === endpoint || resource === origin || resource === `${origin}/`
+}
+
+function issuerIdentifier(value: string): string {
+  // Google's resource document lists the site URL, not its OIDC issuer identifier.
+  return value === 'https://accounts.google.com/' ? 'https://accounts.google.com' : value
+}
 const metadataSchema = v.looseObject({
   issuer: https,
   authorization_endpoint: endpoint,
@@ -136,7 +149,16 @@ function bearerParameters(header: string) {
   return parameters
 }
 
-export async function discoverMcpOAuth(
+export async function discoverMcpOAuth(...args: Parameters<typeof discoverMcpOptions>) {
+  const options = await discoverMcpOptions(...args)
+  if ('setup' in options)
+    throw new Error(
+      options.setup === 'public' ? 'mcp_public_available' : 'mcp_issuer_selection_required',
+    )
+  return options
+}
+
+export async function discoverMcpOptions(
   endpoint: string,
   selectedIssuer: string | undefined,
   signal: AbortSignal,
@@ -145,18 +167,7 @@ export async function discoverMcpOAuth(
   const resourceUrl = new URL(mcpEndpoint(endpoint))
   try {
     bounded.throwIfAborted()
-    const challenge = await fetch(resourceUrl.href, {
-      method: 'POST',
-      redirect: 'error',
-      signal: bounded,
-      headers: MCP_REQUEST_HEADERS,
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: MCP_INITIALIZE_PARAMS,
-      }),
-    })
+    const challenge = await probeMcpAuthorization(resourceUrl.href, bounded)
     const header = challenge.headers.get('WWW-Authenticate')
     await challenge.body?.cancel().catch(() => undefined)
     const sessionId = challenge.headers.get('MCP-Session-Id')
@@ -184,13 +195,14 @@ export async function discoverMcpOAuth(
         break
       }
     }
-    if (!resource || resource.resource !== resourceUrl.href)
+    if (!resource && challenge.ok && !hint) return { setup: 'public' as const }
+    if (!resource || !matchesMcpResource(resourceUrl.href, resource.resource))
       throw new Error('mcp_resource_mismatch')
-    const issuer =
-      selectedIssuer ??
-      (resource.authorization_servers.length === 1 ? resource.authorization_servers[0] : undefined)
-    if (!issuer || !resource.authorization_servers.includes(issuer))
-      throw new Error('mcp_issuer_selection_required')
+    const issuers = [...new Set(resource.authorization_servers.map(issuerIdentifier))]
+    if (!selectedIssuer && issuers.length > 1)
+      return { setup: 'issuer' as const, issuers, publicAvailable: challenge.ok }
+    const issuer = selectedIssuer ? issuerIdentifier(selectedIssuer) : issuers[0]
+    if (!issuer || !issuers.includes(issuer)) throw new Error('mcp_issuer_selection_required')
     const base = new URL(issuer)
     const suffix = base.pathname === '/' ? '' : base.pathname
     const locations = [
@@ -209,7 +221,11 @@ export async function discoverMcpOAuth(
         !server.grant_types_supported.includes('authorization_code')
       )
         throw new Error('mcp_oauth_unsupported')
-      return { resource: resource.resource, metadata: server, challengedScope }
+      return {
+        resource: resource.resource,
+        metadata: server,
+        challengedScope: challengedScope ?? resource.scopes_supported?.join(' '),
+      }
     }
     throw new Error('mcp_auth_discovery_failed')
   } catch (error) {
@@ -323,7 +339,13 @@ export async function exchangeMcpToken(
     const expiresAt =
       token.expires_in === undefined ? null : oauthTokenExpiry(startedAt, token.expires_in)
     if (expiresAt === undefined) throw new Error('mcp_auth_outcome_unknown')
-    return { ...token, expiresAt }
+    // GitHub and Slack return comma-delimited grants instead of RFC 6749 spaces.
+    const scope =
+      client.issuer === 'https://github.com/login/oauth' ||
+      client.issuer === 'https://mcp.slack.com'
+        ? token.scope?.replaceAll(',', ' ')
+        : token.scope
+    return { ...token, scope, expiresAt }
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('mcp_')) throw error
     throw new Error('mcp_auth_outcome_unknown')

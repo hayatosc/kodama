@@ -6,6 +6,7 @@
     MCP_CREDENTIAL_KIND_WORDS,
     type McpServerCredential,
   } from '#shared/lib/mcp.js'
+  import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
@@ -17,6 +18,7 @@
   import * as Table from '#shared/ui/table/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
+    deleteMcpServer,
     disconnectMcpCredential,
     mcpCatalog,
     mcpServerDetail,
@@ -33,8 +35,10 @@
   let {
     serverId,
     onchanged,
+    ondeleted,
   }: {
     serverId: string
+    ondeleted: () => void
     onchanged: () => Promise<void> | void
   } = $props()
 
@@ -50,6 +54,9 @@
   let connectOpen = $state(false)
   let toggling = $state(false)
   let savingMeta = $state(false)
+  let removing = $state(false)
+  let confirmMove = $state(false)
+  let draftRevision = 0
   let discovering = $state(false)
   let syncingSelection = $state(false)
   let disconnectingId: string | undefined = $state()
@@ -73,8 +80,10 @@
       if (sig === syncedSignature) return
       syncedSignature = sig
 
-      if (data.server.serverId !== loadedServerId) {
+      if (data.server.serverId !== loadedServerId || data.server.revision !== draftRevision) {
         loadedServerId = data.server.serverId
+        draftRevision = data.server.revision
+        confirmMove = false
         connectOpen = false
         baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
         editName = data.server.name
@@ -120,6 +129,7 @@
     try {
       const updated = await updateMcpServer({
         serverId,
+        expectedRevision: server.revision,
         enabled: !server.enabled,
       })
       await refreshAll()
@@ -144,14 +154,43 @@
     }
   }
 
-  async function submitMetadata(event: SubmitEvent): Promise<void> {
+  async function removeServer(expectedRevision: number): Promise<void> {
+    if (removing || savingMeta) return
+    removing = true
+    try {
+      await deleteMcpServer({ serverId, expectedRevision })
+      ondeleted()
+    } catch (error) {
+      toastMcpFailure(
+        {
+          refused: 'MCP サーバーを削除できませんでした',
+          unknown: 'MCP サーバーを削除できたか分かりません',
+        },
+        error,
+      )
+      await Promise.allSettled([onchanged(), refreshAll()])
+      return
+    } finally {
+      removing = false
+    }
+    await Promise.allSettled([onchanged()])
+    toast('MCP サーバーを削除しました', { variant: 'success', duration: 4000 })
+  }
+
+  function submitMetadata(event: SubmitEvent): void {
     event.preventDefault()
-    if (savingMeta) return
+    if (editEndpoint.trim() !== baseMeta.endpoint) confirmMove = true
+    else void saveMetadata()
+  }
+
+  async function saveMetadata(): Promise<void> {
+    if (savingMeta || removing) return
     const targetServerId = serverId
     savingMeta = true
     try {
       const updated = await updateMcpServer({
         serverId: targetServerId,
+        expectedRevision: draftRevision,
         name: editName.trim(),
         endpoint: editEndpoint.trim(),
       })
@@ -383,7 +422,7 @@
 
       <div class="flex flex-wrap items-center gap-2">
         <Button type="button" onclick={() => (connectOpen = true)}>
-          {hasActiveCredential ? 'OAuth で再接続' : 'OAuth で接続'}
+          {hasActiveCredential ? '再接続' : '接続'}
         </Button>
         <Button
           type="button"
@@ -393,6 +432,28 @@
         >
           {server.enabled ? 'サーバーを無効化' : 'サーバーを有効化'}
         </Button>
+        <AlertDialog.Root>
+          <AlertDialog.Trigger
+            variant="destructive"
+            disabled={removing || savingMeta || toggling || discovering || syncingSelection}
+            >サーバーを削除</AlertDialog.Trigger
+          >
+          <AlertDialog.Content>
+            <AlertDialog.Header>
+              <AlertDialog.Title>「{server.name}」を削除しますか？</AlertDialog.Title>
+              <AlertDialog.Description>
+                {server.endpoint} の登録、保存済みの認証情報、全エージェントへのツール割り当てを削除します。元に戻せません。外部サービス側の認可は別途取り消してください。
+              </AlertDialog.Description>
+            </AlertDialog.Header>
+            <AlertDialog.Footer>
+              <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+              <AlertDialog.Action
+                variant="destructive"
+                onclick={() => void removeServer(server.revision)}>削除する</AlertDialog.Action
+              >
+            </AlertDialog.Footer>
+          </AlertDialog.Content>
+        </AlertDialog.Root>
       </div>
     </header>
 
@@ -404,13 +465,16 @@
         </Card.Description>
       </Card.Header>
       <Card.Content>
-        <form
-          class="flex flex-col gap-4 sm:flex-row sm:items-end"
-          onsubmit={(event) => void submitMetadata(event)}
-        >
+        <form class="flex flex-col gap-4 sm:flex-row sm:items-end" onsubmit={submitMetadata}>
           <Field.Root class="sm:w-48">
             <Field.Label>表示名</Field.Label>
-            <Input name="editName" required bind:value={editName} readonly={savingMeta} />
+            <Input
+              name="editName"
+              required
+              maxlength={128}
+              bind:value={editName}
+              readonly={savingMeta}
+            />
           </Field.Root>
           <Field.Root class="flex-1">
             <Field.Label>エンドポイント URL</Field.Label>
@@ -425,10 +489,30 @@
               readonly={savingMeta}
             />
           </Field.Root>
-          <Button type="submit" variant="secondary" disabled={savingMeta}>
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={savingMeta || removing || !editName.trim() || !editEndpoint.trim()}
+          >
             {savingMeta ? '保存中…' : '保存'}
           </Button>
         </form>
+        <AlertDialog.Root bind:open={confirmMove}>
+          <AlertDialog.Content>
+            <AlertDialog.Header>
+              <AlertDialog.Title>接続先を変更しますか？</AlertDialog.Title>
+              <AlertDialog.Description>
+                接続先を {editEndpoint.trim()} に変更すると、以前の認証情報とツールの割り当てが削除されます。変更後は再接続してください。
+              </AlertDialog.Description>
+            </AlertDialog.Header>
+            <AlertDialog.Footer>
+              <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
+              <AlertDialog.Action variant="destructive" onclick={() => void saveMetadata()}
+                >接続先を変更</AlertDialog.Action
+              >
+            </AlertDialog.Footer>
+          </AlertDialog.Content>
+        </AlertDialog.Root>
       </Card.Content>
     </Card.Root>
 
@@ -437,14 +521,14 @@
         <Card.Title>認証状態</Card.Title>
         <Card.Description>
           暗号化して保管されている認証資格情報の状態です。接続または再接続は上の「{hasActiveCredential
-            ? 'OAuth で再接続'
-            : 'OAuth で接続'}」から行えます。
+            ? '再接続'
+            : '接続'}」から行えます。
         </Card.Description>
       </Card.Header>
       <Card.Content>
         {#if data.credentials.length === 0}
           <p class="text-sm text-muted-foreground">
-            登録済みの認証情報はありません。「OAuth で接続」から接続してください。
+            登録済みの認証情報はありません。「接続」から接続方法を選んでください。
           </p>
         {:else}
           <Table.Root label="登録済みの MCP 認証情報">

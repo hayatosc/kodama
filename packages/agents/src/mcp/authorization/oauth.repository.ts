@@ -1,5 +1,6 @@
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { prepareQuery, runChanges } from '../../lib/reylo.ts'
+import { guardMcpRevision } from '../registration/catalog.repository.ts'
 import { queries } from './queries/index.ts'
 
 export async function findMcpOAuthClient(
@@ -29,6 +30,7 @@ export function upsertMcpOAuthClientStatement(
 export async function insertMcpOAuthClientRegistering(
   db: ManagementDb,
   params: {
+    revision: number
     registrationId: string
     serverId: string
     issuer: string
@@ -36,7 +38,10 @@ export async function insertMcpOAuthClientRegistering(
     createdAt: number
   },
 ): Promise<void> {
-  await queries.insertMcpOauthClientRegistering.run(db, params)
+  await db.batch([
+    guardMcpRevision(db, params),
+    prepareQuery(db, queries.insertMcpOauthClientRegistering, params),
+  ])
 }
 
 export async function deleteRegisteringMcpOAuthClient(db: ManagementDb, registrationId: string) {

@@ -7,7 +7,8 @@ const agentWorker = defineWorker({
   name: 'kodama-agents',
   entrypoint,
   compatibilityDate: '2026-12-07',
-  compatibilityFlags: ['global_fetch_strictly_public'],
+  // MCP requests must reject redirects before credentials can leave their bound endpoint.
+  compatibilityFlags: ['global_fetch_strictly_public', 'fetch_redirect_error'],
   exports: {
     Agent: exports.durableObject({ storage: 'sqlite' }),
   },

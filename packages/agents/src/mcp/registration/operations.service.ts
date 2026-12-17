@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
+import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { mcpUiOrigin } from '../authorization/oauth-http.ts'
@@ -10,7 +11,9 @@ import { mcpEndpoint } from '../connection/transport.ts'
 import {
   commitMcpServerStateStatement,
   commitMcpSyncPolicyStatement,
+  findMcpServerByEndpoint,
   listMcpAssignmentAgentIds,
+  listMcpConfigUsers,
   updateMcpServerStatement,
 } from './catalog.repository.ts'
 import {
@@ -19,7 +22,13 @@ import {
   mcpServer,
   registerMcpCatalog,
 } from './catalog.service.ts'
-import { assignMcp, discoverMcp, notifyMcpAssignments, unassignMcp } from './servers.service.ts'
+import {
+  assignMcp,
+  discoverMcp,
+  notifyMcpAssignments,
+  prepareMcpReset,
+  unassignMcp,
+} from './servers.service.ts'
 import {
   applyServerSyncPolicyToActiveAgents,
   reconcileDisabledServerBeforeEnable,
@@ -31,13 +40,21 @@ export { unassignMcp }
 const id = v.pipe(v.string(), v.uuid())
 const name = v.pipe(v.string(), v.minLength(1), v.maxLength(128))
 const endpoint = v.pipe(v.string(), v.transform(mcpEndpoint))
+const revision = v.pipe(v.number(), v.integer(), v.minValue(1))
+const expectedRevision = v.optional(revision)
 const requestSchema = v.variant('operation', [
   v.strictObject({ operation: v.literal('add'), name, endpoint }),
   v.strictObject({ operation: v.literal('list') }),
   v.strictObject({ operation: v.literal('status'), serverId: id }),
   v.strictObject({ operation: v.literal('connect'), serverId: id }),
   v.strictObject({
+    operation: v.literal('delete'),
+    serverId: id,
+    expectedRevision: revision,
+  }),
+  v.strictObject({
     operation: v.literal('update'),
+    expectedRevision,
     serverId: id,
     name: v.optional(name),
     endpoint: v.optional(endpoint),
@@ -66,9 +83,11 @@ const requestSchema = v.variant('operation', [
   }),
   v.strictObject({
     operation: v.literal('bearer'),
+    expectedRevision,
     serverId: id,
     secret: v.pipe(v.string(), v.minLength(1), v.maxLength(16_384)),
   }),
+  v.strictObject({ operation: v.literal('public'), serverId: id, expectedRevision: revision }),
   v.strictObject({ operation: v.literal('disconnect'), serverId: id, credentialId: id }),
 ])
 
@@ -76,6 +95,50 @@ export function mcpConnectLink(origin: string, serverId: string) {
   const url = new URL('/auth/mcp/connect', mcpUiOrigin(origin))
   url.searchParams.set('server', serverId)
   return { status: 'awaiting_owner_auth', url: url.href }
+}
+
+async function commitServerChange(
+  call: ManagementCall,
+  server: Awaited<ReturnType<typeof mcpServer>>,
+  change: 'delete' | 'move' | 'update',
+  statements: D1PreparedStatement[],
+) {
+  const fence = commitMcpServerStateStatement(call.db, {
+    operationId: uuidv7(),
+    serverId: server.serverId,
+    revision: server.revision,
+    catalogVersion: server.catalogVersion,
+    createdAt: call.now,
+  })
+  if (change === 'update') {
+    await runBatch(call.db, [fence, ...statements])
+    return notifyMcpAssignments(call, server.serverId)
+  }
+  // Disconnecting a credential drops assignments, but its tools can remain in desired configs.
+  let users = await listMcpConfigUsers(call.db, server.serverId)
+  for (let attempt = 0; ; attempt++) {
+    let reset
+    try {
+      reset = await prepareMcpReset(call, server.serverId, change === 'delete', users)
+      await runBatch(call.db, [fence, ...reset.statements, ...statements])
+    } catch (error) {
+      const message = errorText(error)
+      if (change === 'move' && /UNIQUE constraint failed: mcp_servers\.endpoint\b/u.test(message))
+        throw new Error('mcp_endpoint_in_use')
+      if (!/mcp_commit_authorized|mcp_agent_unavailable|mcp_agent_config_missing/u.test(message))
+        throw error
+      // Retry only a shrinking selection. Keep the same server fence and never
+      // include a newly assigned agent in an already confirmed reset.
+      if (attempt > 0) throw new Error('mcp_server_changed')
+      const current = await listMcpConfigUsers(call.db, server.serverId)
+      const original = new Set(users.map((user) => user.agentId))
+      if (current.length >= users.length || current.some((user) => !original.has(user.agentId)))
+        throw new Error('mcp_server_changed')
+      users = current
+      continue
+    }
+    return reset.apply()
+  }
 }
 
 export async function manageMcp(call: ManagementCall, kek: string, origin: string, value: unknown) {
@@ -100,8 +163,17 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
       return assignMcp(call, kek, input)
     case 'sync':
       return syncMcpServer(call, kek, input)
+    case 'public':
+      return putMcpBearer(call.db, kek, input.serverId, null, call.now, input.expectedRevision)
     case 'bearer':
-      return putMcpBearer(call.db, kek, input.serverId, input.secret, call.now)
+      return putMcpBearer(
+        call.db,
+        kek,
+        input.serverId,
+        input.secret,
+        call.now,
+        input.expectedRevision,
+      )
     case 'disconnect': {
       const recipients = await listMcpAssignmentAgentIds(call.db, input.credentialId)
       const result = await disconnectMcp(call.db, kek, input.serverId, input.credentialId)
@@ -114,9 +186,27 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
     }
     case 'unassign':
       return unassignMcp(call, input.agentId, input.serverId)
+    case 'delete': {
+      const server = await mcpServer(call.db, input.serverId, input.expectedRevision)
+      await commitServerChange(call, server, 'delete', [
+        auditStatement(call.db, {
+          opId: uuidv7(),
+          at: call.now,
+          source: call.source,
+          action: 'mcp.delete',
+          targetKind: 'system',
+          targetId: server.serverId,
+          detail: { origin: 'rpc', revision: server.revision },
+        }),
+      ])
+      return { serverId: server.serverId, status: 'deleted' as const }
+    }
     case 'update': {
-      const server = await mcpServer(call.db, input.serverId)
-      const moved = input.endpoint !== undefined && input.endpoint !== server.endpoint
+      const server = await mcpServer(call.db, input.serverId, input.expectedRevision)
+      const endpoint = input.endpoint ?? server.endpoint
+      const moved = endpoint !== server.endpoint
+      if (moved && (await findMcpServerByEndpoint(call.db, endpoint)))
+        throw new Error('mcp_endpoint_in_use')
       if (input.enabled && (moved || !server.catalogDigest))
         throw new Error('mcp_discovery_required')
       const enablingFromDisabled = !moved && input.enabled === true && !server.enabled
@@ -124,15 +214,7 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
       if (reenablingSynced) {
         await reconcileDisabledServerBeforeEnable(call, server)
       }
-      const commitNow = Date.now()
-      await runBatch(call.db, [
-        commitMcpServerStateStatement(call.db, {
-          operationId: uuidv7(),
-          serverId: server.serverId,
-          revision: server.revision,
-          catalogVersion: server.catalogVersion,
-          createdAt: commitNow,
-        }),
+      await commitServerChange(call, server, moved ? 'move' : 'update', [
         ...(enablingFromDisabled
           ? [
               commitMcpSyncPolicyStatement(call.db, {
@@ -143,13 +225,13 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
                 requireEnabled: false,
                 requireSyncEnabled: server.syncEnabled,
                 expectedCatalogVersion: server.catalogVersion,
-                createdAt: commitNow,
+                createdAt: Date.now(),
               }),
             ]
           : []),
         updateMcpServerStatement(call.db, {
           name: input.name ?? server.name,
-          endpoint: input.endpoint ?? server.endpoint,
+          endpoint,
           enabled: moved ? false : (input.enabled ?? server.enabled),
           explicitlyDisabled: input.enabled === undefined ? null : Number(!input.enabled),
           revision: server.revision + (moved ? 1 : 0),
@@ -170,7 +252,6 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
           detail: { origin: 'rpc', endpointChanged: moved },
         }),
       ])
-      await notifyMcpAssignments(call, server.serverId)
       const updated = await mcpServer(call.db, server.serverId)
       if (input.enabled === true && updated.enabled && updated.syncEnabled) {
         try {

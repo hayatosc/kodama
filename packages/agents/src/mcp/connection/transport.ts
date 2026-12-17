@@ -24,8 +24,48 @@ export function mcpEndpoint(input: string): string {
   return url.href
 }
 
+const MODERN_PROTOCOL = '2026-07-28'
+const legacyVersions = new Set([MCP_PROTOCOL, '2025-06-18', '2025-03-26'])
+const modernMetadata = {
+  'io.modelcontextprotocol/protocolVersion': MODERN_PROTOCOL,
+  'io.modelcontextprotocol/clientInfo': MCP_INITIALIZE_PARAMS.clientInfo,
+  'io.modelcontextprotocol/clientCapabilities': MCP_INITIALIZE_PARAMS.capabilities,
+}
+
+function initializeRejected(status: number) {
+  return status === 400 || status === 404 || status === 405
+}
+
+export async function probeMcpAuthorization(endpoint: string, signal: AbortSignal) {
+  const probe = (modern: boolean) =>
+    fetch(endpoint, {
+      method: 'POST',
+      redirect: 'error',
+      signal,
+      headers: modern
+        ? {
+            ...MCP_REQUEST_HEADERS,
+            'MCP-Protocol-Version': MODERN_PROTOCOL,
+            'Mcp-Method': 'server/discover',
+          }
+        : MCP_REQUEST_HEADERS,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: modern ? 'server/discover' : 'initialize',
+        params: modern ? { _meta: modernMetadata } : MCP_INITIALIZE_PARAMS,
+      }),
+    })
+  const response = await probe(false)
+  if (!initializeRejected(response.status) || response.headers.has('WWW-Authenticate'))
+    return response
+  await response.body?.cancel().catch(() => undefined)
+  return probe(true)
+}
+
 interface McpSession {
   endpoint: string
+  protocol?: string
   sessionId?: string
   serverIcons?: readonly unknown[]
   nextId: number
@@ -40,7 +80,7 @@ export type McpAuthorization = (
   purpose: McpAuthorizationPurpose,
 ) => Promise<
   | {
-      access: string
+      access: string | null
       expiresAt: number | null
       revision: number
       onAuthenticationFailure?: (failure: string, revision: number) => Promise<void>
@@ -51,7 +91,7 @@ export type McpAuthorization = (
 function setMcpBearer(headers: Headers, token: Awaited<ReturnType<McpAuthorization>>) {
   if (token === undefined) return
   if (token.expiresAt !== null && token.expiresAt <= Date.now()) throw new Error('mcp_unavailable')
-  headers.set('Authorization', `Bearer ${token.access}`)
+  if (token.access !== null) headers.set('Authorization', `Bearer ${token.access}`)
 }
 
 export function validMcpSessionId(value: string | null): value is string {
@@ -66,20 +106,47 @@ export async function openMcpSession(
   const session: McpSession = { endpoint: mcpEndpoint(endpoint), nextId: 1, stale: false, bytes: 0 }
   const initialization = AbortSignal.any([signal, AbortSignal.timeout(5_000)])
   try {
-    const result = await mcpRequest(
-      session,
-      'initialize',
-      MCP_INITIALIZE_PARAMS,
-      authorize,
-      initialization,
-    )
+    let result: unknown
+    try {
+      result = await mcpRequest(
+        session,
+        'initialize',
+        MCP_INITIALIZE_PARAMS,
+        authorize,
+        initialization,
+      )
+    } catch (error) {
+      // Only negotiation may try another protocol. Never replay a tool request.
+      if (
+        session.sessionId ||
+        !(error instanceof Error) ||
+        !['mcp_initialize_rejected', 'mcp_remote_error'].includes(error.message)
+      )
+        throw error
+      session.protocol = MODERN_PROTOCOL
+      const discovery = await mcpRequest(session, 'server/discover', {}, authorize, initialization)
+      if (
+        !isRecord(discovery) ||
+        !Array.isArray(discovery.supportedVersions) ||
+        !discovery.supportedVersions.includes(MODERN_PROTOCOL) ||
+        !isRecord(discovery.capabilities) ||
+        !discovery.capabilities.tools
+      )
+        throw new Error('mcp_protocol_unsupported')
+      const info =
+        isRecord(discovery._meta) && discovery._meta['io.modelcontextprotocol/serverInfo']
+      if (isRecord(info) && Array.isArray(info.icons)) session.serverIcons = info.icons
+      return session
+    }
     if (
       !isRecord(result) ||
-      result.protocolVersion !== MCP_PROTOCOL ||
+      typeof result.protocolVersion !== 'string' ||
+      !legacyVersions.has(result.protocolVersion) ||
       !isRecord(result.capabilities) ||
       !result.capabilities.tools
     )
       throw new Error('mcp_protocol_unsupported')
+    session.protocol = result.protocolVersion
     if (isRecord(result.serverInfo) && Array.isArray(result.serverInfo.icons)) {
       session.serverIcons = result.serverInfo.icons
     }
@@ -111,7 +178,14 @@ export async function mcpRequest(
   const id = notification ? undefined : session.nextId++
   let body: string
   try {
-    body = JSON.stringify({ jsonrpc: '2.0', id, method, params })
+    const payload =
+      session.protocol === MODERN_PROTOCOL
+        ? {
+            ...(isRecord(params) ? params : {}),
+            _meta: modernMetadata,
+          }
+        : params
+    body = JSON.stringify({ jsonrpc: '2.0', id, method, params: payload })
   } catch {
     throw new Error('mcp_request_invalid')
   }
@@ -120,6 +194,19 @@ export async function mcpRequest(
   const token = await authorize(signal, 'request')
   signal.throwIfAborted()
   const headers = new Headers(MCP_REQUEST_HEADERS)
+  if (session.protocol) headers.set('MCP-Protocol-Version', session.protocol)
+  if (session.protocol === MODERN_PROTOCOL) {
+    headers.set('Mcp-Method', method)
+    if (method === 'tools/call' && isRecord(params) && typeof params.name === 'string') {
+      const name = params.name
+      headers.set(
+        'Mcp-Name',
+        /^[\x21-\x7e]+$/u.test(name) && !name.startsWith('=?base64?')
+          ? name
+          : `=?base64?${btoa(String.fromCharCode(...new TextEncoder().encode(name)))}?=`,
+      )
+    }
+  }
   if (session.sessionId !== undefined) headers.set('MCP-Session-Id', session.sessionId)
   setMcpBearer(headers, token)
   let response: Response
@@ -141,6 +228,8 @@ export async function mcpRequest(
       await token?.onAuthenticationFailure?.(failure, token.revision)
       throw new Error(failure)
     }
+    if (method === 'initialize' && initializeRejected(response.status))
+      throw new Error('mcp_initialize_rejected')
     if (response.status === 404 && session.sessionId) {
       delete session.sessionId
       throw new Error('mcp_session_expired')
@@ -148,7 +237,7 @@ export async function mcpRequest(
     throw new Error('mcp_unavailable')
   }
   const receivedSession = response.headers.get('MCP-Session-Id')
-  if (receivedSession !== null) {
+  if (receivedSession !== null && session.protocol !== MODERN_PROTOCOL) {
     if (
       !validMcpSessionId(receivedSession) ||
       (session.sessionId !== undefined && session.sessionId !== receivedSession)
@@ -158,7 +247,7 @@ export async function mcpRequest(
     }
     session.sessionId = receivedSession
   }
-  if (notification && response.status === 202) {
+  if (notification && (response.status === 202 || response.status === 204)) {
     await response.body?.cancel().catch(() => undefined)
     return undefined
   }
@@ -295,7 +384,7 @@ export async function listMcpTools(
 }
 
 export async function closeMcpSession(
-  session: Pick<McpSession, 'endpoint' | 'sessionId'>,
+  session: Pick<McpSession, 'endpoint' | 'sessionId' | 'protocol'>,
   authorize: McpAuthorization,
   parentSignal?: AbortSignal,
 ): Promise<void> {
@@ -307,7 +396,7 @@ export async function closeMcpSession(
     signal.throwIfAborted()
     const headers = new Headers({
       'MCP-Session-Id': session.sessionId,
-      'MCP-Protocol-Version': MCP_PROTOCOL,
+      'MCP-Protocol-Version': session.protocol ?? MCP_PROTOCOL,
     })
     setMcpBearer(headers, token)
     const response = await fetch(session.endpoint, {

@@ -324,7 +324,11 @@
             />
           {:else if serverId && open}
             {#key serverId}
-              <McpServerDetail {serverId} onchanged={mcpSettled} />
+              <McpServerDetail
+                {serverId}
+                onchanged={mcpSettled}
+                ondeleted={() => show({ section: 'mcp' })}
+              />
             {/key}
           {:else if section === 'mcp' && open}
             <McpPanel

@@ -2013,7 +2013,7 @@
     const modal = within(await canvas.findByRole('dialog', { name: 'MCP サーバーを接続' }))
     await expect(modal.getByRole('textbox', { name: '表示名' })).toBeVisible()
     await expect(modal.getByRole('textbox', { name: 'エンドポイント URL' })).toBeVisible()
-    await expect(modal.getByRole('button', { name: '次へ（OAuth で接続）' })).toBeVisible()
+    await expect(modal.getByRole('button', { name: '次へ（接続方法を確認）' })).toBeVisible()
   }}
 >
   {@render screen()}
@@ -2051,12 +2051,12 @@
     docs: {
       description: {
         story:
-          'Clicking OAuth で再接続 immediately opens the modal dialog and fetches the verified Consent Summary before launching the external OAuth popup.',
+          'Clicking 再接続 immediately opens the modal dialog and fetches the verified Consent Summary before launching the external OAuth popup.',
       },
     },
   }}
   play={async ({ canvas }) => {
-    const startButton = await canvas.findByRole('button', { name: 'OAuth で再接続' })
+    const startButton = await canvas.findByRole('button', { name: '再接続' })
     await userEvent.click(startButton)
     await waitFor(() => expect(beginMcpOAuth).toHaveBeenCalledOnce())
     const modal = within(await canvas.findByRole('dialog', { name: 'Linear に接続' }))
@@ -2083,7 +2083,7 @@
   }}
   parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
   play={async ({ canvas }) => {
-    await userEvent.click(await canvas.findByRole('button', { name: 'OAuth で再接続' }))
+    await userEvent.click(await canvas.findByRole('button', { name: '再接続' }))
     const modal = within(await canvas.findByRole('dialog', { name: 'Linear に接続' }))
     await modal.findByRole('heading', { name: '認可内容の確認' })
     await userEvent.click(modal.getByRole('button', { name: 'キャンセル' }))

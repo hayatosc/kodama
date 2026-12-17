@@ -8,8 +8,9 @@ import {
 } from '../../credentials/encryption.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { guardMcpRevision } from '../registration/catalog.repository.ts'
 import { mcpServer } from '../registration/catalog.service.ts'
-import { mcpClientSchema, mcpClientSecretSchema } from './oauth-http.ts'
+import { matchesMcpResource, mcpClientSchema, mcpClientSecretSchema } from './oauth-http.ts'
 import {
   findMcpAgentGrant,
   findMcpSecret,
@@ -27,7 +28,8 @@ const binding = {
   expiresAt: v.nullable(v.number()),
 }
 const mcpTokenSchema = v.variant('kind', [
-  v.strictObject({ kind: v.literal('mcp_bearer'), ...binding }),
+  // Public access still needs a revocable endpoint-bound grant, never a synthetic token.
+  v.strictObject({ kind: v.literal('mcp_bearer'), ...binding, access: v.nullable(binding.access) }),
   v.strictObject({
     kind: v.literal('mcp_oauth'),
     ...binding,
@@ -173,7 +175,8 @@ export async function mcpToken(
     value.serverRevision !== server.revision ||
     value.endpoint !== server.endpoint ||
     (value.kind === 'mcp_oauth' &&
-      (value.resource !== server.endpoint || value.issuer !== value.client.issuer))
+      (!matchesMcpResource(server.endpoint, value.resource) ||
+        value.issuer !== value.client.issuer))
   )
     throw new Error('mcp_auth_binding_changed')
   return { row: stored.row, value, server }
@@ -188,10 +191,11 @@ export async function putMcpBearer(
   db: ManagementDb,
   kek: string,
   serverId: string,
-  secret: string,
+  secret: string | null,
   now = Date.now(),
+  expectedRevision?: number,
 ) {
-  const server = await mcpServer(db, serverId)
+  const server = await mcpServer(db, serverId, expectedRevision)
   const parsed = v.safeParse(mcpTokenSchema, {
     kind: 'mcp_bearer',
     serverId,
@@ -210,6 +214,7 @@ export async function putMcpBearer(
     now,
   )
   await runBatch(db, [
+    guardMcpRevision(db, server),
     insert.statement,
     auditStatement(db, {
       opId: `mcp.credential:${insert.credentialId}`,
@@ -218,7 +223,11 @@ export async function putMcpBearer(
       action: 'mcp.credential.create',
       targetKind: 'system',
       targetId: serverId,
-      detail: { credentialId: insert.credentialId, kind: 'mcp_bearer', revision: server.revision },
+      detail: {
+        credentialId: insert.credentialId,
+        kind: secret === null ? 'mcp_public' : 'mcp_bearer',
+        revision: server.revision,
+      },
     }),
   ])
   return { credentialId: insert.credentialId, status: 'active' as const, expiryKnown: false }

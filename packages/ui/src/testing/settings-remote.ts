@@ -313,6 +313,13 @@ export const addMcpServer = fn((request: { name: string; endpoint: string }) => 
   })
 })
 
+export const deleteMcpServer = fn(({ serverId }: { serverId: string }) =>
+  answer({ serverId, status: 'deleted' as const }),
+)
+export const connectPublicMcpServer = fn(() =>
+  answer({ credentialId: crypto.randomUUID(), status: 'active' as const, expiryKnown: false }),
+)
+
 export const updateMcpServer = fn(
   (request: { serverId: string; name?: string; endpoint?: string; enabled?: boolean }) => {
     const existing =
