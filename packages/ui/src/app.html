@@ -6,25 +6,6 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <!--
-      Before the bundled stylesheet: the server renders the wide layout, and these panes must
-      already be hidden on a narrow screen at first paint.
-    -->
-    <style>
-      @media (width < 64rem) {
-        [data-slot='workspace'] > [data-slot='sidebar'] {
-          display: none !important;
-        }
-        [data-slot='workspace'] [data-slot='desktop-title'] {
-          display: none !important;
-        }
-      }
-      @media (width < 80rem) {
-        [data-slot='workspace'] > [data-slot='profile-panel'] {
-          display: none !important;
-        }
-      }
-    </style>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

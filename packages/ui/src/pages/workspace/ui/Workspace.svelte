@@ -227,10 +227,11 @@
   class={cn('relative flex h-dvh overflow-hidden bg-background', className)}
 >
   {#if !phone.current}
-    {@render list()}
+    <!-- `hidden lg:flex`: the server paints the wide layout, and the stylesheet hides this pane below `lg` before hydration reads the viewport. -->
+    {@render list('hidden shrink-0 lg:flex')}
   {:else if pane === 'list'}
     <!-- On a phone the list is the screen's main content. -->
-    <main class="flex min-w-0 flex-1">{@render list()}</main>
+    <main class="flex min-w-0 flex-1">{@render list('shrink-0')}</main>
   {/if}
 
   {#if current && (!phone.current || pane === 'conversation')}
@@ -263,7 +264,7 @@
         </div>
         {@render detailsButton()}
       </header>
-      <h1 data-slot="desktop-title" class="sr-only">{current.displayName}</h1>
+      <h1 data-slot="desktop-title" class="max-lg:hidden lg:sr-only">{current.displayName}</h1>
       <div class="absolute inset-e-3 top-3 z-10 hidden lg:block xl:hidden">
         {@render detailsButton()}
       </div>
@@ -325,7 +326,7 @@
       bind:tools
       bind:tab
       {now}
-      class="shrink-0"
+      class="hidden shrink-0 xl:flex"
     />
   {:else}
     <Drawer.Root bind:open={detailsOpen}>
@@ -373,7 +374,7 @@
   {/each}
 </div>
 
-{#snippet list()}
+{#snippet list(paneClass: string)}
   <Sidebar
     {agents}
     {mainAgentId}
@@ -383,7 +384,7 @@
     {onsettings}
     mobile={phone.current}
     {now}
-    class="shrink-0"
+    class={paneClass}
   />
 {/snippet}
 
