@@ -27,10 +27,11 @@ async function composerEvent(harness: Harness, event: AgentSendEvent): Promise<A
   const inbox = await harness.snapshot(InboxDoc, ROOT_CONVERSATION_ID, context)
   const visible = new Set(
     inbox?.items
-      .filter(
-        (item) =>
-          item.mode === 'write' || !item.entry || item.entry.kind === 'kodama.operator-message',
-      )
+      .filter((item) => {
+        if (item.mode === 'write' || item.entry?.kind !== 'kodama.event-message') return true
+        const data = item.entry.data
+        return !(data && typeof data === 'object' && 'source' in data && data.source === 'approval')
+      })
       .map((item) => item.id),
   )
   const queued = items.filter((item) => visible.has(item.id))
