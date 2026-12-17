@@ -147,6 +147,67 @@ it.each([0, 1])(
   },
 )
 
+const openPage = {
+  type: 'web_search_call',
+  id: 'ws_open',
+  status: 'completed',
+  action: { type: 'open_page', url: 'https://page.example.org/' },
+}
+const findInPage = {
+  ...openPage,
+  id: 'ws_find',
+  action: { type: 'find_in_page', url: 'https://page.example.org/', pattern: 'private pattern' },
+}
+
+it.each(['full', 'partial', 'streamed'])(
+  'keeps query evidence alongside page actions with a %s terminal snapshot',
+  async (snapshot) => {
+    const model = models[0]
+    if (!model) throw new Error('Missing fixture')
+    const route = searchRoute(model)
+    if (!route) throw new Error('Missing fixture')
+    const [search, message] = response.response.output
+    const items = [{ ...search, id: 'ws_search' }, openPage, findInPage, message]
+    const output = snapshot === 'full' ? items : snapshot === 'partial' ? items.slice(1) : []
+    const reply = stream([
+      ...items.map((item) => ({ type: 'response.output_item.done', item })),
+      { ...response, response: { ...response.response, output } },
+    ])
+    reply.headers.delete('content-type')
+    const fetch = vi.fn(async () => reply)
+    vi.stubGlobal('fetch', fetch)
+    const diagnostics = {}
+    const result = await nativeSearch(
+      route,
+      model,
+      'q',
+      'fixture',
+      new AbortController().signal,
+      async () => {},
+      diagnostics,
+    )
+    expect(result.result).toEqual(readResponses([JSON.stringify(response)]))
+    expect(diagnostics).toMatchObject({
+      stage: 'complete',
+      actions: { search: 1, open_page: 1, find_in_page: 1 },
+    })
+    expect(JSON.stringify(diagnostics)).not.toMatch(/page\.example|private pattern/)
+    expect(fetch).toHaveBeenCalledOnce()
+  },
+)
+
+it.each([
+  { ...openPage, status: 'failed' },
+  { ...findInPage, status: 'incomplete' },
+  { ...openPage, action: { type: 'unknown' } },
+])('rejects unsuccessful or unknown page actions even alongside a valid search: %j', (page) => {
+  const terminal = {
+    ...response,
+    response: { ...response.response, output: [...response.response.output, page] },
+  }
+  expect(() => readResponses([JSON.stringify(terminal)])).toThrow('provider_response_invalid')
+})
+
 it.each(['response.completed', 'response.done'])(
   'reads text and citations streamed separately before %s',
   (type) => {
@@ -210,7 +271,8 @@ it.each([
   { type: 'search', query: 1 },
   { type: 'search', query: '', queries: ['question'] },
   { type: 'search', query: 'question', queries: [] },
-  { type: 'open_page', url: 'https://example.org/' },
+  openPage.action,
+  findInPage.action,
   { type: 'find', url: 'https://example.org/', pattern: 'word' },
 ])('rejects Responses calls without actual query-search evidence: %j', (action) => {
   const event = {

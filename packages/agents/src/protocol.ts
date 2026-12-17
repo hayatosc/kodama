@@ -226,6 +226,8 @@ export interface SubmissionResponse {
   submission: SubmissionStatus
 }
 
+export type SearchActionCounts = Record<'search' | 'open_page' | 'find_in_page', number>
+
 /** Metadata only: no prompt, tool arguments, result text or provider diagnostics. */
 export type ChatStep =
   | {
@@ -287,6 +289,7 @@ export type ChatStep =
       receivedBytes?: number
       headersMs?: number
       events?: number
+      actions?: SearchActionCounts
       reason?: string
     }
 

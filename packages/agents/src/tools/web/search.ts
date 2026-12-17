@@ -1,6 +1,7 @@
 import type { Context } from '@earendil-works/chord/context'
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
+import type { SearchActionCounts } from '../../protocol.ts'
 import { messagesRequest, readMessages } from './providers/anthropic.ts'
 import { googleRequest, readGoogle } from './providers/google.ts'
 import { readResponses, responsesRequest } from './providers/openai.ts'
@@ -99,6 +100,7 @@ const responseFailures = new Set([
   'empty_output',
   'search_status',
   'search_action',
+  'page_only',
   'message_status',
   'empty_answer',
 ])
@@ -125,6 +127,7 @@ export interface NativeSearchDiagnostics {
   receivedBytes?: number
   headersMs?: number
   events?: number
+  actions?: SearchActionCounts
   reason?: string
 }
 
@@ -203,7 +206,10 @@ function parseSearch(route: NativeRoute, events: string[], diagnostics: NativeSe
   diagnostics.stage = 'parse'
   try {
     if (route.dialect === 'google') return readGoogle(events)
-    return { result: route.dialect === 'responses' ? readResponses(events) : readMessages(events) }
+    return {
+      result:
+        route.dialect === 'responses' ? readResponses(events, diagnostics) : readMessages(events),
+    }
   } catch (error) {
     if (error instanceof Error && error.message === 'provider_response_invalid') {
       diagnostics.reason =

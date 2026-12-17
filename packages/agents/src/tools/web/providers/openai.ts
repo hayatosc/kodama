@@ -1,3 +1,4 @@
+import type { SearchActionCounts } from '../../../protocol.ts'
 import { boundedSearch } from '../search-result.ts'
 import type { SearchResult, SearchSource } from '../search-result.ts'
 import { array, count, parseJson, record, text } from '../stream.ts'
@@ -63,25 +64,48 @@ function completedOutput(events: readonly string[]) {
     throw new Error('provider_response_invalid', { cause: 'completion' })
   }
   const items = completed['output'] === undefined ? [] : array(completed['output']).map(record)
-  // A terminal snapshot may repeat all, some, or none of the completed item kinds.
+  // A partial snapshot can contain the page visit but omit the query that preceded it.
   const kinds = new Set(items.map((item) => item['type']))
-  for (const item of streamed) if (!kinds.has(item['type'])) items.push(item)
+  const calls = items.filter((item) => item['type'] === 'web_search_call')
+  const ids = new Set(calls.map((call) => call['id']))
+  const actions = new Set(calls.map((call) => record(call['action'])['type']))
+  for (const item of streamed) {
+    if (item['type'] !== 'web_search_call') {
+      if (!kinds.has(item['type'])) items.push(item)
+      continue
+    }
+    const repeated =
+      item['id'] && !ids.has(undefined)
+        ? ids.has(item['id'])
+        : actions.has(record(item['action'])['type'])
+    if (!repeated) items.push(item)
+  }
   if (!items.length && !deltas)
     throw new Error('provider_response_invalid', { cause: 'empty_output' })
   return { items, deltas, citations, usage: record(completed['usage'] ?? {}) }
 }
 
-export function readResponses(events: readonly string[]): SearchResult {
+export function readResponses(
+  events: readonly string[],
+  diagnostics: { actions?: SearchActionCounts } = {},
+): SearchResult {
   const { items, usage, deltas, citations } = completedOutput(events)
   let answer = ''
-  let searches = 0
+  const actions = { search: 0, open_page: 0, find_in_page: 0 }
+  diagnostics.actions = actions
   const sources: SearchSource[] = []
   for (const output of items) {
     if (output['type'] === 'web_search_call') {
       if (output['status'] !== 'completed')
         throw new Error('provider_response_invalid', { cause: 'search_status' })
       const action = record(output['action'])
-      if (action['type'] !== 'search')
+      const type = action['type']
+      // Page operations are not query evidence and their URLs must not grant web_fetch access.
+      if (type === 'open_page' || type === 'find_in_page') {
+        actions[type]++
+        continue
+      }
+      if (type !== 'search')
         throw new Error('provider_response_invalid', { cause: 'search_action' })
       if (action['query'] !== undefined && !text(action['query']).trim()) {
         throw new Error('provider_response_invalid')
@@ -92,7 +116,7 @@ export function readResponses(events: readonly string[]): SearchResult {
           throw new Error('provider_response_invalid')
         }
       }
-      searches++
+      actions.search++
       for (const entry of array(action['sources'] ?? [])) {
         const source = record(entry)
         sources.push({ url: text(source['url']), title: text(source['title'] ?? '') })
@@ -109,13 +133,17 @@ export function readResponses(events: readonly string[]): SearchResult {
       }
     }
   }
-  if (!searches) throw new Error('search_not_performed')
+  if (!actions.search) {
+    if (actions.open_page || actions.find_in_page)
+      throw new Error('provider_response_invalid', { cause: 'page_only' })
+    throw new Error('search_not_performed')
+  }
   if (!answer) answer = deltas
   if (!answer.trim()) throw new Error('provider_response_invalid', { cause: 'empty_answer' })
   return boundedSearch({
     answer,
     sources: sources.concat(citations),
-    searchCount: searches,
+    searchCount: actions.search,
     countKind: 'search_calls',
     inputTokens: count(usage['input_tokens']),
     outputTokens: count(usage['output_tokens']),
