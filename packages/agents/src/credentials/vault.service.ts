@@ -1,8 +1,3 @@
-/**
- * Vault service primitives for parsing, formatting metadata, and preparing encrypted inserts.
- *
- * @module
- */
 import type { Credential } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import { credentialFingerprint, encryptCredential } from './encryption.ts'
@@ -22,7 +17,6 @@ export type { CredentialRow } from './vault.repository.ts'
 
 const oauthSchema = v.looseObject({
   type: v.literal('oauth'),
-  // Owner policy: opaque tokens contain at least eight non-padding characters.
   access: v.pipe(
     v.string(),
     v.check((value) => value.trim().length >= 8),
@@ -34,20 +28,16 @@ const oauthSchema = v.looseObject({
   expires: v.pipe(v.number(), v.finite()),
 })
 
-/** Parse the Pi value for either kind; malformed payload errors never contain the secret. */
 export function parseCredential(kind: CredentialIdentity['kind'], secret: string) {
   if (kind === 'api_key') return { type: 'api_key', key: secret } satisfies Credential
   if (kind !== 'oauth_subscription') throw new TypeError('credential_unavailable: wrong purpose')
   try {
     const parsed = v.safeParse(oauthSchema, JSON.parse(secret))
     if (parsed.success) return parsed.output
-  } catch {
-    /* JSON parser diagnostics can echo secret input. */
-  }
+  } catch {}
   throw new TypeError('credential_unavailable: invalid credential payload')
 }
 
-/** Safe outward metadata, intentionally constructed without spreading a stored row. */
 export function credentialMetadata(row: CredentialRow): CredentialMetadata {
   return {
     credentialId: row.credentialId,
@@ -58,7 +48,6 @@ export function credentialMetadata(row: CredentialRow): CredentialMetadata {
     fingerprint: row.fingerprint,
     last4: row.last4,
     createdAt: row.createdAt,
-    // Latest observed selection start from ingestion, not proof of an accepted or billed call.
     lastUsedAt: row.lastUsedAt,
     expiresAt: row.expiresAt,
     lastRefreshedAt: row.lastRefreshedAt,
@@ -68,7 +57,6 @@ export function credentialMetadata(row: CredentialRow): CredentialMetadata {
   }
 }
 
-/** Prepare the encrypted row once, before registration checks the provider slot. */
 export async function encryptedCredentialRow(
   identity: CredentialIdentity,
   secret: string,

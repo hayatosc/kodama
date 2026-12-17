@@ -1,8 +1,3 @@
-/**
- * The record guard rejects arrays and null, which `typeof` reports as objects.
- *
- * @module
- */
 import { expect, it } from 'vite-plus/test'
 import { isRecord } from './record.ts'
 

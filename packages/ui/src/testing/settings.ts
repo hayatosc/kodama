@@ -1,12 +1,3 @@
-/**
- * Mock data for the settings dialog's stories, in the shapes `AgentService` returns: registry
- * rows, configuration versions, credentials and their coverage, usage, audit, and the
- * consistency report. A story picks what the reads answer with {@link useSettings}. Never
- * imported by production code.
- *
- * @module
- */
-
 import { ids, now } from './workspace.js'
 import type {
   McpAgentAssignmentSummary,
@@ -33,7 +24,6 @@ const H = 3_600_000
 const DAY = 24 * H
 const at = (ago: number) => now.getTime() - ago
 
-/** Credential IDs: each provider's credential, and an earlier openai one it replaced. */
 export const credentialIds = {
   openai: '019abf00-0000-7000-8000-0000000000c1',
   anthropic: '019abf00-0000-7000-8000-0000000000c2',
@@ -63,7 +53,6 @@ function agent(
   }
 }
 
-/** Every registry row, as `listAgents` returns them. */
 export const agentRows: AgentSummary[] = [
   agent(ids.kodama, 'Kodama', 'assistant', 'active', { updatedAt: at(5 * 60_000) }),
   agent(ids.research, 'research', 'research', 'active', {
@@ -95,7 +84,6 @@ const settings: AgentSettings = {
   toolPolicy: { web_fetch: 'ask' },
 }
 
-/** An agent's versions, newest first, as `configHistory` returns them. */
 export const history: ConfigVersion[] = [
   { version: 3, settings, source: 'operator', comment: 'web_fetch を確認に', createdAt: at(2 * H) },
   {
@@ -140,7 +128,6 @@ function credential(
   }
 }
 
-/** Every registered credential, as `listCredentials` returns them. */
 export const credentialRows: CredentialMetadata[] = [
   credential(credentialIds.openai, 'oauth_subscription', 'active', '', 20 * DAY, {
     lastRefreshedAt: at(2 * H),
@@ -154,7 +141,6 @@ export const credentialRows: CredentialMetadata[] = [
   credential(credentialIds.replaced, 'api_key', 'revoked', '0b6e', 90 * DAY),
 ]
 
-/** The credentials after the openai login stopped refreshing. */
 export const reauthCredentialRows: CredentialMetadata[] = credentialRows.map((row) =>
   row.credentialId === credentialIds.openai
     ? {
@@ -168,7 +154,6 @@ export const reauthCredentialRows: CredentialMetadata[] = credentialRows.map((ro
     : row,
 )
 
-/** The agents whose model uses each credential's provider, as `credentialCoverage` returns it. */
 export function coverageOf(credentialId: string): CredentialCoverage {
   const found = scenario.credentials.find((row) => row.credentialId === credentialId)
   if (!found) throw new Error(`No mock credential ${credentialId}`)
@@ -203,7 +188,6 @@ function totals(attempts: number, tokens: number, payAsYouGo: number): UsageTota
 
 const zero = totals(0, 0, 0)
 
-/** One page of daily usage, as `usage` returns it. */
 export function usagePage(incomplete: boolean): UsageReport {
   return {
     groups: [
@@ -231,7 +215,6 @@ export function usagePage(incomplete: boolean): UsageReport {
   }
 }
 
-/** The newest audit rows, as `audit` returns them. */
 export const auditPage: AuditPage = {
   entries: [
     {
@@ -278,7 +261,6 @@ export const auditPage: AuditPage = {
   nextCursor: 38,
 }
 
-/** The latest consistency run, as `consistencyReport` returns it. */
 export const consistencyReport: ConsistencyReport = {
   startedAt: at(7 * H),
   finishedAt: at(7 * H - 40_000),
@@ -314,7 +296,6 @@ export const consistencyReport: ConsistencyReport = {
   ],
 }
 
-/** MCP mock IDs for Storybook screens and interaction tests. */
 export const mcpIds = {
   linearServer: '019abf00-0000-7000-8000-000000000101',
   githubServer: '019abf00-0000-7000-8000-000000000102',
@@ -348,6 +329,8 @@ export const mcpServerRows: McpServer[] = [
     syncEnabled: true,
     syncToolIdsJson: JSON.stringify([mcpIds.searchIssuesTool]),
     syncReadOnly: true,
+    syncCredentialId: mcpIds.linearCredential,
+    syncVersion: 1,
     revision: 2,
     catalogDigest: 'a'.repeat(64),
     catalogVersion: 2,
@@ -367,6 +350,8 @@ export const mcpServerRows: McpServer[] = [
     syncEnabled: false,
     syncToolIdsJson: null,
     syncReadOnly: true,
+    syncCredentialId: null,
+    syncVersion: 0,
     revision: 1,
     catalogDigest: null,
     catalogVersion: 0,
@@ -412,6 +397,8 @@ const linearDetail: McpServerDetailData = {
     syncEnabled: true,
     syncToolIdsJson: JSON.stringify([mcpIds.searchIssuesTool]),
     syncReadOnly: true,
+    syncCredentialId: mcpIds.linearCredential,
+    syncVersion: 1,
     revision: 2,
     catalogDigest: 'a'.repeat(64),
     catalogVersion: 2,
@@ -512,6 +499,8 @@ const githubDetail: McpServerDetailData = {
     syncEnabled: false,
     syncToolIdsJson: null,
     syncReadOnly: true,
+    syncCredentialId: null,
+    syncVersion: 0,
     revision: 1,
     catalogDigest: null,
     catalogVersion: 0,
@@ -535,7 +524,6 @@ export const mcpServerDetails: Record<string, McpServerDetailData> = {
   [mcpIds.githubServer]: githubDetail,
 }
 
-/** The reads the dialog makes, by the remote function's name. */
 export type SettingsRead =
   | 'adminAgents'
   | 'agentConfig'
@@ -548,7 +536,6 @@ export type SettingsRead =
   | 'audit'
   | 'consistency'
 
-/** What the mock reads answer with in the current story. */
 export interface SettingsScenario {
   agents: AgentSummary[]
   credentials: CredentialMetadata[]
@@ -556,12 +543,9 @@ export interface SettingsScenario {
   mcpSummaries: Record<string, McpServerSummary>
   mcpClientMetadata: McpClientDocument | null
   mcpDetails: Record<string, McpServerDetailData>
-  /** Usage pages report that some agents are not counted yet. */
   usageIncomplete: boolean
   audit: AuditPage
-  /** `null` when no run has finished yet, as the server answers. */
   consistency: ConsistencyReport | null
-  /** Reads that fail with the server's message. */
   failing: SettingsRead[]
 }
 
@@ -578,18 +562,12 @@ const initial: SettingsScenario = {
   failing: [],
 }
 
-/** The scenario the mock reads answer with; a story sets it with {@link useSettings}. */
 export const scenario: SettingsScenario = { ...initial }
 
-/** Answer the reads with the default data, changed by `change`, for the next story. */
 export function useSettings(change: Partial<SettingsScenario> = {}): void {
   Object.assign(scenario, initial, change)
 }
 
-/**
- * What a remote command throws when `AgentService` refused it: SvelteKit's `HttpError` shape with
- * a 400, so the page knows nothing was stored. A plain `Error` stands for a lost answer instead.
- */
 export function refusal(message: string): { status: 400; body: { message: string } } {
   return { status: 400, body: { message } }
 }

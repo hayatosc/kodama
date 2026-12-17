@@ -1,11 +1,3 @@
-/**
- * The workspace's live state: each agent's events from `AgentService.subscribe`, folded with
- * {@link applyEvent}, and what the screen draws from them: the rows' poses, states, and lines,
- * the letters flying between agents, and the queue behind a run.
- *
- * @module
- */
-
 import {
   activityOf,
   answeringRecipient,
@@ -22,16 +14,16 @@ import type { QueuedMessage } from '#features/compose-message/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
-/** A letter flying from one agent's avatar to another's, for `contact_agent`. */
+export const UNLABELED_QUEUE_TEXT = 'メッセージ（本文なし）'
+
+const ADMISSION_GRACE_MS = 3_000
+
 export type Flight = { id: number; from: string; to: string }
 
-/** States the events decide once an agent has any; the rest come from the registry. */
 const TRANSIENT: ReadonlySet<RunState> = new Set(['running', 'queued', 'error'])
 
-/** Poses an agent rests in between runs; any other registry pose rests as `idle`. */
 const RESTING: ReadonlySet<AgentPose> = new Set(['idle', 'live', 'sleep', 'worried', 'paused'])
 
-/** The agent a `contact_agent` target names: a UUID, a slug, or a unique UUID prefix. */
 export function resolveTarget<Row extends Pick<SidebarAgent, 'agentId' | 'slug'>>(
   agents: readonly Row[],
   target: string,
@@ -45,13 +37,11 @@ export function resolveTarget<Row extends Pick<SidebarAgent, 'agentId' | 'slug'>
   return matches.length === 1 ? matches[0] : undefined
 }
 
-/** The target of a `contact_agent` call, from its arguments. */
 function targetOf(args: unknown): string | undefined {
   if (typeof args !== 'object' || args === null || !('target' in args)) return undefined
   return typeof args.target === 'string' ? args.target : undefined
 }
 
-/** The first line of the last reply, for an idle agent's row. */
 function lastReply(items: readonly TurnItem[]): string | undefined {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]
@@ -60,33 +50,42 @@ function lastReply(items: readonly TurnItem[]): string | undefined {
   return undefined
 }
 
-/**
- * A live workspace over the registry rows `registry` returns. Rows without events stay as the
- * registry and notifications describe them.
- *
- * @param clock - The time events happen at; tests and stories pass their own.
- * @param onapprovals - Called with an agent whose pending approvals an event may have changed;
- *   they are read apart from the stream, so the screen reads them again.
- */
 export function createLiveWorkspace(
   registry: () => readonly SidebarAgent[],
   clock: () => number = Date.now,
   onapprovals: (agentId: string) => void = () => {},
   references: () => readonly Pick<SidebarAgent, 'agentId' | 'slug'>[] = registry,
+  onstalled?: () => void,
 ) {
   const lives: Record<string, AgentLive> = $state({})
   const lastAt: Record<string, number> = $state({})
   const labels: Record<string, Record<number, string>> = $state({})
-  // Pi assigns submission IDs in admission order within one agent. A later ID in the
-  // stream rules out retaining an earlier, absent ID, without keeping a tombstone per send.
   const lastObserved = new Map<string, number>()
   const snapshots = new Map<string, number>()
+  const checks = new Set<ReturnType<typeof setTimeout>>()
+
+  function clearChecks(): void {
+    for (const check of checks) clearTimeout(check)
+    checks.clear()
+  }
+
+  function checkAdmission(agentId: string, id: number): void {
+    if (!onstalled || id <= (lastObserved.get(agentId) ?? -1)) return
+    const snapshot = snapshots.get(agentId)
+    const check = setTimeout(() => {
+      checks.delete(check)
+      if (snapshot !== snapshots.get(agentId) || id <= (lastObserved.get(agentId) ?? -1)) return
+      clearChecks()
+      onstalled?.()
+    }, ADMISSION_GRACE_MS)
+    checks.add(check)
+  }
 
   function reconcileLabels(agentId: string, item: AgentEvent): void {
     const before = lastObserved.get(agentId) ?? -1
     const texts = labels[agentId]
     if (item.type === 'submission') {
-      if (item.record.status === 'queued') return // Its inbox_update follows.
+      if (item.record.status === 'queued') return
       lastObserved.set(agentId, Math.max(before, item.record.id))
       if (texts) delete texts[item.record.id]
     } else if (item.type === 'snapshot' || item.type === 'inbox_update') {
@@ -109,7 +108,6 @@ export function createLiveWorkspace(
   let nextFlight = 0
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  /** Wakes once the earliest passing pose ends, so the avatar returns to rest on its own. */
   function wake(): void {
     clearTimeout(timer)
     const ends = Object.values(lives).flatMap((live) =>
@@ -125,13 +123,11 @@ export function createLiveWorkspace(
     )
   }
 
-  // Even a hidden registry row can make a UUID prefix ambiguous.
   function recipient(target: string) {
     const match = resolveTarget(references(), target)
     return match && registry().find((row) => row.agentId === match.agentId)
   }
 
-  /** Sends a letter for a contact: out when the call starts, back when it returns. */
   function fly(agentId: string, item: AgentEvent): void {
     if (item.type === 'tool_execution_start' && item.toolName === 'contact_agent') {
       const target = recipient(targetOf(item.args) ?? '')
@@ -144,13 +140,10 @@ export function createLiveWorkspace(
     }
   }
 
-  /** The registry row with what the agent's events say about it now. */
   function decorate(row: SidebarAgent): SidebarAgent {
     const live = lives[row.agentId]
     if (!live || row.status === 'paused' || row.status === 'archived') return row
     const rest = RESTING.has(row.avatar.pose) ? row.avatar.pose : 'idle'
-    // Running, failed, and queued are what the events say now; the registry's word for them is
-    // older, so once an agent has events it settles on `live` unless one of them still holds.
     const status = live.running
       ? 'running'
       : failed(live)
@@ -174,28 +167,18 @@ export function createLiveWorkspace(
   }
 
   return {
-    /** The registry rows as the screen shows them now. */
     get agents(): SidebarAgent[] {
       return registry().map(decorate)
     },
-    /** Letters in the air; the screen calls {@link land} when one arrives. */
     get flights(): readonly Flight[] {
       return flights
     },
-    /** One agent's conversation and run. */
     live(agentId: string): AgentLive {
       const existing = lives[agentId]
       if (existing) return existing
       const row = registry().find((candidate) => candidate.agentId === agentId)
-      // Dedicated agents are never subscribed (the events route serves working agents
-      // only), so no snapshot will ever arrive: their conversation is settled-empty,
-      // not perpetually loading.
       return row && row.kind !== 'working' ? { ...emptyLive(), loaded: true } : emptyLive()
     },
-    /**
-     * The admitted inputs and their boundary modes. The inbox omits message text, so only
-     * messages this screen sent have text to show.
-     */
     queue(agentId: string): QueuedMessage[] {
       return (lives[agentId]?.inbox ?? []).flatMap(({ id: submissionId, mode }) =>
         mode === 'write'
@@ -204,12 +187,11 @@ export function createLiveWorkspace(
               {
                 submissionId,
                 mode,
-                text: labels[agentId]?.[submissionId] ?? 'メッセージ（本文なし）',
+                text: labels[agentId]?.[submissionId] ?? UNLABELED_QUEUE_TEXT,
               },
             ],
       )
     },
-    /** One event from an agent's stream. */
     dispatch(agentId: string, item: AgentEvent): void {
       now = clock()
       fly(agentId, item)
@@ -225,13 +207,11 @@ export function createLiveWorkspace(
       wake()
       if (changesApprovals(item)) onapprovals(agentId)
     },
-    /** Bind one actual dispatch to its eventual ack, never by matching text or send order. */
     labelOnAck(agentId: string, text: string): (submissionId: number) => void {
       const snapshot = snapshots.get(agentId)
       return (id) => {
+        checkAdmission(agentId, id)
         const queued = lives[agentId]?.inbox.some((item) => item.id === id && item.mode !== 'write')
-        // An ack can beat its stream event. After a replacement snapshot, though, the
-        // stream may already have skipped removal/settlement: only an exact queued ID is safe.
         if (
           !queued &&
           (snapshot !== snapshots.get(agentId) || id <= (lastObserved.get(agentId) ?? -1))
@@ -241,12 +221,12 @@ export function createLiveWorkspace(
         labels[agentId][id] = text
       }
     },
-    /** A letter arrived. */
     land(id: number): void {
       flights = flights.filter((flight) => flight.id !== id)
     },
-    /** Stops the timer; call when the screen goes away. */
     dispose(): void {
+      onstalled = undefined
+      clearChecks()
       clearTimeout(timer)
     },
   }

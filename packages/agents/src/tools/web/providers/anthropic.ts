@@ -1,15 +1,8 @@
-/**
- * Explicit Anthropic and DeepSeek Messages search dialects, with completion and evidence checks.
- *
- * @see docs/agents.md — Web Tools
- * @module
- */
 import { boundedSearch } from '../search-result.ts'
 import type { SearchResult, SearchSource } from '../search-result.ts'
 import { array, count, parseJson, record, text } from '../stream.ts'
 
-/** Build a Messages API streaming request with the server-executed `web_search` tool. */
-export function messagesRequest(model: string, query: string) {
+export function messagesRequest(provider: 'anthropic' | 'deepseek', model: string, query: string) {
   return {
     model,
     stream: true,
@@ -20,13 +13,12 @@ export function messagesRequest(model: string, query: string) {
         type: 'web_search_20260209',
         name: 'web_search',
         max_uses: 3,
-        allowed_callers: ['direct'],
+        ...(provider === 'anthropic' && { allowed_callers: ['direct'] }),
       },
     ],
   }
 }
 
-/** Parse the bounded stream; no pause-turn continuation or retry is issued. */
 export function readMessages(events: readonly string[]): SearchResult {
   let answer = ''
   let started = false
@@ -130,8 +122,6 @@ export function readMessages(events: readonly string[]): SearchResult {
         terminal = true
         reason = record(event['delta'])['stop_reason']
         const usage = record(event['usage'] ?? {})
-        // message_delta usage is cumulative and includes the search results read into the
-        // context; message_start's count is kept when a proxy leaves it out.
         inputTokens = count(usage['input_tokens']) ?? inputTokens
         outputTokens = count(usage['output_tokens'])
         searchCount = count(record(usage['server_tool_use'] ?? {})['web_search_requests'])

@@ -1,11 +1,3 @@
-/**
- * The management flows of the agent registry and configuration versions. Each takes the call
- * `AgentService` authorized and the already-validated input.
- *
- * @see docs/agents.md — Management RPC
- *
- * @module
- */
 import type { Models } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
@@ -36,7 +28,7 @@ import {
   SETTINGS_SCHEMA_VERSION,
 } from '../config.ts'
 import type { AgentRow, ManagementDb, VersionRow } from '../db.ts'
-import { CALLING_STATUSES } from '../lifecycle.ts'
+import { CALLING_STATUSES } from '../lifecycle-rules.ts'
 import {
   activateAgentStatement,
   agentWriteFence,
@@ -56,20 +48,16 @@ import {
   writeVersionStatements,
 } from '../versions.service.ts'
 
-/** The bindings and variables the management flows use. */
 export type ManagementEnv = Pick<AgentEnv, 'AGENTS' | 'MANAGEMENT_DB'> & MemoryModelEnv
 
-/** What every management flow receives. */
 export interface ManagementCall {
   env: ManagementEnv
   db: ManagementDb
   models: Models
-  /** Recorded by the host, never used as a user identity or permission. */
   source: 'operator' | 'system'
   now: number
 }
 
-/** A stored version as `AgentService` returns it. */
 function configVersionOf(row: VersionRow): ConfigVersion {
   return {
     version: row.version,
@@ -92,19 +80,11 @@ async function readVersionSettings(
 
 const StoredProviderSchema = v.object({ model: v.object({ provider: v.string() }) })
 
-/**
- * The provider a stored version names, read without checking its model against the current catalog,
- * so a catalog that no longer has that model does not block writing a replacement.
- */
 async function storedProvider(call: ManagementCall, agentId: string, version: number) {
   return v.parse(StoredProviderSchema, await readVersionSettings(call.db, agentId, version)).model
     .provider
 }
 
-/**
- * Push one version to the agent's object and record what it applied. The registry write is the
- * commitment; a lost or failed push is applied later, when the object opens or at reconciliation.
- */
 async function pushVersion(
   env: ManagementEnv,
   db: ManagementDb,
@@ -129,17 +109,11 @@ async function pushVersion(
   return apply
 }
 
-/**
- * Push an agent's desired version if its object has not applied it yet.
- *
- * @throws {@link TypeError} When the agent is unknown.
- */
 export async function pushDesired(call: ManagementCall, agentId: string): Promise<ApplyResult> {
   const row = await agentRow(call.db, agentId)
   if (row.appliedVersion >= row.currentVersion) {
     return { state: 'stale', appliedVersion: row.appliedVersion }
   }
-  // A removed agent never applies its desired version.
   if (isRemoved(row)) return { state: 'failed', appliedVersion: row.appliedVersion }
   const settings = parseSettings(
     call.models,
@@ -148,11 +122,6 @@ export async function pushDesired(call: ManagementCall, agentId: string): Promis
   return pushVersion(call.env, call.db, row, row.currentVersion, settings)
 }
 
-/**
- * Push the first version to a provisioning agent and activate it; repeating it is harmless.
- *
- * @returns The agent's row after the attempt; still `provisioning` when the push did not apply.
- */
 export async function finishProvisioning(call: ManagementCall, agentId: string): Promise<AgentRow> {
   const row = await agentRow(call.db, agentId)
   if (row.status !== 'provisioning') return row
@@ -165,7 +134,6 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
   const active: AgentStatus = 'active'
   const at = Math.max(call.now, row.updatedAt + 1)
   const [, activated] = await runBatch(call.db, [
-    // Written only when the activation itself lands: a delete first leaves no activation.
     lifecycleAuditStatement(call.db, {
       opId: `agent.activate:${agentId}`,
       at,
@@ -185,24 +153,15 @@ export async function finishProvisioning(call: ManagementCall, agentId: string):
   ])
   const after = await agentRow(call.db, agentId)
   if (after.status === active) return syncObject(call, agentId)
-  // Another write, such as a rename, landed first: activate again from the latest row.
   if ((activated?.meta.changes ?? 0) === 0 && after.status === 'provisioning')
     return finishProvisioning(call, agentId)
   return after
 }
 
-/**
- * Create a working agent: a new UUID v7, then the registry row (`provisioning`), version 1, the
- * audit row in one batch; then initialize the object and activate it.
- * Every working agent belongs to this single-operator installation.
- *
- * @throws {@link TypeError} When the settings are invalid or the slug is taken.
- */
 export async function createAgent(
   call: ManagementCall,
   request: Omit<CreateAgentRequest, 'settings'> & { settings?: unknown },
   seed = false,
-  /** The agent whose `create_agent` call this is, recorded in the audit row. */
   createdBy?: string,
   beforeCreate?: () => void,
 ): Promise<AgentSummary> {
@@ -278,7 +237,6 @@ export async function createAgent(
   return summaryOf(await finishProvisioning(call, agentId))
 }
 
-/** Registry rows, newest first. */
 export async function listAgents(
   call: ManagementCall,
   filter: { kind?: AgentRow['kind']; status?: AgentStatus },
@@ -286,30 +244,14 @@ export async function listAgents(
   return (await listAgentRows(call.db, filter)).map(summaryOf)
 }
 
-/**
- * One registry row.
- *
- * @throws {@link TypeError} When the registry has no such agent.
- */
 export async function getAgent(call: ManagementCall, agentId: string): Promise<AgentSummary> {
   return summaryOf(await agentRow(call.db, agentId))
 }
 
-/**
- * The registry row a person named: a UUID, a slug, or a unique UUID prefix.
- *
- * @throws {@link TypeError} When nothing matches, or a prefix is ambiguous.
- */
 export async function resolveAgent(call: ManagementCall, ref: string): Promise<AgentSummary> {
   return summaryOf(await resolveAgentRef(call.db, ref))
 }
 
-/**
- * Change the display name or slug. The agent's ID, object, memory, and history are untouched, and
- * no version is written.
- *
- * @throws {@link TypeError} When the agent is unknown or the slug is taken.
- */
 export async function renameAgent(
   call: ManagementCall,
   agentId: string,
@@ -348,14 +290,10 @@ export async function renameAgent(
   return getAgent(call, agentId)
 }
 
-/** Whether a deleted agent's row; it takes no more versions, names, or pushes. */
 function isRemoved(row: Pick<AgentRow, 'status'>): boolean {
   return row.status === 'deleting' || row.status === 'deleted'
 }
 
-/**
- * @throws {@link Error} Starting `agent_unavailable:`, when the agent is deleting or deleted.
- */
 function assertNotRemoved(row: Pick<AgentRow, 'agentId' | 'status'>): void {
   if (isRemoved(row)) throw new Error(`agent_unavailable: ${row.agentId} is ${row.status}`)
 }
@@ -382,7 +320,6 @@ async function writeVersion(
     const row = await agentRow(call.db, agentId)
     if (isRemoved(row))
       return { version, apply: { state: 'failed', appliedVersion: row.appliedVersion } }
-    // The receipt identifies the edit; only the registry's desired version may be pushed.
     if (row.currentVersion !== version)
       return { version, apply: { state: 'stale', appliedVersion: row.appliedVersion } }
     return { version, apply: await pushVersion(call.env, call.db, row, version, settings) }
@@ -413,7 +350,6 @@ async function writeVersion(
   if (earlier !== undefined) return earlier
   const row = await agentRow(call.db, agentId)
   if (row.currentVersion !== write.expected) {
-    // An identical edit may have committed between the receipt and registry reads.
     const replay = await replayed()
     if (replay !== undefined) return replay
     throw versionConflict(agentId, write.expected)
@@ -473,12 +409,6 @@ async function writeVersion(
   return applyIfDesired(write.expected + 1, settings)
 }
 
-/**
- * Write a new configuration version on top of `expectedVersion` and push it to the agent.
- *
- * @throws {@link TypeError} When the agent is unknown or the settings are invalid.
- * @throws {@link Error} Starting `version_conflict:`, when another version was written first.
- */
 export function updateConfig(
   call: ManagementCall,
   agentId: string,
@@ -492,12 +422,6 @@ export function updateConfig(
   })
 }
 
-/**
- * Write the settings of `toVersion` as a new version; versions are never changed or removed.
- *
- * @throws {@link TypeError} When the agent or `toVersion` is unknown.
- * @throws {@link Error} Starting `version_conflict:`, when another version was written first.
- */
 export async function rollbackConfig(
   call: ManagementCall,
   agentId: string,
@@ -512,12 +436,6 @@ export async function rollbackConfig(
   })
 }
 
-/**
- * The desired version of an agent.
- *
- * @throws {@link TypeError} When the agent is unknown or has no version yet.
- * @throws {@link Error} Starting `agent_unavailable:`, when the agent is deleting or deleted.
- */
 export async function getConfig(call: ManagementCall, agentId: string): Promise<ConfigVersion> {
   const row = await agentRow(call.db, agentId)
   assertNotRemoved(row)
@@ -528,11 +446,6 @@ export async function getConfig(call: ManagementCall, agentId: string): Promise<
 
 const HISTORY_PAGE = { default: 20, max: 100 }
 
-/**
- * An agent's versions, newest first: who wrote what, and when.
- *
- * @throws {@link Error} Starting `agent_unavailable:`, when the agent is deleting or deleted.
- */
 export async function configHistory(
   call: ManagementCall,
   agentId: string,

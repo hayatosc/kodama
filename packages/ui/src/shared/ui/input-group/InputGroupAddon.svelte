@@ -9,7 +9,6 @@
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
-    /** Before or after the input, in the reading direction. */
     align?: 'inline-start' | 'inline-end'
   } = $props()
 
@@ -27,7 +26,6 @@
   })
 </script>
 
-<!-- An icon, text, or InputGroup.Button before or after the input. -->
 <div
   bind:this={ref}
   data-slot="input-group-addon"

@@ -1,4 +1,3 @@
-/** Registered callers, write-only registration that replaces a provider's credential, and atomic D1 revocation. @module */
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { findAuditByOpId } from '../control-plane/audit.repository.ts'
@@ -157,7 +156,6 @@ it('names credential IDs in validation errors', async () => {
 
 it('replaces the provider credential and leaves other providers alone', async () => {
   const { call } = caller()
-  // Seeding registers the test credentials, so it must not run after this test's own.
   const agentId = await newAgentId()
   const other = await putCredential(call, env, {
     requestId: uuidv7(),
@@ -273,8 +271,6 @@ it('records the credential each concurrent registration actually replaced', asyn
         : undefined
     }),
   )
-  // The registrations form one chain: each replaced credential was replaced exactly once, and only
-  // the first registration replaced nothing.
   expect(replaced.filter((id) => id === undefined)).toHaveLength(1)
   const ids = rows.map((row) => row.credentialId)
   const replacedIds = replaced.filter((id) => id !== undefined)

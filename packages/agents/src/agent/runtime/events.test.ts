@@ -1,4 +1,3 @@
-/** Real RPC subscriptions stream partial assistant output and reconnect to durable state. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
@@ -97,7 +96,6 @@ it('streams generation, completion and reconnect state without polling', async (
     ])
     expect(sawPartialBeforeCompletion).toBe(true)
     const chatEvents = decodeEvents(chatBody)
-    // Pi may coalesce same-tick updates, but must still expose the completed message.
     expect(chatEvents.map((event) => event.type)).toContain('message_end')
     expect(chatEvents.at(-1)).toMatchObject({
       type: 'submission',

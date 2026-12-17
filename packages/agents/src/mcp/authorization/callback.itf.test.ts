@@ -1,11 +1,3 @@
-/**
- * Replays Quint's OAuth callback traces against the transaction SQL.
- *
- * `sent` is the caller's memory of the code post. The row stores the phase,
- * and the server revision stores whether completion can still match.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import callbackTraces from '../../testing/itf-traces/oauth-callback.json'
@@ -101,9 +93,7 @@ describe('OAuth callback ITF replay', () => {
             revision: server.revision + 1,
             catalogDigest: server.catalogDigest,
             iconDataUrl: server.iconDataUrl,
-            syncEnabled: Boolean(server.syncEnabled),
-            syncToolIdsJson: server.syncToolIdsJson,
-            syncReadOnly: Boolean(server.syncReadOnly),
+            resetSyncPolicy: false,
             catalogVersion: server.catalogVersion,
             updatedAt: now,
             serverId,

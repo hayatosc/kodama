@@ -11,9 +11,7 @@
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
-    /** The checked item's value. */
     value?: string
-    /** The group's visible name, such as 並び順. */
     label: string
   } = $props()
 
@@ -29,7 +27,6 @@
   })
 </script>
 
-<!-- One of a set: menuitemradio items in a group named by its visible label, in the same focusgroup. -->
 <div
   bind:this={ref}
   role="group"

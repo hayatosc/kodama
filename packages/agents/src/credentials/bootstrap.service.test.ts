@@ -1,4 +1,3 @@
-/** Development bootstrap registers encrypted provider keys and seeds the installation. @module */
 import { env, exports } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { sha256Hex } from '../lib/hash.ts'

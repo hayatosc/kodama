@@ -1,11 +1,5 @@
-/**
- * Shared Reylo SQLite/D1 execution, batching, and row-decoding helpers.
- *
- * @module
- */
 import type { Cardinality, ParamsArg, Query } from 'reylo'
 
-/** Prepare a D1 statement from a typed Reylo SQLite query and its encoded parameters. */
 export function prepareQuery<Params, Row, C extends Cardinality, E>(
   d1: D1Database,
   query: Query<Params, Row, C, 'sqlite', E>,
@@ -15,7 +9,6 @@ export function prepareQuery<Params, Row, C extends Cardinality, E>(
   return d1.prepare(sq.text).bind(...sq.encode(args[0] ?? {}))
 }
 
-/** Execute prepared statements in a single atomic D1 batch, skipping empty batches. */
 export async function runBatch(
   d1: D1Database,
   statements: readonly D1PreparedStatement[],
@@ -24,7 +17,6 @@ export async function runBatch(
   return d1.batch([...statements])
 }
 
-/** Execute a write statement on D1 and return the number of modified rows (`meta.changes`). */
 export async function runChanges<Params, Row, C extends Cardinality, E>(
   d1: D1Database,
   query: Query<Params, Row, C, 'sqlite', E>,
@@ -34,7 +26,6 @@ export async function runChanges<Params, Row, C extends Cardinality, E>(
   return result.meta.changes ?? 0
 }
 
-/** Narrow a string read from SQLite against a tuple of permitted enum literals. */
 export function parseEnum<const T extends readonly [string, ...string[]]>(
   allowed: T,
   value: string,
@@ -46,7 +37,6 @@ export function parseEnum<const T extends readonly [string, ...string[]]>(
   throw new TypeError(`Unexpected ${label}: ${value}`)
 }
 
-/** Narrow a nullable string read from SQLite against a tuple of permitted enum literals. */
 export function parseNullableEnum<const T extends readonly [string, ...string[]]>(
   allowed: T,
   value: string | null,
@@ -55,13 +45,11 @@ export function parseNullableEnum<const T extends readonly [string, ...string[]]
   return value === null ? null : parseEnum(allowed, value, label)
 }
 
-/** Parse a JSON text column into `unknown` for schema validation. */
 export function parseJsonValue(raw: string): unknown {
   const parsed: unknown = JSON.parse(raw)
   return parsed
 }
 
-/** Split a SQLite migration script into executable statements, ignoring comments and whitespace. */
 export function splitSqlStatements(sql: string): string[] {
   const statements: string[] = []
   let start = 0

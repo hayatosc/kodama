@@ -1,34 +1,22 @@
-/**
- * Contact tool definition and execution for peer agent messaging.
- *
- * Exposes durable delivery handles and local result reads; provenance stays in the agent workflow.
- *
- * @module
- * @see docs/agents.md — Tools
- */
 import type { Context } from '@earendil-works/chord/context'
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 
-/** Keep the sender responsive even when the receiver is queued or slow. */
 export const CONTACT_WAIT_MS = 30_000
 
-/** Model arguments contain no sender identity, hop, execution identity, or receipt authority. */
 type ContactCall =
   | { operation: 'send'; target: string; message: string }
   | { operation: 'list'; cursor?: string }
   | { operation: 'status' | 'result'; contact_id: string }
   | { operation: 'discover'; query?: string; label?: string; cursor?: string }
 
-/** The invocation-bound workflow, supplied only to working agents. */
 export type ContactAgent = (
   call: ContactCall,
   api: ToolExecutionApi,
   context: Context,
 ) => Promise<string>
 
-/** Expose UUID, slug, and unique-prefix addressing with a bounded, correlated reply. */
 export function createContactAgentTool(contact?: ContactAgent) {
   return defineTool({
     name: 'contact_agent',
@@ -38,7 +26,6 @@ export function createContactAgentTool(contact?: ContactAgent) {
       target: Type.String({ minLength: 1, maxLength: 128 }),
       message: Type.String({ minLength: 1, maxLength: 16000 }),
     }),
-    // The actual tool task owns a durable outbox entry before any network delivery.
     replay: 'safe',
     execute: async ({ target, message }, api, context) => {
       if (!contact) throw new Error('Agent contact is unavailable in this runtime')
@@ -54,7 +41,6 @@ export function createContactAgentTool(contact?: ContactAgent) {
   })
 }
 
-/** Local reads never require caller-supplied sender IDs or direct peer result access. */
 export function createContactReadTools(contact?: ContactAgent) {
   const run = async (call: ContactCall, api: ToolExecutionApi, context: Context) => {
     if (!contact) throw new Error('Agent contact is unavailable in this runtime')

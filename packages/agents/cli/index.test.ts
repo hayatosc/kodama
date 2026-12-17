@@ -1,9 +1,3 @@
-/**
- * Exercise the real Node CLI entrypoint, including argument parsing and exit handling.
- * Only filesystem token access and HTTP transport are mocked.
- *
- * @module
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

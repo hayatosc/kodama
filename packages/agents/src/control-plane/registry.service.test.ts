@@ -13,7 +13,6 @@ import { insertConfigVersionStatement } from './versions.repository.ts'
 
 useMockModel()
 
-/** Whether the object named `name` has any storage. */
 async function hasStorage(name: string): Promise<boolean> {
   const id = env.AGENTS.idFromName(name)
   return (await listDurableObjectIds(env.AGENTS)).some((listed) => listed.equals(id))
@@ -41,10 +40,8 @@ describe('AgentService admission', () => {
       const send = exports.default.sendMessage(agentId, { requestId: 'r', content: 'Hello' })
       expect(await rejection(send)).toMatch(message)
       expect(await rejection(exports.default.snapshot(agentId))).toMatch(message)
-      // The seed has initialized the memory agent's own object under its reserved name.
       if (agentId !== 'kodama:memory') expect(await hasStorage(agentId)).toBe(false)
     }
-    // The memory agent's own object is never reached through its fixed UUID.
     expect(await hasStorage(memoryAgentId)).toBe(false)
   })
 
@@ -198,7 +195,6 @@ describe('resolveAgentRef', () => {
     expect(captured).toMatch(/Ambiguous agent prefix/)
     expect(captured).toContain(target)
     expect(captured).toContain(squatter)
-    // A hex slug that is no agent's prefix still names its agent.
     expect((await resolveAgentRef(management, hexSlug)).agentId).toBe(other)
   })
 
@@ -214,7 +210,6 @@ describe('resolveAgentRef', () => {
     expect(ambiguous).toContain(second)
     expect(await rejection(resolveAgentRef(management, 'no-such-slug'))).toMatch(/Unknown agent/)
     expect(await rejection(resolveAgentRef(management, 'ab'))).toMatch(/Unknown agent/)
-    // A prefix shorter than four characters is never read as a prefix, even when it would match.
     expect(await rejection(resolveAgentRef(management, first.slice(0, 3)))).toMatch(/Unknown agent/)
   })
 })

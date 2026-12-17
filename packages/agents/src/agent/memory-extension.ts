@@ -1,10 +1,3 @@
-/**
- * The extension that gives a working agent its memory and skills, whatever its tool choice.
- *
- * @see docs/memory.md — Working agents
- *
- * @module
- */
 import { defineExtension, section } from '@earendil-works/pi-durable'
 import type { Extension, Harness } from '@earendil-works/pi-durable'
 import type { VisibleSkill } from '../memory/skills.ts'
@@ -54,7 +47,6 @@ function outboxText(
   ].join('\n')
 }
 
-/** Tools and the always-loaded sections every working agent gets, whatever its tool choice. */
 export function createWorkingMemoryExtension(
   deps: WorkingMemoryDeps,
   harness: () => Promise<Harness>,

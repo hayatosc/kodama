@@ -1,4 +1,3 @@
-/** Provider content and request identities pass through without credential redaction. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
@@ -48,10 +47,17 @@ it('preserves tool argument keys rather than guessing whether they contain crede
     await exports.default.send(id, { requestId: 'unchanged-keys', content: 'Hello' }),
   ).text()
   expect(events).toContain('test-key')
+  using report = await exports.default.diagnostics(id)
+  expect(report.events.find((step) => step.message === 'chat.tool')).toMatchObject({
+    tool: 'unknown',
+    error: 'tool_unavailable',
+  })
+  expect(JSON.stringify(report)).not.toMatch(/unknown_tool|test-key/)
 })
 
 it('does not run a registered tool that the applied version does not enable', async () => {
   const id = await newAgentId()
+  await updateSettings(id, { tools: [] })
   const execute = vi.spyOn(currentTimeTool, 'execute')
   let calls = 0
   vi.mocked(globalThis.fetch).mockImplementation(async () =>
@@ -64,7 +70,6 @@ it('does not run a registered tool that the applied version does not enable', as
   await waitForAnswer(id, 'disabled-tool')
 
   expect(execute).not.toHaveBeenCalled()
-  // The model is told the call failed rather than left waiting for it.
   expect(toolResults(requestBody(vi.mocked(globalThis.fetch).mock.calls[1]?.[1]))).toBe(1)
 })
 
@@ -72,6 +77,7 @@ it('executes selected binary files through the real tool loop and persists downl
   const id = await newAgentId()
   await updateSettings(id, {
     tools: ['execute_code', 'list_artifacts', 'delete_artifact'],
+    toolPolicy: { delete_artifact: 'allow' },
     memoryPolicy: { remember: true, extract: false },
   })
   const bytes = new Uint8Array([80, 75, 5, 6, ...Array.from({ length: 18 }, () => 0)])
@@ -153,7 +159,6 @@ it.each([
       tools: ['execute_code'],
       memoryPolicy: { remember: true, extract: false },
     })
-    // Each generated response exceeds the platform's 2 MiB SQLite row limit before Pi bounds it.
     expect(new TextEncoder().encode(JSON.stringify(text.repeat(count))).byteLength).toBeGreaterThan(
       2 * 1024 * 1024,
     )
@@ -222,7 +227,6 @@ it.each(['disabled', 'denied'] as const)(
   },
 )
 
-// The model has already requested the tool and passed beforeTool. Pause at its host boundary.
 it.each(['deny', 'ask'] as const)(
   'honors a pending %s before executing already requested code',
   async (policy) => {

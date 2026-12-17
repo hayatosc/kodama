@@ -1,4 +1,3 @@
-/** Native OAuth loopback receiver; credentials and PKCE verifiers stay in the agents vault. @module */
 import { createServer, type ServerResponse } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -23,7 +22,6 @@ function terminalText(value: string): string {
   )
 }
 
-/** Start the platform browser without a shell; the URL is an argument, never executable text. */
 export async function openMcpBrowser(url: string): Promise<void> {
   if (new URL(url).protocol !== 'https:') throw new Error('Invalid authorization URL')
   const command =
@@ -39,7 +37,6 @@ export async function openMcpBrowser(url: string): Promise<void> {
   })
 }
 
-/** Listen before authorization and forward one valid callback over authenticated private RPC. */
 export async function loginMcp(options: {
   serverId: string
   port?: number
@@ -63,7 +60,6 @@ export async function loginMcp(options: {
     resolveResult = resolve
     rejectResult = reject
   })
-  // A timeout can happen while discovery is in flight; attach a handler before that await.
   void result.catch(() => undefined)
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(600_000)])
   const server = createServer((request, response) => {
@@ -146,7 +142,6 @@ export async function loginMcp(options: {
   server.requestTimeout = 10_000
   server.headersTimeout = 10_000
   const abort = () => {
-    // Stop accepting connections now, even if a claimed callback still awaits its RPC.
     if (server.listening) server.close()
     if (claimedResponse && !claimedResponse.closed)
       claimedResponse.once('close', () => server.closeAllConnections())
@@ -215,9 +210,7 @@ export async function loginMcp(options: {
           denied: true,
           issuer: consentIssuer,
         })
-      } catch {
-        /* Expiration recovery erases an unclaimed verifier if the local Worker is unavailable. */
-      }
+      } catch {}
     }
   }
 }

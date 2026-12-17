@@ -40,6 +40,16 @@ describe('parseMcpCallbackResult', () => {
     })
     expect(
       parseMcpCallbackResult(
+        new URLSearchParams(`outcome=completed&discovery=discovered&tx=${ID}&sync=disabled`),
+      ),
+    ).toEqual({
+      outcome: 'completed',
+      discovery: 'discovered',
+      transactionId: ID,
+      sync: 'disabled',
+    })
+    expect(
+      parseMcpCallbackResult(
         new URLSearchParams(`outcome=denied&discovery=discovered&tx=${ID}&sync=failed`),
       ),
     ).toEqual({
@@ -117,6 +127,13 @@ describe('MCP RPC schemas', () => {
       expiryKnown: true,
     })
     expect('value' in completed).toBe(true)
+    const rollingLegacyCompleted = McpOAuthCompleteSchema['~standard'].validate({
+      status: 'completed',
+      requestId: null,
+      credentialId: CRED,
+      expiryKnown: true,
+    })
+    expect('value' in rollingLegacyCompleted).toBe(true)
   })
 
   it('validates BroadcastChannel completion payloads strictly', () => {
@@ -161,6 +178,7 @@ describe('parseMcpSyncToolIds and MCP_SYNC_OUTCOME_WORDS', () => {
     expect(parseMcpSyncToolIds('[]')).toEqual([])
     expect(parseMcpSyncToolIds(JSON.stringify([ID]))).toEqual([ID])
     expect(parseMcpSyncToolIds('not-json')).toBeUndefined()
+    expect(MCP_SYNC_OUTCOME_WORDS.disabled).toBeTruthy()
     expect(MCP_SYNC_OUTCOME_WORDS.partial).toBeTruthy()
     expect(MCP_SYNC_OUTCOME_WORDS.failed).toBeTruthy()
   })
@@ -170,6 +188,9 @@ describe('mcpFailureWords', () => {
   it('translates coded mcp_* failures and keeps unknown strings verbatim', () => {
     expect(mcpFailureWords('mcp_discovery_required')).toContain('検閲')
     expect(mcpFailureWords('mcp_ui_origin_invalid')).toContain('KODAMA_UI_ORIGIN')
+    expect(mcpFailureWords('mcp_tool_selection_stale')).toContain('再取得')
+    expect(mcpFailureWords('mcp_sync_reconcile_failed')).toContain('整理')
+    expect(mcpFailureWords(`mcp_reauth_required:${ID}`)).toContain('再認可')
     expect(mcpFailureWords('unexpected error')).toBe('unexpected error')
   })
 })

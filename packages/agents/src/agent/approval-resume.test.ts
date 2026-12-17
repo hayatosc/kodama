@@ -1,4 +1,3 @@
-/** Approval notices and original input provenance. @module */
 import { ROOT_CONVERSATION_ID, type EntryId, type EntryRecord } from '@earendil-works/pi-durable'
 import { expect, it } from 'vite-plus/test'
 import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context'

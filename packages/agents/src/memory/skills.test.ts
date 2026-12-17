@@ -1,8 +1,3 @@
-/**
- * A skill is validated and trimmed before any storage operation.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { checkedSkill, MAX_SKILL_BODY, MAX_SKILL_DESCRIPTION } from './skills.ts'
 import type { SkillWrite } from './skills.ts'

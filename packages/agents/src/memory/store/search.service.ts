@@ -1,45 +1,25 @@
-/**
- * Searching memory records by their words.
- *
- * @see docs/memory.md — Search text, Queries
- *
- * @module
- */
 import { searchTermSets } from '../../lib/search-text.ts'
 import type { MemoryDb, MemoryRecord, Scope } from './db.ts'
 import { incrementMemoryRecordUses, listMatchingRecords } from './search.repository.ts'
 
-/** What to search, and where. */
 export interface SearchOptions {
   query: string
   scopes: readonly Scope[]
   now: number
-  /** Defaults to 10. */
   limit?: number
-  /** Count the returned records as used; the memory agent's own lookups do not. Default true. */
   countUse?: boolean
-  /** Apply this working agent's shared-record precedence; omitted for raw maintenance lookups. */
   forAgent?: string
 }
 
 const EVENT_HALF_LIFE_MS = 30 * 24 * 60 * 60 * 1000
 
-/** Higher is better: importance, use, and for events, recency. */
 function score(record: MemoryRecord, now: number): number {
   const age = Math.max(0, now - record.observedAt)
   const recency = record.kind === 'event' ? 0.5 ** (age / EVENT_HALF_LIFE_MS) : 1
   return (0.5 + record.importance) * recency * (1 + Math.log1p(record.useCount) / 10)
 }
 
-/** Maximum fully matching candidates to rank. */
 const MAX_MATCHES = 500
-/**
- * Search the active records of the given scopes for every word of the query.
- *
- * @remarks
- * Tries the merged words, then the original segments, then each merged word as a prefix. Ranks by
- * importance and use, and events also by recency. Returned records count as used.
- */
 export async function searchMemory(
   db: MemoryDb,
   { query, scopes, now, limit = 10, countUse = true, forAgent }: SearchOptions,

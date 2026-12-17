@@ -1,24 +1,14 @@
-/**
- * How an admin command reports back: a toast when it succeeds, and one with the server's reason
- * when it does not. A refused command did nothing; a command whose answer was lost may have.
- *
- * @module
- */
-
-import { isRefused, reasonOf } from '#shared/lib/failure.js'
+import { isRefused, reasonOf } from '#shared/api/failure.js'
 import { mcpFailureWords } from '#shared/lib/mcp.js'
 import { toast } from '#shared/ui/toast/index.js'
 import type { ConfigWriteResult, CredentialMetadata } from '@kodama/agents/protocol'
 
-/** How a command ended: done, refused by the server, or with its outcome unknown. */
 export type Outcome = 'done' | 'refused' | 'unknown'
 
-/** The outcome a failed command leaves. */
 function outcomeOf(failure: unknown): Exclude<Outcome, 'done'> {
   return isRefused(failure) ? 'refused' : 'unknown'
 }
 
-/** Toast a failed command, by whether it was refused or its outcome is unknown. */
 export function toastFailure(
   titles: { refused: string; unknown: string },
   failure: unknown,
@@ -28,7 +18,6 @@ export function toastFailure(
   return outcome
 }
 
-/** Toast a failed MCP command with operator-readable Japanese wording. */
 export function toastMcpFailure(
   titles: { refused: string; unknown: string },
   failure: unknown,
@@ -41,11 +30,6 @@ export function toastMcpFailure(
   return outcome
 }
 
-/**
- * Run a command and toast its outcome.
- *
- * @returns The command's result, or `undefined` when it failed.
- */
 export async function report<T>(
   titles: { done: string; refused: string; unknown: string },
   action: () => Promise<T>,
@@ -61,7 +45,6 @@ export async function report<T>(
   return result
 }
 
-/** Write a configuration version and toast whether it was stored and applied. */
 export async function reportConfigWrite(
   action: () => Promise<ConfigWriteResult>,
   settled: () => Promise<void>,
@@ -85,7 +68,6 @@ export async function reportConfigWrite(
   }
 }
 
-/** A replay returns the original credential's current metadata, not a new installation. */
 export function reportRegistration(receipt: CredentialMetadata, activeTitle: string): void {
   if (receipt.status === 'revoked')
     toast('以前に登録しましたが、すでに置き換えられたか失効しています')
@@ -93,7 +75,6 @@ export function reportRegistration(receipt: CredentialMetadata, activeTitle: str
   else toast(activeTitle, { variant: 'success', duration: 4000 })
 }
 
-/** A different provider credential needs its own review; the submitted change did not commit. */
 export function reportCredentialChanged(): void {
   toast('認証情報が変わったため登録しませんでした', {
     description: '現在の認証情報を確認してから、もう一度お試しください。',

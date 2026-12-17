@@ -1,7 +1,3 @@
-/** Thin MCP registrations: identical schemas for model presentation and local validation.
- * Remote data never changes permissions, known URLs, or system instructions.
- * @module
- */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
@@ -11,7 +7,6 @@ import { inspectMcpSchema, validateMcpValue } from '../registration/definitions.
 import { isRecord } from '../../lib/record.ts'
 import { record } from '../../tools/web/stream.ts'
 
-/** Host-owned lifecycle operation; tool arguments cannot select a server, credential or endpoint. */
 export type McpCall = (
   selected: McpToolSelection,
   args: unknown,
@@ -19,7 +14,6 @@ export type McpCall = (
   context: Context,
 ) => Promise<unknown>
 
-/** Validate before the host records a successful call, not after the replay fence is released. */
 export function validateMcpResult(definition: unknown, value: unknown) {
   if (!isRecord(value)) throw new Error('mcp_result_invalid')
   const response = value
@@ -48,7 +42,6 @@ export function validateMcpResult(definition: unknown, value: unknown) {
   return response
 }
 
-/** Build only an explicitly applied selection, with unsafe replay even for read-only tools. */
 export function createMcpTool(
   selected: McpToolSelection,
   value: unknown,

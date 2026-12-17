@@ -1,4 +1,3 @@
-/** Shared registration progress and host-generated selection proposals service for chat. @module */
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
 import { isRemovedAgent } from '../../control-plane/registry.service.ts'
 import { errorText } from '../../lib/errors.ts'
@@ -39,7 +38,6 @@ import {
 import type { McpRequestRow } from './requests.repository.ts'
 import { assignMcp, discoverMcp } from './servers.service.ts'
 
-/** A request is scoped to its source agent and conversation, not merely its identifier. */
 async function mcpChatRequest(call: ManagementCall, evidence: McpEvidence, serverId?: string) {
   return findMcpRequestLatestCreated(
     call.db,
@@ -49,7 +47,6 @@ async function mcpChatRequest(call: ManagementCall, evidence: McpEvidence, serve
   )
 }
 
-/** Resume discovery only: authentication never creates an agent assignment. */
 export async function completeMcpRegistration(
   call: ManagementCall,
   kek: string,
@@ -93,7 +90,6 @@ export async function completeMcpRegistration(
   }
 }
 
-/** Deliver a terminal notice without making a committed authentication depend on inbox availability. */
 async function deliverMcpRegistrationNotice(
   call: ManagementCall,
   request: Pick<McpRequestRow, 'sourceAgentId' | 'requestId'>,
@@ -104,12 +100,9 @@ async function deliverMcpRegistrationNotice(
         request.requestId,
       )
     await markMcpRequestNotified(call.db, request.requestId, Date.now())
-  } catch {
-    // The request stays pending for the sweep; its notice ID deduplicates a lost acknowledgement.
-  }
+  } catch {}
 }
 
-/** Report discovery independently of an already-committed authentication. */
 export async function resumeAuthenticatedMcpDiscovery(
   call: ManagementCall,
   kek: string,
@@ -126,7 +119,6 @@ export async function resumeAuthenticatedMcpDiscovery(
       await failInvalidMcpAttachment(call.db, requestId)
       request = await findMcpRequestById(call.db, requestId)
     } catch {
-      // Discovery can be reconciled later; the authentication has already committed.
       return 'pending' as const
     }
     if (request?.status === 'failed') await deliverMcpRegistrationNotice(call, request)
@@ -141,7 +133,6 @@ export async function resumeAuthenticatedMcpDiscovery(
   }
 }
 
-/** Recover completed authentication without repeating code exchange, consent, or assignment. */
 export async function recoverMcpRegistrations(call: ManagementCall, kek: string) {
   const terminal = await listTerminalMcpRequests(call.db)
   for (const row of terminal) {
@@ -162,13 +153,10 @@ export async function recoverMcpRegistrations(call: ManagementCall, kek: string)
         }
       }
       await deliverMcpRegistrationNotice(call, request)
-    } catch {
-      /* Retry only discovery or deduplicated notification delivery; never token exchange or assignment. */
-    }
+    } catch {}
   }
 }
 
-/** Notice reads are scoped to their original object, never to model-claimed authority. */
 export async function mcpRegistrationNotice(
   db: ManagementCall['db'],
   agentId: string,
@@ -266,7 +254,6 @@ async function proposal(
   }
 }
 
-/** Source-scoped status is safe for completion events; it cannot register, connect, discover, or assign. */
 export async function readMcpChatStatus(
   db: ManagementCall['db'],
   sourceAgentId: string,
@@ -286,11 +273,6 @@ export async function readMcpChatStatus(
   return proposal({ db }, request, input)
 }
 
-/**
- * The model copies the endpoint as the operator typed it, while the instruction stores it
- * normalized (`https://Host` becomes `https://host/`); compare both in normalized form. An endpoint
- * that does not normalize matches nothing.
- */
 function modelEndpoint(endpoint: string | undefined): string | null | undefined {
   if (endpoint === undefined) return undefined
   try {
@@ -300,7 +282,6 @@ function modelEndpoint(endpoint: string | undefined): string | null | undefined 
   }
 }
 
-/** Invoked only after the host verifies the still-running operator input receipts. */
 export async function chatMcp(
   call: ManagementCall,
   kek: string,
@@ -368,7 +349,6 @@ export async function chatMcp(
       try {
         await discoverMcp(call, kek, registered.serverId, undefined, requestId)
       } catch {
-        // Authentication can unblock inspection; never reopen an expired request.
         await awaitOwnerAuth()
       }
     }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import { reasonOf } from '#shared/lib/failure.js'
+  import { reasonOf } from '#shared/api/failure.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -53,8 +53,6 @@
   const review = createRevokeReview({ coverage: readCoverage }, () => {
     void credentialReads.refresh().then(async () => {
       await tick()
-      // This confirm dialog has no Toaster. Close it before the toast, or the toast is held for a
-      // dialog that the row removal can discard without a close event.
       for (const dialog of document.querySelectorAll('dialog[role="alertdialog"]'))
         if (dialog instanceof HTMLDialogElement && dialog.open) dialog.close()
       toast('この認証情報はすでに失効しています', {
@@ -65,7 +63,6 @@
   let revokingNow = $state(false)
   let login: SubscriptionLogin | undefined = $state()
 
-  /** Each provider's credential; a revoked one is no longer its provider's. */
   const current = $derived(
     (list.current ?? [])
       .filter((c) => c.status !== 'revoked')
@@ -98,7 +95,6 @@
         ...inputs,
       })
       attempt.done()
-      // Only a confirmed registration clears the form and its retry identity.
       secret = ''
       reportRegistration(receipt, '認証情報を登録しました')
     } catch (error) {
@@ -111,7 +107,6 @@
           },
           error,
         )
-        // A refused registration stored nothing, so its retry identity is not needed.
         if (outcome === 'refused') attempt?.done()
       }
     } finally {
@@ -126,7 +121,6 @@
       const status = await review.confirm(credential.credentialId, revokeReviewedCredential)
       if (status === 'revoked') toast('失効させました', { variant: 'success', duration: 4000 })
     } catch (error) {
-      // A later step can fail after the key is erased; the metadata confirms revocation, not cache cleanup.
       const now = await readCredentials().then(
         (rows) => rows.find((c) => c.credentialId === credential.credentialId),
         () => undefined,

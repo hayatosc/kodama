@@ -1,4 +1,3 @@
-/** Management D1 constraints and atomic batches for a single-operator installation. @module */
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
 import { insertCredentialStatement } from '../credentials/vault.repository.ts'
@@ -46,8 +45,6 @@ function versionRow(agentId: string, version: number): InsertConfigVersionParams
   }
 }
 
-// The management database keeps references consistent with foreign keys and one batch() per change;
-// these are the D1 behaviors that relies on. Run them again on D1 emulator or runtime upgrades.
 describe('D1 behavior the management database relies on', () => {
   it('enforces foreign keys by default', async () => {
     const error = await insertConfigVersionStatement(db, versionRow(uuidv7(), 1))

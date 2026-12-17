@@ -1,11 +1,3 @@
-/**
- * Durable task progress checkpoint service in D1, owned directly by working agents
- * (`task_write`/`task_read`) and curated during daily consolidation.
- *
- * @see docs/memory.md — Task progress
- *
- * @module
- */
 import { checkedTaskProgress, TASK_ARCHIVE_DAYS, TASK_LIST_LIMIT } from '../tasks.ts'
 import type { TaskProgressWrite, VisibleTask } from '../tasks.ts'
 import { agentScope } from './db.ts'
@@ -46,11 +38,6 @@ function taskKey(agentId: string, slug: string): string {
   return `${agentId}/${slug}`
 }
 
-/**
- * Active (`in_progress` or `blocked`) task checkpoints for the always-loaded prompt index.
- * Picks the most recently updated `TASK_LIST_LIMIT` tasks, then orders deterministically by `slug`
- * so updates to unrelated timestamps preserve KV prompt cache prefixes.
- */
 export async function visibleTasks(db: MemoryDb, agentId: string): Promise<VisibleTask[]> {
   const rows = await listVisibleTaskRows(db, agentId, TASK_LIST_LIMIT)
   const tasks: VisibleTask[] = []
@@ -62,11 +49,6 @@ export async function visibleTasks(db: MemoryDb, agentId: string): Promise<Visib
   return tasks.sort((a, b) => a.slug.localeCompare(b.slug))
 }
 
-/**
- * Create or update a task checkpoint atomically in D1.
- *
- * @throws {@link TypeError} When the slug, title, summary, or body violates its bounds.
- */
 export async function writeTaskProgress(
   db: MemoryDb,
   context: OperationContext,
@@ -127,7 +109,6 @@ export async function writeTaskProgress(
   })
 }
 
-/** Archive completed task checkpoints older than {@link TASK_ARCHIVE_DAYS}. */
 export async function curateTasks(db: MemoryDb, runId: string, now: number): Promise<number> {
   const before = now - TASK_ARCHIVE_DAYS * DAY_MS
   const rows = await listCompletedTasksBefore(db, before, CURATE_BATCH)

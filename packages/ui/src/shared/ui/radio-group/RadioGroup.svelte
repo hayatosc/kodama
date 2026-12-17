@@ -13,7 +13,6 @@
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
     value?: string
-    /** The name the chosen value submits under; one is made when it is omitted. */
     name?: string
     disabled?: boolean
   } = $props()
@@ -36,11 +35,6 @@
   })
 </script>
 
-<!--
-  Native radios that share a name, so the browser moves between them with the arrow keys and
-  submits the chosen one (forms guide: 2–5 exclusive choices). Name the group with
-  aria-labelledby, or put it in a Field.Set with a Field.Legend.
--->
 <div
   bind:this={ref}
   role="radiogroup"

@@ -1,8 +1,7 @@
-/** Durable scheduling transitions and replay protection in real SQLite. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
-import { EXTENSION_RETENTION_MS } from '../../extensions.ts'
+import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
 import {
   listNotifications,
   readNotification,
@@ -61,7 +60,6 @@ describe('reservation store', () => {
   it('arms the earliest due task even when an active task has no due time', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
-      // SQLite sorts NULL first, so an undated row must not take the only result slot.
       state.storage.sql.exec(
         `INSERT INTO kodama_scheduled_tasks
            (id, source_task, source_entry, arguments, instruction, rule, state, next_due, created_at)
@@ -183,7 +181,6 @@ describe('reservation store', () => {
       settleOccurrence(local, occurrence, 'unanswered:faulted', 2001 + EXTENSION_RETENTION_MS)
       expect(listAllNotifications(local.sql)).toEqual([])
       expect(listReservations(local).tasks[0]?.latest?.outcome).toBe('unanswered:faulted')
-      // A later nominal execution has its own identity, not the definition's notification key.
       const next = reservationReplay(local, task.sourceTask, '{}')
       if (!next) throw new Error('Missing reservation')
       const second = claimOccurrence(local, next, 61_000, 121_000, 2001 + EXTENSION_RETENTION_MS)

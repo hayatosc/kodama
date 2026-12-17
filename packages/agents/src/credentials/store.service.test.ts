@@ -1,4 +1,3 @@
-/** Provider resolution, live revocation and replacement, and lease-protected modifications. @module */
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createAgentModels } from '../control-plane/models.ts'
@@ -76,7 +75,6 @@ it('rejects a warm cached credential immediately after D1 revocation without a j
   const { store, primary } = await fixture()
   expect(await store.read('openai')).toEqual({ type: 'api_key', key: 'sk-primary-test-key' })
   await revokeCredential(credentialCall(), primary)
-  // This standalone store receives no object invalidation push; live D1 status is authoritative.
   await expect(store.read('openai')).rejects.toThrow('credential_unavailable')
 })
 
@@ -120,7 +118,6 @@ describe('OAuth resolution', () => {
         expiresAt: 841_000,
         leaseId: null,
       })
-      // Inspect the stored result under the lease without initiating another refresh.
       await store.modify('openai', async (current) => {
         expect(current).toMatchObject({ refresh: refreshToken ?? 'refresh-token' })
         return undefined
@@ -368,7 +365,6 @@ describe('OAuth resolution', () => {
     })
   })
 
-  // RFC 6749 §5.2 plus OpenAI's documented refresh codes, in both response shapes.
   it.each([
     ...[
       'invalid_request',

@@ -1,9 +1,3 @@
-/**
- * Shared MCP workflows for RPC, CLI, and host-authorized chat operations.
- * Discovery never assigns tools. Each assignment is an explicit operator-selected immutable version.
- *
- * @module
- */
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import { parseSettings } from '../../control-plane/config.ts'
 import { versionRow, writeVersionStatements } from '../../control-plane/versions.service.ts'
@@ -12,6 +6,7 @@ import type { ManagementCall } from '../../control-plane/workflows/agents.servic
 import { insertCredentialGrantIgnoreStatement } from '../../credentials/grants.repository.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import type { ApplyResult } from '../../protocol.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
 import { mcpToken } from '../authorization/vault.service.ts'
 import { resolveMcpServerIcon } from '../connection/icon.ts'
@@ -22,6 +17,7 @@ import {
   commitMcpAssignStatement,
   commitMcpServerRevisionStatement,
   commitMcpServerStateStatement,
+  commitMcpSyncPolicyStatement,
   deleteMcpAssignmentsByServerStatement,
   deleteUnassignedMcpGrantsStatement,
   disableMcpServerStatement,
@@ -51,7 +47,24 @@ import {
   findMcpProposal,
 } from './requests.repository.ts'
 
-/** Reconciliation and mutations project invalid selections into the existing durable inbox. */
+export interface McpSyncPolicyFence {
+  revision: number
+  syncVersion: number
+  requireEnabled?: boolean
+}
+
+async function pushDesiredSafe(
+  call: ManagementCall,
+  agentId: string,
+  fallbackAppliedVersion: number,
+): Promise<ApplyResult> {
+  try {
+    return await pushDesired(call, agentId)
+  } catch {
+    return { state: 'failed', appliedVersion: fallbackAppliedVersion }
+  }
+}
+
 export async function notifyMcpAssignments(call: ManagementCall, serverId?: string) {
   const pageSize = 100
   if (serverId === undefined) {
@@ -61,9 +74,7 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
         await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(
           recipient.credentialId,
         )
-      } catch {
-        /* The existing inbox deduplicates the next reconciliation attempt. */
-      }
+      } catch {}
     }
     const last = recipients.length === pageSize ? recipients.at(-1) : undefined
     await moveMcpRevocationCursor(call.db, last?.agentId ?? '', last?.credentialId ?? '')
@@ -75,9 +86,7 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
   for (const recipient of recipients) {
     try {
       await call.env.AGENTS.getByName(recipient.agentId).mcpCatalogNotice(recipient.serverId)
-    } catch {
-      /* Daily reconciliation retries notification delivery, never the tool call. */
-    }
+    } catch {}
   }
   if (serverId === undefined) {
     const last = recipients.length === pageSize ? recipients.at(-1) : undefined
@@ -85,7 +94,6 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
   }
 }
 
-/** Publish only a complete validated discovery; failed inspection leaves the previous catalog intact. */
 export async function discoverMcp(
   call: ManagementCall,
   kek: string,
@@ -218,10 +226,6 @@ export async function discoverMcp(
   return { serverId, catalogDigest, inspectedAt: call.now, iconDataUrl, tools }
 }
 
-/**
- * Explicit read-only or write-capable assignment; chat-originated proposals stay read-only, while
- * write-capable RPC assignments default each selected tool's `toolPolicy` to `'ask'`.
- */
 export async function assignMcp(
   call: ManagementCall,
   kek: string,
@@ -234,6 +238,7 @@ export async function assignMcp(
     readOnly?: boolean
   },
   intent?: McpIntent,
+  syncPolicyFence?: McpSyncPolicyFence,
 ) {
   const readOnly = input.readOnly ?? true
   if (intent && !readOnly) throw new TypeError('mcp_selection_invalid')
@@ -335,6 +340,18 @@ export async function assignMcp(
       credentialId: input.credentialId,
       createdAt: commitNow,
     }),
+    ...(syncPolicyFence
+      ? [
+          commitMcpSyncPolicyStatement(call.db, {
+            operationId: uuidv7(),
+            serverId: server.serverId,
+            revision: syncPolicyFence.revision,
+            syncVersion: syncPolicyFence.syncVersion,
+            requireEnabled: syncPolicyFence.requireEnabled ?? true,
+            createdAt: commitNow,
+          }),
+        ]
+      : []),
     ...(intent ? consumeMcpIntent(call.db, intent) : []),
     ...(intent?.instruction.operation === 'assign'
       ? [
@@ -382,11 +399,12 @@ export async function assignMcp(
       },
     }),
   ])
-  const apply = intent ? undefined : await pushDesired(call, agent.agentId)
+  const apply = intent
+    ? undefined
+    : await pushDesiredSafe(call, agent.agentId, agent.appliedVersion)
   return { agentId: agent.agentId, version: agent.currentVersion + 1, apply }
 }
 
-/** Invalidation is immediate at the guard, regardless of pending configuration versions. */
 export async function disableMcp(call: ManagementCall, serverId: string) {
   const server = await mcpServer(call.db, serverId)
   await runBatch(call.db, [
@@ -417,7 +435,12 @@ export async function disableMcp(call: ManagementCall, serverId: string) {
 }
 
 /** Remove the live reference before push; the old applied version is already unable to send. */
-export async function unassignMcp(call: ManagementCall, agentId: string, serverId: string) {
+export async function unassignMcp(
+  call: ManagementCall,
+  agentId: string,
+  serverId: string,
+  syncPolicyFence?: McpSyncPolicyFence,
+) {
   const agent = await findWorkingAgent(call.db, agentId)
   if (!agent) throw new Error('mcp_agent_unavailable')
   const previous = await versionRow(call.db, agentId, agent.currentVersion)
@@ -435,13 +458,26 @@ export async function unassignMcp(call: ManagementCall, agentId: string, serverI
     tools: settings.tools.filter((tool) => !names.has(tool)),
     toolPolicy: Object.keys(nextToolPolicy).length > 0 ? nextToolPolicy : undefined,
   })
+  const commitNow = Date.now()
   await runBatch(call.db, [
     commitMcpAgentVersionStatement(call.db, {
       operationId: uuidv7(),
       agentId,
       currentVersion: agent.currentVersion,
-      createdAt: Date.now(),
+      createdAt: commitNow,
     }),
+    ...(syncPolicyFence
+      ? [
+          commitMcpSyncPolicyStatement(call.db, {
+            operationId: uuidv7(),
+            serverId,
+            revision: syncPolicyFence.revision,
+            syncVersion: syncPolicyFence.syncVersion,
+            requireEnabled: syncPolicyFence.requireEnabled ?? true,
+            createdAt: commitNow,
+          }),
+        ]
+      : []),
     ...writeVersionStatements(
       call.db,
       { source: call.source, now: call.now, opId: uuidv7() },
@@ -462,5 +498,6 @@ export async function unassignMcp(call: ManagementCall, agentId: string, serverI
       detail: { serverId, origin: 'rpc' },
     }),
   ])
-  return { agentId, version: agent.currentVersion + 1, apply: await pushDesired(call, agentId) }
+  const apply = await pushDesiredSafe(call, agentId, agent.appliedVersion)
+  return { agentId, version: agent.currentVersion + 1, apply }
 }

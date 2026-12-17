@@ -15,12 +15,7 @@
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
-    /**
-     * `single`: exactly one item is pressed, like alignment; pressing it again keeps it pressed.
-     * `multiple`: any number, like bold and italic.
-     */
     type?: 'single' | 'multiple'
-    /** The pressed value (`single`) or values (`multiple`). */
     value?: string | string[]
     variant?: ToggleVariant
     size?: ToggleSize
@@ -49,10 +44,6 @@
   })
 </script>
 
-<!--
-  Toggle buttons that belong together, named as a group (role="group" with an aria-label). Each
-  item announces its own pressed state; every item stays a Tab stop.
--->
 <div
   bind:this={ref}
   role="group"

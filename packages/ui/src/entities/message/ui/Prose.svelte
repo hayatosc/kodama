@@ -9,19 +9,10 @@
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
-    /** While the reply is still arriving, a blinking caret follows the last block. */
     streaming?: boolean
   } = $props()
 </script>
 
-<!--
-  The look of Markdown rendered in an agent's reply. It only styles
-  what it is given, block elements as Markdown renders them; Streamdown turns a reply's Markdown
-  into them. Long URLs and code break where they must, so a reply never widens a
-  phone screen. Wrap a code block in ProseCodeBlock and a table in ProseTable. The elements are
-  not Prose's own, so they cannot carry classes: the scoped style below styles them directly
-  without @apply.
--->
 <div
   bind:this={ref}
   data-slot="prose"
@@ -37,13 +28,6 @@
     margin-block: 0;
   }
 
-  /*
-   * The rhythm between blocks. Text follows text 8px apart. Code blocks, quotes, tables, and
-   * rules stand apart from the text, 16px on each side. A heading opens a section: 24px (h1 to h3)
-   * or 16px (h4) from what comes before, and 4px above its own text (8px above a boxed block), so
-   * it reads with what follows. The selectors are in :where() so the rules weigh the same and the
-   * later one wins.
-   */
   .prose > :global(:where(* + *)) {
     margin-block-start: var(--spacing-2);
   }
@@ -72,7 +56,6 @@
     margin-block-start: var(--spacing-2);
   }
 
-  /* h1 and h2 look like h3. */
   .prose :global(:is(h1, h2, h3)) {
     font-size: 18px;
     font-weight: 600;
@@ -105,7 +88,6 @@
     font-weight: 600;
   }
 
-  /* A link whose URL is still arriving (Streamdown's prose-link) looks like one already. */
   .prose :global(:is(a, [data-slot='prose-link'])) {
     color: var(--live);
     text-decoration: underline;
@@ -122,7 +104,6 @@
     line-height: 28px;
   }
 
-  /* A GFM task list: the checkbox stands in for the bullet. */
   .prose :global(.contains-task-list) {
     padding-inline-start: 0;
     list-style: none;
@@ -167,7 +148,6 @@
     border-block-start: 1px solid var(--border);
   }
 
-  /* The caret is generated content with no text, so screen readers pass over it. */
   .prose[data-streaming] > :global(:last-child)::after {
     content: '';
     display: inline-block;

@@ -1,10 +1,9 @@
-/** Literal text artifacts through real tools, with bounded output and owner-local admission. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { openLocalDb } from '../agent/local-db/local.ts'
 import { STATUS_KEY } from '../agent/runtime/restrictions.ts'
-import { EXTENSION_RETENTION_MS } from '../extensions.ts'
+import { EXTENSION_RETENTION_MS } from '../contracts.ts'
 import { newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, toolCallResponse } from '../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../testing/rpc.ts'

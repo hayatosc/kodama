@@ -9,11 +9,6 @@
   }: WithElementRef<Omit<HTMLAttributes<HTMLDivElement>, 'children'>> = $props()
 </script>
 
-<!--
-  A placeholder shape where content will load. It is hidden from assistive technology: announce
-  the loading once in words instead (role="status"). It stays still: motion is for changes in
-  state, and a looping pulse on a placeholder is not one.
--->
 <div
   bind:this={ref}
   data-slot="skeleton"

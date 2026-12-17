@@ -50,7 +50,6 @@
   let queue: QueuedMessage[] = $state([])
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  /** Starts a short run on a message that ends in a reply, as the agent would. */
   function run(text: string): void {
     log = log.filter((entry) => entry.role !== 'thinking')
     log.push(
@@ -62,13 +61,11 @@
     timer = setTimeout(finish, 2600)
   }
 
-  /** Enter: a new run when idle; while running, the message joins the run (steer). */
   function send(text: string): void {
     if (!running) return run(text)
     log.splice(log.length - 1, 0, { id: nextId++, role: 'user', text })
   }
 
-  /** Ends the run with a reply; the agent then starts the first queued message. */
   function finish(): void {
     log = log.filter((entry) => entry.role !== 'thinking')
     log.push({ id: nextId++, role: 'assistant', text: '了解しました。' })
@@ -77,7 +74,6 @@
     if (next !== undefined) timer = setTimeout(() => run(next.text), 400)
   }
 
-  /** Stop: the agent ends the run without a reply and withdraws the queue. */
   function cancel(): void {
     clearTimeout(timer)
     log = log.filter((entry) => entry.role !== 'thinking')

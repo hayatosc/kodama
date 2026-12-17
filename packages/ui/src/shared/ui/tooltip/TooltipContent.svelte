@@ -15,7 +15,6 @@
 
   const tooltip = getTooltipState()
 
-  /** Places the hint above its trigger where anchor positioning is missing. */
   function ontoggle(event: ToggleEvent & { currentTarget: HTMLDivElement }): void {
     if (event.newState === 'open') {
       placeWithoutAnchor(event.currentTarget, tooltip.trigger, 'above-center', 6)
@@ -36,13 +35,6 @@
   )
 </script>
 
-<!--
-  A hint popover: opening it closes other hints but no menu or dialog, Esc dismisses it, and the
-  pointer can move onto it without closing it (WCAG 1.4.13). It sits above the trigger, its
-  implicit anchor (interestfor sets it), and flips below at the viewport's edge
-  (interest-triggered-tooltips); it fades in and out. It holds a short phrase only, never anything
-  the user must read or operate: that belongs in a Popover.
--->
 <div
   bind:this={ref}
   id={tooltip.id}

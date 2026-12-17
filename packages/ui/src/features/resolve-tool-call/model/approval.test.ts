@@ -1,11 +1,13 @@
-/**
- * Checks how an approval request prints arguments and its deadline.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
-import { formatArguments, formatDeadline } from './approval.js'
+import { formatArguments, formatDeadline, proposedPermissions } from './approval.js'
+
+test('uses only a recognized creation preset, defaulting legacy proposals to standard', () => {
+  expect(proposedPermissions('{"permissions":"web"}')).toBe('web')
+  expect(proposedPermissions('{"permissions":"ask"}')).toBe('ask')
+  expect(proposedPermissions('{"extraTools":["contact_agent"]}')).toBe('standard')
+  expect(proposedPermissions('{"permissions":"allow"}')).toBe('standard')
+  expect(proposedPermissions('not json')).toBe('standard')
+})
 
 describe('formatArguments', () => {
   test('indents JSON and leaves anything else as it is', () => {

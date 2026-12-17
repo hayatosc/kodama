@@ -7,12 +7,12 @@
 
 import { error, type Cookies } from '@sveltejs/kit'
 import * as v from 'valibot'
-import { AccessError, authenticate } from '#shared/lib/access.js'
 import {
   McpOAuthCompleteSchema,
   type McpCallbackOutcome,
   type McpSyncOutcome,
 } from '#shared/lib/mcp.js'
+import { AccessError, authenticate } from '#shared/server/access.js'
 
 const COOKIE_HTTPS = '__Host-kodama_mcp_oauth'
 const COOKIE_DEV_HTTP = 'kodama_mcp_oauth'
@@ -123,10 +123,20 @@ const CALLBACK_ERROR_OUTCOME: Record<string, McpCallbackOutcome> = {
   mcp_reauth_required: 'reauth_required',
 }
 
-function outcomeForFailure(failure: unknown): McpCallbackOutcome {
-  if (!(failure instanceof Error)) return 'failed'
-  const code = /^(mcp_[a-z_]+)(?::|$)/.exec(failure.message)?.[1]
-  return (code ? CALLBACK_ERROR_OUTCOME[code] : undefined) ?? 'failed'
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
+
+function failureDetails(failure: unknown): {
+  outcome: McpCallbackOutcome
+  transactionId?: string
+} {
+  if (!(failure instanceof Error)) return { outcome: 'failed' }
+  const match = /^(mcp_[a-z_]+)(?::([^:]+))?$/.exec(failure.message.trim())
+  const code = match?.[1]
+  const tx = match?.[2]
+  return {
+    outcome: (code ? CALLBACK_ERROR_OUTCOME[code] : undefined) ?? 'failed',
+    ...(tx && UUID_PATTERN.test(tx) ? { transactionId: tx } : {}),
+  }
 }
 
 /**
@@ -198,30 +208,41 @@ export async function handleMcpOAuthCallback(options: {
     })
     const completed = v.parse(McpOAuthCompleteSchema, raw)
     if (completed.status === 'denied') {
-      return resultOf('denied', { transactionId: completed.transactionId })
+      return resultOf(
+        'denied',
+        completed.transactionId ? { transactionId: completed.transactionId } : undefined,
+      )
     }
     if (completed.requestId !== null) {
       return resultOf('completed', {
-        transactionId: completed.transactionId,
+        ...(completed.transactionId ? { transactionId: completed.transactionId } : {}),
         ...(completed.discovery ? { discovery: completed.discovery } : {}),
       })
     }
     let syncOutcome: McpSyncOutcome | undefined
     if (sync) {
-      try {
-        syncOutcome = await sync({
-          serverId: completed.serverId,
-          credentialId: completed.credentialId,
-        })
-      } catch {
+      if (!completed.serverId) {
         syncOutcome = 'failed'
+      } else {
+        try {
+          syncOutcome = await sync({
+            serverId: completed.serverId,
+            credentialId: completed.credentialId,
+          })
+        } catch {
+          syncOutcome = 'failed'
+        }
       }
     }
     return resultOf('completed', {
-      transactionId: completed.transactionId,
+      ...(completed.transactionId ? { transactionId: completed.transactionId } : {}),
       ...(syncOutcome ? { sync: syncOutcome } : {}),
     })
   } catch (failure) {
-    return resultOf(outcomeForFailure(failure))
+    const details = failureDetails(failure)
+    return resultOf(
+      details.outcome,
+      details.transactionId ? { transactionId: details.transactionId } : undefined,
+    )
   }
 }

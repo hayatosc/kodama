@@ -282,6 +282,15 @@ describe('handleMcpOAuthCallback', () => {
     })
     expect(partial.location).toBe(`/auth/mcp/result?outcome=completed&tx=${TX_ID}&sync=partial`)
 
+    const syncDisabled = vi.fn(async () => 'disabled' as const)
+    const disabled = await handleMcpOAuthCallback({
+      url: new URL(`https://kodama.example.com/auth/mcp/callback?code=c&state=${STATE}`),
+      browserNonce: NONCE,
+      complete,
+      sync: syncDisabled,
+    })
+    expect(disabled.location).toBe(`/auth/mcp/result?outcome=completed&tx=${TX_ID}&sync=disabled`)
+
     const failingSync = vi.fn(async () => {
       throw new Error('discover failed')
     })
@@ -292,5 +301,40 @@ describe('handleMcpOAuthCallback', () => {
       sync: failingSync,
     })
     expect(failed.location).toBe(`/auth/mcp/result?outcome=completed&tx=${TX_ID}&sync=failed`)
+  })
+
+  it('forwards verified tx UUID on callback errors while omitting unverified tx parameters', async () => {
+    for (const [errMessage, expectedLocation] of [
+      [`mcp_reauth_required:${TX_ID}`, `/auth/mcp/result?outcome=reauth_required&tx=${TX_ID}`],
+      [`mcp_auth_binding_changed:${TX_ID}`, `/auth/mcp/result?outcome=binding_changed&tx=${TX_ID}`],
+      [`mcp_auth_callback_consumed:${TX_ID}`, `/auth/mcp/result?outcome=consumed&tx=${TX_ID}`],
+      ['mcp_reauth_required:not-a-uuid', '/auth/mcp/result?outcome=reauth_required'],
+    ] as const) {
+      const res = await handleMcpOAuthCallback({
+        url: new URL(`https://kodama.example.com/auth/mcp/callback?code=c&state=${STATE}`),
+        browserNonce: NONCE,
+        complete: async () => {
+          throw new Error(errMessage)
+        },
+      })
+      expect(res.location).toBe(expectedLocation)
+    }
+  })
+
+  it('handles older AgentService complete responses omitting transactionId and serverId during rolling deploys', async () => {
+    const sync = vi.fn()
+    const legacyRes = await handleMcpOAuthCallback({
+      url: new URL(`https://kodama.example.com/auth/mcp/callback?code=c&state=${STATE}`),
+      browserNonce: NONCE,
+      complete: async () => ({
+        status: 'completed',
+        requestId: null,
+        credentialId: CREDENTIAL_ID,
+        expiryKnown: true,
+      }),
+      sync,
+    })
+    expect(sync).not.toHaveBeenCalled()
+    expect(legacyRes.location).toBe('/auth/mcp/result?outcome=completed&sync=failed')
   })
 })

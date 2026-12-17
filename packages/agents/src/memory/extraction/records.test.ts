@@ -1,8 +1,3 @@
-/**
- * A record's ownership and evidence come from the job, not from the model.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { recordFor } from './records.ts'

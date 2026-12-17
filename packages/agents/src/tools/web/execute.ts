@@ -1,12 +1,6 @@
-/**
- * Working-agent web admission, scoped authentication and in-memory rate/cooldown control.
- *
- * @see docs/agents.md — Public web tools
- *
- * @module
- */
 import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import type { Harness } from '@earendil-works/pi-durable'
+import type { Harness, SubmissionId } from '@earendil-works/pi-durable'
+import type { RecordChat } from '../../agent/local-db/chat.repository.ts'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import type { Context } from '@earendil-works/chord/context'
 import { deadline } from '../../lib/deadline.ts'
@@ -16,13 +10,17 @@ import { createAgentModels } from '../../control-plane/models.ts'
 import type { LocalDb } from '../../agent/local-db/local.ts'
 import { admitWeb, grantUrls } from '../../agent/local-db/external-data.repository.ts'
 import { containsUrl, normalizeQuery, normalizeUrl } from './url.ts'
-import { nativeSearch, requireSearchCredential, searchRoute } from './search.ts'
+import {
+  nativeSearch,
+  requireSearchCredential,
+  searchRoute,
+  type NativeSearchDiagnostics,
+} from './search.ts'
 import { keylessSearch } from './providers/keyless.ts'
 import type { KeylessAttempt, KeylessProvider, ProviderState } from './providers/keyless.ts'
 import { fetchPage } from './fetch.ts'
 import { externalEnvelope } from './search-result.ts'
 
-/** In-memory per-object concurrency, rolling rate windows, 429 cooldowns and Parallel session. */
 interface WebState {
   inFlight: number
   keylessInFlight: number
@@ -33,7 +31,6 @@ interface WebState {
   sessionId?: string
 }
 
-/** Create fresh in-memory web runtime state for one agent object. */
 export function createWebState(): WebState {
   return {
     inFlight: 0,
@@ -51,7 +48,6 @@ function pruneWindow(timestamps: number[], cutoff: number): void {
   if (expired > 0) timestamps.splice(0, expired)
 }
 
-/** Reserve in-memory concurrency capacity during scoped auth and transport. */
 export function reserveWeb(state: WebState, keyless: boolean): () => void {
   if (state.inFlight >= 2 || (keyless && state.keylessInFlight >= 1)) throw new Error('busy')
   state.inFlight++
@@ -65,7 +61,6 @@ export function reserveWeb(state: WebState, keyless: boolean): () => void {
   }
 }
 
-/** Check the 60-second rolling admission window before consuming permissions or marking contact. */
 export function checkAdmissionRate(
   state: WebState,
   tool: 'web_search' | 'web_fetch',
@@ -76,7 +71,6 @@ export function checkAdmissionRate(
   if (window.length >= (tool === 'web_search' ? 10 : 30)) throw new Error('rate_limited')
 }
 
-/** Record an admitted web call in the 60-second rolling window. */
 export function recordAdmission(
   state: WebState,
   tool: 'web_search' | 'web_fetch',
@@ -86,7 +80,6 @@ export function recordAdmission(
   window.push(now)
 }
 
-/** Read in-memory cooldown state for a keyless provider. */
 export function searchProviderState(
   state: WebState,
   provider: KeylessProvider,
@@ -99,13 +92,11 @@ function checkSearchAttemptRate(state: WebState, now: number): void {
   if (state.keylessAttempts.length >= 10) throw new Error('rate_limited')
 }
 
-/** Enforce the 60-second rolling keyless attempt limit before sending. */
 export function startSearchAttempt(state: WebState, now = Date.now()): void {
   checkSearchAttemptRate(state, now)
   state.keylessAttempts.push(now)
 }
 
-/** Update in-memory provider cooldown and consecutive-429 streak before rotating. */
 export function finishSearchAttempt(
   state: WebState,
   attempt: KeylessAttempt,
@@ -114,7 +105,6 @@ export function finishSearchAttempt(
   if (next) state.providers.set(attempt.provider, next)
 }
 
-/** Current restrictions override known URLs, including before each redirect/rotation. */
 function requireWebEnabled(
   settings: AgentSettings | undefined,
   tool: string,
@@ -157,7 +147,6 @@ const errors = new Set([
   'result_too_large',
 ])
 
-/** How the model continues after a refusal that guards data leaving through a URL. */
 const hints: Partial<Record<string, string>> = {
   unverified_url:
     'This URL did not come from the owner, a search result or a fetched page. Find the page with web_search, then fetch a URL from its results.',
@@ -165,7 +154,6 @@ const hints: Partial<Record<string, string>> = {
     'A search query may not contain a URL. Search with words instead, or fetch a URL from earlier results.',
 }
 
-/** Stable error codes only, never exception bodies from authentication or external transports. */
 export function webFailure(error: unknown, signal: AbortSignal): string {
   if (error instanceof DOMException && error.name === 'TimeoutError') return 'timeout'
   if (signal.aborted)
@@ -175,7 +163,6 @@ export function webFailure(error: unknown, signal: AbortSignal): string {
   return error instanceof Error && errors.has(error.message) ? error.message : 'web_failed'
 }
 
-/** Execute one unsafe task; no native failure can select a different route or repeat traffic. */
 export async function executeWeb(
   local: LocalDb,
   webState: WebState,
@@ -188,7 +175,19 @@ export async function executeWeb(
   argument: string,
   context: Context,
   maximum?: number,
+  trace?: {
+    agentId: string
+    recordChat: RecordChat
+    taskId?: number
+    submissionIds?: readonly SubmissionId[]
+  },
 ): Promise<string> {
+  const startedAt = Date.now()
+  const diagnostics: NativeSearchDiagnostics = {}
+  let failure: string | undefined
+  let routeKind: 'native' | 'keyless' | 'page' | undefined
+  let credentialKind: 'oauth_subscription' | 'api_key' | undefined
+  let sourceCount: number | undefined
   using limit = deadline(15_000, context.abortSignal)
   const signal = limit.signal
   let admitted = false
@@ -205,6 +204,7 @@ export async function executeWeb(
     const models = createAgentModels(
       scoped((selection) => {
         if (route) {
+          credentialKind = selection.kind
           try {
             requireSearchCredential(route, selection.kind)
           } catch {
@@ -219,6 +219,7 @@ export async function executeWeb(
       : undefined
     if (!model) throw new Error('web_failed')
     const route = tool === 'web_search' ? searchRoute(model, applied?.webSearchRoute) : undefined
+    routeKind = tool === 'web_fetch' ? 'page' : route ? 'native' : 'keyless'
     await serial(async () => {
       signal.throwIfAborted()
       requireWebEnabled(await settings(), tool, refusal())
@@ -229,7 +230,6 @@ export async function executeWeb(
         signal.throwIfAborted()
         requireWebEnabled(await settings(), tool, refusal())
         attemptSignal?.throwIfAborted()
-        // Check the attempt limit in the admission section, so a local refusal marks no contact.
         if (attemptSignal) checkSearchAttemptRate(webState, Date.now())
         if (!admitted) {
           const root = String(ROOT_CONVERSATION_ID)
@@ -237,7 +237,6 @@ export async function executeWeb(
           signal.throwIfAborted()
           attemptSignal?.throwIfAborted()
           requireWebEnabled(currentSettings, tool, refusal())
-          // A provider's own search may open a URL in the query and carry data out in it.
           if (tool === 'web_search' && containsUrl(normalized))
             throw new Error('query_contains_url')
           const now = Date.now()
@@ -265,9 +264,17 @@ export async function executeWeb(
     if (route && !auth?.auth.apiKey) throw new Error('credential_unavailable')
     const result =
       route && auth?.auth.apiKey
-        ? await nativeSearch(route, model, normalized, auth.auth.apiKey, signal, async () => {
-            await admit()
-          })
+        ? await nativeSearch(
+            route,
+            model,
+            normalized,
+            auth.auth.apiKey,
+            signal,
+            async () => {
+              await admit()
+            },
+            diagnostics,
+          )
         : await keylessSearch(
             normalized,
             signal,
@@ -277,12 +284,14 @@ export async function executeWeb(
             webState.sessionId,
           )
     if (result.result === undefined) {
+      failure = result.error
       return JSON.stringify({
         error: result.error,
         retryAt: result.retryAt,
         triedProviders: result.attempts.map((attempt) => attempt.provider),
       })
     }
+    sourceCount = result.result.sources.length
     if ('sessionId' in result && result.sessionId) webState.sessionId = result.sessionId
     const output = externalEnvelope(tool, normalized, {
       ...result.result,
@@ -299,10 +308,26 @@ export async function executeWeb(
     )
     return output
   } catch (error) {
-    const reason = credentialRefusal ?? webFailure(error, signal)
-    const hint = hints[reason]
-    return JSON.stringify(hint ? { error: reason, hint } : { error: reason })
+    failure = credentialRefusal ?? webFailure(error, signal)
+    const hint = hints[failure]
+    return JSON.stringify(hint ? { error: failure, hint } : { error: failure })
   } finally {
     releaseSlot?.()
+    const step = {
+      message: 'chat.web',
+      taskId: trace?.taskId,
+      tool,
+      route: routeKind,
+      credentialKind,
+      admitted,
+      ...diagnostics,
+      sourceCount,
+      outcome: failure ?? 'success',
+      durationMs: Date.now() - startedAt,
+    } as const
+    if (trace?.submissionIds) trace.recordChat(trace.submissionIds, step)
+    const event = { ...step, agentId: trace?.agentId, submissionIds: trace?.submissionIds }
+    if (failure) console.warn(event)
+    else console.info(event)
   }
 }

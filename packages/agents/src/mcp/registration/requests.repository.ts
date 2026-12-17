@@ -1,14 +1,7 @@
-/**
- * Data-access repository for chat-originated MCP registration requests, proposals, and host intents
- * in management D1.
- *
- * @module
- */
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { parseEnum, prepareQuery, runChanges } from '../../lib/reylo.ts'
 import { queries } from './queries/index.ts'
 
-/** Allowed lifecycle states of a chat-originated MCP registration request. */
 const MCP_REQUEST_STATUSES = [
   'awaiting_endpoint',
   'registered_unverified',
@@ -18,7 +11,6 @@ const MCP_REQUEST_STATUSES = [
   'failed',
 ] as const
 
-/** Narrowed row shape from `mcp_requests`. */
 export interface McpRequestRow {
   requestId: string
   sourceAgentId: string
@@ -35,7 +27,6 @@ export interface McpRequestRow {
   createdAt: number
 }
 
-/** Narrow a raw SQL `mcp_requests` row into an {@link McpRequestRow}. */
 function parseMcpRequestRow(row: {
   requestId: string
   sourceAgentId: string
@@ -57,7 +48,6 @@ function parseMcpRequestRow(row: {
   }
 }
 
-/** Fetch an MCP registration request by ID, or `undefined`. */
 export async function findMcpRequestById(
   db: ManagementDb,
   requestId: string,
@@ -66,7 +56,6 @@ export async function findMcpRequestById(
   return row === null ? undefined : parseMcpRequestRow(row)
 }
 
-/** Fetch an MCP registration request scoped to its source `agentId`. */
 export async function findMcpRequestBySourceId(
   db: ManagementDb,
   requestId: string,
@@ -76,7 +65,6 @@ export async function findMcpRequestBySourceId(
   return row === null ? undefined : parseMcpRequestRow(row)
 }
 
-/** Fetch the latest created MCP registration request for a conversation/server pair. */
 export async function findMcpRequestLatestCreated(
   db: ManagementDb,
   sourceAgentId: string,
@@ -91,7 +79,6 @@ export async function findMcpRequestLatestCreated(
   return row === null ? undefined : parseMcpRequestRow(row)
 }
 
-/** Fetch the latest MCP registration request ordered by source entry ID. */
 export async function findMcpRequestLatestEntry(
   db: ManagementDb,
   sourceAgentId: string,
@@ -106,7 +93,6 @@ export async function findMcpRequestLatestEntry(
   return row === null ? undefined : parseMcpRequestRow(row)
 }
 
-/** Prepare an insert statement for a chat-originated MCP registration request. */
 export function insertMcpRequestStatement(
   db: ManagementDb,
   params: {
@@ -128,7 +114,6 @@ export function insertMcpRequestStatement(
   return prepareQuery(db, queries.insertMcpRequest, params)
 }
 
-/** Mark an MCP registration request ready for discovery with `credentialId`. */
 export async function updateMcpRequestReady(
   db: ManagementDb,
   credentialId: string,
@@ -137,7 +122,6 @@ export async function updateMcpRequestReady(
   return (await runChanges(db, queries.updateMcpRequestReady, { credentialId, requestId })) > 0
 }
 
-/** Prepare the request and live-credential CAS for authenticated publication. */
 export function discoverMcpRequestStatement(
   db: ManagementDb,
   params: {
@@ -151,7 +135,6 @@ export function discoverMcpRequestStatement(
   return prepareQuery(db, queries.updateMcpRequestDiscovered, params)
 }
 
-/** Advance only a live initial inspection to owner authentication. */
 export function awaitMcpOwnerAuthStatement(
   db: ManagementDb,
   params: { requestId: string; serverId: string; revision: number; now: number },
@@ -159,32 +142,26 @@ export function awaitMcpOwnerAuthStatement(
   return prepareQuery(db, queries.updateMcpRequestAwaitingOwnerAuth, params)
 }
 
-/** List MCP requests paired with terminal OAuth transactions awaiting recovery. */
 export async function listTerminalMcpRequests(db: ManagementDb) {
   return queries.listTerminalMcpRequests.run(db)
 }
 
-/** Fail only a still-pending attachment whose credential or registration is no longer live. */
 export async function failInvalidMcpAttachment(db: ManagementDb, requestId: string) {
   return (await runChanges(db, queries.updateInvalidMcpAttachment, { requestId })) > 0
 }
 
-/** Put attempted work behind untouched requests even when a remote discovery keeps failing. */
 export async function markMcpDeliveryAttempt(db: ManagementDb, requestId: string, now: number) {
   await queries.updateMcpDeliveryAttempt.run(db, { requestId, now })
 }
 
-/** Fail expired or denied requests that have no matching live or completed authentication as of `now`. */
 export async function failExpiredMcpRequests(db: ManagementDb, now: number): Promise<void> {
   await queries.updateFailExpiredMcpRequests.run(db, { now })
 }
 
-/** List discovered or failed MCP registration requests not yet delivered to their source agent. */
 export async function listUnnotifiedMcpRequests(db: ManagementDb) {
   return queries.listUnnotifiedMcpRequests.run(db)
 }
 
-/** Record notification delivery time on an MCP registration request. */
 export async function markMcpRequestNotified(
   db: ManagementDb,
   requestId: string,
@@ -193,7 +170,6 @@ export async function markMcpRequestNotified(
   await queries.updateMarkMcpRequestNotified.run(db, { now, requestId })
 }
 
-/** Check whether a completed OAuth transaction matches the given registration request and credential. */
 export async function findMcpCompletedOauthForRequest(
   db: ManagementDb,
   params: { requestId: string; serverId: string; serverRevision: number; credentialId: string },
@@ -201,12 +177,10 @@ export async function findMcpCompletedOauthForRequest(
   return (await queries.getMcpCompletedOauthForRequest.run(db, params)) ?? undefined
 }
 
-/** Fetch a selection proposal by `proposalId`. */
 export async function findMcpProposal(db: ManagementDb, proposalId: string) {
   return (await queries.getMcpProposal.run(db, { proposalId })) ?? undefined
 }
 
-/** Persist a new host-generated MCP tool selection proposal. */
 export async function insertMcpProposal(
   db: ManagementDb,
   params: {
@@ -226,7 +200,6 @@ export async function insertMcpProposal(
   await queries.insertMcpProposal.run(db, params)
 }
 
-/** Prepare a commit fence statement consuming a selection proposal. */
 export function commitMcpProposalStatement(
   db: ManagementDb,
   params: {
@@ -240,12 +213,10 @@ export function commitMcpProposalStatement(
   return prepareQuery(db, queries.insertCommitMcpProposal, params)
 }
 
-/** Fetch a recorded MCP host intent by `intentId`. */
 export async function findMcpIntent(db: ManagementDb, intentId: string) {
   return (await queries.getMcpIntent.run(db, { intentId })) ?? undefined
 }
 
-/** Idempotently insert a host-observed MCP intent row. */
 export async function insertMcpIntentIgnore(
   db: ManagementDb,
   params: {
@@ -262,7 +233,6 @@ export async function insertMcpIntentIgnore(
   await queries.insertMcpIntentIgnore.run(db, params)
 }
 
-/** Prepare an intent commit fence statement. */
 export function commitMcpIntentStatement(
   db: ManagementDb,
   params: {
@@ -279,7 +249,6 @@ export function commitMcpIntentStatement(
   return prepareQuery(db, queries.insertCommitMcpIntent, params)
 }
 
-/** Prepare a statement marking an MCP intent consumed. */
 export function consumeMcpIntentStatement(
   db: ManagementDb,
   intentId: string,

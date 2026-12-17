@@ -1,6 +1,3 @@
-/** Replay identity for an API key registration whose result is not yet known. @module */
-
-/** Keep retry IDs across form remounts without keeping the provider key itself. */
 export function createRegistrationIds() {
   const pending = new Map<string, string>()
   return async (provider: string, secret: string) => {

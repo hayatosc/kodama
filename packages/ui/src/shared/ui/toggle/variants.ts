@@ -1,16 +1,5 @@
-/**
- * Toggle styles: a button that stays pressed.
- *
- * @module
- */
-
 import { variants, type VariantProps } from '#shared/lib/utils.js'
 
-/**
- * A toggle button. The pressed state is styled from aria-pressed, so the look and the announced
- * state never disagree. Pressed adds a fill and a border in the input color (3:1 against the
- * page), since the fill alone is too faint; in forced colors mode it takes Highlight.
- */
 export const toggleVariants = variants({
   base: [
     'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-transparent',
@@ -39,8 +28,6 @@ export const toggleVariants = variants({
 
 type ToggleVariantProps = VariantProps<typeof toggleVariants>
 
-/** One of the toggle looks. */
 export type ToggleVariant = NonNullable<ToggleVariantProps['variant']>
 
-/** One of the toggle sizes. */
 export type ToggleSize = NonNullable<ToggleVariantProps['size']>

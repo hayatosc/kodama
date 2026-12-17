@@ -2,12 +2,12 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { validate } from 'uuid'
+  import { settingsHash } from '#shared/config/settings-route.js'
   import {
     MCP_CREDENTIAL_KIND_WORDS,
     MCP_DISCOVERY_OUTCOME_WORDS,
     type McpDiscoveryOutcome,
   } from '#shared/lib/mcp.js'
-  import { settingsHash } from '#shared/lib/settings-route.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'

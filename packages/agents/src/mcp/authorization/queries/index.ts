@@ -1,8 +1,3 @@
-/**
- * Barrel of typed Reylo SQL queries for `mcp/authorization`.
- *
- * @module
- */
 import deleteCredentialGrantsByCredential from './delete_credential_grants_by_credential.sql'
 import deleteMcpAssignmentsByCredential from './delete_mcp_assignments_by_credential.sql'
 import deleteRegisteringMcpOauthClient from './delete_registering_mcp_oauth_client.sql'
@@ -33,7 +28,6 @@ import updateMcpOauthClientFailed from './update_mcp_oauth_client_failed.sql'
 import updateMcpOauthClientReady from './update_mcp_oauth_client_ready.sql'
 import updateSaveMcpCredentialRefresh from './update_save_mcp_credential_refresh.sql'
 
-/** Typed SQL queries owned by `mcp/authorization`. */
 export const queries = {
   deleteCredentialGrantsByCredential,
   deleteMcpAssignmentsByCredential,

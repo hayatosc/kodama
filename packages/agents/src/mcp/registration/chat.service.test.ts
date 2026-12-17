@@ -1,4 +1,3 @@
-/** Chat registration requires durable host intent and a separate exact selection confirmation. @module */
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { Agent } from '../../agent/agent.ts'
@@ -42,7 +41,6 @@ import {
 } from './requests.repository.ts'
 import { listMcpServerCredentials } from '../authorization/vault.repository.ts'
 
-/** Agents of the running test; a completion notice starts a model turn that outlives the test. */
 const fixtureAgents: string[] = []
 
 async function fixture() {
@@ -93,8 +91,6 @@ async function fixture() {
 afterEach(async () => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-  // The fixture fetch rejects model requests, so those turns retry; stop them before the next test
-  // stubs its own fetch.
   for (const agentId of fixtureAgents.splice(0)) await stopAgentObject(agentId)
 })
 
@@ -686,7 +682,6 @@ it('notifies a failed registration when its attached unrefreshable token expires
   expect(fetcher.mock.calls.some(([url]) => url === server.endpoint)).toBe(false)
 })
 
-/** Persist the atomic OAuth completion boundary without replaying an exchange in recovery. */
 function completedTransaction(
   request: {
     requestId: string
@@ -932,7 +927,6 @@ it('matches the endpoint the model copies from the operator before normalization
   const typed = `https://${uuidv7().toUpperCase()}.example.com`
   const instruction = parseMcpInstruction(`/mcp register ${name} ${typed}`)
   if (instruction?.operation !== 'register') throw new Error('Missing instruction')
-  // The stored instruction is normalized (lower-case host, root path); the model echoes the text.
   expect(instruction.endpoint).not.toBe(typed)
   const intent = await rememberMcpIntent(management, evidence, instruction)
   const asTyped = { operation: 'register', name, endpoint: typed } as const

@@ -5,6 +5,7 @@ SELECT
   arguments_json AS argumentsJson,
   input_entries AS inputEntries,
   decision_version AS decisionVersion,
+  agent_permissions AS agentPermissions,
   reason,
   source_task AS sourceTask,
   state,

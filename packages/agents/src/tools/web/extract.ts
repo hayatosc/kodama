@@ -1,8 +1,6 @@
-/** Decode bounded web documents and extract inert article/main/body text with HTMLRewriter. @module */
 import { decodeHTML, decodeHTMLAttribute } from 'entities'
 import { limitText } from './url.ts'
 
-// Canonical WHATWG names after label resolution; `replacement` and `x-user-defined` stay refused.
 const encodings = new Set([
   'utf-8',
   'utf-16le',
@@ -25,7 +23,6 @@ function supportedEncoding(label: string): boolean {
   }
 }
 
-/** Decode BOM, then HTTP charset, then initial HTML metadata, otherwise UTF-8. */
 export function decodeDocument(bytes: Uint8Array, contentType: string, html: boolean) {
   const bom =
     bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
@@ -51,13 +48,8 @@ export function decodeDocument(bytes: Uint8Array, contentType: string, html: boo
   }
 }
 
-/** Raw link targets collected from one page before normalization. */
 const HREF_LIMIT = 500
 
-/**
- * Strip executable, navigation and explicitly hidden subtrees before collecting text and the
- * `href` of the links that remain.
- */
 export async function extractHtml(html: string, maximum: number, signal: AbortSignal) {
   signal.throwIfAborted()
   const clean = await new HTMLRewriter()
@@ -87,7 +79,6 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
   const rewriter = new HTMLRewriter().on('a[href]', {
     element(element) {
       const href = element.getAttribute('href')
-      // lol-html hands out raw source: `&amp;` in an href is still encoded.
       if (href && hrefs.length < HREF_LIMIT) hrefs.push(decodeHTMLAttribute(href))
     },
   })
@@ -108,7 +99,6 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
         },
       },
     )
-    // `br` is void: lol-html throws when an end-tag handler is attached to it.
     rewriter.on(`${key} br`, {
       element() {
         collected[key] += '\n'
@@ -117,7 +107,6 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
   }
   await rewriter.transform(new Response(clean)).arrayBuffer()
   signal.throwIfAborted()
-  // Text chunks are raw source too, and a character reference may span two chunks.
   for (const key of ['title', 'article', 'main', 'body'] as const)
     collected[key] = decodeHTML(collected[key])
   const body = (collected.article.trim() || collected.main.trim() || collected.body.trim()).replace(

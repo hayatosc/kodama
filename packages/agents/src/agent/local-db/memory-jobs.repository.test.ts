@@ -1,8 +1,3 @@
-/**
- * The memory agent's queue hands out the due job of the lowest priority number, then the oldest.
- *
- * @module
- */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
@@ -40,7 +35,6 @@ describe('nextJob', () => {
   it('takes remember, extract, then consolidate, and the oldest within a kind', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
-      // Queued in reverse priority order, so age alone would invert the order.
       for (const job of jobs) await storeJob(local, job, undefined)
       const newer = await storeJob(
         local,

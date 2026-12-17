@@ -1,14 +1,3 @@
-/**
- * The object's one platform alarm, shared by several purposes, and the recovery alarm.
- *
- * Each purpose has a pending deadline and, while executing, a durable retry claim. An atomic
- * storage transaction updates these and the platform alarm together; completion acknowledges
- * only its claim, never a newly scheduled deadline.
- *
- * @see docs/agents.md — Alarms and recovery
- *
- * @module
- */
 import { safeFailure } from '../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type {
@@ -19,7 +8,6 @@ import type {
   TaskInspection,
 } from '@earendil-works/pi-durable'
 
-/** Why an object wants to be woken. */
 export type AlarmPurpose =
   | 'recovery'
   | 'schedule'
@@ -30,6 +18,7 @@ export type AlarmPurpose =
   | 'artifacts'
   | 'outbox'
   | 'inbox'
+  | 'chat-archive'
 
 const KEY_PREFIX = 'kodama:alarm:'
 const PURPOSES: readonly AlarmPurpose[] = [
@@ -42,11 +31,11 @@ const PURPOSES: readonly AlarmPurpose[] = [
   'artifacts',
   'outbox',
   'inbox',
+  'chat-archive',
 ]
 const CLAIM_PREFIX = 'kodama:alarm-claim:'
 const RETRY_MS = 60_000
 
-/** A durable wake lease, separate from a purpose's next pending deadline. */
 export interface AlarmClaim {
   purpose: AlarmPurpose
   id: string
@@ -58,7 +47,6 @@ async function syncAlarm(tx: DurableObjectTransaction): Promise<void> {
   for (const purpose of PURPOSES) {
     const claim = await tx.get<AlarmClaim>(CLAIM_PREFIX + purpose)
     const pending = await tx.get<number>(KEY_PREFIX + purpose)
-    // A live claim owns this purpose until its retry deadline, even if another wake arrives.
     const at = claim?.retryAt ?? pending
     if (at !== undefined) times.push(at)
   }
@@ -66,11 +54,6 @@ async function syncAlarm(tx: DurableObjectTransaction): Promise<void> {
   else await tx.setAlarm(Math.min(...times))
 }
 
-/**
- * Wake for `purpose` at `at`, or no longer when `at` is undefined.
- *
- * @param at - Epoch milliseconds.
- */
 export function setAlarm(
   storage: DurableObjectStorage,
   purpose: AlarmPurpose,
@@ -83,12 +66,10 @@ export function setAlarm(
   })
 }
 
-/** When `purpose` is due, or undefined when it is not scheduled. */
 export function alarmAt(storage: DurableObjectStorage, purpose: AlarmPurpose): number | undefined {
   return storage.kv.get<number>(KEY_PREFIX + purpose)
 }
 
-/** Wake for `purpose` at `at`, unless it is already due earlier. */
 export async function setAlarmNoLaterThan(
   storage: DurableObjectStorage,
   purpose: AlarmPurpose,
@@ -101,7 +82,6 @@ export async function setAlarmNoLaterThan(
   })
 }
 
-/** Claim due purposes and persist retry wakes before any handler can have effects. */
 export async function claimDueAlarms(
   storage: DurableObjectStorage,
   now: number,
@@ -118,7 +98,6 @@ export async function claimDueAlarms(
     const claims: AlarmClaim[] = []
     for (const { purpose, retry } of due) {
       const claim = { purpose, id: crypto.randomUUID(), retryAt: now + RETRY_MS }
-      // A retry must not consume a pending deadline registered during the previous attempt.
       if (!retry) await tx.delete(KEY_PREFIX + purpose)
       await tx.put(CLAIM_PREFIX + purpose, claim)
       claims.push(claim)
@@ -128,7 +107,6 @@ export async function claimDueAlarms(
   })
 }
 
-/** Acknowledge this attempt only; stale completions cannot delete a newer claim or deadline. */
 export async function acknowledgeAlarm(
   storage: DurableObjectStorage,
   claim: AlarmClaim,
@@ -140,7 +118,6 @@ export async function acknowledgeAlarm(
   })
 }
 
-/** Isolate domain failures; storage failures in claim/ack still reach the platform. */
 export async function dispatchAlarms(
   storage: DurableObjectStorage,
   now: number,
@@ -157,39 +134,20 @@ export async function dispatchAlarms(
   }
 }
 
-/** How long after admission the recovery alarm wakes the object if work is still pending. */
 const RECOVERY_DELAY_MS = 60_000
 
-/**
- * Persist a recovery wakeup.
- *
- * @remarks
- * Call it before admitting work that Pi's scheduler will run, so the work resumes after an
- * eviction even if the object stops right after admission.
- */
 export function armRecovery(storage: DurableObjectStorage): Promise<void> {
   return setAlarm(storage, 'recovery', Date.now() + RECOVERY_DELAY_MS)
 }
 
-/** What {@link refreshRecovery} needs from the object. */
 interface RecoveryRefresh {
   harness: Harness
   storage: DurableObjectStorage
-  /** Tasks already watched, kept by the object across refreshes. */
   watching: Set<TaskId>
-  /** Runs when the refresh finds no runnable task. */
   onIdle: () => Promise<void>
-  /** Refresh again, through the serial queue, when a watched task ends. */
   refreshAgain: () => Promise<void>
 }
 
-/**
- * Conversations with queued submissions but no live task to place them.
- *
- * @remarks
- * When a run ends in failure Pi leaves queued inputs in its inbox until the next admission places
- * them, and no task remains for recovery to watch. Without a nudge they would wait indefinitely.
- */
 function strandedConversations(
   tasks: readonly TaskInspection[],
   submissions: readonly SubmissionRecord[],
@@ -204,17 +162,6 @@ function strandedConversations(
   return [...stranded]
 }
 
-/**
- * Keep the recovery alarm in step with Pi's tasks.
- *
- * With runnable tasks, arm the alarm and watch each task, refreshing again when it ends. With
- * none, clear the alarm and run `onIdle` — unless queued submissions are stranded without a task,
- * which a placement write first sets running.
- *
- * @remarks
- * Run it in the object's serial queue, together with admissions, so a refresh never clears an
- * alarm that an admission just armed.
- */
 export async function refreshRecovery(refresh: RecoveryRefresh): Promise<void> {
   const { harness, watching } = refresh
   const attempted = new Set<ConversationId>()
@@ -225,8 +172,6 @@ export async function refreshRecovery(refresh: RecoveryRefresh): Promise<void> {
       const stranded = strandedConversations(tasks, submissions).filter((id) => !attempted.has(id))
       if (stranded.length === 0) {
         if (attempted.size > 0) {
-          // A nudge did not start a run; keep the recovery wake so a later refresh retries
-          // instead of stranding the queued submissions until the next admission.
           await armRecovery(refresh.storage)
           return
         }
@@ -237,8 +182,6 @@ export async function refreshRecovery(refresh: RecoveryRefresh): Promise<void> {
       for (const id of stranded) {
         attempted.add(id)
         const conversation = await harness.conversation(id, BACKGROUND_CONTEXT)
-        // A write with empty edits is not display-only: it queues behind the stranded items, and
-        // placing it at the next boundary starts their run. Empty edits change no context.
         await conversation?.submit(
           { type: 'write', entry: { kind: 'kodama.queue-place', edits: [] } },
           BACKGROUND_CONTEXT,
@@ -247,7 +190,6 @@ export async function refreshRecovery(refresh: RecoveryRefresh): Promise<void> {
       continue
     }
     await armRecovery(refresh.storage)
-    // waitForTask enables Pi's scheduler; the recovery alarm must already be durable.
     for (const task of runnable) {
       const id = task.record.id
       if (watching.has(id)) continue

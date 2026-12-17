@@ -1,11 +1,3 @@
-/**
- * Mock data for the stories, in the shapes `AgentService` returns: the registry rows behind the
- * sidebar, notifications, reservations, memories, tool settings, and a conversation. Never
- * imported by production code.
- *
- * @module
- */
-
 import { activityOf, type ActivityItem } from '#entities/activity/index.js'
 import type { ComboboxOption } from '#shared/ui/combobox/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
@@ -17,13 +9,11 @@ import type {
   ScheduledTaskView,
 } from '@kodama/agents/protocol'
 
-/** The mock "now" the stories write their times against. */
 export const now = new Date(2026, 10, 25, 9, 30)
 
 const minutesAgo = (minutes: number) => now.getTime() - minutes * 60_000
 const iso = (time: number) => new Date(time).toISOString()
 
-/** Registry IDs; the first working agent is the one `seed` creates. */
 export const ids = {
   kodama: '019abf00-0000-7000-8000-000000000001',
   research: '7f3a9c21-4d1e-7b8a-9c3f-2e6d8a1b5c07',
@@ -34,10 +24,8 @@ export const ids = {
   memory: '019abf00-0000-7000-8000-00000000000a',
 } as const
 
-/** The working agent the operator picked as main; the registry has no such flag. */
 export const mainAgentId = ids.kodama
 
-/** Every agent `listAgents` returns, with what the screen shows about each now. */
 export const agents: SidebarAgent[] = [
   {
     agentId: ids.kodama,
@@ -117,10 +105,8 @@ export const agents: SidebarAgent[] = [
   },
 ]
 
-/** The account in the sidebar's footer; the installation has one operator. */
 export const account = { name: 'hayatosc' }
 
-/** An agent's row as the panel's header shows it. */
 export function profileOf(agent: SidebarAgent): ProfileAgent {
   return {
     displayName: agent.displayName,
@@ -130,7 +116,6 @@ export function profileOf(agent: SidebarAgent): ProfileAgent {
   }
 }
 
-/** The main agent's notifications, newest first. */
 export const notifications: NotificationItem[] = [
   notification(5, 'contact', 'succeeded', 'research から返信: 論文3件の要約', 8, null),
   notification(4, 'schedule', 'succeeded', '朝のまとめを送りました', 390, 1),
@@ -161,13 +146,11 @@ function notification(
   }
 }
 
-/** The feed: the run in progress, then the notifications. */
 export const activity: ActivityItem[] = [
   { id: 'run', at: iso(minutesAgo(30)), source: 'run', summary: 'まとめを作成中', active: true },
   ...notifications.map(activityOf),
 ]
 
-/** The main agent's reservations from `scheduledTasks`. */
 export const tasks: ScheduledTaskView[] = [
   {
     taskId: 'task-morning',
@@ -198,7 +181,6 @@ export const tasks: ScheduledTaskView[] = [
   },
 ]
 
-/** The main agent's own memories from `memories`, newest first. */
 export const memories: MemoryView[] = [
   memory('m1', 'fact', '発表は 11/7（木）、持ち時間は 20 分。', 'extraction', 26),
   memory('m2', 'instruction', '要約は 3 行以内、出典の URL を必ず付ける。', 'remember', 28),
@@ -226,7 +208,6 @@ function memory(
   }
 }
 
-/** The main agent's tools: its optional tools, then the memory extension's, always on. */
 export const tools: AgentTool[] = [
   { name: 'web_search', description: 'Web を検索する', enabled: true, policy: 'allow' },
   { name: 'web_fetch', description: 'ページや PDF を読む', enabled: true, policy: 'allow' },
@@ -254,7 +235,6 @@ export const tools: AgentTool[] = [
   },
 ]
 
-/** Providers with a credential, and the models of the chosen one. */
 export const providers: ComboboxOption[] = ['anthropic', 'openai', 'google', 'openrouter'].map(
   (value) => ({ value }),
 )
@@ -266,7 +246,6 @@ export const models: ComboboxOption[] = [
   ...['claude-opus-4-5', 'claude-sonnet-4-5'].map((value) => ({ value, group: '以前のモデル' })),
 ]
 
-/** A call `execute_code` deferred for approval (`deferredCalls`). */
 export const pendingApproval: DeferredCallView = {
   approvalId: 'approval-1',
   toolName: 'execute_code',

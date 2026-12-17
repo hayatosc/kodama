@@ -1,9 +1,3 @@
-/**
- * Behavior of Pi Durable 1.2.0 that the harness and the long-term memory design rely on
- * (docs/memory.md, Pi Durable assumptions). Run these again on every Pi upgrade.
- *
- * @module
- */
 import { env } from 'cloudflare:workers'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { Harness } from '@earendil-works/pi-durable'
@@ -38,7 +32,6 @@ function modelResponse(text: string, inputTokens = 5): Response {
   return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
-/** Summarization requests carry the transcript in a `<conversation>` block. */
 function isSummaryRequest(body: string): boolean {
   return body.includes('<conversation>')
 }
@@ -72,7 +65,6 @@ it('reports a running background compaction as a live task while the conversatio
   })
   const model = createAgentModels().getModel(env.DEFAULT_MODEL_PROVIDER, env.DEFAULT_MODEL_ID)
   if (model === undefined) throw new Error('Default model is missing from the catalog')
-  // Background compaction starts above contextWindow - reserveTokens - backgroundTokens = 1,000.
   const compaction = {
     enabled: true,
     reserveTokens: 1_000,
@@ -90,7 +82,6 @@ it('reports a running background compaction as a live task while the conversatio
     return tasks.map((task) => ({ background: task.record.background, kind: task.state.kind }))
   })
 
-  // The idle wait returned while the summary request was still held open.
   expect(summaryRequests).toBe(1)
   expect(live).toContainEqual(expect.objectContaining({ background: true }))
 })

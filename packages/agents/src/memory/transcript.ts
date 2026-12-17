@@ -1,11 +1,3 @@
-/**
- * Pi entries as text: for extraction, for the archive index, and for the memory agent, which
- * reads them live or from the archive once they are pruned.
- *
- * @see docs/memory.md — Extract, Archive index
- *
- * @module
- */
 import type { EntryRecord, EntryId, Harness } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -17,10 +9,8 @@ import type { MemoryDb } from './store/db.ts'
 import { nextArchivedSegment } from './store/archive.repository.ts'
 import type { LocalDb } from '../agent/local-db/local.ts'
 
-/** Characters of tool output kept in text; the archive keeps the full entry. */
 export const TOOL_RESULT_TEXT_LIMIT = 2_000
 
-/** Who an entry's text came from; `summary` is a compaction summary. */
 type EntryRole =
   | 'user'
   | 'peer'
@@ -31,14 +21,12 @@ type EntryRole =
   | 'summary'
   | 'other'
 
-/** One entry as text. */
 export interface EntryText {
   id: number
   role: EntryRole
   text: string
 }
 
-/** Text of message content: a string, or text blocks and tool calls. */
 function contentText(content: unknown, limit: number | undefined): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
@@ -76,7 +64,6 @@ function roleOf(kind: string): EntryRole {
   }
 }
 
-/** The entry as text, or undefined for an entry that carries no conversation text. */
 export function entryText(entry: EntryRecord): EntryText | undefined {
   const role = roleOf(entry.kind)
   if (role === 'other' || entry.model === undefined) return undefined
@@ -89,20 +76,14 @@ export function entryText(entry: EntryRecord): EntryText | undefined {
 }
 
 const context = BACKGROUND_CONTEXT
-/** Entries per page, at most. */
 const PAGE_LIMIT = 200
 
-/** A page of conversation text for the memory agent's extraction. */
 export interface EntryPage {
   entries: EntryText[]
-  /** The last entry ID the page covered, including entries without text. */
   through: number
   end: boolean
 }
 
-/**
- * Where an agent's entries are: live in its harness, or archived in R2 below the pruned boundary.
- */
 interface EntrySources {
   agentId: string
   harness: () => Promise<Harness>
@@ -111,20 +92,10 @@ interface EntrySources {
   archive: R2Bucket
 }
 
-/** Entry IDs cross RPC as plain numbers; Pi's are non-negative integers. */
 function isEntryId(value: number): value is EntryId {
   return Number.isSafeInteger(value) && value >= 0
 }
 
-/**
- * Text of the entries after `after`, oldest first.
- *
- * @remarks
- * Entries below the pruned boundary are read back from their archived segment, so an extraction
- * that fell behind still sees every entry.
- *
- * @throws {@link TypeError} When `after` is not a non-negative integer.
- */
 export async function readEntries(
   sources: EntrySources,
   request: { after: number; limit: number; throughEntry?: number },
@@ -172,7 +143,6 @@ async function readArchived(
   pruned: number,
 ): Promise<EntryPage> {
   const segment = await nextArchivedSegment(sources.db, sources.agentId, after)
-  // Without an archive (the memory agent's own history), the pruned range has no text left.
   if (segment === undefined || segment.firstEntry > pruned) {
     return { entries: [], through: pruned, end: false }
   }
@@ -180,7 +150,6 @@ async function readArchived(
   return { entries: page.entries, through: page.through ?? segment.lastEntry, end: false }
 }
 
-/** The newest entry of the root conversation, or undefined in an empty one. */
 export async function latestEntryId(harness: Harness): Promise<number | undefined> {
   return harness.commit(async (tx) => {
     const page = await tx.scanEntries(

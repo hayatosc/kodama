@@ -1,11 +1,3 @@
-/**
- * Replays Quint's refresh-fence traces against the credential lease SQL.
- *
- * `sent` and `exchanges` are the caller's memory around `authorizeMcp`. The
- * columns are the status, the lease, and the revision a save advances.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import {
   findCredentialById,

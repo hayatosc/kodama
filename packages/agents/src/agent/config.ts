@@ -1,10 +1,3 @@
-/**
- * A working agent's model and tool registration, built on the shared harness settings.
- *
- * @see docs/agents.md — Harness
- *
- * @module
- */
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import { configure, createRegistry, defineExtension, section } from '@earendil-works/pi-durable'
 import type { Extension, HarnessOptions, Registry } from '@earendil-works/pi-durable'
@@ -27,12 +20,6 @@ import type { Refusal } from './runtime/restrictions.ts'
 import { wrapToolsWithPermissions } from './permissions.service.ts'
 import type { PermissionDeps } from './permissions.service.ts'
 
-/**
- * Register the working agent's optional tools alongside its always-enabled extensions.
- *
- * @param always - Extensions such as memory and restriction checks, independent of tool selection.
- * @param refusal - Checked before every model request.
- */
 export function createAgentOptions(
   env: DefaultModelEnv,
   always: readonly Extension[] = [],

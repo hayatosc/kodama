@@ -1,8 +1,3 @@
-/**
- * Serial operations run in order despite failures, and a coalescing runner never overlaps itself.
- *
- * @module
- */
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { coalescingRunner, serialQueue } from './serial.ts'
 

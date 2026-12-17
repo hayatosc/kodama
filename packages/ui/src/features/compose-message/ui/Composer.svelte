@@ -1,11 +1,12 @@
 <script lang="ts">
   import { ArrowUp, Square } from '@lucide/svelte'
-  import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
+  import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/config/message-limit.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
   import type { QueuedMessage } from '../model/queue.js'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
     value = $bindable(''),
@@ -24,48 +25,47 @@
     onsendunsent,
     onrestoreunsent,
     ondropunsent,
+    focusToken = '',
     class: className,
   }: {
-    /** The text being typed; bind it to keep a draft. */
     value?: string
-    /** The agent this conversation is with, named in the placeholder (assistantにメッセージ). */
     agentName: string
-    /** Whether the agent is running now. */
     running?: boolean
-    /**
-     * Inputs awaiting a boundary, in admission order; mode determines when they can run.
-     */
     queue?: readonly QueuedMessage[]
-    /** Enter: send now. While running, this steers the run (`whenBusy: 'steer'`). */
     onsend: (text: string) => void
-    /** Tab while running (a button on phones): send to wait behind the run (`whenBusy: 'followUp'`). */
     onqueue: (text: string) => void
-    /** Stop (`AgentService.cancel`): ends the run and withdraws the queue. */
     oncancel: () => void
-    /** Phones have no Tab key, so the sheet offers a 「キューに追加」 button instead. */
     mobile?: boolean
-    /**
-     * Why the agent takes no messages now, such as 「一時停止中のため送信できません」. The input then
-     * shows it instead of taking text; the conversation above stays readable.
-     */
     unavailable?: string | undefined
-    /**
-     * Messages whose send failed, so whether the agent took them is unknown. Each is retried as the
-     * same message or dropped; typing it again would send a second one.
-     */
     failed?: readonly { requestId: string; text: string; sending: boolean }[]
     onretry?: (requestId: string) => void
     ondiscard?: (requestId: string) => void
-    /**
-     * Messages stopped before they were sent, kept while the input held another draft. Each is
-     * sent as a new message, moved back into the empty input, or dropped.
-     */
     unsent?: readonly { id: string; text: string }[]
     onsendunsent?: (id: string) => void
     onrestoreunsent?: (id: string) => void
     ondropunsent?: (id: string) => void
+    focusToken?: string
     class?: string
   } = $props()
+
+  let field: HTMLTextAreaElement | undefined
+  let focusedToken = ''
+
+  function focusField(): void {
+    field?.focus({ preventScroll: true })
+  }
+
+  function focusAgent(token: string, blocked: string | undefined): Attachment<HTMLTextAreaElement> {
+    return (node) => {
+      field = node
+      if (token && blocked === undefined && focusedToken !== '' && focusedToken !== token)
+        node.focus({ preventScroll: true })
+      if (token) focusedToken = token
+      return () => {
+        if (field === node) field = undefined
+      }
+    }
+  }
 
   const id = $props.id()
   const hintId = `${id}-hint`
@@ -73,7 +73,6 @@
   const typed = $derived(value.trim())
   const tooLong = $derived(typed.length > MESSAGE_CONTENT_MAX_LENGTH)
   const maxLength = MESSAGE_CONTENT_MAX_LENGTH.toLocaleString('ja-JP')
-  /** Follow-ups run in admission order, so each is numbered; a steer joins the current run. */
   function followUpNumber(item: QueuedMessage): number {
     return queue.filter((each) => each.mode !== 'steer').indexOf(item) + 1
   }
@@ -85,20 +84,16 @@
     if (!typed || tooLong || unavailable !== undefined) return
     onsend(typed)
     value = ''
+    focusField()
   }
 
   function addToQueue(): void {
     if (!canQueue) return
     onqueue(typed)
     value = ''
+    focusField()
   }
 
-  /**
-   * Enter sends and Shift+Enter breaks the line. Tab queues only while running with something
-   * typed; otherwise it moves focus as usual, so the input never traps the keyboard. Nothing
-   * happens while an input method is composing, so Enter can confirm Japanese text. Safari sends
-   * that confirming Enter after the composition ends, with isComposing false and keyCode 229.
-   */
   function onkeydown(event: KeyboardEvent): void {
     if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -126,18 +121,6 @@
   )
 </script>
 
-<!--
-  The input floating at the bottom of a conversation, centered in
-  the 720px column. While the agent runs, typing opens a sheet above the input that offers Tab to
-  queue the message behind the run; the sheet also lists what the agent holds there, which stop
-  withdraws with the run. The input grows with its lines (field-sizing; where that
-  is missing it keeps one line and scrolls), and its 24px corners make a pill at one line. While
-  it is empty it stays one line, so a placeholder too long for a narrow screen is cut off with an
-  ellipsis rather than wrapping. The sheet also says why the agent takes no messages, which a draft
-  in the input would otherwise hide, and lists the sends that failed with a retry for each, which
-  waits like the send button while the agent takes no messages, and the messages stopped before
-  they were sent while another draft was in the input.
--->
 <div data-slot="composer" class={cn('mx-auto w-full max-w-composer', className)}>
   {#if sheetOpen}
     <div
@@ -262,7 +245,6 @@
     }}
   >
     {#if running}
-      <!-- Before the input: Tab there queues a draft, so Shift+Tab is how the keyboard reaches Stop. -->
       <Button
         type="button"
         size="icon-sm"
@@ -274,8 +256,10 @@
       </Button>
     {/if}
     <textarea
+      {@attach focusAgent(focusToken, unavailable)}
       bind:value
       rows="1"
+      enterkeyhint="send"
       {placeholder}
       data-agent-name={agentName}
       aria-label={placeholder}
@@ -291,6 +275,7 @@
         class="rounded-full"
         aria-label="送信"
         disabled={!typed || tooLong || unavailable !== undefined}
+        onmousedown={(event) => event.preventDefault()}
       >
         <ArrowUp aria-hidden="true" />
       </Button>

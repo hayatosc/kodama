@@ -4,6 +4,8 @@
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
   import CircleCheck from '@lucide/svelte/icons/circle-check'
   import ShieldCheck from '@lucide/svelte/icons/shield-check'
+  import { settingsHash } from '#shared/config/settings-route.js'
+  import { watch } from '#shared/lib/effects/index.js'
   import {
     MCP_CALLBACK_OUTCOME_WORDS,
     MCP_DISCOVERY_OUTCOME_WORDS,
@@ -12,7 +14,6 @@
     parseMcpCallbackResult,
     type McpOAuthBroadcast,
   } from '#shared/lib/mcp.js'
-  import { settingsHash } from '#shared/lib/settings-route.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
@@ -21,27 +22,30 @@
   const parsed = $derived(parseMcpCallbackResult(page.url.searchParams))
   const copy = $derived(MCP_CALLBACK_OUTCOME_WORDS[parsed.outcome])
 
-  $effect(() => {
-    // Require a verified callback transaction ID so arbitrary visits to /auth/mcp/result never
-    // trigger broadcasts or advance an unrelated open connect dialog.
-    if (typeof BroadcastChannel === 'undefined' || !parsed.transactionId) return
-    const payload: McpOAuthBroadcast = {
-      type: 'kodama:mcp-oauth-result',
-      transactionId: parsed.transactionId,
-      outcome: parsed.outcome,
-      ...(parsed.discovery ? { discovery: parsed.discovery } : {}),
-      ...(parsed.sync ? { sync: parsed.sync } : {}),
-    }
-    const channel = new BroadcastChannel(MCP_OAUTH_BROADCAST_CHANNEL)
-    channel.postMessage(payload)
-    if (
-      parsed.outcome === 'completed' &&
-      (window.opener !== null || window.name === 'kodama_mcp_oauth')
-    ) {
-      window.close()
-    }
-    return () => channel.close()
-  })
+  watch(
+    () => parsed,
+    (current) => {
+      // Require a verified callback transaction ID so arbitrary visits to /auth/mcp/result never
+      // trigger broadcasts or advance an unrelated open connect dialog.
+      if (typeof BroadcastChannel === 'undefined' || !current.transactionId) return
+      const payload: McpOAuthBroadcast = {
+        type: 'kodama:mcp-oauth-result',
+        transactionId: current.transactionId,
+        outcome: current.outcome,
+        ...(current.discovery ? { discovery: current.discovery } : {}),
+        ...(current.sync ? { sync: current.sync } : {}),
+      }
+      const channel = new BroadcastChannel(MCP_OAUTH_BROADCAST_CHANNEL)
+      channel.postMessage(payload)
+      if (
+        current.outcome === 'completed' &&
+        (window.opener !== null || window.name === 'kodama_mcp_oauth')
+      ) {
+        window.close()
+      }
+      return () => channel.close()
+    },
+  )
 </script>
 
 <main class="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-6 px-4 py-8">
@@ -80,7 +84,13 @@
         </Callout.Root>
       {/if}
       {#if parsed.sync && parsed.sync !== 'synced'}
-        <Callout.Root variant={parsed.sync === 'failed' ? 'destructive' : 'running'}>
+        <Callout.Root
+          variant={parsed.sync === 'failed'
+            ? 'destructive'
+            : parsed.sync === 'partial'
+              ? 'running'
+              : 'neutral'}
+        >
           <Callout.Title>ツール同期の状態</Callout.Title>
           <Callout.Description>{MCP_SYNC_OUTCOME_WORDS[parsed.sync]}</Callout.Description>
         </Callout.Root>

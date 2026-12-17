@@ -10,7 +10,6 @@
     value,
     ...restProps
   }: CommandPrimitive.GroupProps & {
-    /** Shown above the group's items in muted extra-small text. */
     heading?: string
   } = $props()
 </script>

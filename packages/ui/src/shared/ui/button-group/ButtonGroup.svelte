@@ -27,11 +27,6 @@
   })
 </script>
 
-<!--
-  Related buttons joined into one shape, named as a group (role="group" with an aria-label).
-  Each button stays its own Tab stop: a group of actions is not a toolbar, which would need one
-  Tab stop and arrow keys (toolbar guide).
--->
 <div
   bind:this={ref}
   role="group"

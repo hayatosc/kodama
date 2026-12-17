@@ -1,8 +1,3 @@
-/**
- * Barrel of typed Reylo SQL queries for `agent/local-db`.
- *
- * @module
- */
 import deleteArtifact from './delete_artifact.sql'
 import deleteExpiredUsage from './delete_expired_usage.sql'
 import deleteMemoryJobsByIds from './delete_memory_jobs_by_ids.sql'
@@ -153,7 +148,6 @@ import updateStartMemoryJob from './update_start_memory_job.sql'
 import updateSuppressOutboxBySeqs from './update_suppress_outbox_by_seqs.sql'
 import updateUsageCredential from './update_usage_credential.sql'
 
-/** Typed SQL queries owned by `agent/local-db`. */
 export const queries = {
   deleteArtifact,
   deleteExpiredUsage,

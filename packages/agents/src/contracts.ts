@@ -1,0 +1,70 @@
+export const MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
+export const MAX_CODE_OUTPUT_FILES = 4
+export const EXTENSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+export const MAX_CONTACT_RESULT_BYTES = 64 * 1024
+export const MAX_NOTIFICATION_SUMMARY_BYTES = 2048
+export const MAX_OUTBOX_DETAILS_BYTES = 16 * 1024
+
+export type CompletionOutcome = 'succeeded' | 'failed' | 'cancelled' | 'unanswered'
+
+export interface CompletionReference {
+  source: 'contact' | 'schedule' | 'mcp' | 'outbox' | 'approval'
+  sourceId: string
+}
+
+export interface CompletionNotice extends CompletionReference {
+  outcome: CompletionOutcome
+  summary: string
+  details?: string
+  artifactIds: string[]
+  deliveryState?: 'pending' | 'dispatched' | 'suppressed'
+  deliverAfter?: number
+}
+
+export interface ArtifactMetadata {
+  artifactId: string
+  filename: string
+  mediaType: string
+  size: number
+  createdAt: number
+  expiresAt: number
+}
+
+export interface ArtifactUpload {
+  filename: string
+  mediaType: string
+  bytes: Uint8Array
+}
+
+export interface ContactResult {
+  outcome: CompletionOutcome
+  text: string
+  truncated: boolean
+  artifactIds: string[]
+}
+
+export interface AgentNotification extends CompletionNotice {
+  seq: number
+  createdAt: number
+  expiresAt: number
+  readAt: number | null
+}
+
+export interface NotificationQuery {
+  before?: number
+  unreadOnly?: boolean
+  limit?: number
+}
+
+export interface NotificationRead {
+  seq: number
+}
+
+export interface NotificationItem extends AgentNotification {
+  referenceState: 'available' | 'unavailable' | 'expired'
+}
+
+export interface NotificationPage {
+  notifications: NotificationItem[]
+  nextBefore?: number
+}

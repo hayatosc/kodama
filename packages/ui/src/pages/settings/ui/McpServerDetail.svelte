@@ -1,5 +1,6 @@
 <script lang="ts">
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw'
+  import { watch } from '#shared/lib/effects/index.js'
   import {
     MCP_AUTH_STATE_WORDS,
     MCP_CREDENTIAL_KIND_WORDS,
@@ -63,41 +64,43 @@
     return [...ids].sort().join(',')
   }
 
-  $effect(() => {
-    const data = detail.current
-    if (!data) return
-    const nextToolKey = sortedToolIds(data.enabledToolIds)
-    const sig = `${data.server.serverId}:${data.server.updatedAt}:${data.server.name}:${data.server.endpoint}:${nextToolKey}:${String(data.readOnly)}`
-    if (sig === syncedSignature) return
-    syncedSignature = sig
+  watch(
+    () => detail.current,
+    (data) => {
+      if (!data) return
+      const nextToolKey = sortedToolIds(data.enabledToolIds)
+      const sig = `${data.server.serverId}:${data.server.updatedAt}:${data.server.name}:${data.server.endpoint}:${nextToolKey}:${String(data.readOnly)}`
+      if (sig === syncedSignature) return
+      syncedSignature = sig
 
-    if (data.server.serverId !== loadedServerId) {
-      loadedServerId = data.server.serverId
-      connectOpen = false
+      if (data.server.serverId !== loadedServerId) {
+        loadedServerId = data.server.serverId
+        connectOpen = false
+        baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
+        editName = data.server.name
+        editEndpoint = data.server.endpoint
+        baseTools = { ids: nextToolKey, write: !data.readOnly }
+        selectedToolIds = [...data.enabledToolIds]
+        allowWrite = !data.readOnly
+        return
+      }
+
+      const metaClean = editName === baseMeta.name && editEndpoint === baseMeta.endpoint
       baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
-      editName = data.server.name
-      editEndpoint = data.server.endpoint
+      if (metaClean) {
+        editName = data.server.name
+        editEndpoint = data.server.endpoint
+      }
+
+      const toolsClean =
+        sortedToolIds(selectedToolIds) === baseTools.ids && allowWrite === baseTools.write
       baseTools = { ids: nextToolKey, write: !data.readOnly }
-      selectedToolIds = [...data.enabledToolIds]
-      allowWrite = !data.readOnly
-      return
-    }
-
-    const metaClean = editName === baseMeta.name && editEndpoint === baseMeta.endpoint
-    baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
-    if (metaClean) {
-      editName = data.server.name
-      editEndpoint = data.server.endpoint
-    }
-
-    const toolsClean =
-      sortedToolIds(selectedToolIds) === baseTools.ids && allowWrite === baseTools.write
-    baseTools = { ids: nextToolKey, write: !data.readOnly }
-    if (toolsClean) {
-      selectedToolIds = [...data.enabledToolIds]
-      allowWrite = !data.readOnly
-    }
-  })
+      if (toolsClean) {
+        selectedToolIds = [...data.enabledToolIds]
+        allowWrite = !data.readOnly
+      }
+    },
+  )
 
   async function refreshAll(): Promise<void> {
     await Promise.all([mcpDetailReads.refresh(serverId), mcpCatalogReads.refresh()])

@@ -1,8 +1,3 @@
-/**
- * The object's copy of its registry state decides whether it may make external calls.
- *
- * @module
- */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'

@@ -9,14 +9,12 @@
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
-    /** The group's visible name, such as アカウント. */
     label: string
   } = $props()
 
   const id = $props.id()
 </script>
 
-<!-- Related items under a visible heading that also names the group. -->
 <div
   bind:this={ref}
   role="group"

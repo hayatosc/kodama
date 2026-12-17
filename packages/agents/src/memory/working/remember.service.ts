@@ -1,22 +1,10 @@
-/**
- * Accept a working agent's remember request after claiming its per-turn quota.
- *
- * @see docs/memory.md — Working agents
- *
- * @module
- */
 import { claimRememberTurn, rememberClaimEntry } from '../../agent/local-db/memory.repository.ts'
 import type { JobStatus } from '../jobs.ts'
 import { MEMORY_AGENT_NAME, parseMemoryJob } from '../jobs.ts'
 import type { WorkingMemoryDeps } from './deps.ts'
 
-/** Remember requests a working agent may make in one turn. */
 export const REMEMBER_LIMIT_PER_TURN = 3
 
-/**
- * Reserve one slot for this Pi task and retry its original enqueue even if later inputs were adopted.
- * A replay can recover the committed anchor without consulting live execution provenance.
- */
 export async function requestRemember(
   deps: WorkingMemoryDeps,
   taskId: string,

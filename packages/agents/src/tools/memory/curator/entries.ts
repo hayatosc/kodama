@@ -1,8 +1,3 @@
-/**
- * Tools that read an agent's entries: an extract job's pages and checkpoint.
- *
- * @module
- */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolRegistration } from '@earendil-works/pi-durable'
@@ -10,7 +5,6 @@ import { text, writingTool } from './common.ts'
 import type { MemoryJobDeps } from '../../../memory/extraction/context.ts'
 import { readExtractionEntries } from '../../../memory/extraction/entries.ts'
 
-/** The tools of an extract job: `read_entries` and `finish_extraction`. */
 export function extractionTools(deps: MemoryJobDeps): ToolRegistration[] {
   const readEntries = defineTool({
     name: 'read_entries',

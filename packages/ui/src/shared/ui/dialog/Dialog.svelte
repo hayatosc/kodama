@@ -6,7 +6,6 @@
     open = $bindable(false),
     children,
   }: {
-    /** Whether the dialog is open; bind it to open or close the dialog from code. */
     open?: boolean
     children?: Snippet
   } = $props()

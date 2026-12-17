@@ -1,8 +1,3 @@
-/**
- * Reconciliation advances past failing agents and wraps its persisted cursor without starvation.
- *
- * @module
- */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -36,7 +31,6 @@ function reconcile() {
   })
 }
 
-/** Agents behind their desired version whose push fails every time: the version row is missing. */
 async function stuckAgents(count: number): Promise<string[]> {
   const rows: InsertAgentParams[] = Array.from({ length: count }, () => {
     const agentId = uuidv7(1)
@@ -52,7 +46,6 @@ async function stuckAgents(count: number): Promise<string[]> {
       updatedAt: 1,
     }
   })
-  // One batch avoids a round trip per fixture; separate inserts respect D1's parameter limit.
   await runBatch(
     management,
     rows.map((row) => insertAgentStatement(management, row)),
@@ -63,10 +56,8 @@ async function stuckAgents(count: number): Promise<string[]> {
 describe('reconcileAgents', () => {
   it('continues past a full failed batch and wraps without starving later agents', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
-    // Assert expected failures without forwarding hundreds of stack traces to the test runner.
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     const stuckIds = await stuckAgents(100)
-    // A version written while its push was lost: the object has never heard of it.
     const agentId = await newAgentId(undefined, false)
     const settings = { ...defaultAgentSettings(env), systemPrompt: 'Reached at last' }
     await runBatch(management, [
@@ -91,7 +82,6 @@ describe('reconcileAgents', () => {
     expect(await cursor()).toBe(JSON.stringify(stuckIds.at(-1)))
     expect(await findAgentById(management, agentId)).toMatchObject({ appliedVersion: 0 })
 
-    // The next run reaches the healthy agent, then wraps to the first 99 failures.
     expect(await reconcile()).toEqual({ pushed: 100, behind: 99 })
     expect(await cursor()).toBe(JSON.stringify(stuckIds.at(-2)))
     const attemptedIds = [...stuckIds, ...stuckIds.slice(0, 99)]
@@ -102,7 +92,6 @@ describe('reconcileAgents', () => {
     const row = await findAgentById(management, agentId)
     expect(row).toMatchObject({ currentVersion: 1, appliedVersion: 1 })
     expect((await env.AGENTS.getByName(agentId).getConfig()).systemPrompt).toBe('Reached at last')
-    // Two passes over 100 failing agents; the default 15s budget loses under a busy runner.
   }, 60_000)
 
   it('finishes an agent stuck in provisioning: its object and registry become active', async () => {
@@ -111,7 +100,6 @@ describe('reconcileAgents', () => {
     await holdStatus(agentId, 'provisioning')
     const status = async () => (await findAgentById(management, agentId))?.status
 
-    // Earlier tests may leave failing agents ahead of the cursor; a few runs reach every agent.
     for (let run = 0; run < 3 && (await status()) === 'provisioning'; run++) await reconcile()
 
     expect(await status()).toBe('active')

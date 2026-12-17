@@ -1,4 +1,3 @@
-/** Encrypted persistence and safe outward metadata. @module */
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { managementDb } from '../control-plane/db.ts'

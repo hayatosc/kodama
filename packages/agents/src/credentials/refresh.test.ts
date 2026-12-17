@@ -1,4 +1,3 @@
-/** ChatGPT token endpoint contracts from RFC 6749 and the bundled Pi OAuth client. @module */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { REFRESH_REJECTED, refreshChatGPT, refreshDue } from './refresh.ts'
@@ -46,7 +45,6 @@ it('sends exactly Pi’s public-client refresh fields and headers', async () => 
   ])
 })
 
-// RFC 6749 §§5.1, 6: rotation is optional, omitted scope retains the grant, unknown fields are ignored.
 it.each([
   { rotation: false, scope: false },
   { rotation: true, scope: false },
@@ -146,7 +144,6 @@ it.each([
   )
 })
 
-// Unknown errors are not proof of an unusable grant, so the stored credential is kept.
 it.each([
   ['an empty object', '{}'],
   ['a non-JSON body', 'do-not-expose'],

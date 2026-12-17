@@ -1,4 +1,3 @@
-/** Real loopback HTTP fixtures for CLI OAuth, without a browser or external services. @module */
 import { once } from 'node:events'
 import { request } from 'node:http'
 import { createConnection } from 'node:net'
@@ -48,7 +47,6 @@ function callback(authorizationUrl: string) {
   return url
 }
 
-/** Probe a new TCP connection, not a reused browser keep-alive socket. */
 function connect(url: URL): Promise<void> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(Number(url.port), url.hostname)
@@ -223,7 +221,6 @@ describe('CLI MCP login', () => {
     const url = await opened.promise
     try {
       controller.abort()
-      // Browser launch still has control; the listener must already be closed.
       await expect(connect(url)).rejects.toMatchObject({ code: 'ECONNREFUSED' })
       releaseBrowser.resolve()
       await denying.promise

@@ -1,9 +1,3 @@
-/**
- * Each anomaly of the daily consistency check is created and found, fixed only where the fix
- * repeats a commitment, and a run over many rows or a failing check resumes.
- *
- * @module
- */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
@@ -55,7 +49,6 @@ function call(now = Date.now()) {
   }
 }
 
-/** Run checks until every cursor has reached the end, and return all findings. */
 async function checkAll(now = Date.now()) {
   const findings = []
   for (let run = 0; run < 10; run++) {
@@ -74,7 +67,6 @@ function findingsOf<F extends { check: string; agentId: string }>(
   return findings.filter((finding) => finding.check === check && finding.agentId === agentId)
 }
 
-/** Make every call to the object of `agentId` throw. */
 async function failObject(agentId: string) {
   const objectName = (await findAgentById(management, agentId))?.objectName
   const getByName = env.AGENTS.getByName.bind(env.AGENTS)
@@ -84,13 +76,11 @@ async function failObject(agentId: string) {
   })
 }
 
-/** Settings on a provider no test registers a credential for. */
 const uncoveredSettings = () => ({
   ...defaultAgentSettings(env),
   model: { provider: 'google', modelId: 'gemini-2.5-flash' },
 })
 
-/** A new agent on anthropic whose credential needs signing in again. */
 async function reauthAgent() {
   const credential = await agentService().putCredential({
     requestId: uuidv7(),
@@ -254,7 +244,6 @@ describe('memory owned by an agent outside its records', () => {
     const [tasked, skilled, record] = [uuidv7(), uuidv7(), uuidv7()]
     await insertTestLedgerRows(memory, { target: 'task', targetId: `${tasked}/report`, count: 1 })
     await insertTestLedgerRows(memory, { target: 'skill', targetId: `${skilled}/deploy`, count: 1 })
-    // A record's history names the record, not an agent.
     await insertTestLedgerRows(memory, { target: 'record', targetId: record, count: 1 })
     const findings = await checkAll()
     for (const agentId of [tasked, skilled])
@@ -287,7 +276,6 @@ describe('fixed anomalies', () => {
     await agentService().deleteAgent(agentId)
     const [archive] = agentR2Prefixes(agentId)
     await env.ARCHIVE.put(`${archive}object`, 'x')
-    // The archive never drains within a run, as with a very long transcript archive.
     vi.spyOn(env.ARCHIVE, 'delete').mockResolvedValue()
     const due = Date.now() + PURGE_GRACE_MS + DAY
     expect(await purgeAgent(call(due), agentId)).toMatchObject({ purgeState: 'archive' })
@@ -303,7 +291,6 @@ describe('fixed anomalies', () => {
   it('re-pushes a version left unapplied for more than an hour', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
     const agentId = await newAgentId()
-    // Version 1 exists; the registry claims the object has not applied it.
     await runBatch(management, [
       updateAgentVersionsStatement(management, { agentId, currentVersion: 1, appliedVersion: 0 }),
     ])
@@ -384,7 +371,6 @@ describe('bounded and resumable runs', () => {
     const check = `test-${uuidv7()}`
     const cursor = async () => (await readConsistencyCursors(management)).get(check)
     await moveConsistencyCursor(management, check, undefined, 'b')
-    // A run that read no cursor finishes its first page after another run moved past it.
     await moveConsistencyCursor(management, check, undefined, 'a')
     expect(await cursor()).toBe('b')
     await moveConsistencyCursor(management, check, 'b', 'c')
@@ -413,7 +399,6 @@ describe('bounded and resumable runs', () => {
           }),
         ),
       )
-    // One run reads at most CHECK_LIMIT IDs, so the orphans take a second run.
     const first = await checkConsistency(call())
     expect(first.complete).toBe(false)
     expect(first.counts.orphan_memory).toBeLessThanOrEqual(CHECK_LIMIT)
@@ -475,7 +460,6 @@ describe('overlapping purge runs', () => {
         0,
       )
     expect(await totals()).toBe(1)
-    // A run that read the same last page before the purge finished commits it afterwards.
     await expect(
       ingestUsage(management, agentId, 0, { rows: [row], through: 1, more: false }, later),
     ).rejects.toSatisfy(isConstraintError)

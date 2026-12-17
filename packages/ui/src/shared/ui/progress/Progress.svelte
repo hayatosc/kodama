@@ -29,12 +29,6 @@
   )
 </script>
 
-<!--
-  A native <progress> (progress guide): screen readers announce it as a progress bar with its
-  value. Without `value` it is indeterminate. Name it with a label (a Field links one) and never
-  move focus to it. A 6px track in muted with a primary fill; the indeterminate fill exists only
-  through its animation, which slows down rather than stops under a reduced-motion request.
--->
 <progress
   bind:this={ref}
   data-slot="progress"

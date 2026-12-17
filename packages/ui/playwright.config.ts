@@ -1,11 +1,3 @@
-/**
- * Browser end-to-end config. `KODAMA_E2E_SUITE` selects one isolated stack and its specs:
- * `smoke` (default, the CI gate), `full` (the comprehensive serial suite), `random` (seeded
- * journeys), or one of the edge suites that need a special stack shape. Every suite has its own
- * ports and state root; never run two suites concurrently against the same ports.
- *
- * @module
- */
 import { stackConfig, type StackPorts } from './playwright.shared.ts'
 
 const suites = {
@@ -14,7 +6,7 @@ const suites = {
     agentsPort: 5187,
     fakePort: 4010,
     stateSuffix: '.stack-state',
-    testMatch: 'installation.spec.ts',
+    testMatch: 'smoke/installation.spec.ts',
   },
   full: {
     uiPort: 5177,
@@ -28,7 +20,7 @@ const suites = {
     agentsPort: 5188,
     fakePort: 4011,
     stateSuffix: '.stack-state-random',
-    testMatch: 'random.spec.ts',
+    testMatch: 'random/random.spec.ts',
   },
   'connection-error': {
     uiPort: 5178,

@@ -1,8 +1,3 @@
-/**
- * Concurrent writes must remain detectable by the always-loaded cache's revision checks.
- *
- * @module
- */
 import { uuidv7 } from '../../lib/uuid.ts'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
@@ -30,7 +25,6 @@ import {
 import { storedMemoryCopy } from '../../agent/local-db/memory.repository.ts'
 import { seedOnce } from '../../testing/management.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
@@ -207,8 +201,6 @@ describe('always-loaded cache revisions', () => {
         sharedSpaces: () => Promise.resolve([space]),
         now: () => clock,
       }
-      // Return the shared rows already read (after the agent's own), but commit a real D1
-      // replacement before rendering resumes.
       afterNextMemoryRecordsRead(
         env.MEMORY_DB,
         async () => {
@@ -249,7 +241,6 @@ describe('always-loaded cache revisions', () => {
 })
 
 describe('always-loaded budgets', () => {
-  /** The lines of one static-header block and their serialized character cost. */
   function block(text: string, label: string) {
     const lines = text.split('\n')
     const start = lines.findIndex((line) => line === label)
@@ -298,9 +289,7 @@ describe('always-loaded budgets', () => {
     const instructions = block(text, 'INSTRUCTIONS')
     const notes = block(text, 'NOTES')
     const shared = block(text, 'SHARED')
-    // Standing instruction is preserved despite 20 higher-importance facts.
     expect(instructions.body).toEqual([`- ${padded('Standing instruction 0')}`])
-    // Each line is 103 characters with its newline: 14 fit in 1,500, and 9 in 1,000.
     expect(notes.used).toBe(14 * 103)
     expect(shared.used).toBe(9 * 103)
     expect(notes.body[0]).toBe(`- ${padded('Agent fact 19')}`)
@@ -402,7 +391,6 @@ describe('always-loaded budgets', () => {
         createdAt: now,
         updatedAt: now,
       })
-    // 255 one-character shared lines, of which the ten most important are overridden.
     const sharedIds = Array.from({ length: 255 }, (_, index) => `${space}-${index}`)
     const sharedRows = sharedIds.map((id, index) => row(id, `shared:${space}`, 1 - index / 1000))
     const overrides = sharedIds
@@ -415,7 +403,6 @@ describe('always-loaded budgets', () => {
 
     const { text } = await renderAlwaysLoaded(db, agentId, [space])
 
-    // The block holds 250 such lines, so overridden rows must not use up its reads.
     expect(block(text, 'SHARED').body).toHaveLength(245)
   })
 })

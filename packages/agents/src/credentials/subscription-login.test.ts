@@ -1,4 +1,3 @@
-/** Signing in with ChatGPT from the UI: the address, the pasted callback, and registration. @module */
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { managementDb } from '../control-plane/db.ts'
@@ -33,7 +32,6 @@ const token = {
   scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
 }
 
-/** Answer the token request with `body`. */
 function provider(body: unknown) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(body))
 }
@@ -63,14 +61,12 @@ async function sha256(value: string): Promise<string> {
     .replace(/=+$/, '')
 }
 
-/** The provider's current credential, if it has one. */
 async function current() {
   return (await listCredentials(call())).find(
     (c) => c.provider === 'openai' && c.status !== 'revoked',
   )
 }
 
-// Each test starts as a first sign-in: the provider has no credential whose client it reuses.
 beforeEach(async () => {
   const credential = await current()
   if (credential) await revokeCredential(call(), credential.credentialId)
@@ -203,7 +199,6 @@ it.each([{ nonce: 'wrong' }, { exp: 0 }, { iss: 'other' }, { aud: 'other' }, { a
 
 it('refuses a login that was changed or has expired', async () => {
   const { start, callback } = await started()
-  // The first character is part of the IV, so changing it always changes the sealed bytes.
   const tampered = `${start.login.startsWith('A') ? 'B' : 'A'}${start.login.slice(1)}`
   await expect(
     finishSubscriptionLogin(call(), env, { login: tampered, callbackUrl: callback.toString() }),
@@ -306,7 +301,6 @@ it('exchanges the code once when two finishes overlap', async () => {
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-/** `db`, with each statement whose SQL starts with `prefix` passed to `change`. */
 function intercepting(
   prefix: string,
   change: (statement: D1PreparedStatement) => D1PreparedStatement,
@@ -324,7 +318,6 @@ function intercepting(
   })
 }
 
-/** `statement`, calling `reached` when it is run and running only once `gate` settles. */
 function held(
   statement: D1PreparedStatement,
   gate: Promise<unknown>,
@@ -369,7 +362,6 @@ it('does not exchange again when another finish registered just before its claim
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-/** `statement`, calling `ran` and failing when it runs. */
 function refusing(statement: D1PreparedStatement, ran: () => void = () => {}): D1PreparedStatement {
   return new Proxy(statement, {
     get(target, key) {
@@ -454,7 +446,6 @@ it('sends no code once the login expired while waiting for the claim', async () 
   const now = Date.now.bind(Date)
   let shift = 0
   vi.spyOn(Date, 'now').mockImplementation(() => now() + shift)
-  // The claim commits just before the login's 15 minutes run out, and returns just after.
   const late = intercepting('INSERT INTO subscription_logins', (statement) =>
     stalled(
       statement,
@@ -467,13 +458,11 @@ it('sends no code once the login expired while waiting for the claim', async () 
     'credential_login: expired',
   )
   expect(fetch).not.toHaveBeenCalled()
-  // The released claim leaves the login expired rather than abandoned.
   await expect(finishSubscriptionLogin(call(), env, request)).rejects.toThrow(
     'credential_login: expired',
   )
 })
 
-/** `db`, failing the first `times` reads of one credential by ID once a credential was written. */
 function unreadable(times: number): D1Database {
   let written = false
   let left = times
@@ -523,7 +512,6 @@ it('lets a finish try again when it cannot tell whether its registration committ
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-/** `statement`, whose run commits and then loses its answer. */
 function answerLost(statement: D1PreparedStatement): D1PreparedStatement {
   return new Proxy(statement, {
     get(target, key) {
@@ -622,7 +610,6 @@ it('starts an exchange only while it can end within the claim, after recording t
           const statement = target.prepare(sql)
           if (slowed || !sql.includes('update_subscription_login_exchange.sql')) return statement
           slowed = true
-          // The write lands, but returns only once 20 of the claim's 30 seconds have passed.
           return stalled(
             statement,
             Promise.resolve().then(() => (shift += 20_000)),
@@ -717,7 +704,6 @@ it('asks to sign in again when the exchanged tokens could be neither kept nor re
   )
 })
 
-/** `statement`, passing its bound values to `bound` and returning its result once `gate` settles. */
 function stalled(
   statement: D1PreparedStatement,
   gate: Promise<unknown>,
@@ -847,7 +833,6 @@ it('rejects unusable token responses before sealing or registering the credentia
   expect(await listCredentials(call())).toHaveLength(before)
 })
 
-/** Sign in, and read the client the token request used. */
 async function signIn(options: { clientId?: string | null } = {}) {
   const { start, callback } = await started(options)
   const fetch = provider(token)
@@ -870,7 +855,6 @@ it("replaces the provider's credential, and signs in again with the client issue
   const { url } = await started()
   expect(url.searchParams.get('client_id')).toBe('issued-client')
   expect(url.searchParams.has('agent_name_hint')).toBe(false)
-  // The callback of a sign-in again may leave the client out.
   const again = await signIn({ clientId: null })
   expect(again.clientId).toBe('issued-client')
   expect(await current()).toMatchObject({ credentialId: again.registered.credentialId })
@@ -970,7 +954,6 @@ it('requires a fresh replacement review for kept tokens without exchanging the c
     secret: 'interleaved-cli-fixture',
   })
   const request = { login: start.login, callbackUrl: callback.href, expectedCredentialId: null }
-  // The originally empty slot became occupied. Neither the exchange nor a kept-token retry may replace it.
   await expect(finishSubscriptionLogin(call(), env, request)).rejects.toThrow('credential_changed')
   await expect(finishSubscriptionLogin(call(), env, request)).rejects.toThrow('credential_changed')
   expect(await current()).toEqual(changed)

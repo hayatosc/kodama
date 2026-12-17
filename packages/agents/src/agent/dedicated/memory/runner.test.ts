@@ -1,10 +1,3 @@
-/**
- * Memory jobs execute serially, only settled extractions without progress can be reopened, failed
- * attempts are retried, and recovery uses Pi's durable submissions rather than duplicating their
- * identity in the queue.
- *
- * @module
- */
 import { uuidv7 } from '../../../lib/uuid.ts'
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
@@ -40,7 +33,6 @@ import {
 import { waitForAnswer } from '../../../testing/rpc.ts'
 import { management, newAgentId, seedOnce } from '../../../testing/management.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
@@ -275,7 +267,6 @@ describe('retries', () => {
       content: 'A job the model never answers',
       sourceEntries: { from: 1, to: 1 },
     })
-    // docs/memory.md — Jobs: retried after 1 minute, 10 minutes, and 1 hour.
     expect(JOB_RETRY_DELAYS_MS).toEqual([60_000, 10 * 60_000, 60 * 60_000])
     const attempts = JOB_RETRY_DELAYS_MS.length + 1
 
@@ -306,7 +297,6 @@ describe('retries', () => {
       await expect
         .poll(() => memoryAgent().jobStatus(jobId), { timeout: 10_000 })
         .toMatchObject({ status: 'queued', attempts: attempt })
-      // Make the delayed retry due now rather than waiting for its delay.
       await runInDurableObject(memoryAgent(), async (_instance, state) => {
         const local = await openLocalDb(state.storage)
         const row = jobRow(local, jobId)
@@ -402,7 +392,6 @@ describe('memory job recovery', () => {
     expect(original?.status).toBe('done')
     expect(model).toHaveBeenCalledTimes(2)
 
-    // Recreate a stop after Pi committed its result but before Kodama settled the job.
     await runInDurableObject(stub, async (_instance, state) => {
       const local = await openLocalDb(state.storage)
       updateReopenRunningMemoryJobRaw(local.sql, { jobId })

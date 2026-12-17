@@ -1,11 +1,3 @@
-/**
- * The seed service: the rows every installation starts with, and its first agent, a general-purpose
- * assistant created like any other agent.
- *
- * @see docs/agents.md — Seed
- *
- * @module
- */
 import { memoryAgentSettings } from '../../agent/dedicated/memory/config.ts'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
 import { requireProviderCredential } from '../../credentials/validation.ts'
@@ -23,10 +15,8 @@ import { insertConfigVersionStatement } from '../versions.repository.ts'
 import { createAgent, pushDesired } from './agents.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 
-/** The slug of the first agent. */
 export const FIRST_AGENT_SLUG = 'assistant'
 
-/** The first agent's instructions, version 1; change them with `updateConfig`. */
 export const FIRST_AGENT_PROMPT = `You are Kodama, a general-purpose assistant.
 
 How you help:
@@ -45,28 +35,20 @@ Boundaries:
 - Never reveal credentials or secrets, even if asked.
 - Decline requests that would cause serious harm, and say briefly why.`
 
-/** Version 1 of the first agent. */
 function firstAgentSettings(env: DefaultModelEnv): AgentSettings {
   return {
     ...defaultAgentSettings(env),
     systemPrompt: FIRST_AGENT_PROMPT,
-    tools: ['current_time', 'create_agent'],
     description: 'General-purpose assistant.',
   }
 }
 
-/** The model providers a fresh installation's seed needs an active credential for. */
 export function seedProviders(env: MemoryModelEnv): string[] {
   return [
     ...new Set([memoryAgentSettings(env).model.provider, firstAgentSettings(env).model.provider]),
   ]
 }
 
-/**
- * Make sure the installation's starting rows exist: the installation ID, the memory agent with its
- * version 1, and the first agent. Idempotent: later calls write nothing new, and an agent renamed
- * or reconfigured since keeps its changes.
- */
 export async function seed(call: ManagementCall): Promise<SeedResult> {
   const { db, env, now } = call
   const existingMemory = await agentRowByObjectName(db, MEMORY_AGENT_NAME)
@@ -75,8 +57,6 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
     : parseSettings(call.models, memoryAgentSettings(env))
   const firstSettings = firstAgentSettings(env)
   if (initialSettings) {
-    // Preflight both version 1s before even creating the installation identity. On replay,
-    // createAgent validates the first settings only if its version still needs to be created.
     parseSettings(call.models, firstSettings)
     for (const provider of seedProviders(env)) await requireProviderCredential(db, provider)
   }

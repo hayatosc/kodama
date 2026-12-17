@@ -129,7 +129,6 @@ describe('settings', () => {
     expect(toolRows(catalog, settings)).toEqual([
       { name: 'web_search', description: 'Search the web', enabled: true, policy: 'ask' },
       { name: 'web_fetch', description: 'Read a page', enabled: false, policy: 'allow' },
-      // A tool the settings leave out takes the catalog's default policy.
       { name: 'create_agent', description: 'Create an agent', enabled: false, policy: 'ask' },
       expect.objectContaining({ name: 'memory_search', enabled: true, locked: true }),
       expect.objectContaining({ name: 'remember', enabled: true, locked: true }),
@@ -137,6 +136,13 @@ describe('settings', () => {
         expect.objectContaining({ name, enabled: true, locked: true }),
       ),
     ])
+  })
+
+  it('keeps sparse legacy policies and tool order on an unrelated edit', () => {
+    const saved = { ...settings, tools: ['create_agent', 'web_search'], toolPolicy: {} }
+    const edit = editOf(saved, toolRows(catalog, saved))
+    const model = { provider: 'xai', modelId: 'grok-4.3' }
+    expect(applyEdit(saved, { ...edit, ...model })).toEqual({ ...saved, model })
   })
 
   it('keeps extension membership independent of the remember gate and each tool policy', () => {
@@ -184,7 +190,7 @@ describe('settings', () => {
   it('keeps selected tools the pane does not list when only the model changes', () => {
     const withMcp = { ...settings, tools: ['web_search', 'mcp_linear_search'] }
     const edit = { provider: 'xai', modelId: 'grok-4.3', tools: toolRows(catalog, withMcp) }
-    expect(applyEdit(withMcp, edit).tools).toEqual(['mcp_linear_search', 'web_search'])
+    expect(applyEdit(withMcp, edit).tools).toEqual(withMcp.tools)
     const off = edit.tools.map((tool) =>
       tool.name === 'web_search' ? { ...tool, enabled: false } : tool,
     )

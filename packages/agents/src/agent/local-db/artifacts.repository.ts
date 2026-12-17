@@ -1,20 +1,12 @@
-/**
- * Object-owned artifact metadata and recoverable R2 operation states.
- *
- * @see docs/extensions.md — A: artifacts
- * @module
- */
-import type { ArtifactMetadata } from '../../extensions.ts'
+import type { ArtifactMetadata } from '../../contracts.ts'
 import { parseEnum } from '../../lib/reylo.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
 const ARTIFACT_STATES = ['uploading', 'ready', 'deleting'] as const
 
-/** Permitted lifecycle state of a stored artifact reservation. */
 type ArtifactState = (typeof ARTIFACT_STATES)[number]
 
-/** Internal reservation, including the key that must never be returned as public metadata. */
 interface ArtifactRow {
   id: string
   filename: string
@@ -27,7 +19,6 @@ interface ArtifactRow {
   expiresAt: number
 }
 
-/** Interrupted uploads are collected after this grace period. */
 export const ARTIFACT_UPLOAD_GRACE_MS = 60_000
 
 function parseArtifactRow(row: {
@@ -47,33 +38,27 @@ function parseArtifactRow(row: {
   }
 }
 
-/** Reserve before starting R2 IO. */
 export function reserveArtifact(db: LocalDb, row: ArtifactRow): void {
   queries.insertArtifact.runSync(db.sql, row)
 }
 
-/** A local ID lookup is the ownership check, not an R2 key supplied by a caller. */
 export function artifactRow(db: LocalDb, id: string): ArtifactRow | undefined {
   const row = queries.getArtifactById.runSync(db.sql, { id })
   return row === null ? undefined : parseArtifactRow(row)
 }
 
-/** Publish only a reservation that has not been withdrawn. */
 export function readyArtifact(db: LocalDb, id: string): void {
   queries.updateReadyArtifact.runSync(db.sql, { id })
 }
 
-/** Hide metadata before attempting deletion; the retained row is the retry record. */
 export function deletingArtifact(db: LocalDb, id: string): void {
   queries.updateDeletingArtifact.runSync(db.sql, { id })
 }
 
-/** Forget only after R2 deletion succeeds. */
 export function forgetArtifact(db: LocalDb, id: string): void {
   queries.deleteArtifact.runSync(db.sql, { id })
 }
 
-/** Public metadata deliberately excludes state, source identity and storage key. */
 export function artifactMetadata(row: ArtifactRow): ArtifactMetadata {
   return {
     artifactId: row.id,
@@ -85,7 +70,6 @@ export function artifactMetadata(row: ArtifactRow): ArtifactMetadata {
   }
 }
 
-/** Stable ascending ID pagination over unexpired, ready artifacts only. */
 export function listArtifacts(db: LocalDb, page: { cursor?: string; limit: number }, now: number) {
   return queries.listReadyArtifacts
     .runSync(db.sql, {
@@ -96,7 +80,6 @@ export function listArtifacts(db: LocalDb, page: { cursor?: string; limit: numbe
     .map((row) => artifactMetadata(parseArtifactRow(row)))
 }
 
-/** Bound each cleanup pass, leaving the remaining rows for another wake. */
 export function artifactCleanupRows(db: LocalDb, now: number): ArtifactRow[] {
   return queries.listArtifactCleanupRows
     .runSync(db.sql, {
@@ -106,7 +89,6 @@ export function artifactCleanupRows(db: LocalDb, now: number): ArtifactRow[] {
     .map(parseArtifactRow)
 }
 
-/** Earliest durable deadline, including interrupted uploads and failed deletes. */
 export function nextArtifactCleanup(db: LocalDb, now: number): number | undefined {
   const times = ARTIFACT_STATES.map((state) => {
     const row = queries.getArtifactCleanupBounds.runSync(db.sql, { state })

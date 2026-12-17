@@ -1,0 +1,75 @@
+import { expect, test, type Page } from '@playwright/test'
+import {
+  ensureWorkspace,
+  fakeControl,
+  namedComposerVisible,
+  waitIdle,
+  waitTranscriptLoaded,
+} from '../../../support/boot.ts'
+
+test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
+  let page: Page
+
+  test.beforeAll(async ({ browser }) => {
+    test.setTimeout(600_000)
+    page = await browser.newPage()
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+    await waitTranscriptLoaded(page)
+    await waitIdle(page)
+    await fakeControl({ delayMs: 0 })
+  })
+
+  test.afterAll(async () => {
+    await page.close()
+  })
+
+  test('Phone 390px: initial conversation pane, 戻る to list, row returns', async () => {
+    try {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto('/')
+      await waitTranscriptLoaded(page)
+      await expect
+        .poll(async () => namedComposerVisible(page), { timeout: 60_000, intervals: [250] })
+        .toBe(true)
+      const backButton = page.getByRole('button', { name: '戻る', exact: true })
+      const agentNav = page.getByRole('navigation', { name: 'エージェント' })
+      const conversation = page.getByRole('main', { name: 'Kodama との会話' })
+      const header = conversation.locator('header')
+      const detailsButton = header.getByRole('button', { name: '詳細', exact: true })
+      await expect(backButton).toBeVisible()
+      await expect(conversation).toBeVisible()
+      await expect(header.getByRole('heading', { name: 'Kodama', exact: true })).toBeVisible()
+      await expect(header).toContainText('稼働中')
+      await expect(detailsButton).toBeVisible()
+      await expect(agentNav).toHaveCount(0)
+
+      await backButton.click()
+      await expect(agentNav).toBeVisible()
+      await expect(agentNav.getByRole('heading', { name: 'Kodama', exact: true })).toBeVisible()
+      await expect(agentNav.getByRole('button', { name: '設定', exact: true })).toBeVisible()
+      const kodamaRow = agentNav.getByRole('button', { name: /Kodama/ }).first()
+      await expect(kodamaRow).toBeVisible()
+      await expect(kodamaRow).toHaveAttribute('aria-current', 'true')
+      await kodamaRow.click()
+      await expect(
+        page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true }),
+      ).toBeVisible()
+      await expect(page.getByRole('button', { name: '戻る', exact: true })).toBeVisible()
+
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/')
+      await waitTranscriptLoaded(page)
+      await expect(page.getByRole('navigation', { name: 'エージェント' })).toBeVisible()
+      await expect(page.getByRole('complementary', { name: 'エージェントの詳細' })).toBeVisible()
+      await expect(
+        page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true }),
+      ).toBeVisible()
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 800 }).catch(() => {})
+      await page.goto('/').catch(() => {})
+      await waitTranscriptLoaded(page).catch(() => {})
+      await fakeControl({ delayMs: 0 }).catch(() => {})
+    }
+  })
+})

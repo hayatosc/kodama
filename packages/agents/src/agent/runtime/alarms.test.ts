@@ -32,6 +32,7 @@ describe('alarm schedule', () => {
       'jobs',
       'prune',
       'artifacts',
+      'chat-archive',
     ] as const
     await runInDurableObject(stub, async (_, state) => {
       const now = Date.now() + 100_000
@@ -146,6 +147,14 @@ describe('agent failures, cancellation, and recovery', () => {
       reason: 'model_error',
       detail: expect.stringContaining('Invalid API key'),
     })
+    using report = await exports.default.diagnostics(agentId)
+    expect(report.submissions).toMatchObject([
+      { status: 'unanswered', reason: 'model_error', failureSeqs: [expect.any(Number)] },
+    ])
+    expect(
+      report.events.find((step) => step.seq === report.submissions[0]?.failureSeqs[0]),
+    ).toMatchObject({ message: 'chat.model.finished', stopReason: 'error' })
+    expect(JSON.stringify(report)).not.toContain('Invalid API key')
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -240,10 +249,8 @@ describe('agent failures, cancellation, and recovery', () => {
 
     const placed = await placements()
     expect(placed).toHaveLength(1)
-    // No model messages: the placement is invisible to the transcript, context, and extraction.
     expect(placed[0]?.model).toBeUndefined()
 
-    // A later recovery alarm finds nothing stranded and writes no second placement.
     await runDurableObjectAlarm(stub)
     expect(await placements()).toHaveLength(1)
   })
@@ -284,7 +291,6 @@ describe('agent failures, cancellation, and recovery', () => {
           BACKGROUND_CONTEXT,
         )
         await started.promise
-        // Placement submits resolve without placing anything, so the follow-up stays stranded.
         const submits: string[] = []
         const fakeConversation: Conversation = Object.create(root)
         fakeConversation.submit = async (draft) => {

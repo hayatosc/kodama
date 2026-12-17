@@ -1,4 +1,3 @@
-/** Node's real Pi OAuth flow accepts a manual redirect without persisting credentials. @module */
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { endpointToken } from '../testing/endpoint-token.ts'
 import { apiKeyRegistration, loginRegistration } from './local-login.ts'

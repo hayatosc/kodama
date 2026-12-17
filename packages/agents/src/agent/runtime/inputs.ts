@@ -1,9 +1,7 @@
-/** Read the durable input set owned by the active root execution, not transcript order. @module */
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { EntryId, EntryRecord, Harness } from '@earendil-works/pi-durable'
 import { awaitWithContext, type Context } from '@earendil-works/chord/context'
 
-/** Read host-admitted operator text from the existing immutable conversation entry. */
 export function operatorInput(
   entry: EntryRecord,
 ): { content: string; createdAt: number } | undefined {
@@ -18,15 +16,15 @@ export function operatorInput(
   return { content: message.content, createdAt: message.timestamp }
 }
 
-/**
- * Resolve every input of the current run, including steering admitted after it started.
- * Undefined means idle; missing active provenance fails closed rather than implying human input.
- * Call outside a commit: submission reads share the harness mutation line.
- */
 export async function currentRunInputs(
   harness: Harness,
   context: Context,
 ): Promise<readonly EntryRecord[] | undefined> {
+  return (await currentRunProvenance(harness, context))?.entries
+}
+
+/** Keep correlation IDs and permission inputs on the same snapshot, even during steering. */
+export async function currentRunProvenance(harness: Harness, context: Context) {
   const live = await harness.snapshot(LiveDoc, ROOT_CONVERSATION_ID, context)
   if (!live?.run) return undefined
   if (live.run.inputs.length === 0) throw new Error('Execution has no input provenance')
@@ -38,17 +36,15 @@ export async function currentRunInputs(
       throw new Error('Execution input provenance is unavailable')
     ids.push(status.entry)
   }
-  return readInputEntries(harness, ids, context)
+  return { submissionIds: live.run.inputs, entries: await readInputEntries(harness, ids, context) }
 }
 
-/** Re-open the exact root inputs, consulting the agent's archive only for pruned approvals. */
 export async function readInputEntries(
   harness: Harness,
   ids: readonly EntryId[],
   context: Context,
   archivedEntry?: (id: EntryId) => Promise<EntryRecord | undefined>,
 ) {
-  // Keep external archive reads off the harness mutation line.
   const local = await harness.commit(async (tx) => {
     const rows = []
     for (const id of ids) rows.push({ id, entry: await tx.entry(id) })

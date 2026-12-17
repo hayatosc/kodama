@@ -1,9 +1,3 @@
-/**
- * Checks the look Checkbox and RadioGroupItem share.
- *
- * @module
- */
-
 import { expect, test } from 'vite-plus/test'
 import { choiceControl } from './control.js'
 

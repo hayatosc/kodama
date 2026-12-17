@@ -1,0 +1,59 @@
+/** Versioned chat diagnostics; immutable gzip JSONL batches under the agent's purge prefix. @module */
+import manifest from '../../../package.json' with { type: 'json' }
+import type { AgentEnv } from '../../env.ts'
+import { sha256Hex } from '../../lib/hash.ts'
+import {
+  acknowledgeChatBatch,
+  claimChatBatch,
+  pendingChatSteps,
+  recordChatStep,
+  type RecordChat,
+} from '../local-db/chat.repository.ts'
+import type { LocalDb } from '../local-db/local.ts'
+import { alarmAt, setAlarmNoLaterThan } from './alarms.ts'
+import { CONFIG_VERSION_KEY, PENDING_CONFIG_KEY, type PushedConfig } from './config-apply.ts'
+
+/** Pin the running build and the settings effective when each event occurs. */
+export function chatRecorder(
+  db: LocalDb,
+  env: Pick<AgentEnv, 'WORKER_VERSION' | 'HARNESS_COMMIT'>,
+): RecordChat {
+  const build = {
+    workerVersion: env.WORKER_VERSION.id,
+    commit: /^[a-f0-9]{40}$/u.test(env.HARNESS_COMMIT) ? env.HARNESS_COMMIT : null,
+    piDurable: manifest.dependencies['@earendil-works/pi-durable'],
+  }
+  return (ids, step) =>
+    recordChatStep(db, ids, step, {
+      ...build,
+      configVersion: db.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
+      // A pending configuration may already narrow permissions while the model is running.
+      pendingConfigVersion: db.kv.get<PushedConfig>(PENDING_CONFIG_KEY)?.version,
+    })
+}
+
+/** Coalesce ordinary turns without moving the deadline forward on every new message. */
+export async function scheduleChatArchive(db: LocalDb) {
+  if (alarmAt(db, 'chat-archive') === undefined && pendingChatSteps(db)) {
+    await setAlarmNoLaterThan(db, 'chat-archive', Date.now() + 60_000)
+  }
+}
+
+/** A failed write or readback leaves both the pinned range and the alarm claim for retry. */
+export async function archiveChatBatch(db: LocalDb, bucket: R2Bucket, agentId: string) {
+  const batch = claimChatBatch(db)
+  if (!batch) return
+  const { first, last, events } = batch
+  const path = `archive/${agentId}/diagnostics/v1/${String(first).padStart(16, '0')}-${last}.jsonl.gz`
+  const jsonl = events.map((event) => JSON.stringify({ agentId, ...event }) + '\n').join('')
+  const stream = new Blob([jsonl]).stream().pipeThrough(new CompressionStream('gzip'))
+  const bytes = await new Response(stream).arrayBuffer()
+  const sha256 = await sha256Hex(new Uint8Array(bytes))
+  await bucket.put(path, bytes, { sha256, httpMetadata: { contentType: 'application/gzip' } })
+  const stored = await bucket.get(path)
+  if (!stored || (await sha256Hex(new Uint8Array(await stored.arrayBuffer()))) !== sha256) {
+    throw new Error('Chat archive verification failed')
+  }
+  acknowledgeChatBatch(db, last)
+  if (pendingChatSteps(db)) await setAlarmNoLaterThan(db, 'chat-archive', Date.now() + 1_000)
+}

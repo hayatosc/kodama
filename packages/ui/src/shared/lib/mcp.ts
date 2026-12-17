@@ -54,6 +54,8 @@ export const McpServerSchema = v.object({
   syncEnabled: v.optional(SqlBool, false),
   syncToolIdsJson: v.optional(v.nullable(v.string()), null),
   syncReadOnly: v.optional(SqlBool, true),
+  syncCredentialId: v.optional(v.nullable(Uuid), null),
+  syncVersion: v.optional(v.number(), 0),
   createdAt: v.number(),
   updatedAt: v.number(),
 })
@@ -135,13 +137,13 @@ export type McpDiscoveryOutcome = v.InferOutput<typeof McpDiscoveryOutcomeSchema
 export const McpOAuthCompleteSchema = v.variant('status', [
   v.object({
     status: v.literal('denied'),
-    transactionId: Uuid,
-    serverId: Uuid,
+    transactionId: v.optional(Uuid),
+    serverId: v.optional(Uuid),
   }),
   v.object({
     status: v.literal('completed'),
-    transactionId: Uuid,
-    serverId: Uuid,
+    transactionId: v.optional(Uuid),
+    serverId: v.optional(Uuid),
     requestId: v.nullable(v.string()),
     credentialId: Uuid,
     expiryKnown: v.boolean(),
@@ -219,7 +221,7 @@ export const McpServerSummarySchema = v.object({
 export type McpServerSummary = v.InferOutput<typeof McpServerSummarySchema>
 
 /** Outcome of callback-side tool synchronization for non-chat OAuth flows. */
-export const McpSyncOutcomeSchema = v.picklist(['synced', 'partial', 'failed'])
+export const McpSyncOutcomeSchema = v.picklist(['synced', 'disabled', 'partial', 'failed'])
 
 export type McpSyncOutcome = v.InferOutput<typeof McpSyncOutcomeSchema>
 
@@ -456,6 +458,8 @@ export const MCP_DISCOVERY_OUTCOME_WORDS: Record<McpDiscoveryOutcome, string> = 
 }
 
 export const MCP_SYNC_OUTCOME_WORDS: Record<Exclude<McpSyncOutcome, 'synced'>, string> = {
+  disabled:
+    '認証情報の保存とツール一覧の取得は完了しましたが、サーバーが無効のためエージェントへはまだ同期されていません。MCP 設定画面で有効にすると反映されます。',
   partial:
     '認証情報の保存と一部のエージェントへの同期は完了しましたが、一部のエージェントへの反映に失敗しました。MCP 設定画面で状態を確認し、必要に応じて再同期してください。',
   failed:
@@ -508,6 +512,10 @@ const MCP_ERROR_WORDS: Record<string, string> = {
   mcp_catalog_invalid: 'MCP サーバーから返されたツール一覧の形式が不正です。',
   mcp_catalog_limit: 'ツール数またはレスポンスサイズが上限を超えています。',
   mcp_tool_unavailable: '選択されたツールに利用不可または却下された定義が含まれています。',
+  mcp_tool_selection_stale:
+    'ツール一覧が変更されたため保存できませんでした。ツール一覧を再取得して選び直してください。',
+  mcp_sync_reconcile_failed:
+    '有効化前の既存ツール割り当ての整理に失敗しました。状態を確認して再試行してください。',
   mcp_selection_invalid: '割り当てるツールの選択が不正です。',
   mcp_server_changed: '処理中に MCP サーバーの設定が変更されました。',
   mcp_protocol_unsupported:

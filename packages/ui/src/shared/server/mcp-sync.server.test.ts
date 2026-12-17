@@ -238,10 +238,28 @@ describe('syncMcpServerToAgents', () => {
     expect(result.assignedAgents).toBe(0)
     expect(result.readOnly).toBe(false)
   })
+
+  it('forwards transactionId when provided for retry sync', async () => {
+    const { rpc, mcpManage } = createMockRpc()
+    const txId = '019abf00-0000-7000-8000-000000000099'
+    await syncMcpServerToAgents(rpc, {
+      serverId: SERVER_ID,
+      transactionId: txId,
+      discover: true,
+      optIn: true,
+    })
+    expect(mcpManage).toHaveBeenCalledWith({
+      operation: 'sync',
+      serverId: SERVER_ID,
+      transactionId: txId,
+      discover: true,
+      optIn: true,
+    })
+  })
 })
 
 describe('summarizeMcpServer', () => {
-  it('computes auth status and distinct valid active tool count from agent configs', async () => {
+  it('computes auth status and counts only present matching-revision digest-pinned assignments', async () => {
     const { rpc } = createMockRpc()
     const summary = await summarizeMcpServer(rpc, SERVER_ID, [
       mockConfig([
@@ -254,11 +272,29 @@ describe('summarizeMcpServer', () => {
           credentialId: CRED_ID,
         },
         {
+          toolId: TOOL_1,
+          modelName: 'mcp_linear01_search01',
+          digest: 'f'.repeat(64),
+          serverId: SERVER_ID,
+          serverRevision: 1,
+          credentialId: CRED_ID,
+        },
+        {
           toolId: TOOL_BAD,
           modelName: 'mcp_linear01_webhk03',
           digest: '3'.repeat(64),
           serverId: SERVER_ID,
           serverRevision: 1,
+          credentialId: CRED_ID,
+        },
+      ]),
+      mockConfig([
+        {
+          toolId: TOOL_2,
+          modelName: 'mcp_linear01_getiss02',
+          digest: '2'.repeat(64),
+          serverId: SERVER_ID,
+          serverRevision: 99,
           credentialId: CRED_ID,
         },
       ]),

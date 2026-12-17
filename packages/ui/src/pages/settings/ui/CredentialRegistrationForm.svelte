@@ -18,7 +18,6 @@
     children: Snippet
   } = $props()
 
-  // A metadata refresh while the dialog is open must not change which credential is approved.
   let reviewed = $state.raw<CredentialMetadata>()
 
   function submit(event: SubmitEvent): void {

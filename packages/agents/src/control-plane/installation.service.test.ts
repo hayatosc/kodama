@@ -1,4 +1,3 @@
-/** Lazy identity is shared without provisioning agents or requiring credentials. @module */
 import { env, exports } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../lib/uuid.ts'

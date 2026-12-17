@@ -17,10 +17,6 @@
   )
 </script>
 
-<!--
-  An input with addons (icons, text, buttons) inside one border. The group draws the focus ring
-  while its input has keyboard focus, and the destructive border while it is invalid.
--->
 <div
   bind:this={ref}
   data-slot="input-group"

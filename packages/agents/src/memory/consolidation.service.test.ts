@@ -1,8 +1,3 @@
-/**
- * Daily consolidation and bounded ledger retention within D1's parameter limit.
- *
- * @module
- */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runBatch } from '../lib/reylo.ts'
 import { SEARCH_VERSION, storedTerms } from '../lib/search-text.ts'
@@ -29,7 +24,6 @@ import { applyOperation } from './store/records.service.ts'
 import { searchMemory } from './store/search.service.ts'
 import { claimRevision, recordLedger, termStatements } from './store/statements.repository.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
@@ -51,7 +45,6 @@ describe('consolidation', () => {
     'drains up to 20 bounded batches of $expired expired rows and continues maintenance',
     async ({ expired, remaining }) => {
       const runId = uuidv7()
-      // Keep both retention runs in the past so the shared D1 cutoff does not move into tomorrow.
       const now = Date.now() - 2 * 86_400_000
       const inserts = Array.from({ length: expired }, () =>
         recordLedger(
@@ -112,8 +105,6 @@ describe('consolidation', () => {
     const retained = uuidv7()
     const now = LEDGER_RETENTION_MS + 1
     const nextDay = now + 86_400_000
-    // Bulk fixture claims have claimed_at = 0. The retained claim reaches (but does not
-    // cross) the rollback boundary on the second day.
     await insertTestRevisionClaims(db, { target: 'record', targetId: expired, count: 10_501 })
     await claimRevision(
       db,
@@ -298,7 +289,6 @@ describe('consolidation', () => {
   it('finishes a 201-scope window and picks up intervening changes without gaps', async () => {
     const day = 86_400_000
     const firstRun = Date.now() + 10 * day
-    // The successor includes names below the pending cursor and starts exactly at its upper bound.
     const daily = changedScopeRun()
     expect(await daily.run(firstRun - 1)).toEqual([])
     const older = await seedChangedScopes('older', 201, firstRun - 1)
@@ -378,7 +368,6 @@ describe('consolidation', () => {
   })
 })
 
-/** Use real D1 but collect queue admissions instead of triggering hundreds of model calls. */
 function changedScopeRun(initial?: Scope | ConsolidationCursor) {
   let cursor: ConsolidationCursor | Scope | undefined = initial
   return {

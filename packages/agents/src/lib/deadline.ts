@@ -1,6 +1,3 @@
-/** Cancellable deadlines whose timers never keep completed calls alive. @module */
-
-/** Dispose at the end of the operation, including errors and parent cancellation. */
 export function deadline(
   milliseconds: number,
   parent?: AbortSignal,
@@ -18,7 +15,6 @@ export function deadline(
   }
 }
 
-/** Whether every promise settled, fulfilled or rejected, within `milliseconds`. */
 export async function settledWithin(
   promises: Iterable<Promise<unknown>>,
   milliseconds: number,

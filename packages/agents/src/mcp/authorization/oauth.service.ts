@@ -1,9 +1,3 @@
-/**
- * Single-use OAuth transaction service bound to browser, server revision, issuer, and client.
- * The future authenticated UI is only a pass-through; it must supply its session nonce.
- *
- * @module
- */
 import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
@@ -87,7 +81,6 @@ function json(value: string): unknown {
   }
 }
 
-/** Save pre-registration before authorization; a client secret never leaves its purpose-bound envelope. */
 export async function configureMcpOAuthClient(
   db: ManagementDb,
   kek: string,
@@ -124,7 +117,6 @@ export async function configureMcpOAuthClient(
   return { registrationId }
 }
 
-/** Start PKCE after public metadata discovery. Consent does not create an agent assignment. */
 export async function startMcpOAuth(
   db: ManagementDb,
   kek: string,
@@ -154,7 +146,6 @@ export async function startMcpOAuth(
   const signal = AbortSignal.timeout(10_000)
   const discovered = await discoverMcpOAuth(server.endpoint, selectedIssuer, signal)
   const scope = requestedScope ?? discovered.challengedScope ?? ''
-  // Never present arbitrary challenge text as a requested permission.
   if (
     requestedScope === undefined &&
     scope &&
@@ -184,7 +175,6 @@ export async function startMcpOAuth(
       registration: 'metadata',
     }
   } else if (metadata.registration_endpoint) {
-    // Prefer a public client. Only web registrations request client secret authentication.
     const method = mcpClientSchema.entries.method.options.find(
       (method) =>
         (!loopbackRedirectUri || method === 'none') &&
@@ -217,7 +207,6 @@ export async function startMcpOAuth(
     }
     signal.throwIfAborted()
     const registrationId = uuidv7(now)
-    // Persist before the external side effect. A crash never silently replays DCR.
     await insertMcpOAuthClientRegistering(db, {
       registrationId,
       serverId,
@@ -225,7 +214,6 @@ export async function startMcpOAuth(
       redirectUri,
       createdAt: now,
     })
-    // No DCR call has started. Only this registering row is safe to discard on timeout.
     if (signal.aborted) {
       await deleteRegisteringMcpOAuthClient(db, registrationId)
       throw new Error('mcp_timeout')
@@ -285,7 +273,6 @@ export async function startMcpOAuth(
     } catch {
       if ((await markMcpOAuthClientFailed(db, registrationId)) !== 0)
         throw new Error('mcp_client_registration_required')
-      // The ready batch may have committed before its acknowledgement was lost.
       const committed = await findMcpOAuthClient(db, serverId, metadata.issuer, redirectUri)
       if (
         committed?.registrationId !== registrationId ||
@@ -384,7 +371,6 @@ export async function startMcpOAuth(
   }
 }
 
-/** Claim the callback once before exchanging the code; errors never expose an AS response or code. */
 export async function completeMcpOAuth(
   db: ManagementDb,
   kek: string,
@@ -418,7 +404,6 @@ export async function completeMcpOAuth(
   if (!transaction) throw new Error('mcp_auth_callback_invalid')
   const binding = v.parse(bindingSchema, json(transaction.bindingJson))
   const server = await mcpServer(db, transaction.serverId)
-  // The shared web redirect cannot identify the responding issuer on its own.
   const responseIssuerRequired = !input.loopbackRedirectUri || binding.responseIssuerRequired
   if (
     binding.client.redirectUri !==
@@ -431,13 +416,14 @@ export async function completeMcpOAuth(
     server.endpoint !== binding.endpoint ||
     binding.resource !== server.endpoint
   )
-    throw new Error('mcp_auth_binding_changed')
+    throw new Error(`mcp_auth_binding_changed:${transaction.transactionId}`)
   const claimedChanges = await claimMcpOAuthTransaction(
     db,
     transaction.transactionId,
     input.denied ? 'denied' : 'exchanging',
   )
-  if (claimedChanges === 0) throw new Error('mcp_auth_callback_consumed')
+  if (claimedChanges === 0)
+    throw new Error(`mcp_auth_callback_consumed:${transaction.transactionId}`)
   if (input.code === undefined) {
     await eraseMcpSecret(db, transaction.verifierId, now)
     return {
@@ -540,7 +526,6 @@ export async function completeMcpOAuth(
       ])
     } catch (error) {
       if (!/mcp_commit_authorized/u.test(errorText(error))) throw error
-      // A missed transition can also mean our completion committed but its acknowledgement was lost.
       const completed = await findCompletedMcpOAuthResult(db, transaction.transactionId)
       if (completed)
         return {
@@ -552,6 +537,6 @@ export async function completeMcpOAuth(
           expiryKnown: completed.expiresAt !== null,
         }
     }
-    throw new Error('mcp_reauth_required')
+    throw new Error(`mcp_reauth_required:${transaction.transactionId}`)
   }
 }

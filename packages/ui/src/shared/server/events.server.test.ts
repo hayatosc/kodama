@@ -11,7 +11,6 @@ function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
   })
 }
 
-/** A stream that stays open until cancelled, recording the cancel. */
 function openStream(text: string) {
   let cancelled = false
   const stream = new ReadableStream<Uint8Array>({

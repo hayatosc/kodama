@@ -1,12 +1,3 @@
-/**
- * One agent's conversation and run as the screen shows them, folded from the events of
- * `AgentService.subscribe` (Pi's `AgentEvent`). A `snapshot` replaces the state at any point;
- * every other event changes it. The functions are pure: the caller passes the time.
- *
- * @see docs/agents.md — Events
- * @module
- */
-
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
@@ -16,11 +7,9 @@ type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
 type SnapshotEvent = Extract<AgentEvent, { type: 'snapshot' }>
 type MessageChange = Extract<AgentEvent, { type: 'message_update' }>['changes'][number]
 type Block = Extract<MessageChange, { type: 'block' }>['block']
-// Non-text blocks still occupy an index in the provider's partial message.
 type DraftBlock = { type: 'text' | 'thinking'; text: string } | undefined
 type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
 
-/** One thing in the conversation, keyed for the list. */
 export type TurnItem =
   | { kind: 'user'; key: string; text: string }
   | { kind: 'peer'; key: string; senderAgentId: string; hop: number; text: string }
@@ -32,43 +21,31 @@ export type TurnItem =
   | { kind: 'failed'; key: string; detail: string }
   | { kind: 'tool'; key: string; toolCallId: string; name: string; args: ToolArgs }
 
-/** How a tool call stands, from its events and its result entry. */
 type ToolProgress = {
   state: ToolCallState
-  /** The result's text, once it has one. */
   result: string
-  /** When it started by the caller's clock, while it runs. */
   startedAt?: number
-  /** The running slot’s name, even when its assistant entry is absent. */
   toolName?: string
   resultEntryId?: number
   durationMs: number
 }
 
-/** How the last submission ended, as far as the avatar cares. */
 export type Outcome = { status: 'done' } | { status: 'unanswered'; reason: string }
 
-/** A pose held for a moment after an event, such as `happy` after a tool returns. */
 type Flash = { look: Omit<AgentLook, 'color'>; until: number }
 
-/** One agent's live state. */
 export type AgentLive = {
-  /** Whether a snapshot has been applied; before that the transcript is still loading. */
   loaded: boolean
   items: (TurnItem & { entryId: number })[]
   headId?: number
-  /** Progress by assistant block key, or an unbound slot key when its entry is absent. */
   tools: Record<string, ToolProgress>
-  /** The assistant message being generated, until `message_end` commits it. */
   draft: DraftBlock[] | undefined
   running: boolean
-  /** Admitted inputs, in admission order, not execution order. */
   inbox: SnapshotEvent['inbox']
   outcome: Outcome | undefined
   flash: Flash | undefined
 }
 
-/** The state before any event. */
 export function emptyLive(): AgentLive {
   return {
     loaded: false,
@@ -82,7 +59,6 @@ export function emptyLive(): AgentLive {
   }
 }
 
-/** Text blocks of message content, joined; a string stays as it is. */
 function textOf(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
@@ -95,30 +71,25 @@ function textOf(content: unknown): string {
     .join('\n')
 }
 
-/** A string value, or empty for anything else. */
 function stringOf(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-/** The first message of an entry, if it has one. */
 function firstMessage(entry: EntryRecord): Record<string, unknown> | undefined {
   const message: unknown = entry.model?.[0]
   return isRecord(message) ? message : undefined
 }
 
-/** A number field of an entry's data. */
 function dataNumber(entry: EntryRecord, key: string): number {
   const value = isRecord(entry.data) ? entry.data[key] : undefined
   return typeof value === 'number' ? value : 0
 }
 
-/** A string field of an entry's data. */
 function dataString(entry: EntryRecord, key: string): string {
   const value = isRecord(entry.data) ? entry.data[key] : undefined
   return typeof value === 'string' ? value : ''
 }
 
-/** The conversation items an entry adds; bookkeeping entries add none. */
 function itemsOf(entry: EntryRecord): TurnItem[] {
   const key = `e${entry.id}`
   const message = firstMessage(entry)
@@ -150,11 +121,7 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
     case 'pi.assistant': {
       const content: unknown = message?.['content']
       if (!Array.isArray(content)) return []
-      // An aborted partial reply is not an answer: the operator stopped the run, so
-      // neither its text nor thinking blocks commit (live via message_end or from a
-      // snapshot after reload). The user entry stays; nothing else is rendered.
       if (message?.['stopReason'] === 'aborted') return []
-      // An attempt may be retried. Only a submission receipt proves the run went unanswered.
       const failure: TurnItem[] =
         message?.['stopReason'] === 'error'
           ? [
@@ -201,19 +168,16 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
 
 type JsonValue = ToolArgs[string]
 
-/** A value checked to be JSON, or undefined for anything JSON cannot hold. */
 function jsonOf(value: unknown): JsonValue | undefined {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
   if (Array.isArray(value)) {
-    // Keep nulls and nested arrays; drop only what JSON cannot hold.
     return value.map(jsonOf).filter((item) => item !== undefined)
   }
   if (isRecord(value)) return argsOf(value)
   return undefined
 }
 
-/** Arguments a tool call block carries, checked to be JSON values. */
 function argsOf(value: Record<string, unknown>): ToolArgs {
   const args: ToolArgs = {}
   for (const [name, item] of Object.entries(value)) {
@@ -223,7 +187,6 @@ function argsOf(value: Record<string, unknown>): ToolArgs {
   return args
 }
 
-/** A tool result entry's call ID, text, error flag, and duration. */
 function toolResultOf(
   entry: EntryRecord,
 ):
@@ -240,7 +203,6 @@ function toolResultOf(
   }
 }
 
-/** A result belongs to the matching block preceding it, even when replayed after a newer call. */
 function toolKey(live: AgentLive, callId: string, beforeEntryId = Infinity): string {
   const item = live.items.findLast(
     (item) => item.kind === 'tool' && item.toolCallId === callId && item.entryId < beforeEntryId,
@@ -248,7 +210,6 @@ function toolKey(live: AgentLive, callId: string, beforeEntryId = Infinity): str
   return item?.key ?? `slot:${callId}`
 }
 
-/** Adds an entry's items, once: an entry can come by `message_end` and `entry_appended`. */
 function append(
   live: AgentLive,
   entry: EntryRecord,
@@ -274,7 +235,6 @@ function append(
   if (result) {
     const key = toolKey(live, result.toolCallId, entry.id)
     const before = live.tools[key]
-    // A retained result without its call does not describe a current unbound slot.
     if (!before && key.startsWith('slot:')) return live
     const prior = observed[key]
     return {
@@ -285,7 +245,6 @@ function append(
           state: result.error ? 'error' : 'done',
           resultEntryId: entry.id,
           result: result.result,
-          // A repeated delivery without a duration keeps the one already recorded.
           durationMs:
             result.durationMs ??
             (prior?.resultEntryId === entry.id ? prior.durationMs : undefined) ??
@@ -314,7 +273,6 @@ function append(
   }
 }
 
-/** The state a snapshot describes, replacing everything before it. */
 function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): AgentLive {
   let live: AgentLive = {
     ...emptyLive(),
@@ -323,7 +281,6 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
     inbox: event.inbox,
   }
   for (const entry of event.entries) live = append(live, entry, at, false, previous.tools)
-  // The calls of the current round still running; finished ones have their result entry above.
   for (const slot of event.tools) {
     const key = toolKey(live, slot.callId)
     if (slot.status === 'done' || live.tools[key]) continue
@@ -353,8 +310,6 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
     if (item.kind === 'tool' && !live.tools[item.key])
       live.tools[item.key] = { state: 'error', result: '', durationMs: 0 }
   }
-  // A replacement snapshot has no receipts. Keep only confirmations this tab actually saw
-  // for entries still in the transcript; a cold snapshot cannot establish a terminal outcome.
   const confirmed = new Set(
     previous.items.filter((item) => item.kind === 'failed').map((item) => item.entryId),
   )
@@ -376,7 +331,6 @@ function draftBlock(block: Block): DraftBlock {
   return undefined
 }
 
-/** Apply Pi's positional edits to a private copy of the visible partial. */
 function updateDraft(before: DraftBlock[], changes: readonly MessageChange[]): DraftBlock[] {
   let draft = [...before]
   for (const change of changes) {
@@ -402,13 +356,11 @@ function resultField(text: string, key: string): unknown {
   }
 }
 
-/** The recipient recorded at admission, independent of later slug changes. */
 export function contactRecipient(text: string): string | undefined {
   const id = resultField(text, 'agentId')
   return typeof id === 'string' && id.length > 0 ? id : undefined
 }
 
-/** Only a successful answered contact has a reply to animate back from its bound recipient. */
 export function answeringRecipient(entry: EntryRecord): string | undefined {
   const result = toolResultOf(entry)
   return result && !result.error && resultField(result.result, 'status') === 'answered'
@@ -416,7 +368,6 @@ export function answeringRecipient(entry: EntryRecord): string | undefined {
     : undefined
 }
 
-/** A contact result's recorded outcome, not the success of the tool invocation itself. */
 export function contactOutcome(text: string): string | undefined {
   switch (resultField(text, 'status')) {
     case 'deferred':
@@ -438,10 +389,6 @@ export function contactOutcome(text: string): string | undefined {
   }
 }
 
-/**
- * Whether an event may change the agent's pending approvals: a tool call deferred for approval,
- * a resumed approval's message, or a snapshot that may stand for events this screen missed.
- */
 export function changesApprovals(event: AgentEvent): boolean {
   if (event.type === 'snapshot') return true
   if (
@@ -457,15 +404,8 @@ export function changesApprovals(event: AgentEvent): boolean {
   return result !== undefined && resultField(result.result, 'status') === 'deferred'
 }
 
-/** How long a passing pose such as `happy` stays, in milliseconds. */
 export const FLASH_MS = 1200
 
-/**
- * The state after one event at `at` (the caller's clock).
- *
- * @remarks
- * Events this screen does not draw, such as `usage_changed`, leave the state as it is.
- */
 export function applyEvent(live: AgentLive, event: AgentEvent, at: number): AgentLive {
   switch (event.type) {
     case 'snapshot':
@@ -532,7 +472,6 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
         }
       }
       const key = toolKey(live, event.toolCallId)
-      // No result entry: the tool task faulted or was orphaned, which is nothing to be happy about.
       return {
         ...live,
         tools: {
@@ -549,7 +488,6 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
       return { ...live, inbox: event.items }
     case 'submission': {
       const record = event.record
-      // placed/terminal receipts can reach the UI before the corresponding inbox_update.
       if (record.status !== 'queued' && live.inbox.some(({ id }) => id === record.id))
         live = { ...live, inbox: live.inbox.filter(({ id }) => id !== record.id) }
       if (record.type !== 'input') return live
@@ -584,24 +522,16 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
   }
 }
 
-/** Reasons a submission goes unanswered because something broke, not because it was cut short. */
 const FAILURES = new Set(['model_error', 'no_model', 'faulted', 'missing_result', 'missing_task'])
 
-/** Whether the last submission failed. */
 export function failed(live: AgentLive): boolean {
   return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
 }
 
-/** The key of the oldest running tool. */
 function runningTool(live: AgentLive): string | undefined {
   return Object.entries(live.tools).find(([, tool]) => tool.state === 'running')?.[0]
 }
 
-/**
- * What the avatar draws now: a running tool
- * (the letter for `contact_agent`), then writing, then a passing pose, then how the last
- * submission ended, then `rest` (`idle`, or `sleep` for an agent waiting on its schedule).
- */
 export function lookOf(
   live: AgentLive,
   at: number,
@@ -625,11 +555,6 @@ export function lookOf(
   return { pose: rest }
 }
 
-/**
- * One line on what the agent is doing now, for its row and app bar; undefined when idle.
- *
- * @param nameOf - The name to write for a `contact_agent` target (a UUID, slug, or prefix).
- */
 export function activityOf(
   live: AgentLive,
   nameOf: (target: string) => string = (target) => target,
@@ -652,4 +577,157 @@ export function activityOf(
     .split('\n')
     .at(-1)
   return thinking || '考えています'
+}
+
+export function workingCue(live: AgentLive, awaitingEcho = false): 'none' | 'pill' | 'typing' {
+  if (!live.running) return 'none'
+  if (live.draft?.some((block) => block?.text)) return 'none'
+  if (
+    Object.values(live.tools).some((tool) => tool.state === 'running' || tool.state === 'pending')
+  )
+    return 'none'
+  const last = live.items.at(-1)
+  if (last?.kind === 'thinking' && !awaitingEcho) return 'typing'
+  if (
+    !awaitingEcho &&
+    (last?.kind === 'assistant' || last?.kind === 'failed' || last?.kind === 'attempt-error')
+  )
+    return 'none'
+  return 'pill'
+}
+
+export type OptimisticSend = {
+  requestId: string
+  agentId: string
+  text: string
+  whenBusy: 'steer' | 'followUp'
+  phase: 'sending' | 'failed'
+  seenKeys: readonly string[]
+  submissionId?: number
+  seenQueued?: boolean
+  session?: boolean
+}
+
+export function userItemKeys(items: readonly { kind: string; key: string }[]): string[] {
+  return items.flatMap((item) => (item.kind === 'user' ? [item.key] : []))
+}
+
+export function pendingEchoes<T extends OptimisticSend>(
+  items: readonly { kind: string; key: string; text?: string }[],
+  echoes: readonly T[],
+): T[] {
+  const used = new Set<string>()
+  const consumed = new Set<string>()
+  for (const echo of echoes) {
+    if (echo.whenBusy !== 'steer') continue
+    const seen = new Set(echo.seenKeys)
+    const match = items.find(
+      (item) =>
+        item.kind === 'user' &&
+        item.text === echo.text &&
+        !seen.has(item.key) &&
+        !used.has(item.key),
+    )
+    if (match) {
+      used.add(match.key)
+      consumed.add(echo.requestId)
+    }
+  }
+  return echoes.filter((echo) => echo.whenBusy === 'steer' && !consumed.has(echo.requestId))
+}
+
+export function landedRequestIds(
+  items: readonly { kind: string; key: string; text?: string }[],
+  echoes: readonly OptimisticSend[],
+): Set<string> {
+  const used = new Set<string>()
+  const consumed = new Set<string>()
+  for (const echo of echoes) {
+    const seen = new Set(echo.seenKeys)
+    const match = items.find(
+      (item) =>
+        item.kind === 'user' &&
+        item.text === echo.text &&
+        !seen.has(item.key) &&
+        !used.has(item.key),
+    )
+    if (!match) continue
+    used.add(match.key)
+    consumed.add(echo.requestId)
+  }
+  return consumed
+}
+
+export function pendingFollowUps<T extends OptimisticSend>(
+  queue: readonly { submissionId: number }[],
+  echoes: readonly T[],
+  items: readonly { kind: string; key: string; text?: string }[] = [],
+): T[] {
+  const ids = new Set(queue.map((item) => item.submissionId))
+  const landed = landedRequestIds(items, echoes)
+  return echoes.filter(
+    (echo) =>
+      echo.whenBusy === 'followUp' &&
+      echo.phase === 'sending' &&
+      !echo.seenQueued &&
+      !landed.has(echo.requestId) &&
+      (echo.submissionId === undefined || !ids.has(echo.submissionId)),
+  )
+}
+
+export function assistantReplyKeys(items: readonly { kind: string; key: string }[]): string {
+  let mark = ''
+  for (const item of items) if (item.kind === 'assistant') mark += `${item.key}\n`
+  return mark
+}
+
+export function replyAnnouncement(text: string): string {
+  const line =
+    text
+      .trim()
+      .split('\n')
+      .find((row) => row.trim()) ?? ''
+  return line ? `応答が届きました。${Array.from(line).slice(0, 80).join('')}` : '応答が届きました'
+}
+
+export function settleSends(
+  sends: readonly OptimisticSend[],
+  agentId: string | undefined,
+  items: readonly { kind: string; key: string; text?: string }[],
+  queue: readonly { submissionId: number }[],
+): OptimisticSend[] {
+  if (!agentId) return [...sends]
+  const queued = new Set(queue.map((item) => item.submissionId))
+  const landed = landedRequestIds(
+    items,
+    sends.filter((send) => send.agentId === agentId),
+  )
+  return sends.flatMap((send) => {
+    if (send.agentId !== agentId) return [send]
+    if (landed.has(send.requestId)) return []
+    if (send.phase === 'failed') return [send]
+    if (send.whenBusy === 'followUp' && send.submissionId !== undefined) {
+      const inQueue = queued.has(send.submissionId)
+      if (inQueue) return [send.seenQueued ? send : { ...send, seenQueued: true }]
+      if (send.seenQueued) return []
+    }
+    return [send]
+  })
+}
+
+export function reconcileRestored(
+  sends: readonly OptimisticSend[],
+  agentId: string | undefined,
+  items: readonly { kind: string; key: string; text?: string }[],
+  queue: readonly { submissionId: number }[],
+): OptimisticSend[] {
+  const settled = settleSends(sends, agentId, items, queue)
+  if (!agentId) return settled
+  const queued = new Set(queue.map((item) => item.submissionId))
+  return settled.map((send) => {
+    if (send.agentId !== agentId || send.phase !== 'sending' || send.session) return send
+    const inQueue = send.submissionId !== undefined && queued.has(send.submissionId)
+    if (inQueue) return send.seenQueued ? send : { ...send, seenQueued: true }
+    return { ...send, phase: 'failed' }
+  })
 }

@@ -1,4 +1,3 @@
-/** The memory agent has a dedicated registry, without working-agent contact capabilities. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, expect, it, vi } from 'vite-plus/test'
@@ -18,7 +17,6 @@ import { waitForAllTasks } from '../../runtime/harness.ts'
 
 afterEach(() => vi.restoreAllMocks())
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 it('never registers contact_agent in the memory agent tool set', async () => {

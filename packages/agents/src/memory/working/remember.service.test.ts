@@ -1,4 +1,3 @@
-/** Remember quota and remote job recovery at both sides of the enqueue RPC. @module */
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, expect, it, vi } from 'vite-plus/test'
@@ -82,7 +81,6 @@ it('recovers the third slot after interrupted enqueue and lost acknowledgement a
   await run('third', original, 'interrupted')
   expect(await memory.jobStatus(expectedId)).toBeUndefined()
   await evictDurableObject(source)
-  // Deliver without recording an acknowledgement at the source, then replay after another eviction.
   await run('third', 23)
   expect(await memory.jobStatus(expectedId)).toBeDefined()
   await evictDurableObject(source)

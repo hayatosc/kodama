@@ -1,4 +1,3 @@
-/** MCP catalog and assignment workflows against real local D1, with remote transport fixtures. @module */
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { Agent } from '../../agent/agent.ts'
@@ -178,7 +177,6 @@ describe('MCP assignments', () => {
       await notifyMcpAssignments(first.call)
       expect(locate.mock.calls.map(([id]) => id)).toEqual(ids.slice(0, 100))
       locate.mockClear()
-      // Immediate, server-specific invalidation is complete and does not consume the daily cursor.
       await notifyMcpAssignments(first.call, first.server.serverId)
       expect(locate.mock.calls.map(([id]) => id).sort()).toEqual(ids)
       locate.mockClear()
@@ -504,7 +502,6 @@ describe('MCP assignments', () => {
       },
     })
 
-    // Reassign as readOnly: true with only readTool selected: deny on readTool must survive.
     await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
       operation: 'assign',
       serverId: server.serverId,
@@ -518,7 +515,6 @@ describe('MCP assignments', () => {
     expect(settings.toolPolicy?.[readTool.modelName]).toBe('deny')
     expect(settings.toolPolicy?.[dropTool.modelName]).toBeUndefined()
 
-    // Reassign as readOnly: false: explicit deny must not relax to 'ask'.
     await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
       operation: 'assign',
       serverId: server.serverId,

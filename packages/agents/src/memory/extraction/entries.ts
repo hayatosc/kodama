@@ -1,13 +1,7 @@
-/**
- * Job-scoped entry reads, including durable extraction read evidence.
- *
- * @module
- */
 import { advanceExtractionProgress } from '../../agent/local-db/memory.repository.ts'
 import type { MemoryJobDeps } from './context.ts'
 import { extractionReadThrough } from './operations.ts'
 
-/** Read a contiguous extraction page and persist how far the job has actually read. */
 export async function readExtractionEntries(deps: MemoryJobDeps, after?: number, limit?: number) {
   const running = await deps.runningJob()
   if (running?.job.kind !== 'extract') throw new Error('read_entries needs an extract job')

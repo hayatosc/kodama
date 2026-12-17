@@ -1,4 +1,3 @@
-/** Intersection of the published authority and held tool restrictions. @module */
 import { expect, it } from 'vite-plus/test'
 import { narrowToolPermissions, type ToolPermissions } from './tool-permissions.ts'
 

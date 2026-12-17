@@ -1,24 +1,10 @@
-/**
- * Syntax highlighting for code blocks, ported from `@streamdown/code` 2.0.1 (Apache-2.0, see
- * `LICENSE` here): Shiki with its JavaScript regex engine, results cached by cost, and a growing
- * block tokenized from where its last complete line ended. Every bundled grammar is offered, by
- * name or alias, as in the plugin. Unlike the plugin, nothing of Shiki loads until a block first
- * needs it: the engine, the list of grammars, and each grammar come on first use. A reply's code is
- * drawn in the design's colors through Shiki's CSS variables theme rather than a GitHub theme, so
- * it follows light and dark like the rest of the screen. A language Shiki lacks stays plain.
- *
- * @module
- */
-
 import type { GrammarState, HighlighterCore, ThemedToken } from 'shiki/core'
 import type { bundledLanguages } from 'shiki/langs'
 
-/** Shiki's grammars by name and alias, each a function that loads it as its own chunk. */
 type Grammars = typeof bundledLanguages
 
 const THEME = 'kodama'
 
-/** The theme's colors: the same tokens ToolCall colors JSON with. */
 const COLORS: Record<string, string> = {
   foreground: 'var(--foreground)',
   background: 'transparent',
@@ -36,17 +22,13 @@ const COLORS: Record<string, string> = {
   'token-changed': 'var(--running)',
 }
 
-/** The cost budget of the result cache, about one token per 64 characters plus each token. */
 const CACHE_MAX_COST = 300_000
 const CACHE_MAX_ENTRIES = 5_000
 const CHARS_PER_COST = 64
-/** How many growing blocks per language keep the state their last complete line ended in. */
 const PREFIXES_PER_LANGUAGE = 4
 
-/** A highlighted block: its lines, each a list of colored tokens. */
 export type Highlighted = { tokens: ThemedToken[][] }
 
-/** What a growing block was tokenized up to: its complete lines and the grammar's state after. */
 type Prefix = { prefix: string; rows: ThemedToken[][]; grammarState: GrammarState | undefined }
 
 const results = new Map<string, { cost: number; result: Highlighted }>()
@@ -107,7 +89,6 @@ function shift(rows: ThemedToken[][], offset: number): void {
   for (const row of rows) for (const token of row) token.offset += offset
 }
 
-/** Tokenizes `code`, continuing from the complete lines of a block it grew from. */
 function tokenize(shiki: HighlighterCore, code: string, language: string): Highlighted {
   const previous = takePrefix(language, code)
   let prefix = previous?.prefix ?? ''
@@ -120,7 +101,6 @@ function tokenize(shiki: HighlighterCore, code: string, language: string): Highl
       theme: THEME,
       grammarState,
     })
-    // The slice ends with a line break, so its last row is empty.
     lines.tokens.pop()
     shift(lines.tokens, prefix.length)
     rows = rows.concat(lines.tokens)
@@ -149,7 +129,6 @@ function load(): Promise<HighlighterCore> {
       }),
     )
     .catch((error: unknown) => {
-      // A chunk that failed to load is tried again by the next block.
       highlighter = undefined
       throw error
     })
@@ -160,7 +139,6 @@ function isOffered(offered: Grammars, name: string): name is keyof Grammars {
   return Object.hasOwn(offered, name)
 }
 
-/** Shiki with the named grammar loaded, or nothing when Shiki has no grammar by that name. */
 async function withGrammar(name: string): Promise<HighlighterCore | undefined> {
   grammars ??= import('shiki/langs')
     .then((module) => module.bundledLanguages)
@@ -184,12 +162,6 @@ async function withGrammar(name: string): Promise<HighlighterCore | undefined> {
   return shiki
 }
 
-/**
- * Highlights a code block. A block highlighted before comes back at once; otherwise this returns
- * nothing and calls `onready` once Shiki and the grammar have loaded, or never when Shiki has no
- * grammar for the language. A block still being written is not cached, since the next call has
- * more of it.
- */
 export function highlight(
   request: { code: string; language: string; incomplete: boolean },
   onready: (result: Highlighted) => void,
@@ -215,7 +187,6 @@ export function highlight(
   return undefined
 }
 
-/** A token's inline style: its color and Shiki's font style bits (italic, bold, underline). */
 export function styleOf(token: ThemedToken): string {
   const declarations: string[] = []
   if (token.color) declarations.push(`color: ${token.color}`)

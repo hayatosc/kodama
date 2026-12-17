@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isRefused, reasonOf } from '#shared/lib/failure.js'
+  import { isRefused, reasonOf } from '#shared/api/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -24,16 +24,13 @@
     onsettled: () => void
   } = $props()
 
-  let callbackUrl = $state('')
+  let callbackUrl = $derived.by(() => {
+    void session.pending
+    return ''
+  })
   const finishDisabled = $derived(!readable || session.finishing || !isCallbackAddress(callbackUrl))
   let card: HTMLElement | null = $state(null)
 
-  // A start can settle in another instance after this form mounts. Its callback must be repasted.
-  $effect(() => {
-    if (session.pending) callbackUrl = ''
-  })
-
-  /** Start a sign-in; finishing it replaces the provider's credential. */
   export async function begin(): Promise<void> {
     const run = ++session.starts
     session.starting = true
@@ -53,7 +50,6 @@
     }
   }
 
-  /** Drop the sign-in under way, and any start still answering, which would reopen it. */
   function cancel(): void {
     session.starts++
     session.starting = false
@@ -71,7 +67,6 @@
         callbackUrl,
         expectedCredentialId,
       })
-      // A sign-in started while this one was finishing stays on the form.
       if (session.pending === pending) {
         session.pending = undefined
         callbackUrl = ''
@@ -83,7 +78,6 @@
         reportCredentialChanged()
         return
       }
-      // A login still in progress elsewhere may yet finish; only a decided failure is final.
       const decided = isRefused(failure) && reason !== 'credential_login: in_progress'
       toast(decided ? 'ログインできませんでした' : 'ログインが完了したか分かりません', {
         description: decided
@@ -98,10 +92,6 @@
   }
 </script>
 
-<!--
-  Signing in with a ChatGPT subscription. ChatGPT sends the browser back to 127.0.0.1:1455, where
-  only the CLI listens, so the operator copies that address from the failed page into the form.
--->
 <Card.Root bind:ref={card}>
   <Card.Header>
     <Card.Title>ChatGPT でログイン</Card.Title>

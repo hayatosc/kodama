@@ -1,4 +1,3 @@
-/** Development-only credential adapter; registration is write-only and errors never echo input. @module */
 import type AgentService from '../src/index.ts'
 import { parseAgentId } from '../src/validation.ts'
 
@@ -7,7 +6,6 @@ type Management = Pick<
   'getInstallationId' | 'putCredential' | 'listCredentials' | 'revokeCredential'
 >
 
-/** Route credential requests only after the outer adapter has authenticated the request. */
 export async function credentialResponse(
   request: Request,
   management: Management,

@@ -21,6 +21,7 @@ export type McpSyncRpc = Pick<AgentServiceRpc, 'mcpManage' | 'mcpAuth'>
 export interface SyncMcpServerOptions {
   serverId: string
   credentialId?: string
+  transactionId?: string
   discover?: boolean
   toolIds?: readonly string[]
   readOnly?: boolean
@@ -39,6 +40,7 @@ export async function syncMcpServerToAgents(
     operation: 'sync',
     serverId: options.serverId,
     ...(options.credentialId !== undefined ? { credentialId: options.credentialId } : {}),
+    ...(options.transactionId !== undefined ? { transactionId: options.transactionId } : {}),
     ...(options.discover !== undefined ? { discover: options.discover } : {}),
     ...(options.toolIds !== undefined ? { toolIds: [...options.toolIds] } : {}),
     ...(options.readOnly !== undefined ? { readOnly: options.readOnly } : {}),
@@ -64,13 +66,26 @@ export async function summarizeMcpServer(
   const hasNeedsReauth = auth.credentials.some((item) => item.status === 'needs_reauth')
   const authStatus = hasActive ? 'connected' : hasNeedsReauth ? 'needs_reauth' : 'unconnected'
 
-  const validToolIds = new Set(
-    managed.tools.filter((tool) => tool.rejection === null).map((tool) => tool.toolId),
+  const validToolsById = new Map(
+    managed.tools
+      .filter(
+        (tool) =>
+          tool.rejection === null &&
+          tool.present &&
+          tool.serverRevision === managed.server.revision,
+      )
+      .map((tool) => [tool.toolId, tool]),
   )
   const assignedIds = new Set<string>()
   for (const config of activeConfigs) {
     for (const item of config.settings.mcp ?? []) {
-      if (item.serverId === serverId && validToolIds.has(item.toolId)) {
+      const tool = validToolsById.get(item.toolId)
+      if (
+        item.serverId === serverId &&
+        tool &&
+        item.serverRevision === managed.server.revision &&
+        item.digest === tool.digest
+      ) {
         assignedIds.add(item.toolId)
       }
     }
@@ -79,6 +94,6 @@ export async function summarizeMcpServer(
   return {
     authStatus,
     activeToolCount: assignedIds.size,
-    totalToolCount: validToolIds.size,
+    totalToolCount: validToolsById.size,
   }
 }

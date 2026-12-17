@@ -1,15 +1,8 @@
-/**
- * Model-facing explicit outbox tool for proactive alerts and deliverable notifications.
- *
- * @see docs/extensions.md — Outbox
- * @module
- */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 
-/** Validated arguments passed to `send_outbox`. */
 export interface OutboxCall {
   summary: string
   details?: string
@@ -17,17 +10,12 @@ export interface OutboxCall {
   urgency?: 'normal' | 'immediate'
 }
 
-/** Agent-bound delivery handler supplied at harness construction. */
 export type OutboxSend = (
   call: OutboxCall,
   api: ToolExecutionApi,
   context: Context,
 ) => Promise<string>
 
-/**
- * Define `send_outbox` for opt-in working agents.
- * Autonomous scheduled runs stay silent unless this tool is invoked.
- */
 export function createOutboxTool(send?: OutboxSend) {
   return defineTool({
     name: 'send_outbox',

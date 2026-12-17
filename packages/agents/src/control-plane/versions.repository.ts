@@ -1,16 +1,8 @@
-/**
- * Data-access repository for configuration versions in management D1.
- *
- * @see docs/agents.md — Configuration versions
- *
- * @module
- */
 import { prepareQuery } from '../lib/reylo.ts'
 import { parseVersionRow } from './db.ts'
 import type { ManagementDb, VersionRow } from './db.ts'
 import { queries } from './queries/index.ts'
 
-/** Parameters required to insert a configuration version row. */
 export interface InsertConfigVersionParams {
   agentId: string
   version: number
@@ -21,7 +13,6 @@ export interface InsertConfigVersionParams {
   createdAt: number
 }
 
-/** Prepare an insert statement for one immutable configuration version row. */
 export function insertConfigVersionStatement(
   db: ManagementDb,
   params: InsertConfigVersionParams,
@@ -29,7 +20,6 @@ export function insertConfigVersionStatement(
   return prepareQuery(db, queries.insertConfigVersion, params)
 }
 
-/** Fetch one stored configuration version, if it exists. */
 export async function findConfigVersion(
   db: ManagementDb,
   agentId: string,
@@ -39,7 +29,6 @@ export async function findConfigVersion(
   return row === null ? undefined : parseVersionRow(row)
 }
 
-/** List an agent's configuration versions, newest first, before `before` when given. */
 export async function listConfigVersionRows(
   db: ManagementDb,
   agentId: string,

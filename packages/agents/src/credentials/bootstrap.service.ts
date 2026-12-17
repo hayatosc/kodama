@@ -1,4 +1,3 @@
-/** Local-only registration through the same credential operations as trusted RPC callers. @module */
 import * as v from 'valibot'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
@@ -15,7 +14,6 @@ const schema = v.record(
   v.pipe(v.string(), v.minLength(8), v.maxLength(16384)),
 )
 
-/** Read keys from an authenticated local request, register them, then seed. */
 export async function seedLocalCredentials(
   env: ManagementEnv & Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
   request: Request,
@@ -44,8 +42,6 @@ export async function seedLocalCredentials(
     if (!secret) continue
     const fingerprint = await credentialFingerprint(secret, env.CREDENTIAL_KEK_V1)
     const current = await findProviderCredential(db, provider)
-    // A rerun with the key the provider already uses keeps that credential; any other key, even one
-    // the provider used before, becomes the provider's credential.
     credentials[provider] =
       current?.status === 'active' &&
       current.kind === 'api_key' &&

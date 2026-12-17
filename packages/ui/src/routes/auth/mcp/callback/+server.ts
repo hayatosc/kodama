@@ -28,6 +28,8 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
         discover: true,
         optIn: true,
       })
+      if (!synced.server.enabled) return 'disabled'
+      if (!synced.server.catalogDigest) return 'failed'
       if (synced.failedAgents > 0) {
         return synced.committedAgents > 0 ? 'partial' : 'failed'
       }

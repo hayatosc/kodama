@@ -1,10 +1,3 @@
-/**
- * Optional inert public-page `web_fetch` tool adapter and single-GET page retrieval; redirects
- * never grant reusable permissions.
- *
- * @see docs/agents.md — Web Tools
- * @module
- */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import { deadline as timed } from '../../lib/deadline.ts'
@@ -13,7 +6,6 @@ import type { WebCall } from './search.ts'
 import { readBody } from './stream.ts'
 import { limitText, normalizeUrl, publicLinks, urlsInText } from './url.ts'
 
-/** The model cannot supply headers, credentials, methods, or request bodies. */
 export function createWebFetchTool(call?: WebCall) {
   return defineTool({
     name: 'web_fetch',
@@ -38,11 +30,6 @@ export function createWebFetchTool(call?: WebCall) {
   })
 }
 
-/**
- * Fetch inert text with caller-owned cancellation and lexical URL guards only.
- * `global_fetch_strictly_public` controls same-zone routing, not connection-time public egress.
- * Resolved-destination and DNS-rebinding safety remain an owner-only live verification release gate.
- */
 export async function fetchPage(
   input: string,
   maximum = 12_000,

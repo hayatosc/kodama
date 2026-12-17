@@ -1,4 +1,3 @@
-/** Chat authority from ordinary Pi conversation inputs, without separate intake receipts. @module */
 import { evictDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
@@ -73,7 +72,6 @@ it('does not turn peer data or a model-invented endpoint into operator authority
   expect(await listMcpRequestsBySourceAgent(management, { sourceAgentId: agentId })).toEqual([])
 })
 
-/** Answer the tool call, then record the request that carries its result. */
 function scriptToolCall(args: Record<string, unknown>) {
   const followUp: string[] = []
   vi.mocked(fetch)

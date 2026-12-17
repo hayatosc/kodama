@@ -1,15 +1,8 @@
-/**
- * Class and prop helpers shared by the shadcn-svelte components.
- *
- * @module
- */
-
 import { createCn } from 'cn/config'
 import type { ClassValue } from 'cn'
 
 export type { ClassValue }
 
-/** Joins class values and lets later Tailwind utilities replace conflicting earlier ones. */
 export const cn = createCn<'position-area' | 'position-try'>({
   extend: {
     theme: {
@@ -33,7 +26,6 @@ type VariantSelection<V extends VariantGroups> = {
   [K in keyof V]?: keyof V[K] & string
 }
 
-/** Optional variant props inferred from a `variants(...)` function. */
 export type VariantProps<F extends (props?: never) => string> = Parameters<F>[0] extends infer P
   ? Omit<NonNullable<P>, 'class'>
   : never
@@ -44,10 +36,6 @@ function readVariantKey(source: object | undefined, key: string): string | undef
   return typeof value === 'string' ? value : undefined
 }
 
-/**
- * Declares a component's base classes, named variant maps, and default choices, returning a
- * function that merges the active variants with an optional caller `class` through `cn`.
- */
 export function variants<V extends VariantGroups>(config: {
   base?: ClassValue
   variants: V
@@ -64,5 +52,4 @@ export function variants<V extends VariantGroups>(config: {
   }
 }
 
-/** Props plus a bindable `ref` to the rendered element. */
 export type WithElementRef<T, U extends HTMLElement = HTMLElement> = T & { ref?: U | null }

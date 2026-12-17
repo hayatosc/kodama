@@ -1,4 +1,3 @@
-/** Working-agent MCP registry construction and guarded, bounded execution service. @module */
 import { defineExtension, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness } from '@earendil-works/pi-durable'
 import type { LocalDb } from '../../agent/local-db/local.ts'
@@ -22,12 +21,10 @@ import { beginMcpCall, finishMcpCall, mcpRecoveryEpoch, pruneMcpCalls } from './
 import { createMcpTool, validateMcpResult } from './tool.ts'
 import type { McpCall } from './tool.ts'
 
-/** Approval pins the external account and destination as well as the tool definition. */
 export function mcpApprovalBinding(tool: McpToolSelection): string {
   return JSON.stringify([tool.serverId, tool.serverRevision, tool.credentialId, tool.digest])
 }
 
-/** Build an immutable extension from the applied version, without contacting any MCP server. */
 export async function mcpExtension(
   db: ManagementDb,
   settings: AgentSettings | undefined,
@@ -53,7 +50,6 @@ export async function mcpExtension(
   })
 }
 
-/** One closure per object holds its two-call concurrency bound, not credentials or persistent sessions. */
 export function createMcpCall(
   db: ManagementDb,
   kek: string,
@@ -123,7 +119,6 @@ export function createMcpCall(
           purpose,
           agentId,
         )
-        // A refresh can yield; check again immediately before transport sends the token.
         await check()
         return {
           ...token,

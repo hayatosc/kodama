@@ -1,9 +1,3 @@
-/**
- * Task progress checkpoints support optimistic updates, deterministic index sorting, and
- * consolidation archival after completion.
- *
- * @module
- */
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { context, db } from '../../testing/memory.ts'

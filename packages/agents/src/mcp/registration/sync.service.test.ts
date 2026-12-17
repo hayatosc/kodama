@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { createAgentFromChat } from '../../agent/create-agent.service.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
+import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { reconcileAgents } from '../../control-plane/workflows/reconcile.service.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
@@ -12,10 +13,18 @@ import {
   desiredSettings,
   holdStatus,
   management,
+  newAgentId,
   seedOnce,
 } from '../../testing/management.ts'
+import { rpcRejection } from '../../testing/rpc.ts'
+import {
+  insertMcpOauthTransactionWithStatus,
+  listMcpAssignmentsByAgentServer,
+  updateAgentVersions,
+} from '../../testing/test-db.repository.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
 import { mcpServer } from './catalog.service.ts'
+import { manageMcp } from './operations.service.ts'
 import { syncSyncedMcpServersToAgent } from './sync.service.ts'
 
 beforeAll(seedOnce)
@@ -323,5 +332,574 @@ describe('durable MCP sync policy', () => {
     )
     const afterReconcile = (await desiredSettings(stuck.agentId)).mcp ?? []
     expect(afterReconcile.filter((m) => m.serverId === opted.serverId)).toHaveLength(1)
+  })
+
+  it('reports failedAgents when an enabled opted-in server has no active credential', async () => {
+    stubMcpServer([{ name: 'ping', inputSchema: { type: 'object' } }])
+    const svc = agentService()
+    const agent = await svc.createAgent({ requestId: uuidv7(), displayName: 'Missing Cred Agent' })
+    expect(agent.status).toBe('active')
+
+    const server = v.parse(
+      ServerIdSchema,
+      await svc.mcpManage({
+        operation: 'add',
+        name: 'NoCred',
+        endpoint: `https://${uuidv7()}.example.com/mcp`,
+      }),
+    )
+    createdServerIds.push(server.serverId)
+    const cred = v.parse(
+      CredentialIdSchema,
+      await svc.mcpManage({
+        operation: 'bearer',
+        serverId: server.serverId,
+        secret: 'secret',
+      }),
+    )
+    await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      discover: true,
+      optIn: true,
+    })
+    const status = v.parse(
+      StatusSchema,
+      await svc.mcpManage({ operation: 'status', serverId: server.serverId }),
+    )
+    const toolId = status.tools[0]?.toolId
+    if (!toolId) throw new Error('Expected discovered tool')
+
+    await svc.mcpManage({
+      operation: 'disconnect',
+      serverId: server.serverId,
+      credentialId: cred.credentialId,
+    })
+
+    const result = await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      discover: false,
+      toolIds: [toolId],
+      readOnly: true,
+    })
+    expect(result).toMatchObject({
+      committedAgents: 0,
+      assignedAgents: 0,
+    })
+    expect(
+      v.parse(v.object({ failedAgents: v.pipe(v.number(), v.integer(), v.minValue(1)) }), result)
+        .failedAgents,
+    ).toBeGreaterThanOrEqual(1)
+  })
+
+  it('preserves a concurrently saved sync policy during an unrelated rename', async () => {
+    stubMcpServer([{ name: 'ping', inputSchema: { type: 'object' } }])
+    const svc = agentService()
+    await svc.createAgent({ requestId: uuidv7(), displayName: 'Rename Race Agent' })
+
+    const server = v.parse(
+      ServerIdSchema,
+      await svc.mcpManage({
+        operation: 'add',
+        name: 'RenameOriginal',
+        endpoint: `https://${uuidv7()}.example.com/mcp`,
+      }),
+    )
+    createdServerIds.push(server.serverId)
+    await svc.mcpManage({ operation: 'bearer', serverId: server.serverId, secret: 'secret' })
+    await svc.mcpManage({ operation: 'discover', serverId: server.serverId })
+    const status = v.parse(
+      StatusSchema,
+      await svc.mcpManage({ operation: 'status', serverId: server.serverId }),
+    )
+    const toolId = status.tools[0]?.toolId
+    if (!toolId) throw new Error('Expected tool')
+
+    let intercepted = false
+    const db = new Proxy(management, {
+      get(target, key) {
+        if (key === 'batch') {
+          return async (statements: D1PreparedStatement[]) => {
+            if (!intercepted) {
+              intercepted = true
+              await svc.mcpManage({
+                operation: 'sync',
+                serverId: server.serverId,
+                discover: false,
+                toolIds: [toolId],
+                readOnly: false,
+              })
+            }
+            return target.batch(statements)
+          }
+        }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+
+    await manageMcp(
+      { env, db, models: createAgentModels(), source: 'operator', now: Date.now() },
+      env.CREDENTIAL_KEK_V1,
+      '',
+      { operation: 'update', serverId: server.serverId, name: 'Renamed' },
+    )
+    const after = await mcpServer(management, server.serverId)
+    expect(after.name).toBe('Renamed')
+    expect(after.syncEnabled).toBe(true)
+    expect(after.syncToolIdsJson).toBe(JSON.stringify([toolId]))
+    expect(after.syncReadOnly).toBe(false)
+  })
+
+  it('preserves saved toolIds when rediscovery temporarily omits a tool and rejects stale explicit selections', async () => {
+    stubMcpServer([
+      { name: 'alpha', inputSchema: { type: 'object' } },
+      { name: 'beta', inputSchema: { type: 'object' } },
+    ])
+    const svc = agentService()
+    const agent = await svc.createAgent({ requestId: uuidv7(), displayName: 'RefreshAgent' })
+
+    const server = v.parse(
+      ServerIdSchema,
+      await svc.mcpManage({
+        operation: 'add',
+        name: 'TemporaryOmit',
+        endpoint: `https://${uuidv7()}.example.com/mcp`,
+      }),
+    )
+    createdServerIds.push(server.serverId)
+    await svc.mcpManage({ operation: 'bearer', serverId: server.serverId, secret: 'secret' })
+    await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      discover: true,
+      optIn: true,
+    })
+    const status = v.parse(
+      StatusSchema,
+      await svc.mcpManage({ operation: 'status', serverId: server.serverId }),
+    )
+    const alphaId = status.tools.find((t) => t.remoteName === 'alpha')?.toolId
+    const betaId = status.tools.find((t) => t.remoteName === 'beta')?.toolId
+    if (!alphaId || !betaId) throw new Error('Expected both tools')
+
+    // Rediscovery omits beta temporarily: durable selection must retain [alphaId, betaId].
+    stubMcpServer([{ name: 'alpha', inputSchema: { type: 'object' } }])
+    await svc.mcpManage({ operation: 'sync', serverId: server.serverId, discover: true })
+    expect((await mcpServer(management, server.serverId)).syncToolIdsJson).toBe(
+      JSON.stringify([alphaId, betaId]),
+    )
+    expect(
+      (await desiredSettings(agent.agentId)).mcp
+        ?.filter((m) => m.serverId === server.serverId)
+        .map((m) => m.toolId),
+    ).toEqual([alphaId])
+
+    // Explicit save referencing absent betaId must reject instead of saving [].
+    expect(
+      await rpcRejection(
+        svc.mcpManage({
+          operation: 'sync',
+          serverId: server.serverId,
+          discover: false,
+          toolIds: [betaId],
+        }),
+      ),
+    ).toContain('mcp_tool_selection_stale')
+    expect((await mcpServer(management, server.serverId)).syncToolIdsJson).toBe(
+      JSON.stringify([alphaId, betaId]),
+    )
+
+    // When beta returns on the next scan, refresh automatically restores it.
+    stubMcpServer([
+      { name: 'alpha', inputSchema: { type: 'object' } },
+      { name: 'beta', inputSchema: { type: 'object' } },
+    ])
+    await svc.mcpManage({ operation: 'sync', serverId: server.serverId, discover: true })
+    expect(
+      (await desiredSettings(agent.agentId)).mcp
+        ?.filter((m) => m.serverId === server.serverId)
+        .map((m) => m.toolId),
+    ).toEqual([alphaId, betaId])
+
+    // Explicit empty selection still succeeds.
+    await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      discover: false,
+      toolIds: [],
+    })
+    expect((await mcpServer(management, server.serverId)).syncToolIdsJson).toBe('[]')
+  })
+
+  it('pins syncCredentialId across lifecycle syncs and supports OAuth transactionId retries', async () => {
+    stubMcpServer([{ name: 'run', inputSchema: { type: 'object' } }])
+    const svc = agentService()
+    const firstAgent = await svc.createAgent({ requestId: uuidv7(), displayName: 'PinA' })
+
+    const server = v.parse(
+      ServerIdSchema,
+      await svc.mcpManage({
+        operation: 'add',
+        name: 'PinnedCredServer',
+        endpoint: `https://${uuidv7()}.example.com/mcp`,
+      }),
+    )
+    createdServerIds.push(server.serverId)
+    const credA = v.parse(
+      CredentialIdSchema,
+      await svc.mcpManage({ operation: 'bearer', serverId: server.serverId, secret: 'sec-a' }),
+    )
+    const credB = v.parse(
+      CredentialIdSchema,
+      await svc.mcpManage({ operation: 'bearer', serverId: server.serverId, secret: 'sec-b' }),
+    )
+
+    await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      credentialId: credB.credentialId,
+      discover: true,
+      optIn: true,
+    })
+    expect((await mcpServer(management, server.serverId)).syncCredentialId).toBe(credB.credentialId)
+    expect(
+      (await desiredSettings(firstAgent.agentId)).mcp?.find((m) => m.serverId === server.serverId)
+        ?.credentialId,
+    ).toBe(credB.credentialId)
+
+    // Subsequent agent creation uses pinned credB even though older credA is also active.
+    const secondAgent = await svc.createAgent({ requestId: uuidv7(), displayName: 'PinB' })
+    expect(
+      (await desiredSettings(secondAgent.agentId)).mcp?.find((m) => m.serverId === server.serverId)
+        ?.credentialId,
+    ).toBe(credB.credentialId)
+
+    // Revoking pinned credB must NOT silently switch lifecycle sync to credA.
+    await svc.mcpManage({
+      operation: 'disconnect',
+      serverId: server.serverId,
+      credentialId: credB.credentialId,
+    })
+    const thirdAgent = await svc.createAgent({ requestId: uuidv7(), displayName: 'PinC' })
+    expect(
+      ((await desiredSettings(thirdAgent.agentId)).mcp ?? []).filter(
+        (m) => m.serverId === server.serverId,
+      ),
+    ).toEqual([])
+
+    // Retrying with completed OAuth transactionId resolves credA and pins it cleanly.
+    const txId = uuidv7()
+    const now = Date.now()
+    await insertMcpOauthTransactionWithStatus(management, {
+      requestId: null,
+      transactionId: txId,
+      serverId: server.serverId,
+      serverRevision: (await mcpServer(management, server.serverId)).revision,
+      stateDigest: uuidv7(),
+      browserDigest: uuidv7(),
+      bindingJson: '{}',
+      verifierId: uuidv7(),
+      status: 'completed',
+      credentialId: credA.credentialId,
+      expiresAt: now + 60_000,
+      createdAt: now,
+    })
+    await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      transactionId: txId,
+      discover: true,
+      optIn: true,
+    })
+    expect((await mcpServer(management, server.serverId)).syncCredentialId).toBe(credA.credentialId)
+    expect(
+      (await desiredSettings(thirdAgent.agentId)).mcp?.find((m) => m.serverId === server.serverId)
+        ?.credentialId,
+    ).toBe(credA.credentialId)
+  })
+
+  it('defaults first-time standalone optIn to readOnly even after prior manual write assignment', async () => {
+    stubMcpServer([{ name: 'mutate', inputSchema: { type: 'object' } }])
+    const svc = agentService()
+    const agent = await svc.createAgent({ requestId: uuidv7(), displayName: 'ReadOnlyDefault' })
+
+    const server = v.parse(
+      ServerIdSchema,
+      await svc.mcpManage({
+        operation: 'add',
+        name: 'ManualWriteThenOptIn',
+        endpoint: `https://${uuidv7()}.example.com/mcp`,
+      }),
+    )
+    createdServerIds.push(server.serverId)
+    const cred = v.parse(
+      CredentialIdSchema,
+      await svc.mcpManage({ operation: 'bearer', serverId: server.serverId, secret: 'sec' }),
+    )
+    await svc.mcpManage({ operation: 'discover', serverId: server.serverId })
+    const status = v.parse(
+      StatusSchema,
+      await svc.mcpManage({ operation: 'status', serverId: server.serverId }),
+    )
+    const toolId = status.tools[0]?.toolId
+    if (!toolId || !status.server.catalogDigest) throw new Error('Expected tool and digest')
+
+    await svc.mcpManage({
+      operation: 'assign',
+      serverId: server.serverId,
+      credentialId: cred.credentialId,
+      agentId: agent.agentId,
+      toolIds: [toolId],
+      catalogDigest: status.server.catalogDigest,
+      readOnly: false,
+    })
+
+    const synced = await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      discover: true,
+      optIn: true,
+    })
+    expect(synced).toMatchObject({ readOnly: true })
+    expect((await mcpServer(management, server.serverId)).syncReadOnly).toBe(true)
+    expect(
+      (await desiredSettings(agent.agentId)).mcp?.find((m) => m.serverId === server.serverId)
+        ?.readOnly,
+    ).toBeUndefined()
+  })
+
+  it('strips disallowed prior assignments before committing enabled = 1 on re-enable', async () => {
+    stubMcpServer([{ name: 'admin', inputSchema: { type: 'object' } }])
+    const svc = agentService()
+    const agent = await svc.createAgent({ requestId: uuidv7(), displayName: 'PreEnableAgent' })
+
+    const server = v.parse(
+      ServerIdSchema,
+      await svc.mcpManage({
+        operation: 'add',
+        name: 'PreEnableServer',
+        endpoint: `https://${uuidv7()}.example.com/mcp`,
+      }),
+    )
+    createdServerIds.push(server.serverId)
+    await svc.mcpManage({ operation: 'bearer', serverId: server.serverId, secret: 'sec' })
+    await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      discover: true,
+      optIn: true,
+    })
+    const status = v.parse(
+      StatusSchema,
+      await svc.mcpManage({ operation: 'status', serverId: server.serverId }),
+    )
+    const toolId = status.tools[0]?.toolId
+    if (!toolId) throw new Error('Expected tool')
+
+    await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      discover: false,
+      toolIds: [toolId],
+      readOnly: false,
+    })
+    await svc.mcpManage({ operation: 'update', serverId: server.serverId, enabled: false })
+    await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      discover: false,
+      toolIds: [],
+      readOnly: true,
+    })
+
+    // Conflicting write assignment still exists while disabled; it must be removed BEFORE enabled = 1.
+    expect(
+      await listMcpAssignmentsByAgentServer(management, {
+        agentId: agent.agentId,
+        serverId: server.serverId,
+      }),
+    ).toHaveLength(1)
+
+    let batchCalls = 0
+    const db = new Proxy(management, {
+      get(target, key) {
+        if (key === 'batch') {
+          return async (statements: D1PreparedStatement[]) => {
+            batchCalls += 1
+            if (batchCalls >= 2) {
+              expect(
+                await listMcpAssignmentsByAgentServer(management, {
+                  agentId: agent.agentId,
+                  serverId: server.serverId,
+                }),
+              ).toEqual([])
+              expect((await mcpServer(management, server.serverId)).enabled).toBe(false)
+            }
+            return target.batch(statements)
+          }
+        }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+
+    await manageMcp(
+      { env, db, models: createAgentModels(), source: 'operator', now: Date.now() },
+      env.CREDENTIAL_KEK_V1,
+      '',
+      { operation: 'update', serverId: server.serverId, enabled: true },
+    )
+    expect(
+      await listMcpAssignmentsByAgentServer(management, {
+        agentId: agent.agentId,
+        serverId: server.serverId,
+      }),
+    ).toEqual([])
+  })
+
+  it('fences assignMcp with syncVersion so a superseded sync cannot overwrite newer policy', async () => {
+    stubMcpServer([{ name: 'edit', inputSchema: { type: 'object' } }])
+    const svc = agentService()
+    const agent = await svc.createAgent({ requestId: uuidv7(), displayName: 'FenceAgent' })
+
+    const server = v.parse(
+      ServerIdSchema,
+      await svc.mcpManage({
+        operation: 'add',
+        name: 'FencedSyncServer',
+        endpoint: `https://${uuidv7()}.example.com/mcp`,
+      }),
+    )
+    createdServerIds.push(server.serverId)
+    await svc.mcpManage({ operation: 'bearer', serverId: server.serverId, secret: 'sec' })
+    await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      discover: true,
+      optIn: true,
+    })
+    const status = v.parse(
+      StatusSchema,
+      await svc.mcpManage({ operation: 'status', serverId: server.serverId }),
+    )
+    const toolId = status.tools[0]?.toolId
+    if (!toolId) throw new Error('Expected tool')
+
+    // Stale sync saves readOnly: false, then pauses right before assignMcp batch while a newer sync restores readOnly: true.
+    let batchCount = 0
+    const db = new Proxy(management, {
+      get(target, key) {
+        if (key === 'batch') {
+          return async (statements: D1PreparedStatement[]) => {
+            batchCount += 1
+            if (batchCount === 2) {
+              await svc.mcpManage({
+                operation: 'sync',
+                serverId: server.serverId,
+                discover: false,
+                toolIds: [toolId],
+                readOnly: true,
+              })
+            }
+            return target.batch(statements)
+          }
+        }
+        const value: unknown = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+
+    const staleResult = v.parse(
+      v.object({ committedAgents: v.number(), failedAgents: v.number() }),
+      await manageMcp(
+        { env, db, models: createAgentModels(), source: 'operator', now: Date.now() },
+        env.CREDENTIAL_KEK_V1,
+        '',
+        {
+          operation: 'sync',
+          serverId: server.serverId,
+          discover: false,
+          toolIds: [toolId],
+          readOnly: false,
+        },
+      ),
+    )
+    expect(staleResult.failedAgents).toBeGreaterThanOrEqual(1)
+    expect((await mcpServer(management, server.serverId)).syncReadOnly).toBe(true)
+    expect(
+      (await desiredSettings(agent.agentId)).mcp?.find((m) => m.serverId === server.serverId)
+        ?.readOnly,
+    ).toBeUndefined()
+  })
+
+  it('retries missed MCP sync on already-active unsynced working agents during reconcileAgents and updates resume appliedVersion', async () => {
+    stubMcpServer([{ name: 'lookup', inputSchema: { type: 'object' } }])
+    const svc = agentService()
+
+    const server = v.parse(
+      ServerIdSchema,
+      await svc.mcpManage({
+        operation: 'add',
+        name: 'ReconcileActiveServer',
+        endpoint: `https://${uuidv7()}.example.com/mcp`,
+      }),
+    )
+    createdServerIds.push(server.serverId)
+    await svc.mcpManage({ operation: 'bearer', serverId: server.serverId, secret: 'sec' })
+    await svc.mcpManage({
+      operation: 'sync',
+      serverId: server.serverId,
+      discover: true,
+      optIn: true,
+    })
+
+    // newAgentId creates an active working agent whose object_status is still NULL, matching
+    // finishProvisioning committing active before throwing during syncObject.
+    const missedAgentId = await newAgentId()
+    expect(
+      ((await desiredSettings(missedAgentId)).mcp ?? []).filter(
+        (m) => m.serverId === server.serverId,
+      ),
+    ).toEqual([])
+
+    const reconcileCall = {
+      env,
+      db: management,
+      models: createAgentModels(),
+      source: 'system' as const,
+      now: Date.now(),
+    }
+    const onActivated = async (activatedId: string) => {
+      await syncSyncedMcpServersToAgent(reconcileCall, env.CREDENTIAL_KEK_V1, activatedId)
+    }
+    for (let run = 0; run < 3; run += 1) {
+      await reconcileAgents({ ...reconcileCall, now: Date.now() }, onActivated)
+      if (
+        ((await desiredSettings(missedAgentId)).mcp ?? []).some(
+          (m) => m.serverId === server.serverId,
+        )
+      ) {
+        break
+      }
+    }
+    expect(
+      (await desiredSettings(missedAgentId)).mcp?.filter((m) => m.serverId === server.serverId),
+    ).toHaveLength(1)
+
+    // When resumed agent's selection already matches but appliedVersion < currentVersion,
+    // resumeAgent pushes desired version and returns updated appliedVersion / pending: false.
+    await svc.pauseAgent(missedAgentId)
+    const pausedRow = await findAgentById(management, missedAgentId)
+    if (!pausedRow) throw new Error('Expected agent row')
+    await updateAgentVersions(management, {
+      currentVersion: pausedRow.currentVersion,
+      appliedVersion: 0,
+      agentId: missedAgentId,
+    })
+    const resumed = await svc.resumeAgent(missedAgentId)
+    expect(resumed.appliedVersion).toBe(pausedRow.currentVersion)
+    expect(resumed.pending).toBe(false)
   })
 })

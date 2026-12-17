@@ -1,4 +1,3 @@
-/** Fixed native transports and completion fixtures; never contacts a provider. @module */
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { nativeSearch, requireSearchCredential, searchRoute } from './search.ts'
 import { readResponses } from './providers/openai.ts'
@@ -50,6 +49,14 @@ const response = {
     ],
     usage: { input_tokens: 8, output_tokens: 3 },
   },
+}
+const doneItems = response.response.output.map((item) => ({
+  type: 'response.output_item.done',
+  item,
+}))
+const receipt = {
+  type: 'response.completed',
+  response: { id: 'resp_1', usage: response.response.usage },
 }
 const messages = [
   { type: 'message_start', message: { usage: { input_tokens: 8 } } },
@@ -105,6 +112,41 @@ function stream(events: unknown[]) {
   })
 }
 afterEach(() => vi.unstubAllGlobals())
+
+it.each([
+  receipt,
+  { ...receipt, response: { ...receipt.response, status: 'completed', output: [] } },
+  response,
+])(
+  'uses completed streaming items exactly once with or without a terminal output copy: %j',
+  (terminal) => {
+    const events = [
+      {
+        type: 'response.output_item.added',
+        item: { type: 'web_search_call', status: 'in_progress' },
+      },
+      ...doneItems,
+      terminal,
+    ]
+    expect(readResponses(events.map((event) => JSON.stringify(event)))).toEqual(
+      readResponses([JSON.stringify(response)]),
+    )
+  },
+)
+
+it.each([
+  [],
+  [{ type: 'response.failed' }],
+  [{ type: 'error' }],
+  [{ type: 'response.incomplete' }],
+  [{ type: 'response.completed', response: { status: 'incomplete', output: [] } }],
+  [receipt, receipt],
+  [receipt, ...doneItems],
+])('does not trust streamed search results without a clean completion: %j', (...terminal) => {
+  expect(() =>
+    readResponses([...doneItems, ...terminal].map((event) => JSON.stringify(event))),
+  ).toThrow('provider_response_invalid')
+})
 
 it.each([
   undefined,
@@ -268,9 +310,37 @@ it.each(models)(
     const body = call?.[1]?.body
     if (typeof body !== 'string') throw new Error('Missing request body')
     expect(body).not.toMatch(/reasoning|thinking|history|memory/)
-    if (route.dialect !== 'google') expect(JSON.parse(body)).toMatchObject({ model: model.id })
-    else expect(body).toContain('google_search')
-    if (model.provider === 'xai') expect(body).not.toContain('.results')
+    const request: unknown = JSON.parse(body)
+    if (route.dialect === 'google') {
+      expect(call?.[0]).toBe(
+        `${route.endpoint}/models/gemini%2Fcurrent:streamGenerateContent?alt=sse`,
+      )
+      expect(request).toEqual({
+        contents: [{ role: 'user', parts: [{ text: 'question' }] }],
+        tools: [{ google_search: {} }],
+      })
+    } else if (route.dialect === 'responses') {
+      expect(request).toEqual({
+        model: model.id,
+        input: route.provider === 'openai' ? [{ role: 'user', content: 'question' }] : 'question',
+        stream: true,
+        store: false,
+        tools: [{ type: 'web_search' }],
+        tool_choice: 'required',
+        include: ['web_search_call.action.sources'],
+      })
+    } else {
+      const search = { type: 'web_search_20260209', name: 'web_search', max_uses: 3 }
+      expect(request).toEqual({
+        model: model.id,
+        messages: [{ role: 'user', content: 'question' }],
+        stream: true,
+        max_tokens: 4_096,
+        tools: [
+          route.provider === 'anthropic' ? { ...search, allowed_callers: ['direct'] } : search,
+        ],
+      })
+    }
     requireSearchCredential(route, 'api_key')
     if (model.provider !== 'openai')
       expect(() => requireSearchCredential(route, 'oauth_subscription')).toThrow(
@@ -288,14 +358,168 @@ it.each([400, 401, 404, 429, 500])(
     if (!model) throw new Error('Missing fixture')
     const route = searchRoute(model)
     if (!route) throw new Error('Missing fixture')
+    const diagnostics = {}
     const fetch = vi.fn(async () => new Response('private provider error', { status }))
     vi.stubGlobal('fetch', fetch)
     await expect(
-      nativeSearch(route, model, 'q', 'fixture', new AbortController().signal, async () => {}),
-    ).rejects.toThrow(/provider_/)
+      nativeSearch(
+        route,
+        model,
+        'q',
+        'fixture',
+        new AbortController().signal,
+        async () => {},
+        diagnostics,
+      ),
+    ).rejects.toThrow(status === 429 ? 'provider_rate_limited' : 'provider_failed')
+    expect(diagnostics).toMatchObject({ provider: 'openai', status, stage: 'http' })
+    expect(JSON.stringify(diagnostics)).not.toContain('private')
     expect(fetch).toHaveBeenCalledOnce()
   },
 )
+
+it.each([undefined, ''])('validates OpenAI search events with Content-Type %j', async (type) => {
+  const model = models[0]
+  if (!model) throw new Error('Missing fixture')
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  const reply = stream([...doneItems, receipt])
+  if (type === undefined) reply.headers.delete('content-type')
+  else reply.headers.set('content-type', type)
+  const fetch = vi.fn(async () => reply)
+  vi.stubGlobal('fetch', fetch)
+  const diagnostics = {}
+  const result = await nativeSearch(
+    route,
+    model,
+    'q',
+    'fixture',
+    new AbortController().signal,
+    async () => {},
+    diagnostics,
+  )
+  expect(result.result).toEqual(readResponses([JSON.stringify(response)]))
+  expect(diagnostics).toMatchObject({ contentType: 'missing', stage: 'complete', events: 3 })
+  expect(fetch).toHaveBeenCalledOnce()
+})
+
+it('rejects non-stream bodies and incomplete OpenAI searches without Content-Type', async () => {
+  const model = models[0]
+  if (!model) throw new Error('Missing fixture')
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  for (const reply of [
+    Response.json(response),
+    new Response(`<html>\ndata: ${JSON.stringify(response)}\n\n</html>\n\n`),
+    stream(doneItems),
+    stream([doneItems[1], receipt]),
+  ]) {
+    reply.headers.delete('content-type')
+    vi.stubGlobal('fetch', async () => reply)
+    await expect(
+      nativeSearch(route, model, 'q', 'fixture', new AbortController().signal, async () => {}),
+    ).rejects.toThrow(/provider_response_invalid|search_not_performed/)
+  }
+})
+
+it.each(models.slice(1))('still requires Content-Type for $provider', async (model) => {
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  const reply = stream([response])
+  reply.headers.delete('content-type')
+  vi.stubGlobal('fetch', async () => reply)
+  const diagnostics = {}
+  await expect(
+    nativeSearch(
+      route,
+      model,
+      'q',
+      'fixture',
+      new AbortController().signal,
+      async () => {},
+      diagnostics,
+    ),
+  ).rejects.toThrow('provider_response_invalid')
+  expect(diagnostics).toMatchObject({ stage: 'content_type', contentType: 'missing' })
+})
+
+it.each([
+  ['TEXT/PLAIN; charset=private', 'text/plain'],
+  ['application/json', 'application/json'],
+  ['application/private', 'other'],
+] as const)(
+  'classifies rejected Content-Type %s without copying arbitrary values',
+  async (type, expected) => {
+    const model = models[0]
+    if (!model) throw new Error('Missing fixture')
+    const route = searchRoute(model)
+    if (!route) throw new Error('Missing fixture')
+    const diagnostics = {}
+    const headers = new Headers({ 'content-length': 'private' })
+    if (type) headers.set('content-type', type)
+    const cancel = vi.fn()
+    vi.stubGlobal('fetch', async () => new Response(new ReadableStream({ cancel }), { headers }))
+    await expect(
+      nativeSearch(
+        route,
+        model,
+        'private query',
+        'private key',
+        new AbortController().signal,
+        async () => {},
+        diagnostics,
+      ),
+    ).rejects.toThrow('provider_response_invalid')
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(diagnostics).toEqual({
+      provider: 'openai',
+      api: 'responses',
+      stage: 'content_type',
+      status: 200,
+      headersMs: expect.any(Number),
+      contentType: expected,
+      declaredBytes: null,
+    })
+  },
+)
+
+it('logs only a fixed error category when a provider fails inside a successful HTTP stream', async () => {
+  const model = models[0]
+  if (!model) throw new Error('Missing fixture')
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  const diagnostics = {}
+  const fetch = vi.fn(async () =>
+    stream([
+      { type: 'response.failed', response: { error: { message: 'private provider detail' } } },
+    ]),
+  )
+  vi.stubGlobal('fetch', fetch)
+  await expect(
+    nativeSearch(
+      route,
+      model,
+      'private query',
+      'fixture',
+      new AbortController().signal,
+      async () => {},
+      diagnostics,
+    ),
+  ).rejects.toThrow('provider_response_invalid')
+  expect(diagnostics).toEqual({
+    provider: 'openai',
+    api: 'responses',
+    stage: 'parse',
+    status: 200,
+    contentType: 'text/event-stream',
+    headersMs: expect.any(Number),
+    declaredBytes: null,
+    receivedBytes: expect.any(Number),
+    events: 1,
+    reason: 'stream_failure',
+  })
+  expect(fetch).toHaveBeenCalledOnce()
+})
 
 it('refuses partial and answer-only responses, and aborts before traffic', async () => {
   const model = models[0]

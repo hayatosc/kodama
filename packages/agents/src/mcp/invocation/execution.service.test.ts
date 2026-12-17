@@ -1,4 +1,3 @@
-/** Pinned dynamic MCP tools through real Durable Object execution and eviction. @module */
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
@@ -373,7 +372,6 @@ it('preserves committed success through actual pruning and harness reopening wit
     expect(findPiTaskById(local, Number(receipt.callId))).toMatchObject({
       status: 'terminal',
     })
-    // A separate remote response never committed a Pi result.
     beginMcpCall(local, '999999', receipt.runId, 'uncommitted')
     finishMcpCall(local, '999999')
     return receipt
@@ -423,7 +421,6 @@ it('reconciles a successful remote response as uncertain before Pi commits its r
       expect(() => beginMcpCall(local, 'next-call', receipt.runId, receipt.toolId)).toThrow(
         'mcp_retry_requires_new_operator_input',
       )
-      // Run the exact startup reconciliation at the persisted pre-settlement boundary.
       interruptMcpCalls(local)
     })
   } finally {
@@ -474,7 +471,6 @@ it('keeps a shared credential active when one agent loses its grant during initi
     status: 'active',
     revision: 1,
   })
-  // A separate object still uses the same credential, with its own live grant.
   let otherModelCalls = 0
   vi.mocked(fetch).mockImplementation(async (url, options) => {
     const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url

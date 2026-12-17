@@ -8,16 +8,10 @@
     label = '読み込み中',
     ...restProps
   }: WithElementRef<Omit<HTMLProgressAttributes, 'value' | 'max'>, HTMLProgressElement> & {
-    /** What is loading, read by screen readers; the default is 読み込み中 (Loading). */
     label?: string
   } = $props()
 </script>
 
-<!--
-  An indeterminate <progress> drawn as a ring, so screen readers announce a busy progress bar with
-  its label. Size, thickness, and color use standard utilities (`size-*`, `border-*`, `text-*`).
-  Under a reduced-motion request it turns slowly instead of stopping; forced colors mode keeps it.
--->
 <progress
   bind:this={ref}
   data-slot="spinner"

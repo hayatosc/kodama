@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
-  import { createQueryRefresh } from '#shared/lib/query-refresh.js'
+  import { createQueryRefresh } from '#shared/api/query-refresh.js'
+  import { watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -25,15 +25,18 @@
   let from = $state(initial.from)
   let to = $state(initial.to)
   let groupBy: 'day' | 'agent' | 'credential' | 'model' = $state('day')
-  /** Replaced on reopen or filter change; a late response can only update its own view. */
-  let continuation = $state<{ pages: UsageReport[]; loading: boolean; error?: unknown }>({
-    pages: [],
-    loading: false,
-  })
-
   const agents = adminAgents()
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const query = $derived({ from, to, groupBy })
+  const continuation = $derived.by(() => {
+    void query
+    void visible
+    const next = $state<{ pages: UsageReport[]; loading: boolean; error?: unknown }>({
+      pages: [],
+      loading: false,
+    })
+    return next
+  })
   const firstReads = createQueryRefresh(usage)
   const first = $derived(usage(query))
   const pages = $derived([first.current, ...continuation.pages])
@@ -45,11 +48,12 @@
   })
   const count = new Intl.NumberFormat('ja-JP')
 
-  $effect.pre(() => {
-    const request = query
-    continuation = { pages: [], loading: false }
-    if (visible && validRange) untrack(() => void firstReads.refresh(request))
-  })
+  watch(
+    () => (visible && validRange ? query : undefined),
+    (request) => {
+      if (request) void firstReads.refresh(request)
+    },
+  )
 
   async function readMore(cursor: string): Promise<void> {
     const view = continuation

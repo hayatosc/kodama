@@ -1,4 +1,3 @@
-/** Validated private MCP management entry points shared by the CLI and authenticated hosts. @module */
 import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
@@ -10,6 +9,7 @@ import { putMcpBearer } from '../authorization/vault.service.ts'
 import { mcpEndpoint } from '../connection/transport.ts'
 import {
   commitMcpServerStateStatement,
+  commitMcpSyncPolicyStatement,
   listMcpAssignmentAgentIds,
   updateMcpServerStatement,
 } from './catalog.repository.ts'
@@ -20,7 +20,11 @@ import {
   registerMcpCatalog,
 } from './catalog.service.ts'
 import { assignMcp, discoverMcp, notifyMcpAssignments, unassignMcp } from './servers.service.ts'
-import { applyServerSyncPolicyToActiveAgents, syncMcpServer } from './sync.service.ts'
+import {
+  applyServerSyncPolicyToActiveAgents,
+  reconcileDisabledServerBeforeEnable,
+  syncMcpServer,
+} from './sync.service.ts'
 
 export { unassignMcp }
 
@@ -54,6 +58,7 @@ const requestSchema = v.variant('operation', [
     operation: v.literal('sync'),
     serverId: id,
     credentialId: v.optional(id),
+    transactionId: v.optional(id),
     discover: v.optional(v.boolean()),
     toolIds: v.optional(v.pipe(v.array(id), v.maxLength(100))),
     readOnly: v.optional(v.boolean()),
@@ -67,14 +72,12 @@ const requestSchema = v.variant('operation', [
   v.strictObject({ operation: v.literal('disconnect'), serverId: id, credentialId: id }),
 ])
 
-/** A display-only future UI link: this does not start OAuth or create browser state. */
 export function mcpConnectLink(origin: string, serverId: string) {
   const url = new URL('/auth/mcp/connect', mcpUiOrigin(origin))
   url.searchParams.set('server', serverId)
   return { status: 'awaiting_owner_auth', url: url.href }
 }
 
-/** Validate before dispatch; credentials are accepted only by private RPC or stdin, never chat. */
 export async function manageMcp(call: ManagementCall, kek: string, origin: string, value: unknown) {
   const input = v.parse(requestSchema, value)
 
@@ -105,9 +108,7 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
       for (const recipient of recipients) {
         try {
           await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(input.credentialId)
-        } catch {
-          /* The daily sweep retries notices, not the revocation. */
-        }
+        } catch {}
       }
       return result
     }
@@ -118,14 +119,32 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
       const moved = input.endpoint !== undefined && input.endpoint !== server.endpoint
       if (input.enabled && (moved || !server.catalogDigest))
         throw new Error('mcp_discovery_required')
+      const reenablingSynced =
+        !moved && input.enabled === true && !server.enabled && server.syncEnabled
+      if (reenablingSynced) {
+        await reconcileDisabledServerBeforeEnable(call, server)
+      }
+      const commitNow = Date.now()
       await runBatch(call.db, [
         commitMcpServerStateStatement(call.db, {
           operationId: uuidv7(),
           serverId: server.serverId,
           revision: server.revision,
           catalogVersion: server.catalogVersion,
-          createdAt: Date.now(),
+          createdAt: commitNow,
         }),
+        ...(reenablingSynced
+          ? [
+              commitMcpSyncPolicyStatement(call.db, {
+                operationId: uuidv7(),
+                serverId: server.serverId,
+                revision: server.revision,
+                syncVersion: server.syncVersion,
+                requireEnabled: false,
+                createdAt: commitNow,
+              }),
+            ]
+          : []),
         updateMcpServerStatement(call.db, {
           name: input.name ?? server.name,
           endpoint: input.endpoint ?? server.endpoint,
@@ -134,9 +153,7 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
           revision: server.revision + (moved ? 1 : 0),
           catalogDigest: moved ? null : server.catalogDigest,
           iconDataUrl: moved ? null : server.iconDataUrl,
-          syncEnabled: moved ? false : server.syncEnabled,
-          syncToolIdsJson: moved ? null : server.syncToolIdsJson,
-          syncReadOnly: moved ? true : server.syncReadOnly,
+          resetSyncPolicy: moved,
           catalogVersion: server.catalogVersion + 1,
           updatedAt: call.now,
           serverId: server.serverId,
@@ -155,7 +172,13 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
       const updated = await mcpServer(call.db, server.serverId)
       if (input.enabled === true && updated.enabled && updated.syncEnabled) {
         try {
-          await applyServerSyncPolicyToActiveAgents(call, kek, updated.serverId)
+          await applyServerSyncPolicyToActiveAgents(
+            call,
+            kek,
+            updated.serverId,
+            undefined,
+            updated.syncVersion,
+          )
         } catch {
           // The enable update already committed; operator can retry sync if needed.
         }

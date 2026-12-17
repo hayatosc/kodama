@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { getDialogState } from './context.js'
+  import type { Attachment } from 'svelte/attachments'
   import type { HTMLAttributes } from 'svelte/elements'
 
   let {
@@ -13,7 +13,12 @@
 
   const dialog = getDialogState()
   dialog.described = true
-  onDestroy(() => (dialog.described = false))
+  const register: Attachment = () => {
+    dialog.described = true
+    return () => {
+      dialog.described = false
+    }
+  }
 </script>
 
 <p
@@ -21,6 +26,7 @@
   id={`${dialog.id}-description`}
   data-slot="dialog-description"
   class={cn('text-base text-muted-foreground', className)}
+  {@attach register}
   {...restProps}
 >
   {@render children?.()}

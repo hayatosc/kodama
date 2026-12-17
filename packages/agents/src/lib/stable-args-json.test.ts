@@ -1,9 +1,3 @@
-/**
- * Property tests for `stableArgsJson`: object key order is not part of a payload's identity,
- * and stabilizing an already-stable payload changes nothing.
- *
- * @module
- */
 import { gen, propTest, property } from '../testing/property.ts'
 import { expect } from 'vite-plus/test'
 import { stableArgsJson } from './stable-args-json.ts'

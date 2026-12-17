@@ -1,21 +1,14 @@
-/**
- * Tool permission classifier (`allow`, `ask`, `auto`, `deny`) and non-blocking deferred tool
- * execution wrapper. High-risk or `ask`-gated calls persist a pending approval and return a
- * non-error `{ status: 'deferred', approvalId }` payload so the agent stays responsive.
- *
- * @see docs/agents.md — Tool approvals
- * @module
- */
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { AgentSettings } from '../protocol.ts'
+import type { AgentPermissions, AgentSettings } from '../protocol.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
-import type { EntryRecord } from '@earendil-works/pi-durable'
+import type { currentRunProvenance } from './runtime/inputs.ts'
 import { approvalNotice, type MutationResume } from './approval-resume.ts'
 import type { JsonValue } from '@earendil-works/chord'
 import type { TSchema } from 'typebox'
-import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
+import type { RecordChat } from './local-db/chat.repository.ts'
+import type { SubmissionId, ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import {
@@ -27,36 +20,25 @@ import {
 import type { LocalDb } from './local-db/local.ts'
 import { contactReplay, contactView } from './local-db/contacts.repository.ts'
 import { cancellationReplay } from './local-db/scheduled-tasks.repository.ts'
-import { scheduledCreationReplay } from './scheduling.service.ts'
+import { scheduledCreationReplay } from './scheduling/scheduling.service.ts'
 import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 
-/** Risk level assigned by the auto-mode classifier before tool execution. */
 type ToolRisk = 'low' | 'high'
 
-/** Runtime dependencies required to enforce tool approval policies. */
 export interface PermissionDeps {
   local: () => Promise<LocalDb>
   serialize: <T>(operation: () => Promise<T>) => Promise<T>
   settings: ReadToolSettings
   onDeferred?: () => Promise<void>
-  /** Approval clock; defaults to the wall clock. Dev e2e overrides it via env (see env.ts). */
   now?: () => number
-  /** Read the exact committed task checkpoint result, never permission to perform a write. */
   taskWriteReceipt?: (slug: string, taskId: string) => Promise<string | undefined>
-  inputs?: (context: Context) => Promise<readonly EntryRecord[] | undefined>
+  provenance?: (context: Context) => ReturnType<typeof currentRunProvenance>
+  recordChat?: RecordChat
   archivedEntry?: MutationResume['archivedEntry']
   configVersion?: () => number
   toolDigest?: string
-  /**
-   * Checks a call before it is deferred, so one that cannot succeed fails without asking the
-   * operator. Returns words added to the approval reason and a binding: what the call would do
-   * beyond its arguments. An approval is consumed only while the binding is unchanged, and the
-   * call reads the approved one back with {@link approvedBinding}. `committed` says this same
-   * task's call already took effect under an approval that was consumed before its result was
-   * saved; the replayed call then runs without one and returns what it did.
-   */
   precheck?: (
     toolName: string,
     args: unknown,
@@ -64,7 +46,6 @@ export interface PermissionDeps {
   ) => Promise<{ detail: string; binding: string; committed?: boolean } | undefined>
 }
 
-// A retry of a committed task reads its receipt, never permission to execute new work.
 function mutationReceipt(db: LocalDb, tool: string, task: string, args: unknown) {
   if (tool === 'send_outbox') return outboxReplay(db, task)
   if (tool === 'cancel_scheduled_task') {
@@ -91,12 +72,10 @@ const mutationApprovals = new WeakMap<ToolExecutionApi, () => void>()
 
 const mutationResumes = new WeakMap<ToolExecutionApi, MutationResume>()
 
-/** Return original provenance only for this approved tool invocation. */
 export function mutationResume(api: ToolExecutionApi) {
   return mutationResumes.get(api)
 }
 
-/** These tools derive authority from the adopted input, not an approval notification. */
 function requiresEligibleRetry(tool: string): boolean {
   return [
     'contact_agent',
@@ -106,12 +85,10 @@ function requiresEligibleRetry(tool: string): boolean {
   ].includes(tool)
 }
 
-/** Consume a gated mutation's approval only after its own execution authority checks. */
 export function consumeMutationApproval(api: ToolExecutionApi): void {
   mutationApprovals.get(api)?.()
 }
 
-/** The binding of the approval that let this execution run, when its precheck gave one. */
 export function approvedBinding(api: ToolExecutionApi): string | undefined {
   return approvedBindings.get(api)
 }
@@ -148,12 +125,6 @@ const HIGH_RISK_TOOLS = new Set([
   'create_agent',
 ])
 
-/**
- * Pure risk classifier for `toolPolicy: { [tool]: 'auto' }`:
- * - Read-only informational tools are `low` risk and execute automatically.
- * - Mutating, code-executing, peer-contacting, or non-read-only MCP tools are `high` risk and
- *   defer for explicit operator approval.
- */
 export function classifyToolRisk(
   toolName: string,
   _args: unknown,
@@ -177,10 +148,22 @@ function needsApproval(settings: AgentSettings | undefined, name: string): boole
   )
 }
 
-// A later transport/loader check must know whether this invocation actually obtained approval.
-const execution = new AsyncLocalStorage<{ name: string; approved: boolean }>()
+const execution = new AsyncLocalStorage<{
+  trace: { taskId: number; submissionIds: readonly SubmissionId[] }
+  name: string
+  approved: boolean
+  agentPermissions?: AgentPermissions
+}>()
 
-/** Recheck authority after a yield without re-consuming a one-shot approval. */
+/** Pi owns these IDs; provider-supplied call IDs can contain arbitrary text. */
+export function currentToolTrace() {
+  return execution.getStore()?.trace
+}
+
+export function approvedAgentPermissions(): AgentPermissions | undefined {
+  return execution.getStore()?.agentPermissions
+}
+
 export function assertExecutionPermission(
   settings: AgentSettings | undefined,
   toolName?: string,
@@ -194,7 +177,6 @@ export function assertExecutionPermission(
     throw new Error('approval_required')
 }
 
-/** Wrap a tool registration so `'ask'` and high-risk `'auto'` calls defer instead of blocking. */
 export function wrapToolWithPermissions<TParameters extends TSchema, TDetails extends JsonValue>(
   tool: ToolRegistration<TParameters, TDetails>,
   deps: PermissionDeps,
@@ -206,11 +188,19 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       const policy = applied?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)
       const refusal = toolRefusal(applied, tool.name, 'working')
       if (refusal) throw new Error(refusal)
-      const run = (approved: boolean) =>
-        execution.run({ name: tool.name, approved }, async () => {
-          assertExecutionPermission(await deps.settings())
-          return tool.execute(args, api, context)
-        })
+      const run = (approved: boolean, agentPermissions?: AgentPermissions) =>
+        execution.run(
+          {
+            name: tool.name,
+            approved,
+            trace: { taskId: api.taskId, submissionIds: provenance?.submissionIds ?? [] },
+            ...(agentPermissions && { agentPermissions }),
+          },
+          async () => {
+            assertExecutionPermission(await deps.settings())
+            return tool.execute(args, api, context)
+          },
+        )
       if (
         tool.name === 'send_outbox' ||
         tool.name === 'schedule_task' ||
@@ -221,7 +211,8 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
         if (receipt !== undefined)
           return { output: [{ type: 'text', text: JSON.stringify(receipt) }] }
       }
-      const inputs = await deps.inputs?.(context)
+      const provenance = await deps.provenance?.(context)
+      const inputs = provenance?.entries
       const notice = approvalNotice(inputs)
       const resumed = notice && getDeferredCall(await deps.local(), notice.approvalId, Date.now())
       if (resumed?.toolName !== tool.name && !needsApproval(applied, tool.name)) return run(false)
@@ -293,7 +284,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
               })
             mutationApprovals.set(api, consume)
           } else consume()
-          return { kind: 'approved' as const }
+          return { kind: 'approved' as const, agentPermissions: match.agentPermissions }
         }
         const row = createDeferredCall(
           local,
@@ -323,7 +314,15 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       })
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)
-        return run(true)
+        return run(true, outcome.agentPermissions)
+      }
+      if (provenance) {
+        deps.recordChat?.(provenance.submissionIds, {
+          message: 'chat.deferred',
+          tool: deps.toolDigest ? 'mcp' : tool.name,
+          approvalId: outcome.row.approvalId,
+          taskId: api.taskId,
+        })
       }
       await deps.onDeferred?.()
       return {
@@ -346,7 +345,6 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
   }
 }
 
-/** Apply {@link wrapToolWithPermissions} to every tool in an extension registration list. */
 export function wrapToolsWithPermissions(
   tools: readonly ToolRegistration[],
   deps: PermissionDeps,
