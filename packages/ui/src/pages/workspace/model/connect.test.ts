@@ -337,11 +337,19 @@ describe('sendRefusal', () => {
 
 describe('parseAgentFrame', () => {
   it('reads merged frames and ignores anything else', () => {
-    expect(parseAgentFrame('{"agentId":"a","event":{"type":"run_end"}}')).toEqual({
+    expect(parseAgentFrame('{"agentId":"a","event":{"type":"run_end","inputs":[1]}}')).toEqual({
       agentId: 'a',
-      event: { type: 'run_end' },
+      event: { type: 'run_end', inputs: [1] },
     })
-    for (const data of ['nope', '{}', '{"agentId":1,"event":{"type":"x"}}', '{"agentId":"a"}'])
+    for (const data of [
+      'nope',
+      '{}',
+      '{"agentId":1,"event":{"type":"run_end","inputs":[1]}}',
+      '{"agentId":"a"}',
+      '{"agentId":"a","event":{"type":"x"}}',
+      '{"agentId":"a","event":{"type":"run_end"}}',
+      '{"agentId":"a","event":{"type":"snapshot","entries":[]}}',
+    ])
       expect(parseAgentFrame(data)).toBeUndefined()
   })
 })

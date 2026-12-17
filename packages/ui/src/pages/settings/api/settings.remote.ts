@@ -23,7 +23,6 @@ import {
   type McpClientDocument,
   type McpServerSummary,
 } from '#shared/lib/mcp.js'
-import { isRecord } from '#shared/lib/record.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import {
   ensureMcpBrowserNonce,
@@ -31,14 +30,23 @@ import {
   requireSameOrigin,
 } from '#shared/server/mcp-oauth.server.js'
 import { summarizeMcpServer, syncMcpServerToAgents } from '#shared/server/mcp-sync.server.js'
-import { HISTORY_PAGE, isSlug } from '../model/admin.js'
-import type { AgentSettings, AgentSummary, UsageQuery } from '@kodama/agents/protocol'
+import { HISTORY_PAGE } from '../model/admin.js'
+import {
+  CallbackInput,
+  ConfigComment,
+  DisplayName,
+  LoginOption,
+  Provider,
+  Secret,
+  SettingsJson,
+  Slug,
+} from '../model/inputs.js'
+import type { AgentSummary, UsageQuery } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
 const ServerId = v.pipe(v.string(), v.uuid())
 const CredentialId = v.pipe(v.string(), v.uuid())
 const Version = v.pipe(v.number(), v.integer(), v.minValue(1))
-const Slug = v.pipe(v.string(), v.trim(), v.check(isSlug, 'Invalid slug'))
 const RequestId = v.pipe(v.string(), v.uuid())
 
 function messageOf(failure: unknown): string {
@@ -79,7 +87,7 @@ export const configHistoryPage = query(
 export const renameAgent = command(
   v.object({
     agentId: AgentId,
-    displayName: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100))),
+    displayName: v.optional(DisplayName),
     slug: v.optional(v.union([Slug, v.literal('')])),
   }),
   async ({ agentId, displayName, slug }) => {
@@ -122,34 +130,23 @@ export const moveAgent = command(
   },
 )
 
-const SettingsObject = v.custom<AgentSettings>(isRecord, 'Settings must be a JSON object')
-
 export const writeConfig = command(
   v.object({
     requestId: RequestId,
     agentId: AgentId,
     expectedVersion: Version,
-    settingsJson: v.pipe(v.string(), v.maxLength(200_000)),
-    comment: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
+    settingsJson: SettingsJson,
+    comment: v.optional(ConfigComment),
   }),
-  async ({ requestId, agentId, expectedVersion, settingsJson, comment }) => {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(settingsJson)
-    } catch (failure) {
-      error(400, `Invalid JSON: ${messageOf(failure)}`)
-    }
-    const settings = v.safeParse(SettingsObject, parsed)
-    if (!settings.success) error(400, 'Settings must be a JSON object')
-    return attempt(() =>
+  ({ requestId, agentId, expectedVersion, settingsJson: settings, comment }) =>
+    attempt(() =>
       agentService().updateConfig(agentId, {
         requestId,
         expectedVersion,
-        settings: settings.output,
+        settings,
         ...(comment ? { comment } : {}),
       }),
-    )
-  },
+    ),
 )
 
 export const rollbackConfig = command(
@@ -186,8 +183,8 @@ export const registerCredential = command(
   v.object({
     expectedCredentialId: v.nullable(CredentialId),
     requestId: RequestId,
-    provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
-    secret: v.pipe(v.string(), v.trim(), v.minLength(8), v.maxLength(16_384)),
+    provider: Provider,
+    secret: Secret,
   }),
   (request) => attempt(() => agentService().putCredential(request)),
 )
@@ -198,7 +195,7 @@ export const providerCatalog = query(() => attempt(() => agentService().provider
 /** Save or clear the model native web_search uses for one provider. */
 export const setProviderSearchModel = command(
   v.object({
-    provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
+    provider: Provider,
     searchModel: v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(256))),
   }),
   async (request) => {
@@ -211,18 +208,17 @@ export const setProviderSearchModel = command(
 )
 
 /** Confirm a stored credential can authenticate, without returning the secret. */
-export const probeCredential = command(
-  v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
-  (provider) => attempt(() => agentService().probeCredential(provider)),
+export const probeCredential = command(Provider, (provider) =>
+  attempt(() => agentService().probeCredential(provider)),
 )
 
 export const startSubscriptionLogin = command(
   v.object({
-    provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
-    clientId: v.optional(v.string()),
-    clientSecret: v.optional(v.string()),
-    enterpriseDomain: v.optional(v.string()),
-    gateway: v.optional(v.string()),
+    provider: Provider,
+    clientId: v.optional(LoginOption),
+    clientSecret: v.optional(LoginOption),
+    enterpriseDomain: v.optional(LoginOption),
+    gateway: v.optional(LoginOption),
     expectedCredentialId: v.optional(v.nullable(CredentialId)),
   }),
   (request) => attempt(() => agentService().startSubscriptionLogin(request)),
@@ -232,7 +228,7 @@ export const finishSubscriptionLogin = command(
   v.object({
     expectedCredentialId: v.nullable(CredentialId),
     login: v.pipe(v.string(), v.maxLength(8192)),
-    callbackUrl: v.pipe(v.string(), v.trim(), v.maxLength(8192)),
+    callbackUrl: CallbackInput,
   }),
   (request) => attempt(() => agentService().finishSubscriptionLogin(request)),
 )
@@ -264,7 +260,7 @@ function readUsage(request: UsageQuery) {
 export const usage = query(UsageRange, readUsage)
 
 export const readUsagePage = command(
-  v.object({ ...UsageRange.entries, cursor: v.string() }),
+  v.object({ ...UsageRange.entries, cursor: v.pipe(v.string(), v.maxLength(1_000)) }),
   readUsage,
 )
 

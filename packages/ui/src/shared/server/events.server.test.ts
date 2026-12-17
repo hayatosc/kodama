@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { agentFrame, mergeAgentEvents, sseFrames } from './events.server.js'
 
 function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
@@ -86,6 +86,7 @@ describe('mergeAgentEvents', () => {
   })
 
   it('closes when an upstream cannot be opened, and cancels the others with the client', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     const failed = mergeAgentEvents([
       {
         agentId: 'a',
@@ -95,6 +96,11 @@ describe('mergeAgentEvents', () => {
       },
     ])
     expect(await text(failed)).toBe('')
+    expect(logged).toHaveBeenCalledWith(
+      'Agent event stream failed (a):',
+      new Error('agent_unavailable'),
+    )
+    logged.mockRestore()
 
     const lasting = openStream('event: snapshot\ndata: {}\n\n')
     const merged = mergeAgentEvents([{ agentId: 'a', open: async () => lasting.stream }])

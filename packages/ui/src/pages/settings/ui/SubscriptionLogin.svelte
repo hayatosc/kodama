@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isRefused, reasonOf } from '#shared/api/failure.js'
   import { useInterval } from '#shared/lib/effects/index.js'
+  import { issueOf } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -9,6 +10,7 @@
   import { finishSubscriptionLogin, startSubscriptionLogin } from '../api/settings.remote.js'
   import { isCallbackAddress, loginFailure } from '../model/admin.js'
   import { reportCredentialChanged, reportRegistration } from '../model/feedback.js'
+  import { CallbackInput } from '../model/inputs.js'
   import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
   import type { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
   import type { CredentialMetadata, SubscriptionLoginStart } from '@kodama/agents/protocol'
@@ -40,11 +42,13 @@
   } = $props()
 
   let callbackUrl = $state('')
+  const callbackError = $derived(issueOf(CallbackInput, callbackUrl))
   const device = $derived(session.pending?.mode === 'device')
   const choosing = $derived(session.pending?.mode === 'prompt')
   const finishDisabled = $derived(
     !readable ||
       session.finishing ||
+      callbackError !== undefined ||
       (device
         ? false
         : choosing
@@ -253,7 +257,7 @@
               </li>
             {/if}
             <li>
-              <Field.Root>
+              <Field.Root invalid={callbackError !== undefined}>
                 <Field.Label
                   >{provider === 'openai'
                     ? 'リダイレクト URL'
@@ -276,6 +280,7 @@
                   required={session.pending.prompt?.type !== 'text'}
                   readonly={session.finishing}
                 />
+                <Field.Error message={callbackError} />
               </Field.Root>
             </li>
           </ol>

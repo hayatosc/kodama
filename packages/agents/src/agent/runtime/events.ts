@@ -7,6 +7,7 @@ import type {
   Submission,
   SubmissionRecord,
 } from '@earendil-works/pi-durable'
+import { encodeAgentEvent } from '../../events.ts'
 import type { AgentSendEvent } from '../../protocol.ts'
 
 const context = BACKGROUND_CONTEXT
@@ -37,9 +38,7 @@ function eventStream(
             })
           if (ended) return
           demand = false
-          controller.enqueue(
-            encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`),
-          )
+          controller.enqueue(encoder.encode(encodeAgentEvent(event)))
         }
         if (close) void watch.stop()
       }

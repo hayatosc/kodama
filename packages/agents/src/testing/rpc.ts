@@ -1,6 +1,7 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, vi } from 'vite-plus/test'
+import { isAgentSendEvent } from '../events.ts'
 
 export async function stopAgentObject(name: string): Promise<void> {
   const stub = env.AGENTS.getByName(name)
@@ -126,7 +127,7 @@ export function readEvents(stream: ReadableStream<Uint8Array>) {
         .find((line) => line.startsWith('data: '))
         ?.slice(6)
       if (!type || !data) throw new Error('Invalid SSE frame')
-      return { type, data: JSON.parse(data) }
+      return checkedEvent(type, data)
     },
   }
 }
@@ -140,6 +141,14 @@ export function decodeEvents(text: string): { type: string; data: unknown }[] {
       const type = lines.find((line) => line.startsWith('event: '))?.slice(7)
       const data = lines.find((line) => line.startsWith('data: '))?.slice(6)
       if (!type || !data) throw new Error('Invalid SSE frame')
-      return { type, data: JSON.parse(data) }
+      return checkedEvent(type, data)
     })
+}
+
+/** Every frame a test reads must satisfy the event contract the UI decodes. */
+function checkedEvent(type: string, data: string): { type: string; data: unknown } {
+  const event: unknown = JSON.parse(data)
+  if (!isAgentSendEvent(event) || event.type !== type)
+    throw new Error(`Event frame breaks the event contract: ${data.slice(0, 200)}`)
+  return { type, data: event }
 }

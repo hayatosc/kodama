@@ -14,7 +14,6 @@ import {
   usageAmount,
   usageFreshness,
   isCallbackAddress,
-  isSlug,
   loginFailure,
   latestOnly,
   movesOf,
@@ -23,10 +22,8 @@ import {
   olderHistoryBefore,
   olderHistoryCursors,
   HISTORY_PAGE,
-  PROVIDER_PATTERN,
   reauthCommand,
   requestIds,
-  SLUG_PATTERN,
   usageLabel,
 } from './admin.js'
 import type { AgentSummary, ConsistencyFinding, UsageTotals } from '@kodama/agents/protocol'
@@ -222,35 +219,6 @@ describe('usageAmount', () => {
       '940 以上',
     )
     expect(tokens({ unknown: 1, reported: totals(3, 900), partial: totals(0, 0) })).toBe('900 以上')
-  })
-})
-
-describe('slugs', () => {
-  it('accepts what AgentService accepts', () => {
-    for (const slug of [
-      'research',
-      '123-bot',
-      '9lives',
-      'a'.repeat(48),
-      '00000000-0000-0000-0000-000000000001',
-    ])
-      expect(isSlug(slug)).toBe(true)
-    for (const slug of [
-      '',
-      'Upper',
-      'a'.repeat(49),
-      'under_score',
-      '019abf00-0000-7000-8000-000000000001',
-      '00000000-0000-0000-0000-000000000000',
-    ])
-      expect(isSlug(slug)).toBe(false)
-  })
-
-  it('writes patterns browsers can compile, as they do with the v flag', () => {
-    const html = (pattern: string) => new RegExp(`^(?:${pattern})$`, 'v')
-    expect(html(SLUG_PATTERN).test('123-bot')).toBe(true)
-    expect(html(SLUG_PATTERN).test('a'.repeat(49))).toBe(false)
-    expect(html(PROVIDER_PATTERN).test('openai')).toBe(true)
   })
 })
 

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { issueOf } from '#shared/lib/validation.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -30,9 +31,17 @@
     newestAgent,
     olderHistoryBefore,
     olderHistoryCursors,
-    SLUG_PATTERN,
   } from '../model/admin.js'
   import { report, reportConfigWrite } from '../model/feedback.js'
+  import {
+    CONFIG_COMMENT_MAX_LENGTH,
+    ConfigComment,
+    DISPLAY_NAME_MAX_LENGTH,
+    DisplayName,
+    SettingsJson,
+    SLUG_MAX_LENGTH,
+    Slug,
+  } from '../model/inputs.js'
   import { reportMove } from '../model/lifecycle.js'
   import { configReads, readChangedAgent } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
@@ -83,7 +92,11 @@
   })
 
   const renameFields = $derived(name.base ? changedName(name.base, name) : {})
-  const canRename = $derived(Object.keys(renameFields).length > 0)
+  const displayNameError = $derived(issueOf(DisplayName, name.displayName))
+  const slugError = $derived(name.slug.trim() === '' ? undefined : issueOf(Slug, name.slug))
+  const canRename = $derived(
+    Object.keys(renameFields).length > 0 && !displayNameError && !slugError,
+  )
 
   function loadName(next: { displayName: string; slug: string }, force: boolean): void {
     const changes = renameFields
@@ -116,6 +129,10 @@
 
   const dirty = $derived(draft.base !== undefined && draft.json !== draft.base.json)
   const memoDirty = $derived(draft.base !== undefined && draft.comment !== '')
+  const jsonError = $derived(
+    draft.base === undefined ? undefined : issueOf(SettingsJson, draft.json),
+  )
+  const commentError = $derived(issueOf(ConfigComment, draft.comment))
   const stale = $derived(
     draft.base !== undefined && config !== undefined && draft.base.version !== config.version,
   )
@@ -161,7 +178,7 @@
   }
 
   async function save(): Promise<void> {
-    if (!draft.base) return
+    if (!draft.base || jsonError || commentError) return
     draft.saving = true
     try {
       const inputs = {
@@ -273,26 +290,27 @@
         </Card.Header>
         <Card.Content>
           <form class="grid gap-4 sm:grid-cols-2" onsubmit={rename}>
-            <Field.Root>
+            <Field.Root invalid={displayNameError !== undefined}>
               <Field.Label>名前</Field.Label>
               <Input
                 name="displayName"
                 bind:value={name.displayName}
                 required
-                maxlength={100}
+                maxlength={DISPLAY_NAME_MAX_LENGTH}
                 readonly={name.saving}
               />
+              <Field.Error message={displayNameError} />
             </Field.Root>
-            <Field.Root>
+            <Field.Root invalid={slugError !== undefined}>
               <Field.Label>スラッグ</Field.Label>
               <Input
                 name="slug"
                 bind:value={name.slug}
-                pattern={SLUG_PATTERN}
-                maxlength={48}
+                maxlength={SLUG_MAX_LENGTH}
                 readonly={name.saving}
               />
               <Field.Description>空欄にするとスラッグを削除します</Field.Description>
+              <Field.Error message={slugError} />
             </Field.Root>
             <div class="sm:col-span-2">
               <Button type="submit" variant="secondary" disabled={name.saving || !canRename}
@@ -319,7 +337,7 @@
               </Callout.Description>
             </Callout.Root>
           {/if}
-          <Field.Root>
+          <Field.Root invalid={jsonError !== undefined}>
             <Field.Label>設定（JSON）</Field.Label>
             <Textarea
               class="mono-sm min-h-96"
@@ -327,19 +345,26 @@
               spellcheck={false}
               readonly={draft.saving || draft.reloading}
             />
+            <Field.Error message={jsonError} />
           </Field.Root>
-          <Field.Root>
+          <Field.Root invalid={commentError !== undefined}>
             <Field.Label>メモ</Field.Label>
             <Input
               name="comment"
               bind:value={draft.comment}
-              maxlength={200}
+              maxlength={CONFIG_COMMENT_MAX_LENGTH}
               readonly={draft.saving || draft.reloading}
             />
+            <Field.Error message={commentError} />
           </Field.Root>
           <div class="flex gap-2">
-            <Button disabled={!dirty || draft.saving || draft.reloading} onclick={() => void save()}
-              >新しいバージョンとして保存</Button
+            <Button
+              disabled={!dirty ||
+                jsonError !== undefined ||
+                commentError !== undefined ||
+                draft.saving ||
+                draft.reloading}
+              onclick={() => void save()}>新しいバージョンとして保存</Button
             >
             {#if dirty || (stale && memoDirty)}
               <AlertDialog.Root bind:open={confirmReload}>

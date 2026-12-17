@@ -1,7 +1,7 @@
 import { command, getRequestEvent, query } from '$app/server'
 import * as v from 'valibot'
 import { isReadable } from '#entities/agent/index.js'
-import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/config/message-limit.js'
+import { MessageContent } from '#shared/config/message-limit.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { applyEdit } from '../model/connect.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
@@ -113,7 +113,7 @@ export const sendInput = command(
   v.object({
     agentId: AgentId,
     requestId: v.pipe(v.string(), v.uuid()),
-    content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(MESSAGE_CONTENT_MAX_LENGTH)),
+    content: MessageContent,
     whenBusy: v.picklist(['steer', 'followUp']),
     expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
   }),

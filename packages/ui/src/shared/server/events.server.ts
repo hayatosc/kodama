@@ -102,7 +102,8 @@ export function mergeAgentEvents(
               if (closed) return
               controller.enqueue(encoder.encode(agentFrame(source.agentId, frame.data)))
             }
-          } catch {
+          } catch (error) {
+            if (!closed) console.error(`Agent event stream failed (${source.agentId}):`, error)
           } finally {
             finish()
           }

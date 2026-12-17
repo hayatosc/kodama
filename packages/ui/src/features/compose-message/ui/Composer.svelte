@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowUp, Square } from '@lucide/svelte'
-  import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/config/message-limit.js'
+  import * as v from 'valibot'
+  import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -71,7 +72,7 @@
   const hintId = `${id}-hint`
 
   const typed = $derived(value.trim())
-  const tooLong = $derived(typed.length > MESSAGE_CONTENT_MAX_LENGTH)
+  const tooLong = $derived(typed !== '' && !v.is(MessageContent, typed))
   const maxLength = MESSAGE_CONTENT_MAX_LENGTH.toLocaleString('ja-JP')
   function followUpNumber(item: QueuedMessage): number {
     return queue.filter((each) => each.mode !== 'steer').indexOf(item) + 1

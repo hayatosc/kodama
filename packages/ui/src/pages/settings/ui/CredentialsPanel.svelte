@@ -3,6 +3,7 @@
   import { tick } from 'svelte'
   import { reasonOf } from '#shared/api/failure.js'
   import { cn } from '#shared/lib/utils.js'
+  import { issueOf } from '#shared/lib/validation.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -22,13 +23,9 @@
     registerCredential,
     revokeReviewedCredential,
   } from '../api/settings.remote.js'
-  import {
-    CREDENTIAL_STATUS_WORDS,
-    formatTime,
-    PROVIDER_PATTERN,
-    reauthCommand,
-  } from '../model/admin.js'
+  import { CREDENTIAL_STATUS_WORDS, formatTime, reauthCommand } from '../model/admin.js'
   import { reportCredentialChanged, reportRegistration, toastFailure } from '../model/feedback.js'
+  import { LoginOption, Provider, Secret } from '../model/inputs.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import { credentialReads } from '../model/settings-reads.js'
   import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
@@ -110,15 +107,34 @@
   const providerCredential = $derived(
     current.find((credential) => credential.provider === registerProvider),
   )
+  const secretError = $derived(secret === '' ? undefined : issueOf(Secret, secret))
+  const customIdError = $derived(customId.trim() === '' ? undefined : issueOf(Provider, customId))
   const registerDisabled = $derived(
-    !readable || registering || secret.trim().length < 8 || registerProvider.trim().length === 0,
+    !readable ||
+      registering ||
+      secret === '' ||
+      secretError !== undefined ||
+      issueOf(Provider, registerProvider) !== undefined,
   )
   const names = $derived(
     new Map((agents.current ?? []).map((agent) => [agent.agentId, agent.displayName])),
   )
   const needsReauth = $derived(current.filter((credential) => credential.status === 'needs_reauth'))
-  const clientBlocked = $derived(
-    selectedEntry?.oauth?.flow === 'client' && (!clientId.trim() || !clientSecret.trim()),
+  // Only the fields shown for the selected provider are checked and sent, so a value typed
+  // under another provider can neither block this sign-in nor reach the server.
+  const usesClient = $derived(selectedEntry?.oauth?.flow === 'client')
+  const usesGateway = $derived(!usesClient && selected === 'radius')
+  const clientIdError = $derived(usesClient ? issueOf(LoginOption, clientId) : undefined)
+  const clientSecretError = $derived(usesClient ? issueOf(LoginOption, clientSecret) : undefined)
+  const gatewayError = $derived(usesGateway ? issueOf(LoginOption, gateway) : undefined)
+  const loginOptions = $derived(
+    usesClient ? { clientId, clientSecret } : usesGateway ? { gateway } : {},
+  )
+  const loginBlocked = $derived(
+    (usesClient && (!clientId.trim() || !clientSecret.trim())) ||
+      clientIdError !== undefined ||
+      clientSecretError !== undefined ||
+      gatewayError !== undefined,
   )
 
   function nameList(ids: readonly string[]): string {
@@ -384,7 +400,7 @@
             onregister={register}
           >
             <input type="hidden" name="provider" value={registerProvider} />
-            <Field.Root>
+            <Field.Root invalid={secretError !== undefined}>
               <Field.Label>キー</Field.Label>
               <Input
                 name="secret"
@@ -392,9 +408,9 @@
                 autocomplete="off"
                 bind:value={secret}
                 required
-                minlength={8}
                 readonly={registering}
               />
+              <Field.Error message={secretError} />
             </Field.Root>
             <Button type="submit" disabled={registerDisabled}>
               {providerCredential ? 'API キーで置き換える' : '登録'}
@@ -403,21 +419,24 @@
         </Card.Content>
       </Card.Root>
       {#if selectedEntry?.oauth}
-        {#if selectedEntry.oauth.flow === 'client'}
+        {#if usesClient}
           <div class="grid gap-4 sm:grid-cols-2">
-            <Field.Root>
+            <Field.Root invalid={clientIdError !== undefined}>
               <Field.Label>Google クライアント ID</Field.Label>
               <Input bind:value={clientId} autocomplete="off" />
+              <Field.Error message={clientIdError} />
             </Field.Root>
-            <Field.Root>
+            <Field.Root invalid={clientSecretError !== undefined}>
               <Field.Label>Google クライアント シークレット</Field.Label>
               <Input type="password" bind:value={clientSecret} autocomplete="off" />
+              <Field.Error message={clientSecretError} />
             </Field.Root>
           </div>
-        {:else if selected === 'radius'}
-          <Field.Root>
+        {:else if usesGateway}
+          <Field.Root invalid={gatewayError !== undefined}>
             <Field.Label>Radius ゲートウェイ</Field.Label>
             <Input bind:value={gateway} placeholder="https://radius.pi.dev" autocomplete="off" />
+            <Field.Error message={gatewayError} />
           </Field.Root>
         {/if}
         <SubscriptionLogin
@@ -427,9 +446,9 @@
           {session}
           {readable}
           {onsettled}
-          blocked={clientBlocked}
+          blocked={loginBlocked}
           current={current.find((credential) => credential.provider === selected)}
-          options={{ clientId, clientSecret, gateway }}
+          options={loginOptions}
         />
       {/if}
     </section>
@@ -449,17 +468,12 @@
         disabled={registerDisabled}
         onregister={register}
       >
-        <Field.Root>
+        <Field.Root invalid={customIdError !== undefined}>
           <Field.Label>提供元</Field.Label>
-          <Input
-            name="provider"
-            bind:value={customId}
-            required
-            pattern={PROVIDER_PATTERN}
-            readonly={registering}
-          />
+          <Input name="provider" bind:value={customId} required readonly={registering} />
+          <Field.Error message={customIdError} />
         </Field.Root>
-        <Field.Root>
+        <Field.Root invalid={secretError !== undefined}>
           <Field.Label>キー</Field.Label>
           <Input
             name="secret"
@@ -467,9 +481,9 @@
             autocomplete="off"
             bind:value={secret}
             required
-            minlength={8}
             readonly={registering}
           />
+          <Field.Error message={secretError} />
         </Field.Root>
         <Button type="submit" disabled={registerDisabled}>
           {providerCredential ? 'API キーで置き換える' : '登録'}
