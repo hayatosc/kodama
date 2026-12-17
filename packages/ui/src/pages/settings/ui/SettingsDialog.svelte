@@ -163,12 +163,18 @@
   }
 
   function show(next: SettingsRoute): void {
-    void goto(resolve(`/${settingsHash(next)}`), {
-      reset: false,
-      replace: true,
-      state: page.state,
-      persistState: true,
-    })
+    const hash = settingsHash(next)
+    void goto(
+      page.route.id === '/(workspace)/agents/[id]' && page.params.id
+        ? resolve(`/(workspace)/agents/[id]${hash}`, { id: page.params.id })
+        : resolve(hash),
+      {
+        reset: false,
+        replace: true,
+        state: page.state,
+        persistState: true,
+      },
+    )
   }
 
   function close(): void {
@@ -176,7 +182,12 @@
       history.back()
       return
     }
-    void goto(resolve('/'), { replace: true, reset: false, state: {} })
+    void goto(
+      page.route.id === '/(workspace)/agents/[id]' && page.params.id
+        ? resolve('/(workspace)/agents/[id]', { id: page.params.id })
+        : resolve('/(workspace)'),
+      { replace: true, reset: false, state: {} },
+    )
   }
 
   const navItem = cn(

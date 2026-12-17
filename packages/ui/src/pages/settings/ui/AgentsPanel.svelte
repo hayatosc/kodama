@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import { settingsHash } from '#shared/config/settings-route.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -63,7 +64,12 @@
           <Table.Cell>
             <a
               class="font-semibold underline-offset-4 hover:underline"
-              href={resolve(`/${settingsHash({ section: 'agents', agentId: agent.agentId })}`)}
+              href={page.route.id === '/(workspace)/agents/[id]' && page.params.id
+                ? resolve(
+                    `/(workspace)/agents/[id]${settingsHash({ section: 'agents', agentId: agent.agentId })}`,
+                    { id: page.params.id },
+                  )
+                : resolve(settingsHash({ section: 'agents', agentId: agent.agentId }))}
               onclick={(event) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
                 event.preventDefault()

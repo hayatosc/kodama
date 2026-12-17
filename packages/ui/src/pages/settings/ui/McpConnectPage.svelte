@@ -206,20 +206,22 @@
   <nav aria-label="移動先" class="flex flex-wrap gap-2">
     {#if serverId}
       <a
-        href={resolve(`/${settingsHash({ section: 'mcp', serverId })}`)}
+        href={resolve(settingsHash({ section: 'mcp', serverId }))}
         class={buttonVariants({ variant: 'secondary' })}
       >
         このサーバーの MCP 設定を開く
       </a>
     {:else}
       <a
-        href={resolve(`/${settingsHash({ section: 'mcp' })}`)}
+        href={resolve(settingsHash({ section: 'mcp' }))}
         class={buttonVariants({ variant: 'secondary' })}
       >
         MCP 設定を開く
       </a>
     {/if}
-    <a href={resolve('/')} class={buttonVariants({ variant: 'ghost' })}>ワークスペースへ戻る</a>
+    <a href={resolve('/(workspace)')} class={buttonVariants({ variant: 'ghost' })}
+      >ワークスペースへ戻る</a
+    >
   </nav>
 
   {#if withToaster}

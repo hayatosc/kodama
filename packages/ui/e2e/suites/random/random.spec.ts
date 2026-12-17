@@ -455,7 +455,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           else {
             log('viewport')
             await page.setViewportSize({ width: 390, height: 844 })
-            const row = page.getByRole('button', { name: /Kodama/ }).first()
+            const row = page.getByRole('link', { name: /Kodama/ }).first()
             if (await row.isVisible().catch(() => false)) await row.click()
             if (paused) {
               await expect(page.getByText('一時停止中のため送信できません')).toBeVisible()

@@ -6,8 +6,9 @@ import {
   waitTranscriptLoaded,
 } from '../../../support/boot.ts'
 
+const AGENT_PATHNAME = /^\/agents\/[A-Za-z0-9_-]{22}$/
 const AGENT_DETAIL_HREF =
-  /^\/#settings\/agents\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  /^\/agents\/[A-Za-z0-9_-]{22}#settings\/agents\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journeys', () => {
   let page: Page
@@ -52,7 +53,9 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
       await expect
         .poll(() => new URL(page.url()).hash, { timeout: 30_000, intervals: [250] })
         .toBe('')
-      expect(new URL(page.url()).pathname).toBe('/')
+      await expect
+        .poll(() => new URL(page.url()).pathname, { timeout: 30_000, intervals: [250] })
+        .toMatch(AGENT_PATHNAME)
       await settingsButton.click()
       await expect(settingsDialog).toBeVisible()
       await expect(agentsRegion).toBeVisible()

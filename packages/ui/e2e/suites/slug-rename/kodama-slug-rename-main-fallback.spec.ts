@@ -38,8 +38,8 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
     const kodamaComposer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
-    const kodamaSidebarButton = sidebarNav.getByRole('button').filter({ hasText: 'Kodama' })
-    const memorySidebarButton = sidebarNav.getByRole('button').filter({ hasText: 'Memory agent' })
+    const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
+    const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Memory agent' })
     const agentsSectionHeading = sidebarNav.getByRole('heading', {
       name: 'エージェント',
       exact: true,
@@ -48,7 +48,7 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       name: 'システム',
       exact: true,
     })
-    const mainButton = page.getByRole('button', { name: /^メイン Kodama/ }).first()
+    const mainButton = page.getByRole('link', { name: /^メイン Kodama/ }).first()
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsNav = page.getByRole('navigation', { name: '設定の項目' })
     const settingsDialog = page

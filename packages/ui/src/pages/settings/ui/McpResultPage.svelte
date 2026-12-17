@@ -99,12 +99,12 @@
       {/if}
       <div class="flex flex-wrap gap-2">
         <a
-          href={resolve(`/${settingsHash({ section: 'mcp' })}`)}
+          href={resolve(settingsHash({ section: 'mcp' }))}
           class={buttonVariants({ variant: 'primary' })}
         >
           MCP 設定を開く
         </a>
-        <a href={resolve('/')} class={buttonVariants({ variant: 'secondary' })}>
+        <a href={resolve('/(workspace)')} class={buttonVariants({ variant: 'secondary' })}>
           ワークスペースへ戻る
         </a>
       </div>
