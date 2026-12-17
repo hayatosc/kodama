@@ -1,4 +1,3 @@
-/** Bounded, fair daily usage ingestion service across all registry objects. @module */
 import { safeFailure } from '../../lib/errors.ts'
 import { listAgentsAfterCursor, listAgentsWrap } from '../registry.repository.ts'
 import { agentRow } from '../registry.service.ts'
@@ -6,12 +5,6 @@ import { findSettingJson, upsertSetting } from '../settings.repository.ts'
 import { ingestUsage, usageCheckpoint } from '../usage.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 
-/**
- * Ingest up to `pages` pages of one object's finished invocations into the daily totals.
- *
- * @returns `drained` when the object has no more usage to ingest, `more` while more remains, and
- * `held` when an unfinished invocation holds the rest back.
- */
 export async function drainUsage(
   call: ManagementCall,
   source: { agentId: string; objectName: string },
@@ -26,13 +19,11 @@ export async function drainUsage(
     const committed = await usageCheckpoint(call.db, source.agentId)
     await object.acknowledgeUsage(committed?.lastSeq ?? before)
     if (!page.more) return 'drained'
-    // An unfinished invocation holds the prefix back; try again on a later sweep.
     if (page.through === before) return 'held'
   }
   return 'more'
 }
 
-/** Drain a small prefix per source, persisting sweep continuation even when a source fails. */
 export async function aggregateUsage(call: ManagementCall): Promise<void> {
   const rawCursor = await findSettingJson(call.db, 'usage_sweep_cursor')
   const cursor: unknown = rawCursor !== undefined ? JSON.parse(rawCursor) : ''
@@ -45,8 +36,6 @@ export async function aggregateUsage(call: ManagementCall): Promise<void> {
   const rows = [...after, ...wrapped]
   for (const listed of rows) {
     try {
-      // Read again: the purge may have reached the object since the page was listed, and
-      // reaching an object it removed would recreate its storage. The purge drains it itself.
       const source = await agentRow(call.db, listed.agentId)
       if (
         source.status === 'deleted' ||

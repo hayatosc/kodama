@@ -1,9 +1,3 @@
-/**
- * Cross-object refresh fencing and local-first MCP disconnection service.
- * Expired refresh leases mean an unknown rotation outcome, never permission to replay.
- *
- * @module
- */
 import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
@@ -44,7 +38,6 @@ async function waitForRefresh(signal: AbortSignal) {
   signal.throwIfAborted()
 }
 
-/** A failure that says nothing about the grant: not a known MCP refusal or a corrupt envelope. */
 function transientFailure(error: unknown): boolean {
   return (
     error instanceof Error &&
@@ -55,7 +48,6 @@ function transientFailure(error: unknown): boolean {
   )
 }
 
-/** Release a bearer only after live binding, grant, expiry, and refresh checks. */
 export async function authorizeMcp(
   db: ManagementDb,
   kek: string,
@@ -149,7 +141,6 @@ export async function authorizeMcp(
       leaseId,
     })
     if (savedChanges === 0) throw new Error('mcp_reauth_required')
-    // Reread the live grant and server binding after the external exchange, before sending anything.
     if (agentId) await mcpAgentGrant(db, agentId, credentialId)
     current = await mcpToken(db, kek, serverId, credentialId)
     signal.throwIfAborted()
@@ -158,7 +149,6 @@ export async function authorizeMcp(
       await releaseCredentialLease(db, credentialId, leaseId)
       signal.throwIfAborted()
     }
-    // Nothing was sent, so a storage failure leaves the refresh token valid: retry, not reauth.
     if (!exchangeStarted && transientFailure(error)) {
       await releaseCredentialLease(db, credentialId, leaseId)
       throw new Error('mcp_unavailable')
@@ -178,7 +168,6 @@ export async function authorizeMcp(
     })
     throw new Error('mcp_reauth_required')
   }
-  // Persistence can outlast a short access token. A later call can use the saved rotation.
   if (current.value.expiresAt !== null && current.value.expiresAt <= Date.now())
     throw new Error('mcp_unavailable')
   return {
@@ -188,7 +177,6 @@ export async function authorizeMcp(
   }
 }
 
-/** A failed resource request never triggers consent or replay; persist only its safe auth classification. */
 export async function markMcpAuthenticationFailure(
   db: ManagementDb,
   serverId: string,
@@ -205,7 +193,6 @@ export async function markMcpAuthenticationFailure(
   })
 }
 
-/** Revoke locally first. External revocation is best-effort and cannot restore a local grant. */
 export async function disconnectMcp(
   db: ManagementDb,
   kek: string,
@@ -213,7 +200,6 @@ export async function disconnectMcp(
   credentialId: string,
   now = Date.now(),
 ) {
-  // A stale server revision still permits the operator to destroy the envelope.
   const row = await findMcpSecret(db, credentialId, serverId)
   if (!row || (row.kind !== 'mcp_bearer' && row.kind !== 'mcp_oauth'))
     throw new Error('mcp_credential_unavailable')
@@ -222,9 +208,7 @@ export async function disconnectMcp(
   let active: Awaited<ReturnType<typeof mcpToken>> | undefined
   try {
     active = await mcpToken(db, kek, serverId, credentialId)
-  } catch {
-    /* Local revocation must still proceed. */
-  }
+  } catch {}
   const opId = `mcp.disconnect:${credentialId}:${row.revision}`
   let snapshotMatches: boolean
   try {

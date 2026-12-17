@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { wireHint } from './hint.js'
 
-/** Just enough of the DOM for `wireHint`: unit tests run in Node. */
 class FakeNode {
   constructor(readonly textContent: string | null) {}
 }
@@ -40,7 +39,6 @@ function hint(text: string): FakeElement {
 }
 
 function wire(trigger: FakeElement, shown: FakeElement): void {
-  // `Element` is the stubbed FakeElement, so the checks narrow without an assertion.
   if (!(trigger instanceof Element) || !(shown instanceof Element))
     throw new Error('DOM not stubbed')
   wireHint(trigger, shown)
@@ -67,7 +65,6 @@ describe('wireHint', () => {
   })
 
   it('ignores the comment anchors Svelte leaves in hydrated markup', () => {
-    // Hydrated Svelte blocks keep `<!--[-->` and `<!--]-->` around their contents.
     const icon = new FakeElement([
       new FakeComment('['),
       new FakeElement([], { 'aria-hidden': 'true' }),

@@ -1,12 +1,3 @@
-/**
- * Replays Quint's OAuth scope traces against `oauthScopeWithinGrant`.
- *
- * The repaired model drops empty tokens, so surrounding spaces are not a scope
- * the grant omitted. The historical model treats that empty token as an
- * escalation; the code does not.
- *
- * @module
- */
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,7 +13,6 @@ function traces(name: string): ItfTrace[] {
   return readReplayTraces(document)
 }
 
-/** The scope string Quint's `pad` and `escalate` picks stand for. */
 function returnedScope(pad: boolean, escalate: boolean): string {
   const body = escalate ? 'read admin' : 'read'
   return pad ? ` ${body} ` : body

@@ -1,19 +1,12 @@
-/**
- * Data-access repository for daily usage ingestion and aggregated rollups in management D1.
- *
- * @module
- */
 import { prepareQuery } from '../lib/reylo.ts'
 import type { UsageQuery } from '../protocol.ts'
 import type { ManagementDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
-/** One flat aggregated usage row returned by a grouped rollup query. */
 export type UsageRowFlat = (typeof queries.listUsageByDay)['~reylo']['element']
 
 type FreshnessRow = (typeof queries.getUsageFreshness)['~reylo']['element']
 
-/** A page and its ingestion status must observe the same committed buckets and checkpoints. */
 export async function readUsageSnapshot(
   db: ManagementDb,
   query: UsageQuery & { limit: number },
@@ -49,15 +42,10 @@ export async function readUsageSnapshot(
   return { rows: page.results, freshness }
 }
 
-/** Read the ingestion checkpoint row for `agentId`, if present. */
 export async function findUsageIngestion(db: ManagementDb, agentId: string) {
   return (await queries.getUsageIngestion.run(db, { agentId })) ?? undefined
 }
 
-/**
- * Fence an ingestion batch: it fails once the agent's purge reached `done`, whose removal deletes
- * the checkpoint, so a page read against the old checkpoint cannot count again on a recreated one.
- */
 export function usageIngestionFence(
   db: ManagementDb,
   agentId: string,
@@ -69,7 +57,6 @@ export function usageIngestionFence(
   ] as const
 }
 
-/** Prepare an idempotent insert initializing a usage ingestion row for `agentId`. */
 export function insertUsageIngestionIgnoreStatement(
   db: ManagementDb,
   agentId: string,
@@ -77,7 +64,6 @@ export function insertUsageIngestionIgnoreStatement(
   return prepareQuery(db, queries.insertUsageIngestionIgnore, { agentId })
 }
 
-/** Parameters for upserting one usage daily bucket. */
 interface UpsertUsageDailyParams {
   bucket: string
   day: string
@@ -104,7 +90,6 @@ interface UpsertUsageDailyParams {
   after: number
 }
 
-/** Prepare a statement upserting one daily usage bucket guarded by the agent's cursor. */
 export function upsertUsageDailyStatement(
   db: ManagementDb,
   params: UpsertUsageDailyParams,
@@ -112,7 +97,6 @@ export function upsertUsageDailyStatement(
   return prepareQuery(db, queries.insertUsageDailyUpsert, params)
 }
 
-/** Prepare a statement advancing the agent's usage ingestion cursor. */
 export function updateUsageIngestionStatement(
   db: ManagementDb,
   params: {

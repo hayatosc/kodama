@@ -1,4 +1,3 @@
-/* Kodama — the design tokens: colors, type, radius, shadow, and motion, in light and dark. */
 :root,
 [data-theme='light'] {
   --background: #ffffff;

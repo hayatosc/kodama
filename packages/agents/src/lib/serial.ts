@@ -1,12 +1,5 @@
-/**
- * Ordering helpers for the work one object runs in memory.
- *
- * @module
- */
-
 import { safeFailure } from './errors.ts'
 
-/** Run each operation after the previous one settles, whether it succeeded or failed. */
 export function serialQueue(): <T>(operation: () => Promise<T>) => Promise<T> {
   let tail: Promise<unknown> = Promise.resolve()
   return (operation) => {
@@ -16,10 +9,6 @@ export function serialQueue(): <T>(operation: () => Promise<T>) => Promise<T> {
   }
 }
 
-/**
- * Run `work` without overlap: a start while it runs asks for one more run once it ends. Failures
- * are logged, since nothing awaits the run.
- */
 export function coalescingRunner(
   work: () => Promise<void>,
   label: string,

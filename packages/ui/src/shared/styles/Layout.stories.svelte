@@ -16,7 +16,6 @@
     },
   })
 
-  /** A spacing step in Tailwind units (4px each) and where the design uses it. */
   const spacing: { step: number; use: string }[] = [
     { step: 1, use: 'Tightest gaps, such as a badge dot and its label.' },
     { step: 2, use: 'Between consecutive bubbles from the same speaker.' },
@@ -27,7 +26,6 @@
     { step: 12, use: 'Empty states and page-level breathing room.' },
   ]
 
-  /** A radius class, its size, and the parts that use it. */
   const radii: { name: string; size: string; use: string }[] = [
     { name: 'rounded-sm', size: '4px', use: 'Small inline marks.' },
     { name: 'rounded-md', size: '6px', use: 'Status badges.' },

@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props()
 </script>
 
-<!-- One control at the end of the header, such as a menu button. -->
 <div
   bind:this={ref}
   data-slot="card-action"

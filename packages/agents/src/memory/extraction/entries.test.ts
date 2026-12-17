@@ -1,4 +1,3 @@
-/** Learning remains usable after web or peer input; read evidence still bounds writes. @module */
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { markContact } from '../../agent/local-db/external-data.repository.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
@@ -12,7 +11,6 @@ import type { MemoryJobDeps } from './context.ts'
 import { readExtractionEntries } from './entries.ts'
 import { executeJobOperation, extractionReadThrough } from './operations.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 useMockModel()

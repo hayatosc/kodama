@@ -1,9 +1,3 @@
-/**
- * Notification recording, burst-paced outbox dispatch, pagination, and acknowledgement workflows.
- *
- * @see docs/extensions.md — Completion and notification atomicity
- * @module
- */
 import {
   EXTENSION_RETENTION_MS,
   MAX_NOTIFICATION_SUMMARY_BYTES,
@@ -58,13 +52,6 @@ function truncateUtf8(text: string, maxBytes: number): string {
   return out + ellipsis
 }
 
-/**
- * Record the first terminal result without changing a prior notification's content or read state.
- * Pass the producer's transaction to make completion and notification indivisible. Retention
- * cleanup must not remove the deduplication row while the producer can still replay completion.
- *
- * @returns The inserted notification, or undefined when this source was already recorded.
- */
 export function recordNotification(
   db: LocalDb,
   notice: CompletionNotice,
@@ -73,13 +60,6 @@ export function recordNotification(
   return insertNotificationRow(db, notice, now)
 }
 
-/**
- * Enqueue an explicit agent outbox item with burst pacing:
- * - `immediate` dispatches immediately and flushes any pending outbox items.
- * - Replaying a task returns its original row if still live, or undefined after expiry.
- * - First `normal` item outside the cooldown window dispatches immediately.
- * - Subsequent `normal` items within `OUTBOX_PACING_WINDOW_MS` queue as `pending` until the window end.
- */
 export function enqueueOutboxNotification(
   db: LocalDb,
   input: {
@@ -145,7 +125,6 @@ export function enqueueOutboxNotification(
   })
 }
 
-/** Flush due pending outbox notifications, coalescing multiple normal items in one window. */
 export function dispatchDueOutbox(db: LocalDb, now: number): number {
   return db.transactionSync(() => {
     const due = listDuePendingOutbox(db, now)
@@ -184,7 +163,6 @@ export function dispatchDueOutbox(db: LocalDb, now: number): number {
   })
 }
 
-/** List live notifications newest first, with explicit availability of the object-local result. */
 export function listNotifications(db: LocalDb, query: unknown, now: number): NotificationPage {
   const input = parseInput(NotificationQuerySchema, query)
   retainNotifications(db, now)
@@ -236,7 +214,6 @@ export function listNotifications(db: LocalDb, query: unknown, now: number): Not
   }
 }
 
-/** Acknowledge only one live sequence; retries preserve the first server-generated timestamp. */
 export function readNotification(db: LocalDb, seq: number, now: number): boolean {
   retainNotifications(db, now)
   return markNotificationRead(db, seq, now)

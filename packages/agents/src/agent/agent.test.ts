@@ -148,7 +148,6 @@ describe('agent RPC', () => {
       expect.objectContaining({ role: 'assistant', text: 'Hello from Kodama' }),
     ])
     const stub = env.AGENTS.getByName(agentId)
-    // Recovery stops once the answer is done; the extraction alarm stays for the idle agent.
     await expect
       .poll(() =>
         runInDurableObject(stub, (_instance, state) =>
@@ -310,7 +309,6 @@ describe('always-on proactive behavior', () => {
       await setAlarm(state.storage, 'schedule', Date.now() - 1)
     })
 
-    // First scheduled run finds nothing urgent -> finishes without send_outbox -> 0 notifications.
     vi.mocked(fetch).mockImplementationOnce(async () =>
       textResponse('Queue healthy; staying silent.'),
     )
@@ -318,7 +316,6 @@ describe('always-on proactive behavior', () => {
     await waitForScheduledRun(id, taskId, past)
     expect((await exports.default.notifications(id)).notifications).toEqual([])
 
-    // Second wake detects an anomaly and alerts via send_outbox; later turn sees <recent-outbox>.
     await exports.default.ingestEvent(id, {
       requestId: 'eval-alert-wake',
       source: 'webhook',
@@ -412,7 +409,6 @@ describe('always-on proactive behavior', () => {
     await runInDurableObject(env.AGENTS.getByName(id), (instance) => instance.alarm())
     await waitForScheduledRun(id, initialId, hop1Due)
 
-    // Make the follow-up hop due immediately and wake the schedule alarm.
     let followupId = ''
     const hop2Due = Date.now() - 500
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
@@ -513,7 +509,6 @@ describe('always-on proactive behavior', () => {
     })
     await waitForAnswer(id, 'burst-1')
 
-    // Normal Q&A responds immediately while incident-report.txt waits for approval.
     vi.mocked(fetch).mockImplementationOnce(async () =>
       textResponse('Ready to answer normal chat.'),
     )

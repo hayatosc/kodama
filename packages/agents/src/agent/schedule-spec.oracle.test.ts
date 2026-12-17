@@ -1,7 +1,3 @@
-/**
- * BigInt step-walk oracle for interval `nextAfter` and `latestAtOrBefore`.
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { latestAtOrBefore, nextAfter } from './schedule-spec.ts'
 import type { ScheduleSpec } from './schedule-spec.ts'
@@ -10,7 +6,6 @@ function interval(start: number, every: number, end?: number): ScheduleSpec {
   return { kind: 'interval', start, every, ...(end === undefined ? {} : { end }) }
 }
 
-/** Next tick strictly after `after`, by adding `every` in BigInt. End is exclusive. */
 function walkNext(
   start: number,
   every: number,
@@ -25,7 +20,6 @@ function walkNext(
   return Number(at)
 }
 
-/** Latest tick at or before `now`, by the same addition, stopping before `now`. */
 function walkLatest(
   start: number,
   every: number,

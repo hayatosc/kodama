@@ -1,4 +1,3 @@
-/** Owner URL provenance across Pi admission, rejection and object reset. @module */
 import { env } from 'cloudflare:workers'
 import { runInDurableObject } from 'cloudflare:test'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -27,10 +26,8 @@ it('recovers only the original admitted owner URL after interruption before its 
   expect(await rpcRejection(stub.sendMessage({ requestId, content: original }))).not.toBe(
     'accepted',
   )
-  // The failed storage write resets the object. Open a new stub to exercise recovery.
   await waitForAnswer(id, requestId)
   const reopened = env.AGENTS.getByName(id)
-  // Recovery does not require the client to redeliver the original input.
   const known = () =>
     runInDurableObject(reopened, (_, { storage }) => listAllKnownUrls(storage.sql))
   const grants = await known()
@@ -77,7 +74,6 @@ it('grants accepted owner input even if withdrawn, but not a URL rejected by Pi'
       } as const
       await submitOwnerInput(state, harness, draft, async () => {
         const admitted = await root.submit(draft, BACKGROUND_CONTEXT)
-        // Cancellation can withdraw a queued input, discarding its text before grant recovery.
         expect(await admitted.abort(BACKGROUND_CONTEXT)).toBe('aborted')
         return admitted
       })

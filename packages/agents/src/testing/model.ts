@@ -1,13 +1,6 @@
-/**
- * Model catalog and OpenAI Responses test helpers for workerd.
- *
- * @module
- */
-
 import type { Models } from '@earendil-works/pi-ai'
 import { vi } from 'vite-plus/test'
 
-/** Simulate a deployment removing one model while other catalog lookups stay real. */
 export function retireModel(models: Models, provider: string, modelId: string): void {
   const lookup = models.getModel.bind(models)
   vi.spyOn(models, 'getModel').mockImplementation((p, id) =>
@@ -26,7 +19,6 @@ function stream(events: readonly SseEvent[]): Response {
 
 const usage = { input_tokens: 5, output_tokens: 4, total_tokens: 9 }
 
-/** A response that reports `inputTokens` of context, which drives Pi's compaction thresholds. */
 export function textResponse(text: string, inputTokens = usage.input_tokens): Response {
   const reported = { input_tokens: inputTokens, output_tokens: 4, total_tokens: inputTokens + 4 }
   const item = {
@@ -48,13 +40,11 @@ export function textResponse(text: string, inputTokens = usage.input_tokens): Re
   ])
 }
 
-/** A tool call a scripted model makes. */
 export interface ToolCall {
   name: string
   arguments: Record<string, unknown>
 }
 
-/** A response that calls one tool. */
 export function toolCallResponse(call: ToolCall): Response {
   const id = `fc_${crypto.randomUUID().replaceAll('-', '')}`
   const callId = `call_${crypto.randomUUID().replaceAll('-', '')}`
@@ -89,22 +79,18 @@ export function toolCallResponse(call: ToolCall): Response {
   ])
 }
 
-/** The JSON body of a mocked `fetch` request, or empty. */
 export function requestBody(init: RequestInit | undefined): string {
   return typeof init?.body === 'string' ? init.body : ''
 }
 
-/** How many tool results the request already carries: the step of a scripted tool loop. */
 export function toolResults(body: string): number {
   return body.split('"function_call_output"').length - 1
 }
 
-/** Pi's compaction asks the model to summarize the conversation. */
 export function isSummaryRequest(body: string): boolean {
   return body.includes('The messages above are a conversation to summarize')
 }
 
-/** Requests of the memory agent carry its system prompt. */
 export function isMemoryAgentRequest(body: string): boolean {
   return body.includes('You keep the long-term memory of the Kodama agents')
 }

@@ -29,7 +29,6 @@
     fieldControlAttributes(field, { id, 'aria-describedby': describedBy }),
   )
 
-  /** The filled share of the track, which WebKit cannot read from the input itself. */
   const progress = $derived(max > min ? ((value - min) / (max - min)) * 100 : 0)
 
   const track = cn(
@@ -44,14 +43,6 @@
   )
 </script>
 
-<!--
-  A native range input with the design's track and thumb (slider guide): the browser keeps the
-  keyboard, pointer, and touch handling. The fill is passed as --slider-progress, since typed
-  attr() is not in every browser. Show the value in text beside it, and set aria-valuetext when
-  the number needs a unit. The track is 4px and fills with primary up to the thumb, a 16px thumb
-  with a primary ring; the 24px box (40px on touch screens) is the interaction area. Forced colors
-  mode removes the gradient fill, so the track is drawn in the text color there.
--->
 <input
   bind:this={ref}
   bind:value

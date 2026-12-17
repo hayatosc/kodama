@@ -5,7 +5,6 @@ export async function setConfirmation(panel: Locator, permission: 'standard' | '
   const choice = panel.getByRole('radio', { name })
   await expect(choice).toBeEnabled()
   if (await choice.isChecked()) return
-  // The draft changes synchronously, but closing the page can discard a debounced save.
   const saved = panel
     .page()
     .waitForResponse((response) => new URL(response.url()).pathname.endsWith('/saveSettings'))

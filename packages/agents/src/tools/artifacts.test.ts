@@ -1,4 +1,3 @@
-/** Literal text artifacts through real tools, with bounded output and owner-local admission. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'

@@ -1,35 +1,24 @@
-/**
- * Model-facing `create_agent`: the operator asks an agent in chat to create another agent, and
- * approves the exact request on the approval card before it runs.
- *
- * @see docs/agents.md — Creating agents from chat
- * @module
- */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import type { AgentPermissions } from '../protocol.ts'
 
-/** Validated arguments passed to `create_agent`. */
 export interface CreateAgentInput {
   displayName: string
   slug?: string
   systemPrompt?: string
   model?: { provider: string; modelId: string }
   permissions?: AgentPermissions
-  /** Accepted for older calls only; it cannot extend a permission preset. */
   extraTools?: string[]
 }
 
-/** Agent-bound creation supplied at harness construction; returns the new registry row as JSON. */
 export type CreateAgentCall = (
   input: CreateAgentInput,
   api: ToolExecutionApi,
   context: Context,
 ) => Promise<string>
 
-/** Define `create_agent`; without a bound call it reports that creation is unavailable here. */
 export function createCreateAgentTool(call?: CreateAgentCall) {
   return defineTool({
     name: 'create_agent',

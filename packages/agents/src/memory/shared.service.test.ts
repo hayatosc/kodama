@@ -29,7 +29,6 @@ import {
   updateSettings,
 } from '../testing/management.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
@@ -137,7 +136,6 @@ describe('overrides', () => {
     })
     const removed = await updateSettings(agent, { sharedSpaces: [] })
     expect(removed.apply.state).toBe('applied')
-    // Commit the desired version in D1 without pushing it to the already-open owner.
     await runBatch(
       management,
       writeVersionStatements(
@@ -298,7 +296,6 @@ describe('shared writes', () => {
       sourceIds: [await fact(content), await fact(content)],
     }
 
-    // An agent's consolidation brings records several agents keep into a space.
     const jobScope: Scope = `agent:${uuidv7()}`
     const first = await writeShared(db, ctx, input, jobScope)
     const repeat = await writeShared(db, ctx, input, jobScope)
@@ -417,7 +414,6 @@ describe('shared writes', () => {
       replaces: target,
       sourceIds: [target],
     }
-    // The same operation wins after the source read but before the replacement target read.
     afterNextMemoryRecordsRead(db, async () => {
       expect(await writeShared(db, ctx, input, `shared:${space}`)).toMatchObject({
         status: 'applied',

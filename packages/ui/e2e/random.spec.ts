@@ -1,21 +1,3 @@
-/**
- * Browser end-to-end chaos: seeded random journeys through the real UI against the real agents
- * Worker. Model calls go to the local fake provider by default (deterministic latency/failure
- * control, CI-safe), or to the real OpenAI API when `KODAMA_E2E_OPENAI_KEY` is set. Operations
- * mix chat sends (plain, markdown, multiline, long), steer/follow-up sends while running, stop,
- * pause/resume from settings, page reloads, settings/profile tours, and viewport changes; in
- * fake mode each send first sets a PRNG-drawn provider delay so running-state branches are
- * actually exercised. After every operation the journey asserts the properties that must hold
- * for every sequence — no page errors, the composer state matches the lifecycle, no
- * connection-error screen — and stops at the first violation, printing the seed and operation
- * history. At the end every placed marker must have been received by the provider and answered
- * with an echo of it (fake mode), every sent marker must be in history exactly once
- * (queued-but-unplaced input withdrawn by stop/pause excepted), and no provider error may be
- * surfaced. `KODAMA_E2E_SEEDS` / `KODAMA_E2E_OPS` select seeds and journey lengths; this file
- * boots its own fresh installation (its own stack state), so single-file runs match full runs.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -32,7 +14,6 @@ import {
 const REAL_KEY = process.env.KODAMA_E2E_OPENAI_KEY
 const DEBUG = !!process.env.KODAMA_E2E_DEBUG
 
-/** Seeds from `KODAMA_E2E_SEEDS` (comma-separated) or the defaults. */
 function envSeeds(raw: string | undefined): number[] {
   if (!raw) return [20261210, 777, 31337]
   const parsed = raw
@@ -49,7 +30,6 @@ const OPS_PER_SEED = (() => {
 })()
 const DELAYS = [0, 0, 900, 2_000, 3_000]
 
-/** Deterministic PRNG (mulberry32): one seed always draws the same operation sequence. */
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0
   return () => {
@@ -67,17 +47,12 @@ interface Sent {
   marker: string
   plain: boolean
   intent: Intent
-  /** Sent while a run was in progress, so it queued behind that run (steer/follow-up). */
   queuedWhileRunning: boolean
-  /** Its user pill is in the transcript (placed), as opposed to only in the composer queue. */
   placed: boolean
-  /** A completed provider call echoed this marker (fake mode). */
   answered: boolean
-  /** Its turn was stopped/paused before answering, so no echo is expected. */
   interrupted: boolean
 }
 
-/** Running-state operations by client intent, plus fake-call-classified counts, across seeds. */
 const runningOps = {
   steer: 0,
   followUp: 0,
@@ -86,7 +61,6 @@ const runningOps = {
   classifiedFollowUp: 0,
 }
 
-/** The aggregate running-state assertion only applies to the default seed set. */
 const IS_DEFAULT_RUN = !process.env.KODAMA_E2E_SEEDS && !process.env.KODAMA_E2E_OPS
 
 test.describe.serial('ランダムな操作列でも壊れないこと', () => {
@@ -140,7 +114,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
 
       const composer = () => page.getByLabel(/にメッセージ/)
 
-      /** Refresh answered flags from the fake provider's call log (fake mode only). */
       const refreshAnswered = async (): Promise<void> => {
         if (REAL_KEY) return
         const calls = (await fakeState().catch(() => null))?.calls ?? []
@@ -157,7 +130,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         }
       }
 
-      /** Placed-but-unanswered turns interrupted by stop/pause legitimately never echo. */
       const markInterrupted = async (): Promise<void> => {
         for (const entry of sent) {
           if (!entry.placed && (await userPillCount(page, entry.marker)) >= 1) {
@@ -170,7 +142,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         }
       }
 
-      /** Queued-but-unplaced input is withdrawn by stop/pause; placed input stays in history. */
       const dropWithdrawn = () => {
         for (let i = sent.length - 1; i >= 0; i -= 1) {
           const entry = sent[i]
@@ -186,8 +157,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         }
         await refreshAnswered()
         if (pageErrors.length > 0) fail(`${where}: page errors: ${pageErrors.join(' | ')}`)
-        // Lifecycle changes reach the composer through the subscription stream, so allow a
-        // short settle window instead of judging the first paint after the toggle.
         const usable = await expect
           .poll(
             async () =>
@@ -239,8 +208,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         if (running && rand() < 0.5) {
           log(`send-tab ${marker}`)
           await composer().press('Tab')
-          // Tab queues only while the run is still going; if it just finished, the keypress
-          // moved focus instead. Fall back to the send button rather than losing the message.
           if ((await composer().inputValue()) !== '') {
             log(`send-tab-fallback ${marker}`)
             await page.getByRole('button', { name: '送信' }).click()
@@ -280,12 +247,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         if (!appeared) fail(`sent marker never appeared: ${marker}`)
       }
 
-      /**
-       * Deterministic steer/follow-up exercise (fake mode): a tool turn held open by fake
-       * latency, a steer queued into it, and a follow-up queued behind it. Classification by
-       * the fake's call log then proves steer joined the tool turn and follow-up started the
-       * next run, per the contract in docs/agents.md.
-       */
       const toolSteer = async (): Promise<void> => {
         log('tool-steer')
         await fakeControl({ delayMs: 2_500 })
@@ -364,11 +325,8 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           })
         }
         await fakeControl({ delayMs: 0 })
-        // Let the tool turn and both queued messages drain before the stop exercise, so the
-        // stop below only ever interrupts its own fresh turn.
         await waitIdle(page, 30_000).catch(() => fail('tool-steer drain never went idle'))
 
-        // Deterministic stop-while-running: a slow fresh turn stopped mid-flight.
         counter += 1
         const markerD = `e2e-${seed}-m${counter}`
         await fakeControl({ delayMs: 3_000 })
@@ -497,7 +455,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           else {
             log('viewport')
             await page.setViewportSize({ width: 390, height: 844 })
-            // At phone width the workspace opens on the agent list; tap the row to the conversation.
             const row = page.getByRole('button', { name: /Kodama/ }).first()
             if (await row.isVisible().catch(() => false)) await row.click()
             if (paused) {
@@ -550,9 +507,6 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
               continue
             }
             if (entry.interrupted || !entry.answered) continue
-            // Classify by what the provider actually saw: a steer that joined the current
-            // tool turn is first answered by the call right after a tool call; a follow-up
-            // starts its own run after a text answer, per docs/agents.md.
             const firstIndex = completed.findIndex((call) =>
               call.userTexts.some((text) => text.includes(entry.marker)),
             )

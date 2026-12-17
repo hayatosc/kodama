@@ -1,9 +1,3 @@
-/**
- * Apply SQL migrations to the same local D1 storage used by the Vite dev Worker.
- * No Cloudflare account, remote database ID, or network database access is involved.
- *
- * @module
- */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Miniflare } from 'miniflare'
@@ -11,7 +5,6 @@ import { splitSqlStatements } from '../src/lib/reylo.ts'
 
 const root = resolve(import.meta.dirname, '..')
 
-/** Open local D1 with Vite's persistence root and binding-name fallback IDs. */
 export function localDatabases(persistencePath = `${root}/.wrangler/state/v3`): Miniflare {
   return new Miniflare({
     resourcePersistencePath: persistencePath,
@@ -59,7 +52,6 @@ async function applySqlMigrations(db: D1Database, folder: string): Promise<void>
   }
 }
 
-/** Apply both databases' pending migrations; repeated runs preserve existing data. */
 export async function migrateLocal(persistencePath?: string): Promise<void> {
   const runtime = localDatabases(persistencePath)
   try {

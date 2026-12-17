@@ -92,12 +92,10 @@
     consistency: ShieldCheck,
   }
 
-  /** The `md` breakpoint, from which the navigation and a section sit side by side. */
   const wide = new MediaQuery('min-width: 48rem')
 
   const route = $derived(parseSettingsHash(page.url.hash))
   const open = $derived(route !== undefined)
-  /** The place last open, kept while the dialog plays its closing transition. */
   let last: SettingsRoute | undefined = $state.raw()
   watch(
     () => route,
@@ -105,14 +103,11 @@
       if (next) last = next
     },
   )
-  /** Where the dialog is; nothing is read before it first opens. */
   const place = $derived(route ?? last)
-  /** The section on screen; side by side, the first one stands in for none. */
   const section = $derived(place?.section ?? (wide.current ? SECTIONS[0] : undefined))
   const agentId = $derived(place?.section === 'agents' ? place.agentId : undefined)
   const titleId = $props.id()
 
-  // Forward can restore the mounted editor before a flushed workspace save has finished.
   const registry = $derived(
     open ? registryRevision(workspaceSaves, observedAgents ?? []) : undefined,
   )
@@ -143,13 +138,11 @@
     },
   )
 
-  // Native confirmations have their own top-layer entries even when their parent closes.
   const closeNestedDialogs: Attachment<HTMLDialogElement> = (element) => {
     if (open) return
     for (const nested of element.querySelectorAll<HTMLDialogElement>('dialog[open]')) nested.close()
   }
 
-  /** Move within the dialog; the history entry is replaced, so Back leaves the dialog. */
   function show(next: SettingsRoute): void {
     void goto(resolve(`/${settingsHash(next)}`), {
       reset: false,
@@ -159,7 +152,6 @@
     })
   }
 
-  /** Close: back to the entry that opened the dialog, or drop the fragment of a direct link. */
   function close(): void {
     if (page.state.settingsOpened) {
       history.back()
@@ -174,13 +166,6 @@
   )
 </script>
 
-<!--
-  The operator's settings in one modal over the workspace: navigation on the start side and the
-  chosen section beside it, which scrolls by itself. On a phone the dialog fills the screen and
-  shows one of the two at a time: the navigation, or a section under a back button. The URL
-  fragment holds the place, so Back closes the dialog and a link opens it there. Toasts about
-  work done here appear in the dialog's own Toaster.
--->
 <Dialog.Root
   bind:open={
     () => open,
@@ -259,7 +244,6 @@
       <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
         {#if place}
           {#if agentId}
-            <!-- A view per agent, so no draft of one agent's settings or name reaches another. -->
             {#key agentId}
               <AgentDetail
                 {agentId}

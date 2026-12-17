@@ -15,13 +15,10 @@
     },
   })
 
-  /** One swatch: the token, the class to write, and where it belongs. */
   type Swatch = { token: string; usage: string; use: string }
 
-  /** A group of related tokens with the rule that governs them. */
   type Group = { title: string; rule: string; swatches: Swatch[] }
 
-  /** Working-agent colors share one description; only their names differ. */
   const agentHues = [
     'orange',
     'yellow',

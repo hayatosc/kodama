@@ -1,4 +1,3 @@
-/** Reservation tools and alarms through real RPC, Pi execution and SQLite persistence. @module */
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -483,7 +482,6 @@ describe('scheduled dispatch and receipts', () => {
       })
       expect(admit).not.toHaveBeenCalled()
       expect(listAllNotifications(local.sql)).toEqual([])
-      // Exhaust confirmed pre-admission failures; only the final transition produces a notice.
       updateScheduledOccurrencesAttemptsRetry(local.sql, {
         attempts: 4,
         retryAt: Date.now() - 1,
@@ -722,7 +720,6 @@ describe('scheduled dispatch and receipts', () => {
     const task = await due(id)
     await wake(id)
     await waitForScheduledRun(id, task.id, task.rule.start)
-    // Simulate a crash after Pi committed acceptance but before the domain receipt persisted.
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
       updateResetScheduledOccurrencesDispatching(local.sql, { retryAt: Date.now() - 1000 })
@@ -887,7 +884,6 @@ describe('scheduled dispatch and receipts', () => {
       },
     ])
 
-    // Hop 5 execution can edit instruction on a follow-up, but cannot schedule or reschedule to hop 6.
     if (!followup) throw new Error('Missing follow-up task')
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
@@ -1147,7 +1143,6 @@ describe('scheduled dispatch and receipts', () => {
       const task = await due(id)
       await wake(id)
 
-      // Busy session must defer without cancelling the active turn or resetting mid-turn.
       expect((await rows(id)).tasks[0]?.latest).toMatchObject({
         state: 'dispatching',
         attempts: 0,

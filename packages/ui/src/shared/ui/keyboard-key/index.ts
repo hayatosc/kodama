@@ -1,11 +1,4 @@
-/**
- * KeyboardKey (shadcn-svelte's Kbd): a key, and a group of keys pressed together.
- *
- * @module
- */
-
 import Root from './KeyboardKey.svelte'
 import Group from './KeyboardKeyGroup.svelte'
 
-/** A key (`KeyboardKey.Root`), and the keys of one combination (`KeyboardKey.Group`). */
 export { Root, Group }

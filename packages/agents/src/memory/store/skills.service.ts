@@ -1,11 +1,3 @@
-/**
- * Skills service: procedures the memory agent writes for one agent, one D1 row each with its body,
- * so a write is one batch that either happens or does not.
- *
- * @see docs/memory.md — Skills
- *
- * @module
- */
 import { errorText } from '../../lib/errors.ts'
 import { checkedSkill, SKILL_ARCHIVE_DAYS, SKILL_LIST_LIMIT } from '../skills.ts'
 import type { SkillWrite, VisibleSkill } from '../skills.ts'
@@ -42,7 +34,6 @@ import type {
 export { listSkills, readSkill, SKILL_STATUSES }
 export type { Skill, SkillStatus }
 
-/** Skills archived per consolidation, to keep the step small. */
 const CURATE_BATCH = 200
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -50,20 +41,11 @@ function skillKey(agentId: string, name: string): string {
   return `${agentId}/${name}`
 }
 
-/**
- * The active skills an agent sees: selects up to `SKILL_LIST_LIMIT` most recently used or written
- * skills, then sorts them deterministically by name so usage timestamps do not churn prompt cache.
- */
 export async function visibleSkills(db: MemoryDb, agentId: string): Promise<VisibleSkill[]> {
   const rows = await listVisibleSkillRows(db, agentId, SKILL_LIST_LIMIT)
   return rows.sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/**
- * The body of an active skill, counting one use.
- *
- * @returns The body, or undefined when the agent has no active skill of that name.
- */
 export function useSkill(
   db: MemoryDb,
   agentId: string,
@@ -73,16 +55,6 @@ export function useSkill(
   return incrementSkillUse(db, { agentId, name, lastUsedAt: now })
 }
 
-/**
- * Create a skill, or overwrite it at the revision the writer read, as one operation.
- *
- * @returns `conflict` when the skill changed since it was read, or is missing; a repeat of the same
- * operation returns the first result.
- * @throws {@link TypeError} When the name, description, or body breaks its limits.
- *
- * @remarks
- * The ledger keeps the previous body, so an earlier version can be restored by writing it again.
- */
 export function writeSkill(
   db: MemoryDb,
   context: OperationContext,
@@ -158,11 +130,6 @@ function skillStatusPlan(db: MemoryDb, context: OperationContext, target: SkillS
   return { result, statements, claim: { target: 'skill', id: key } }
 }
 
-/**
- * Archive a skill, or restore an archived one, at the revision the writer read.
- *
- * @returns `conflict` when the skill changed since it was read.
- */
 export function setSkillStatus(
   db: MemoryDb,
   context: OperationContext,
@@ -178,12 +145,6 @@ export function setSkillStatus(
   })
 }
 
-/**
- * Archive active skills neither used nor written for {@link SKILL_ARCHIVE_DAYS}; they can be
- * restored.
- *
- * @returns How many were archived in this call, at most 200.
- */
 export async function curateSkills(db: MemoryDb, runId: string, now: number): Promise<number> {
   const before = now - SKILL_ARCHIVE_DAYS * DAY_MS
   const rows = await listStaleSkills(db, before, CURATE_BATCH)

@@ -1,4 +1,3 @@
-/** Open a real Pi harness on an otherwise passive test object's SQLite. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -9,7 +8,6 @@ import { createAgentOptions } from '../agent/config.ts'
 import { testCredentialStore } from './credentials.ts'
 import { newAgentId } from './management.ts'
 
-/** Keep the object's own harness passive; submit only through the supplied harness. */
 export async function withHarness<T>(
   settings: HarnessOptions['settings'],
   run: (harness: Harness, state: DurableObjectState) => Promise<T>,

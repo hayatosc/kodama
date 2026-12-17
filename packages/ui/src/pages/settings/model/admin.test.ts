@@ -140,7 +140,6 @@ describe('olderHistoryBefore', () => {
 describe('olderHistoryCursors', () => {
   const versions = (from: number, to: number) =>
     Array.from({ length: from - to + 1 }, (_, index) => ({ version: from - index }))
-  // The server's pages: up to HISTORY_PAGE versions below `before`.
   const read = (before: number) => versions(before - 1, Math.max(1, before - HISTORY_PAGE))
 
   it('keeps every version once a new one moves the first page on', () => {
@@ -228,7 +227,6 @@ describe('usageAmount', () => {
 
 describe('slugs', () => {
   it('accepts what AgentService accepts', () => {
-    // UUID-shaped but not a valid UUID (version 0), so AgentService accepts it.
     for (const slug of [
       'research',
       '123-bot',
@@ -283,7 +281,6 @@ describe('credentialNumbers', () => {
       row('019abf00-0000-7000-8000-0000000000c3', 'openai', 30),
       row('019abf00-0000-7000-8000-0000000000c1', 'openai', 10),
       row('019abf00-0000-7000-8000-0000000000c4', 'xai', 20),
-      // Registered in the same millisecond as the first: the ID orders them.
       row('019abf00-0000-7000-8000-0000000000c2', 'openai', 10),
     ])
     expect(Object.fromEntries(numbers)).toEqual({
@@ -340,7 +337,6 @@ describe('latestOnly', () => {
     const reads = latestOnly()
     const first = reads.start()
     const second = reads.start()
-    // The first read finishing after the second opening must not apply.
     expect(reads.isLatest(first)).toBe(false)
     expect(reads.isLatest(second)).toBe(true)
   })

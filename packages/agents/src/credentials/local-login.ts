@@ -1,16 +1,13 @@
-/** Node-only credential intake; never imported by the Worker or persisted to auth.json. @module */
 import { InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import type { AuthInteraction } from '@earendil-works/pi-ai'
 import { createAgentModels } from '../control-plane/models.ts'
 
-/** Prepare write-only API-key registration without embedding key values in failures. */
 export function apiKeyRegistration(provider: string, requestId: string, input: string): string {
   const secret = input.trim()
   if (!secret) throw new Error('No API key supplied; use stdin or --key-from-env ENV_NAME')
   return JSON.stringify({ provider, requestId, kind: 'api_key', secret })
 }
 
-/** Classify only fixed SDK messages and allowlisted OAuth errors, never their secret-bearing text. */
 function failureCategory(error: unknown): string {
   if (!(error instanceof Error)) return 'unknown'
   const known: Record<string, string> = {
@@ -50,9 +47,7 @@ function failureCategory(error: unknown): string {
         )
           code = candidate
       }
-    } catch {
-      /* Provider bodies are untrusted and must not be echoed. */
-    }
+    } catch {}
     return `http_${http[1]}_${code}`
   }
   if (error.message.startsWith('ChatGPT authorization failed:')) return 'authorization_rejected'
@@ -64,7 +59,6 @@ function failureCategory(error: unknown): string {
   return 'unknown'
 }
 
-/** Run Pi's ChatGPT flow with an ephemeral store; return only a write-only registration body. */
 export async function loginRegistration(
   installId: string,
   requestId: string,

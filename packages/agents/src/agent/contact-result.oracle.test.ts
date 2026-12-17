@@ -1,7 +1,3 @@
-/**
- * Code-point walk oracle for UTF-8 truncation of a contact result.
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { MAX_CONTACT_RESULT_BYTES } from '../extensions.ts'
 import { boundedContactResult } from './contact.service.ts'
@@ -9,7 +5,6 @@ import { boundedContactResult } from './contact.service.ts'
 const max = MAX_CONTACT_RESULT_BYTES
 const encoder = new TextEncoder()
 
-/** Keep a code point only when its UTF-8 encoding still fits in `maxBytes`. */
 function walk(text: string, maxBytes: number): string {
   let out = ''
   let used = 0

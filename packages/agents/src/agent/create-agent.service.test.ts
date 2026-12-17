@@ -1,9 +1,3 @@
-/**
- * `create_agent` through a real agent: approval by default, the creator's model, the provider's
- * credential, and the audit row naming the creator.
- *
- * @module
- */
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
@@ -296,7 +290,6 @@ describe('create_agent', () => {
   it('returns the agent a task already created even after its provider lost the credential', async () => {
     const id = await newAgentId()
     const { settings } = await exports.default.getConfig(id)
-    // A provider no shared test credential uses, so revoking it leaves the other tests alone.
     const { credentialId } = await exports.default.putCredential({
       requestId: `create-google-${id}`,
       provider: 'google',

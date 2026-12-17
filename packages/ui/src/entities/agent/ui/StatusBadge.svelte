@@ -10,9 +10,7 @@
     class: className,
   }: {
     status: RunState
-    /** Replaces the state's word, such as 「返事待ち」 for an unanswered submission. */
     label?: string
-    /** Only the dot, for list rows; the word is still read by screen readers. */
     dotOnly?: boolean
     class?: string
   } = $props()
@@ -29,11 +27,6 @@
     archived: 'neutral',
   }
 
-  /**
-   * The dot's color and shape: filled for live, running, error, and the finished states; a hollow
-   * circle while queued; a hollow square while paused. The shape and the word always come with
-   * the color, so no state is told by color alone.
-   */
   const dotVariants = variants({
     base: 'size-2 shrink-0 rounded-full border border-transparent',
     variants: {
@@ -50,12 +43,6 @@
   })
 </script>
 
-<!--
-  A dot and a word. Pane headings and the profile panel show the
-  badge; list rows show the dot alone, with the word kept for screen readers. The running dot
-  blinks, and holds still under a reduced-motion request. Filled dots carry a transparent border,
-  which forced colors mode draws, so every dot keeps its shape there.
--->
 {#snippet dot()}
   <span data-status={status} class={dotVariants({ status })} aria-hidden="true"></span>
 {/snippet}

@@ -62,7 +62,6 @@ describe('agent settings schema', () => {
       [{ ...valid, tools: ['current_time', 'current_time'] }, 'unique'],
       [{ ...valid, memoryPolicy: { extract: true } }, 'memoryPolicy'],
       [{ ...valid, budget: { dailyUsd: 5, onExceed: 'refuse' } }, 'schemaVersion'],
-      // Agents name a provider only; the provider's credential is not part of the settings.
       [{ ...valid, credentials: { primary: { openai: credentialId } } }, 'schemaVersion'],
       [{ ...valid, toolPolicy: { current_time: 'maybe' } }, 'allow, ask, auto, or deny'],
       [{ ...valid, labels: ['Team A'] }, 'Labels'],
@@ -95,7 +94,6 @@ describe('agent configuration', () => {
       thinkingLevel: 'low',
       tools: ['current_time'],
     })
-    // Either this push applies it, or the object, opening for the push, caught up first.
     expect(written).toMatchObject({ version: 2, apply: { appliedVersion: 2 } })
     const other = await newAgentId()
     expect(await env.AGENTS.getByName(other).getConfig()).toMatchObject({
@@ -119,7 +117,6 @@ describe('agent configuration', () => {
     await updateSettings(agentId, { tools: [], systemPrompt: '' })
     await exports.default.sendMessage(agentId, { requestId: 'disabled', content: 'Again' })
     await waitForAnswer(agentId, 'disabled')
-    // Deselecting every configurable tool leaves only the long-term memory tools.
     expect(requestBody(1)).not.toContain('current_time')
     expect(requestBody(1)).toContain('memory_search')
     expect(requestBody(1)).toContain('remember')

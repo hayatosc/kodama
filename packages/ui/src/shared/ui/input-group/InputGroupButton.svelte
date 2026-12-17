@@ -11,7 +11,6 @@
   }: ButtonProps = $props()
 </script>
 
-<!-- A button inside the group, such as clear or send; an icon-only one needs an aria-label. -->
 <Button
   bind:ref
   data-slot="input-group-button"

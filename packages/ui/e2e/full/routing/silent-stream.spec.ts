@@ -11,7 +11,6 @@ test('an accepted message on a silent stream recovers without resubmission', asy
   await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
   await waitTranscriptLoaded(page)
   await waitIdle(page)
-  // Keep the first connection open after its snapshot, but suppress every later agent frame.
   await page.addInitScript(() => {
     const NativeSource = window.EventSource
     let first = true

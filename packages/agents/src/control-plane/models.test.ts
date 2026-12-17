@@ -1,4 +1,3 @@
-/** Provider authentication never reads ambient keys and uses only the explicit store. @module */
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import workerConfig from '../../cloudflare.config.ts'
 import {

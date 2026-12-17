@@ -18,7 +18,6 @@
   )
 </script>
 
-<!-- An <option>. Keep its text meaningful alone: the system menu shows only the text. -->
 <option bind:this={ref} data-slot="select-item" class={cn(option, className)} {...restProps}>
   {@render children?.()}
 </option>

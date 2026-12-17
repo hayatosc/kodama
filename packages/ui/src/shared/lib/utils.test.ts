@@ -1,8 +1,3 @@
-/**
- * Tests for `cn` conflict resolution on custom theme tokens and `variants` selection/merging.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { cn, variants } from './utils.js'
 

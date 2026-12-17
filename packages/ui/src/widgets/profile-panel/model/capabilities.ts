@@ -49,7 +49,6 @@ export function capabilityRows(tools: AgentTool[]) {
 type Confirmation = (typeof CONFIRMATIONS)[number]['value']
 
 function policyFor(tool: AgentTool, choice: Confirmation): ToolPolicy {
-  // Older Workers do not advertise a preset. Use risk classification rather than unrestricted access.
   return choice === 'standard' ? (tool.standardPolicy ?? 'auto') : choice
 }
 
@@ -81,7 +80,6 @@ export function toggleCapability(
   const policy = confirmation(tools) ?? 'standard'
   return tools.map((tool) => {
     if (tool.external || !names.includes(tool.name)) return tool
-    // An explicit switch-on restores a denied member; changing confirmation alone never does.
     return {
       ...tool,
       enabled,

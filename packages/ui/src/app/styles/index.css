@@ -1,5 +1,3 @@
-/* Kodama UI — Tailwind CSS v4 wired to the design tokens. */
-/* kiso.css replaces Tailwind Preflight as the reset. All layered imports stay below utilities. */
 @layer theme, base, components, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
@@ -10,7 +8,6 @@
 @import 'gen-interface-jp/display-600.css';
 @import '@fontsource/geist-mono/400.css';
 @import '@fontsource/geist-mono/600.css';
-/* In the base layer so utilities still override the type-* classes it declares. */
 @import '../../shared/styles/tokens.css' layer(base);
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
@@ -22,7 +19,6 @@
 @custom-variant shown (&:is([open], :popover-open, :open):not([data-closing]));
 @custom-variant invalid (&:is(:user-invalid, [aria-invalid='true']));
 
-/* Native control pseudo-elements (separate rules so browsers never drop an unknown vendor selector). */
 @custom-variant picker (&::picker(select));
 @custom-variant checkmark (&::checkmark);
 @custom-variant webkit-track (&::-webkit-slider-runnable-track);
@@ -35,7 +31,6 @@
 @custom-variant moz-progress-bar (&::-moz-progress-bar);
 
 @theme inline {
-  /* Lock palette, fonts, weights, and shadows to design tokens. */
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
@@ -95,7 +90,6 @@
   --shadow-lg: var(--shadow-lg);
   --inset-shadow-selected: inset 2px 0 0 var(--foreground);
 
-  /* Named layout widths. */
   --container-message: 560px;
   --container-composer: 720px;
   --container-conversation: 960px;
@@ -103,11 +97,9 @@
   --spacing-sidebar: 280px;
   --spacing-panel: 320px;
 
-  /* Default motion for interactive state transitions: 120ms ease-out. */
   --default-transition-duration: 120ms;
   --default-transition-timing-function: ease-out;
 
-  /* Blink stops after 3 cycles (4.8s < 5s for WCAG 2.2.2); running/typing/caret run while active. */
   --animate-blink: blink 1.6s ease-in-out 3;
   --animate-running: blink 1.6s ease-in-out infinite;
   --animate-typing: blink 1.2s ease-in-out infinite;
@@ -140,7 +132,6 @@
   }
 }
 
-/* Utilities for CSS platform features Tailwind v4 does not include out of the box. */
 @utility position-area-below-start {
   position-area: block-end span-inline-end;
 }
@@ -232,7 +223,6 @@
     interest-delay-end: 0.2s;
   }
 
-  /* Lucide icons default to 16px; utilities override via zero specificity. */
   :where(.lucide) {
     inline-size: 1rem;
     block-size: 1rem;
@@ -240,7 +230,6 @@
     pointer-events: none;
   }
 
-  /* The margin matches the ring's reach, so focusing a control near a scroll container's edge scrolls the whole ring into view. */
   :where(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex='-1'])) {
     scroll-margin: 4px;
     &:focus-visible {

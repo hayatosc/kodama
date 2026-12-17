@@ -24,10 +24,6 @@
   }
 </script>
 
-<!--
-  A native button with aria-pressed, for a setting that stays on or off, such as bold. Its label
-  never changes with the state; an action that runs once is a Button.
--->
 <button
   bind:this={ref}
   type="button"

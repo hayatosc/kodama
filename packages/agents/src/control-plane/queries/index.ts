@@ -1,8 +1,3 @@
-/**
- * Barrel of typed Reylo SQL queries for `control-plane`.
- *
- * @module
- */
 import deleteAgentWriteFence from './delete_agent_write_fence.sql'
 import deleteConsistencyCursor from './delete_consistency_cursor.sql'
 import deletePurgeConfigVersions from './delete_purge_config_versions.sql'
@@ -75,7 +70,6 @@ import updateReportAppliedVersion from './update_report_applied_version.sql'
 import updateStopAttempted from './update_stop_attempted.sql'
 import updateUsageIngestion from './update_usage_ingestion.sql'
 
-/** Typed SQL queries owned by `control-plane`. */
 export const queries = {
   deleteAgentWriteFence,
   deleteConsistencyCursor,

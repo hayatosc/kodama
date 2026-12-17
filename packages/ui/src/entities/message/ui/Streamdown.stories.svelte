@@ -18,7 +18,6 @@
     },
   })
 
-  /** A reply using every element Streamdown draws. */
   const reply = [
     '### アラームの基本',
     '',
@@ -52,8 +51,6 @@
     '止めるには <kbd>Ctrl</kbd> + <kbd>C</kbd>、詳しくは ~~README~~ https://developers.cloudflare.com を見てください。',
   ].join('\n')
 
-  /** Raw HTML with a script, a handler, and a javascript: link, which sanitizing removes. */
-  // The tag name is apart so this file's own script element does not end at it.
   const script = 'script'
   const unsafe = [
     '<details><summary>詳細</summary>',
@@ -67,7 +64,6 @@
     '[危ないリンク](javascript:alert(1))',
   ].join('\n')
 
-  /** Text cut off mid-stream, each shown as written and as Streamdown draws it. */
   const cutOff = [
     { label: '閉じていない太字', text: 'アラームは **1 オブジェクトにつき' },
     { label: '閉じていないコード', text: '`setAlarm(' },
@@ -86,10 +82,6 @@
 
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-  /**
-   * Streams the reply a few characters at a time, as `message_update` deltas arrive, then shows it
-   * finished for a moment and starts over. Under reduced motion it shows the finished reply.
-   */
   function play(): () => void {
     let stopped = false
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {

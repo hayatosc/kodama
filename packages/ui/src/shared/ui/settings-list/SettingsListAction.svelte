@@ -14,25 +14,16 @@
     onconfirm,
     class: className,
   }: {
-    /** What the row does, such as 「エージェントをアーカイブ」. */
     label: string
-    /** At the right edge; a trash can by default. */
     icon?: Component
-    /** The confirmation's question, such as 「writer をアーカイブしますか？」. */
     title: string
-    /** What happens, and whether it can be undone. */
     description: string
-    /** The confirming button's label, such as 「アーカイブ」. */
     confirmLabel: string
     onconfirm: () => void
     class?: string
   } = $props()
 </script>
 
-<!--
-  A destructive action, at the end of the card: destructive text with an icon at the right edge.
-  It never acts at once; it asks first in an alert dialog, whose destructive button confirms.
--->
 <AlertDialog.Root>
   <AlertDialog.Trigger
     variant="ghost"

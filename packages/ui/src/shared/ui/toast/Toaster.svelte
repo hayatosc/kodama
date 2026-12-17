@@ -17,16 +17,12 @@
     class: className,
     ...restProps
   }: WithElementRef<Omit<HTMLAttributes<HTMLElement>, 'popover' | 'children'>> & {
-    /** The region's name, by which screen reader users find it. */
     label?: string
-    /** Each close button's accessible name. */
     closeLabel?: string
   } = $props()
 
   const shown = $derived(listToasts().filter((item) => item.host !== null && item.host === ref))
 
-  // Opening can throw while a dialog is still entering the top layer. Retry once on the next
-  // frame; otherwise the region stays closed and the toast is hidden from queries.
   const syncPopover: Attachment<HTMLElement> = (element) => {
     const hasToasts = shown.length > 0
     if (!element.isConnected) return
@@ -45,9 +41,7 @@
         frame = undefined
         try {
           open()
-        } catch {
-          // The region stays closed. The next toast run tries again.
-        }
+        } catch {}
       })
     }
     return () => {
@@ -56,17 +50,12 @@
   }
 
   const releaseOnDialogClose: Attachment<HTMLElement> = () => {
-    // `close` does not bubble, so listen in the capture phase.
     const onClose = (event: Event): void => {
       if (event.target instanceof HTMLDialogElement) rehostToasts()
     }
     return on(document, 'close', onClose, { capture: true })
   }
 
-  /**
-   * Dismisses a toast itself after its duration, paused while it has focus or the pointer, so
-   * nobody loses a toast they are reading or about to operate.
-   */
   function autoDismiss(item: Toast): Attachment<HTMLLIElement> {
     return (element) => {
       const duration = item.duration
@@ -92,10 +81,6 @@
     }
   }
 
-  /**
-   * Closes a toast. If it had focus, focus moves to the next toast (or the previous one), and
-   * after the last toast back to where it was when the toast appeared.
-   */
   async function close(item: Toast, element: HTMLElement | null): Promise<void> {
     const hadFocus = element?.contains(document.activeElement) ?? false
     const others = shown.filter((other) => other.id !== item.id && !other.closing)
@@ -122,11 +107,6 @@
   )
 </script>
 
-<!--
-  The one place toasts appear: a named region (persistent-toast-notifications) in a manual
-  popover, so it sits in the top layer and nothing closes it but its own buttons. Toasts are
-  announced with ariaNotify when they appear and never take focus; Tab reaches their buttons.
--->
 <section
   bind:this={ref}
   popover="manual"

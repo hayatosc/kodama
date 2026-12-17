@@ -19,12 +19,6 @@
   const inGroup = isInItemGroup()
 </script>
 
-<!--
-  A row: media, a title and description, and actions at the end. Inside an Item.Group it is an
-  <li>. To make the whole row a link or a button, put the link in the title and stretch it over
-  the row with `after:absolute after:inset-0` (the card guide's stretched link); actions stay
-  above it.
--->
 <svelte:element
   this={inGroup ? 'li' : 'div'}
   bind:this={ref}

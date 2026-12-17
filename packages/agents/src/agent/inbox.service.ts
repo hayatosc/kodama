@@ -1,10 +1,3 @@
-/**
- * Alarm-driven event inbox dispatcher: drains queued events, coalesces bursts, isolates
- * `sessionMode: 'new'` sessions via `root.reset()` when idle, and handles `whenBusy: 'interrupt'`.
- *
- * @see docs/agents.md — Event inbox
- * @module
- */
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { InboxDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { EntryRecord, Harness, SubmissionDraft, Tx } from '@earendil-works/pi-durable'
@@ -29,33 +22,26 @@ import { submissionOf } from './runtime/views.ts'
 
 const BUSY_FOR_NEW_SESSION_MESSAGE = 'session_busy_for_new'
 
-/** Construct the sentinel error thrown inside atomic admission when `sessionMode: 'new'` finds Pi busy. */
 export function busyForNewSessionError(): Error {
   return new Error(BUSY_FOR_NEW_SESSION_MESSAGE)
 }
 
-/** Whether an error indicates `sessionMode: 'new'` deferred because Pi was not idle. */
 export function isBusyForNewSessionError(error: unknown): boolean {
   return error instanceof Error && error.message === BUSY_FOR_NEW_SESSION_MESSAGE
 }
 
-/** Options controlling atomic preemption and session isolation inside `Agent.admit`. */
 export interface AdmitOptions {
-  /** Persist any recovery fence only once Pi admission can no longer be ruled out. */
   beforeSubmit?: () => void
   expectedVersion?: number
   interrupt?: boolean
   sessionMode?: 'resume' | 'new'
-  /** Only public sends may use an inbox alias; both paths preflight new submissions. */
   directMessage?: 'public' | 'tracked'
 }
 
-/** Arm the `inbox` alarm before admitting work so a crash before dispatch still recovers. */
 export function armInbox(storage: DurableObjectStorage): Promise<void> {
   return setAlarmNoLaterThan(storage, 'inbox', Date.now() + 60_000)
 }
 
-/** Align the `inbox` alarm purpose with the earliest retry or retention deadline. */
 export async function rearmInbox(local: LocalDb, storage: DurableObjectStorage): Promise<void> {
   retainInbox(local, Date.now())
   await setAlarm(storage, 'inbox', nextInboxWake(local))
@@ -85,7 +71,6 @@ async function legacyMembership(tx: Tx, held: CoalescedInboxBatch) {
     if (!item) return 'unknown'
     return item.mode !== 'write' && item.content === held.content ? 'batch' : 'distinct'
   }
-  // A withdrawn queued input was never placed; a pruned entry was placed and may have run.
   if (prior.entry === undefined) return 'distinct'
   const entry = await tx.entry(prior.entry)
   return entry ? membershipOf(entry, held) : prior.entry
@@ -133,7 +118,6 @@ async function nextInboxBatch(
   })
 }
 
-/** Drain due queued events into Pi with coalescing, session isolation, and retry backoff. */
 export async function dispatchInbox(
   local: LocalDb,
   harness: Harness,
@@ -180,7 +164,6 @@ export async function dispatchInbox(
                 data: {
                   source: batch.primarySource,
                   count: batch.batch.length,
-                  // Only the internal decision path can mint a colon-delimited request ID.
                   ...(batch.primarySource === 'approval' &&
                   batch.batch.length === 1 &&
                   batch.batch[0]?.requestId.endsWith(':approve')

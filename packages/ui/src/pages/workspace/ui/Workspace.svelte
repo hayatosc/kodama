@@ -32,54 +32,29 @@
     now: fixedNow,
     class: className,
   }: {
-    /** Every agent `AgentService.listAgents` returns, with what the screen shows about it now. */
     agents: readonly SidebarAgent[]
-    /** The working agent the operator picked as main, a UI setting; the registry has none. */
     mainAgentId?: string
-    /** The signed-in operator, at the bottom of the list. */
     account: { name: string }
-    /**
-     * The agent on screen; choosing a row in the list sets it. Unset means the main agent, or the
-     * first working agent without one.
-     */
     currentAgentId?: string
-    /** The agent on screen as the right pane, or the details sheet, shows it. */
     profile: Omit<
       ComponentProps<typeof ProfilePanel>,
       'provider' | 'model' | 'tools' | 'sheet' | 'close' | 'tab' | 'now' | 'class'
     >
-    /**
-     * The details' editable settings. They live here, not in the panel, because the panel is
-     * rebuilt when the width moves it between the pane, the drawer, and the sheet.
-     */
     provider?: string
     model?: string
     tools?: ComponentProps<typeof ProfilePanel>['tools']
-    /** Below 1024px only one pane shows: the agent list or the conversation. */
     pane?: 'list' | 'conversation'
-    /** Whether the details drawer (sheet on a phone) is open; from 1280px it is a pane instead. */
     detailsOpen?: boolean
-    /** The Composer, told whether it sits on a phone. */
     composer: Snippet<[mobile: boolean]>
-    /** The conversation, which scrolls above the Composer. */
     children: Snippet
-    /**
-     * The operator is typing while the agent runs: its bird listens, peering over the Composer.
-     */
     peek?: boolean
-    /** Letters in the air between agents' avatars, for `contact_agent`. */
     flights?: readonly Flight[]
-    /** A letter arrived, or had nowhere on screen to fly. */
     onland?: (id: number) => void
-    /** The list's settings button, as to open the settings dialog. */
     onsettings?: () => void
-    /** The time the list and the activity are written against; mock data passes a fixed one. */
     now?: Date
-    /** Classes for the root; it fills the viewport's height (`h-dvh`) unless told otherwise. */
     class?: string
   } = $props()
 
-  /** Tailwind's `lg` and `xl`: below 1024px is a phone, from 1280px the details are a pane. */
   const phone = new MediaQuery('(width < 64rem)', false)
   const wide = new MediaQuery('(width >= 80rem)', true)
 
@@ -114,13 +89,8 @@
 
   let root: HTMLElement | undefined = $state()
   let scroller: HTMLElement | undefined
-  /** False once the operator scrolls up, until they return to the latest turn. */
   let followingLatest = $state(true)
 
-  /**
-   * Flies a letter from one agent's avatar to another's on an arc, with the Web Animations API.
-   * Without both avatars on screen, or under reduced motion, it lands at once.
-   */
   function flight(item: Flight): Attachment<HTMLElement> {
     return (letter) => {
       const avatar = (agentId: string) =>
@@ -154,7 +124,6 @@
     }
   }
 
-  /** Keep late snapshots and growing replies in view until the operator scrolls away. */
   const followLatest: Attachment<HTMLElement> = (content) => {
     const viewport = content.parentElement
     if (!viewport) return
@@ -171,7 +140,6 @@
       viewport.scrollTop = viewport.scrollHeight
       followedTop = viewport.scrollTop
     }
-    // Hidden until the snapshot is in place and scrolled, so the list does not jump into view.
     const reveal = () => {
       updatePosition()
       const ready =
@@ -180,9 +148,7 @@
       if (ready) content.classList.remove('invisible')
     }
     const onscroll = () => {
-      // Our scroll event may arrive after more content, but before its resize notification.
       if (following && viewport.scrollTop === followedTop) return
-      // scrollTop can be fractional while the other two measurements are integers.
       publish(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1)
     }
     const observer = new ResizeObserver(reveal)
@@ -219,25 +185,14 @@
   }
 </script>
 
-<!--
-  The whole screen, one layout that
-  changes with the width. From 1280px it is three panes: the agent list (280px), the
-  conversation, and the agent's details (320px). From 1024px the details fold into a drawer that
-  the info button at the top end of the conversation opens. Below 1024px one pane shows at a
-  time: the list under a 「Kodama」 heading, or the conversation under an app bar with a back
-  button, and the details open as a sheet from the bottom. The conversation has no header bar on
-  wider screens; the list's current row and the details already say who it is with.
--->
 <div
   bind:this={root}
   data-slot="workspace"
   class={cn('relative flex h-dvh overflow-hidden bg-background', className)}
 >
   {#if !phone.current}
-    <!-- `hidden lg:flex`: the server paints the wide layout, and the stylesheet hides this pane below `lg` before hydration reads the viewport. -->
     {@render list('hidden shrink-0 lg:flex')}
   {:else if pane === 'list'}
-    <!-- On a phone the list is the screen's main content. -->
     <main class="flex min-w-0 flex-1">{@render list('shrink-0')}</main>
   {/if}
 
@@ -246,11 +201,6 @@
       aria-label={`${current.displayName} との会話`}
       class="relative flex min-w-0 flex-1 flex-col"
     >
-      <!--
-        In the document at every width, and shown with CSS, so the first paint matches the
-        viewport before hydration learns it. From `lg` the header is hidden; the title below
-        stays for screen readers there and is hidden below `lg`.
-      -->
       <header class="flex h-14 shrink-0 items-center gap-2 border-b px-2 lg:hidden">
         <Button variant="ghost" size="icon" aria-label="戻る" onclick={() => (pane = 'list')}>
           <ChevronLeft aria-hidden="true" strokeWidth={1.75} />
@@ -285,7 +235,6 @@
             tabindex="0"
             class="h-full overflow-y-auto px-4 pt-4 pb-2 lg:px-10 lg:pt-12"
           >
-            <!-- At least the pane tall, so a short conversation sits on the composer instead of the top. -->
             <div
               class="invisible mx-auto flex min-h-full max-w-conversation flex-col justify-end"
               {@attach followLatest}
@@ -309,7 +258,6 @@
       {/key}
       <div class="shrink-0 px-3 pt-1 pb-safe lg:px-10 lg:pt-4">
         <div class="relative mx-auto w-full max-w-composer">
-          <!-- Behind the Composer, so only its head clears the top edge. -->
           <span
             aria-hidden="true"
             class={cn(

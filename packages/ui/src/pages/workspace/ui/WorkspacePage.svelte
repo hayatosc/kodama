@@ -75,9 +75,7 @@
 
   let { onsettingssaved }: { onsettingssaved: () => void } = $props()
 
-  /** How often the registry, visible approvals, and operations are read again. */
   const REGISTRY_REFRESH_MS = 30_000
-  /** How long the details wait after the last edit before saving it as a version. */
   const SAVE_DELAY_MS = 600
 
   const registry = workspace()
@@ -114,11 +112,6 @@
     },
   )
   const operations = $derived(readable ? agentOperations(readable) : undefined)
-  // Opening an agent acknowledges its notifications: while the registry counts unread rows for
-  // it, mark them read (exact-seq acks server-side) so the sidebar badge and bold activity rows
-  // clear on the following recount. The unread count, not the activity page, decides whether an
-  // ack is needed; in-flight calls are untracked so a failed ack retries on a later refresh
-  // instead of looping immediately.
   const ackInFlight = new SvelteSet<string>()
   watch(
     () => {
@@ -174,7 +167,6 @@
     },
   )
 
-  // Every working agent's events arrive on one stream; a new set of agents opens a new one.
   const streamKey = $derived(streamKeyOf(summaries))
   const snapshots = new SvelteSet<string>()
   let disconnected = $state(false)
@@ -198,7 +190,6 @@
           if (frame.event.type === 'snapshot') snapshots.add(frame.agentId)
           live.dispatch(frame.agentId, frame.event)
         })
-        // The browser would reconnect at a fixed pace; a stream that keeps failing backs off.
         on(opened, 'error', () => {
           opened.close()
           if (source !== opened) return
@@ -210,7 +201,7 @@
         })
       }
       recoverStream = () => {
-        if (!source) return // A failed connection already has a backoff retry.
+        if (!source) return
         source.close()
         snapshots.clear()
         disconnected = true
@@ -324,8 +315,6 @@
     }
   })
 
-  // The settings dialog writes versions, names, and credentials this page does not watch, so
-  // closing it reads them again; otherwise the next edit here starts from a stale version.
   afterNavigate(({ from, to }) => {
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
     if (!to || parseSettingsHash(to.url.hash) !== undefined) return
@@ -335,7 +324,6 @@
     else void seedReads.refresh()
   })
 
-  /** A credential change in Settings can change the models offered and the first agent's seed. */
   export function credentialsChanged(): void {
     void catalogReads.refresh()
     if (!mainAgentId) void seedReads.refresh()
@@ -373,7 +361,6 @@
   )
   useMount(() => () => reloads.dispose())
 
-  // Track the version, not the detail object: a reread at the same version must not loop.
   const detailVersion = $derived(details?.current?.config.version)
   watch(
     () =>
@@ -385,25 +372,18 @@
     },
   )
 
-  /** Settings can be open on an agent other than the one selected in the workspace. */
   export function observedAgents(): readonly AgentSummary[] {
     return summaries
   }
 
-  /** A lifecycle command can settle after the close-time registry read has started. */
   export function registryChanged(): void {
     void registryReads.refresh()
   }
 
-  /** A Settings write can finish after close, or after selection moved to a different agent. */
   export function configChanged(agentId: string): void {
     reloads.reload(agentId)
   }
 
-  /**
-   * Opens the settings dialog over the workspace once every save here has ended, so the dialog
-   * reads the configuration they wrote; closing it goes back to this entry.
-   */
   async function openSettings(route: SettingsRoute = {}): Promise<void> {
     await Promise.all(Array.from(editors.values(), (editor) => editor.settle()))
     await goto(resolve(`/${settingsHash(route)}`), {
@@ -418,7 +398,6 @@
     chosenAgentId = agentId
   }
 
-  /** A provider is chosen together with one of its models, never with another provider's. */
   function chooseProvider(next: string): void {
     if (tools.current && editing)
       change({
@@ -428,18 +407,11 @@
       })
   }
 
-  // If the acknowledgement is lost, a retry gets the same receipt. Keep its original stream
-  // boundary with the retryable draft; a reconnect may have skipped the terminal event.
   const unknownLabels = new SvelteMap<string, (submissionId: number) => void>()
 
-  /**
-   * In-flight sends. The bubbles are derived from this list and from the committed user-message
-   * keys, so a streamed token does not rebuild them and a landed entry drops its echo.
-   */
   const outgoing = createOutgoing()
   const userItems = $derived(currentAgentId ? live.live(currentAgentId).items : [])
   const serverQueue = $derived(currentAgentId ? live.queue(currentAgentId) : [])
-  // Strings, not the live objects: a draft token keeps the same keys and the same queue text.
   const echoed = $derived(`${currentAgentId ?? ''}\n${userItemKeys(userItems).join('\n')}`)
   const queueSig = $derived(
     `${currentAgentId ?? ''}\n${serverQueue.map((item) => `${item.submissionId}:${item.text}`).join('\n')}`,
@@ -452,7 +424,6 @@
         void keys
         return userItems
       }),
-      // Every send of this agent, so the oldest matching text takes the new entry.
       stored.filter((send) => send.agentId === currentAgentId),
     )
   })
@@ -484,7 +455,6 @@
     )
   })
 
-  // A message runs under the settings the pane shows, so it waits for their saves to be applied.
   const outbox = createOutbox(
     async (agentId) => {
       const editor = editors.get(agentId)
@@ -520,8 +490,6 @@
     storageReady = true
   })
 
-  // The first snapshot is the only moment a restored send can be judged. Later snapshots must
-  // not turn a send made in this document into a retry while its admission is still in flight.
   watch(
     () =>
       storageReady && currentAgentId && live.live(currentAgentId).loaded
@@ -534,8 +502,6 @@
     },
   )
 
-  // Queue and transcript changes are strings, so a streamed token does not run this. It is what
-  // removes a follow-up from memory and sessionStorage once the inbox drops it.
   watch(
     () => `${echoed}\0${queueSig}`,
     () => {
@@ -548,7 +514,6 @@
     outgoing.settle(currentAgentId, userItems, serverQueue)
   }
 
-  /** Failed sends still waiting. A landed steer leaves this list because `echoed` changed. */
   const failedNow = $derived.by(() => {
     const keys = echoed
     const mine = outgoing.all.filter((send) => send.agentId === currentAgentId)
@@ -565,7 +530,6 @@
       }))
   })
 
-  /** Sends the operator's message and remembers its text for the queue. */
   async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
     const agentId = currentAgentId
     if (!agentId) return
@@ -578,7 +542,6 @@
       phase: 'sending',
       seenKeys: userItemKeys(live.live(agentId).items),
     }
-    // On screen before admission. The derived drops the echo when the entry or queue row arrives.
     outgoing.add(echo)
     caughtUp()
     const outcome = await outbox.send(agentId, text, whenBusy, requestId)
@@ -600,8 +563,6 @@
       return
     }
     if (outcome.status === 'sending') return
-    // Nothing was sent, so the text is kept to be sent as a new message, in the input when that
-    // is free and in the agent's unsent list otherwise, never over a newer draft.
     outgoing.remove(requestId)
     caughtUp()
     if (!(drafts[agentId] ?? '').trim()) drafts[agentId] = text
@@ -609,7 +570,6 @@
     if (outcome.status !== 'stopped') stopped(agentId, outcome.status)
   }
 
-  /** Messages stopped before they were sent while the input held another draft. */
   let unsent: { id: string; agentId: string; text: string; whenBusy: Outgoing['whenBusy'] }[] =
     $state([])
   const unsentNow = $derived(
@@ -618,7 +578,6 @@
       .map((message) => ({ id: message.id, text: message.text })),
   )
 
-  /** Sends an unsent message as a new one; it returns to the list if it is stopped again. */
   function sendUnsent(id: string): void {
     const message = unsent.find((each) => each.id === id)
     if (!message || message.agentId !== currentAgentId) return
@@ -626,7 +585,6 @@
     void send(message.text, message.whenBusy)
   }
 
-  /** Moves an unsent message into the input, which must be empty so no draft is lost. */
   function restoreUnsent(id: string): void {
     const message = unsent.find((each) => each.id === id)
     if (!message || message.agentId !== currentAgentId || draft.trim() !== '') return
@@ -638,7 +596,6 @@
     unsent = unsent.filter((each) => each.id !== id)
   }
 
-  /** Sends a failed message again under its request ID, so the agent takes it at most once. */
   async function retry(requestId: string): Promise<void> {
     const message = outgoing.all.find((send) => send.requestId === requestId)
     if (!message || message.phase !== 'failed') return
@@ -786,7 +743,6 @@
   />
 {/snippet}
 
-<!-- A failed background refresh keeps the last registry: only a first read that failed blocks the page. -->
 <svelte:window onpagehide={caughtUp} />
 
 {#if registry.error && !registry.current}
@@ -842,7 +798,6 @@
     </Empty.Root>
   </main>
 {:else if !registry.current}
-  <!-- The same columns as the loaded screen, so the conversation does not appear by pushing the panes. -->
   <div data-slot="workspace" class="flex h-dvh overflow-hidden bg-background" aria-busy="true">
     <div data-slot="sidebar" class="hidden h-full w-sidebar shrink-0 bg-sidebar lg:block"></div>
     <main class="flex min-w-0 flex-1 flex-col">
@@ -907,7 +862,6 @@
           ほかにも承認待ちの操作があります。表示中の操作に応答すると続きが表示されます。
         </p>
       {/if}
-      <!-- At the end, where the reader is; a live region from the start, so later notices are read. -->
       <div role="status" class="mt-3 flex flex-col gap-3">
         {#if disconnected && readable && !snapshots.has(readable)}
           <Callout.Root>

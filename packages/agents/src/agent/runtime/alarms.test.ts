@@ -240,10 +240,8 @@ describe('agent failures, cancellation, and recovery', () => {
 
     const placed = await placements()
     expect(placed).toHaveLength(1)
-    // No model messages: the placement is invisible to the transcript, context, and extraction.
     expect(placed[0]?.model).toBeUndefined()
 
-    // A later recovery alarm finds nothing stranded and writes no second placement.
     await runDurableObjectAlarm(stub)
     expect(await placements()).toHaveLength(1)
   })
@@ -284,7 +282,6 @@ describe('agent failures, cancellation, and recovery', () => {
           BACKGROUND_CONTEXT,
         )
         await started.promise
-        // Placement submits resolve without placing anything, so the follow-up stays stranded.
         const submits: string[] = []
         const fakeConversation: Conversation = Object.create(root)
         fakeConversation.submit = async (draft) => {

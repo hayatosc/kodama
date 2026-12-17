@@ -28,7 +28,6 @@
   const agents = adminAgents()
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
   const query = $derived({ from, to, groupBy })
-  /** Replaced on reopen or filter change; a late response can only update its own view. */
   const continuation = $derived.by(() => {
     void query
     void visible

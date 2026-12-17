@@ -25,7 +25,6 @@
   let closeTimer: ReturnType<typeof setTimeout> | undefined
   const cancelClose: Attachment = () => () => clearTimeout(closeTimer)
 
-  /** Checks this item; any key or a click closes the menu once the check mark has moved. */
   function check(event: MouseEvent & { currentTarget: HTMLButtonElement }): void {
     group.value = value
     onclick?.(event)

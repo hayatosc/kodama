@@ -1,9 +1,3 @@
-/**
- * Pause, resume, archive, and restore: the registry and the object's copy move together, a pause
- * stops a running turn before its next external call, and the state survives eviction.
- *
- * @module
- */
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -63,7 +57,6 @@ function reconcile() {
   return reconcileAgents({ ...call(), source: 'system' })
 }
 
-/** `db`, with its first write matching `held` waiting for `gate`; `reached` settles when it does. */
 function holding(held: (sql: string) => boolean, gate: Promise<unknown>) {
   const reached = Promise.withResolvers<void>()
   let waiting = true
@@ -133,14 +126,12 @@ describe('pause and resume', () => {
       expect.arrayContaining(['agent.pause', 'agent.pause.complete']),
     )
 
-    // New input is refused; history stays readable.
     expect(
       await rpcRejection(agentService().sendMessage(agentId, { requestId: 'x', content: 'Hi' })),
     ).toMatch(/agent_unavailable/)
     using snapshot = await agentService().snapshot(agentId)
     expect(snapshot.agentId).toBe(agentId)
 
-    // A repeated pause is harmless, and the pause outlives the object's instance.
     expect((await agentService().pauseAgent(agentId)).status).toBe('paused')
     await evictDurableObject(env.AGENTS.getByName(agentId))
     expect(await objectStatus(agentId)).toBe('paused')
@@ -239,7 +230,6 @@ describe('late and lost object syncs', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
     const agentId = await newAgentId()
     await agentService().archiveAgent(agentId)
-    // The restore's registry write landed and its object sync was lost.
     await updateAgentStatus(management, { status: 'active', agentId })
     expect(await objectStatus(agentId)).toBe('archived')
 
@@ -282,7 +272,6 @@ describe('late and lost object syncs', () => {
     await agentService().pauseAgent(agentId)
     await agentService().resumeAgent(agentId)
     const resumedAt = (await findAgentById(management, agentId))?.updatedAt ?? 0
-    // A rename that read its clock before the pause commits after the resume.
     await renameAgent({ ...call(), now: before.updatedAt }, agentId, { displayName: 'Renamed' })
     expect((await findAgentById(management, agentId))?.updatedAt).toBeGreaterThan(resumedAt)
     gate.resolve()
@@ -296,7 +285,6 @@ describe('late and lost object syncs', () => {
     const agentId = await newAgentId()
     const gate = Promise.withResolvers<void>()
     let reads = 0
-    // Hold the second registry read: the first already saw the agent active.
     const late = holding((sql) => sql.includes('FROM agents') && ++reads === 2, gate.promise)
     const repeat = pauseAgent(call(late.db), agentId)
     await late.reached
@@ -332,7 +320,6 @@ describe('late and lost object syncs', () => {
   it('stops a newer pause again before completing it from an older stop', async () => {
     const agentId = await newAgentId()
     const events: string[] = []
-    /** `env`, whose agent stubs record each stop, or hold it until `gate` settles. */
     const stubs = (record: boolean, gate?: Promise<unknown>) =>
       new Proxy(env, {
         get(target, key) {
@@ -382,7 +369,6 @@ describe('late and lost object syncs', () => {
     gate.resolve()
 
     expect((await first).status).toBe('paused')
-    // The completion held from the first stop lost; the newer pause was stopped before it landed.
     expect(events).toEqual(['batch', 'stop', 'batch', 'stop'])
     stalled.resolve()
     expect((await second).status).toBe('paused')
@@ -418,10 +404,8 @@ describe('late and lost object syncs', () => {
     })
     await agentService().sendMessage(agentId, { requestId: 'running', content: 'Hello' })
     await started.promise
-    // An archive's registry write landed and its stop never reached the object.
     await updateAgentStatus(management, { status: 'archived', agentId })
 
-    // The sync of an earlier resume arrives now and reads the archive.
     await syncObject(call(), agentId)
     expect((await settled(agentId, 'running'))?.status).toBe('unanswered')
     expect(await objectStatus(agentId)).toBe('archived')
@@ -429,7 +413,6 @@ describe('late and lost object syncs', () => {
 
   it('finds an object behind when its confirmation arrived after a later move', async () => {
     const agentId = await newAgentId()
-    // Asking for the current state syncs the object, so it starts out confirmed.
     await agentService().resumeAgent(agentId)
     const confirmed = await listAgentsForReconcile(management, '', 1000)
     expect(confirmed.map((behind) => behind.agentId)).not.toContain(agentId)
@@ -438,7 +421,6 @@ describe('late and lost object syncs', () => {
     const archive = archiveAgent(call(slow.db), agentId)
     await slow.reached
     expect(await objectStatus(agentId)).toBe('archived')
-    // A restore's registry write lands before the archive's confirmation; its own sync is lost.
     const row = await findAgentById(management, agentId)
     if (!row) throw new Error('Missing agent')
     await updateStatusStatement(management, {
@@ -471,7 +453,6 @@ describe('late and lost object syncs', () => {
     })
     await agentService().sendMessage(agentId, { requestId: 'running', content: 'Hello' })
     await started.promise
-    // The archive's registry write landed and its stop never reached the object.
     await updateAgentStatus(management, { status: 'archived', agentId })
 
     for (let run = 0; run < 3 && (await objectStatus(agentId)) !== 'archived'; run++)
@@ -491,7 +472,6 @@ describe('late and lost object syncs', () => {
 describe('refused moves', () => {
   it('names the state that refuses the move and changes nothing', async () => {
     const agentId = await newAgentId()
-    // Asking for the state the agent is already in is a harmless repeat.
     expect((await agentService().resumeAgent(agentId)).status).toBe('active')
     expect((await agentService().restoreAgent(agentId)).status).toBe('active')
     await agentService().archiveAgent(agentId)

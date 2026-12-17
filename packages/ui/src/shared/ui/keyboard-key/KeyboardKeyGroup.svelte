@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLElement>> = $props()
 </script>
 
-<!-- One key combination: an outer <kbd> around a <kbd> per key, as the HTML spec nests them. -->
 <kbd
   bind:this={ref}
   data-slot="keyboard-key-group"

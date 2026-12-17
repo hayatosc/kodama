@@ -1,13 +1,5 @@
-/**
- * Japan's 47 prefectures by region: a long, grouped list for the Select and Combobox stories.
- *
- * @module
- */
-
-/** A region and its prefectures, in the usual north-to-south order. */
 type Region = { name: string; prefectures: string[] }
 
-/** All 47 prefectures in eight regions. */
 export const regions: Region[] = [
   { name: '北海道', prefectures: ['北海道'] },
   { name: '東北', prefectures: ['青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県'] },

@@ -1,5 +1,3 @@
-/** The revocation dialog confirms only what its latest opening read. @module */
-
 import { describe, expect, test, vi } from 'vite-plus/test'
 import { createRevokeReview, type RevokeReads } from './revoke.svelte.js'
 
@@ -7,7 +5,6 @@ type Coverage = Awaited<ReturnType<RevokeReads['coverage']>>
 
 const coverage: Coverage = { credential: { status: 'active' }, agents: ['a', 'b'] }
 
-/** Reads that answer only when the test says so, in the order the test chooses. */
 function heldReads() {
   const coverageReads: PromiseWithResolvers<Coverage>[] = []
   const reads: RevokeReads = {
@@ -42,7 +39,6 @@ describe('createRevokeReview', () => {
     const second = review.open('k')
     expect(review.agents).toBeUndefined()
 
-    // The first opening's read finishes after the reopen.
     coverageReads[0]?.resolve({ credential: { status: 'revoked' }, agents: [] })
     await first
     expect(onrevoked).not.toHaveBeenCalled()

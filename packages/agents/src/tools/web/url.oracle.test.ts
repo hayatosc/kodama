@@ -1,7 +1,3 @@
-/**
- * Reference classification for `normalizeUrl`: a URL is public only when every rule passes.
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { normalizeUrl } from './url.ts'
 
@@ -20,7 +16,6 @@ const reserved = [
 
 const label = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u
 
-/** The first rule that fails, or the normalized href when every rule passes. */
 function classify(input: string): string | undefined {
   if (
     Array.from(input).length > 4_096 ||

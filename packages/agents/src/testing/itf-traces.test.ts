@@ -1,12 +1,3 @@
-/**
- * Regenerates Quint ITF traces and checks the committed replay files.
- *
- * `quint run --out-itf --mbt` records the action and the state after each step.
- * Replay tests perform those actions on the real code. Set `UPDATE_ITF=1` to
- * rewrite the files after an intentional model change.
- *
- * @module
- */
 import { execFile } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
@@ -20,7 +11,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const quint = join(root, 'node_modules/.bin/quint')
 const traces = join(dirname(fileURLToPath(import.meta.url)), 'itf-traces')
 
-/** Seeds 1 through `count`, inclusive. */
 function seeds(count: number): number[] {
   return Array.from({ length: count }, (_, index) => index + 1)
 }
@@ -43,7 +33,6 @@ const models: {
     spec: 'tools/formal/oauth-scope/scope.qnt',
     main: 'oauth_scope_historical',
     seeds: seeds(16),
-    // The historical module violates its invariant; the trace is still the execution.
     noInvariant: true,
   },
   {
@@ -56,7 +45,6 @@ const models: {
     name: 'oauth-callback',
     spec: 'tools/formal/oauth-callback/callback.qnt',
     main: 'oauth_callback',
-    // Seed 32 is the first whose trace posts the code and completes.
     seeds: [...seeds(16), 32],
   },
   {
@@ -70,7 +58,6 @@ const models: {
     spec: 'tools/formal/subscription-login/login.qnt',
     main: 'subscription_login_historical',
     seeds: seeds(16),
-    // The historical module violates its invariants; the trace is still the execution.
     noInvariant: true,
   },
   {
@@ -93,11 +80,6 @@ const models: {
   },
 ]
 
-/**
- * Runs `fn` over `items` with at most `limit` calls in flight, preserving order.
- * Each ITF seed is a separate Quint process. Startup, not the simulator, is the
- * cost, and the seeds do not share files.
- */
 async function mapPool<T, R>(
   items: readonly T[],
   limit: number,

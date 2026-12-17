@@ -1,8 +1,3 @@
-/**
- * Memory tool schemas, model-facing output, and the adapter to replay-safe job operations.
- *
- * @module
- */
 import { Type, type Static, type TSchema } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
@@ -13,18 +8,14 @@ import type { MemoryRecord } from '../../../memory/store/db.ts'
 import type { Operation } from '../../../memory/store/records.service.ts'
 import type { OperationResult } from '../../../memory/store/statements.repository.ts'
 
-/** The kind of a record. */
 export const KIND = Type.Union([
   Type.Literal('fact'),
   Type.Literal('instruction'),
   Type.Literal('event'),
   Type.Literal('task'),
 ])
-/** The text of a record, 1–2,000 characters. */
 export const CONTENT = Type.String({ minLength: 1, maxLength: 2_000 })
-/** How much a record matters, from 0 to 1. */
 export const IMPORTANCE = Type.Optional(Type.Number({ minimum: 0, maximum: 1 }))
-/** The shared record an agent record replaces for that agent. */
 export const OVERRIDES = Type.Optional(
   Type.String({
     minLength: 1,
@@ -32,17 +23,14 @@ export const OVERRIDES = Type.Optional(
       'ID of a shared default with required=false that this record replaces for this agent only',
   }),
 )
-/** An entry ID an extract job cites as evidence. */
 export const ENTRY = Type.Optional(
   Type.Integer({ minimum: 0, description: 'Entry ID; extraction cites its entries' }),
 )
 
-/** A tool result of one text block. */
 export function text(value: string) {
   return { output: [{ type: 'text' as const, text: value }] }
 }
 
-/** Records as lines the model can cite by `id` and `revision`. */
 export function formatRecords(records: readonly MemoryRecord[]): string {
   if (records.length === 0) return 'No matching records.'
   return records
@@ -54,7 +42,6 @@ export function formatRecords(records: readonly MemoryRecord[]): string {
     .join('\n')
 }
 
-/** An operation result as one line for the model, telling it what to do on a conflict. */
 export function describe(result: OperationResult & { replayed: boolean }): string {
   switch (result.status) {
     case 'applied':
@@ -71,7 +58,6 @@ export function describe(result: OperationResult & { replayed: boolean }): strin
   }
 }
 
-/** Adapt a tool call to a job operation; job policy and persistence live below this layer. */
 export function writingTool<P extends TSchema>(
   deps: MemoryJobDeps,
   definition: {

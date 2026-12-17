@@ -25,29 +25,14 @@
     children,
     ...restProps
   }: WithElementRef<Omit<HTMLDialogAttributes, 'open' | 'id' | 'closedby'>, HTMLDialogElement> & {
-    /**
-     * How the dialog may close besides its buttons: `any` also closes on Esc and a click on the
-     * backdrop (the default), `closerequest` on Esc only, `none` only from code or a button.
-     */
     closedby?: 'any' | 'closerequest' | 'none'
-    /**
-     * `modal` centers and scales the dialog; `large` fills a phone's screen and is a centered
-     * 1152 × 720px window from `md`, without padding, for a dialog with its own panes and
-     * scrolling; `drawer` lets DrawerContent own placement and slide motion.
-     */
     presentation?: 'modal' | 'large' | 'drawer'
-    /** The × button at the top right. */
     showCloseButton?: boolean
-    /** The × button's accessible name. */
     closeLabel?: string
   } = $props()
 
   const dialog = getDialogState()
 
-  /**
-   * The scrim fades with the dialog. overflow and overscroll-behavior keep scrolling over the scrim
-   * or inside the dialog from moving the page behind it (prevent-page-scroll-under-modal-dialog).
-   */
   const scrim = cn(
     '[&:modal]:overscroll-contain',
     'backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-transparent backdrop:transition-[background-color,display,overlay] backdrop:transition-discrete backdrop:duration-150',
@@ -83,11 +68,6 @@
     dialog.open = false
   }
 
-  /**
-   * Opens the dialog as a modal, or closes it with its exit transition, when `open` changes.
-   * Reopening while a fallback exit is still playing removes `data-closing`, which cancels the
-   * pending close (see closeDialog).
-   */
   const followOpen: Attachment<HTMLDialogElement> = (element) => {
     if (dialog.open) {
       element.removeAttribute('data-closing')
@@ -97,12 +77,6 @@
     if (element.open) closeDialog(element).catch(() => element.close())
   }
 
-  /**
-   * Keeps `open` in step with the browser: Trigger opens the dialog with an invoker command, and
-   * Esc, the backdrop, and Close shut it. Where the top layer cannot hold a closing dialog, those
-   * closes are held back and replayed through `followOpen`, so the exit transition still plays.
-   * Where `closedby` is missing, Esc is held back for `none`, and the backdrop gets a listener.
-   */
   const followBrowser: Attachment<HTMLDialogElement> = (element) => {
     const onCommand = (event: Event): void => {
       if (!('command' in event)) return
@@ -136,12 +110,6 @@
   }
 </script>
 
-<!--
-  A native modal <dialog> (dialog guide): the browser makes the page inert, traps and returns
-  focus, puts the dialog in the top layer, and closes it on Esc. It is named by Title and
-  described by Description. It is 400px wide, with 24px padding, rounded-xl,
-  the large shadow, and a 32% black scrim.
--->
 <dialog
   bind:this={ref}
   id={dialog.id}

@@ -1,28 +1,3 @@
-// Round-1 plan scenario 08 (approval card) is superseded by this fake-create scenario.
-
-/**
- * Peer contact does not badge the receiver (§4/§5/§7) — scenario 64 corrected.
- *
- * Allow peer contact without confirmation only after approving creation.
- * '[e2e:contact]
- * probe88 | Please reply PEER88TOKEN' from Kodama completes with
- * exactly one pill and a tool row summary '· Probe88 · 返信あり'. While
- * Kodama is still open, probe88's sidebar section row shows NO 未読
- * segment — relative time '今' instead — because the receiver gets a
- * peer transcript item, not a notification (badge = unread
- * notifications only, see scenario 87). Opened, probe88 shows the
- * peer item 'Kodama · hop 1' with the PEER88TOKEN echo exactly once.
- * Secondary (baseline-delta): Kodama's アクティビティ gains the
- * sender-side contact row '依頼: Contact <id> to agent <id>:
- * succeeded.' (observed verbatim, sr-only source word 依頼）; if that
- * row were absent it would be annotated as a divergence candidate
- * without failing the receiver-no-badge core. Cleanup restores the
- * standard confirmation policy and deletes probe88
- * (poll 削除待ち）; Kodama is never deleted or paused. Standalone
- * under playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -78,16 +53,12 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const activityFeed = panel.locator('[data-slot="activity-feed"]')
     const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
-    // hasNotText メイン: Kodama's main-row latest-line preview can itself contain the
-    // display name (creation echo), and hasText is case-insensitive — without this
-    // exclusion .first() can resolve to the main row instead of the probe section row.
     const probeSidebarButton = sidebarNav
       .getByRole('button')
       .filter({ hasText: DISPLAY_NAME })
       .filter({ hasNotText: 'メイン' })
     const kodamaSidebarButton = sidebarNav.getByRole('button').filter({ hasText: 'Kodama' })
     const memorySidebarButton = sidebarNav.getByRole('button').filter({ hasText: 'Memory agent' })
-    // Token-scoped card: only the pending card carrying this scenario's slug counts.
     const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
     const contactCard = page
       .locator('[data-slot="approval-request"]')
@@ -95,8 +66,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsNav = page.getByRole('navigation', { name: '設定の項目' })
-    // The settings dialog is identified by the settings nav it contains; hidden
-    // alertdialogs may linger in the DOM, so visibility is asserted, not detachment.
     const settingsDialog = page
       .locator('dialog')
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
@@ -134,7 +103,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         await transcriptText(),
         'fake-answer[[Event source=approval (create_agent)]',
       )
-    // Sidebar row text with whitespace removed (accessible-name text).
     const rowText = async (button: typeof probeSidebarButton): Promise<string> =>
       (
         (await button
@@ -166,7 +134,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await waitTranscriptLoaded(page)
       await waitIdle(page)
     }
-    // The detail panel follows the open agent.
     const restoreContactSwitch = async (): Promise<void> => {
       await kodamaSidebarButton.first().click()
       await waitTranscriptLoaded(page)
@@ -174,9 +141,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await openToolsTab()
       await setConfirmation(toolsPanel, 'standard')
     }
-    // Cleanup deletes only the probe88 row — never Kodama. Success is a
-    // 削除待ち row or the row being gone; Kodama (then the only
-    // non-deleting working agent) must show no 削除 button again.
     const deleteProbe88 = async (): Promise<void> => {
       await openAgentsSection()
       if ((await probeRow.count().catch(() => 0)) === 0) {
@@ -193,8 +157,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         deleted = true
         return
       }
-      // The hidden delete alertdialog reuses the trigger name, so the row trigger
-      // is the first 削除 match in DOM order.
       await probeRow.getByRole('button', { name: '削除', exact: true }).first().click()
       await expect(deleteDialog).toBeVisible()
       await expect(deleteDialog).toContainText(DELETE_BODY)
@@ -228,7 +190,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       const slugPillsBefore = await userPillCount(page, SLUG)
       await kodamaComposer.fill(MESSAGE)
       await kodamaComposer.press('Enter')
-      // Poll the pill delta before waitIdle so a not-yet-visible run cannot false-idle.
       await expect
         .poll(async () => (await userPillCount(page, SLUG)) - slugPillsBefore, {
           timeout: 30_000,
@@ -241,7 +202,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(card.locator('pre')).toContainText('"displayName": "Probe88"')
       await expect(card.locator('pre')).toContainText('"slug": "probe88"')
       await expect(approveButton).toBeEnabled()
-      // Baseline-delta: earlier serial files leave approval echoes behind.
       const approvalEchoesBefore = await approvalEchoCount()
       await approveButton.click()
       await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
@@ -257,7 +217,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .poll(async () => probeSidebarButton.count(), { timeout: 60_000, intervals: [250] })
         .toBe(1)
       await expect(probeSidebarButton).toContainText('稼働中')
-      // Return to Kodama (creation/approval already leaves Kodama open).
       await expect(page.getByRole('main', { name: 'Kodama との会話' })).toBeVisible()
       await expect
         .poll(async () => kodamaSidebarButton.first().getAttribute('aria-current'), {
@@ -265,19 +224,15 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
           intervals: [250],
         })
         .toBe('true')
-      // Kodama アクティビティ baseline, captured after probe88 creation.
       await openToolsTab()
       await setConfirmation(toolsPanel, 'allow')
       await openDetailsTab()
       const activityBaseline = await activityTexts()
 
-      // 2. From Kodama send '[e2e:contact] probe88 | Please reply PEER88TOKEN'; poll the contact tool row summary ending 返信あり and waitIdle (64-verified). While Kodama is still open, bounded-poll (15s) probe88's sidebar row; then open probe88.
       const tokenPillsBefore = await userPillCount(page, TOKEN)
       const replySummaryBefore = countInTranscript(await transcriptText(), '· Probe88 · 返信あり')
       await kodamaComposer.fill(CONTACT_MESSAGE)
       await kodamaComposer.press('Enter')
-      // Poll the reply delta + pill delta before waitIdle (false-idle guard).
-      // Policy 許可： no approval card is expected for contact_agent (§7).
       await expect
         .poll(
           async () =>
@@ -295,10 +250,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(contactCard).toHaveCount(0)
       await expect(transcript.getByText('· Probe88 · 返信あり').first()).toBeVisible()
       expect(await userPillCount(page, TOKEN)).toBe(tokenPillsBefore + 1)
-      // Corrected 64 expectation (intended behavior): probe88's row shows
-      // NO 未読 segment while Kodama is open — bounded 15s poll of the row
-      // accessible name/text, relative time instead (receiver gets a peer
-      // transcript item, not a notification).
       let unreadSeen88 = false
       await expect
         .poll(
@@ -314,7 +265,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       const observedProbeRow = await rowText(probeSidebarButton)
       expect(unreadSeen88).toBe(false)
       expect(observedProbeRow.includes('未読')).toBe(false)
-      // Relative-time segment instead of a badge (observed '今' / 'N分').
       expect(/今|\d+分/.test(observedProbeRow)).toBe(true)
       test.info().annotations.push({
         type: 'receiver-no-badge-observed-88',
@@ -323,8 +273,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
           JSON.stringify(observedProbeRow.slice(0, 200)) +
           ' (corrected intended behavior: peer receipt creates no notification, hence no 未読 badge; cf. scenario 87 badge-from-notifications)',
       })
-      // D16+D17 fixed: Kodama is open, so its notifications were acknowledged on
-      // open and the main row (same unread branch as section rows) shows no badge.
       await expect
         .poll(async () => (await rowText(kodamaSidebarButton)).includes('未読'), {
           timeout: 60_000,
@@ -334,10 +282,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(kodamaSidebarButton).toContainText('メイン')
       await expect(kodamaSidebarButton).toContainText('Kodama')
       await expect(kodamaSidebarButton).toContainText('稼働中')
-      // Secondary (baseline-delta, poll <=60s): Kodama アクティビティ gains a
-      // contact-source row (sr-only source word 依頼）. Summary wording
-      // pinned from the observed row; absence annotates a divergence
-      // candidate WITHOUT failing the receiver-no-badge core above.
       let contactActivityRow = ''
       await expect
         .poll(
@@ -371,8 +315,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         expect(contactActivityRow).toContain('依頼:')
         expect(contactActivityRow).toContain(': succeeded.')
       }
-      // Open probe88: peer item sender Kodama + '· hop 1' (64-verified,
-      // pinned from the observed deterministic flow) + echo exactly once.
       await openConversation(probeSidebarButton)
       await expect(page.getByRole('main', { name: 'Probe88 との会話' })).toBeVisible()
       await expect(probeComposer).toBeEnabled()
@@ -396,9 +338,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     } finally {
       try {
         await restoreContactSwitch()
-      } catch {
-        // Best-effort restore only; the original failure stays the signal.
-      }
+      } catch {}
       try {
         await deleteProbe88()
       } catch {
@@ -411,13 +351,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
           .toBe(0)
         await expect(kodamaSidebarButton).toContainText('メイン')
         await expect(memorySidebarButton).toContainText('Memory agent')
-      } catch {
-        // Best-effort close/verify only; deleteProbe88 already polled 削除待ち.
-      }
+      } catch {}
       await fakeControl({ delayMs: 0 }).catch(() => {})
     }
-    // Reached only when the step assertions passed: cleanup deleted probe88
-    // (polled 削除待ち or row gone inside deleteProbe88).
     expect(deleted).toBe(true)
     await expect(card).toHaveCount(0)
     await expect(contactCard).toHaveCount(0)

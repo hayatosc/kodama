@@ -1,9 +1,3 @@
-/**
- * Reservation admission, receipt recovery, and bounded dispatch for a working agent.
- *
- * @see docs/agents.md — Scheduled tasks
- * @module
- */
 import { InboxDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness, SubmissionDraft, ToolExecutionApi } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT, type Context } from '@earendil-works/chord/context'
@@ -48,7 +42,6 @@ const CreateSchema = v.object({
   session_mode: v.optional(v.picklist(['new', 'resume'])),
 })
 
-/** Look up only an existing creation by the same Pi tool task and validated arguments. */
 export function scheduledCreationReplay(db: LocalDb, task: string, args: unknown) {
   return reservationReplay(db, task, JSON.stringify(v.parse(CreateSchema, args)))
 }
@@ -71,15 +64,10 @@ const UpdateSchema = v.pipe(
   ),
 )
 
-/** Arm before any durable mutation; an orphan wake is harmless, a missing wake is not. */
 export function armScheduling(storage: DurableObjectStorage): Promise<void> {
   return setAlarmNoLaterThan(storage, 'schedule', Date.now() + 60_000)
 }
 
-/**
- * Owner-only executions can create or modify any schedule; scheduled-only executions may reserve or
- * manage bounded one-time follow-ups (`once`, up to `MAX_FOLLOWUP_HOPS`).
- */
 export async function mutateSchedule(
   local: LocalDb,
   harness: Harness,
@@ -226,7 +214,6 @@ export async function mutateSchedule(
   }, invocation)
 }
 
-/** Read-only listing is available to scheduled and peer runs too. */
 export function readSchedules(local: LocalDb, call: Extract<ScheduleCall, { operation: 'list' }>) {
   return listReservations(local, call.filter, call.cursor)
 }
@@ -264,7 +251,6 @@ async function legacyReceipt(harness: Harness, occurrence: ScheduledOccurrence) 
   }, BACKGROUND_CONTEXT)
 }
 
-/** Persist terminal evidence before pruning, and repair acceptance interrupted before its receipt. */
 export async function reconcileSchedules(
   local: LocalDb,
   harness: Harness,
@@ -295,7 +281,6 @@ export async function reconcileSchedules(
   }
 }
 
-/** Recompute from durable domain state, including blocked receipts, after every mutation or wake. */
 export async function rearmScheduling(
   local: LocalDb,
   storage: DurableObjectStorage,
@@ -307,7 +292,6 @@ export async function rearmScheduling(
   await setAlarm(storage, 'schedule', deadlines.length ? Math.min(...deadlines) : undefined)
 }
 
-/** A scheduled input is never owner authorization and never grants URLs from its instruction. */
 function scheduledDraft(task: ScheduledTask, occurrence: ScheduledOccurrence): SubmissionDraft {
   return {
     type: 'input',
@@ -321,7 +305,6 @@ function scheduledDraft(task: ScheduledTask, occurrence: ScheduledOccurrence): S
   }
 }
 
-/** Fixed classification; never persist provider errors, credentials or arbitrary exception bodies. */
 function permanentRefusal(error: unknown): boolean {
   return (
     error instanceof Error &&
@@ -335,7 +318,6 @@ function restrictedRefusal(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith('agent_restricted')
 }
 
-/** Deliver at most ten claims, releasing the object's serial queue before normal admission. */
 export async function dispatchSchedules(
   local: LocalDb,
   harness: Harness,
@@ -354,11 +336,9 @@ export async function dispatchSchedules(
     }
   })
   for (const { task, occurrence } of pendingOccurrences(local, Date.now()).slice(0, 10)) {
-    // Only reconciliation may settle an old public key; new admissions always use a private key.
     if (occurrence.id !== scheduledRequestId(task.id, occurrence.nominalAt)) continue
     let started = occurrence.admissionStarted
     try {
-      // Always look for existing acceptance before applying today's admission restrictions.
       const existing = await submissionOf(harness, occurrence.id)
       if (!existing && occurrence.state === 'submitted') {
         await serialize(async () => {
@@ -370,7 +350,6 @@ export async function dispatchSchedules(
         if (task.sessionMode === 'new') {
           const deferred = await serialize(async () => {
             if (!(await isIdle(harness))) {
-              // Wait until the active session finishes before resetting the model context.
               deferOccurrence(local, occurrence, Date.now() + 5_000)
               return true
             }
@@ -401,7 +380,6 @@ export async function dispatchSchedules(
           await reconcileSchedules(local, harness)
           return
         }
-        // Once admission started, absence is not proof of nonacceptance after a storage failure.
         if (!started && (permanentRefusal(error) || occurrence.attempts >= 4))
           settleOccurrence(
             local,
@@ -409,7 +387,6 @@ export async function dispatchSchedules(
             permanentRefusal(error) ? 'admission_refused' : 'admission_retry_exhausted',
             Date.now(),
             true,
-            // A pause, archive or outage refuses this run only; resuming brings the schedule back.
             permanentRefusal(error) && !restrictedRefusal(error),
           )
         else retryOccurrence(local, occurrence, Date.now())

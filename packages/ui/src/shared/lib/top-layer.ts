@@ -1,20 +1,7 @@
-/**
- * Helpers for native top-layer elements (`<dialog>` and `[popover]`): closing a dialog after its
- * exit transition, click-outside closing where `<dialog closedby>` is missing, and placing a
- * popover by its trigger where anchor positioning is missing. None of these features is Baseline
- * yet (`overlay`, `closedby`, anchor positioning), so these are the fallbacks the platform needs.
- *
- * @module
- */
-
 import { on } from 'svelte/events'
 
 let displayTransition: boolean | undefined
 
-/**
- * Whether `display` really transitions. Firefox parses `transition-behavior: allow-discrete` but
- * hides the element at once, so a `CSS.supports` check alone is not enough.
- */
 function canTransitionDisplay(): boolean {
   if (displayTransition !== undefined) return displayTransition
   if (!CSS.supports('transition-behavior', 'allow-discrete')) {
@@ -31,26 +18,16 @@ function canTransitionDisplay(): boolean {
   return displayTransition
 }
 
-/** Whether the browser keeps a closing element in the top layer while its transition runs. */
 export function supportsTopLayerExit(): boolean {
   return CSS.supports('overlay', 'auto') && canTransitionDisplay()
 }
 
-/**
- * Whether `animation` still has time to run. A zero-length animation's `finished` promise can
- * stay pending, and waiting on it holds the dialog open.
- */
 function stillRunning(animation: Animation): boolean {
   if (animation.playState === 'finished' || animation.playState === 'idle') return false
   const duration = animation.effect?.getComputedTiming().duration
   return typeof duration === 'number' && duration > 0
 }
 
-/**
- * Closes a dialog with its exit transition. Where the top layer cannot hold the element during
- * the transition, `data-closing` plays it while the dialog is still open, and the dialog closes
- * once its animations settle (at most two seconds later).
- */
 export async function closeDialog(dialog: HTMLDialogElement): Promise<void> {
   if (!dialog.open) return
   if (!supportsTopLayerExit()) {
@@ -62,14 +39,12 @@ export async function closeDialog(dialog: HTMLDialogElement): Promise<void> {
         new Promise((resolve) => setTimeout(resolve, 2000)),
       ])
     }
-    // Reopened while the exit was running.
     if (!dialog.hasAttribute('data-closing')) return
     dialog.removeAttribute('data-closing')
   }
   dialog.close()
 }
 
-/** Whether a pointer event landed outside the dialog's box, on its backdrop. */
 function outside(event: PointerEvent, dialog: HTMLDialogElement): boolean {
   const box = dialog.getBoundingClientRect()
   return (
@@ -80,12 +55,6 @@ function outside(event: PointerEvent, dialog: HTMLDialogElement): boolean {
   )
 }
 
-/**
- * Closes a modal dialog when a press both starts and ends on its backdrop, for browsers without
- * `closedby="any"`. Requiring both ends keeps a text selection that ends outside from closing it.
- *
- * @returns A function that removes the listeners, or nothing where `closedby` is supported.
- */
 export function closeOnBackdrop(
   dialog: HTMLDialogElement,
   close: () => void,
@@ -109,13 +78,6 @@ export function closeOnBackdrop(
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-/**
- * Wraps Tab and Shift+Tab at the ends of a modal dialog's focusable descendants.
- * Chromium's sequential navigation inside a modal dialog briefly stops on `body`
- * at the wrap point (observed in e2e: last focusable -> BODY -> first); handling
- * the wrap explicitly keeps focus inside without that dead stop. Nested dialogs
- * compose because the innermost handler runs first and marks the event defaulted.
- */
 export function containTab(element: HTMLElement, event: KeyboardEvent): void {
   if (event.key !== 'Tab' || event.defaultPrevented) return
   const focusable = [...element.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
@@ -133,14 +95,8 @@ export function containTab(element: HTMLElement, event: KeyboardEvent): void {
   }
 }
 
-/** Where a popover sits relative to its trigger. */
 type Placement = 'below-start' | 'below-center' | 'below-end' | 'above-center'
 
-/**
- * Places an open popover by its trigger with fixed coordinates, for browsers without anchor
- * positioning (the menu guide's fallback). It flips to the other side and clamps to the viewport
- * when it would overflow. Where anchor positioning exists it does nothing, and the CSS places it.
- */
 export function placeWithoutAnchor(
   popover: HTMLElement,
   trigger: Element | null,

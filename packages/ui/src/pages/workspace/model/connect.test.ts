@@ -129,7 +129,6 @@ describe('settings', () => {
     expect(toolRows(catalog, settings)).toEqual([
       { name: 'web_search', description: 'Search the web', enabled: true, policy: 'ask' },
       { name: 'web_fetch', description: 'Read a page', enabled: false, policy: 'allow' },
-      // A tool the settings leave out takes the catalog's default policy.
       { name: 'create_agent', description: 'Create an agent', enabled: false, policy: 'ask' },
       expect.objectContaining({ name: 'memory_search', enabled: true, locked: true }),
       expect.objectContaining({ name: 'remember', enabled: true, locked: true }),

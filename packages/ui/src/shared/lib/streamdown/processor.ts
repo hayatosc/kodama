@@ -1,14 +1,3 @@
-/**
- * Turns one Markdown block into a sanitized HTML tree (hast), with Streamdown 2.8.1's default
- * pipeline (Apache-2.0, see `LICENSE` here): remark-parse and remark-gfm, the fence's meta string
- * kept on the code element, remark-rehype with raw HTML allowed, rehype-raw to parse that HTML,
- * rehype-sanitize with GitHub's schema, and rehype-harden. Footnote and heading IDs get the
- * sanitizer's `user-content-` prefix once, not twice, and in-page links follow them. A task
- * item's checkbox is labelled by its text, and a heading with no text yet is left out.
- *
- * @module
- */
-
 import { decodeNamedCharacterReference } from 'decode-named-character-reference'
 import { harden } from 'rehype-harden'
 import rehypeRaw from 'rehype-raw'
@@ -25,7 +14,6 @@ const CLOBBER_PREFIX = 'user-content-'
 const ID_ATTRIBUTE = /\sid\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi
 const CHARACTER_REFERENCE = /&(?:#(\d+)|#x([\da-f]+)|([a-z][\da-z]*));/gi
 
-/** GitHub's schema, plus `tel:` links, remend's `streamdown:` placeholders, and the fence meta. */
 const schema: Schema = {
   ...defaultSchema,
   protocols: {
@@ -39,7 +27,6 @@ const schema: Schema = {
   },
 }
 
-/** Keeps a fence's meta string (```` ```ts title=x ````) on its code element as `metastring`. */
 function remarkCodeMeta() {
   return (tree: MarkdownRoot) => {
     visit(tree, 'code', (node) => {
@@ -52,12 +39,10 @@ function remarkCodeMeta() {
   }
 }
 
-/** Before raw HTML is parsed, only remark's footnotes have IDs and footnote links. */
 const rehypeFootnoteTargets: Plugin<[], Root> = () => (tree, file) => {
   const footer = tree.children.at(-1)
   if (footer?.type !== 'element' || !('dataFootnotes' in footer.properties)) return
   const rawIds = htmlIds(String(file))
-  // A raw target keeps its authored name. Move a generated target if it would take that name.
   function noteId(id: string): string {
     while (rawIds.has(id)) id = `note-${id}`
     return id
@@ -73,13 +58,11 @@ const rehypeFootnoteTargets: Plugin<[], Root> = () => (tree, file) => {
       typeof href === 'string' &&
       ('dataFootnoteRef' in properties || 'dataFootnoteBackref' in properties)
     ) {
-      // GFM IDs can themselves contain percent escapes. Encode the literal ID for navigation.
       properties['href'] = `#${encodeURIComponent(noteId(href.slice(1)))}`
     }
   })
 }
 
-/** An anchor with an ID but no href is a fragment target, not a URL for harden to block. */
 function rehypeFragmentTargets() {
   return (tree: Root) => {
     visit(tree, 'element', (node) => {
@@ -94,7 +77,6 @@ function rehypeFragmentTargets() {
   }
 }
 
-/** The elements that end a task item's own text: its nested list or a following block. */
 const TASK_TEXT_END = new Set(['ul', 'ol', 'p', 'div', 'pre', 'blockquote', 'table'])
 
 function isCheckbox(node: ElementContent): boolean {
@@ -108,10 +90,6 @@ function hasText(node: ElementContent): boolean {
   return node.type === 'element' && (node.tagName === 'img' || node.children.some(hasText))
 }
 
-/**
- * Wraps each checkbox and the text after it in a label, so the checkbox has a name, and drops
- * headings without text, which `###` is while the rest of its line streams in.
- */
 function rehypeAccessibleText() {
   return (tree: Root) => {
     visit(tree, 'element', (node, index, parent) => {
@@ -148,8 +126,6 @@ const processor = unified()
   .use(rehypeFragmentTargets)
   .use(rehypeSanitize, schema)
   .use(harden, {
-    // Model output may carry injected Markdown; a remote image would be fetched without a click
-    // and leak whatever the URL encodes, so images render as their alt text.
     allowedImagePrefixes: [],
     imageBlockPolicy: 'text-only',
     allowedLinkPrefixes: ['*'],
@@ -177,7 +153,6 @@ function decodeFragment(fragment: string): string {
   }
 }
 
-/** The `id`s written in the text's raw HTML, which in-page links may point to. */
 export function htmlIds(markdown: string): Set<string> {
   const ids = new Set<string>()
   for (const match of markdown.matchAll(ID_ATTRIBUTE)) {
@@ -187,7 +162,6 @@ export function htmlIds(markdown: string): Set<string> {
   return ids
 }
 
-/** Keeps each reply's anchors and their ID references within its own rendered instance. */
 function scopeReferences(
   tree: Root,
   prefixed: ReadonlySet<string>,
@@ -211,13 +185,6 @@ function scopeReferences(
   })
 }
 
-/**
- * The sanitized HTML tree of one block.
- *
- * @param rawIds - The IDs in the whole reply's raw HTML ({@link htmlIds}), which the sanitizer
- *   prefixes, so links to them are prefixed too.
- * @param scope - A prefix unique to this rendered reply, shared by all its blocks.
- */
 export function markdownToHast(markdown: string, rawIds: ReadonlySet<string>, scope = ''): Root {
   const tree = processor.runSync(processor.parse(markdown), markdown)
   const prefixed = new Set<string>()

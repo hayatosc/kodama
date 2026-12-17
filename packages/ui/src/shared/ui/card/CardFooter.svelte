@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLElement>> = $props()
 </script>
 
-<!-- The card's own actions, as native links and buttons. -->
 <footer
   bind:this={ref}
   data-slot="card-footer"

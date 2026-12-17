@@ -1,15 +1,9 @@
-/**
- * Data-access repository for credential refresh failure health and usage timestamps.
- *
- * @module
- */
 import type { ManagementDb } from '../control-plane/db.ts'
 import { prepareQuery, runBatch } from '../lib/reylo.ts'
 import { queries } from './queries/index.ts'
 import { findCredentialById } from './vault.repository.ts'
 import type { CredentialRow } from './vault.repository.ts'
 
-/** Atomically record a refresh failure audit entry and increment failure counters under lease. */
 export async function applyRefreshFailure(
   db: ManagementDb,
   params: {
@@ -49,7 +43,6 @@ export async function applyRefreshFailure(
   return findCredentialById(db, params.credentialId)
 }
 
-/** Update last observed selection only if this ingestion page still owns its checkpoint. */
 export function lastUsedStatement(
   db: ManagementDb,
   credentialId: string,

@@ -1,4 +1,3 @@
-/** Negotiated structured result shapes and error-result compatibility. @module */
 import { describe, expect, it } from 'vite-plus/test'
 import { validateMcpResult } from './tool.ts'
 

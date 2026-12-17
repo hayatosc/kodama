@@ -1,9 +1,3 @@
-/**
- * Credential management service with the same caller rules as other management RPC. RPC inputs and
- * results never expose stored envelopes. Revocation commits its state and audit together in D1.
- *
- * @module
- */
 import * as v from 'valibot'
 import { auditByOpId } from '../control-plane/audit.service.ts'
 import { installationId } from '../control-plane/installation.service.ts'
@@ -29,7 +23,6 @@ import {
 } from './vault.repository.ts'
 import { credentialMetadata, encryptedCredentialRow } from './vault.service.ts'
 
-/** Keep storage diagnostics (which can contain ciphertext bindings) out of RPC exceptions. */
 export async function credentialRpc<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run()
@@ -41,7 +34,6 @@ export async function credentialRpc<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Omitted by unconditional CLI callers; null means the operator saw an empty provider slot. */
 export const ExpectedCredentialIdSchema = v.optional(
   v.nullable(v.pipe(v.string(), v.regex(UUID_PATTERN))),
 )
@@ -54,7 +46,6 @@ const putSchema = v.strictObject({
   secret: v.pipe(v.string(), v.minLength(8), v.maxLength(16384)),
 })
 
-/** Register either credential kind atomically with its audit row; secret parsing errors contain no values. */
 export async function putCredential(
   call: ManagementCall,
   env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
@@ -106,10 +97,7 @@ export async function putCredential(
       if (previous) return previous
       throw new Error('credential_changed')
     }
-    // The prepared insert contains ciphertext only. The audit never includes an input object.
     try {
-      // Only a winning revoke can authorize an insert whose audit names a replacement.
-      // A vacant-slot insert instead relies on the provider’s unique index.
       const batch = await runBatch(call.db, [
         ...(replaced ? [revokeCredentialStatement(call.db, replaced.credentialId, call.now)] : []),
         insertCredentialStatement(call.db, insert, replaced !== undefined),
@@ -145,12 +133,6 @@ export async function putCredential(
   throw new Error('credential_conflict: concurrent registrations')
 }
 
-/**
- * The credential the registration with `requestId` created, if it has run.
- *
- * @throws {@link Error} `credential_login: sign_in_again` when it ran but its credential is gone, so
- *   nothing can be registered under `requestId` again.
- */
 export async function registeredCredential(call: ManagementCall, requestId: string) {
   const previous = await auditByOpId(call.db, `credential.put:${requestId}`)
   if (!previous) return undefined
@@ -159,12 +141,10 @@ export async function registeredCredential(call: ManagementCall, requestId: stri
   return credentialMetadata(row)
 }
 
-/** List metadata only; envelopes are never part of this result. */
 export async function listCredentials(call: ManagementCall) {
   return (await listProviderCredentials(call.db)).map(credentialMetadata)
 }
 
-/** Read one credential after authorization, rejecting unknown IDs. */
 export async function credentialRow(call: ManagementCall, id: string) {
   if (!UUID_PATTERN.test(id)) throw new TypeError('credentialId must be a lowercase UUID v7')
   const row = await findCredentialById(call.db, id)
@@ -172,13 +152,11 @@ export async function credentialRow(call: ManagementCall, id: string) {
   return row
 }
 
-/** Show the agents that use the credential's provider before a caller revokes it. */
 export async function credentialCoverage(
   call: ManagementCall,
   credentialId: string,
 ): Promise<CredentialCoverage> {
   const row = await credentialRow(call, credentialId)
-  // A revoked credential is no longer its provider's, so revoking it again affects no agent.
   const agents = row.status === 'revoked' ? [] : await listProviderAgents(call.db, row.provider)
   return { credential: credentialMetadata(row), agents: agents.map((agent) => agent.agentId) }
 }
@@ -198,7 +176,6 @@ async function commitRevocation(
   return true
 }
 
-/** Revoke without an impact precondition (CLI); repeating a revocation is a no-op. */
 export async function revokeCredential(call: ManagementCall, credentialId: string) {
   const row = await credentialRow(call, credentialId)
   const affectedAgents =
@@ -213,7 +190,6 @@ export async function revokeCredential(call: ManagementCall, credentialId: strin
   return { credentialId, status: 'revoked' as const, affectedAgents: affectedAgents ?? [] }
 }
 
-/** Only the reviewed agent set authorizes this write. A mismatch returns a new review, not a retry. */
 export async function revokeReviewedCredential(
   call: ManagementCall,
   credentialId: string,

@@ -15,7 +15,6 @@
     },
   })
 
-  /** A text style: its class, its metrics, where it is used, and a sample of real UI copy. */
   type TextStyle = { name: string; spec: string; use: string; sample: string }
 
   const styles: TextStyle[] = [

@@ -1,8 +1,3 @@
-/** Bounded five-field cron parsing and Gregorian calendar search using Temporal.
- * @see docs/agents.md — Scheduled tasks
- * @module
- */
-/** Sorted allowed values; Sunday is normalized to zero after expanding ranges and steps. */
 export interface CronFields {
   minutes: number[]
   hours: number[]
@@ -43,7 +38,6 @@ function fieldValues(field: string, minimum: number, maximum: number): number[] 
   return [...values].sort((a, b) => a - b)
 }
 
-/** Parse only numeric five-field cron; at least one day field must be the literal wildcard. */
 export function parseCron(expression: string): CronFields {
   const fields = expression.trim().split(/\s+/)
   const [minute, hour, day, month, weekday] = fields
@@ -67,7 +61,6 @@ export function parseCron(expression: string): CronFields {
   }
 }
 
-/** Require a named zone backed by platform IANA data, not a fixed numeric offset. */
 export function validateCronZone(timezone: string): void {
   if (!/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/.test(timezone))
     throw new TypeError('schedule_timezone: expected an IANA zone')
@@ -78,11 +71,6 @@ export function validateCronZone(timezone: string): void {
   }
 }
 
-/** Find an inclusive first/last match in at most eight years, without replaying missed ticks.
- * Calendar days are searched, not elapsed minutes. Only allowed hours/minutes on matching dates
- * are converted; even an every-minute rule examines at most 1,440 candidates on a boundary date.
- * Both directions use the earlier instant for overlaps and discard non-existent wall times.
- */
 export function cronTime(
   expression: string,
   timezone: string,
@@ -119,7 +107,6 @@ export function cronTime(
       for (const minute of minutes) {
         const local = date.toPlainDateTime({ hour, minute })
         const zoned = local.toZonedDateTime(timezone, { disambiguation: 'earlier' })
-        // In a gap, Temporal shifts the wall time; reject that shifted candidate instead.
         if (!zoned.toPlainDateTime().equals(local)) continue
         const at = zoned.epochMilliseconds
         if (at >= lower && at <= upper) return at

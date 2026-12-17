@@ -1,9 +1,3 @@
-/**
- * Optional, non-replayable `web_search` tool adapter, native provider routing, and SSE transport.
- *
- * @see docs/agents.md — Web Tools
- * @module
- */
 import type { Context } from '@earendil-works/chord/context'
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
@@ -13,7 +7,6 @@ import { readResponses, responsesRequest } from './providers/openai.ts'
 import { decodeUtf8, readBody, sseData } from './stream.ts'
 import { normalizeQuery } from './url.ts'
 
-/** Bound workflow shared by the two optional web adapters. */
 export type WebCall = (
   tool: 'web_search' | 'web_fetch',
   argument: string,
@@ -21,7 +14,6 @@ export type WebCall = (
   maximum?: number,
 ) => Promise<string>
 
-/** The model supplies only query text, never authentication or routing. */
 export function createWebSearchTool(call?: WebCall) {
   return defineTool({
     name: 'web_search',
@@ -38,7 +30,6 @@ export function createWebSearchTool(call?: WebCall) {
   })
 }
 
-/** The applied conversation model; its ID passes through unchanged. */
 interface SearchModel {
   provider: string
   api: string
@@ -84,10 +75,8 @@ const ROUTES = [
   },
 ] as const
 
-/** A fixed native destination, with explicit DeepSeek transport translation. */
 type NativeRoute = (typeof ROUTES)[number]
 
-/** Choose keyless before any send; a native failure must never call this again to reroute. */
 export function searchRoute(
   model: SearchModel,
   mode: 'auto' | 'keyless' = 'auto',
@@ -99,13 +88,11 @@ export function searchRoute(
   )
 }
 
-/** Reject incompatible credentials without switching authentication or billing routes. */
 export function requireSearchCredential(route: NativeRoute, kind: string): void {
   if (kind === 'api_key' || (route.provider === 'openai' && kind === 'oauth_subscription')) return
   throw new Error('unsupported_credential_kind')
 }
 
-// Provider bodies and exception text may contain queries or credentials.
 const responseFailures = new Set([
   'stream_failure',
   'completion',
@@ -133,7 +120,6 @@ function parseSearch(route: NativeRoute, bytes: Uint8Array) {
   }
 }
 
-/** Send only to the selected fixed endpoint, with no retry or keyless error fallback. */
 export async function nativeSearch(
   route: NativeRoute,
   model: SearchModel,

@@ -1,8 +1,3 @@
-/**
- * Current MCP states that require operator attention, projected into the existing inbox.
- *
- * @module
- */
 import type { ManagementDb } from '../../control-plane/db.ts'
 import type { CompletionNotice } from '../../extensions.ts'
 import {
@@ -11,12 +6,10 @@ import {
   markMcpServerStale,
 } from './catalog.repository.ts'
 
-/** Mark a notification-only catalog change; no network discovery or tool publication follows. */
 export async function markMcpStale(db: ManagementDb, serverId: string, revision: number) {
   await markMcpServerStale(db, serverId, revision)
 }
 
-/** Deduplication keys change only when the relevant registration or credential state changes. */
 export async function mcpCatalogNotices(
   db: ManagementDb,
   agentId: string,
@@ -48,7 +41,6 @@ export async function mcpCatalogNotices(
   return [...notices.values()]
 }
 
-/** Local revocation remains reportable after its assignment and grant indexes have been removed. */
 export async function mcpCredentialNotice(
   db: ManagementDb,
   agentId: string,

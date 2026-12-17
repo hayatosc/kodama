@@ -13,7 +13,6 @@
   setInItemGroup()
 </script>
 
-<!-- A list of items: a native <ul>, so screen readers announce how many there are. -->
 <ul
   bind:this={ref}
   data-slot="item-group"

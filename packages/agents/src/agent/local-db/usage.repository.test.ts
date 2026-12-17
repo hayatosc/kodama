@@ -1,4 +1,3 @@
-/** Terminal idempotency, incomplete measurements and interrupted invocation recovery. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'

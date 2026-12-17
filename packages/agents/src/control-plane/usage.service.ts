@@ -1,4 +1,3 @@
-/** Atomic daily ingestion and usage query service in the management database. @module */
 import type { UsagePage, UsageRow } from '../agent/local-db/usage.repository.ts'
 import { lastUsedStatement } from '../credentials/health.repository.ts'
 import { runBatch } from '../lib/reylo.ts'
@@ -55,7 +54,6 @@ function toUsageGroup(row: UsageRowFlat) {
   }
 }
 
-/** Stable group-key pagination; incomplete data never appears as a current measured zero. */
 export async function readUsage(
   db: ManagementDb,
   query: UsageQuery & { limit: number },
@@ -69,13 +67,11 @@ export async function readUsage(
     freshness: {
       ...freshness,
       checkedAt: now,
-      // Rows carry their own unknown and partial counts; this tells only of ingestion still owed.
       incomplete: freshness.pendingSources > 0,
     },
   }
 }
 
-/** Read the durable cursor, including after an uncertain commit or lost acknowledgment. */
 export async function usageCheckpoint(db: ManagementDb, agentId: string) {
   return findUsageIngestion(db, agentId)
 }
@@ -120,10 +116,6 @@ function bucketStatement(db: ManagementDb, row: UsageRow, agentId: string, after
   })
 }
 
-/**
- * A bounded atomic batch: additions are guarded by the old cursor, which advances last. Refused
- * with a constraint error once the agent's purge removes its checkpoint.
- */
 export async function ingestUsage(
   db: ManagementDb,
   agentId: string,

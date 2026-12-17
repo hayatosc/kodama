@@ -1,8 +1,3 @@
-/**
- * Vitest configuration: tests run in workerd with the migrations and their snapshots as bindings.
- *
- * @module
- */
 import { readdirSync, readFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +12,6 @@ const managementMigrations = await readD1Migrations(
   `${import.meta.dirname}/sql/management/migrations`,
 )
 
-/** Columns per table produced by executing all SQL migrations in `folder` on SQLite. */
 function migratedColumns(folder: string): Record<string, string[]> {
   const dir = join(import.meta.dirname, folder)
   const files = readdirSync(dir)
@@ -50,11 +44,6 @@ function migratedColumns(folder: string): Record<string, string[]> {
 
 const REYLO_SUFFIX = '?reylo'
 
-/**
- * `@cloudflare/vitest-plugin` externalizes `.sql` imports via Wrangler's default `Text` module rule
- * unless the resolved ID has a query string. Appending `?reylo` lets Vitest serve Reylo's
- * transformed JS module while keeping `?raw` migration imports untouched.
- */
 function reyloWorkerdPlugin(): ReturnType<typeof reylo> {
   const base = reylo()
   return {
@@ -82,21 +71,14 @@ function reyloWorkerdPlugin(): ReturnType<typeof reylo> {
 export default defineConfig({
   test: {
     name: 'workerd',
-    // Real npm compilation is opt-in so the normal suite remains offline.
     provide: { codeNpmSmoke: process.env.KODAMA_CODE_NPM_SMOKE === '1' },
     include: ['src/**/*.test.ts', 'cli/**/*.test.ts'],
     exclude: nodeTestFiles,
     setupFiles: ['vitest.setup.ts'],
-    // Files share one runtime and module graph; vitest.setup.ts empties storage before each file.
     isolate: false,
-    // Each workerd worker keeps a full Miniflare runtime and module graph. Using every core can
-    // exhaust memory and take the host down, so bound workers to at most 4 and host parallelism.
     maxWorkers: Math.max(1, Math.min(4, availableParallelism())),
-    // Vitest's host filesystem cache is not visible inside workerd's virtual filesystem.
     fsModuleCache: false,
     testTimeout: 15_000,
-    // Real alarms can consume their marker before asynchronous pruning finishes. Allow workerd
-    // integration polls the same bounded progress window used by the explicit RPC polls.
     expect: { poll: { timeout: 10_000 } },
   },
   plugins: [
@@ -104,10 +86,6 @@ export default defineConfig({
     cloudflareTest({
       experimental: { newConfig: true },
       miniflare: {
-        // The test worker does not inherit cloudflare.config.ts. The plugin defaults
-        // the date to 2026-10-06, which leaves Temporal off. 2026-12-07 matches the
-        // agents Worker, the newest date workerd 1.20261207.1 supports, and turns
-        // Temporal on without a flag.
         compatibilityDate: '2026-12-07',
         bindings: {
           CREDENTIAL_KEK_V1: 'MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=',
@@ -117,7 +95,6 @@ export default defineConfig({
           TEST_MANAGEMENT_MIGRATED_COLUMNS: migratedColumns('sql/management/migrations'),
           TEST_LOCAL_MIGRATED_COLUMNS: migratedColumns('sql/durable-object/migrations'),
         },
-        // The test runner renames the Worker; bind its local class rather than the production name.
         durableObjects: {
           AGENTS: { className: 'Agent', useSQLite: true },
         },

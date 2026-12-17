@@ -1,14 +1,8 @@
-/**
- * CLI arguments become commands, and each command the adapter request it needs.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { commandRequest, LOCAL_WORKER_URL, toCommand } from './command.ts'
 
 const agentId = '0190a8e2-5f1c-7a3b-8c4d-123456789abc'
 
-/** The command of positional arguments and options, as `parseArgs` returns them. */
 function command(positionals: string[], values: Parameters<typeof toCommand>[0]['values'] = {}) {
   return toCommand({ positionals, values }, () => 'generated')
 }

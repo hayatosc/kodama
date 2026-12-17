@@ -1,4 +1,3 @@
-/** Model-driven contact uses real DO delivery, admission, provenance and reply correlation. @module */
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -70,7 +69,6 @@ async function enabled() {
   return id
 }
 
-/** Seed a durable crash-window fixture without forging a model invocation. */
 async function outbox(sender: string, receiver: string) {
   return runInDurableObject(env.AGENTS.getByName(sender), async (_, state) => {
     const row = reserveContact(
@@ -105,7 +103,6 @@ async function wake(sender: string) {
   })
 }
 
-/** Queue a manual test wake without racing a second platform alarm dispatch. */
 async function contactAlarm(
   sender: string,
   maintenance = false,
@@ -114,7 +111,6 @@ async function contactAlarm(
 ) {
   await runInDurableObject(env.AGENTS.getByName(sender), async (instance, state) => {
     const db = await openLocalDb(state.storage)
-    // Do not resurrect acknowledged rows while polling a partially drained batch.
     updateContactRequestsRetryAtDue(db.sql, { retryAt: Date.now() - 1, id: id ?? null })
     await state.storage.put('kodama:alarm:contact', Date.now() - 2)
     if (maintenance) await state.storage.put('kodama:alarm:prune', Date.now() - 1)
@@ -123,7 +119,6 @@ async function contactAlarm(
   })
 }
 
-/** Retain a bound manual dispatcher while suppressing concurrent native test alarms. */
 async function manualContactAlarms(sender: string) {
   let dispatch: (() => Promise<void>) | undefined
   await runInDurableObject(env.AGENTS.getByName(sender), (instance) => {
@@ -134,7 +129,6 @@ async function manualContactAlarms(sender: string) {
   return dispatch
 }
 
-/** Accelerate only the documented contact budgets, leaving test guards and platform I/O real. */
 function contactBudgetTimers() {
   const realTimeout = globalThis.setTimeout.bind(globalThis)
   vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, delay, ...args) =>
@@ -144,11 +138,6 @@ function contactBudgetTimers() {
     new Promise<void>((resolve) => realTimeout(resolve, milliseconds))
 }
 
-/**
- * How long a test waits for an alarm to finish. This is a liveness guard, not the budget
- * assertion: the calls count proves the batch shared one budget. Workerd can delay the event
- * loop under the full-file load beyond a few hundred milliseconds, so leave ample headroom.
- */
 const CONTACT_LIVENESS_MS = 2_000
 
 describe('model contacts', () => {
@@ -308,7 +297,6 @@ describe('model contacts', () => {
     async (kind) => {
       const sender = await enabled()
       if (kind === 'disabled') await updateSettings(sender, { tools: [] })
-      // UUIDv7 time prefixes can roll over between the two registrations.
       let target = await newAgentId(
         kind === 'ambiguous' ? sender.slice(0, 8) + uuidv7().slice(8) : undefined,
         kind === 'missing-credentials'
@@ -718,7 +706,6 @@ describe('durable contact recovery', () => {
           const db = await openLocalDb(state.storage)
           updateReceipt(db, reserveReceipt(db, sender, row.requestId, Date.now()), unrelatedId)
         })
-        // Pre-upgrade senders already marked submitted poll only the result, not admission.
         using repaired = await peer.trackedContactResult(sender, row.id)
         expect(repaired?.submissionId).not.toBe(unrelatedId)
       }
@@ -788,7 +775,6 @@ describe('durable contact recovery', () => {
         expect(duplicate).toBe(first)
         await waitForAnswer(receiver, row.requestId)
         if (window === 'receiver-admitted') {
-          // Simulate the stop after Pi acceptance but before saving its ID or answer.
           await runInDurableObject(peer, async (_, state) => {
             const db = await openLocalDb(state.storage)
             updateResetContactReceipts(db.sql)
@@ -1155,7 +1141,6 @@ describe('durable contact recovery', () => {
             expect(notice?.source).toBe('contact')
             expect(await state.storage.get('kodama:alarm:schedule')).toBe(notice?.expiresAt)
           }
-          // A second alarm may observe, but must not replace, the unresolved RPC.
           await contactAlarm(sender, false, row.id, dispatch)
           expect(calls).toBe(1)
           const pending = contactRequest(await openLocalDb(state.storage), row.id)
@@ -1209,7 +1194,6 @@ describe('durable contact recovery', () => {
         arguments: { target: receiver, message: 'Slow admission' },
       }),
     )
-    // Stop native test alarms from claiming the contact before the explicit shared-flight wake.
     const nativeAlarms = vi.spyOn(Agent.prototype, 'alarm').mockResolvedValue()
     const pause = contactBudgetTimers()
     let alarm: Promise<void> | undefined
@@ -1267,8 +1251,6 @@ describe('durable contact recovery', () => {
       held.resolve()
       await alarm
       vi.mocked(globalThis.setTimeout).mockRestore()
-      // This cleanup runs ten real receiver turns, unlike the short observation being tested.
-      // Drain them before restoring native alarms or the next test's RPC spies.
       await expect
         .poll(
           async () => {
@@ -1334,7 +1316,6 @@ describe('durable contact recovery', () => {
         (message) => message.role === 'user',
       ),
     ).toHaveLength(11)
-    // Eleven real, serialized receiver turns must drain even under full-suite workerd load.
   }, 30_000)
 
   it('retries a late transport rejection after restart without duplicating accepted input', async () => {
@@ -1363,7 +1344,6 @@ describe('durable contact recovery', () => {
       await alarm
     }
     await expect.poll(async () => (await outbound(sender, row.id))?.attempts).toBe(2)
-    // A late rejection releases the original flight, allowing the same durable request to retry.
     await expect
       .poll(async () => {
         await contactAlarm(sender, false, row.id, dispatch)
@@ -1371,7 +1351,6 @@ describe('durable contact recovery', () => {
       })
       .toBe('Hello from Kodama')
     vi.restoreAllMocks()
-    // A crash must not wait for graceful eviction to drain a failed RPC's execution context.
     await expect(
       runInDurableObject(env.AGENTS.getByName(sender), (_, state) => {
         state.abort('contact_restart_test')

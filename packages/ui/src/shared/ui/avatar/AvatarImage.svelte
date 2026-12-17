@@ -10,7 +10,6 @@
     alt,
     ...restProps
   }: WithElementRef<HTMLImgAttributes, HTMLImageElement> & {
-    /** The person's name, or "" when the name is already next to the avatar. */
     alt: string
   } = $props()
 
@@ -24,10 +23,6 @@
   }
 </script>
 
-<!--
-  The picture, shown once it has loaded; the fallback stays until then, or for good if it fails.
-  It is only transparent until then, so its alt text names the avatar the whole time.
--->
 <img
   bind:this={ref}
   data-slot="avatar-image"

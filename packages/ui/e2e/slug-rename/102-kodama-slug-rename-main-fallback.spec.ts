@@ -1,33 +1,3 @@
-/**
- * Kodama slug-rename main fallback in isolated stack (scenario 102).
- *
- * Why isolation: this spec renames the SEEDED agent's own slug away from
- * 'assistant'. In the shared serial full-suite stack (state wiped only at
- * webServer start) that would poison main-agent derivation for every
- * later file if a restore poll lagged or failed (93 asserts Kodama's
- * slug cell stays 'assistant'). The dedicated slug-rename config confines
- * the blast radius to its own wiped state, runs on its own ports
- * (UI 5179 / agents 5192 / fake 4015, state .stack-state-slugrename), and
- * this file lives in e2e/slug-rename/ outside e2e/full/ so the full-suite
- * config never collects it. Kodama is the SOLE working agent by design:
- * no second agent is created, because listAgents is newest-first and a
- * newer agent would become working[0] and change the fallback target.
- *
- * Generator verification ran on the NORMAL MCP stack (UI 5176), not the
- * isolated stack, and was probe-adjacent only:
- * it opened 設定 > エージェント > Kodama detail without saving and
- * confirmed 名前=Kodama, スラッグ=assistant, 変更 disabled, the back
- * button and the dialog-scoped 通知 region, then closed with Esc. The
- * shared stack's Kodama slug was never renamed (that would poison the
- * session); the rename locators below are reused verbatim from round-3
- * scenario 93's proven probe-agent flow on the same detail component.
- * No live Kodama rename was probed in the shared stack - this
- * isolated-stack run is the probe. The slug is restored to 'assistant'
- * in finally and a failed restore poll fails the test loudly; Kodama is
- * never deleted.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -81,16 +51,11 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
     const mainButton = page.getByRole('button', { name: /^メイン Kodama/ }).first()
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsNav = page.getByRole('navigation', { name: '設定の項目' })
-    // The settings dialog is identified by the settings nav it contains;
-    // hidden alertdialogs may linger in the DOM, so visibility is
-    // asserted, not detachment (32/33/93 parity).
     const settingsDialog = page
       .locator('dialog')
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
-    // Keyed by the display name Kodama, which survives the slug rename,
-    // so this row locator works before and after renaming.
     const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
     const settingsMemoryRow = agentsTable.getByRole('row').filter({ hasText: 'Memory agent' })
     const nameBox = settingsDialog.getByRole('textbox', { name: '名前', exact: true })
@@ -100,7 +65,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       name: 'エージェントの一覧へ戻る',
       exact: true,
     })
-    // Toasts inside settings are scoped to the dialog 通知 region (33/93 parity).
     const dialogNotifications = settingsDialog.getByRole('region', { name: '通知' })
     let slugRestored = false
 
@@ -124,8 +88,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
         await expect(settingsDialog).toBeHidden()
       }
     }
-    // Poll the Kodama slug cell (name cell 0) until it carries bySlug and
-    // not the other slug; the display name stays Kodama throughout.
     const pollSlugCell = async (bySlug: string): Promise<void> => {
       const otherSlug = bySlug === ORIGINAL_SLUG ? RENAMED_SLUG : ORIGINAL_SLUG
       await expect
@@ -156,10 +118,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
         settingsDialog.getByRole('heading', { name: 'Kodama', exact: true }),
       ).toBeVisible()
     }
-    // Rename Kodama's slug (93 flow verbatim, same detail component):
-    // fill スラッグ (never empty), poll 変更 enabled, click, poll the
-    // scoped settings-dialog 通知 toast quickly (transient, .first()),
-    // back to the table and poll the slug cell.
     const renameKodamaSlug = async (bySlug: string): Promise<void> => {
       await openKodamaDetail()
       await slugBox.fill(bySlug)
@@ -174,9 +132,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       await expect(agentsRegion).toBeVisible({ timeout: 30_000 })
       await pollSlugCell(bySlug)
     }
-    // Idempotent restore for finally: no-op only when the table already
-    // shows the original slug, otherwise rename back with the table poll
-    // inside renameKodamaSlug. A failure here throws to the finally flag.
     const ensureSlugRestored = async (): Promise<void> => {
       await openAgentsSection()
       const text = (
@@ -194,7 +149,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
     }
 
     try {
-      // 2. Starting state: fresh isolated stack seeded via boot ensureWorkspace (empty state -> register credential sk-fake-e2e-key-0123456789 -> first agent Kodama, slug 'assistant'; SOLE working agent by design - do NOT create a second agent first). Baselines: 設定 agents table Kodama slug cell 'assistant'; sidebar button name starts 'メイン Kodama'; sections: 'エージェント' heading ABSENT (working minus main is empty), 'システム' section with Memory agent present. Send 'SLUG102TOKEN' from Kodama; poll pill delta, waitIdle, assert echo exactly once.
       await expect(mainButton).toBeVisible()
       await expect(kodamaSidebarButton).toContainText('メイン')
       await expect(kodamaSidebarButton).toContainText('Kodama')
@@ -214,7 +168,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       expect(echoABefore).toBe(0)
       await kodamaComposer.fill(TOKEN_A)
       await kodamaComposer.press('Enter')
-      // Poll the pill delta before waitIdle so a not-yet-visible run cannot false-idle.
       await expect
         .poll(async () => (await userPillCount(page, TOKEN_A)) - pillABefore, {
           timeout: 60_000,
@@ -231,10 +184,8 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       expect(await userPillCount(page, TOKEN_A)).toBe(1)
       expect(countInTranscript(await transcriptText(), echoFor(TOKEN_A))).toBe(1)
 
-      // 3. Rename Kodama's own slug (93 flow verbatim, same agent-detail component): 設定 > エージェント > Kodama detail; set スラッグ textbox from 'assistant' to 'kodama-renamed' (never empty); poll 変更 enabled; click 変更; poll the scoped settings-dialog 通知 toast '名前とスラッグを変更しました' quickly (transient, 33/93 parity); back to agents table and poll Kodama's slug cell = 'kodama-renamed' with name cell still 'Kodama'.
       await renameKodamaSlug(RENAMED_SLUG)
 
-      // 4. Close 設定 (Esc). Assert fallback continuity in the sidebar and conversation; send a second token 'SLUG102BTOKEN' from Kodama and waitIdle. Main slot STILL Kodama (button name starts 'メイン Kodama' via the working[0] fallback), 'エージェント' heading still absent, 'システム' still lists Memory agent, conversation 'Kodama との会話' + composer 'Kodamaにメッセージ' enabled; SLUG102BTOKEN pill + echo exactly once, SLUG102TOKEN pill still exactly 1.
       await closeSettings()
       await expect(mainButton).toBeVisible()
       await expect(kodamaSidebarButton).toContainText('メイン')
@@ -257,7 +208,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       expect(echoBBefore).toBe(0)
       await kodamaComposer.fill(TOKEN_B)
       await kodamaComposer.press('Enter')
-      // Poll the pill delta before waitIdle so a not-yet-visible run cannot false-idle.
       await expect
         .poll(async () => (await userPillCount(page, TOKEN_B)) - pillBBefore, {
           timeout: 60_000,
@@ -276,7 +226,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
 
-      // 5. Reload the page; re-read sidebar, default-open conversation, and (reopen 設定) Kodama's slug cell. After reload: main slot still 'メイン Kodama', default-open agent is Kodama with both token pills exactly once in order, slug cell still 'kodama-renamed' until the finally-restore polls it back to 'assistant'. CLEANUP in finally: restore slug to 'assistant' via the same detail flow and poll the table cell; never delete Kodama. If the restore poll fails, the test FAILS loudly - never pass silently on a renamed slug.
       await page.reload()
       await waitTranscriptLoaded(page)
       await waitIdle(page)
@@ -325,10 +274,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
-      // Restore the slug even when an assertion above failed. The restore
-      // outcome is recorded, not swallowed: the expect after this block
-      // fails loudly when slugRestored is false (never pass silently on a
-      // renamed slug). Never delete Kodama.
       try {
         await ensureSlugRestored()
         slugRestored = true
@@ -338,8 +283,6 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       await closeSettings().catch(() => {})
       await fakeControl({ delayMs: 0, chunkDelayMs: 0, failNext401: 0 }).catch(() => {})
     }
-    // Reached only when the step assertions passed: the finally restore
-    // must have polled the agents-table slug cell back to 'assistant'.
     expect(slugRestored).toBe(true)
   })
 })

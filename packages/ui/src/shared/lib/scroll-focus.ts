@@ -1,15 +1,5 @@
-/**
- * Keyboard access to scroll areas whose content has no control to focus.
- *
- * @module
- */
-
 import type { Attachment } from 'svelte/attachments'
 
-/**
- * Makes the area a Tab stop only while its content overflows it, so a keyboard can scroll what a
- * pointer can, and an area that fits adds no stop that does nothing.
- */
 export const focusableWhileScrolling: Attachment<HTMLElement> = (area) => {
   const update = (): void => {
     if (area.scrollWidth > area.clientWidth || area.scrollHeight > area.clientHeight)

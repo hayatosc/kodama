@@ -1,4 +1,3 @@
-/** Audit reads preserve replay history, actor identity and safe, exclusive pagination. @module */
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
 import { runBatch } from '../lib/reylo.ts'

@@ -1,23 +1,12 @@
-/**
- * Durable event inbox in each agent's SQLite: fast-ack persistence, idempotency by `requestId`,
- * burst coalescing, retry backoff, and bounded retention.
- *
- * @see docs/agents.md — Event inbox
- * @module
- */
 import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import type { InboxEventSource, SessionMode } from '../../protocol.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
-/** Maximum queued events read or coalesced in one wake. */
 const INBOX_BATCH_LIMIT = 10
-/** Base retry backoff when inbox admission transiently fails. */
 const INBOX_RETRY_DELAY_MS = 10_000
-/** Maximum failed admission attempts before marking an inbox item failed. */
 const INBOX_MAX_ATTEMPTS = 5
-/** Keep settled/failed inbox items for 7 days for requestId deduplication, then prune. */
 export const INBOX_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 
 const INBOX_SOURCES = ['user', 'webhook', 'schedule', 'peer', 'mcp', 'approval'] as const
@@ -25,7 +14,6 @@ const SESSION_MODES = ['resume', 'new'] as const
 const WHEN_BUSY_MODES = ['followUp', 'steer', 'interrupt'] as const
 const INBOX_STATES = ['queued', 'admitted', 'settled', 'failed'] as const
 
-/** A persisted event inbox row. */
 interface InboxEventRow {
   id: string
   requestId: string
@@ -66,13 +54,11 @@ function parseInboxEventRow(row: {
   }
 }
 
-/** Serialized event payload inside `eventInbox.payloadJson`. */
 interface InboxPayload {
   content: string
   label?: string
 }
 
-/** A cohesive batch of queued inbox events sharing session mode and trust source. */
 export interface CoalescedInboxBatch {
   batch: InboxEventRow[]
   sessionMode: SessionMode
@@ -82,7 +68,6 @@ export interface CoalescedInboxBatch {
   primarySource: InboxEventSource
 }
 
-/** Parse a stored `payloadJson` field safely. */
 function parseInboxPayload(payloadJson: string): InboxPayload {
   try {
     const parsed = parseJsonValue(payloadJson)
@@ -97,13 +82,10 @@ function parseInboxPayload(payloadJson: string): InboxPayload {
         ...('label' in parsed && typeof parsed.label === 'string' ? { label: parsed.label } : {}),
       }
     }
-  } catch {
-    /* Fall back to raw text if payloadJson was malformed. */
-  }
+  } catch {}
   return { content: payloadJson }
 }
 
-/** Insert or deduplicate an inbox event inside an existing SQLite transaction. */
 export function enqueueInboxEventInTx(
   tx: LocalDb,
   input: {
@@ -135,10 +117,6 @@ export function enqueueInboxEventInTx(
   return { row: parseInboxEventRow(inserted), deduplicated: false }
 }
 
-/**
- * Persist an inbound event immediately without waiting for OAuth, D1, or Pi admission.
- * Deduplicates by `requestId` so duplicate webhook/user deliveries return the existing row.
- */
 export function enqueueInboxEvent(
   db: LocalDb,
   input: {
@@ -154,13 +132,11 @@ export function enqueueInboxEvent(
   return db.transactionSync(() => enqueueInboxEventInTx(db, input, now))
 }
 
-/** Look up an inbox event by caller `requestId` so coalesced callers can resolve Pi status. */
 export function inboxEventByRequest(db: LocalDb, requestId: string): InboxEventRow | undefined {
   const row = queries.getInboxByRequestId.runSync(db.sql, { requestId })
   return row === null ? undefined : parseInboxEventRow(row)
 }
 
-/** A legacy reservation is not proof of membership until recovery links its receipt. */
 export function inboxReceiptKey(row: InboxEventRow | undefined): string | undefined {
   if (!row?.batchRequestId || row.state === 'failed') return undefined
   if (row.submissionId !== null || row.batchRequestId.startsWith('inbox:'))
@@ -168,7 +144,6 @@ export function inboxReceiptKey(row: InboxEventRow | undefined): string | undefi
   return undefined
 }
 
-/** Queued events whose retry window is due, oldest first. */
 export function pendingInboxEvents(db: LocalDb, now: number): InboxEventRow[] {
   return queries.listPendingInboxEvents
     .runSync(db.sql, { now, limit: INBOX_BATCH_LIMIT })
@@ -187,7 +162,6 @@ function buildCoalescedBatch(
   for (const row of batch) {
     if (rank(row.whenBusy) > rank(whenBusy)) whenBusy = row.whenBusy
   }
-  // Public request IDs cannot contain a colon. A persisted reservation keeps its original key.
   const requestId = batchRequestId ?? `inbox:${first.id}`
   if (batch.length === 1) {
     const payload = parseInboxPayload(first.payloadJson)
@@ -218,17 +192,12 @@ function buildCoalescedBatch(
   }
 }
 
-/**
- * Group a contiguous run of queued events that share both `sessionMode` and `source` so external
- * events never promote to direct-operator provenance or mix trust origins.
- */
 export function coalesceInboxBatch(
   rows: readonly InboxEventRow[],
 ): CoalescedInboxBatch | undefined {
   const first = rows[0]
   if (!first) return undefined
   const batch: InboxEventRow[] = [first]
-  // One decision must resume one reviewed call, not lend its authority to a batch.
   if (first.source === 'approval') return buildCoalescedBatch(batch)
   for (const row of rows.slice(1)) {
     if (row.sessionMode !== first.sessionMode || row.source !== first.source) break
@@ -237,7 +206,6 @@ export function coalesceInboxBatch(
   return buildCoalescedBatch(batch)
 }
 
-/** Resume the exact pre-crash membership and key, including reservations made by older workers. */
 export function reservedInboxBatch(db: LocalDb): CoalescedInboxBatch | undefined {
   const marker = queries.getReservedInboxMarker.runSync(db.sql)?.batchRequestId
   if (!marker) return undefined
@@ -247,7 +215,6 @@ export function reservedInboxBatch(db: LocalDb): CoalescedInboxBatch | undefined
   return buildCoalescedBatch(rows, marker)
 }
 
-/** Persist batch membership and its Pi idempotency key before attempting admission. */
 export function reserveInboxBatch(db: LocalDb, batch: CoalescedInboxBatch): void {
   queries.updateReserveInboxBatch.runSync(db.sql, {
     batchRequestId: batch.requestId,
@@ -255,13 +222,11 @@ export function reserveInboxBatch(db: LocalDb, batch: CoalescedInboxBatch): void
   })
 }
 
-/** Release batch reservation before Pi admission when a `sessionMode: 'new'` wake must defer. */
 export function deferInboxBatch(db: LocalDb, ids: readonly string[], nextRetryAt: number): void {
   if (ids.length === 0) return
   queries.updateDeferInboxBatch.runSync(db.sql, { idsJson: JSON.stringify(ids), nextRetryAt })
 }
 
-/** Mark a batch of inbox items admitted into Pi with the resulting submission ID. */
 export function markInboxAdmitted(
   db: LocalDb,
   ids: readonly string[],
@@ -276,13 +241,11 @@ export function markInboxAdmitted(
   })
 }
 
-/** Mark admitted items settled once Pi reaches a terminal state (or permanent refusal clears batch). */
 export function settleInboxEvents(db: LocalDb, ids: readonly string[], now: number): void {
   if (ids.length === 0) return
   queries.updateSettleInboxEvents.runSync(db.sql, { settledAt: now, idsJson: JSON.stringify(ids) })
 }
 
-/** Retain a terminal failure without associating the event with an unproven Pi receipt. */
 export function failInboxEvent(
   db: LocalDb,
   row: InboxEventRow,
@@ -297,7 +260,6 @@ export function failInboxEvent(
   })
 }
 
-/** Back off a failed inbox batch or mark it terminally failed after `INBOX_MAX_ATTEMPTS`. */
 export function retryInboxBatch(db: LocalDb, rows: readonly InboxEventRow[], now: number): void {
   db.transactionSync(() => {
     for (const row of rows) {
@@ -315,7 +277,6 @@ export function retryInboxBatch(db: LocalDb, rows: readonly InboxEventRow[], now
   })
 }
 
-/** Earliest future retry or retention cleanup timestamp for the `inbox` alarm purpose. */
 export function nextInboxWake(db: LocalDb): number | undefined {
   const nextQueued = queries.getNextQueuedInbox.runSync(db.sql)?.at
   const nextSettled = queries.getNextSettledInbox.runSync(db.sql)?.at
@@ -326,7 +287,6 @@ export function nextInboxWake(db: LocalDb): number | undefined {
   return Math.min(nextQueued, cleanupAt)
 }
 
-/** Delete settled/failed/admitted rows older than `INBOX_RETENTION_MS`. */
 export function retainInbox(db: LocalDb, now: number): void {
   queries.deleteRetainInbox.runSync(db.sql, { before: now - INBOX_RETENTION_MS })
 }

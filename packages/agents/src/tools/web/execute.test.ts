@@ -1,4 +1,3 @@
-/** Real tool execution with mocked web/model traffic, in-memory rate/cooldown state, durable contact and known URLs. @module */
 import { env, exports } from 'cloudflare:workers'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { beforeAll, expect, it, vi } from 'vite-plus/test'
@@ -33,7 +32,6 @@ import {
   webFailure,
 } from './execute.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 useMockModel()
@@ -73,7 +71,6 @@ it.each([
       const reached = Promise.withResolvers<void>()
       const release = Promise.withResolvers<void>()
       let reads = 0
-      // The third settings read opens the admission section, right before URL admission and sending.
       const settings = async () => {
         if (++reads === 3) {
           reached.resolve()
@@ -103,7 +100,7 @@ it.each([
         expect(await operation).toContain(
           interruption === 'paused' ? 'agent_restricted' : 'aborted',
         )
-        expect(fetch).toHaveBeenCalledOnce() // only the harness model request
+        expect(fetch).toHaveBeenCalledOnce()
         expect(listAllKnownUrls(local.sql)).toEqual([])
         expect(webState.keylessAttempts).toHaveLength(0)
         expect(webState.searchAdmissions).toHaveLength(0)
@@ -399,7 +396,6 @@ it.each(['write-first', 'contact-first'] as const)(
           spy.mockRestore()
         }
       } else {
-        // Alarm changes now commit atomically through the storage transaction API.
         const transaction = state.storage.transaction.bind(state.storage)
         const spy = vi
           .spyOn(state.storage, 'transaction')

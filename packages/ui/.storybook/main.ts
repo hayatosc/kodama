@@ -1,9 +1,3 @@
-/**
- * Storybook for the Kodama UI mockups: components and screens rendered with mock data only.
- *
- * @module
- */
-
 import { fileURLToPath } from 'node:url'
 import type { StorybookConfig } from '@storybook/sveltekit'
 
@@ -18,7 +12,6 @@ const config: StorybookConfig = {
   ],
   framework: '@storybook/sveltekit',
   core: { disableTelemetry: true },
-  // Remote functions and `$app/paths` need the server; stories use stand-ins instead.
   viteFinal: (vite) => ({
     ...vite,
     plugins: [

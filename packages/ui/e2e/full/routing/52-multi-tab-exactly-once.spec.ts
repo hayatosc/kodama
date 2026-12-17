@@ -1,19 +1,3 @@
-/**
- * Multi-tab concurrent sessions (§9/§10.6): one context, two pages on the same
- * Kodama workspace. A send in page A is placed exactly once (one fake call) and
- * page B — already subscribed via its own same-origin /api/events EventSource —
- * must converge on the pill+echo exactly once WITHOUT a reload. Generator note:
- * the MCP browser tools expose a single page, so cross-tab delivery cannot be
- * observed interactively here (each page still owns an independent EventSource
- * and per-page in-memory drafts); the test therefore polls B live first and,
- * only if live delivery never arrives, reloads B to record the observed
- * exploratory outcome (convergence after reload) and marks the live-delivery
- * expectation test.fixme() at the end instead of silently passing it. Composer
- * drafts are per-page state: distinct unsent texts in A/B stay isolated when A
- * sends. Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -72,11 +56,8 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
     try {
       const callsBefore = (await fakeState()).calls.length
 
-      // 1. Fresh seeded stack, one context, two pages on /. Baseline fakeState ids. In page A send token TAB52A, waitIdle in A.
       await composerA.fill(TOKEN_A)
       await composerA.press('Enter')
-      // Poll placement first on BOTH pages: right after Enter the run has not started, so
-      // waitIdle alone can report a false idle before placement (false-idle guard).
       await expect
         .poll(async () => userPillCount(pageA, TOKEN_A), { timeout: 30_000, intervals: [250] })
         .toBe(1)
@@ -91,11 +72,9 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
         .filter((c) => c.lastUserText === TOKEN_A)
       expect(callsA).toHaveLength(1)
       expect(callsA[0]?.status).toBe('completed')
-      // Running/composer invariants hold in B while A completes its turn (§10.3).
       await expect(composerB).toBeVisible()
       await waitIdle(pageB)
 
-      // 2. Poll page B transcript (waitTranscriptLoaded already satisfied; poll for the token pill) without reloading B. B receives TAB52A pill and echo exactly once via the live subscription, no duplicates. If B only converges after reload, record as exploratory finding, not a pass for live delivery.
       const liveDelivered = await expect
         .poll(async () => userPillCount(pageB, TOKEN_A), { timeout: 30_000, intervals: [250] })
         .toBe(1)
@@ -105,8 +84,6 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
         expect(await userPillCount(pageB, TOKEN_A)).toBe(1)
         await expect(transcriptB.getByText(new RegExp('fake-answer\\[' + TOKEN_A))).toHaveCount(1)
       } else {
-        // Exploratory observed outcome only: B converges after reload+poll (still exactly
-        // once per page). Live delivery is NOT passed — see the fixme at the end.
         liveDeliveryFailed = true
         await pageB.reload()
         await waitTranscriptLoaded(pageB)
@@ -120,7 +97,6 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
       expect(await userPillCount(pageA, TOKEN_A)).toBe(1)
       await expect(transcriptA.getByText(new RegExp('fake-answer\\[' + TOKEN_A))).toHaveCount(1)
 
-      // 3. Cross-tab draft isolation: type different unsent text in each composer. Each page keeps its own composer draft; sending from A does not clear B draft.
       await composerA.fill(DRAFT_A)
       await composerB.fill(DRAFT_B)
       await expect(composerA).toHaveValue(DRAFT_A)
@@ -132,7 +108,6 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
       await waitIdle(pageA)
       expect(await userPillCount(pageA, DRAFT_A)).toBe(1)
       await expect(composerA).toHaveValue('')
-      // B draft is unchanged by A sending (per-page draft state).
       await expect(composerB).toHaveValue(DRAFT_B)
       expect(await userPillCount(pageB, DRAFT_B)).toBe(0)
       const draftCalls = (await fakeState()).calls
@@ -142,7 +117,6 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
       expect(draftCalls[0]?.status).toBe('completed')
       await composerB.fill('')
 
-      // 4. Check failure conditions: FAIL if duplicate delivery in either tab, B never converges even after reload+poll, or drafts clobber across tabs — covered above.
       expect(await userPillCount(pageA, TOKEN_A)).toBe(1)
       expect(await userPillCount(pageB, TOKEN_A)).toBe(1)
       expect(pageErrorsA).toEqual([])

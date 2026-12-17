@@ -11,18 +11,11 @@
     codeId,
     incomplete = false,
   }: CodeBlock & {
-    /** The fence has not closed yet, so more code is coming. */
     incomplete?: boolean
   } = $props()
 
-  /** The last highlighted text and its tokens. */
   let shown = $state<{ code: string; result: Highlighted }>()
 
-  /**
-   * The code as styled runs of text: the highlighted tokens with a line break between lines, then
-   * what arrived since in plain text. Code that no longer starts with the highlighted text is
-   * plain. One flat list keeps the template from adding whitespace between lines.
-   */
   const runs = $derived.by(() => {
     if (!shown || !code.startsWith(shown.code)) return [{ content: code, style: '' }]
     const lines = shown.result.tokens.map((line) =>
@@ -34,8 +27,6 @@
     return [...highlighted, { content: code.slice(shown.code.length), style: '' }]
   })
 
-  // As Streamdown's highlighted body: the cached result at once, or the last one until Shiki
-  // answers. An answer for code since replaced is dropped.
   watch(
     () => ({ code, language, incomplete }),
     (request) => {
@@ -51,12 +42,6 @@
   )
 </script>
 
-<!--
-  A fenced code block from Streamdown (Streamdown's CodeBlock): ProseCodeBlock holding the code,
-  plain at first and in Shiki's colors once its grammar has loaded. While the fence is still open
-  it highlights the lines as they arrive, the newest plain until Shiki catches up. Line breaks are
-  text, so copying the block keeps its lines.
--->
 <ProseCodeBlock
   {preId}
   {codeId}

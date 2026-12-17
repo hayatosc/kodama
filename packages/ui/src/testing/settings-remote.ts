@@ -1,12 +1,3 @@
-/**
- * Storybook's stand-in for `pages/settings/api/settings.remote.ts` (aliased in
- * `.storybook/main.ts`): the same exports, answering from {@link scenario} instead of the server.
- * Reads have the shape of a remote query (`current`, `error`, `loading`, `refresh`); commands
- * resolve as the server would after a moment. Never imported by production code.
- *
- * @module
- */
-
 import { fn } from 'storybook/test'
 import {
   consistencyReport,
@@ -27,7 +18,6 @@ import type {
   UsageQuery,
 } from '@kodama/agents/protocol'
 
-/** What a remote query offers the dialog. */
 interface Read<T> {
   readonly current: T | undefined
   readonly error: { message: string } | undefined
@@ -46,7 +36,6 @@ function read<T>(name: SettingsRead, answer: () => T): Read<T> {
   }
 }
 
-/** A command's answer after the latency of a round trip. */
 function answer<T>(value: T): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(value), 400))
 }
@@ -117,7 +106,6 @@ export const credentials = fn(() => read('credentials', () => scenario.credentia
 export const credentialCoverage = (credentialId: string) =>
   read('credentialCoverage', () => coverageOf(credentialId))
 
-/** A command that reads: what the query of the same read answers, failing when it fails. */
 function readNow<T>(name: SettingsRead, value: () => T): Promise<T> {
   if (scenario.failing.includes(name))
     return Promise.reject(new Error('agents Worker に届きませんでした (503)'))

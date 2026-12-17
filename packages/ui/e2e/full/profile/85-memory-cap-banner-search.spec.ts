@@ -1,22 +1,3 @@
-/**
- * Memory cap banner and latest-50 search scope (66 unblocked) (§7).
- *
- * Spike/session evidence (generator): scenario 84's curator legs finished in
- * <1s (L <= 10s gate). Seeding 51 single-write '[e2e:remember] [<kind>]
- * Seed85-NNTOKEN marker' sends took ~1s each in a fast loop, but the 記憶
- * panel's operations snapshot only refreshes on the 30s periodic read (a
- * per-token panel poll measured ~15s/send, rejected). This file therefore
- * snapshots the banner between sends, forces at least 51 sends (so >=50
- * records are newer than the oldest seeded token in any serial position),
- * and reloads to force an operations recount once >=51 sends are done and
- * the snapshot shows no banner yet; a reload recount was session-verified
- * (~2.2s to banner + exactly the latest 50 rows, oldest token absent).
- * Single-write fits the 600s budget, so no multi-write fallback is used.
- * Seeding runs as step 1 of the single test so its timeout covers the loop.
- * Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -121,7 +102,6 @@ test.describe
     }
 
     try {
-      // 1. Fresh seeded full-suite stack + fake-curated-memory (Appendix 95). Seeding top-up loop in beforeAll: while the 記憶 tab banner is absent and sends < 70, send '[e2e:remember] [<kind>] Seed85-<NN>TOKEN marker' with NN zero-padded ascending and kind cycling fact|instruction|event|task, waitIdle after each send (working turn), and poll the 記憶 tab between sends. Tokens are the assertion anchors: Seed85-01TOKEN is the oldest seeded here; later numbers are newer. This top-up design makes the scenario self-sufficient in any serial position (fresh stack or after 84/65 records exist) - never assert a global record count.
       const callsBeforeLoop = (await fakeState()).calls.length
       await expect(panel).toBeVisible()
       await reopenMemoryTab()
@@ -133,12 +113,6 @@ test.describe
         const kind = KINDS[(next - 1) % KINDS.length] ?? 'fact'
         tokens.push(token)
         await sendRemember(token, kind)
-        // Poll the 記憶 tab banner between sends as a snapshot read: the
-        // panel's operations snapshot refreshes only periodically (30s), so
-        // waiting for it per send would dominate the budget (session-measured
-        // ~15s/send). Termination still requires the banner; once >=51 sends
-        // guarantee >=50 newer records than the oldest seeded token, a reload
-        // forces an operations recount instead of waiting for the period.
         banner = await bannerSnapshot()
         if (tokens.length >= 51 && banner) break
         if (tokens.length >= 51 && !banner) {
@@ -154,8 +128,6 @@ test.describe
       expect(tokens.length).toBeGreaterThanOrEqual(51)
       const oldestToken = tokens[0] ?? ''
       const newestToken = tokens[tokens.length - 1] ?? ''
-      // Detection evidence for the boundary tokens: curator step-0 calls in
-      // this loop's fakeState slice offered memory_write and answered tool.
       await expect
         .poll(
           async () => {
@@ -175,7 +147,6 @@ test.describe
         )
         .toBe('found')
 
-      // 2. Open 記憶 tab with seeded >=51 records. Assert banner and loaded-row shape, then search the oldest seeded token, the newest token (lowercase), a kind word, and a no-match string. Reload the page, reopen 記憶, and repeat the newest-token search.
       await page.reload()
       await waitTranscriptLoaded(page)
       await waitIdle(page)
@@ -201,18 +172,15 @@ test.describe
       const newestRow = memoryPanel.locator('li').filter({ hasText: newestToken }).first()
       await expect(newestRow).toBeVisible()
       await expect(newestRow).toContainText(newestToken + ' marker')
-      // Oldest seeded token is outside the loaded latest-50 scope.
       await searchBox.fill(oldestToken)
       await expect(searchBox).toHaveValue(oldestToken)
       await expect(memoryPanel.locator('li').filter({ hasText: oldestToken })).toHaveCount(0)
       await expect(memoryPanel.getByText(NO_MATCH).first()).toBeVisible()
-      // Newest token hits under a lowercase query (case-insensitive).
       await searchBox.fill(newestToken.toLowerCase())
       await expect(searchBox).toHaveValue(newestToken.toLowerCase())
       await expect(memoryPanel.locator('li').filter({ hasText: newestToken })).toHaveCount(1)
       await expect(newestRow).toBeVisible()
       await expect(memoryPanel.getByText(NO_MATCH)).toHaveCount(0)
-      // Kind-word search returns only rows with that badge.
       await searchBox.fill('指示')
       await expect(searchBox).toHaveValue('指示')
       await expect
@@ -223,19 +191,16 @@ test.describe
       for (const rowText of kindRows) {
         expect(rowText.startsWith('指示')).toBe(true)
       }
-      // No-match over the loaded set shows the exact text.
       await searchBox.fill('zzz-seed85-nomatch')
       await expect(searchBox).toHaveValue('zzz-seed85-nomatch')
       await expect(memoryPanel.getByText(NO_MATCH).first()).toBeVisible()
       await expect(memoryPanel.locator('li')).toHaveCount(0)
-      // Clearing restores the loaded set in the captured order.
       await searchBox.fill('')
       await expect(searchBox).toHaveValue('')
       await expect
         .poll(async () => (await loadedRowTexts()).length, { timeout: 30_000, intervals: [250] })
         .toBe(rowsBefore.length)
       expect(await loadedRowTexts()).toEqual(rowsBefore)
-      // Reload stability: same banner, same newest-token hit, same row order.
       await page.reload()
       await waitTranscriptLoaded(page)
       await waitIdle(page)

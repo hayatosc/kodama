@@ -1,15 +1,9 @@
-/**
- * Data-access repository for memory records, scope revisions, and record mutations in memory D1.
- *
- * @module
- */
 import { errorText } from '../../lib/errors.ts'
 import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
 import { RECORD_KINDS, RECORD_ORIGINS, agentScope, parseMemoryRecord, parseScope } from './db.ts'
 import type { MemoryDb, MemoryRecord, RecordKind, Scope } from './db.ts'
 import { queries } from './queries/index.ts'
 
-/** Fetch one memory record row by ID, or `undefined` when absent. */
 export async function findMemoryRecordById(
   db: MemoryDb,
   id: string,
@@ -18,7 +12,6 @@ export async function findMemoryRecordById(
   return row === null ? undefined : parseMemoryRecord(row)
 }
 
-/** Current revisions for the scopes a prompt reads. */
 export async function memoryRevisions(
   db: MemoryDb,
   scopes: readonly Scope[],
@@ -28,12 +21,6 @@ export async function memoryRevisions(
   return Object.fromEntries(rows.map((row) => [row.scope, row.revision]))
 }
 
-/**
- * The first `limit` active facts and instructions of `scopes` that `agentId` sees once overrides
- * apply, ordered by pin, importance, and last use.
- *
- * @param readable - Every scope the agent reads, which decides the overrides that apply.
- */
 export async function promptRecords(
   db: MemoryDb,
   agentId: string,
@@ -53,7 +40,6 @@ export async function promptRecords(
   return rows.map(parseMemoryRecord)
 }
 
-/** Active evidence records for a proposed shared write. */
 export async function activeRecordsById(
   db: MemoryDb,
   ids: readonly string[],
@@ -63,7 +49,6 @@ export async function activeRecordsById(
   return rows.map(parseMemoryRecord)
 }
 
-/** Abort the write batch if any source no longer has the properties that made it eligible. */
 export function sharedSourceFence(
   db: MemoryDb,
   sources: readonly Pick<MemoryRecord, 'id' | 'scope' | 'required'>[],
@@ -75,18 +60,15 @@ export function sharedSourceFence(
   })
 }
 
-/** Whether the batch rolled back because a shared source lost eligibility. */
 export function sharedSourceChanged(error: unknown): boolean {
   return errorText(error).includes('CHECK constraint failed: shared_source_changed')
 }
 
-/** Contents of every active record stored under `scope`. */
 export async function listActiveRecordContents(db: MemoryDb, scope: Scope): Promise<string[]> {
   const rows = await queries.listActiveRecordContents.run(db, { scope })
   return rows.map((row) => row.content)
 }
 
-/** The current scope and revision of an active replacement target. */
 export async function activeRecordRevision(
   db: MemoryDb,
   id: string,
@@ -95,7 +77,6 @@ export async function activeRecordRevision(
   return row === null ? undefined : { scope: parseScope(row.scope), revision: row.revision }
 }
 
-/** Prepare an insert statement for a new memory record row. */
 export function insertMemoryRecordStatement(
   db: MemoryDb,
   params: {
@@ -120,7 +101,6 @@ export function insertMemoryRecordStatement(
   return prepareQuery(db, queries.insertMemoryRecord, params)
 }
 
-/** Prepare a revision-guarded importance adjustment without replacing the record. */
 export function updateMemoryRecordImportanceStatement(
   db: MemoryDb,
   params: {
@@ -134,7 +114,6 @@ export function updateMemoryRecordImportanceStatement(
   return prepareQuery(db, queries.updateMemoryRecordImportance, params)
 }
 
-/** Prepare a revision-guarded statement marking an active record superseded. */
 export function supersedeMemoryRecordStatement(
   db: MemoryDb,
   params: {
@@ -148,7 +127,6 @@ export function supersedeMemoryRecordStatement(
   return prepareQuery(db, queries.updateMemoryRecordSuperseded, params)
 }
 
-/** Prepare a revision-guarded statement marking an active record invalid. */
 export function invalidateMemoryRecordStatement(
   db: MemoryDb,
   params: { id: string; revision: number; nextRevision: number; updatedAt: number },
@@ -156,14 +134,6 @@ export function invalidateMemoryRecordStatement(
   return prepareQuery(db, queries.updateMemoryRecordInvalid, params)
 }
 
-/**
- * One page of the active records stored under any of `scopes`, newest first, optionally of one
- * kind; reads `limit + 1` rows to tell whether another page follows. The cursor is global
- * over the combined set (created_at, id), so pages cross scopes seamlessly.
- *
- * @throws {@link TypeError} When `before` names no record in `scopes`, so a stale or foreign
- * cursor fails instead of reading as an empty page.
- */
 export async function listMemories(
   db: MemoryDb,
   scopes: readonly Scope[],
@@ -197,7 +167,6 @@ export async function listMemories(
   }
 }
 
-/** One page of the active records stored under the single `scope`; see {@link listMemories}. */
 export async function listScopeMemories(
   db: MemoryDb,
   scope: Scope,

@@ -21,7 +21,6 @@
   }
 </script>
 
-<!-- Every dialog title is an h2, so dialogs share one heading level (dialog guide). -->
 <h2
   bind:this={ref}
   id={`${dialog.id}-title`}

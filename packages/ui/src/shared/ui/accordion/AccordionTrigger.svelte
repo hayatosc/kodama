@@ -11,11 +11,6 @@
   }: WithElementRef<HTMLAttributes<HTMLElement>> = $props()
 </script>
 
-<!--
-  The native <summary>, which screen readers expose as a button. Do not put a heading inside it:
-  some screen readers drop headings in a summary. The default triangle gives way to lucide's
-  chevron right before the label, pointing to the inline end while closed and down while open.
--->
 <summary
   bind:this={ref}
   data-slot="accordion-trigger"

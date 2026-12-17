@@ -14,7 +14,6 @@
   const field = getFieldState()
 </script>
 
-<!-- A native label; inside a Field it names the field's control without a `for` of its own. -->
 <label
   bind:this={ref}
   data-slot="label"

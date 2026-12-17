@@ -1,10 +1,3 @@
-/**
- * Property test for `parseCron` field expansion: wildcards, singles, ranges, steps, and
- * comma lists expand to exactly the sorted values their components describe, with weekday
- * 7 normalized to Sunday (0).
- *
- * @module
- */
 import { gen, propTest, property } from '../testing/property.ts'
 import { expect } from 'vite-plus/test'
 import { parseCron } from './cron.ts'
@@ -14,7 +7,6 @@ interface Expanded {
   expected: number[]
 }
 
-/** Ascending values from `from` to `to` by `step`, mapped and deduplicated. */
 function values(
   from: number,
   to: number,
@@ -29,7 +21,6 @@ function values(
   return out.sort((a, b) => a - b)
 }
 
-/** One field drawn from its components, with the expansion those components describe. */
 function field(min: number, max: number, mapValue: (value: number) => number = (value) => value) {
   return gen.oneOf([
     gen.constant('*').map((fragment) => ({ fragment, expected: values(min, max, 1, mapValue) })),

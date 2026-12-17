@@ -1,12 +1,3 @@
-/**
- * Running-pause withdrawal (§6/§8.1/§9): pausing the agent from settings while a turn
- * runs aborts the in-flight fake call and withdraws the queued followUp permanently;
- * resuming recovers sending and the withdrawn text never resurfaces. The agent is
- * always resumed in finally. Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via
- * e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -43,7 +34,6 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
     const queueGroup = page.locator('[aria-label="送信前のメッセージ"]')
     const settingsButton = page.getByRole('button', { name: '設定' }).first()
     try {
-      // 1. Fresh seeded stack. Baseline fake calls. Set delayMs 8000, send token PAUSE20A, poll isRunning=true, fill token PAUSE20B, press Tab, poll sheet キュー 1 with PAUSE20B.
       const callsBefore = (await fakeState()).calls.length
       await fakeControl({ delayMs: 8000 })
       await composer.click()
@@ -58,7 +48,6 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       await expect(queueGroup).toContainText(TOKEN_B)
       expect(await userPillCount(page, TOKEN_B)).toBe(0)
 
-      // 2. Open 設定, agents section, click 一時停止 for Kodama, confirm in alertdialog (button 一時停止）. Close settings with Escape, reset delayMs 0 in finally.
       await settingsButton.click()
       await page.getByRole('button', { name: '一時停止', exact: true }).first().click()
       const dialog = page.getByRole('alertdialog')
@@ -69,10 +58,8 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       await dialog.getByRole('button', { name: '一時停止', exact: true }).click()
       await expect(page.getByText('Kodama を一時停止しました')).toBeVisible()
       await page.keyboard.press('Escape')
-      // While paused, sending is refused (§8.1): the refusal status replaces the composer.
       await expect(page.getByText('一時停止中のため送信できません')).toBeVisible()
 
-      // 3. Poll waitIdle; inspect fakeState and transcript; then resume via settings 再開 (immediate, no confirm) and send token PAUSE20C.
       await waitIdle(page)
       expect(await userPillCount(page, TOKEN_A)).toBe(1)
       await expect(
@@ -87,7 +74,6 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       expect(callA?.status).toBe('aborted')
       await expect(queueGroup.filter({ hasText: TOKEN_B })).toHaveCount(0)
 
-      // Resume (immediate, no confirm) and prove the withdrawn text stays withdrawn.
       await fakeControl({ delayMs: 0 })
       await settingsButton.click()
       await page.getByRole('button', { name: '再開', exact: true }).first().click()
@@ -96,8 +82,6 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       await expect(composer).toBeEnabled()
       await composer.fill(TOKEN_C)
       await composer.press('Enter')
-      // Poll placement first: right after Enter the run has not started, so waitIdle alone
-      // can report a false idle before the pill is placed.
       await expect
         .poll(async () => userPillCount(page, TOKEN_C), { timeout: 30_000, intervals: [250] })
         .toBe(1)
@@ -113,7 +97,6 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       expect(callsAfterC.some((c) => c.userTexts.some((t) => t.includes(TOKEN_B)))).toBe(false)
     } finally {
       await fakeControl({ delayMs: 0 }).catch(() => {})
-      // Never leave the only agent paused: resume if a failure stopped mid-pause.
       const paused = await page
         .getByText('一時停止中のため送信できません')
         .isVisible()
@@ -129,7 +112,5 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       }
       await waitIdle(page).catch(() => {})
     }
-
-    // 4. Check failure conditions: in-flight call completing instead of aborting, B resurfacing after resume, or send working while paused — covered by the steps above.
   })
 })

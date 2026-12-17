@@ -1,9 +1,3 @@
-/**
- * Dialog in the shape of shadcn-svelte's, built on the native modal <dialog>.
- *
- * @module
- */
-
 import Root from './Dialog.svelte'
 import Close from './DialogClose.svelte'
 import Content from './DialogContent.svelte'
@@ -13,8 +7,4 @@ import Header from './DialogHeader.svelte'
 import Title from './DialogTitle.svelte'
 import Trigger from './DialogTrigger.svelte'
 
-/**
- * The parts of a modal dialog, used as `Dialog.Root`, `Dialog.Content`, …. Root owns `open`;
- * Trigger and Close open and close it with invoker commands.
- */
 export { Root, Trigger, Content, Header, Footer, Title, Description, Close }

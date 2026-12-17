@@ -1,9 +1,3 @@
-/**
- * Optional, non-replayable code execution with agent-scoped Dynamic Worker caching.
- *
- * @see docs/agents.md — Code execution
- * @module
- */
 import type { Context } from '@earendil-works/chord/context'
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
@@ -14,7 +8,6 @@ import type { ArtifactMetadata, ArtifactUpload } from '../../extensions.ts'
 import { ArtifactUploadSchema, ExtensionIdSchema, parseInput } from '../../validation.ts'
 import * as v from 'valibot'
 
-/** Source and npm inputs understood by createWorker, plus a JSON-compatible function argument. */
 interface CodeInput {
   code: string
   dependencies?: Record<string, string>
@@ -23,17 +16,14 @@ interface CodeInput {
   files?: string[]
 }
 
-/** Owner-bound byte operations; these closures never enter a generated Worker. */
 interface CodeFileStore {
   read: (id: string) => Promise<ArtifactUpload>
   write: (file: ArtifactUpload) => Promise<ArtifactMetadata>
   remove: (id: string) => Promise<void>
 }
 
-/** An agent-bound operation that rechecks permissions around compilation. */
 export type CodeCall = (input: CodeInput, context: Context) => Promise<string>
 
-/** Register execution without granting a loader or host bindings to model-authored code. */
 export function createCodeTool(call?: CodeCall) {
   return defineTool({
     name: 'execute_code',
@@ -57,11 +47,6 @@ export function createCodeTool(call?: CodeCall) {
   })
 }
 
-/**
- * Retain only the most recent compilation per agent, sharing concurrent identical builds.
- * Workers are content-addressed and scoped to this agent, never to a request's input.
- * Admission and cancellation are checked on cache hits too; no WorkerStub crosses requests.
- */
 export function createCodeExecutor(loader: WorkerLoader, agentId: string, files?: CodeFileStore) {
   let cached: { key: string; worker: ReturnType<typeof compileCode> } | undefined
 
@@ -84,7 +69,6 @@ export function createCodeExecutor(loader: WorkerLoader, agentId: string, files?
     try {
       compiled = await entry.worker
     } catch (error) {
-      // A failed build must not poison retries or discard a newer compilation.
       if (cached === entry) cached = undefined
       throw error
     }
@@ -100,7 +84,6 @@ export function createCodeExecutor(loader: WorkerLoader, agentId: string, files?
       await beforeRun()
       signal?.throwIfAborted()
     }
-    // A file run must not observe bytes retained in another run's globals or virtual filesystem.
     const id = fileMode ? `${compiled.id}:${crypto.randomUUID()}` : compiled.id
     const worker = loader.get(id, () => compiled.code)
     const response = await worker.getEntrypoint().fetch(
@@ -151,7 +134,6 @@ async function fileResponse(
   signal?: AbortSignal,
 ): Promise<string> {
   if (!store || !response.body) throw new Error('code_files_unavailable')
-  // Bound the untrusted transport before multipart decoding, including metadata and JSON result.
   const reader = response.body.getReader()
   const chunks: Uint8Array<ArrayBuffer>[] = []
   let transportSize = 0
@@ -207,7 +189,6 @@ async function fileResponse(
     signal?.throwIfAborted()
     return JSON.stringify({ result: value, files: saved })
   } catch (error) {
-    // Each removal has its own durable retry record if R2 is temporarily unavailable.
     await Promise.allSettled(saved.map((file) => store.remove(file.artifactId)))
     throw error
   }
@@ -265,8 +246,6 @@ async function compileCode(
     globalOutbound: null,
     env: {},
   }
-  // Hash the resolved output, not dependency ranges: npm resolutions can change after eviction.
-  // ArrayBuffer data needs an explicit byte representation rather than JSON's empty object.
   const fingerprint = JSON.stringify([
     agentId,
     {

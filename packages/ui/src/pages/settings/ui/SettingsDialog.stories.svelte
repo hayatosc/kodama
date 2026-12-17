@@ -59,7 +59,6 @@
 
   let nextRead: (() => Promise<void>) | undefined
 
-  /** Hold the next response after its contents are fixed, not before its read starts. */
   function holdNextRead() {
     const { promise, resolve } = Promise.withResolvers<void>()
     const waiting = fn(() => promise)
@@ -98,7 +97,6 @@
     )
   }
 
-  /** Complete registration only when the operator has left its form. */
   function pendingRegistration() {
     const { promise, resolve } = Promise.withResolvers<void>()
     registerCredential.mockImplementationOnce(async () => {
@@ -110,7 +108,6 @@
     return resolve
   }
 
-  /** Each list read captures the committed rows before delivering its response. */
   function changingCredentials() {
     useSettings({})
     const query = credentials()
@@ -146,7 +143,6 @@
     }
   }
 
-  /** The stale list stays mounted until the revoked coverage response triggers a reread. */
   function replacedCredential() {
     useSettings({})
     revokeReviewedCredential.mockClear()
@@ -164,7 +160,6 @@
     return () => credentials.mockReset()
   }
 
-  /** The mounted query publishes a new version only when read after the simulated save. */
   function versionAfterSave(committed: () => boolean, versions?: () => AgentSummary | undefined) {
     useSettings({})
     const query = agentConfig(ids.kodama)
@@ -253,7 +248,6 @@
     }
   }
 
-  /** Only the registry list observes the competing rename; the detail read still has the old row. */
   function changingNames() {
     useSettings({})
     registryChanged.mockClear()
@@ -286,7 +280,6 @@
     }
   }
 
-  /** A report stored by this check or another tab is visible only after a read. */
   function changingReport() {
     useSettings({ consistency: null })
     const query = consistency()
@@ -336,7 +329,6 @@
     }
   }
 
-  /** Simulate Back and wait for the native dialog before Forward restores its URL. */
   async function leaveSettings(dialog: HTMLElement): Promise<URL> {
     const url = new URL(page.url.href)
     const closed = new Promise((resolve) => on(dialog, 'close', resolve, { once: true }))
@@ -345,7 +337,6 @@
     return url
   }
 
-  /** A settled page is reused by argument until that particular page is refreshed. */
   function pagedUsage() {
     useSettings({ usageIncomplete: true })
     const [group] = usagePage(true).groups
@@ -368,7 +359,6 @@
     readUsagePage.mockImplementation(readPage)
     function resource(request: UsageQuery) {
       let current = $state.raw(report(request))
-      // SvelteKit refreshes sharing a cache entry settle on its next delivered value.
       let pending: ReturnType<typeof Promise.withResolvers<void>> | undefined
       return {
         get current() {
@@ -398,7 +388,6 @@
     }
   }
 
-  /** Two rows per read, with one new entry after a workspace save. */
   function pagedAudit() {
     useSettings({})
     workspaceSaves = 0
@@ -436,7 +425,6 @@
     phone: { name: 'Phone', styles: { width: '375px', height: '760px' }, type: 'mobile' },
   } as const
 
-  /** Open the dialog at `route` and let its own moves change the mock page's URL. */
   function at(route: SettingsRoute) {
     return {
       sveltekit_experimental: {
@@ -451,7 +439,6 @@
     }
   }
 
-  /** Answer the dialog's reads with the default data, changed by `change`. */
   function data(change: Partial<SettingsScenario> = {}) {
     return () => useSettings(change)
   }

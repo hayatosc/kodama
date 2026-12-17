@@ -1,8 +1,3 @@
-/**
- * Extraction may only checkpoint and cite entries its job actually read.
- *
- * @module
- */
 import { uuidv7 } from '../../../lib/uuid.ts'
 import { exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
@@ -18,7 +13,6 @@ import {
 } from '../../../testing/model.ts'
 import { extractionCheckpoint } from '../../../memory/store/checkpoint.repository.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())

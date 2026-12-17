@@ -1,63 +1,3 @@
-/**
- * MEMORY ORIGIN 共有から end-to-end: seed two agents, one dispatch, fake
- * shared_write, row in Kodama 記憶 tab (Scenario 118 / Appendix 121 step 2).
- *
- * Ordered-pair contract with 119: this spec runs FIRST in the dedicated
- * shared stack (playwright.config.ts (KODAMA_E2E_SUITE=shared-origin), UI 5182 / agents 5195 /
- * fake 4018, testMatch for e2e/shared-origin/, 118 sorts before 119, ONE
- * stack per run, state shared within the run). This spec deletes its probe
- * (probe118) in cleanup, but the SHARED118TOKEN shared:global row
- * intentionally persists in the stack for 119's ordered-pair precondition;
- * 119 must not dispatch again in its primary path (a same-day second
- * dispatch would dedupe to this settled consolidate job).
- *
- * Seam (supervisor-side, already landed; this spec only consumes it):
- * AgentService.memories() lists readable scopes (own agent scope plus the
- * configured shared spaces, default ['global']) interleaved newest-first
- * under one combined cursor; foreign agent scopes stay excluded. Fake
- * shared-write (e2e/fake-provider.ts only): remember jobs whose content
- * contains a SHAREDnnTOKEN are captured (agentId + recomputed record id
- * from the prompt fields); a Kodama-scope consolidate job whose
- * list_records output cross-checks the captured Kodama id emits
- * shared_write{space:'global', kind:'fact', content:'<TOKEN> shared fact',
- * importance:0.5, sourceIds:[kodamaListId, probeCapturedId]} at step 1
- * (step 0 list_records). If capture/cross-check fails it falls through to
- * the normal consolidate decline - the materialized 共有から row asserted
- * below is the proof, never tool rows alone.
- *
- * Spike evidence placeholders (filled from the supervisor shared-config
- * run; NOT spiked in-session, see below):
- * - Dispatch response: expected shape pinned from 109
- *   ({success:true, result:{outcome:'ok'}}; the runtime annotation
- *   'dispatch-118' records the verbatim response JSON).
- * - shared_write outcome: step-2 tool-output text 'applied <id>' vs
- *   'rejected: <reason>' is recorded in the runtime annotations when
- *   visible; fake __state does not expose emitted tool output, so the
- *   annotation records the transcript search result and the assertions
- *   fail loud on a missing 共有から row if the write was rejected.
- *   SPIKE EVIDENCE PLACEHOLDER: the applied/rejected text from the first
- *   shared-config run goes here verbatim (rejected means
- *   capture/seeding is wrong - repair capture, never weaken).
- * - Consolidate call ids/steps for both scopes: runtime annotation
- *   'consolidate-calls-118'.
- *
- * In-session verification note: locators were verified via
- * generator_setup_page on the full-suite stack WITHOUT
- * dispatching scheduled() there - a dispatch from this session would hit
- * the wrong stack, not the shared-origin stack, so the dispatch /
- * shared_write legs could not be spiked in-session. Verified in session:
- * Kodama composer, 記憶 tab searchbox (記憶を検索), sidebar main button
- * data-agent-id present. The dispatch and shared_write legs run only
- * under playwright.config.ts with KODAMA_E2E_SUITE=shared-origin
- * (supervisor-run); this spec is therefore NOT fixme, and no assertion
- * is weakened for the in-session gap.
- *
- * Token discipline: every memory assertion is scoped to SHARED118TOKEN
- * rows; never global memory counts. Exactly ONE dispatch in this spec.
- * Never networkidle; pill polls before waitIdle guard false idle.
- *
- * @module
- */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   dispatchScheduled,
@@ -194,7 +134,6 @@ test.describe
       await composer.press('Enter')
       await expect
         .poll(async () => (await userPillCount(page, TOKEN)) - pillsBefore, {
-          // 60s: pill admission lagged >30s under load in serial runs (cf. 61 fix).
           timeout: 60_000,
           intervals: [250],
         })
@@ -311,9 +250,6 @@ test.describe
       )
       const step2 = kodamaCalls.some((call) => call.step === 2 && call.kind === 'text')
       const probeDone = probeCalls.some((call) => call.step === 2 && call.kind === 'text')
-      // toolNames lists OFFERED tools (shared_write offered on every curator call,
-      // including the probe job's decline), so count Kodama-scope step-1 tool calls
-      // only; the materialized 共有から row below is the shared_write proof.
       const sharedStep1Count = kodamaCalls.filter(
         (call) => call.step === 1 && call.kind === 'tool',
       ).length
@@ -390,10 +326,8 @@ test.describe
       await searchMemory(TOKEN)
       await expect(memoryPanel.locator('li').filter({ hasText: TOKEN })).toHaveCount(0)
 
-      // 2. Seed Kodama record '[e2e:remember] [fact] SHARED118TOKEN kodama fact' from Kodama: poll pill delta +1 before waitIdle (false-idle guard), waitIdle, poll Kodama 記憶 row (事実/依頼から, within 120s); the [fact] marker is stripped by the fake and must never reach the stored record.
       await seedRemember(kodamaComposer, KODAMA_CONTENT)
 
-      // 3. Create probe118 via '[e2e:create] ProbeShared118 | probeshared118' approve flow (56/57 techniques): poll pill delta +1 before waitIdle, waitIdle, approval card heading 'create_agent の実行に承認が必要です' with slug in args, 承認, poll resume echo delta +1 and sidebar row within 60s.
       const slugPillsBefore = await userPillCount(page, SLUG)
       await kodamaComposer.fill(CREATE_MESSAGE)
       await kodamaComposer.press('Enter')
@@ -457,7 +391,6 @@ test.describe
         description: probeUuid,
       })
 
-      // 4. From the probe118 conversation seed '[e2e:remember] [fact] SHARED118TOKEN probe fact' ('ProbeShared118にメッセージ'): poll probe pill delta +1 before waitIdle, waitIdle in probe, poll probe 記憶 row (事実/依頼から); then Kodama tab must NOT show the probe fact body before any shared write exists.
       await openConversation(probeSidebarButton, DISPLAY_NAME + ' との会話')
       await expect(probeComposer).toBeEnabled()
       await expect
@@ -470,7 +403,6 @@ test.describe
       await openConversation(kodamaSidebarButton, 'Kodama との会話')
       await assertProbeFactAbsentInKodama()
 
-      // 5. Back to Kodama, waitIdle + settled (no Kodama/Memory turn in flight), then dispatchScheduled('17 3 * * *', Date.now()+1) exactly ONCE and assert the 109 success shape ({success:true, result:{outcome:'ok'}}); capture the fakeState baseline count immediately before dispatch. From here send NOTHING to either agent until the jobs settle.
       await waitIdle(page)
       expect(
         (await fakeState()).calls.filter((call) => call.lastUserText.includes('Job: consolidate')),
@@ -496,7 +428,6 @@ test.describe
         description: JSON.stringify(dispatch),
       })
 
-      // 6. Poll fakeState (baseline-delta slice from the pre-dispatch count, bounded 120s) for the consolidate sequence: Kodama-scope step0 list_records (kind tool), step1 shared_write offered (kind tool), step2 text; probe-scope job settles at step2 text; exactly ONE shared_write step-1 call in the slice; every consolidate lastUserText contains 'Job: consolidate scope agent:'. Record call ids/steps and any visible shared_write applied/rejected outcome text in annotations (rejected means capture/seeding is wrong - the missing-row assertions in step 7 then fail loud, never weakened).
       await expect.poll(consolidateFound, { timeout: 120_000, intervals: [500] }).toBe('found')
       const consolidateCalls = (await fakeState()).calls
         .slice(callsBeforeDispatch)
@@ -517,8 +448,6 @@ test.describe
           )
           .join('; '),
       })
-      // Kodama-scope step-1 tool calls only: the probe job's step-1 is a decline whose
-      // offered toolNames also include shared_write (offered != emitted).
       expect(
         consolidateCalls.filter(
           (call) =>
@@ -545,14 +474,12 @@ test.describe
       })
       await waitIdle(page)
 
-      // 7. Display assertions: poll Kodama 記憶 tab search 'SHARED118TOKEN' (bounded 120s, one reload mid-window allowed) for exactly one shared row - kind 事実 + origin 共有から + content 'SHARED118TOKEN shared fact'; Kodama own row still listed exactly once (事実/依頼から); probe fact body absent from Kodama tab (exact no-match text over the loaded set).
       await pollSharedRowWithReload()
       await assertSharedRow()
       await assertKodamaOwnRow()
       await assertProbeFactAbsentInKodama()
       await waitIdle(page)
 
-      // 8. Reload once and re-read: shared row exactly once and Kodama own row exactly once persist after reload (SPEC section 10.6); no connection-error screen, no page errors.
       await page.reload()
       await waitTranscriptLoaded(page)
       await waitIdle(page)
@@ -562,7 +489,6 @@ test.describe
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
-      // Cleanup finally: delete probe118 if it was created (poll 削除待ち + に削除; never Kodama), close settings, deny any still-pending probe118 card, reset fake control. NO second dispatch; Kodama is untouched.
       try {
         if (!deleted) {
           await openAgentsSection()
@@ -570,9 +496,7 @@ test.describe
             await deleteProbe118()
           }
         }
-      } catch {
-        // Best-effort delete only; the original failure stays the signal.
-      }
+      } catch {}
       try {
         if (await settingsDialog.isVisible().catch(() => false)) {
           await page.keyboard.press('Escape').catch(() => {})
@@ -588,14 +512,10 @@ test.describe
           await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
           await waitIdle(page, 60_000).catch(() => {})
         }
-      } catch {
-        // Best-effort close/deny only.
-      }
+      } catch {}
       await fakeControl({ delayMs: 0, chunkDelayMs: 0, failNext401: 0 }).catch(() => {})
     }
-    // Reached only when the step assertions passed: cleanup must have deleted probe118 (polled 削除待ち inside deleteProbe118).
     expect(deleted).toBe(true)
-    // Post-cleanup re-assert (plan step 7): the 共有から row is independent of the deleted source agent and still appears exactly once in Kodama 記憶 tab.
     await openConversation(kodamaSidebarButton, 'Kodama との会話')
     await searchMemory(TOKEN)
     await assertSharedRow()

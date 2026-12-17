@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLSpanElement>> = $props()
 </script>
 
-<!-- Fixed text beside the input, such as a unit or a URL prefix. -->
 <span
   bind:this={ref}
   data-slot="input-group-text"

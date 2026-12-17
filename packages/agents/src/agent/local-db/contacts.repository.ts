@@ -1,9 +1,3 @@
-/**
- * Durable contact outbox, receiver receipts, and atomic sender completion.
- *
- * @see docs/extensions.md — Completion and notification atomicity
- * @module
- */
 import * as v from 'valibot'
 import { EXTENSION_RETENTION_MS } from '../../extensions.ts'
 import type { ContactResult } from '../../extensions.ts'
@@ -22,7 +16,6 @@ const contactResultSchema = v.object({
   artifactIds: v.array(v.string()),
 })
 
-/** Immutable sender identity and recoverable delivery progress. */
 interface ContactRequest {
   id: string
   sourceTask: string
@@ -42,7 +35,6 @@ interface ContactRequest {
   expiresAt: number | null
 }
 
-/** A receiver admission fence; submissionId zero means acceptance must be recovered from Pi. */
 interface ContactReceipt {
   senderAgentId: string
   requestId: string
@@ -118,13 +110,11 @@ function parseContactReceipt(row: {
   }
 }
 
-/** Find the sender's immutable record, including expired replay tombstones. */
 export function contactRequest(db: LocalDb, id: string): ContactRequest | undefined {
   const row = queries.getContactRequestById.runSync(db.sql, { id })
   return row === null ? undefined : parseContactRequest(row)
 }
 
-/** Replay requires identical arguments, not merely the same tool task or RPC request ID. */
 export function contactReplay(
   db: LocalDb,
   sourceTask: string,
@@ -137,7 +127,6 @@ export function contactReplay(
   return parsed
 }
 
-/** Reserve before dispatch; the source identity comes from a validated execution or private RPC. */
 export function reserveContact(
   db: LocalDb,
   input: Pick<
@@ -164,31 +153,26 @@ export function reserveContact(
   })
 }
 
-/** Pending delivery and result waits, excluding terminal acknowledgement retries before limiting. */
 export function pendingContacts(db: LocalDb): ContactRequest[] {
   return queries.listPendingContacts.runSync(db.sql).map(parseContactRequest)
 }
 
-/** Pending dispatches plus terminal results whose receiver acknowledgement still needs retry. */
 export function actionableContacts(db: LocalDb, now?: number): ContactRequest[] {
   return queries.listActionableContacts
     .runSync(db.sql, { now: now === undefined ? null : now })
     .map(parseContactRequest)
 }
 
-/** Record acceptance without confusing it with successful completion. */
 export function acceptContact(db: LocalDb, id: string, submissionId: number, now: number): void {
   queries.updateAcceptContact.runSync(db.sql, { id, submissionId, retryAt: now + 60_000 })
 }
 
-/** Defer pending delivery or an outstanding ack without treating observation as a failed RPC. */
 export function deferContact(db: LocalDb, id: string, now: number): void {
   const row = contactRequest(db, id)
   if (!row) return
   queries.updateDeferContact.runSync(db.sql, { id, retryAt: Math.max(row.retryAt, now + 60_000) })
 }
 
-/** Back off without discarding an ambiguous admission or an unacknowledged result. */
 export function retryContact(db: LocalDb, id: string, now: number): void {
   const row = contactRequest(db, id)
   if (!row || (row.settledAt !== null && row.retryAt === 0)) return
@@ -199,7 +183,6 @@ export function retryContact(db: LocalDb, id: string, now: number): void {
   })
 }
 
-/** The first terminal transition and notification are one transaction; replay cannot recreate it. */
 export function settleContact(
   db: LocalDb,
   id: string,
@@ -232,15 +215,10 @@ export function settleContact(
   })
 }
 
-/**
- * Stop acknowledgement retries only after the receiver durably confirms them, or once the receiver
- * is removed and its receipt went with its storage.
- */
 export function finishContactAcknowledgement(db: LocalDb, id: string): void {
   queries.updateFinishContactAck.runSync(db.sql, { id })
 }
 
-/** Receiver lookup is always scoped by the validated sender and stable request identity. */
 export function contactReceipt(
   db: LocalDb,
   senderAgentId: string,
@@ -250,7 +228,6 @@ export function contactReceipt(
   return row === null ? undefined : parseContactReceipt(row)
 }
 
-/** Fence pruning before Pi admission, including the stop between admission and saving its ID. */
 export function reserveReceipt(
   db: LocalDb,
   senderAgentId: string,
@@ -263,12 +240,10 @@ export function reserveReceipt(
   return row
 }
 
-/** Receipts not yet terminal must be reconciled before any Pi history deletion. */
 export function pendingContactReceipts(db: LocalDb): ContactReceipt[] {
   return queries.listPendingContactReceipts.runSync(db.sql).map(parseContactReceipt)
 }
 
-/** Save the accepted Pi identity or its terminal answer before pruning can remove either. */
 export function updateReceipt(
   db: LocalDb,
   receipt: ContactReceipt,
@@ -293,7 +268,6 @@ export function updateReceipt(
   })
 }
 
-/** Receiver retention begins only after the sender's atomic completion has been verified. */
 export function acknowledgeReceipt(db: LocalDb, receipt: ContactReceipt, now: number): void {
   queries.updateAcknowledgeContactReceipt.runSync(db.sql, {
     acknowledgedAt: now,
@@ -303,13 +277,11 @@ export function acknowledgeReceipt(db: LocalDb, receipt: ContactReceipt, now: nu
   })
 }
 
-/** Clear answer payloads, never replay evidence; pending and unacknowledged receipts do not expire. */
 export function retainContacts(db: LocalDb, now: number): void {
   queries.updateExpireContactRequests.runSync(db.sql, { now })
   queries.updateExpireContactReceipts.runSync(db.sql, { now })
 }
 
-/** Schedule pending work, ack retries, and answer expiry through the existing purpose scheduler. */
 export function nextContactWake(db: LocalDb): number | undefined {
   const now = Date.now()
   const work = actionableContacts(db)[0]?.retryAt
@@ -321,7 +293,6 @@ export function nextContactWake(db: LocalDb): number | undefined {
   return times.length ? Math.min(...times) : undefined
 }
 
-/** Stable local pagination does not leak peer settings, dispatch text, or source provenance. */
 export function listContacts(db: LocalDb, cursor?: string, limit = 50) {
   const rows = queries.listContactRequests
     .runSync(db.sql, { cursor: cursor ?? null, limit: limit + 1 })
@@ -332,7 +303,6 @@ export function listContacts(db: LocalDb, cursor?: string, limit = 50) {
   }
 }
 
-/** Public local result view reports pending, terminal outcome, and expired payloads explicitly. */
 export function contactView(row: ContactRequest, includeResult: boolean, now = Date.now()) {
   const expired = row.expiresAt !== null && row.expiresAt <= now
   return {

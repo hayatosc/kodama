@@ -1,6 +1,3 @@
-/** OAuth token lifetimes converted to persistable epoch millisecond deadlines. @module */
-
-/** Reject overflow before JSON serialization can silently turn an invalid deadline into null. */
 export function oauthTokenExpiry(
   issuedAt: number,
   expiresIn: number,

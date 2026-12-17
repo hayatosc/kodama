@@ -1,4 +1,3 @@
-/** URL normalization and exact-query boundaries without network traffic. @module */
 import { describe, expect, it } from 'vite-plus/test'
 import {
   LINK_LIMIT,

@@ -1,9 +1,3 @@
-/**
- * Checks how an approval request prints arguments and its deadline.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
 import { formatArguments, formatDeadline, proposedPermissions } from './approval.js'
 

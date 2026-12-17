@@ -177,7 +177,6 @@ describe('applying operations', () => {
       context(opId, {
         jobId,
         runId: jobId,
-        // Another writer supersedes the record between the read and the batch.
         beforeBatch: vi.fn<() => Promise<void>>().mockImplementationOnce(async () => {
           await applyOperation(db, context(uuidv7()), {
             type: 'supersede',

@@ -1,8 +1,3 @@
-/**
- * Invalidation through the memory agent's tools respects job ownership and evidence freshness.
- *
- * @module
- */
 import { uuidv7 } from '../../../lib/uuid.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runInDurableObject } from 'cloudflare:test'
@@ -26,14 +21,12 @@ import type { MemoryJob } from '../../../memory/jobs.ts'
 import { newAgentId, seedOnce, updateSettings } from '../../../testing/management.ts'
 import { mockModel, say } from '../../../testing/conversation.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
 
 async function invalidate(job: MemoryJob, id: string, sourceEntryFrom = 200) {
   if (job.kind === 'extract') {
-    // These ownership/freshness fixtures model an already-read page through entry 200.
     const id = await jobId(job)
     await runInDurableObject(memoryAgent(), (_instance, state) =>
       state.storage.put(EXTRACTION_READ_KEY, { jobId: id, through: 200 }),
@@ -180,7 +173,6 @@ describe('memory_invalidate', () => {
         sourceAgentId: owner,
         sourceEntries: { from: 150, to: 150 },
       })
-      // A remember job must use its own evidence, not the model's newer citation.
       const response = await invalidate(job(kind, owner), id, kind === 'remember' ? 200 : 100)
       expect((await record(id))?.status).toBe('active')
       expect(response).toContain('stale:')
@@ -542,7 +534,6 @@ describe('consolidation tools', () => {
       ],
     )
 
-    // The rule's ID is visible to the job, so only the code check stands in the way.
     expect(outputs[0]).toContain(`id=${rule}`)
     expect(outputs[1]).toMatch(/^rejected: /)
     expect(outputs[2]).toMatch(/^rejected: /)

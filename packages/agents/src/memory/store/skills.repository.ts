@@ -1,10 +1,3 @@
-/**
- * Data-access repository for memory skills in memory D1.
- *
- * @see docs/memory.md — Skills
- *
- * @module
- */
 import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
 import { SKILL_LIST_LIMIT, type VisibleSkill } from '../skills.ts'
 import { agentScope } from './db.ts'
@@ -12,12 +5,9 @@ import { newScopeRevision } from './statements.repository.ts'
 import type { MemoryDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
-/** Only `active` skills are listed; `archived` ones can be restored. */
 export const SKILL_STATUSES = ['active', 'archived'] as const
-/** Whether a skill is listed (`active`) or put away (`archived`). */
 export type SkillStatus = (typeof SKILL_STATUSES)[number]
 
-/** A skill row. */
 export interface Skill {
   agentId: string
   name: string
@@ -51,7 +41,6 @@ function parseSkill(row: {
   }
 }
 
-/** A skill of an agent, in any status. */
 export async function readSkill(
   db: MemoryDb,
   agentId: string,
@@ -61,13 +50,11 @@ export async function readSkill(
   return row === null ? undefined : parseSkill(row)
 }
 
-/** An agent's skills in any status, by name. */
 export async function listSkills(db: MemoryDb, agentId: string): Promise<Skill[]> {
   const rows = await queries.listSkills.run(db, { agentId })
   return rows.map(parseSkill)
 }
 
-/** Fetch up to `limit` recently used active skills for an agent. */
 export async function listVisibleSkillRows(
   db: MemoryDb,
   agentId: string,
@@ -76,7 +63,6 @@ export async function listVisibleSkillRows(
   return queries.listVisibleSkills.run(db, { agentId, limit })
 }
 
-/** Count one use and return the body only if the skill is active when the update commits. */
 export async function incrementSkillUse(
   db: MemoryDb,
   params: { agentId: string; name: string; lastUsedAt: number },
@@ -93,7 +79,6 @@ export async function incrementSkillUse(
   return used?.results[0]?.body
 }
 
-/** Prepare a statement inserting a new skill row. */
 export function insertSkillStatement(
   db: MemoryDb,
   params: {
@@ -110,7 +95,6 @@ export function insertSkillStatement(
   return prepareQuery(db, queries.insertSkill, params)
 }
 
-/** Prepare a revision-guarded statement updating a skill row. */
 export function updateSkillStatement(
   db: MemoryDb,
   params: {
@@ -128,7 +112,6 @@ export function updateSkillStatement(
   return prepareQuery(db, queries.updateSkill, params)
 }
 
-/** Prepare a revision-guarded statement changing a skill's active/archived status. */
 export function updateSkillStatusStatement(
   db: MemoryDb,
   params: {
@@ -143,7 +126,6 @@ export function updateSkillStatusStatement(
   return prepareQuery(db, queries.updateSkillStatus, params)
 }
 
-/** Roll back the batch unless its candidate is still at the selected revision and inactive. */
 export function skillCurationFence(
   db: MemoryDb,
   params: { agentId: string; name: string; revision: number; before: number },
@@ -151,7 +133,6 @@ export function skillCurationFence(
   return prepareQuery(db, queries.insertSkillCurationFence, params)
 }
 
-/** List stale active skills unused since before `before`, bounded by `limit`. */
 export async function listStaleSkills(
   db: MemoryDb,
   before: number,

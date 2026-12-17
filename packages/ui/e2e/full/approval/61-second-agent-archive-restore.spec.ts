@@ -1,19 +1,3 @@
-// Round-1 plan scenario 08 (approval card) is superseded by this fake-create scenario.
-
-/**
- * Second-agent lifecycle: archive/restore + pause/resume on a non-last agent
- * (§8.1/§6). Creating ProbeSixtyOne via the fake-create approve flow makes
- * Kodama row gain 削除 (movesOf: another non-deleting working agent exists);
- * probe61 then cycles アーカイブ (exact confirm body, archived composer
- * refusal, history still readable) -> 復元 (immediate, token echoes in its own
- * transcript) -> 一時停止 (confirm, paused refusal) -> 再開 (immediate), with
- * Kodama untouched throughout. Generator probe observed every toast and
- * status cell verbatim. Cleanup deletes probe61 in finally; Kodama is never
- * deleted or paused. Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via
- * e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -72,14 +56,11 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav.getByRole('button').filter({ hasText: DISPLAY_NAME })
     const kodamaSidebarButton = sidebarNav.getByRole('button').filter({ hasText: 'Kodama' })
-    // Token-scoped card: only the pending card carrying this scenario's slug counts.
     const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsNav = page.getByRole('navigation', { name: '設定の項目' })
-    // The settings dialog is identified by the settings nav it contains; hidden
-    // alertdialogs may linger in the DOM, so visibility is asserted, not detachment.
     const settingsDialog = page
       .locator('dialog')
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
@@ -89,8 +70,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'assistant' })
     const probeStatusCell = probeRow.getByRole('cell').nth(1)
     const kodamaStatusCell = kodamaRow.getByRole('cell').nth(1)
-    // Hidden lifecycle alertdialogs sit inside the row and reuse trigger names,
-    // so row triggers are the first matches in DOM order.
     const probePauseTrigger = probeRow
       .getByRole('button', { name: '一時停止', exact: true })
       .first()
@@ -147,8 +126,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       ((await transcript.textContent()) ?? '').split(
         'fake-answer[[Event source=approval (create_agent)]',
       ).length - 1
-    // Cleanup deletes only the probe61 row (active, paused, or archived) —
-    // never Kodama. Success is a 削除待ち row or the row being gone.
     const deleteProbe61 = async (): Promise<void> => {
       await openAgentsSection()
       if ((await probeRow.count().catch(() => 0)) === 0) {
@@ -189,10 +166,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     }
 
     try {
-      // 1. Fresh seeded stack + fake-create. Create probe61 via approve flow (56/57 helper), poll row 稼働中. Check Kodama row actions and probe61 actions.
       await kodamaComposer.fill(MESSAGE)
       await kodamaComposer.press('Enter')
-      // Poll the pill before waitIdle so a not-yet-visible run cannot false-idle.
       await expect
         .poll(async () => userPillCount(page, SLUG), { timeout: 30_000, intervals: [250] })
         .toBe(1)
@@ -204,7 +179,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(card.locator('pre')).toContainText('"slug": "probe61"')
       await expect(approveButton).toBeEnabled()
       await expect(denyButton).toBeEnabled()
-      // Baseline-delta: earlier serial files leave approval echoes behind.
       const approvalEchoesBefore = await approvalEchoCount()
       await approveButton.click()
       await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
@@ -225,9 +199,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect.poll(async () => probeRow.count(), { timeout: 60_000, intervals: [250] }).toBe(1)
       await expectProbeStatus('稼働中')
       await expectKodamaActive()
-      // Kodama row now HAS 削除 while probe61 is a non-deleting working agent
-      // (contrast scenario 32, last-agent absence). Presence only is asserted
-      // for the trigger — never click Kodama 削除.
       await expect(
         kodamaRow.getByRole('button', { name: '削除', exact: true }).first(),
       ).toBeVisible()
@@ -237,16 +208,12 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         probeRow.getByRole('button', { name: '削除', exact: true }).first(),
       ).toBeVisible()
       await closeSettings()
-      // Seed one history item in probe61's own conversation so the archived
-      // step below can prove history stays readable.
       await openProbeConversation()
       await expect(probeComposer).toBeEnabled()
       await probeComposer.fill(BEFORE_TOKEN)
       await probeComposer.press('Enter')
       await expect
         .poll(async () => userPillCount(page, BEFORE_TOKEN), {
-          // 60s: in full serial runs the preceding overflow file (60) leaves dozens of
-          // deny-resume turns draining in the shared Worker; admission can lag.
           timeout: 60_000,
           intervals: [250],
         })
@@ -261,7 +228,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         )
         .toBe(1)
 
-      // 2. 設定 > probe61 アーカイブ, read body, confirm. Open its conversation. Back in settings click 復元, poll 稼働中, open conversation, send token.
       await openAgentsSection()
       await expectProbeStatus('稼働中')
       await probeArchiveTrigger.click()
@@ -277,7 +243,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(archivedComposer).toBeVisible()
       await expect(archivedComposer).toBeDisabled()
       await expect(page.getByText(ARCHIVED_REFUSAL).first()).toBeVisible()
-      // History readable while archived: the pre-archive pill/echo remain.
       expect(await userPillCount(page, BEFORE_TOKEN)).toBe(1)
       await expect
         .poll(
@@ -290,7 +255,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await openAgentsSection()
       await expectProbeStatus('アーカイブ')
       await expect(probeRestoreTrigger).toBeVisible()
-      // 復元 is immediate (no confirm): the toast follows the click directly.
       await probeRestoreTrigger.click()
       await expect(restoreToast).toBeVisible()
       await expectProbeStatus('稼働中')
@@ -300,7 +264,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(probeComposer).toBeEnabled()
       await probeComposer.fill(RESTORE_TOKEN)
       await probeComposer.press('Enter')
-      // Poll the pill in probe61's transcript before waitIdle (false-idle guard).
       await expect
         .poll(async () => userPillCount(page, RESTORE_TOKEN), {
           timeout: 60_000,
@@ -318,7 +281,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .toBe(1)
       expect(await userPillCount(page, BEFORE_TOKEN)).toBe(1)
 
-      // 3. Pause probe61 (confirm) -> refusal '一時停止中のため送信できません'; 再開 (no dialog) -> 稼働中. Cleanup finally: delete probe61, poll 削除待ち.
       await openAgentsSection()
       await expectProbeStatus('稼働中')
       await probePauseTrigger.click()
@@ -337,7 +299,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await openAgentsSection()
       await expectProbeStatus('一時停止')
       await expect(probeResumeTrigger).toBeVisible()
-      // 再開 is immediate (no confirm dialog): toast follows the click.
       await probeResumeTrigger.click()
       await expect(resumeToast).toBeVisible()
       await expectProbeStatus('稼働中')
@@ -348,9 +309,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
-      // Delete probe61 whatever state it is in (active/paused/archived);
-      // Kodama is never deleted or paused. If creation never got approved,
-      // deny any still-pending card instead so nothing leaks serially.
       try {
         await deleteProbe61()
       } catch {
@@ -370,12 +328,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
           await denyButton.click()
           await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
         }
-      } catch {
-        // Best-effort close/deny only; the original failure stays the signal.
-      }
+      } catch {}
       await fakeControl({ delayMs: 0 }).catch(() => {})
     }
-    // Reached only when the step assertions passed: cleanup deleted probe61 (polled 削除待ち or row gone inside deleteProbe61).
     expect(deleted).toBe(true)
     await expect(card).toHaveCount(0)
   })

@@ -1,9 +1,3 @@
-/**
- * Checks how the activity feed writes times.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
 import { activityOf, formatActivityTime } from './activity.js'
 

@@ -1,13 +1,3 @@
-/**
- * What the UI says about a failed call.
- *
- * @module
- */
-
-/**
- * Why a call failed, as the server put it. A remote command throws an `HttpError`, which is not
- * an `Error` and keeps the message in its `body`; a query's `error` is that body itself.
- */
 export function reasonOf(failure: unknown): string {
   const body =
     typeof failure === 'object' && failure !== null && 'body' in failure ? failure.body : failure
@@ -15,11 +5,6 @@ export function reasonOf(failure: unknown): string {
   return String(failure)
 }
 
-/**
- * Whether an `AgentService` RPC failure is a decision against the call: it rejects invalid input
- * with a `TypeError` and a refused state change with a coded message (`version_conflict: …`).
- * Anything else, such as a dropped binding or a storage error, leaves the outcome unknown.
- */
 export function isServiceRefusal(failure: unknown): boolean {
   return (
     failure instanceof TypeError ||
@@ -27,10 +12,6 @@ export function isServiceRefusal(failure: unknown): boolean {
   )
 }
 
-/**
- * Whether a remote command was refused, so nothing it asked for happened. Only a 4xx says so; a
- * 5xx or a failed request may have arrived after the change was stored.
- */
 export function isRefused(failure: unknown): boolean {
   return (
     typeof failure === 'object' &&

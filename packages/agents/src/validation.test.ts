@@ -1,8 +1,3 @@
-/**
- * Public agent IDs must be v7, and UUID-shaped values cannot bypass the rule as slugs.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import {
   ArtifactUploadSchema,

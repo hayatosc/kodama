@@ -9,7 +9,6 @@
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
-    /** The section heading above the card, such as 「設定」 or 「ルーティン」. */
     heading?: string
   } = $props()
 
@@ -17,11 +16,6 @@
   const headingId = `${id}-heading`
 </script>
 
-<!--
-  A card of rows (rounded-xl, 1px border, 4px padding above and
-  below), each row a label at the left and one thing at the right: a value, a control, or a
-  destructive action at the end. With a heading, the card is a section named by it.
--->
 {#snippet card()}
   <div
     bind:this={ref}

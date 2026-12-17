@@ -11,17 +11,13 @@
     children,
   }: {
     label: string
-    /** One sentence under the label. */
     hint?: string
     class?: string
-    /** The control at the right edge: a Switch, a Combobox, or a Select. */
     children: Snippet
   } = $props()
 
   const id = $props.id()
 
-  // The row is a field: the control inside takes its id from it, so the label names it and the
-  // hint describes it without ids written by hand.
   setFieldState({
     id,
     invalid: false,

@@ -1,4 +1,3 @@
-/** Stable serialization for persisted request comparisons. @module */
 function normalizeForJson(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalizeForJson)
   if (value !== null && typeof value === 'object') {
@@ -12,7 +11,6 @@ function normalizeForJson(value: unknown): unknown {
   return value
 }
 
-/** Compare JSON payloads without treating object key order as part of their identity. */
 export function stableArgsJson(args: unknown): string {
   return JSON.stringify(normalizeForJson(args)) ?? 'null'
 }

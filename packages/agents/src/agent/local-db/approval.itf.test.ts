@@ -1,11 +1,3 @@
-/**
- * Replays Quint's deferred-approval traces against the local SQLite row.
- *
- * Expire rewrites only a pending row. Consume matches an approved row that is
- * still inside its deadline, through `consumeApprovedCall`.
- *
- * @module
- */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
@@ -115,7 +107,6 @@ describe('deferred approval ITF replay', () => {
       const overdue = created.expiresAt + 1
       expect(pendingApprovalPage(db, overdue, '', 10).calls).toEqual([])
       expect(stored(db, 'pending-page-expiry')?.state).toBe('expired')
-      // A clock moved back does not resurrect the settled row.
       expect(pendingApprovalPage(db, 1_700_000_000_000, '', 10).calls).toEqual([])
       db.sql.exec('DELETE FROM kodama_deferred_calls')
     })

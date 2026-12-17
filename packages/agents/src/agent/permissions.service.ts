@@ -1,11 +1,3 @@
-/**
- * Tool permission classifier (`allow`, `ask`, `auto`, `deny`) and non-blocking deferred tool
- * execution wrapper. High-risk or `ask`-gated calls persist a pending approval and return a
- * non-error `{ status: 'deferred', approvalId }` payload so the agent stays responsive.
- *
- * @see docs/agents.md — Tool approvals
- * @module
- */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { AgentPermissions, AgentSettings } from '../protocol.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
@@ -32,31 +24,19 @@ import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 
-/** Risk level assigned by the auto-mode classifier before tool execution. */
 type ToolRisk = 'low' | 'high'
 
-/** Runtime dependencies required to enforce tool approval policies. */
 export interface PermissionDeps {
   local: () => Promise<LocalDb>
   serialize: <T>(operation: () => Promise<T>) => Promise<T>
   settings: ReadToolSettings
   onDeferred?: () => Promise<void>
-  /** Approval clock; defaults to the wall clock. Dev e2e overrides it via env (see env.ts). */
   now?: () => number
-  /** Read the exact committed task checkpoint result, never permission to perform a write. */
   taskWriteReceipt?: (slug: string, taskId: string) => Promise<string | undefined>
   inputs?: (context: Context) => Promise<readonly EntryRecord[] | undefined>
   archivedEntry?: MutationResume['archivedEntry']
   configVersion?: () => number
   toolDigest?: string
-  /**
-   * Checks a call before it is deferred, so one that cannot succeed fails without asking the
-   * operator. Returns words added to the approval reason and a binding: what the call would do
-   * beyond its arguments. An approval is consumed only while the binding is unchanged, and the
-   * call reads the approved one back with {@link approvedBinding}. `committed` says this same
-   * task's call already took effect under an approval that was consumed before its result was
-   * saved; the replayed call then runs without one and returns what it did.
-   */
   precheck?: (
     toolName: string,
     args: unknown,
@@ -64,7 +44,6 @@ export interface PermissionDeps {
   ) => Promise<{ detail: string; binding: string; committed?: boolean } | undefined>
 }
 
-// A retry of a committed task reads its receipt, never permission to execute new work.
 function mutationReceipt(db: LocalDb, tool: string, task: string, args: unknown) {
   if (tool === 'send_outbox') return outboxReplay(db, task)
   if (tool === 'cancel_scheduled_task') {
@@ -91,12 +70,10 @@ const mutationApprovals = new WeakMap<ToolExecutionApi, () => void>()
 
 const mutationResumes = new WeakMap<ToolExecutionApi, MutationResume>()
 
-/** Return original provenance only for this approved tool invocation. */
 export function mutationResume(api: ToolExecutionApi) {
   return mutationResumes.get(api)
 }
 
-/** These tools derive authority from the adopted input, not an approval notification. */
 function requiresEligibleRetry(tool: string): boolean {
   return [
     'contact_agent',
@@ -106,12 +83,10 @@ function requiresEligibleRetry(tool: string): boolean {
   ].includes(tool)
 }
 
-/** Consume a gated mutation's approval only after its own execution authority checks. */
 export function consumeMutationApproval(api: ToolExecutionApi): void {
   mutationApprovals.get(api)?.()
 }
 
-/** The binding of the approval that let this execution run, when its precheck gave one. */
 export function approvedBinding(api: ToolExecutionApi): string | undefined {
   return approvedBindings.get(api)
 }
@@ -148,12 +123,6 @@ const HIGH_RISK_TOOLS = new Set([
   'create_agent',
 ])
 
-/**
- * Pure risk classifier for `toolPolicy: { [tool]: 'auto' }`:
- * - Read-only informational tools are `low` risk and execute automatically.
- * - Mutating, code-executing, peer-contacting, or non-read-only MCP tools are `high` risk and
- *   defer for explicit operator approval.
- */
 export function classifyToolRisk(
   toolName: string,
   _args: unknown,
@@ -177,7 +146,6 @@ function needsApproval(settings: AgentSettings | undefined, name: string): boole
   )
 }
 
-// A later transport/loader check must know whether this invocation actually obtained approval.
 const execution = new AsyncLocalStorage<{
   name: string
   approved: boolean
@@ -188,7 +156,6 @@ export function approvedAgentPermissions(): AgentPermissions | undefined {
   return execution.getStore()?.agentPermissions
 }
 
-/** Recheck authority after a yield without re-consuming a one-shot approval. */
 export function assertExecutionPermission(
   settings: AgentSettings | undefined,
   toolName?: string,
@@ -202,7 +169,6 @@ export function assertExecutionPermission(
     throw new Error('approval_required')
 }
 
-/** Wrap a tool registration so `'ask'` and high-risk `'auto'` calls defer instead of blocking. */
 export function wrapToolWithPermissions<TParameters extends TSchema, TDetails extends JsonValue>(
   tool: ToolRegistration<TParameters, TDetails>,
   deps: PermissionDeps,
@@ -357,7 +323,6 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
   }
 }
 
-/** Apply {@link wrapToolWithPermissions} to every tool in an extension registration list. */
 export function wrapToolsWithPermissions(
   tools: readonly ToolRegistration[],
   deps: PermissionDeps,

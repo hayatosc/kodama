@@ -1,8 +1,3 @@
-/**
- * The HTTP adapter the local agent CLI talks to; development only, behind a bearer token.
- *
- * @module
- */
 import * as v from 'valibot'
 import {
   RequestIdSchema,
@@ -79,7 +74,6 @@ type Management = Pick<
   | 'checkConsistency'
 >
 
-/** Resolve an existing agent without provisioning unrelated initial agents. */
 async function agentIdOf(management: Management, ref: string): Promise<string> {
   if (isUuid(ref)) return ref
   return (await management.resolveAgent(ref)).agentId
@@ -92,7 +86,6 @@ function sameSecret(given: string, expected: string): boolean {
   return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b)
 }
 
-/** Development-only HTTP adapter; service methods deliver through Durable Object RPC. */
 export async function handleCli(
   request: Request,
   token: string,

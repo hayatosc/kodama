@@ -1,4 +1,3 @@
-/** Dynamic Worker execution, agent-scoped caching and optional real npm compilation. @module */
 import { env } from 'cloudflare:workers'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import * as bundler from '@cloudflare/worker-bundler'
@@ -33,7 +32,6 @@ function fileStore(inputs: ArtifactUpload[] = []) {
 
 declare module 'vitest' {
   interface ProvidedContext {
-    /** Opt into real registry requests; normal tests stay offline. */
     codeNpmSmoke: boolean
   }
 }
@@ -365,7 +363,6 @@ describe('binary file execution', () => {
   it('rolls back already saved outputs when a later output fails', async () => {
     const store = fileStore()
     const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
-    // The first save succeeds; the second fails after the first acquired a durable ID.
     store.write
       .mockResolvedValueOnce({
         artifactId: 'saved',
@@ -660,7 +657,6 @@ describe('code caching', () => {
     await execute({ ...source, dependencies: { b: '^2', a: '^1' } }, allow)
     expect(compile).toHaveBeenCalledTimes(1)
     await execute({ ...source, dependencies: { ...source.dependencies, a: '^3' } }, allow)
-    // Reopening an agent can resolve the same ranges to a different bundle.
     await createCodeExecutor(loader, agentId)(source, allow)
     expect(compile).toHaveBeenCalledTimes(3)
     expect(new Set(loader.get.mock.calls.map(([id]) => id)).size).toBe(3)

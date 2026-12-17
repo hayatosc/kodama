@@ -1,19 +1,3 @@
-/**
- * Consistency coverage finding via revoke (§8.5): revoking the seeded openai credential
- * (Kodama + Memory agent both use it, scenario 39/69 technique) makes 今すぐチェック report
- * 認証情報のないモデル = 2 with every other badge 0 in the fixed order, and two findings rows
- * (check 認証情報のないモデル / content openai の認証情報がありません / 対応 要対応 for
- * Memory agent and Kodama — generator-probed verbatim). Restoring the seeded credential
- * immediately and re-running the check returns all badges to 0 with
- * 不整合は見つかりませんでした。 and no findings table. Badge counts are parsed from the
- * badge elements, never hard-coded beyond the plan-probed 2 (with 0 anchors after restore).
- * The credential is ALWAYS restored in finally (re-register, poll the 有効 row, re-run
- * 今すぐチェック to the clean state best-effort, verify a chat token echoes once) so the
- * stack is never left credential-less. Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via
- * e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -62,8 +46,6 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
   test('Consistency coverage finding via revoke, clean after restore', async () => {
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsNav = page.getByRole('navigation', { name: '設定の項目' })
-    // The settings dialog is identified by the settings nav it contains; hidden alertdialogs
-    // may linger in the DOM, so alertdialog assertions use visibility, not detachment.
     const settingsDialog = page
       .locator('dialog')
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
@@ -76,12 +58,10 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
     const revokeTrigger = openaiRow.getByRole('button', { name: '失効', exact: true }).first()
     const revokeDialog = page.getByRole('alertdialog').filter({ hasText: REVOKE_HEADING })
     const revokeConfirm = revokeDialog.getByRole('button', { name: '失効', exact: true })
-    // Settings-scoped toasts: identical success toasts may overlap, so always take .first().
     const revokeToast = settingsDialog.getByText('失効させました').first()
     const registerToast = settingsDialog.getByText('認証情報を登録しました').first()
     const checkButton = settingsDialog.getByRole('button', { name: '今すぐチェック', exact: true })
     const badges = settingsDialog.locator('[data-slot="badge"]')
-    // Toasts inside settings are scoped to the dialog 通知 region (there is also a page region).
     const dialogNotifications = settingsDialog.getByRole('region', { name: '通知' })
     const checkToast = dialogNotifications.getByText(SUCCESS_TOAST, { exact: true }).first()
     const findingsRegion = settingsDialog.getByRole('region', { name: '検出された不整合' })
@@ -111,8 +91,6 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
     }
     const registerSeededKey = async (): Promise<void> => {
       await openCredentialsSection()
-      // Wait for the loaded list before filling キー: after a revoke the loaded state is the
-      // empty text; filling earlier races the panel re-render (boot.ts registerCredential).
       await expect(emptyText).toBeVisible()
       await expect(providerInput).toHaveValue('openai')
       await expect(registerButton).toBeDisabled()
@@ -133,8 +111,6 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await revokeTrigger.click()
       await expect(revokeDialog).toBeVisible()
       await expect(revokeDialog.getByRole('heading', { name: REVOKE_HEADING })).toBeVisible()
-      // The 失効 confirm stays disabled while the affected-agent list is loading; only
-      // confirm once the exact list (Memory agent、Kodama) has rendered and it enables.
       await expect
         .poll(
           async () => {
@@ -154,7 +130,6 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await expect(emptyText).toBeVisible()
       await expect(revokeDialog).toBeHidden()
     }
-    // Parse the five badges in fixed DOM order; each is "{label} {count}" or "{label} 不明".
     const readBadgeCounts = async (): Promise<(number | null)[]> => {
       const badgeTexts = (await badges.allTextContents().catch(() => [])).map((text) =>
         text.replace(/\s+/g, ' ').trim(),
@@ -194,21 +169,16 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await expect(checkButton).toBeVisible()
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
       await checkButton.click()
-      // Poll the clean state itself (not just 最終チェック：, whose minute timestamp can be
-      // unchanged between the revoked and restored runs): clean text plus coverage back to 0.
       await expect(settingsDialog.getByText(CLEAN_TEXT, { exact: true })).toBeVisible({
         timeout: 60_000,
       })
       await expect.poll(async () => coverageCount(), { timeout: 30_000, intervals: [250] }).toBe(0)
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
-      // Identical success toasts can overlap in fast runs, so the toast assertion takes .first().
       await expect(checkToast).toBeVisible({ timeout: 30_000 })
     }
     const sendAndVerifyEcho = async (token: string): Promise<void> => {
       await composer.fill(token)
       await composer.press('Enter')
-      // Poll the pill before waitIdle: right after send the run may not be visible yet, so
-      // waitIdle alone could return on a false idle.
       await expect
         .poll(async () => userPillCount(page, token), { timeout: 30_000, intervals: [250] })
         .toBe(1)
@@ -226,14 +196,11 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
     }
 
     try {
-      // 1. Fresh seeded stack. Revoke openai (as 69; affected Kodama + Memory agent). 設定 > 整合性 > 今すぐチェック, poll 最終チェック.
       await revokeSeededCredential()
       await openSection('整合性')
       await expect(checkButton).toBeVisible()
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
       await checkButton.click()
-      // Poll the coverage badge itself as the completion signal: a stored 最終チェック： from
-      // an earlier serial run could otherwise make a mere presence poll pass before this run.
       await expect.poll(async () => coverageCount(), { timeout: 60_000, intervals: [250] }).toBe(2)
       await expect
         .poll(
@@ -242,12 +209,9 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
         )
         .toBe(true)
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
-      // Toast 'チェックしました' in the SETTINGS toaster (§8.5/§8); identical toasts use .first().
       await expect(checkToast).toBeVisible({ timeout: 30_000 })
-      // Badge '認証情報のないモデル' = 2 (probe-verified); other badges 0, fixed order (§8.5).
       await expectBadgeTextsInOrder([0, 2, 0, 0, 0])
 
-      // 2. Read findings table 検出された不整合. Restore seeded credential immediately, re-run 今すぐチェック.
       await expect(findingsRegion).toBeVisible()
       const headerCells = (await findingsRegion.getByRole('columnheader').allTextContents()).map(
         (text) => text.replace(/\s+/g, ' ').trim(),
@@ -261,39 +225,24 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
           (text) => text.replace(/\s+/g, ' ').trim(),
         )
         expect(cells).toHaveLength(4)
-        // Rows: check '認証情報のないモデル', agents Kodama/Memory agent,
-        // content 'openai の認証情報がありません', 対応 '要対応' (probe-verified verbatim, §8.5).
         expect(cells[0]).toBe(COVERAGE_LABEL)
         expect(cells[2]).toBe(FINDING_CONTENT)
         expect(cells[3]).toBe('要対応')
         findings.push(cells)
       }
-      // Both agents appear exactly once; row order is not pinned (probe saw Memory agent first).
       expect(findings.map((cells) => cells[1]).sort()).toEqual(['Kodama', 'Memory agent'])
-      // Restore the seeded credential immediately, then re-run the check.
       await registerSeededKey()
       await runCheckAndPollClean()
-      // After restore+recheck: all 0, '不整合は見つかりませんでした。', no table (scenario 44 parity).
       await expectBadgeTextsInOrder([0, 0, 0, 0, 0])
       await expect(settingsDialog.getByText(CLEAN_TEXT, { exact: true })).toBeVisible()
       await expect(findingsRegion).toHaveCount(0)
       cleanVerified = true
-      // Close settings and verify chat echoes once, proving the restored credential works.
       await page.keyboard.press('Escape')
       await expect(settingsDialog).toBeHidden()
       await sendAndVerifyEcho(TOKEN)
       echoVerified = true
       await expect(composer).toBeEnabled()
-
-      // 3. Check failure conditions: coverage badge not 2 while revoked, findings rows
-      // deviating from the verbatim tuples, or non-clean state after restore+recheck —
-      // covered by the parsed-badge and findings assertions above.
     } finally {
-      // CRITICAL RESTORE RULE: always re-register the seeded key (poll the 有効 row) if the
-      // main flow did not already restore it, re-run 今すぐチェック and poll the clean state
-      // best-effort if that never verified, and verify a chat token echoes once
-      // (pill-before-waitIdle) if the main flow never got there — never leave the stack
-      // credential-less or with a stale revoked consistency result, even on failure.
       try {
         if (await revokeDialog.isVisible().catch(() => false)) {
           await page.keyboard.press('Escape').catch(() => {})
@@ -313,9 +262,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
             restored = true
           }
         }
-      } catch {
-        // Best-effort restore only: swallow here so the original failure stays the signal.
-      }
+      } catch {}
       try {
         if (restored && !cleanVerified) {
           await runCheckAndPollClean()
@@ -323,9 +270,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
           await expect(findingsRegion).toHaveCount(0)
           cleanVerified = true
         }
-      } catch {
-        // Best-effort clean-state recheck only.
-      }
+      } catch {}
       try {
         if (!echoVerified && restored) {
           if (await settingsDialog.isVisible().catch(() => false)) {
@@ -337,9 +282,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
           await sendAndVerifyEcho(RESTORE_TOKEN)
           echoVerified = true
         }
-      } catch {
-        // Best-effort echo verification only.
-      }
+      } catch {}
       if (await settingsDialog.isVisible().catch(() => false)) {
         await page.keyboard.press('Escape').catch(() => {})
         await expect(settingsDialog)

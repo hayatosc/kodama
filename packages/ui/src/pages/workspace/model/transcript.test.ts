@@ -1,9 +1,3 @@
-/**
- * Checks how the screen folds an agent's events into its conversation and avatar.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
 import {
   assistantEntry,
@@ -37,7 +31,6 @@ import {
 } from './transcript.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
-/** Applies events one millisecond apart from `start`. */
 function play(events: AgentEvent[], start = 1000, from: AgentLive = emptyLive()): AgentLive {
   return events.reduce((live, item, index) => applyEvent(live, item, start + index), from)
 }

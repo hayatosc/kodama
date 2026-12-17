@@ -1,9 +1,3 @@
-/**
- * Checks how Markdown is cut into blocks, also while it grows.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
 import { hasIncompleteCodeFence, hasTable, parseMarkdownIntoBlocks } from './blocks.js'
 

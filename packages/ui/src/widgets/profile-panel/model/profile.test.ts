@@ -1,9 +1,3 @@
-/**
- * Checks how the panel writes reservations, the next run, and memory dates, and the memory search.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
 import {
   currentTasks,

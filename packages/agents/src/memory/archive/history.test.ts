@@ -1,8 +1,3 @@
-/**
- * Archive search resumes without skipping or repeating matching chunks.
- *
- * @module
- */
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { mockModel, say } from '../../testing/conversation.ts'
@@ -14,7 +9,6 @@ import { searchHistory } from './history.ts'
 import { buildSegment, exportSegment, segmentId, segmentPrefix } from './segment.ts'
 import { newAgentId, seedOnce } from '../../testing/management.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
@@ -124,7 +118,6 @@ describe('archive pagination', () => {
 
   it('shows separated matches that fit only between the fixed window boundaries', async () => {
     const agentId = await newAgentId()
-    // The ligatures expand under NFKC: excerpt offsets must refer to the original entry.
     const content = `${'ﬃ '.repeat(945)}ＥＶＩＤＥＮＣＥ ${'z '.repeat(1_100)}サーバー deployment`
     await archiveChunks(agentId, 1, [100], content)
     for (const query of ['evidence サーバ', 'evid deploy']) {
@@ -202,7 +195,6 @@ describe('archive pagination', () => {
   it('keeps the remaining entry-ID range of a legacy in-segment cursor across pages', async () => {
     const agentId = await newAgentId()
     await archiveChunks(agentId, 1, [200, 100, 150])
-    // An old page already returned entry 3. It must not reappear after entry 1.
     const cursor = btoa(JSON.stringify({ lastAt: 200, lastEntry: 3, nextEntry: 2 }))
     const first = await searchHistory(db, env.ARCHIVE, agentId, 'needle', { cursor, limit: 1 })
     expect(first.hits.map((hit) => hit.firstEntry)).toEqual([1])

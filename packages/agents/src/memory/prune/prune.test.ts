@@ -54,7 +54,6 @@ import {
 const db = memoryDb(env.MEMORY_DB)
 afterEach(() => vi.restoreAllMocks())
 
-/** The newest rendering of the `memory` section in a request body. */
 function latestMemorySection(body: string): string {
   const start = body.lastIndexOf('<memory>')
   return start < 0 ? '' : body.slice(start, body.indexOf('</memory>', start))
@@ -90,7 +89,6 @@ describe('pruning', () => {
     expect(runs).toHaveLength(1)
     expect(runs[0]).toMatchObject({ firstEntry: segment.firstEntry, lastEntry: segment.lastEntry })
 
-    // History search finds the exact word, and extraction reads the pruned range back from R2.
     const found = await searchHistory(db, env.ARCHIVE, agentId, codename)
     expect(found.hits.map((hit) => hit.text).join('\n')).toContain(codename)
     const page = await stub.readEntries({ after: 0, limit: 5 })
@@ -117,7 +115,6 @@ describe('pruning', () => {
     const sizeAfter = await runInDurableObject(stub, (_i, state) => state.storage.sql.databaseSize)
     expect(sizeAfter).toBeLessThanOrEqual(sizeBefore)
 
-    // The memory agent gets the range only to extract from; nothing summarizes the archive.
     const jobs = await runInDurableObject(
       env.AGENTS.getByName(MEMORY_AGENT_NAME),
       async (_i, state) => {
@@ -128,7 +125,6 @@ describe('pruning', () => {
     expect(jobs.filter((job) => job.payloadJson.includes(agentId)).map((job) => job.kind)).toEqual([
       'extract',
     ])
-    // Historical contact metadata cannot hide evidence during an archive read.
     const excluded = await runInDurableObject(stub, async (agent, state) => {
       const reached = Promise.withResolvers<void>()
       const release = Promise.withResolvers<void>()
@@ -231,7 +227,6 @@ describe('pruning', () => {
       try {
         expect(await reached.promise).toBe(false)
         const reading = agent.getConfig()
-        // An unrelated RPC can finish even though the registry read has not returned.
         using local = await env.AGENTS.getByName(agentId).deferredCalls()
         expect(local).toHaveLength(0)
         release.resolve()
@@ -254,14 +249,12 @@ describe('pruning', () => {
     const [extracting, private_] = [await newAgentId(), await newAgentId()]
     await updateSettings(private_, { memoryPolicy: { extract: false, remember: true } })
     for (const agentId of [extracting, private_]) {
-      // Each conversation counts its own turns towards compaction.
       mockModel({ usage: COMPACT_AFTER_TURN_7 })
       await compactedAgent(agentId, `quokka${agentId.slice(0, 6)}`)
       expect(await env.AGENTS.getByName(agentId).prune({ force: true })).toBe('pruned')
     }
 
     expect(await jobsOf(extracting)).toContain('extract')
-    // Nothing else reads the archived entries, so the memory agent never sees them.
     expect(await jobsOf(private_)).toEqual([])
   })
 
@@ -330,7 +323,6 @@ describe('pruning', () => {
       release = resolve
     })
     mockModel({
-      // Answer 10 reports a context in the background band, so answer 11 starts a compaction.
       usage: (n) => (n === 10 ? BACKGROUND_USAGE : COMPACT_AFTER_TURN_7(n)),
       gate: () => {
         if (!gated) return undefined
@@ -342,9 +334,7 @@ describe('pruning', () => {
     const firstHead = (await headOf(agentId)) ?? 0
     for (let turn = 9; turn < 11; turn++) await say(agentId, `t${turn}`, `Turn ${turn}.${FILLER}`)
     gated = true
-    // The background compaction starts here and waits for the gate; the turn itself completes.
     await say(agentId, 'background', 'Turn 11.')
-    // Wait for the summary request so pruning must defer rather than race compaction startup.
     await expect.poll(() => waiting).toBe(true)
     const stub = env.AGENTS.getByName(agentId)
 
@@ -358,7 +348,6 @@ describe('pruning', () => {
     await expect
       .poll(async () => (await headOf(agentId)) ?? 0, { timeout: 10_000 })
       .toBeGreaterThan(firstHead)
-    // The deferred run is carried on; the second head is pruned by the next run.
     expect(await stub.prune()).toBe('pruned')
     expect((await storedEntryIds(agentId)).every((id) => id >= firstHead)).toBe(true)
     const maintenance = await runInDurableObject(stub, (_i, state) => ({
@@ -381,7 +370,6 @@ describe('pruning', () => {
       createRun(local, 1, head - 1, head, Date.now())
     })
 
-    // Without force and under the threshold, only the unfinished run is carried on.
     expect(await stub.prune()).toBe('pruned')
     expect(await stub.prune()).toBe('nothing')
 
@@ -405,7 +393,6 @@ describe('pruning', () => {
     const alarm = () =>
       runInDurableObject(stub, (_i, state) => state.storage.get('kodama:alarm:prune'))
     const pruned = async () => (await storedEntryIds(agentId)).every((id) => id >= head)
-    // The alarm is due at once, so the platform may already have run it.
     await expect.poll(async () => (await alarm()) !== undefined || (await pruned())).toBe(true)
     if ((await alarm()) !== undefined) {
       await runInDurableObject(stub, (_i, state) =>
@@ -514,7 +501,6 @@ describe('pruning', () => {
       state.storage.put(PRUNE_LIMITS_KEY, { hardBytes: 0 }),
     )
 
-    // Refuse and read the schedule in one request, before the alarm, due at once, can run.
     const refusal = await runInDurableObject(stub, async (instance, state) => {
       const error = await instance.sendMessage({ requestId: 'refused', content: 'Hello' }).then(
         () => undefined,
@@ -525,8 +511,6 @@ describe('pruning', () => {
 
     expect(refusal.error).toContain(STORAGE_MAINTENANCE_ERROR)
     expect(refusal.scheduled).toBe(true)
-    // The alarm finds nothing to prune in an empty conversation and clears itself, whether it
-    // already ran on its own or runs now.
     await runDurableObjectAlarm(stub)
     await expect
       .poll(() => runInDurableObject(stub, (_i, state) => state.storage.get('kodama:alarm:prune')))
@@ -570,7 +554,6 @@ describe('memory agent pruning', () => {
   })
 
   it('prunes between jobs while the queue never empties', async () => {
-    // A fresh stub per call: continuations after the model's promises run in another context.
     const stub = () => env.AGENTS.getByName(MEMORY_AGENT_NAME)
     const pruned = () =>
       runInDurableObject(stub(), async (_i, state) =>
@@ -600,7 +583,6 @@ describe('memory agent pruning', () => {
       state.storage.put(PRUNE_LIMITS_KEY, { thresholdBytes: 0 }),
     )
     try {
-      // Leave entries of a finished job behind, then keep the queue busy.
       const warmUp = await job('warm-up-job')
       await expect.poll(status(warmUp.jobId), { timeout: 10_000 }).toBe('settled')
       const before = await pruned()
@@ -609,7 +591,6 @@ describe('memory agent pruning', () => {
       releaseHeld.resolve()
       await nextStarted.promise
 
-      // The next job is running, so the queue never emptied; pruning ran in between anyway.
       expect(await stub().jobStatus(held.jobId)).toMatchObject({ status: 'settled' })
       expect(await pruned()).toBeGreaterThan(before)
       releaseNext.resolve()
@@ -622,8 +603,6 @@ describe('memory agent pruning', () => {
   })
 })
 
-// Probes after compaction and pruning (docs/memory.md, Evaluation). The model is scripted, so
-// these check that what an agent needs reaches its context, not how well a model uses it.
 describe('evaluation after pruning', () => {
   it('keeps recall, history, updates, abstention, and request receipts after pruning', async () => {
     const agentId = await newAgentId()
@@ -640,7 +619,6 @@ describe('evaluation after pruning', () => {
     await compactedAgent(agentId, codename)
     using first = await exports.default.submission(agentId, 't0')
 
-    // Extraction's result, citing the first turn: a decision the agent must keep.
     const now = Date.now()
     const decision: NewRecord = {
       scope: `agent:${agentId}`,
@@ -660,17 +638,14 @@ describe('evaluation after pruning', () => {
     expect(await stub.prune({ force: true })).toBe('pruned')
     await evictDurableObject(stub)
 
-    // Recall: the decision is in the always-loaded memory, the early turns in the summary.
     await say(agentId, 'recall', 'How do we deploy?')
     expect(bodies.at(-1)).toContain('Deploy through the staging cluster first')
     expect(bodies.at(-1)).toContain('Summary: the user set a codename')
 
-    // History: a word only in the pruned entries is found in the archive.
     pending = { name: 'history_search', arguments: { query: codename } }
     await say(agentId, 'history', 'What was the codename?')
     expect(bodies.at(-1)).toContain(`The codename is ${codename}.`)
 
-    // Knowledge update: newer evidence replaces the decision, and only the new one is loaded.
     if (written.status !== 'applied') throw new Error('The decision was not written')
     const superseded = await applyOperation(
       db,
@@ -689,18 +664,15 @@ describe('evaluation after pruning', () => {
     expect(superseded.status).toBe('applied')
     await stub.memoryChanged()
     await say(agentId, 'update', 'How do we deploy now?')
-    // Pi appends a changed section as a message, so the earlier version stays in history.
     expect(latestMemorySection(bodies.at(-1) ?? '')).toContain('Deploy straight to production')
     expect(latestMemorySection(bodies.at(-1) ?? '')).not.toContain(
       'Deploy through the staging cluster first',
     )
 
-    // Abstention: what was never said is found nowhere.
     pending = { name: 'memory_search', arguments: { query: 'quokka sanctuary' } }
     await say(agentId, 'unknown', 'Where is the quokka sanctuary?')
     expect(bodies.at(-1)).toContain('No matching memory.')
 
-    // Temporal: a search bounded before the archive's time finds nothing older.
     const found = await searchHistory(db, env.ARCHIVE, agentId, codename, {
       before: Date.now() + 1,
     })
@@ -708,7 +680,6 @@ describe('evaluation after pruning', () => {
     expect(found.hits).not.toHaveLength(0)
     expect(older).toMatchObject({ hits: [], complete: true })
 
-    // Receipts: a retried request ID from the pruned range answers with its first submission.
     const requests = bodies.length
     const retried = await exports.default.sendMessage(agentId, {
       requestId: 't0',

@@ -1,9 +1,3 @@
-/**
- * Deleting refuses all execution at once; after the grace period the purge removes the agent's
- * data step by step, resumes after a failure, keeps shared data, and never recreates the object.
- *
- * @module
- */
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
@@ -76,18 +70,12 @@ function call(now: number) {
   }
 }
 
-/** A time after the grace period of an agent deleted now. */
 const later = () => Date.now() + PURGE_GRACE_MS + DAY
 
-/** Purge one agent as the cron would, once its grace period has passed. */
 function purgeLater(agentId: string) {
   return purgeAgent(call(later()), agentId)
 }
 
-/**
- * The tables and keys left in the object's storage, read in its running instance. A new instance
- * would open its tables again, so the purged instance itself is where storage is seen empty.
- */
 async function storedNames(agentId: string): Promise<string[]> {
   return runInDurableObject(env.AGENTS.getByName(agentId), (_, state) => [
     ...state.storage.sql
@@ -99,7 +87,6 @@ async function storedNames(agentId: string): Promise<string[]> {
   ])
 }
 
-/** A working agent with a slug, version, a conversation, memory, and R2 data. */
 async function populatedAgent() {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
   const slug = `doomed-${uuidv7().slice(-12)}`
@@ -130,10 +117,6 @@ async function r2Keys(agentId: string): Promise<string[]> {
   return keys
 }
 
-/**
- * Memory rows of another agent, seeded beside the purged one's; `counts` reads them, so a test can
- * show the purge left them alone.
- */
 async function bystanderMemory() {
   const agentId = uuidv7()
   await insertTestSkills(db, { agentId, count: 3 })
@@ -188,7 +171,6 @@ describe('delete', () => {
     expect(await rpcRejection(agentService().resumeAgent(agentId))).toMatch(/lifecycle_conflict/)
     expect((await agentService().deleteAgent(agentId)).status).toBe('deleting')
 
-    // Nothing is purged before the grace period has passed.
     await purgeAgent(call(Date.now()), agentId)
     expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
   })
@@ -212,12 +194,10 @@ describe('delete', () => {
     expect(await runInDurableObject(stub, (_, state) => state.storage.kv.get(STATUS_KEY))).toBe(
       'active',
     )
-    // The registry holds the tombstone, but this object's storage was left behind.
     await updateAgentStatus(management, { agentId, status: 'deleted' })
     await evictDurableObject(stub)
 
     expect(await rpcRejection(stub.stop())).toMatch(/agent_unavailable: .* is purged/)
-    // Readable again only to look: the refused call broke that stub, so a new one wakes it.
     await updateAgentStatus(management, { agentId, status: 'deleting' })
     const fresh = env.AGENTS.getByName(agentId)
     expect(await runInDurableObject(fresh, (_, state) => state.storage.kv.get(STATUS_KEY))).toBe(
@@ -360,7 +340,6 @@ describe('delete', () => {
     })
     const finishing = finishProvisioning({ ...call(Date.now()), db: held }, agentId)
     await reached.promise
-    // Its clock is ahead of the activation's, so its write is newer than the one the activation read.
     await renameAgent(call(Date.now() + 60_000), agentId, { displayName: 'Renamed' })
     gate.resolve()
     expect((await finishing).status).toBe('active')
@@ -381,7 +360,6 @@ describe('delete', () => {
       .filter((id) => id === first || id === second)
     expect(order).toEqual([second, first])
     cancel.mockRestore()
-    // Leave no due agent ahead of the cron purges the later tests run.
     for (const agentId of [first, second])
       expect((await purgeLater(agentId)).status).toBe('deleted')
   })
@@ -389,7 +367,6 @@ describe('delete', () => {
   it('reports a version a deleting agent never applies as failed', async () => {
     const agentId = await newAgentId()
     await agentService().deleteAgent(agentId)
-    // A version written before the delete that the object had not applied yet.
     await updateAgentVersions(management, { agentId, currentVersion: 2, appliedVersion: 1 })
     const apply = vi.spyOn(Agent.prototype, 'applyConfig')
     expect(await pushDesired(call(Date.now()), agentId)).toEqual({
@@ -406,7 +383,6 @@ describe('purge', () => {
     const { agentId, slug } = await populatedAgent()
     expect(await storedNames(agentId)).not.toEqual([])
     await agentService().deleteAgent(agentId)
-    // The cron purges every due agent.
     const result = await purgeAgents(call(later()))
     expect(result.purged).toBeGreaterThanOrEqual(1)
 
@@ -431,7 +407,6 @@ describe('purge', () => {
         'agent.purge',
       ]),
     )
-    // The UUID stays taken by the tombstone, and the slug can name a new agent.
     const again = await agentService().createAgent({
       requestId: uuidv7(),
       displayName: 'Reuses the slug',
@@ -439,7 +414,6 @@ describe('purge', () => {
       settings: defaultAgentSettings(env),
     })
     expect(again.agentId).not.toBe(agentId)
-    // Running it again changes nothing.
     expect(await purgeLater(agentId)).toMatchObject({ status: 'deleted', purgeState: 'done' })
     expect(await storedNames(agentId)).toEqual([])
   })
@@ -590,7 +564,6 @@ describe('purge', () => {
     await agentService().deleteAgent(agentId)
     const [archive, artifacts] = agentR2Prefixes(agentId)
     const remove = env.ARCHIVE.delete.bind(env.ARCHIVE)
-    // The transcript archive never runs out within one run's budget.
     const spy = vi
       .spyOn(env.ARCHIVE, 'delete')
       .mockImplementation(async (keys) =>
@@ -655,7 +628,6 @@ describe('purge', () => {
     })
     const stale = continuePurge({ ...call(later()), db: stalled }, agentId)
     await reached.promise
-    // The stalled run's lease lapses, and another run takes the purge over.
     const takeover = Date.now() + 16 * 60_000
     expect(
       await claimPurgeLease(management, {
@@ -669,7 +641,6 @@ describe('purge', () => {
 
     expect((await stale).held).toBe('lease')
     expect((await findAgentById(management, agentId))?.purgeState).toBe('management')
-    // Nothing else of the step committed either: its configuration and its audit row.
     expect(
       (await listAllConfigVersions(management)).filter((row) => row.agentId === agentId),
     ).not.toEqual([])
@@ -723,7 +694,6 @@ describe('purge', () => {
 
     expect((await stale).held).toBe('lease')
     expect((await findAgentById(management, agentId))?.status).toBe('deleting')
-    // The usage checkpoint stays, so a late usage page cannot start counting from zero again.
     expect(await getUsageIngestionByAgent(management, { agentId })).not.toBeNull()
     const actions = (await listAuditByTarget(management, { targetId: agentId })).map(
       (row) => row.action,
@@ -780,9 +750,7 @@ describe('purge', () => {
     await updateAgentPurgeState(management, { agentId, purgeState: 'done' })
     await evictDurableObject(stub)
 
-    // A run that stalled past its lease acknowledges usage before the removal commits.
     expect(await rpcRejection(stub.acknowledgeUsage(0))).toMatch(/agent_unavailable: .* is purged/)
-    // Readable again only to look: the refused call broke that stub, so a new one wakes it.
     await updateAgentPurgeState(management, { agentId, purgeState: 'object' })
     const fresh = env.AGENTS.getByName(agentId)
     expect(await runInDurableObject(fresh, (_, state) => state.storage.kv.get(STATUS_KEY))).toBe(

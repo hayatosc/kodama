@@ -9,16 +9,12 @@
     tint = false,
     inside,
   }: {
-    /** The agent's color: only the flag in the shared birdhouse, the walls when `tint` is set. */
     color: AgentColor
-    /** The avatar's version: walls in the agent's color, darker side, roof, and post; no flag. */
     tint?: boolean
-    /** Drawn over the dark hole, below the perch: the bird peeking out (hole center 58,62). */
     inside?: Snippet
   } = $props()
 </script>
 
-<!-- Units of viewBox "10 10 100 112": hole center 58,62; perch top at y 77.5. -->
 <g class={['house', tint && 'tint']} style:--hue={`var(--agent-${color})`}>
   <ellipse cx="56" cy="119.5" rx="15" ry="2" class="ground" />
   <rect x="52" y="96" width="9" height="24" rx="3" class="post" />
@@ -40,7 +36,6 @@
 </g>
 
 <style>
-  /* The shared birdhouse is gray (house-* follows the theme); only its flag has the agent's color. */
   .wood {
     fill: var(--house-wood);
   }
@@ -85,12 +80,6 @@
     transform-origin: 47.5px 27px;
   }
 
-  /*
-   * In the avatar, the walls take the agent's color and the side, roof, and post are darker steps
-   * of it: lightness lowered, hue and chroma kept (the roof eases its chroma a little). Mixing in
-   * black dulled the chroma, so a yellow house turned olive and an orange one brown. The hole is
-   * nearly black, tinted with the same hue.
-   */
   .tint .wood {
     fill: var(--hue);
   }

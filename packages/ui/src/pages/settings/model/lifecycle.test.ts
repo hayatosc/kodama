@@ -1,4 +1,3 @@
-/** Lifecycle failures must report the post-command read, not cached pre-delete state. @module */
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
 import { toast } from '#shared/ui/toast/index.js'
 import { agentRows } from '#testing/settings.js'

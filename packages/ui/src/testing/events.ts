@@ -1,10 +1,3 @@
-/**
- * Builders of `AgentEvent`s in the exact shapes `AgentService.subscribe` streams, for the tests
- * and the live stories. Never imported by production code.
- *
- * @module
- */
-
 import type { AgentEvent } from '@kodama/agents/protocol'
 
 type Entry = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
@@ -18,7 +11,6 @@ type Block = AssistantMessage['content'][number]
 type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
 type Usage = AssistantMessage['usage']
 
-/** Pi's IDs are branded numbers; any non-negative integer names one. */
 function isId<T extends number>(value: number): value is T {
   return Number.isSafeInteger(value) && value >= 0
 }
@@ -39,7 +31,6 @@ const usage: Usage = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 }
 
-/** An assistant message as a provider returns it. */
 export function assistantMessage(content: Block[]): AssistantMessage {
   return {
     role: 'assistant',
@@ -53,7 +44,6 @@ export function assistantMessage(content: Block[]): AssistantMessage {
   }
 }
 
-/** The operator's message (`send`). */
 export function userEntry(entryId: number, text: string): Entry {
   return {
     id: id<EntryId>(entryId),
@@ -63,7 +53,6 @@ export function userEntry(entryId: number, text: string): Entry {
   }
 }
 
-/** Another agent's request (`sendTo`), with its sender and hop. */
 export function peerEntry(
   entryId: number,
   senderAgentId: string,
@@ -79,7 +68,6 @@ export function peerEntry(
   }
 }
 
-/** A reservation's run (`schedule_task`), with its nominal time. */
 export function scheduledEntry(entryId: number, taskId: string, nominalAt: number): Entry {
   return {
     id: id<EntryId>(entryId),
@@ -90,7 +78,6 @@ export function scheduledEntry(entryId: number, taskId: string, nominalAt: numbe
   }
 }
 
-/** Events the agent admitted together (`ingestEvent`, a resumed approval), by their source. */
 export function eventEntry(entryId: number, source: string, count = 1): Entry {
   return {
     id: id<EntryId>(entryId),
@@ -101,7 +88,6 @@ export function eventEntry(entryId: number, source: string, count = 1): Entry {
   }
 }
 
-/** A committed assistant message. */
 export function assistantEntry(entryId: number, content: Block[]): Entry {
   return {
     id: id<EntryId>(entryId),
@@ -111,7 +97,6 @@ export function assistantEntry(entryId: number, content: Block[]): Entry {
   }
 }
 
-/** An assistant entry the provider ended with an error instead of a reply. */
 export function failedEntry(entryId: number, errorMessage: string): Entry {
   return {
     id: id<EntryId>(entryId),
@@ -121,7 +106,6 @@ export function failedEntry(entryId: number, errorMessage: string): Entry {
   }
 }
 
-/** A tool's result. */
 export function toolResultEntry(
   entryId: number,
   toolCallId: string,
@@ -147,7 +131,6 @@ export function toolResultEntry(
   }
 }
 
-/** A text, thinking, or tool call block of an assistant message. */
 export const block = {
   text: (text: string): Block => ({ type: 'text', text }),
   thinking: (thinking: string): Block => ({ type: 'thinking', thinking }),
@@ -159,7 +142,6 @@ export const block = {
   }),
 }
 
-/** The events, one builder each. */
 export const event = {
   snapshot: (
     entries: Entry[],
@@ -167,7 +149,6 @@ export const event = {
       running?: boolean
       partial?: AssistantMessage
       inbox?: number[]
-      /** Calls of the current round, by call ID and tool name, still running. */
       tools?: [callId: string, name: string, status?: 'pending' | 'running'][]
     } = {},
   ): AgentEvent => ({

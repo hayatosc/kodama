@@ -53,7 +53,6 @@
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
-  // A failed refresh retains its previous current value, including stale lifecycle actions.
   const registryRows = $derived(agents.error ? undefined : agents.current)
   const agent = $derived(
     newestAgent(
@@ -63,9 +62,7 @@
   )
 
   const config = $derived(loaded.error ? undefined : loaded.current?.config)
-  /** How many older pages of versions were opened, by agent, so another agent starts from one. */
   let opened: Record<string, number> = $state({})
-  /** Whether the discard confirmation for reloading over unsaved edits is open. */
   let confirmReload = $state(false)
   const olderPages = $derived(
     olderHistoryCursors(
@@ -165,7 +162,6 @@
 
   async function save(): Promise<void> {
     if (!draft.base) return
-    // The editor is locked until the write ends, so nothing typed meanwhile is lost.
     draft.saving = true
     try {
       const inputs = {
@@ -178,7 +174,6 @@
         () => writeConfig({ requestId: writes.for(inputs), ...inputs }),
         () => onconfigsettled(inputs.agentId),
       )
-      // Only an unknown outcome keeps the request ID, so saving again replays a stored write.
       if (outcome !== 'unknown') writes.done(inputs)
       if (outcome === 'done') {
         draft.base = undefined

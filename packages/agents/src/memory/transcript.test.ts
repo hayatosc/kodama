@@ -1,8 +1,3 @@
-/**
- * Pi entries become the text extraction and the archive read, by role, and bad page requests fail.
- *
- * @module
- */
 import { env } from 'cloudflare:workers'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { EntryId, EntryRecord } from '@earendil-works/pi-durable'

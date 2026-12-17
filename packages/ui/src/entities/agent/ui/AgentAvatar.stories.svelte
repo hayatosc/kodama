@@ -11,7 +11,6 @@
 
   const colors: AgentColor[] = [...WORKING_COLORS, 'ink', 'system']
 
-  /** What makes each pose appear. */
   const poseEvents: Record<AgentPose, string> = {
     idle: 'Idle: breathes, blinks, sways its tail',
     listen: 'The user is typing: leans toward the input',
@@ -28,7 +27,6 @@
     paused: 'Lifecycle paused: a gray birdhouse, still',
   }
 
-  /** Marks the design pairs with poses. */
   const poseMarks: Partial<Record<AgentPose, AgentMark>> = { tilt: '?', surprised: '!' }
 
   const { Story } = defineMeta({

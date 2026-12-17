@@ -10,8 +10,6 @@
 
   let { visibleRevision }: { visibleRevision: number | undefined } = $props()
 
-  /** The cursors of the pages shown so far; each page starts before the previous one's last row. */
-  // Older cursors belong to the previous first page, not to its refreshed boundary.
   let cursors: (number | undefined)[] = $derived.by(() => {
     void visibleRevision
     return [undefined]
@@ -32,7 +30,6 @@
     cursors.map((before) => (before === undefined ? first : audit({ before }))),
   )
   const last = $derived(pages.at(-1))
-  /** The first page that could not be read; later pages wait until it is read again. */
   const failed = $derived(pages.find((page) => page.error !== undefined))
 </script>
 

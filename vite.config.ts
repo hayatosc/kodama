@@ -1,8 +1,3 @@
-/**
- * Vite+ settings of the workspace: Oxfmt formatting (`vp fmt`) and type-aware Oxlint (`vp lint`).
- *
- * @module
- */
 import svelteRecommended from '@rsvelte/oxlint-plugin/recommended.json' with { type: 'json' }
 import { defineConfig } from 'vite-plus'
 

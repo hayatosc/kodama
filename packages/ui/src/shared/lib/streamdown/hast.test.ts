@@ -1,9 +1,3 @@
-/**
- * Checks how hast elements become attributes and code blocks.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
 import { attributesOf, codeBlockOf } from './hast.js'
 import { markdownToHast } from './processor.js'

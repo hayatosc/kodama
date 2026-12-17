@@ -11,11 +11,6 @@
   }: ComponentProps<typeof Input> = $props()
 </script>
 
-<!--
-  The group's input: no border or ring of its own, since the group draws them. Chromium and
-  Safari draw their own clear button in a search field; the group places its own controls in
-  addons, so the browser's button would only add a second, off-design one.
--->
 <Input
   bind:ref
   bind:value

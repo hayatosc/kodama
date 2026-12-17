@@ -1,7 +1,3 @@
-/** Bounded OAuth discovery and endpoint-bound exchanges. No request is automatically retried.
- * Metadata is untrusted and never receives credentials.
- * @module
- */
 import * as v from 'valibot'
 import { oauthTokenExpiry } from '../../lib/oauth-token-expiry.ts'
 import {
@@ -24,7 +20,6 @@ const https = v.pipe(
     }
   }),
 )
-/** Validate a public HTTPS OAuth endpoint while retaining its query component. */
 export function mcpOAuthEndpoint(value: string): string {
   const url = new URL(value)
   const address = new URL(value)
@@ -60,14 +55,12 @@ const metadataSchema = v.looseObject({
   client_id_metadata_document_supported: v.optional(v.boolean(), false),
 })
 
-/** Reject missing configuration rather than constructing a callback from a request Host. */
 export function mcpUiOrigin(value: string): string {
   const url = new URL(mcpEndpoint(value))
   if (url.pathname !== '/') throw new Error('mcp_ui_origin_invalid')
   return url.origin
 }
 
-/** CLI redirects are restricted to an exact IPv4 loopback listener and one callback path. */
 export function mcpLoopbackRedirect(value: string): string {
   const url = new URL(value)
   if (
@@ -85,7 +78,6 @@ export function mcpLoopbackRedirect(value: string): string {
   return url.href
 }
 
-/** Fixed metadata contract for the future UI Worker's public static route. */
 export function mcpClientDocument(origin: string) {
   const base = mcpUiOrigin(origin)
   return {
@@ -113,8 +105,6 @@ async function metadata(url: string, signal: AbortSignal): Promise<unknown> {
   return parseJson(decodeUtf8(await readBody(response, 65_536, signal)))
 }
 
-// RFC 9110 challenges share one comma-delimited list; commas in quoted values are data.
-// Read parameters from a single Bearer challenge, never from another scheme or its realm.
 function bearerParameters(header: string) {
   const parameters = new Map<string, string>()
   let bearer = false
@@ -141,7 +131,6 @@ function bearerParameters(header: string) {
   return parameters
 }
 
-/** Discover resource and AS metadata with exact resource and issuer pinning. */
 export async function discoverMcpOAuth(
   endpoint: string,
   selectedIssuer: string | undefined,
@@ -224,17 +213,14 @@ export async function discoverMcpOAuth(
   }
 }
 
-/** An initial registration token must fit a single printable Bearer header value. */
 export const mcpInitialTokenSchema = v.pipe(
   v.string(),
   v.maxLength(16_384),
   v.regex(/^[\x21-\x7e]+$/u),
 )
 
-/** Client secret bounds apply both at registration and when opening its vault envelope. */
 export const mcpClientSecretSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(16_384))
 
-/** Validated issuer-bound client identity; client secrets are provided only by the vault. */
 export const mcpClientSchema = v.strictObject({
   issuer: https,
   clientId: v.pipe(v.string(), v.minLength(1), v.maxLength(2_048)),
@@ -255,10 +241,8 @@ export const mcpClientSchema = v.strictObject({
   ]),
   registration: v.picklist(['preregistered', 'metadata', 'dynamic']),
 })
-/** Client metadata carries no secrets. */
 type McpOAuthClient = v.InferOutput<typeof mcpClientSchema>
 
-/** Prepare client authentication without placing secrets into a URL. */
 export function mcpClientAuthentication(client: McpOAuthClient, secret?: string) {
   const headers = new Headers({
     'Content-Type': 'application/x-www-form-urlencoded',
@@ -276,19 +260,10 @@ export function mcpClientAuthentication(client: McpOAuthClient, secret?: string)
   return { headers, body }
 }
 
-/**
- * OAuth scope tokens. Spaces separate tokens; a leading, trailing, or repeated space is not one.
- */
 export function oauthScopeTokens(scope: string): string[] {
   return scope.split(/\s+/u).filter((token) => token.length > 0)
 }
 
-/**
- * Whether `returned` names only scopes in `granted`.
- *
- * @remarks An omitted scope repeats the grant (RFC 6749 §5.1). A present scope is the list of
- * tokens actually issued, and only a token outside the grant is a change.
- */
 export function oauthScopeWithinGrant(granted: string, returned: string | undefined): boolean {
   if (returned === undefined) return true
   const allowed = new Set(oauthScopeTokens(granted))
@@ -297,12 +272,6 @@ export function oauthScopeWithinGrant(granted: string, returned: string | undefi
 
 const oauthScopeToken = /^[\x21\x23-\x5b\x5d-\x7e]+$/u
 
-/**
- * Whether `scope` is RFC 6749 §3.3 scope-tokens separated by a single space.
- *
- * @remarks An empty token is invalid here. `oauthScopeTokens` drops empty tokens from a token
- * response; a challenge that contains one is not a scope list.
- */
 export function validOAuthScopeList(scope: string): boolean {
   return scope.split(' ').every((token) => oauthScopeToken.test(token))
 }
@@ -318,7 +287,6 @@ const tokenSchema = v.looseObject({
   scope: v.optional(v.string()),
 })
 
-/** Exactly one token request; unknown outcomes must transition to reauthentication, not retry. */
 export async function exchangeMcpToken(
   endpoint: string,
   client: McpOAuthClient,
@@ -357,7 +325,6 @@ export async function exchangeMcpToken(
   }
 }
 
-/** One explicit DCR operation. The caller persists its claim before issuing this request. */
 export async function registerMcpOAuthClient(
   endpoint: string,
   origin: string,

@@ -14,7 +14,6 @@
     'aria-invalid': invalid,
     ...restProps
   }: WithElementRef<Omit<HTMLInputAttributes, 'type'>, HTMLInputElement> & {
-    /** Any text-like type; use Checkbox, RadioGroup, and Slider for the others. */
     type?: 'text' | 'email' | 'password' | 'search' | 'tel' | 'url' | 'number' | 'date' | 'time'
   } = $props()
 
@@ -26,7 +25,6 @@
       'aria-invalid': invalid,
     }),
   )
-  /** Whether the caller or the field sets the invalid state; otherwise :user-invalid drives it. */
   const controlled = $derived(attributes['aria-invalid'] !== undefined)
 
   const input = cn(
@@ -38,11 +36,6 @@
   )
 </script>
 
-<!--
-  A native text input (forms guide). 16px text, so iOS does not zoom on focus; 36px high, 48px on
-  touch screens. The border turns destructive once the value is invalid after the user has
-  interacted (:user-invalid), or when aria-invalid is set.
--->
 <input
   bind:this={ref}
   bind:value

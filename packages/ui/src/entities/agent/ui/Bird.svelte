@@ -1,7 +1,6 @@
 <svelte:options namespace="svg" />
 
 <script lang="ts" module>
-  /** The body outline: head and body as one round shape, centered on 0,0 with the feet at y 18.5. */
   const BODY =
     'M-14 3C-14-7-7.5-15 1.4-15 10.6-15 15.9-8.3 16 1.6 18.2 8.5 14.8 15.9 3.8 16.4-6.5 17.1-16 13.1-14 3Z'
   const FACE =
@@ -36,22 +35,13 @@
   }: {
     color: AgentColor
     pose?: AgentPose
-    /** Already resolved by the caller: no default is applied here. */
     prop?: AgentProp
-    /**
-     * At 20px (the design drops the detail at 28px and below, and 20 is the only such size): no
-     * feather lines, highlights, bill seam, or cheeks; thicker feet.
-     */
     tiny?: boolean
   } = $props()
 
   const faceClip = $props.id()
 
   const cap = $derived(`var(--agent-${color})`)
-  /**
-   * The shading color: the agent's color with its lightness lowered and its hue and chroma kept,
-   * so a shadow never pulls another hue (such as purple) into the bird.
-   */
   const dark = $derived(`oklch(from ${cap} calc(l * 0.78) c h)`)
   const edge = $derived(`color-mix(in srgb, ${cap} 22%, #fffcf6)`)
   const lifted = $derived(liftsWings(pose))
@@ -142,7 +132,6 @@
 </g>
 
 <style>
-  /* Parts. Colors come from the bird-* tokens, which are the same in both themes. */
   .facewhite,
   .hl {
     fill: var(--bird-face);
@@ -240,11 +229,6 @@
     stroke-width: 1.8;
   }
 
-  /*
-   * Motion. Origins are in the bird's units; feet at y 16.
-   * The jumps, squashes, and stretch reach less far than the design's, so the head and the far
-   * wing stay inside the circle at the top of the motion.
-   */
   .breath,
   .bod {
     transform-origin: 0 16px;
@@ -458,7 +442,6 @@
     }
   }
 
-  /* Reduced motion: the pose alone carries the state. */
   @media (prefers-reduced-motion: reduce) {
     .bird * {
       animation: none !important;

@@ -1,8 +1,3 @@
-/**
- * Barrel of typed Reylo SQL queries for `memory/store`.
- *
- * @module
- */
 import deleteMemoryTermsByRecord from './delete_memory_terms_by_record.sql'
 import deleteOldMemoryLedger from './delete_old_memory_ledger.sql'
 import deleteOldRevisionClaims from './delete_old_revision_claims.sql'
@@ -77,7 +72,6 @@ import updateSkillSelectionRevision from './update_skill_selection_revision.sql'
 import updateSkillStatus from './update_skill_status.sql'
 import updateTaskProgress from './update_task_progress.sql'
 
-/** Typed SQL queries owned by `memory/store`. */
 export const queries = {
   deleteMemoryTermsByRecord,
   deleteOldMemoryLedger,

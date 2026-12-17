@@ -28,7 +28,6 @@ import { newAgentId, updateSettings, seedOnce } from '../testing/management.ts'
 import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
 import { listAllMemoryJobs } from '../testing/test-db.repository.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
@@ -64,7 +63,6 @@ describe('extraction', () => {
       await waitForAnswer(agentId, 'decide')
 
       const stub = env.AGENTS.getByName(agentId)
-      // The extraction alarm is due ten minutes after the agent goes idle; make it due now.
       await runInDurableObject(stub, (_instance, state) =>
         state.storage.put('kodama:alarm:extract', Date.now() - 1),
       )
@@ -96,7 +94,6 @@ describe('extraction', () => {
     await exports.default.sendMessage(agentId, { requestId: 'private', content: 'Keep this out' })
     await waitForAnswer(agentId, 'private')
     const stub = env.AGENTS.getByName(agentId)
-    // The idle agent has its extraction alarm set.
     await expect
       .poll(() => runInDurableObject(stub, (_instance, state) => alarmAt(state.storage, 'extract')))
       .toBeDefined()
@@ -132,7 +129,6 @@ describe('extraction', () => {
       if (id === undefined) throw new Error('Missing agent name')
       await state.storage.put('kodama:extract-pending', true)
       let paused = false
-      // The pause lands after the alarm checked the agent, while it reads the checkpoint.
       const pausing = new Proxy(env.MEMORY_DB, {
         get(target, key) {
           if (key === 'prepare')

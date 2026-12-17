@@ -1,13 +1,5 @@
-/**
- * An agent's run state as the UI shows it: the word for each state and how a registry lifecycle
- * state maps onto one.
- *
- * @module
- */
-
 import { variants } from '#shared/lib/utils.js'
 
-/** Every run state, in the order the stories show them. */
 export const RUN_STATES = [
   'live',
   'running',
@@ -18,10 +10,8 @@ export const RUN_STATES = [
   'archived',
 ] as const
 
-/** What an agent is doing now, shown by a dot's color and shape and a word. */
 export type RunState = (typeof RUN_STATES)[number]
 
-/** The word each state shows when the caller passes no label. */
 export const STATUS_WORDS: Record<RunState, string> = {
   live: '稼働中',
   running: '実行中',
@@ -32,10 +22,6 @@ export const STATUS_WORDS: Record<RunState, string> = {
   archived: 'アーカイブ',
 }
 
-/**
- * The color of a state's word written out beside what the agent is doing, as in the sidebar's
- * main row and the phone's app bar. Only the states that need attention are tinted.
- */
 export const statusTextVariants = variants({
   variants: {
     status: {
@@ -50,10 +36,6 @@ export const statusTextVariants = variants({
   },
 })
 
-/**
- * A registry lifecycle state, as `AgentStatus` in packages/agents/src/protocol.ts names it. It is
- * repeated here because the UI reaches the agents only through RPC and imports none of its code.
- */
 export type AgentLifecycle =
   | 'provisioning'
   | 'active'
@@ -63,7 +45,6 @@ export type AgentLifecycle =
   | 'deleting'
   | 'deleted'
 
-/** The run state a lifecycle state shows as. */
 export function runStateOf(lifecycle: AgentLifecycle): RunState {
   switch (lifecycle) {
     case 'active':
@@ -81,7 +62,6 @@ export function runStateOf(lifecycle: AgentLifecycle): RunState {
   }
 }
 
-/** Whether `subscribe` and the other reads admit an agent in this state (docs/agents.md — Lifecycle). */
 export function isReadable(lifecycle: AgentLifecycle): boolean {
   return (
     lifecycle === 'active' ||

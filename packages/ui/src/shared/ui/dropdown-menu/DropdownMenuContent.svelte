@@ -25,17 +25,12 @@
     }
   }
 
-  /** Shows or hides the menu when `open` changes in code. */
   const followOpen: Attachment<HTMLDivElement> = (element) => {
     const shown = element.matches(':popover-open')
     if (menu.open && !shown) element.showPopover({ source: menu.trigger ?? undefined })
     if (!menu.open && shown) element.hidePopover()
   }
 
-  /**
-   * Closes the menu when focus leaves it and its trigger, such as on Tab, so focus never stays in
-   * hidden content. Switching windows keeps the focused element, so it keeps the menu open.
-   */
   const closeOnFocusOut: Attachment<HTMLDivElement> = (element) => {
     let frame: number | undefined
     const stop = on(element, 'focusout', () => {
@@ -54,11 +49,6 @@
     }
   }
 
-  /**
-   * Keeps `open` in step with the browser. Focus moves here rather than on the command, which
-   * fires before the menu opens: a keyboard open enters the menu, and a pointer open focuses
-   * the trigger without a ring, so the arrow keys still work.
-   */
   function ontoggle(event: ToggleEvent & { currentTarget: HTMLDivElement }): void {
     menu.open = event.newState === 'open'
     if (menu.open) {
@@ -83,15 +73,6 @@
   )
 </script>
 
-<!--
-  An auto popover right after its trigger (so browsers add no aria-details), holding the menu's
-  focusgroup: one Tab stop, arrow keys between items, and roles inferred by the browser. The
-  focusgroup sits on an inner element, since Chromium drops its keys on the popover itself.
-  Where focusgroup is missing, the group takes role="menu" and its items role="menuitem".
-  The menu sits below its trigger, its implicit anchor (the invoker command sets it), and flips
-  when it would overflow (menu guide). Opening and closing fade with a 4px slide under 150ms, the
-  slide only without a reduced-motion request.
--->
 <div
   bind:this={ref}
   id={menu.id}

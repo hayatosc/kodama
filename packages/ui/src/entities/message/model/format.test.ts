@@ -1,9 +1,3 @@
-/**
- * Checks the tool call's duration text and its one-line JSON.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
 import { formatDuration, formatElapsed, jsonTokens } from './format.js'
 
@@ -24,7 +18,6 @@ describe('formatElapsed', () => {
   })
 })
 
-/** An array of `length` holes, with `values` set at their indexes. */
 function sparse(length: number, values: Record<number, unknown>): unknown[] {
   const array: unknown[] = []
   array.length = length

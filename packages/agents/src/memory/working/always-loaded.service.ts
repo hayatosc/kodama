@@ -1,11 +1,3 @@
-/**
- * The always-loaded memory service of a working agent: the records and skills put into its prompt,
- * cached in the object's SQLite and refreshed when a scope revision changes.
- *
- * @see docs/memory.md — Always-loaded memory
- *
- * @module
- */
 import * as v from 'valibot'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import {
@@ -23,13 +15,9 @@ import { visibleTasks } from '../store/tasks.service.ts'
 import type { VisibleTask } from '../tasks.ts'
 import type { WorkingMemoryDeps } from './deps.ts'
 
-/** Characters of the agent's own standing instructions in the prompt. */
 export const AGENT_INSTRUCTION_BUDGET = 1_200
-/** Characters of the agent's own facts/notes in the prompt. */
 export const AGENT_FACT_BUDGET = 1_500
-/** Characters of shared records in the prompt. */
 export const SHARED_MEMORY_BUDGET = 1_000
-/** How often a working agent checks D1 for changed scope revisions. */
 export const REVISION_CHECK_INTERVAL_MS = 60_000
 
 type Revisions = Record<string, number>
@@ -39,13 +27,8 @@ function maxLines(budget: number): number {
 }
 
 const TRUNCATED = ' … (truncated; memory_search has the rest)'
-/** Space below which an oversized record is left out rather than cut to a stub. */
 const MIN_TRUNCATED_LINE = 80
 
-/**
- * Lines of `records` that fit `budget` characters, in order. A record longer than the whole
- * budget could never fit, so it is cut to the space left instead of silently disappearing.
- */
 function fit(records: readonly MemoryRecord[], budget: number): string[] {
   const lines: string[] = []
   let used = 0
@@ -67,14 +50,6 @@ function blockText(label: string, lines: readonly string[]): string | undefined 
   return [label, ...lines].join('\n')
 }
 
-/**
- * Active instructions and facts of the agent and its shared spaces, with overrides applied: an
- * agent record replaces the shared record it overrides, unless that one is required.
- *
- * @remarks
- * Instructions and facts are budgeted separately so high-importance facts cannot evict standing
- * instructions. Section headers stay static for prompt cache stability.
- */
 export async function renderAlwaysLoaded(
   db: ReturnType<typeof memoryDb>,
   agentId: string,
@@ -87,8 +62,6 @@ export async function renderAlwaysLoaded(
 }> {
   const own = agentScope(agentId)
   const scopes = readableScopes(agentId, sharedSpaces)
-  // Capture revisions first: a write during rendering must remain visible to the next check,
-  // rather than tagging old content with a newer revision and keeping it indefinitely.
   const revisions = await memoryRevisions(db, scopes)
   const shared = scopes.filter((scope) => scope !== own)
   const agentInstructions = await promptRecords(
@@ -157,24 +130,20 @@ function parseRevisions(json: string): Revisions {
   )
 }
 
-/** The stored always-loaded text, which the `memory` section shows. */
 export async function storedMemoryText(memory: WorkingMemoryDeps): Promise<string> {
   return storedMemoryCopy(await memory.local())?.text ?? ''
 }
 
-/** The skills listed in the `skills` section, from the same stored copy. */
 export async function storedSkills(memory: WorkingMemoryDeps): Promise<VisibleSkill[]> {
   const row = storedMemoryCopy(await memory.local())
   return row === undefined ? [] : parseSkills(row.skillsJson)
 }
 
-/** The active task checkpoints listed in the `tasks` section, from the same stored copy. */
 export async function storedTasks(memory: WorkingMemoryDeps): Promise<VisibleTask[]> {
   const row = storedMemoryCopy(await memory.local())
   return row === undefined ? [] : parseTasks(row.tasksJson)
 }
 
-/** Immediately update the object-local task cache after `task_write`. */
 export async function updateLocalTasks(
   memory: WorkingMemoryDeps,
   tasks: readonly VisibleTask[],
@@ -182,7 +151,6 @@ export async function updateLocalTasks(
   saveLocalTasks(await memory.local(), JSON.stringify(tasks))
 }
 
-/** Render the D1 copy while idle; its local write can join the configuration transaction. */
 export async function prepareAlwaysLoaded(memory: WorkingMemoryDeps): Promise<() => void> {
   const { text, revisions, skills, tasks } = await renderAlwaysLoaded(
     memoryDb(memory.env.MEMORY_DB),
@@ -201,7 +169,6 @@ export async function prepareAlwaysLoaded(memory: WorkingMemoryDeps): Promise<()
   return () => saveMemoryCopy(local, row)
 }
 
-/** Render the always-loaded memory again from D1 and store the copy. Run only while idle. */
 export async function refreshAlwaysLoaded(
   memory: WorkingMemoryDeps,
   isCurrent: () => boolean = () => true,
@@ -210,10 +177,6 @@ export async function refreshAlwaysLoaded(
   if (isCurrent()) save()
 }
 
-/**
- * Render again when a scope revision changed since the copy was built. Checks D1 at most once
- * per {@link REVISION_CHECK_INTERVAL_MS}, so a lost change notice delays an update, not loses it.
- */
 export async function refreshAlwaysLoadedIfChanged(
   memory: WorkingMemoryDeps,
   isCurrent: () => boolean = () => true,

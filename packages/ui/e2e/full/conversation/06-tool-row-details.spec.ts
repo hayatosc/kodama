@@ -1,15 +1,3 @@
-/**
- * Tool row from [e2e:tool] (§5): the current_time tool call renders as a native
- * details row closed by default; expanding it shows 引数 JSON {} and 結果 JSON, each
- * with a copy button whose accessible name flips to the …コピーしました form for
- * ~1.4s after a successful click. Clipboard-write permission is granted in-test
- * (without it headless Chromium flips the name to …コピーできませんでした instead,
- * as observed during generation). After reload only committed text exactly-once is
- * asserted — tool-row survival is never asserted (§11). Standalone under
- * playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -50,8 +38,6 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
     const resultCopy = details.getByRole('button', { name: /^結果をコピー/ })
 
     try {
-      // 1. Fresh seeded stack, fake delay 0. Send a message starting with [e2e:tool]
-      // followed by a unique marker token, then poll waitIdle (boot.ts).
       await composer.fill('[e2e:tool] ' + TOKEN)
       await composer.press('Enter')
       await expect
@@ -61,7 +47,6 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
       expect(await userPillCount(page, TOKEN)).toBe(1)
       await expect(summary).toContainText('current_time')
       await expect(summary).toContainText(/0\.0s/)
-      // The native details row is closed by default.
       await expect
         .poll(
           async () => details.evaluate((el) => (el instanceof HTMLDetailsElement ? el.open : null)),
@@ -69,7 +54,6 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
         )
         .toBe(false)
 
-      // 2. Click the summary to expand. Locate copy buttons by prefix, not exact name.
       await page.context().grantPermissions(['clipboard-write'])
       await summary.click()
       await expect
@@ -84,8 +68,6 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
       await expect(argsCopy).toBeVisible()
       await expect(resultCopy).toBeVisible()
       await argsCopy.click()
-      // The accessible name flips to the …コピーしました form for about 1.4s; assert
-      // within that window by prefix.
       await expect
         .poll(
           async () => /コピーしました/.test((await argsCopy.getAttribute('aria-label')) ?? ''),
@@ -93,18 +75,12 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
         )
         .toBe(true)
 
-      // 3. Reload the page, waitTranscriptLoaded, then waitIdle.
       await page.reload()
       await waitTranscriptLoaded(page)
       await waitIdle(page)
-      // Committed user/assistant text is restored exactly once (§10.6); tool-row
-      // survival after reload is not asserted (§11).
       expect(await userPillCount(page, TOKEN)).toBe(1)
       await expect(transcript.getByText('fake-answer[[e2e:tool] ' + TOKEN + ']')).toHaveCount(1)
 
-      // 4. Check failure conditions: tool details start open, 引数/結果 missing after
-      // expand, duplicate pills/echoes, or any §10 invariant breaks — covered by the
-      // closed-by-default, expanded-content, exactly-once and pageerror assertions above.
       expect(pageErrors).toEqual([])
     } finally {
       await fakeControl({ delayMs: 0 }).catch(() => {})

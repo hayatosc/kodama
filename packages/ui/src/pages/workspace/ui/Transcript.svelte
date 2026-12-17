@@ -27,32 +27,20 @@
     readOnly = false,
     onresolve,
   }: {
-    /** The agent's conversation and run, from its events. */
     live: AgentLive
-    /** The registry rows, which name peer senders and contact targets. */
     agents: readonly SidebarAgent[]
-    /** Whose conversation this is, so a switch does not announce the history again. */
     agentId?: string
-    /** `AgentService.deferredCalls`; pending ones wait at the end of the conversation. */
     approvals?: readonly DeferredCallView[]
-    /**
-     * Sends shown before their transcript entry exists. They are not committed user messages:
-     * a failed admission stays out of the history until a retry lands.
-     */
     optimistic?: readonly { requestId: string; text: string; phase: 'sending' | 'failed' }[]
     readOnly?: boolean
-    /** 承認 or 拒否 on a pending call. */
     onresolve?: (request: ResolveDeferredCallRequest) => void
   } = $props()
 
   const pending = $derived(approvals.filter((call) => call.state === 'pending'))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
   const cue = $derived(workingCue(live, awaitingEcho))
-  // A string of committed reply keys. Draft tokens do not change it, so the effect below stays idle.
   const replyMark = $derived(live.loaded ? assistantReplyKeys(live.items) : '')
 
-  // Announce a committed reply once, after the conversation has been seen, not the snapshot that
-  // opened it. The items themselves are read untracked: only a new key string schedules this.
   let seenAgent = ''
   let seenMark = ''
   watch(
@@ -74,7 +62,6 @@
     },
   )
 
-  /** A thinking pill holds one sentence: the latest line. */
   function lastLine(text: string): string {
     return (
       text
@@ -85,7 +72,6 @@
     )
   }
 
-  /** The sender of a peer request, named and drawn from its registry row. */
   function senderOf(item: Extract<TurnItem, { kind: 'peer' }>): PeerSender {
     const row = agents.find((agent) => agent.agentId === item.senderAgentId)
     return {
@@ -96,7 +82,6 @@
     }
   }
 
-  /** One line after a tool's name: the contacted agent, or the first line of the result. */
   function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
@@ -124,16 +109,8 @@
   }
 </script>
 
-<!--
-  One agent's conversation, drawn from its events (Transcript in pages/workspace): the operator's
-  messages, other agents' requests, the runs a reservation or an event started, the agent's
-  thoughts, tool calls, and replies, a reply the model failed to give with the provider's error,
-  then the calls waiting for approval and the reply being written. Replies and peer requests are
-  Markdown, rendered by Streamdown as they stream.
--->
 <div data-slot="transcript" data-loaded={live.loaded} class="flex flex-col gap-3">
   {#if !live.loaded}
-    <!-- Reserved bubbles, so the first snapshot does not pop into an empty column. -->
     <div role="status" class="flex flex-col gap-3">
       <span class="sr-only">会話を読み込んでいます</span>
       <Skeleton class="ms-auto h-10 w-2/5 rounded-3xl" />

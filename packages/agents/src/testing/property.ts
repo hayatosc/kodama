@@ -1,34 +1,22 @@
-/**
- * Minimal seeded property-testing harness for this repo's tests: generators draw from a
- * deterministic PRNG, failures are shrunk greedily toward a minimal counterexample, and
- * `PBT_SEED=<seed>` replays the same search. `PBT_PROFILE=nightly` raises the trial count.
- *
- * @module
- */
 import { it } from 'vite-plus/test'
 
-/** A source of uniform numbers in [0, 1). */
 export type Rng = () => number
 
-/** A generator of values, drawn from a seeded RNG. */
 export interface Gen<T> {
   draw: (rng: Rng) => T
   map: <U>(f: (value: T) => U) => Gen<U>
 }
 
-/** Bounds for collection lengths. */
 export interface LengthOptions {
   minLength?: number
   maxLength?: number
 }
 
-/** Inclusive integer bounds. */
 export interface IntOptions {
   min: number
   max: number
 }
 
-/** A property under test: generators plus a check that throws on a counterexample. */
 export interface Property {
   gens: readonly Gen<unknown>[]
   check: (...args: readonly unknown[]) => unknown
@@ -36,12 +24,10 @@ export interface Property {
 
 const DISCARD = Symbol('property-discard')
 
-/** Make a generator from a draw function. */
 function makeGen<T>(draw: (rng: Rng) => T): Gen<T> {
   return { draw, map: (f) => makeGen((rng) => f(draw(rng))) }
 }
 
-/** A deterministic PRNG (mulberry32) over unsigned 32-bit seeds. */
 export function seededRng(seed: number): Rng {
   let state = seed >>> 0
   return () => {
@@ -53,22 +39,18 @@ export function seededRng(seed: number): Rng {
   }
 }
 
-/** Draw an integer in the inclusive bounds. */
 function drawInt(rng: Rng, bounds: IntOptions): number {
   return bounds.min + Math.floor(rng() * (bounds.max - bounds.min + 1))
 }
 
-/** Draw a collection length in the inclusive bounds, defaulting to 0..4. */
 function drawLength(rng: Rng, opts: LengthOptions | undefined): number {
   return drawInt(rng, { min: opts?.minLength ?? 0, max: opts?.maxLength ?? 4 })
 }
 
-/** A generator that always draws the same value. */
 export function constant<const T>(value: T): Gen<T> {
   return makeGen(() => value)
 }
 
-/** A generator that draws one of the given values. */
 export function constantFrom<const T>(...values: readonly T[]): Gen<T> {
   return makeGen((rng) => {
     const value = values[Math.floor(rng() * values.length)]
@@ -77,17 +59,14 @@ export function constantFrom<const T>(...values: readonly T[]): Gen<T> {
   })
 }
 
-/** A generator of integers in the inclusive bounds. */
 export function int(bounds: IntOptions): Gen<number> {
   return makeGen((rng) => drawInt(rng, bounds))
 }
 
-/** A generator of booleans. */
 export function bool(): Gen<boolean> {
   return makeGen((rng) => rng() < 0.5)
 }
 
-/** A generator of arrays drawn element-wise. */
 export function array<T>(elem: Gen<T>, opts?: LengthOptions): Gen<T[]> {
   return makeGen((rng) => {
     const length = drawLength(rng, opts)
@@ -97,19 +76,15 @@ export function array<T>(elem: Gen<T>, opts?: LengthOptions): Gen<T[]> {
   })
 }
 
-/** A generator of strings joined from drawn units. */
 export function stringOf(unit: Gen<string>, opts?: LengthOptions): Gen<string> {
   return array(unit, opts).map((parts) => parts.join(''))
 }
 
-/** The value a generator draws. */
 type ValueOf<G> = G extends Gen<infer T> ? T : never
 
-/** A generator that draws one of the given generators' values. */
 export function oneOf<const Bs extends readonly Gen<unknown>[]>(
   branches: Bs,
 ): Gen<ValueOf<Bs[number]>>
-/** A generator that draws one of the given generators' values. */
 export function oneOf(branches: readonly Gen<unknown>[]): Gen<unknown> {
   return makeGen((rng) => {
     const branch = branches[Math.floor(rng() * branches.length)]
@@ -118,18 +93,13 @@ export function oneOf(branches: readonly Gen<unknown>[]): Gen<unknown> {
   })
 }
 
-/** A generator that sometimes draws null instead of the value. */
 export function option<T>(elem: Gen<T>): Gen<T | null> {
   return makeGen((rng) => (rng() < 0.2 ? null : elem.draw(rng)))
 }
 
-/** Draw a tuple from per-position generators. */
 export function tuple<A>(first: Gen<A>): Gen<[A]>
-/** Draw a tuple from per-position generators. */
 export function tuple<A, B>(first: Gen<A>, second: Gen<B>): Gen<[A, B]>
-/** Draw a tuple from per-position generators. */
 export function tuple<A, B, C>(first: Gen<A>, second: Gen<B>, third: Gen<C>): Gen<[A, B, C]>
-/** Draw a tuple from per-position generators. */
 export function tuple<A, B, C, D>(
   first: Gen<A>,
   second: Gen<B>,
@@ -140,14 +110,11 @@ export function tuple(...gens: readonly Gen<unknown>[]): Gen<unknown> {
   return makeGen((rng) => gens.map((gen) => gen.draw(rng)))
 }
 
-/** The values a record of generators draws, keyed like the shape. */
 export type InferRecord<S extends Record<string, Gen<unknown>>> = {
   [K in keyof S]: S[K] extends Gen<infer T> ? T : never
 }
 
-/** Draw a record from per-key generators. */
 export function record<S extends Record<string, Gen<unknown>>>(shape: S): Gen<InferRecord<S>>
-/** Draw a record from per-key generators. */
 export function record(shape: Record<string, Gen<unknown>>): Gen<unknown> {
   return makeGen((rng) => {
     const out: Record<string, unknown> = {}
@@ -159,7 +126,6 @@ export function record(shape: Record<string, Gen<unknown>>): Gen<unknown> {
   })
 }
 
-/** A generator of arrays with no repeated key. */
 export function uniqueArray<T>(
   elem: Gen<T>,
   opts: LengthOptions & { by?: (value: T) => unknown } = {},
@@ -181,12 +147,10 @@ export function uniqueArray<T>(
   })
 }
 
-/** Discard the current draw when the input is outside the property's domain. */
 export function assume(condition: boolean): void {
   if (!condition) throw DISCARD
 }
 
-/** Whether a value is a generator. */
 function isGen(value: unknown): value is Gen<unknown> {
   return (
     typeof value === 'object' &&
@@ -196,15 +160,12 @@ function isGen(value: unknown): value is Gen<unknown> {
   )
 }
 
-/** Declare a property from one generator and its check. */
 export function property<A>(gen: Gen<A>, check: (value: A) => unknown): Property
-/** Declare a property from two generators and its check. */
 export function property<A, B>(
   first: Gen<A>,
   second: Gen<B>,
   check: (a: A, b: B) => unknown,
 ): Property
-/** Declare a property from its generators and its check. */
 export function property(...all: readonly unknown[]): Property {
   const check = all[all.length - 1]
   if (typeof check !== 'function') throw new TypeError('property needs a check function')
@@ -216,7 +177,6 @@ export function property(...all: readonly unknown[]): Property {
   return { gens, check: (...args) => Reflect.apply(check, undefined, args) }
 }
 
-/** Deep-clone JSON-shaped values; anything else is returned as-is. */
 function deepClone(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((entry) => deepClone(entry))
   if (typeof value === 'object' && value !== null) {
@@ -230,7 +190,6 @@ function deepClone(value: unknown): unknown {
   return value
 }
 
-/** Distinct candidates distinct from the value itself. */
 function distinct(value: unknown, candidates: readonly unknown[]): unknown[] {
   const seen = new Set<string>()
   const out: unknown[] = []
@@ -243,7 +202,6 @@ function distinct(value: unknown, candidates: readonly unknown[]): unknown[] {
   return out
 }
 
-/** Simpler variants of a value, including simplifications inside it. */
 function variants(value: unknown): unknown[] {
   if (typeof value === 'number') {
     return distinct(value, [0, 1, Math.trunc(value / 2), value - 1].filter(Number.isFinite))
@@ -283,11 +241,6 @@ function variants(value: unknown): unknown[] {
   return []
 }
 
-/**
- * Whether running the property on these arguments fails an assertion. Other errors (for
- * example a shrunk draw missing a field the check destructures) do not count: only a real
- * assertion failure is a counterexample worth shrinking toward.
- */
 async function isFailure(property: Property, args: readonly unknown[]): Promise<boolean> {
   try {
     const cloned = deepClone(args)
@@ -299,7 +252,6 @@ async function isFailure(property: Property, args: readonly unknown[]): Promise<
   }
 }
 
-/** Greedily shrink failing arguments toward simpler counterexamples. */
 async function shrink(property: Property, args: readonly unknown[]): Promise<unknown[]> {
   let current = [...args]
   let improved = true
@@ -322,7 +274,6 @@ async function shrink(property: Property, args: readonly unknown[]): Promise<unk
   return current
 }
 
-/** FNV-1a hash of a name, as the default seed for its search. */
 function seedFor(name: string): number {
   let hash = 0x811c9dc5
   for (const char of name) {
@@ -332,7 +283,6 @@ function seedFor(name: string): number {
   return hash >>> 0
 }
 
-/** Registered generator functions, in the shape the tests draw from. */
 export const gen = {
   constant,
   constantFrom,
@@ -347,7 +297,6 @@ export const gen = {
   uniqueArray,
 }
 
-/** Run a property as one test: seeded trials, then shrinking on the first failure. */
 export function propTest(name: string, prop: Property): void {
   it(name, async () => {
     const runs = process.env.PBT_PROFILE === 'nightly' ? 1000 : 100

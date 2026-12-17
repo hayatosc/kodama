@@ -1,9 +1,3 @@
-/**
- * Search finds records by Japanese and English words, only in the given scopes, and keeps ranking
- * and usage across D1's per-statement parameter boundary.
- *
- * @module
- */
 import { uuidv7 } from '../../lib/uuid.ts'
 import { beforeAll, describe, expect, it } from 'vite-plus/test'
 import { runBatch } from '../../lib/reylo.ts'
@@ -30,7 +24,6 @@ import { SEARCH_VERSION } from '../../lib/search-text.ts'
 import { searchMemory } from './search.service.ts'
 import { seedOnce } from '../../testing/management.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 const NOW = 1_800_000_000_000
@@ -243,7 +236,6 @@ describe('search parameter limits', () => {
   it('intersects exact words and prefixes before limiting a common word to 500 IDs', async () => {
     const agentId = uuidv7()
     await seedCandidates(agentId, 501)
-    // This ID sorts after every other candidate under the common word's index.
     const id = `${agentId}-99`
     const options = { scopes: [`agent:${agentId}`], now: NOW, countUse: false } as const
     const common = await searchMemory(parameterLimitedDb, {
@@ -347,7 +339,6 @@ describe('searching memory', () => {
     const { agentId, scope } = agentScope()
     const day = 24 * 60 * 60 * 1000
     const ranked = [
-      // Score (0.5 + importance) × 0.5^(age / 30 days) for events; facts never decay.
       { id: `${agentId}-old-fact`, kind: 'fact', importance: 1, age: 60 * day },
       { id: `${agentId}-new-event`, kind: 'event', importance: 0.3, age: 0 },
       { id: `${agentId}-old-event`, kind: 'event', importance: 1, age: 30 * day },
@@ -380,7 +371,6 @@ describe('searching memory', () => {
 
     const found = await searchMemory(db, { query: 'rollout', scopes: [scope], now: NOW })
 
-    // 1.5, then 0.8 against 1.5 × 0.5 = 0.75, then 1.5 × 0.25.
     expect(found.map((record) => record.id)).toEqual(ranked.map(({ id }) => id))
   })
 

@@ -15,7 +15,6 @@
   )
 </script>
 
-<!-- 20px high, a 2px bottom edge, mono at 11px. -->
 <kbd bind:this={ref} data-slot="keyboard-key" class={cn(keycap, className)} {...restProps}>
   {@render children?.()}
 </kbd>

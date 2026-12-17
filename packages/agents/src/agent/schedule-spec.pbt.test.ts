@@ -1,10 +1,3 @@
-/**
- * Property tests for interval `nextAfter` / `latestAtOrBefore` inverse laws: a tick is on
- * the anchored arithmetic progression, inside the exclusive end, and each function inverts
- * the other around the tick.
- *
- * @module
- */
 import { gen, propTest, property } from '../testing/property.ts'
 import { expect } from 'vite-plus/test'
 import { latestAtOrBefore, nextAfter } from './schedule-spec.ts'
@@ -37,7 +30,6 @@ propTest(
   property(specAndTime, ({ spec, start, every, at }) => {
     const next = nextAfter(spec, at)
     if (next === undefined) {
-      // An unbounded interval always has a next tick; only an exclusive end can cut it off.
       expect(spec.kind === 'interval' && spec.end !== undefined).toBe(true)
       return
     }

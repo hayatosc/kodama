@@ -33,11 +33,6 @@
   )
 </script>
 
-<!--
-  A native textarea that grows with its text (form-fields-automatically-fit-contents): at least
-  three lines, at most ten, then it scrolls. Its width stays fixed so typing never shifts it
-  sideways, and it can still be resized by hand.
--->
 <textarea
   bind:this={ref}
   bind:value

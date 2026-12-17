@@ -1,6 +1,3 @@
-/** Bounded reader for secret-bearing MCP inputs to the CLI and its adapter. @module */
-
-/** Stop consuming raw bytes on overflow; decode only after a complete bounded read. */
 export async function readMcpInput(source: AsyncIterable<Uint8Array>): Promise<string> {
   const bytes = new Uint8Array(65_536)
   let size = 0

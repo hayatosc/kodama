@@ -14,13 +14,11 @@
     children,
     ...restProps
   }: WithElementRef<Omit<HTMLAttributes<HTMLDivElement>, 'id' | 'popover'>> & {
-    /** Which edge of the trigger the popover lines up with, below it. */
     align?: 'start' | 'center' | 'end'
   } = $props()
 
   const popover = getPopoverState()
 
-  /** Surface, top-layer transition, and anchor placement below the trigger. */
   const popoverVariants = variants({
     base: [
       'min-w-56 rounded-xl border bg-popover p-1 shadow-lg',
@@ -40,11 +38,6 @@
     },
   })
 
-  /**
-   * Shows or hides the popover when `open` changes in code. Closing from code while focus is
-   * inside, such as after a choice, returns focus to the trigger; the browser already does that
-   * for Esc and the trigger itself.
-   */
   const followOpen: Attachment<HTMLDivElement> = (element) => {
     const shown = element.matches(':popover-open')
     if (popover.open && !shown) {
@@ -57,11 +50,6 @@
     if (focusInside) popover.trigger?.focus()
   }
 
-  /**
-   * Keeps `open` in step with the browser (the trigger, Esc, and a click outside). When the popover
-   * opens, it is placed by its trigger where anchor positioning is missing, and focus moves to the
-   * element marked `data-autofocus`.
-   */
   function ontoggle(event: ToggleEvent & { currentTarget: HTMLDivElement }): void {
     popover.open = event.newState === 'open'
     if (!popover.open) {
@@ -74,13 +62,6 @@
   }
 </script>
 
-<!--
-  A native auto popover (dialog guide, rule 3): the browser puts it in the top layer and closes
-  it on Esc and on a click outside. It sits just below the trigger, tethered with anchor
-  positioning, and flips when it would overflow the viewport (viewport-aware-dropdowns,
-  natural-interactions). It fades in and out like a dialog. The menu surface of
-  Popover, 1px border, rounded-xl, shadow-lg.
--->
 <div
   bind:this={ref}
   id={popover.id}

@@ -1,19 +1,11 @@
-/**
- * Gemini GenerateContent grounding, with suggestions isolated from model-facing data.
- *
- * @see docs/agents.md — Web Tools
- * @module
- */
 import { boundedSearch } from '../search-result.ts'
 import type { SearchSource } from '../search-result.ts'
 import { array, count, parseJson, record, text } from '../stream.ts'
 
-/** Query-only GenerateContent, not the Interactions API. */
 export function googleRequest(query: string) {
   return { contents: [{ role: 'user', parts: [{ text: query }] }], tools: [{ google_search: {} }] }
 }
 
-/** Validate grounding evidence and discard suggestion HTML, which is not model data. */
 export function readGoogle(events: readonly string[]) {
   let answer = ''
   let finished = false
@@ -53,8 +45,6 @@ export function readGoogle(events: readonly string[]) {
     const web = record(record(value)['web'])
     return { url: text(web['uri']), title: text(web['title'] ?? '') }
   })
-  // Gemini reports thinking apart from the answer; it is billed as output, and the other
-  // providers' output counts already include their reasoning.
   const candidates = count(usage['candidatesTokenCount'])
   const thoughts = count(usage['thoughtsTokenCount'])
   const outputTokens =

@@ -22,7 +22,6 @@
   }
 </script>
 
-<!-- Help text, linked to the control with aria-describedby. Put format rules here, not in a placeholder. -->
 <p
   bind:this={ref}
   id={field ? `${field.id}-description` : undefined}
