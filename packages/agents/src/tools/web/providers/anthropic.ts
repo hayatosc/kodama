@@ -2,9 +2,32 @@ import { boundedSearch } from '../search-result.ts'
 import type { SearchResult, SearchSource } from '../search-result.ts'
 import { array, count, parseJson, record, text } from '../stream.ts'
 
-export function messagesRequest(provider: 'anthropic' | 'deepseek', model: string, query: string) {
+/**
+ * Disable thinking when the catalog does not hide `off`. Models that reject `disabled`
+ * (`off: null`) drop to `output_config.effort: low` when `low` is not hidden.
+ * A missing level uses the provider default; `null` means the level cannot be sent.
+ */
+export function messagesThinking(model: {
+  reasoning?: boolean
+  thinkingLevelMap?: { off?: string | null; low?: string | null }
+}): { thinking: { type: 'disabled' } } | { output_config: { effort: 'low' } } | undefined {
+  if (!model.reasoning) return
+  if (model.thinkingLevelMap?.off !== null) return { thinking: { type: 'disabled' } }
+  if (model.thinkingLevelMap?.low !== null) return { output_config: { effort: 'low' } }
+}
+
+export function messagesRequest(
+  provider: 'anthropic' | 'deepseek',
+  model: {
+    id: string
+    reasoning?: boolean
+    thinkingLevelMap?: { off?: string | null; low?: string | null }
+  },
+  query: string,
+) {
   return {
-    model,
+    model: model.id,
+    ...messagesThinking(model),
     stream: true,
     max_tokens: 4_096,
     messages: [{ role: 'user', content: query }],

@@ -1,3 +1,4 @@
+import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import {
   chooseSearchModel,
@@ -6,9 +7,9 @@ import {
   requireSearchCredential,
   searchRoute,
 } from './search.ts'
-import { readResponses } from './providers/openai.ts'
-import { readMessages } from './providers/anthropic.ts'
-import { readGoogle } from './providers/google.ts'
+import { readResponses, responsesRequest } from './providers/openai.ts'
+import { messagesRequest, messagesThinking, readMessages } from './providers/anthropic.ts'
+import { googleRequest, readGoogle } from './providers/google.ts'
 
 const models = [
   {
@@ -427,7 +428,7 @@ it.each(models)(
     expect(call?.[1]?.redirect).toBe('manual')
     const body = call?.[1]?.body
     if (typeof body !== 'string') throw new Error('Missing request body')
-    expect(body).not.toMatch(/reasoning|thinking|history|memory/)
+    expect(body).not.toMatch(/history|memory/)
     const request: unknown = JSON.parse(body)
     if (route.dialect === 'google') {
       expect(call?.[0]).toBe(
@@ -787,6 +788,109 @@ it('uses a saved search model only when it still matches the native route', () =
   expect(chooseSearchModel(agent, otherApi.id, lookup).id).toBe(agent.id)
   expect(chooseSearchModel(agent, saved.id, lookup, 'keyless').id).toBe(agent.id)
   expect(nativeSearchProviders()).toEqual(models.map((model) => model.provider))
+})
+
+const catalog = builtinModels({
+  authContext: { env: async () => undefined, fileExists: async () => false },
+})
+
+function catalogModel(provider: string, id: string) {
+  const model = catalog.getModel(provider, id)
+  if (!model) throw new Error(`Pi catalog has no ${provider}/${id}`)
+  return model
+}
+
+it('lowers OpenAI and xAI search effort only when the catalog offers low', () => {
+  const reasoning = catalogModel('openai', 'gpt-5')
+  const plain = catalogModel('openai', 'gpt-4.1')
+  const mini = catalogModel('openai', 'gpt-4o-mini')
+  const pro = catalogModel('openai', 'gpt-5-pro')
+  const unmapped = catalogModel('openai', 'chat-latest')
+  const grok = catalogModel('xai', 'grok-4.5')
+  expect(reasoning.thinkingLevelMap?.low).not.toBeNull()
+  expect(pro.thinkingLevelMap?.low).toBeNull()
+  expect(unmapped.thinkingLevelMap).toBeUndefined()
+  expect(plain.reasoning).toBe(false)
+  expect(responsesRequest('openai', reasoning, 'q').reasoning).toEqual({ effort: 'low' })
+  expect(responsesRequest('openai', plain, 'q')).not.toHaveProperty('reasoning')
+  expect(responsesRequest('openai', mini, 'q')).not.toHaveProperty('reasoning')
+  expect(responsesRequest('openai', pro, 'q')).not.toHaveProperty('reasoning')
+  expect(responsesRequest('openai', unmapped, 'q')).not.toHaveProperty('reasoning')
+  expect(responsesRequest('xai', grok, 'q').reasoning).toEqual({ effort: 'low' })
+  for (const provider of ['openai', 'xai'] as const) {
+    for (const model of catalog.getModels(provider)) {
+      const effort = responsesRequest(provider, model, 'q').reasoning?.effort
+      expect(effort === undefined || effort === 'low').toBe(true)
+    }
+  }
+})
+
+it('disables Anthropic and DeepSeek thinking, or lowers effort when thinking cannot be disabled', () => {
+  const opus = catalogModel('anthropic', 'claude-opus-5')
+  const older = catalogModel('anthropic', 'claude-haiku-4-5')
+  const opus55 = catalogModel('anthropic', 'claude-opus-5-5')
+  const fable = catalogModel('anthropic', 'claude-fable-5')
+  const deepseek = catalogModel('deepseek', 'deepseek-flash')
+  const deepseekPro = catalogModel('deepseek', 'deepseek-v4-pro')
+  expect(opus.thinkingLevelMap?.off).not.toBeNull()
+  expect(older.thinkingLevelMap).toBeUndefined()
+  expect(opus55.thinkingLevelMap?.off).toBeNull()
+  expect(fable.thinkingLevelMap?.off).toBeNull()
+  expect(messagesThinking(opus)).toEqual({ thinking: { type: 'disabled' } })
+  expect(messagesThinking(older)).toEqual({ thinking: { type: 'disabled' } })
+  expect(messagesThinking(opus55)).toEqual({ output_config: { effort: 'low' } })
+  expect(messagesThinking(fable)).toEqual({ output_config: { effort: 'low' } })
+  expect(messagesThinking(deepseek)).toEqual({ thinking: { type: 'disabled' } })
+  expect(messagesThinking(deepseekPro)).toEqual({ thinking: { type: 'disabled' } })
+  expect(messagesRequest('anthropic', opus, 'q')).toMatchObject({ thinking: { type: 'disabled' } })
+  expect(JSON.stringify(messagesRequest('anthropic', opus, 'q'))).not.toContain('output_config')
+  expect(messagesRequest('anthropic', opus55, 'q')).toMatchObject({
+    output_config: { effort: 'low' },
+  })
+  expect(JSON.stringify(messagesRequest('anthropic', opus55, 'q'))).not.toContain('"thinking"')
+  expect(messagesRequest('deepseek', deepseek, 'q')).toMatchObject({
+    thinking: { type: 'disabled' },
+  })
+  expect(messagesRequest('deepseek', deepseek, 'q').tools).toEqual([
+    { type: 'web_search_20260209', name: 'web_search', max_uses: 3 },
+  ])
+})
+
+it('sets one Google thinking control from the catalog, and omits it when the model does not reason', () => {
+  const flash3 = catalogModel('google', 'gemini-3-flash-preview')
+  const pro3 = catalogModel('google', 'gemini-3.1-pro-preview')
+  const gemini4 = catalogModel('google', 'gemini-4-argon')
+  const flash = catalogModel('google', 'gemini-2.5-flash')
+  const lite = catalogModel('google', 'gemini-2.5-flash-lite')
+  const pro = catalogModel('google', 'gemini-2.5-pro')
+  expect(flash3.thinkingLevelMap?.minimal).not.toBeNull()
+  expect(pro3.thinkingLevelMap?.minimal).toBeNull()
+  expect(gemini4.thinkingLevelMap?.minimal).toBeNull()
+  expect(googleRequest('q', flash3).generationConfig).toEqual({
+    thinkingConfig: { thinkingLevel: 'minimal' },
+  })
+  expect(googleRequest('q', pro3).generationConfig).toEqual({
+    thinkingConfig: { thinkingLevel: 'low' },
+  })
+  expect(googleRequest('q', gemini4).generationConfig).toEqual({
+    thinkingConfig: { thinkingLevel: 'low' },
+  })
+  expect(googleRequest('q', flash).generationConfig).toEqual({
+    thinkingConfig: { thinkingBudget: 0 },
+  })
+  expect(googleRequest('q', lite).generationConfig).toEqual({
+    thinkingConfig: { thinkingBudget: 0 },
+  })
+  expect(googleRequest('q', pro).generationConfig).toEqual({
+    thinkingConfig: { thinkingBudget: 128 },
+  })
+  for (const model of [flash3, pro3, gemini4, flash, lite, pro]) {
+    const config = googleRequest('q', model).generationConfig?.thinkingConfig
+    expect(config && 'thinkingLevel' in config && 'thinkingBudget' in config).toBe(false)
+  }
+  expect(googleRequest('q', { id: 'plain', reasoning: false })).not.toHaveProperty(
+    'generationConfig',
+  )
 })
 
 it('takes Anthropic input tokens from the cumulative message_delta usage when it has them', () => {

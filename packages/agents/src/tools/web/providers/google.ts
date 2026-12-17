@@ -2,8 +2,50 @@ import { boundedSearch } from '../search-result.ts'
 import type { SearchSource } from '../search-result.ts'
 import { array, count, parseJson, record, text } from '../stream.ts'
 
-export function googleRequest(query: string) {
-  return { contents: [{ role: 'user', parts: [{ text: query }] }], tools: [{ google_search: {} }] }
+/** Same id rule as pi-ai `usesGoogleThinkingLevel`: discrete level, not a token budget. */
+function usesGoogleThinkingLevel(id: string): boolean {
+  const modelId = id.toLowerCase()
+  const major = /gemini(?:-live)?-(\d+)/.exec(modelId)?.[1]
+  return (
+    /gemini-3(?:\.\d+)?-(?:pro|flash)/.test(modelId) ||
+    (major === undefined ? 0 : Number(major)) >= 4 ||
+    modelId === 'gemini-flash-latest' ||
+    modelId === 'gemini-flash-lite-latest' ||
+    /gemma-?4/.test(modelId)
+  )
+}
+
+/** One thinking control. Gemini rejects a request that sends both fields. */
+export function googleThinking(model: {
+  id: string
+  reasoning?: boolean
+  thinkingLevelMap?: { minimal?: string | null }
+}):
+  | {
+      generationConfig: {
+        thinkingConfig: { thinkingLevel: 'minimal' | 'low' } | { thinkingBudget: number }
+      }
+    }
+  | undefined {
+  if (!model.reasoning) return
+  if (usesGoogleThinkingLevel(model.id)) {
+    const thinkingLevel = model.thinkingLevelMap?.minimal !== null ? 'minimal' : 'low'
+    return { generationConfig: { thinkingConfig: { thinkingLevel } } }
+  }
+  // 2.5 Pro rejects a zero budget. Pi's budget table uses the same id check.
+  const thinkingBudget = model.id.toLowerCase().includes('2.5-pro') ? 128 : 0
+  return { generationConfig: { thinkingConfig: { thinkingBudget } } }
+}
+
+export function googleRequest(
+  query: string,
+  model?: { id: string; reasoning?: boolean; thinkingLevelMap?: { minimal?: string | null } },
+) {
+  return {
+    contents: [{ role: 'user', parts: [{ text: query }] }],
+    tools: [{ google_search: {} }],
+    ...(model ? googleThinking(model) : {}),
+  }
 }
 
 export function readGoogle(events: readonly string[]) {
