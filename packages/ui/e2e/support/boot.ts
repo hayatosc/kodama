@@ -46,9 +46,18 @@ export async function gotoEmptyState(page: Page): Promise<void> {
 }
 
 export async function registerCredential(page: Page, secret: string): Promise<void> {
+  const openOpenaiDetail = async (): Promise<void> => {
+    await page
+      .locator('article')
+      .filter({ has: page.getByText('openai', { exact: true }) })
+      .getByRole('button', { name: '設定' })
+      .click()
+    await expect(page.getByRole('heading', { name: 'API キー' })).toBeVisible()
+  }
+
   await page.getByRole('button', { name: '認証情報を登録' }).click()
-  await expect(page.getByRole('heading', { name: 'API キー' })).toBeVisible()
   await expect(page.getByText('まだ登録されていません。')).toBeVisible()
+  await openOpenaiDetail()
   const search = page.getByRole('button', { name: /検索用モデル/ })
   await expect(search).toBeVisible()
   await search.click()
@@ -62,7 +71,7 @@ export async function registerCredential(page: Page, secret: string): Promise<vo
   await page.reload()
   await expect(page.getByText('エージェントはまだいません')).toBeVisible({ timeout: 120_000 })
   await page.getByRole('button', { name: '認証情報を登録' }).click()
-  await expect(page.getByRole('heading', { name: 'API キー' })).toBeVisible()
+  await openOpenaiDetail()
   await expect(page.getByRole('button', { name: /検索用モデル/ })).toContainText(name)
   await expect(page.locator('input[name="provider"]')).toHaveValue('openai')
   await page.locator('input[name="secret"]').fill(secret)
