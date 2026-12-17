@@ -165,16 +165,6 @@
     />
   {/if}
 
-  {#if entry?.searchModels}
-    {#key provider}
-      <SearchModelField
-        {provider}
-        models={entry.searchModels}
-        current={entry.searchModel ?? null}
-      />
-    {/key}
-  {/if}
-
   <Card.Root>
     <Card.Header>
       <Card.Title>API キー</Card.Title>
@@ -237,5 +227,22 @@
       current={providerCredential}
       options={loginOptions}
     />
+  {/if}
+
+  {#if entry?.searchModels}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>詳細設定</Card.Title>
+      </Card.Header>
+      <Card.Content>
+        {#key provider}
+          <SearchModelField
+            {provider}
+            models={entry.searchModels}
+            current={entry.searchModel ?? null}
+          />
+        {/key}
+      </Card.Content>
+    </Card.Root>
   {/if}
 </div>
