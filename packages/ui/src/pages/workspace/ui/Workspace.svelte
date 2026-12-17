@@ -106,7 +106,7 @@
   )
 
   let root: HTMLElement | undefined = $state()
-  let scroller: HTMLElement | undefined = $state()
+  let scroller: HTMLElement | undefined
   /** False once the operator scrolls up, until they return to the latest turn. */
   let followingLatest = $state(true)
 
@@ -151,6 +151,7 @@
   const followLatest: Attachment<HTMLElement> = (content) => {
     const viewport = content.parentElement
     if (!viewport) return
+    scroller = viewport
     let following = true
     followingLatest = true
     let followedTop = 0
@@ -191,6 +192,7 @@
     reveal()
     return () => {
       clearTimeout(giveUp)
+      if (scroller === viewport) scroller = undefined
       viewport.removeEventListener('scroll', onscroll)
       observer.disconnect()
       mutations.disconnect()
@@ -270,7 +272,6 @@
         <div class="relative min-h-0 flex-1">
           <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
           <div
-            bind:this={scroller}
             role="region"
             aria-label="会話履歴"
             tabindex="0"

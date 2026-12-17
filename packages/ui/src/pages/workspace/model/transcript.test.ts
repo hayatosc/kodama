@@ -25,8 +25,11 @@ import {
   emptyLive,
   FLASH_MS,
   lookOf,
+  assistantReplyKeys,
   pendingEchoes,
   pendingFollowUps,
+  replyAnnouncement,
+  settleSends,
   workingCue,
   type AgentLive,
   type OptimisticSend,
@@ -571,6 +574,51 @@ describe('pendingEchoes', () => {
     expect(
       pendingEchoes([...items, { kind: 'user', key: 'e3', text: 'hello' }], [first, second]),
     ).toEqual([])
+  })
+})
+
+describe('settleSends', () => {
+  const steer = (requestId: string, phase: 'sending' | 'failed' = 'sending'): OptimisticSend => ({
+    requestId,
+    agentId: 'agent',
+    text: 'hello',
+    whenBusy: 'steer',
+    phase,
+    seenKeys: ['e1'],
+  })
+
+  test('drops a steer once its entry exists and keeps a failed follow-up', () => {
+    const follow: OptimisticSend = {
+      requestId: 'later',
+      agentId: 'agent',
+      text: 'later',
+      whenBusy: 'followUp',
+      phase: 'failed',
+      seenKeys: [],
+    }
+    const landed = [
+      { kind: 'user', key: 'e1', text: 'hello' },
+      { kind: 'user', key: 'e2', text: 'hello' },
+    ]
+    expect(
+      settleSends([steer('a'), follow], 'agent', landed, []).map((send) => send.requestId),
+    ).toEqual(['later'])
+    expect(
+      settleSends([steer('a', 'failed')], 'agent', landed, []).map((send) => send.requestId),
+    ).toEqual([])
+  })
+})
+
+describe('assistant replies', () => {
+  test('keys ignore drafts and the announcement is one line', () => {
+    expect(
+      assistantReplyKeys([
+        { kind: 'user', key: 'e1' },
+        { kind: 'assistant', key: 'e2.0' },
+        { kind: 'thinking', key: 'e2.1' },
+      ]),
+    ).toBe('e2.0\n')
+    expect(replyAnnouncement('一行目\n続き')).toBe('応答が届きました。一行目')
   })
 })
 

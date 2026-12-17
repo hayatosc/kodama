@@ -1,14 +1,16 @@
 <script lang="ts">
   import { CalendarClock, CircleAlert, Inbox } from '@lucide/svelte'
-  import { SvelteSet } from 'svelte/reactivity'
+  import { untrack } from 'svelte'
   import { Message, Streamdown, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import {
+    assistantReplyKeys,
     contactOutcome,
     contactRecipient,
+    replyAnnouncement,
     workingCue,
     type AgentLive,
     type TurnItem,
@@ -46,33 +48,28 @@
   const pending = $derived(approvals.filter((call) => call.state === 'pending'))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
   const cue = $derived(workingCue(live, awaitingEcho))
+  // A string of committed reply keys. Draft tokens do not change it, so the effect below stays idle.
+  const replyMark = $derived(live.loaded ? assistantReplyKeys(live.items) : '')
 
   // Announce a committed reply once, after the conversation has been seen, not the snapshot that
-  // opened it and not each streamed token.
-  let seededAgent = ''
-  const announced = new SvelteSet<string>()
+  // opened it. The items themselves are read untracked: only a new key string schedules this.
+  let seenAgent = ''
+  let seenMark = ''
   $effect(() => {
     const id = agentId
-    const loaded = live.loaded
-    const replies = live.items.flatMap((item) => (item.kind === 'assistant' ? [item] : []))
-    if (!loaded) return
-    if (seededAgent !== id) {
-      seededAgent = id
-      announced.clear()
-      for (const reply of replies) announced.add(reply.key)
+    const mark = replyMark
+    if (!live.loaded) return
+    if (seenAgent !== id) {
+      seenAgent = id
+      seenMark = mark
       return
     }
-    for (const reply of replies) {
-      if (announced.has(reply.key)) continue
-      announced.add(reply.key)
-      const line =
-        reply.text
-          .trim()
-          .split('\n')
-          .find((row) => row.trim()) ?? ''
-      announce(
-        line ? `応答が届きました。${Array.from(line).slice(0, 80).join('')}` : '応答が届きました',
-      )
+    if (mark === seenMark) return
+    const previous = new Set(seenMark.split('\n'))
+    seenMark = mark
+    for (const item of untrack(() => live.items)) {
+      if (item.kind !== 'assistant' || previous.has(item.key)) continue
+      announce(replyAnnouncement(item.text))
     }
   })
 

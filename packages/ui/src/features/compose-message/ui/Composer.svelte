@@ -1,12 +1,12 @@
 <script lang="ts">
   import { ArrowUp, Square } from '@lucide/svelte'
-  import { untrack } from 'svelte'
   import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
   import type { QueuedMessage } from '../model/queue.js'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
     value = $bindable(''),
@@ -74,26 +74,28 @@
     class?: string
   } = $props()
 
-  let field: HTMLTextAreaElement | undefined = $state()
+  let field: HTMLTextAreaElement | undefined
+  let focusedToken = ''
 
   function focusField(): void {
     field?.focus({ preventScroll: true })
   }
 
-  // Focus after the operator picks another agent, not on the first one: opening the screen must
-  // not move focus. preventScroll keeps that move from jumping the page. Sending focuses too.
-  let focusedToken = ''
-  $effect(() => {
-    const token = focusToken
-    if (!token || unavailable !== undefined) return
-    if (focusedToken === '') {
-      focusedToken = token
-      return
+  /**
+   * Re-runs when the agent changes. The first value is recorded and not focused, so opening the
+   * screen leaves focus where it is. Sending focuses the same element.
+   */
+  function focusAgent(token: string, blocked: string | undefined): Attachment<HTMLTextAreaElement> {
+    return (node) => {
+      field = node
+      if (token && blocked === undefined && focusedToken !== '' && focusedToken !== token)
+        node.focus({ preventScroll: true })
+      if (token) focusedToken = token
+      return () => {
+        if (field === node) field = undefined
+      }
     }
-    if (focusedToken === token) return
-    focusedToken = token
-    untrack(() => focusField())
-  })
+  }
 
   const id = $props.id()
   const hintId = `${id}-hint`
@@ -303,7 +305,7 @@
       </Button>
     {/if}
     <textarea
-      bind:this={field}
+      {@attach focusAgent(focusToken, unavailable)}
       bind:value
       rows="1"
       enterkeyhint="send"

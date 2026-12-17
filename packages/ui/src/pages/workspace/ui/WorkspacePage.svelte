@@ -11,7 +11,6 @@
   import { reasonOf } from '#shared/lib/failure.js'
   import { createQueryRefresh } from '#shared/lib/query-refresh.js'
   import { readAgain } from '#shared/lib/read-again.js'
-  import { isRecord } from '#shared/lib/record.js'
   import {
     parseSettingsHash,
     settingsHash,
@@ -55,8 +54,9 @@
     streamOpenDuration,
     toolRows,
   } from '../model/connect.js'
-  import { createLiveWorkspace, UNLABELED_QUEUE_TEXT } from '../model/live.svelte.js'
+  import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate, createOutbox, type Outgoing } from '../model/outbox.js'
+  import { createOutgoing, shownQueue } from '../model/outgoing.svelte.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
   import {
@@ -402,133 +402,49 @@
   const unknownLabels = new SvelteMap<string, (submissionId: number) => void>()
 
   /**
-   * Sends this screen has made and not yet dropped. Not state: the bubbles are a writable
-   * `$derived` of the committed user messages, assigned on send and reverted when those messages
-   * change. Streaming must not be a dependency, or the first token would wipe the echo.
+   * In-flight sends. The bubbles are derived from this list and from the committed user-message
+   * keys, so a streamed token does not rebuild them and a landed entry drops its echo.
    */
-  let sends: OptimisticSend[] = []
-  const OUTGOING_KEY = 'kodama.outgoing'
-
-  // The agent id is part of the key: two empty conversations must not share an override.
-  const echoed = $derived(
-    `${currentAgentId ?? ''}\n${userItemKeys(currentAgentId ? live.live(currentAgentId).items : []).join('\n')}`,
-  )
+  const outgoing = createOutgoing()
+  const userItems = $derived(currentAgentId ? live.live(currentAgentId).items : [])
+  const serverQueue = $derived(currentAgentId ? live.queue(currentAgentId) : [])
+  // Strings, not the live objects: a draft token keeps the same keys and the same queue text.
+  const echoed = $derived(`${currentAgentId ?? ''}\n${userItemKeys(userItems).join('\n')}`)
   const queueSig = $derived(
-    `${currentAgentId ?? ''}\n${(currentAgentId ? live.queue(currentAgentId) : []).map((item) => `${item.submissionId}:${item.text}`).join('\n')}`,
+    `${currentAgentId ?? ''}\n${serverQueue.map((item) => `${item.submissionId}:${item.text}`).join('\n')}`,
   )
-
-  let optimistic = $derived.by(() => {
-    // `echoed` is the only dependency. An assignment below overrides this until it changes.
+  const optimistic = $derived.by(() => {
     const keys = echoed
+    const stored = outgoing.all
     return pendingEchoes(
       untrack(() => {
         void keys
-        return currentAgentId ? live.live(currentAgentId).items : []
+        return userItems
       }),
-      untrack(() =>
-        sends.filter((send) => send.agentId === currentAgentId && send.whenBusy === 'steer'),
-      ),
+      stored.filter((send) => send.agentId === currentAgentId && send.whenBusy === 'steer'),
     )
   })
-  let extraQueue = $derived.by(() => {
+  const extraQueue = $derived.by(() => {
     const signature = queueSig
+    const stored = outgoing.all
     return pendingFollowUps(
       untrack(() => {
         void signature
-        return currentAgentId ? live.queue(currentAgentId) : []
+        return serverQueue
       }),
-      untrack(() =>
-        sends.filter((send) => send.agentId === currentAgentId && send.whenBusy === 'followUp'),
-      ),
+      stored.filter((send) => send.agentId === currentAgentId && send.whenBusy === 'followUp'),
     )
   })
-
-  function saveOutgoing(next: readonly OptimisticSend[]): void {
-    try {
-      sessionStorage.setItem(OUTGOING_KEY, JSON.stringify(next))
-    } catch {
-      // Private mode, or a full store: the bubbles still last until this document unloads.
-    }
-  }
-
-  function loadOutgoing(): OptimisticSend[] {
-    try {
-      const parsed: unknown = JSON.parse(sessionStorage.getItem(OUTGOING_KEY) ?? '[]')
-      if (!Array.isArray(parsed)) return []
-      return parsed.filter(isOutgoing)
-    } catch {
-      return []
-    }
-  }
-
-  function isOutgoing(value: unknown): value is OptimisticSend {
-    if (!isRecord(value)) return false
-    const seen = value['seenKeys']
-    return (
-      typeof value['requestId'] === 'string' &&
-      typeof value['agentId'] === 'string' &&
-      typeof value['text'] === 'string' &&
-      (value['whenBusy'] === 'steer' || value['whenBusy'] === 'followUp') &&
-      (value['phase'] === 'sending' || value['phase'] === 'failed') &&
-      Array.isArray(seen) &&
-      seen.every((key) => typeof key === 'string') &&
-      (value['submissionId'] === undefined || typeof value['submissionId'] === 'number')
+  const composerQueue = $derived.by(() => {
+    const signature = queueSig
+    const extras = extraQueue
+    return shownQueue(
+      untrack(() => {
+        void signature
+        return serverQueue
+      }),
+      extras,
     )
-  }
-
-  /** Shows `sends` immediately, ahead of the stream that will replace the override. */
-  function showOutgoing(): void {
-    const id = currentAgentId
-    optimistic = id
-      ? pendingEchoes(
-          live.live(id).items,
-          sends.filter((send) => send.agentId === id && send.whenBusy === 'steer'),
-        )
-      : []
-    extraQueue = id
-      ? pendingFollowUps(
-          live.queue(id),
-          sends.filter((send) => send.agentId === id && send.whenBusy === 'followUp'),
-        )
-      : []
-  }
-
-  function remember(next: OptimisticSend[]): void {
-    sends = next
-    saveOutgoing(next)
-    showOutgoing()
-  }
-
-  /** A negative id so an unacked follow-up can sit in the queue list without colliding. */
-  function localQueueId(requestId: string): number {
-    let hash = 0
-    for (const char of requestId) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0
-    return hash < 0 ? hash : hash === 0 ? -1 : -hash
-  }
-
-  const shownQueue = $derived.by(() => {
-    const server = currentAgentId ? live.queue(currentAgentId) : []
-    const extras = extraQueue.filter(
-      (send) =>
-        send.submissionId === undefined ||
-        !server.some((row) => row.submissionId === send.submissionId),
-    )
-    // An unlabeled server row is the same follow-up before its ack. Hide one placeholder per
-    // local echo so the sheet does not list the message twice.
-    let placeholders = extras.filter((send) => send.submissionId === undefined).length
-    const labeled = server.filter((row) => {
-      if (row.text !== UNLABELED_QUEUE_TEXT || placeholders === 0) return true
-      placeholders -= 1
-      return false
-    })
-    return [
-      ...extras.map((send) => ({
-        submissionId: send.submissionId ?? localQueueId(send.requestId),
-        mode: 'followUp' as const,
-        text: send.text,
-      })),
-      ...labeled,
-    ]
   })
 
   // A message runs under the settings the pane shows, so it waits for their saves to be applied.
@@ -558,76 +474,36 @@
     },
   )
 
-  /**
-   * Sends whose acceptance is unknown, kept to be retried as the same message or dropped; typing
-   * the text again would send a second message.
-   */
-  let failed: Outgoing[] = $state([])
-  let retrying: string[] = $state([])
-
-  /** Drops echoes the transcript or the queue has caught up with. */
-  function settleOutgoing(): void {
-    const id = currentAgentId
-    if (!id) return
-    const items = live.live(id).items
-    const queue = live.queue(id)
-    const queued = new Set(queue.map((item) => item.submissionId))
-    const keptSteers = new Set(
-      pendingEchoes(
-        items,
-        sends.filter((send) => send.agentId === id && send.whenBusy === 'steer'),
-      ).map((send) => send.requestId),
-    )
-    const next = sends.filter((send) => {
-      if (send.agentId !== id) return true
-      if (send.whenBusy === 'steer') return keptSteers.has(send.requestId)
-      if (send.phase === 'failed') return true
-      if (send.submissionId !== undefined && queued.has(send.submissionId)) return false
-      return true
-    })
-    if (next.length === sends.length) return
-    const gone = new Set(sends.filter((send) => !next.includes(send)).map((send) => send.requestId))
-    sends = next
-    failed = failed.filter((message) => !gone.has(message.requestId))
-    saveOutgoing(next)
-  }
-
-  // Failed sends stay until discard or until their entry arrives, so a refresh can still retry
-  // the same request. Streaming does not settle them: only the committed keys and the queue do.
-  $effect(() => {
-    void echoed
-    void queueSig
-    untrack(() => settleOutgoing())
-  })
+  let retrying: string[] = $state.raw<string[]>([])
 
   onMount(() => {
-    const stored = loadOutgoing()
-    if (stored.length === 0) return
-    sends = stored
-    settleOutgoing()
-    failed = sends.flatMap((send) =>
-      send.phase === 'failed'
-        ? [
-            {
-              agentId: send.agentId,
-              content: send.text,
-              whenBusy: send.whenBusy,
-              requestId: send.requestId,
-            },
-          ]
-        : [],
-    )
-    showOutgoing()
+    outgoing.restore(currentAgentId, userItems, serverQueue)
   })
-  const failedNow = $derived(
-    failed
-      .filter((message) => message.agentId === currentAgentId)
-      .map((message) => ({
-        requestId: message.requestId,
-        text: message.content,
-        sending: retrying.includes(message.requestId),
-      })),
-  )
+
+  function caughtUp(): void {
+    outgoing.settle(currentAgentId, userItems, serverQueue)
+  }
+
+  /** Failed sends still waiting. A landed steer leaves this list because `echoed` changed. */
+  const failedNow = $derived.by(() => {
+    const keys = echoed
+    const mine = outgoing.all.filter((send) => send.agentId === currentAgentId)
+    const waiting = untrack(() => {
+      void keys
+      return pendingEchoes(userItems, mine)
+    })
+    const open = new Set(waiting.map((send) => send.requestId))
+    return mine
+      .filter(
+        (send) =>
+          send.phase === 'failed' && (send.whenBusy === 'followUp' || open.has(send.requestId)),
+      )
+      .map((send) => ({
+        requestId: send.requestId,
+        text: send.text,
+        sending: retrying.includes(send.requestId),
+      }))
+  })
 
   /** Sends the operator's message and remembers its text for the queue. */
   async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
@@ -643,26 +519,20 @@
       seenKeys: userItemKeys(live.live(agentId).items),
     }
     // On screen before admission. The derived drops the echo when the entry or queue row arrives.
-    remember([...sends, echo])
+    outgoing.add(echo)
+    caughtUp()
     const outcome = await outbox.send(agentId, text, whenBusy, requestId)
     if (outcome.status === 'accepted') {
       if (whenBusy === 'followUp') {
-        sends = sends.map((send) =>
-          send.requestId === requestId ? { ...send, submissionId: outcome.submissionId } : send,
-        )
-        saveOutgoing(sends)
-        showOutgoing()
+        outgoing.patch(requestId, { submissionId: outcome.submissionId })
+        caughtUp()
         announce('メッセージが受け付けられました')
       }
       return
     }
     if (outcome.status === 'failed') {
-      sends = sends.map((send) =>
-        send.requestId === requestId ? { ...send, phase: 'failed' } : send,
-      )
-      saveOutgoing(sends)
-      showOutgoing()
-      failed = [...failed, outcome.message]
+      outgoing.patch(requestId, { phase: 'failed' })
+      caughtUp()
       toast('送信に失敗しました', {
         description: reasonOf(outcome.error),
         variant: 'destructive',
@@ -672,7 +542,8 @@
     if (outcome.status === 'sending') return
     // Nothing was sent, so the text is kept to be sent as a new message, in the input when that
     // is free and in the agent's unsent list otherwise, never over a newer draft.
-    remember(sends.filter((send) => send.requestId !== requestId))
+    outgoing.remove(requestId)
+    caughtUp()
     if (!(drafts[agentId] ?? '').trim()) drafts[agentId] = text
     else unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy }]
     if (outcome.status !== 'stopped') stopped(agentId, outcome.status)
@@ -709,20 +580,19 @@
 
   /** Sends a failed message again under its request ID, so the agent takes it at most once. */
   async function retry(requestId: string): Promise<void> {
-    const message = failed.find((each) => each.requestId === requestId)
-    if (!message) return
+    const message = outgoing.all.find((send) => send.requestId === requestId)
+    if (!message || message.phase !== 'failed') return
     retrying = [...retrying, requestId]
-    const outcome = await outbox.retry(message)
+    const outcome = await outbox.retry({
+      agentId: message.agentId,
+      content: message.text,
+      whenBusy: message.whenBusy,
+      requestId: message.requestId,
+    })
     retrying = retrying.filter((each) => each !== requestId)
     if (outcome.status === 'accepted') {
-      failed = failed.filter((each) => each.requestId !== requestId)
-      sends = sends.map((send) =>
-        send.requestId === requestId
-          ? { ...send, phase: 'sending', submissionId: outcome.submissionId }
-          : send,
-      )
-      saveOutgoing(sends)
-      showOutgoing()
+      outgoing.patch(requestId, { phase: 'sending', submissionId: outcome.submissionId })
+      caughtUp()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {
       toast('再送に失敗しました', {
@@ -735,8 +605,8 @@
 
   function discard(requestId: string): void {
     unknownLabels.delete(requestId)
-    failed = failed.filter((each) => each.requestId !== requestId)
-    remember(sends.filter((send) => send.requestId !== requestId))
+    outgoing.remove(requestId)
+    caughtUp()
   }
 
   function stopped(agentId: string, status: 'unsaved' | 'unapplied' | 'stale'): void {
@@ -830,7 +700,7 @@
     bind:value={() => draft, setDraft}
     agentName={current?.displayName ?? ''}
     {running}
-    queue={shownQueue}
+    queue={composerQueue}
     {mobile}
     focusToken={currentAgentId ?? ''}
     unavailable={refusal}
@@ -848,6 +718,8 @@
 {/snippet}
 
 <!-- A failed background refresh keeps the last registry: only a first read that failed blocks the page. -->
+<svelte:window onpagehide={caughtUp} />
+
 {#if registry.error && !registry.current}
   <main class="grid min-h-dvh place-items-center p-6">
     <Empty.Root class="max-w-md">

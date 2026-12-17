@@ -738,3 +738,47 @@ export function pendingFollowUps<T extends OptimisticSend>(
       (echo.submissionId === undefined || !ids.has(echo.submissionId)),
   )
 }
+
+/** Keys of committed assistant replies, stable while a draft streams. */
+export function assistantReplyKeys(items: readonly { kind: string; key: string }[]): string {
+  let mark = ''
+  for (const item of items) if (item.kind === 'assistant') mark += `${item.key}\n`
+  return mark
+}
+
+/** One announcement for a committed reply: the first line, cut so a stream is not read aloud. */
+export function replyAnnouncement(text: string): string {
+  const line =
+    text
+      .trim()
+      .split('\n')
+      .find((row) => row.trim()) ?? ''
+  return line ? `応答が届きました。${Array.from(line).slice(0, 80).join('')}` : '応答が届きました'
+}
+
+/**
+ * Sends still worth keeping for one agent. A steer leaves once its user entry exists. A follow-up
+ * leaves once the queue lists its submission. A failed follow-up stays until the operator drops it.
+ */
+export function settleSends(
+  sends: readonly OptimisticSend[],
+  agentId: string | undefined,
+  items: readonly { kind: string; key: string; text?: string }[],
+  queue: readonly { submissionId: number }[],
+): OptimisticSend[] {
+  if (!agentId) return [...sends]
+  const queued = new Set(queue.map((item) => item.submissionId))
+  const keptSteers = new Set(
+    pendingEchoes(
+      items,
+      sends.filter((send) => send.agentId === agentId && send.whenBusy === 'steer'),
+    ).map((send) => send.requestId),
+  )
+  return sends.filter((send) => {
+    if (send.agentId !== agentId) return true
+    if (send.whenBusy === 'steer') return keptSteers.has(send.requestId)
+    if (send.phase === 'failed') return true
+    if (send.submissionId !== undefined && queued.has(send.submissionId)) return false
+    return true
+  })
+}
