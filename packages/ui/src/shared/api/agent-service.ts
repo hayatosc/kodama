@@ -17,6 +17,8 @@ import type {
   ConsistencyReport,
   CredentialCoverage,
   CredentialMetadata,
+  CredentialProbe,
+  ProviderCatalog,
   RenameAgentRequest,
   ReviewedCredentialRevocation,
   RollbackConfigRequest,
@@ -80,6 +82,8 @@ export interface AgentServiceRpc {
   restoreAgent(agentId: string): Promise<AgentSummary>
   deleteAgent(agentId: string): Promise<AgentSummary>
   listCredentials(): Promise<CredentialMetadata[]>
+  providerCatalog(): Promise<ProviderCatalog>
+  probeCredential(provider: string): Promise<CredentialProbe>
   putCredential(request: {
     expectedCredentialId: string | null
     requestId: string
@@ -87,7 +91,13 @@ export interface AgentServiceRpc {
     secret: string
   }): Promise<CredentialMetadata>
   credentialCoverage(credentialId: string): Promise<CredentialCoverage>
-  startSubscriptionLogin(provider: 'openai'): Promise<SubscriptionLoginStart>
+  startSubscriptionLogin(request: {
+    provider: string
+    clientId?: string
+    clientSecret?: string
+    enterpriseDomain?: string
+    gateway?: string
+  }): Promise<SubscriptionLoginStart>
   finishSubscriptionLogin(request: {
     expectedCredentialId: string | null
     login: string

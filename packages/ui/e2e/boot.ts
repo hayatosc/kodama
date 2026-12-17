@@ -58,7 +58,7 @@ export async function gotoEmptyState(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByText('エージェントはまだいません')).toBeVisible({ timeout: 120_000 })
   await expect(
-    page.getByText('openai の認証情報を登録すると、最初のエージェントを作成できます。'),
+    page.getByText('プロバイダーを接続すると、最初のエージェントを作成できます。'),
   ).toBeVisible()
 }
 

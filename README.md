@@ -67,9 +67,11 @@ pnpm dev:agents
 `vp dev` (Vite+ with the Cloudflare Vite plugin, which reads `cloudflare.config.ts`) starts the
 Worker. There is no browser page. Production
 calls use a Worker service binding or DO binding; local CLI access is described below.
-The initial model uses `DEFAULT_MODEL_PROVIDER` and `DEFAULT_MODEL_ID` in
-`cloudflare.config.ts`. Defaults apply only to new agents. Each agent's configuration is a
-sequence of versions in the management database, changed through `AgentService`.
+The preferred initial model uses `DEFAULT_MODEL_PROVIDER` and `DEFAULT_MODEL_ID` in
+`cloudflare.config.ts` when that provider has a credential. Otherwise the seed uses whichever
+configured provider has a model. OpenAI is not required to start. Defaults apply only to new
+agents. Each agent's configuration is a sequence of versions in the management database, changed
+through `AgentService`.
 
 ```sh
 pnpm check
@@ -114,8 +116,11 @@ pnpm agent pause second    # also resume, archive, restore, delete
 
 Login and registration lazily initialize the stable installation ID without creating agents.
 Each provider has one credential, used by every agent whose model is on that provider; adding a key
-or logging in replaces the provider's previous one. A fresh seed requires a credential for its
-default models' providers.
+or logging in replaces the provider's previous one. A fresh seed uses its preferred model when
+that provider has a credential, and otherwise any configured provider. Login accepts every
+subscription provider Pi ships (`pnpm agent credentials login --provider anthropic`, and the
+same for `openai`, `openai-codex`, `github-copilot`, `openrouter`, `kimi-coding`, `meta`, `xai`,
+and `radius`). Google AI Ultra uses a desktop OAuth client and is connected from Settings.
 
 `seed` creates the first agent, a general-purpose assistant with the slug `assistant`.
 `send` resolves existing agents without implicitly seeding. An agent is named by its UUID,

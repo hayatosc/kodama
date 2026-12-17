@@ -951,7 +951,7 @@ it('asks to sign in again when a registration ran but its credential is gone', a
 it('keeps its failure categories through the RPC boundary', async () => {
   const start = await exports.default.startSubscriptionLogin('openai')
   expect(start.authorizationUrl).toMatch(/^https:\/\/auth\.openai\.com\//)
-  await expect(credentialRpc(() => startSubscriptionLogin(call(), env, 'xai'))).rejects.toThrow(
+  await expect(credentialRpc(() => startSubscriptionLogin(call(), env, 'groq'))).rejects.toThrow(
     'credential_login: unsupported_provider',
   )
   await expect(

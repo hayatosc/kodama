@@ -594,7 +594,8 @@ interface AgentSettings {
 - The status, display name, and slug are registry columns, not version fields.
 
 A new agent's version 1 holds the defaults of its creation: the model `DEFAULT_MODEL_PROVIDER` and
-`DEFAULT_MODEL_ID` from `cloudflare.config.ts`, the prompt `DEFAULT_SYSTEM_PROMPT` in
+`DEFAULT_MODEL_ID` from `cloudflare.config.ts` when that provider has a credential, and otherwise a
+model from whichever provider does. The prompt is `DEFAULT_SYSTEM_PROMPT` in
 `src/control-plane/config.ts`, thinking off, `sharedSpaces` `["global"]`, and both memory policies on.
 The standard [tool preset](#tools) applies unless creation requests different permissions.
 Changing the defaults later changes no existing agent.
@@ -1700,8 +1701,9 @@ contract with `import type` from `@kodama/agents/protocol` only.
   from the oldest version of the page above it as it reads now, so a version saved meanwhile
   leaves no gap, and none past version 1. Credentials are listed one per provider; revoking one
   first shows the agents whose model uses its provider. With no working agent, the workspace offers
-  to create the first one (`seed`) once every provider in `seedProviders()` has an active
-  credential, and names the providers that have none. The workspace's settings pane shows an
+  to create the first one (`seed`) once any provider has an active credential. `seedProviders()`
+  names the preferred defaults; a missing one is filled from another connected provider, and with
+  none connected the empty state does not require OpenAI. The workspace's settings pane shows an
   agent's model and tools only once they were read for that agent, so after the selected agent is
   deleted its successor never shows the deleted one's, and a failed read is retried only while
   its agent is shown.

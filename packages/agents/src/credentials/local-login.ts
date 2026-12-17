@@ -69,13 +69,14 @@ export async function loginRegistration(
   installId: string,
   requestId: string,
   interaction: AuthInteraction,
+  provider = 'openai',
 ): Promise<string> {
   const store = new InMemoryCredentialStore()
   let stage = 'setup'
   try {
     const models = createAgentModels(store)
     const credential = await models.login(
-      'openai',
+      provider,
       'oauth',
       {
         ...interaction,
@@ -95,15 +96,19 @@ export async function loginRegistration(
       },
     )
     stage = 'credential_validation'
+    if (credential.type !== 'oauth' || credential.access.trim().length < 8)
+      throw new Error('Invalid subscription credential')
     if (
-      credential.type !== 'oauth' ||
-      !credential.clientId ||
-      !Array.isArray(credential.scopes) ||
-      !credential.scopes.includes('chatgpt.tokens.use.direct')
+      provider === 'openai' &&
+      (!credential.clientId ||
+        !Array.isArray(credential.scopes) ||
+        !credential.scopes.includes('chatgpt.tokens.use.direct'))
     )
       throw new Error('Invalid subscription credential')
+    if (provider !== 'openai' && provider !== 'openrouter' && credential.refresh.trim().length < 8)
+      throw new Error('Invalid subscription credential')
     return JSON.stringify({
-      provider: 'openai',
+      provider,
       requestId,
       kind: 'oauth_subscription',
       secret: JSON.stringify(credential),
@@ -113,10 +118,11 @@ export async function loginRegistration(
       throw new Error(
         'Port 1455 is in use. Cancel the other login or stop the process using it, then retry.',
       )
+    const name = provider === 'openai' ? 'ChatGPT' : provider
     throw new Error(
-      `ChatGPT login failed [stage=${stage}; category=${interaction.signal?.aborted ? 'cancelled' : failureCategory(error)}]. Start a fresh login.`,
+      `${name} login failed [stage=${stage}; category=${interaction.signal?.aborted ? 'cancelled' : failureCategory(error)}]. Start a fresh login.`,
     )
   } finally {
-    await store.delete('openai')
+    await store.delete(provider)
   }
 }

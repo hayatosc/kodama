@@ -805,7 +805,8 @@
     try {
       await userEvent.click(confirm)
       await waitFor(() => expect(old.waiting).toHaveBeenCalledOnce())
-      const provider = canvas.getByRole('textbox', { name: '提供元' })
+      await userEvent.click(canvas.getByText('カタログにない提供元'))
+      const provider = await canvas.findByRole('textbox', { name: '提供元' })
       await userEvent.clear(provider)
       await userEvent.type(provider, 'another')
       await userEvent.type(canvas.getByLabelText('キー'), 'storybook-only')

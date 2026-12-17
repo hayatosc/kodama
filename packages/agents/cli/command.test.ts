@@ -167,7 +167,13 @@ describe('toCommand', () => {
     for (const provider of ['OpenAI', 'with space', 'a'.repeat(65)]) {
       expect(() => command(['credentials', 'add'], { provider })).toThrow()
     }
-    expect(() => command(['credentials', 'login'], { provider: 'xai' })).toThrow()
+    expect(command(['credentials', 'login'], { provider: 'xai' })).toMatchObject({
+      action: 'credentials/login',
+      provider: 'xai',
+    })
+    expect(() => command(['credentials', 'login'], { provider: 'groq' })).toThrow(
+      'No subscription login for groq',
+    )
   })
 
   it('preserves credential-shaped registration request IDs without rewriting their identity', () => {

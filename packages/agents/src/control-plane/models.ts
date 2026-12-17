@@ -1,5 +1,6 @@
 /** Pi's provider catalog with explicit D1 credentials and no ambient authentication. @module */
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
+import { googleAiUltraProvider } from '@earendil-works/pi-ai/providers/google-ai-ultra'
 import { registerBunOAuthFlows } from '@earendil-works/pi-ai/bun-oauth'
 import { operationSignal, raceWithAbortSignal } from '@earendil-works/pi-ai/utils/abort'
 import { ModelsError } from '@earendil-works/pi-ai/models'
@@ -30,6 +31,11 @@ export function createAgentModels(
     ...(credentials ? { credentials } : {}),
     authContext: { env: async () => undefined, fileExists: async () => false },
   })
+  // Pi leaves this provider out of the builtin list because each app brings its own Google client.
+  // Login and refresh use the client stored with the credential, not this placeholder.
+  models.setProvider(
+    googleAiUltraProvider({ clientId: 'kodama-unconfigured', clientSecret: 'kodama-unconfigured' }),
+  )
   const readOpenAIAuth = credentials?.readOpenAIAuth?.bind(credentials)
   if (readOpenAIAuth) {
     const getAuth = models.getAuth.bind(models)

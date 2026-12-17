@@ -13,7 +13,8 @@ import { runBatch } from '../lib/reylo.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { credentialFingerprint, decryptCredential, encryptCredential } from './encryption.ts'
 import { recordRefreshFailure } from './health.service.ts'
-import { REFRESH_TIMEOUT_MS, refreshChatGPT, refreshDue } from './refresh.ts'
+import { refreshOAuth } from './oauth-refresh.ts'
+import { REFRESH_TIMEOUT_MS, refreshDue } from './refresh.ts'
 import {
   claimCredentialLease,
   findProviderCredential,
@@ -162,12 +163,10 @@ export function createCredentialStore(
                   !refreshDue(current, now(), options?.minOAuthValidityMs)
                 )
                   return undefined
-                if (provider !== 'openai')
-                  throw new Error('credential_unavailable: unsupported OAuth provider')
                 caller?.throwIfAborted()
                 // From dispatch through persistence the rotation belongs to the lease, not this read.
                 caller?.removeEventListener('abort', cancel)
-                return refreshChatGPT(current, now)
+                return refreshOAuth(provider, current, now)
               },
               { signal: beforeDispatch.signal },
             )
@@ -247,6 +246,12 @@ export function createCredentialStore(
           const secret = next.type === 'api_key' ? next.key : JSON.stringify(next)
           if (!secret) throw new Error('credential_unavailable: empty credential')
           const value = parseCredential(leased.kind, secret)
+          if (
+            value.type === 'oauth' &&
+            provider !== 'openrouter' &&
+            value.refresh.trim().length < 8
+          )
+            throw new Error('credential_unavailable: invalid credential payload')
           refreshing = false
           const fingerprint = await credentialFingerprint(secret, kek())
           const token = value.type === 'api_key' ? value.key : value.access

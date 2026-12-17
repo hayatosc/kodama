@@ -793,6 +793,10 @@
         <Empty.Description>作成に必要な認証情報を確認できませんでした。</Empty.Description>
       {:else if !missing}
         <Empty.Description>作成に必要な認証情報を確認しています。</Empty.Description>
+      {:else if missing[0] === 'any'}
+        <Empty.Description>
+          プロバイダーを接続すると、最初のエージェントを作成できます。
+        </Empty.Description>
       {:else if !ready}
         <Empty.Description>
           {missing.join('、')} の認証情報を登録すると、最初のエージェントを作成できます。
