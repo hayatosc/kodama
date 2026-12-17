@@ -43,6 +43,8 @@ pnpm test:e2e                          # Playwright browser E2E tests
 
 - Open `/api/diagnostics` in the authenticated UI to list readable agents. Use `?agent=assistant` for the latest 20 submissions or add `&submission=8` for one. `failureSeqs` links failed steps to `events` even when the agent eventually answered.
 - The API reads the latest 512 events. All recorded events are archived as verified gzip JSONL under `archive/<agentId>/diagnostics/v1/` in R2 until agent purge. Events include the Worker version, Git SHA when available, Pi Durable and config versions, but no chat text, tool arguments or credentials.
+- **Private message log:** Working agents also archive admitted user and peer text and assistant text blocks under `archive/<agentId>/messages/v1/` in the private archive bucket until agent purge. A batch shares its filename and sequence numbers with diagnostics. This starts on deployment, without backfill. Text is capped at 65,536 UTF-16 code units per message (`truncated` indicates clipping). Tool calls, reasoning blocks and system inputs are not collected as speech, but visible text is stored verbatim and can include sensitive data. Restrict bucket access accordingly. The diagnostic API and Workers log events do not include these bodies.
+- See the [Kodama logs skill](.agents/skills/kodama-logs/SKILL.md) for scoped, read-only investigation. `runtime_info` reports the live build and limits; `get_usage` counts recent model input/output tokens, not account spend. `list_approvals` and `approval_status` expose decision metadata, not execution results. `remember` is asynchronous: use `memory_job_status` with its `jobId` to check persistence. `memory_list` and `list_skills` show visible records and procedures.
 
 ## Deployment
 

@@ -847,7 +847,14 @@ export class Agent extends DurableObject<AgentEnv> {
         replay,
         durationMs: Date.now() - startedAt,
       } as const
-      this.#recordChat([submission.id], step)
+      const role = actorKind === 'user' ? 'user' : actorKind === 'agent' ? 'peer' : undefined
+      this.#recordChat(
+        [submission.id],
+        step,
+        !replay && role && typeof draft.content === 'string'
+          ? { role, text: draft.content }
+          : undefined,
+      )
       console.info({ ...step, agentId: this.#agentId(), submissionId: submission.id })
     }
     await this.#refreshRecovery(harness)
@@ -1345,11 +1352,11 @@ export class Agent extends DurableObject<AgentEnv> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
   }
 
-  jobStatus(jobId: string): Promise<JobStatus | undefined> {
-    return this.onJobStatus(jobId)
+  jobStatus(jobId: string, rememberOwner?: string): Promise<JobStatus | undefined> {
+    return this.onJobStatus(jobId, rememberOwner)
   }
 
-  protected onJobStatus(_jobId: string): Promise<JobStatus | undefined> {
+  protected onJobStatus(_jobId: string, _rememberOwner?: string): Promise<JobStatus | undefined> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
   }
 

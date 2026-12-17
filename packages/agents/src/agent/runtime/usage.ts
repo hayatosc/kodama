@@ -64,7 +64,11 @@ export function usageModels(
           outputTokens: message.usage.output,
           toolCalls: message.content.filter((part) => part.type === 'toolCall').length,
         } as const
-        recordChat?.(submissionIds, step)
+        const text = message.content
+          .filter((part) => part.type === 'text')
+          .map((part) => part.text)
+          .join('\n')
+        recordChat?.(submissionIds, step, { role: 'assistant', text })
         console.info({ ...step, agentId, submissionIds })
       }
       output.end(message)

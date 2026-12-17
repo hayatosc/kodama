@@ -107,17 +107,15 @@ describe('working memory search', () => {
       sourceAgentId: agentId,
       overrides: target,
     })
-    let pending = true
-    const bodies = mockModel({
-      usage: () => 5,
-      answer: () => {
-        if (!pending) return undefined
-        pending = false
-        return toolCallResponse({ name: 'memory_search', arguments: { query: 'Pushing' } })
-      },
-    })
+    const bodies = scriptedTurn([
+      { name: 'memory_search', arguments: { query: 'Pushing' } },
+      { name: 'memory_list', arguments: {} },
+      { name: 'list_skills', arguments: {} },
+    ])
     await say(agentId, 'search-precedence', 'Look up earlier guidance')
     expect(bodies.at(-1)).toContain('No matching memory.')
+    expect(bodies.at(-1)).toContain('memories')
+    expect(bodies.at(-1)).toContain('Never push to main')
     expect(bodies.at(-1)).not.toContain('Pushing to main is fine')
     expect((await record(prohibited))?.useCount).toBe(0)
   })
@@ -158,6 +156,26 @@ describe('working memory tools', () => {
     expect(last).toContain('No skill named Not A Name')
   })
 
+  it('scopes remember status to the originating agent without exposing the candidate', async () => {
+    const agentId = await newAgentId()
+    const other = await newAgentId()
+    const memory = env.AGENTS.getByName(MEMORY_AGENT_NAME)
+    const calls: ToolCall[] = []
+    const bodies = scriptedTurn(calls)
+    const { jobId } = await memory.enqueue({
+      kind: 'remember',
+      sourceAgentId: agentId,
+      content: 'private candidate',
+      sourceEntries: { from: 1, to: 1 },
+    })
+    expect(await memory.jobStatus(jobId, other)).toBeUndefined()
+    expect(await memory.jobStatus(jobId, agentId)).toMatchObject({ kind: 'remember', jobId })
+    calls.push({ name: 'memory_job_status', arguments: { jobId } })
+    await say(agentId, 'check', 'Check job')
+    expect(bodies.at(-1)).toContain('attempts')
+    expect(bodies.at(-1)).not.toContain('private candidate')
+  })
+
   it('accepts replay of all three Pi remember tasks but rejects a fourth distinct task', async () => {
     const register = working.rememberTool
     let replays = 0
@@ -185,7 +203,7 @@ describe('working memory tools', () => {
 
     const last = bodies.at(-1) ?? ''
     expect(replays).toBe(REMEMBER_LIMIT_PER_TURN)
-    expect(last.split('accepted (job ')).toHaveLength(REMEMBER_LIMIT_PER_TURN + 1)
+    expect(last.split('Asynchronous request only.')).toHaveLength(REMEMBER_LIMIT_PER_TURN + 1)
     expect(last).toContain(`Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`)
   })
 
@@ -198,6 +216,7 @@ describe('working memory tools', () => {
     const bodies = scriptedTurn([
       { name: 'remember', arguments: { content: 'Prefer tabs' } },
       { name: 'memory_search', arguments: { query: 'tabs' } },
+      { name: 'memory_list', arguments: {} },
     ])
 
     await say(agentId, 'policy-blocked', 'Remember that I prefer tabs')
@@ -205,7 +224,8 @@ describe('working memory tools', () => {
     const last = bodies.at(-1) ?? ''
     expect(last).toContain("remember is disabled by the agent's memory policy")
     expect(last).toContain("tool memory_search is denied by the agent's tool policy")
-    expect(last).not.toContain('accepted (job ')
+    expect(last).toContain('tool memory_list requires memory_search access')
+    expect(last).not.toContain('Asynchronous request only.')
   })
 
   it.each(['applied', 'conflict'])(

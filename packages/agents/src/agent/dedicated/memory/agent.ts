@@ -104,8 +104,11 @@ export class MemoryAgent extends Agent {
     return status
   }
 
-  protected override async onJobStatus(jobId: string): Promise<JobStatus | undefined> {
-    return jobStatus(await this.local(), jobId)
+  protected override async onJobStatus(
+    jobId: string,
+    rememberOwner?: string,
+  ): Promise<JobStatus | undefined> {
+    return jobStatus(await this.local(), jobId, rememberOwner)
   }
 
   protected override async onDeclineMemoryJobsOf(agentId: string): Promise<DeclinedJobs> {

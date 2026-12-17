@@ -42,8 +42,7 @@ function parseJobRow(row: {
   }
 }
 
-function toStatus(row: JobRow): JobStatus {
-  const job = parseMemoryJob(parseJsonValue(row.payloadJson))
+function toStatus(row: JobRow, job = parseMemoryJob(parseJsonValue(row.payloadJson))): JobStatus {
   return {
     jobId: row.jobId,
     kind: job.kind,
@@ -86,9 +85,20 @@ export async function storeJob(
   return toStatus(row)
 }
 
-export function jobStatus(local: LocalDb, id: string): JobStatus | undefined {
+export function jobStatus(
+  local: LocalDb,
+  id: string,
+  rememberOwner?: string,
+): JobStatus | undefined {
   const row = jobRow(local, id)
-  return row === undefined ? undefined : toStatus(row)
+  if (!row) return undefined
+  const job = parseMemoryJob(parseJsonValue(row.payloadJson))
+  if (
+    rememberOwner !== undefined &&
+    (job.kind !== 'remember' || job.sourceAgentId !== rememberOwner)
+  )
+    return undefined
+  return toStatus(row, job)
 }
 
 export function runningJob(local: LocalDb): RunningJob | undefined {
