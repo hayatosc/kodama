@@ -1,12 +1,12 @@
 /**
- * Web sign-in for Pi subscriptions. A Durable Object keeps `oauth.login()` alive across Settings
+ * Web sign-in for Pi subscriptions. An Agent object keeps `oauth.login()` alive across Settings
  * requests and bridges Pi's prompts to the browser. Third-party client ids stay inside Pi.
- * The loopback callback server cannot be reached from the operator's browser, so listen is
- * satisfied locally and the operator pastes the redirect Pi already asks for.
+ * Callback providers paste the redirect Pi asks for, because the operator's browser cannot reach
+ * the Worker's loopback listener. Radius always uses Pi's device-code method: its browser method
+ * waits on that listener and never offers a paste.
  *
  * @module
  */
-import type { Server } from 'node:http'
 import type { AuthInteraction, AuthPrompt, OAuthCredential } from '@earendil-works/pi-ai'
 import { googleAiUltraProvider } from '@earendil-works/pi-ai/providers/google-ai-ultra'
 import { radiusProvider } from '@earendil-works/pi-ai/providers/radius'
@@ -99,33 +99,24 @@ function promptView(prompt: AuthPrompt): PromptView {
   }
 }
 
-/** A callback server the operator's browser cannot reach. Pi still offers the manual paste. */
-function loopbackServer(create: () => Server): Server {
-  let port = 1455
-  const server = create()
-  const listen: Server['listen'] = (...args) => {
-    for (const arg of args) {
-      if (typeof arg === 'number' && arg !== 0) port = arg
-      if (typeof arg === 'function') queueMicrotask(arg)
-    }
-    return server
-  }
-  server.listen = listen
-  server.address = () => ({ port, address: '127.0.0.1', family: 'IPv4' })
-  return server
-}
-
-async function installLoopbackFallback(): Promise<() => void> {
-  const http = await import('node:http')
-  const original = http.createServer
-  const installed = Reflect.set(http, 'createServer', () => loopbackServer(() => new http.Server()))
-  return () => {
-    if (installed) Reflect.set(http, 'createServer', original)
-  }
-}
-
 function text(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+/** Pi omits the operator's own client and gateway. Vault storage and refresh need them. */
+function withOperatorFields(input: StartInput, credential: OAuthCredential): OAuthCredential {
+  if (input.provider === 'google-ai-ultra') {
+    const clientId = text(input.clientId)
+    const clientSecret = text(input.clientSecret)
+    if (!clientId || !clientSecret) throw new Error('credential_login: missing_client')
+    return { ...credential, clientId, clientSecret }
+  }
+  if (input.provider === 'radius') {
+    const gateway = text(input.gateway)
+    if (!gateway?.startsWith('https://')) throw new Error('credential_login: invalid_url')
+    return { ...credential, gateway }
+  }
+  return credential
 }
 
 async function oauthFor(input: StartInput) {
@@ -192,6 +183,7 @@ export class LoginHost {
   }
 
   async submit(answer: string): Promise<SessionView> {
+    if (!this.#requestId) throw new Error('credential_login: invalid_login')
     if (this.#view.credential) return this.#view
     if (this.#view.error) throw new Error(`credential_login: ${this.#view.error}`)
     const before = this.#version
@@ -207,6 +199,7 @@ export class LoginHost {
   }
 
   async status(): Promise<SessionView> {
+    if (!this.#requestId) throw new Error('credential_login: invalid_login')
     return this.#view
   }
 
@@ -216,7 +209,6 @@ export class LoginHost {
   }
 
   async #run(input: StartInput): Promise<void> {
-    const restore = await installLoopbackFallback()
     try {
       const oauth = await oauthFor(input)
       const credential = await oauth.login(this.#interaction(), {
@@ -230,7 +222,6 @@ export class LoginHost {
     } catch (error) {
       if (!this.#view.credential) this.#fail(loginCategory(error))
     } finally {
-      restore()
       this.#stop()
       await this.#runtime.deleteAlarm()
     }
@@ -258,8 +249,12 @@ export class LoginHost {
         }
         this.#bump()
       },
-      prompt: (prompt) =>
-        new Promise((resolve, reject) => {
+      prompt: (prompt) => {
+        if (this.#view.provider === 'radius' && prompt.type === 'select') {
+          const device = prompt.options.find((option) => option.id === 'device-code')
+          if (device) return Promise.resolve(device.id)
+        }
+        return new Promise((resolve, reject) => {
           if (prompt.signal?.aborted) {
             reject(new Error('Login cancelled'))
             return
@@ -283,7 +278,8 @@ export class LoginHost {
             mode: prompt.type === 'manual_code' ? 'redirect' : 'prompt',
           }
           this.#bump()
-        }),
+        })
+      },
     }
   }
 
@@ -299,7 +295,7 @@ export class LoginHost {
       provider: input.provider,
       requestId: input.requestId,
       kind: 'oauth_subscription',
-      secret: JSON.stringify(credential),
+      secret: JSON.stringify(withOperatorFields(input, credential)),
       expectedCredentialId: this.#expected,
     })
   }

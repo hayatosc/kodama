@@ -210,11 +210,13 @@
         {/if}
         {#if choosing && session.pending.prompt?.type === 'select'}
           <p class="text-sm">{session.pending.prompt.message}</p>
-          <div class="flex flex-col gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             {#each session.pending.prompt.options ?? [] as option (option.id)}
               <Button
                 type="button"
+                size="sm"
                 variant="secondary"
+                class="w-fit"
                 disabled={session.finishing}
                 onclick={() => void finish(current?.credentialId ?? null, false, option.id)}
               >
