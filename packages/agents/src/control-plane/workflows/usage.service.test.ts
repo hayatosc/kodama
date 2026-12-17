@@ -1,4 +1,3 @@
-/** Daily ingestion reaches inactive and dedicated objects and repairs lost acknowledgments. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
@@ -44,7 +43,6 @@ it('repairs a committed but unacknowledged page and includes archived and dedica
   })
   await updateAgentStatus(call.db, { agentId: id, status: 'archived' })
   await ingestUsage(call.db, id, 0, { rows: [row], through: 1, more: false }, call.now)
-  // The D1 commit succeeded but its response/acknowledgment was lost. A new sweep reads the cursor.
   await aggregateUsage(call)
   await aggregateUsage(call)
   expect((await usageCheckpoint(call.db, id))?.lastSeq).toBe(1)

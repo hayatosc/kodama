@@ -1,4 +1,3 @@
-/** Fresh schema parity and idempotent migration tracking for Durable Object local tables. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
@@ -127,7 +126,6 @@ describe('local Durable Object SQLite migrations', () => {
             .exec<{ name: string }>(`PRAGMA table_info("${escaped}")`)
             .toArray()
           actualColumns[row.name] = pragma.map((col) => col.name).sort(byCodeUnit)
-          // Also execute a column-explicit read against SQLite directly.
           const selectCols = pragma.map((col) => `"${col.name.replaceAll('"', '""')}"`).join(', ')
           state.storage.sql.exec(`SELECT ${selectCols} FROM "${escaped}" LIMIT 1`).toArray()
         }

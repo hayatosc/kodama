@@ -1,4 +1,3 @@
-/** Usage is captured at Pi's result boundary, including compaction's completeSimple. @module */
 import { runInDurableObject, evictDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'

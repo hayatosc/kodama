@@ -11,7 +11,6 @@
     class: className,
     ...restProps
   }: ComponentProps<typeof DialogContent> & {
-    /** The edge the drawer slides in from. */
     side?: Side
   } = $props()
 
@@ -43,12 +42,6 @@
   })
 </script>
 
-<!--
-  The same native modal as Dialog, pinned to an edge of the viewport: the browser still makes
-  the page inert, traps and returns focus, and closes it on Esc and the backdrop. It slides in
-  from its side and back out only without a reduced-motion request; otherwise it fades like any
-  dialog. The scale of a centered dialog does not apply.
--->
 <DialogContent
   bind:ref
   presentation="drawer"

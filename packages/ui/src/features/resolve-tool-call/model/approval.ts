@@ -1,9 +1,3 @@
-/**
- * How an approval request writes its state and its deadline.
- *
- * @module
- */
-
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentPermissions, DeferredCallView } from '@kodama/agents/protocol'
 
@@ -18,13 +12,10 @@ export function proposedPermissions(argumentsJson: string): AgentPermissions {
     const input: unknown = JSON.parse(argumentsJson)
     if (isRecord(input))
       return PERMISSIONS.find(({ value }) => value === input.permissions)?.value ?? 'standard'
-  } catch {
-    // A malformed legacy request still needs to be dismissible.
-  }
+  } catch {}
   return 'standard'
 }
 
-/** What became of a request that is no longer pending. */
 export const APPROVAL_STATE_WORDS: Record<DeferredCallView['state'], string> = {
   pending: '承認待ち',
   approved: '承認しました',
@@ -33,7 +24,6 @@ export const APPROVAL_STATE_WORDS: Record<DeferredCallView['state'], string> = {
   expired: '期限が切れました',
 }
 
-/** The arguments a model passed, printed with two-space indents; the text as is if not JSON. */
 export function formatArguments(argumentsJson: string): string {
   try {
     return JSON.stringify(JSON.parse(argumentsJson), null, 2)
@@ -42,7 +32,6 @@ export function formatArguments(argumentsJson: string): string {
   }
 }
 
-/** A deadline as the request writes it, such as `11/26 09:28`, in the device's time zone. */
 export function formatDeadline(at: number): string {
   const date = new Date(at)
   const pad = (value: number) => String(value).padStart(2, '0')

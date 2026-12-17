@@ -1,21 +1,3 @@
-// Round-1 plan scenario 08 (approval card) is superseded by this fake-create scenario.
-
-/**
- * Approval approve creates the agent exactly once (§5/§9).
- *
- * Fixture history: the first generator pass left this as test.fixme() because the
- * fake provider only emitted create_agent at step 0, so the approved resume fell
- * through to text and no agent was created. The fake now detects the approved
- * resume (last user text carrying 'Operator approved deferred tool call' plus the
- * exact-arguments JSON) and re-emits create_agent once; continuation steps are
- * counted after the last user item only, so serial runs stay correct. Verified
- * in-session: approve -> card disappears -> sidebar gains ProbeFiftySeven 稼働中.
- * Echo counts below are baseline-delta (earlier serial files leave approval echoes
- * in the shared transcript). Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via
- * e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -62,15 +44,12 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav.getByRole('button').filter({ hasText: DISPLAY_NAME })
     const kodamaSidebarButton = sidebarNav.getByRole('button').filter({ hasText: 'Kodama' })
-    // Token-scoped card: only the pending card carrying this scenario's slug counts.
     const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
     const cardHeading = card.getByRole('heading', { name: HEADING })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })
     const approveButton = card.getByRole('button', { name: '承認', exact: true })
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsNav = page.getByRole('navigation', { name: '設定の項目' })
-    // The settings dialog is identified by the settings nav it contains; hidden
-    // alertdialogs may linger in the DOM, so visibility is asserted, not detachment.
     const settingsDialog = page
       .locator('dialog')
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
@@ -93,12 +72,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(agentsRegion).toBeVisible()
       await expect(agentsTable).toBeVisible()
     }
-    // Cleanup deletes only the probe57 row — never Kodama (scoped inside probeRow).
     const deleteProbeAgent = async (): Promise<void> => {
       await openAgentsSection()
       await expect(probeRow).toBeVisible()
-      // The hidden delete alertdialog reuses the trigger name, so the row trigger
-      // is the first 削除 match in DOM order.
       await probeRow.getByRole('button', { name: '削除', exact: true }).first().click()
       await expect(deleteDialog).toBeVisible()
       await expect(deleteDialog).toContainText(DELETE_BODY)
@@ -120,11 +96,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
 
     const callsBefore = (await fakeState()).calls.length
     try {
-      // 1. Fresh seeded stack + fake-create. Send '[e2e:create] ProbeFiftySeven | probe57', waitIdle, assert card per 56. Click 承認 inside [data-slot=approval-request].
       await composer.fill(MESSAGE)
       await composer.press('Enter')
-      // Poll the pill before waitIdle: right after send the run may not be visible
-      // yet, so waitIdle alone could return on a false idle.
       await expect
         .poll(async () => userPillCount(page, SLUG), { timeout: 30_000, intervals: [250] })
         .toBe(1)
@@ -152,11 +125,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         ).length - 1
       await card.getByRole('radio', { name: /^ウェブのみ/ }).check()
       await approveButton.click()
-      // Pending card disappears (pending-only feed); solved-state rendering is
-      // SPEC §12 S8 suspect, so disappearance only is asserted.
       await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
-      // Poll the resume echo before waitIdle so a not-yet-restarted run cannot
-      // false-idle (the same echo is re-checked exactly-once in step 2).
       await expect
         .poll(
           async () => {
@@ -172,10 +141,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .toBe(1)
       await waitIdle(page)
       await expect(composer).toBeEnabled()
-      // Success has no toast (§5): the already-approved toast here is a failure.
       await expect(page.getByText('すでに承認されています')).toHaveCount(0)
 
-      // 2. Poll sidebar, settings table, fakeState (no fixed sleeps).
       await expect
         .poll(async () => probeSidebarButton.count(), { timeout: 60_000, intervals: [250] })
         .toBe(1)
@@ -199,7 +166,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .toBe('1 / 1')
       await page.keyboard.press('Escape')
       await expect(settingsDialog).toBeHidden()
-      // Resume turn completes exactly once in Kodama's transcript.
       await expect
         .poll(
           async () => {
@@ -214,7 +180,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         )
         .toBe(1)
       expect(await userPillCount(page, SLUG)).toBe(1)
-      // Signed approval retry runs once with the exact approved arguments.
       await expect
         .poll(
           async () => {
@@ -233,7 +198,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
           { timeout: 60_000, intervals: [250] },
         )
         .toBe(1)
-      // 詳細 tab アクティビティ approval-source row (generator-verified wording).
       await expect(panel.getByText('Approval requested for create_agent').first()).toBeVisible({
         timeout: 30_000,
       })
@@ -248,12 +212,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(composer).toBeEnabled()
       expect(pageErrors).toEqual([])
 
-      // 3. Cleanup finally: 設定 > probe57 row 削除, confirm, poll 削除待ち. Never delete Kodama.
       await deleteProbeAgent()
     } finally {
-      // Best-effort cleanup so the original failure stays the signal: delete the
-      // probe agent if it was created and the main flow did not already delete
-      // it; otherwise deny a still-pending card so nothing leaks serially.
       try {
         if (!deleted) {
           await openAgentsSection()
@@ -261,9 +221,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
             await deleteProbeAgent()
           }
         }
-      } catch {
-        // Best-effort delete only.
-      }
+      } catch {}
       try {
         if (await settingsDialog.isVisible().catch(() => false)) {
           await page.keyboard.press('Escape').catch(() => {})
@@ -275,13 +233,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
           await denyButton.click()
           await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
         }
-      } catch {
-        // Best-effort deny only.
-      }
+      } catch {}
       await fakeControl({ delayMs: 0 }).catch(() => {})
     }
-    // Reached only when the step assertions passed: cleanup must have deleted
-    // the probe agent (polled 削除待ち inside deleteProbeAgent).
     expect(deleted).toBe(true)
   })
 })

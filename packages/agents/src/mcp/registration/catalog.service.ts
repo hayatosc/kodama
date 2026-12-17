@@ -1,9 +1,3 @@
-/**
- * Installation-wide MCP catalog service and atomic mutation fences.
- * Registration never grants an agent or releases a credential.
- *
- * @module
- */
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import { parseStoredSettings } from '../../control-plane/config.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
@@ -29,30 +23,25 @@ import { consumeMcpIntent, mcpIntentAudit } from './intents.service.ts'
 import type { McpIntent } from './intents.service.ts'
 import { insertMcpRequestStatement } from './requests.repository.ts'
 
-/** Prepare an unconditional MCP commit fence statement for an atomic batch. */
 export function mcpCommit(db: ManagementDb, operationId: string): D1PreparedStatement {
   return insertMcpCommitStatement(db, operationId, Date.now())
 }
 
-/** Resolve a shared registration by ID without creating objects or guessing endpoints. */
 export async function mcpServer(db: ManagementDb, serverId: string) {
   const server = await findMcpServerById(db, serverId)
   if (!server) throw new Error('mcp_server_not_found')
   return server
 }
 
-/** The common catalog contains no credentials or authentication transaction state. */
 export async function listMcpCatalog(db: ManagementDb) {
   return listMcpServers(db)
 }
 
-/** Name-only resolution never searches the network or chooses between ambiguous matches. */
 export async function resolveMcpName(db: ManagementDb, name: string) {
   const rows = await listMcpServersByName(db, name)
   return rows.length === 1 ? rows[0] : undefined
 }
 
-/** Reuse the exact endpoint globally. A new registration remains disabled until vetted. */
 export async function registerMcpCatalog(
   db: ManagementDb,
   name: string,
@@ -104,7 +93,6 @@ export async function registerMcpCatalog(
       ])
     return previous
   }
-  // Full random UUID material fits the 64-character model name budget with short tool IDs.
   const shortId = serverId.replaceAll('-', '').slice(12)
   await runBatch(db, [
     mcpCommit(db, `mcp.register:${serverId}`),
@@ -131,7 +119,6 @@ export async function registerMcpCatalog(
   return mcpServer(db, serverId)
 }
 
-/** Fetch one immutable definition for an applied snapshot without network discovery. */
 export async function mcpDefinition(db: ManagementDb, digest: string) {
   const row = await findMcpDefinition(db, digest)
   if (!row) throw new Error('mcp_definition_missing')
@@ -139,7 +126,6 @@ export async function mcpDefinition(db: ManagementDb, digest: string) {
   return value
 }
 
-/** Live send-time policy. Old pinned snapshots cannot bypass revocation or changed definitions. */
 export async function guardMcpSelection(
   db: ManagementDb,
   agentId: string,
@@ -195,7 +181,6 @@ export async function guardMcpSelection(
   return { endpoint: server.endpoint, remoteName: tool.remoteName, desiredSettings }
 }
 
-/** Read only the current vetted definitions; descriptions remain untrusted external data. */
 export async function mcpCatalogTools(db: ManagementDb, serverId: string) {
   return listMcpToolsPresent(db, serverId)
 }

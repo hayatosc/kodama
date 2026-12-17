@@ -1,11 +1,3 @@
-/**
- * Replays Quint's alarm-claim traces against Durable Object storage.
- *
- * A retry writes a new claim and leaves a pending deadline that was registered
- * during the previous attempt. A stale acknowledgement names the old claim.
- *
- * @module
- */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'

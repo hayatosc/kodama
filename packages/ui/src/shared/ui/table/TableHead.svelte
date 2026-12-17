@@ -15,7 +15,6 @@
   )
 </script>
 
-<!-- A header cell: `col` heads a column (the default), `row` heads a row. -->
 <th
   bind:this={ref}
   data-slot="table-head"

@@ -1,18 +1,9 @@
-/**
- * Shared setup for the browser end-to-end journeys: reach the fresh-installation empty state,
- * register a provider credential through the settings screen, and create the first agent.
- * The dev servers are started in registration order by `serve-stack.ts`, so a plain goto must
- * resolve the workspace directly; a connection-error screen here is a failure, not a retry loop.
- *
- * @module
- */
 import { readFileSync, statSync } from 'node:fs'
 import { expect, type Page } from '@playwright/test'
 
 const DEBUG = !!process.env.KODAMA_E2E_DEBUG
 const FAKE_PORT = process.env.KODAMA_E2E_FAKE_PORT ?? '4010'
 
-/** The isolated dev-registry instance for kodama-agents, for DEBUG dumps. */
 export function registryInfo(): string {
   const registryPath = process.env.MINIFLARE_REGISTRY_PATH ?? process.env.WRANGLER_REGISTRY_PATH
   if (!registryPath) return 'none'
@@ -29,7 +20,6 @@ export function registryInfo(): string {
   }
 }
 
-/** Whether the composer for a named agent (not the loading placeholder composer) is visible. */
 export async function namedComposerVisible(page: Page): Promise<boolean> {
   return page.evaluate(() =>
     [...document.querySelectorAll('textarea[data-agent-name]')].some(
@@ -41,19 +31,12 @@ export async function namedComposerVisible(page: Page): Promise<boolean> {
   )
 }
 
-/**
- * Wait until the transcript has applied its first snapshot. The composer can be enabled while
- * the transcript is still loading, so post-navigation assertions wait on this signal instead
- * of racing the subscription fold.
- */
 export async function waitTranscriptLoaded(page: Page): Promise<void> {
-  // Attached, not visible: an empty conversation's transcript has zero height.
   await expect(page.locator('[data-slot="transcript"][data-loaded="true"]')).toBeAttached({
     timeout: 60_000,
   })
 }
 
-/** Open the workspace and expect the fresh-installation empty state. */
 export async function gotoEmptyState(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByText('エージェントはまだいません')).toBeVisible({ timeout: 120_000 })
@@ -62,11 +45,9 @@ export async function gotoEmptyState(page: Page): Promise<void> {
   ).toBeVisible()
 }
 
-/** Register `secret` for the default provider through the settings screen's credential form. */
 export async function registerCredential(page: Page, secret: string): Promise<void> {
   await page.getByRole('button', { name: '認証情報を登録' }).click()
   await expect(page.getByText('API キーを登録')).toBeVisible()
-  // Fill only once the credential list has loaded; filling earlier races the panel re-render.
   await expect(page.getByText('まだ登録されていません。')).toBeVisible()
   await expect(page.locator('input[name="provider"]')).toHaveValue('openai')
   await page.locator('input[name="secret"]').fill(secret)
@@ -77,11 +58,6 @@ export async function registerCredential(page: Page, secret: string): Promise<vo
   await expect(page.getByRole('button', { name: '最初のエージェントを作成' })).toBeVisible()
 }
 
-/**
- * Create the first (seed) agent from the empty state and wait for its named composer. The
- * loading workspace also renders an unnamed composer, so visibility alone is not proof the
- * seed landed.
- */
 export async function createFirstAgent(page: Page): Promise<void> {
   await page.getByRole('button', { name: '最初のエージェントを作成' }).click()
   await expect
@@ -89,10 +65,6 @@ export async function createFirstAgent(page: Page): Promise<void> {
     .toBe(true)
 }
 
-/**
- * Reach a usable workspace on a possibly already-seeded installation: an empty installation gets
- * the credential registered and the first agent created; a seeded one is used as it is.
- */
 export async function ensureWorkspace(page: Page, secret: string): Promise<void> {
   await page.goto('/')
   let state: string = 'waiting'
@@ -124,7 +96,6 @@ export async function ensureWorkspace(page: Page, secret: string): Promise<void>
   if (DEBUG) console.log(`[boot] state=${state} registry=${registryInfo()}`)
 }
 
-/** Whether a run is visibly in progress: the stop button or a running status badge is shown. */
 export async function isRunning(page: Page): Promise<boolean> {
   return page.evaluate(() => {
     const visible = (el: Element) => el instanceof HTMLElement && el.offsetWidth > 0
@@ -134,15 +105,10 @@ export async function isRunning(page: Page): Promise<boolean> {
   })
 }
 
-/** Wait until no run is in progress, up to `timeout` ms. */
 export async function waitIdle(page: Page, timeout = 120_000): Promise<void> {
   await expect.poll(async () => isRunning(page), { timeout, intervals: [250] }).toBe(false)
 }
 
-/**
- * Count transcript user pills carrying `marker` as a standalone token (queue-UI mentions do not
- * count, and `m1` must not match `m10`).
- */
 export async function userPillCount(page: Page, marker: string): Promise<number> {
   return page.evaluate((m) => {
     const standalone = new RegExp(`(?<![0-9a-zA-Z-])${m}(?![0-9])`)
@@ -152,35 +118,27 @@ export async function userPillCount(page: Page, marker: string): Promise<number>
   }, marker)
 }
 
-/** One request the fake provider received. */
 export interface FakeCall {
   id: number
   lastUserText: string
   userTexts: string[]
-  /** Tool names offered in the request (curator detection evidence for memory fixtures). */
   toolNames: string[]
-  /** Tool-result rounds already in the request (0 for a fresh turn). */
   step: number
-  /** 'text' | 'tool' | 'failed401' | '' while started. */
   kind: string
-  /** 'started' | 'completed' | 'failed401' | 'aborted' */
   status: string
   aborted: boolean
   startedAt: number
   endedAt: number | null
 }
 
-/** The fake provider's control and call state. */
 export interface FakeState {
   delayMs: number
   hold: boolean
   failNext401: number
-  /** Gap between streamed chunks for [e2e:stream] responses (draft-state tests). */
   chunkDelayMs: number
   calls: FakeCall[]
 }
 
-/** Adjust the fake provider's latency/hold/failure script (fake mode only; see `fake-provider.ts`). */
 export async function fakeControl(control: {
   delayMs?: number
   hold?: boolean
@@ -196,13 +154,6 @@ export async function fakeControl(control: {
   if (!res.ok) throw new Error(`fakeControl failed: HTTP ${res.status}`)
 }
 
-/**
- * Dispatch the agents Worker's scheduled() handler on demand via the Miniflare Local
- * Explorer route (serve-stack spawns `vp dev` subprocesses, so no programmatic handle
- * crosses to the test process; the plugin enables unsafeTriggerHandlers + the explorer
- * by default). Used by the consolidation scenario (109) to fire the daily cron once.
- * Node-side fetch only — never from the browser context.
- */
 export async function dispatchScheduled(cron: string, scheduledTimeMs: number): Promise<unknown> {
   const port = process.env.KODAMA_E2E_AGENTS_PORT ?? '5190'
   const res = await fetch(
@@ -220,12 +171,6 @@ export async function dispatchScheduled(cron: string, scheduledTimeMs: number): 
   return parsed
 }
 
-/**
- * Advance the agents Worker's dev clock by writing the offset trigger file the
- * clock-restart serve-stack watcher consumes (see serve-stack.ts): only the agents
- * subtree respawns with the new offset; persisted state carries over. Resolves once
- * the agents port answers again and the registry entry is newer than the trigger.
- */
 export async function advanceServerClock(offsetMs: number): Promise<void> {
   const stateRoot = process.env.KODAMA_E2E_STATE_ROOT
   if (!stateRoot) throw new Error('advanceServerClock: KODAMA_E2E_STATE_ROOT is not set')
@@ -268,7 +213,6 @@ export async function advanceServerClock(offsetMs: number): Promise<void> {
   }
 }
 
-/** Read the fake provider's received-request log (fake mode only). */
 export async function fakeState(): Promise<FakeState> {
   const res = await fetch(`http://127.0.0.1:${FAKE_PORT}/__state`)
   if (!res.ok) throw new Error(`fakeState failed: HTTP ${res.status}`)

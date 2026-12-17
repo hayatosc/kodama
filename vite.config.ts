@@ -1,8 +1,3 @@
-/**
- * Vite+ settings of the workspace: Oxfmt formatting (`vp fmt`) and type-aware Oxlint (`vp lint`).
- *
- * @module
- */
 import svelteRecommended from '@rsvelte/oxlint-plugin/recommended.json' with { type: 'json' }
 import { defineConfig } from 'vite-plus'
 
@@ -179,10 +174,36 @@ export default defineConfig({
       {
         files: ['packages/ui/src/**/*.ts', 'packages/ui/src/**/*.svelte'],
         rules: {
+          'no-restricted-globals': [
+            'error',
+            {
+              name: '$effect',
+              message:
+                'Use $derived, event handlers, {@attach}, createSubscriber, or #shared/lib/effects/.',
+            },
+          ],
           'no-restricted-imports': [
             'error',
             {
+              paths: [
+                {
+                  name: 'svelte',
+                  importNames: ['onMount', 'onDestroy'],
+                  message: 'Use {@attach} or #shared/lib/effects/ (useMount, watch).',
+                },
+              ],
               patterns: [...uiBaseImportPatterns, testingImportPattern],
+            },
+          ],
+          'no-restricted-properties': [
+            'error',
+            {
+              property: 'addEventListener',
+              message: 'Use `on` from `svelte/events`.',
+            },
+            {
+              property: 'removeEventListener',
+              message: 'Use the cleanup function returned by `on` from `svelte/events`.',
             },
           ],
           'better-tailwindcss/no-duplicate-classes': ['error', tailwindLintOptions],
@@ -275,6 +296,18 @@ export default defineConfig({
               patterns: uiBaseImportPatterns,
             },
           ],
+        },
+      },
+      {
+        files: ['packages/ui/src/shared/lib/effects/**/*.svelte.ts'],
+        rules: {
+          'no-restricted-globals': 'off',
+        },
+      },
+      {
+        files: ['packages/ui/src/**/*.server.ts'],
+        rules: {
+          'no-restricted-properties': 'off',
         },
       },
       {

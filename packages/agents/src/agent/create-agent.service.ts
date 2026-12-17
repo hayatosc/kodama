@@ -1,12 +1,3 @@
-/**
- * Carries out a `create_agent` call: the new agent starts from the current defaults, with the
- * creator's model unless the request names another, and with the selected permissions.
- * The same checks run before the approval card is shown, so a request
- * that cannot succeed fails at once instead of after the operator approves it.
- *
- * @see docs/agents.md — Creating agents from chat
- * @module
- */
 import * as v from 'valibot'
 import { auditByOpId } from '../control-plane/audit.service.ts'
 import { defaultAgentSettings, parseSettings } from '../control-plane/config.ts'
@@ -31,34 +22,22 @@ const InputSchema = v.strictObject({
   extraTools: v.optional(v.array(v.string())),
 })
 
-/** A checked `create_agent` request: what to create and what the operator should see. */
 type ChatAgentPlan =
   | {
       requestId: string
       displayName: string
       slug?: string
       settings: AgentSettings
-      /** The proposed model and permissions for the approval card. */
       summary: string
-      /** Approval is bound to all selectable presets. */
       binding: string
       committed: false
     }
   | {
-      /** This tool task already created its agent; creating again returns that agent. */
       committed: true
       requestId: string
       displayName: string
     }
 
-/**
- * Check `input` the way creation will, without creating anything. A task that already created its
- * agent is checked for nothing else: the creator's model may have changed since, and the replay
- * only returns that agent.
- *
- * @throws {@link Error} `credential_required:` when the model's provider has no active credential;
- *   {@link TypeError} when the name, slug, model, or tools are invalid, or the slug is taken.
- */
 async function planAgentFromChat(
   env: AgentEnv,
   creatorId: string,
@@ -84,8 +63,6 @@ async function planAgentFromChat(
       model,
       ...(input.systemPrompt === undefined ? {} : { systemPrompt: input.systemPrompt }),
     })
-  // Bind every selectable configuration, not just the model's proposal: the operator can
-  // choose another preset after precheck, and defaults may change before the retry.
   const choices = { standard: preset('standard'), ask: preset('ask'), web: preset('web') }
   if (input.extraTools?.some((name) => !choices.standard.tools.includes(name)))
     throw new TypeError('Unknown extra tool')
@@ -104,14 +81,6 @@ async function planAgentFromChat(
   }
 }
 
-/**
- * Check a `create_agent` request before it is deferred for approval.
- *
- * @returns What the new agent gets, to show on the approval card, the digest of its settings that
- *   the approval is bound to, and whether this tool task already created it: a task replayed after
- *   its creation committed returns that agent instead of asking again, and no other task can.
- * @throws As {@link createAgentFromChat} would.
- */
 export async function checkAgentFromChat(
   env: AgentEnv,
   creatorId: string,
@@ -125,15 +94,6 @@ export async function checkAgentFromChat(
   return { detail: plan.summary, binding: plan.binding, committed: false }
 }
 
-/**
- * Create the agent `input` describes on behalf of `creatorId`, idempotently per tool task.
- *
- * @param approved The binding of the approval this call runs under, if it ran under one.
- * @returns The new registry row as JSON for the model.
- * @throws {@link Error} `credential_required:` when the model's provider has no active credential;
- *   {@link TypeError} when the name, slug, model, or tools are invalid, the slug is taken, or the
- *   settings differ from the approved ones.
- */
 export async function createAgentFromChat(
   env: AgentEnv,
   creatorId: string,

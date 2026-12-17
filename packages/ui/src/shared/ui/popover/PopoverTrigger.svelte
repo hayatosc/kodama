@@ -15,10 +15,6 @@
   }
 </script>
 
-<!--
-  popovertarget opens and closes the popover natively, and the browser sets aria-expanded on the
-  button (declarative-dialog-popover-control). The anchor name tethers Content to the button.
--->
 <Button
   bind:ref
   data-slot="popover-trigger"

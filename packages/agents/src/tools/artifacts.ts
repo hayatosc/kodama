@@ -1,7 +1,3 @@
-/** Optional artifact tools; text is inert untrusted data, binary bytes require explicit selection.
- * @see docs/extensions.md — A: artifacts
- * @module
- */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ArtifactMetadata, ArtifactUpload } from '../extensions.ts'
@@ -11,7 +7,6 @@ const TEXT_BYTES = 8 * 1024
 const TEXT_LINES = 200
 const TEXT_RESULT_BYTES = 50 * 1024
 
-/** Owner-bound operations, with current lifecycle and tool permission checks. */
 export type ArtifactCall = (
   call:
     | { operation: 'create'; upload: ArtifactUpload }
@@ -20,7 +15,6 @@ export type ArtifactCall = (
     | { operation: 'delete'; artifactId: string },
 ) => Promise<string>
 
-/** Metadata is evidence, not a preview or a grant to another agent's files. */
 export function createArtifactTools(call?: ArtifactCall) {
   return [
     defineTool({
@@ -96,7 +90,6 @@ export function createArtifactTools(call?: ArtifactCall) {
   ]
 }
 
-/** Bound literal UTF-8 text inside valid JSON; never parse formats or expose binary/base64 payloads. */
 export function artifactReadResult(file: ArtifactMetadata & { bytes: Uint8Array }): string {
   const { bytes, ...artifact } = file
   const [mediaType = '', ...parameters] = artifact.mediaType
@@ -114,11 +107,8 @@ export function artifactReadResult(file: ArtifactMetadata & { bytes: Uint8Array 
       status = 'invalid_utf8'
       let decoded: string | undefined
       try {
-        // Validate the entire artifact, including bytes beyond the returned prefix, preserving BOM.
         decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-      } catch {
-        // Keep metadata available, but never return replacement characters or a misleading prefix.
-      }
+      } catch {}
       if (decoded !== undefined) {
         const encoder = new TextEncoder()
         const content = {
@@ -131,7 +121,6 @@ export function artifactReadResult(file: ArtifactMetadata & { bytes: Uint8Array 
           outputByteLimit: TEXT_RESULT_BYTES,
         }
         const envelope = { type: 'untrusted_artifact_data', artifact, content }
-        // Reserve maximum counter/flag overhead so escaped content and metadata fit Pi's text cap.
         const jsonBudget = TEXT_RESULT_BYTES - encoder.encode(JSON.stringify(envelope)).byteLength
         let jsonBytes = 0
         let returnedBytes = 0

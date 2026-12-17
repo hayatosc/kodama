@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLElement>, HTMLTableCaptionElement> = $props()
 </script>
 
-<!-- Names the table; screen readers read it when they enter the table. -->
 <caption
   bind:this={ref}
   data-slot="table-caption"

@@ -1,22 +1,3 @@
-/**
- * Scheduled-run transcript kind after a 60s once reservation fires (67 Part B, §7/§5).
- *
- * Generator probe verified in-session on the seeded agents stack: both
- * allow scheduling and cancellation without confirmation for this scenario. '[e2e:schedule60] SCHED86TOKEN scheduled probe
- * instruction' completes its schedule_task row with 結果 JSON whose reservation
- * id field is "id" (UUID; parse only after 結果 — the collapsed summary shows a
- * truncated id), and 詳細 > 予約 shows the SCHED86TOKEN row plus 次回の実行.
- * Without sending any further Kodama message, the transcript gained the
- * centered scheduled item '予約で起動 · 11:37' at the nominal minute, the
- * scheduled reply (fake echo of scheduledDraft, embedding the task id and
- * SCHED86TOKEN) appeared exactly once with no SCHED86TOKEN user pill in the
- * scheduled transcript, the reservation row disappeared, and Kodama
- * アクティビティ gained no row versus the captured baseline (silent success).
- * All of that persisted identically after one reload. Standalone under
- * playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -88,10 +69,6 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       })
     }
     let taskId = ''
-    // Timeout-path cleanup only: if the SCHED86TOKEN reservation is still open
-    // and its id was parsed, cancel it through the fake-cancel fixture so no due
-    // reservation is ever left behind. On the fired path the row is already gone
-    // and no further Kodama message is sent.
     const cancelReservationIfStillPresent = async (): Promise<void> => {
       if (taskId === '') return
       await openDetailsTab()
@@ -103,7 +80,6 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       const cancelResultsBefore = countInTranscript(await transcriptText(), '結果')
       await composer.fill('[e2e:cancel-schedule] ' + taskId)
       await composer.press('Enter')
-      // Poll echo/result deltas before waitIdle (false-idle guard).
       await expect
         .poll(
           async () =>
@@ -137,12 +113,10 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
     }
 
     try {
-      // Serial runs can include scenario 67's reservation, so isolate this token.
       await expect(panel).toBeVisible()
       await openToolsTab()
       await expect(schedule).toBeChecked()
       await setConfirmation(toolsPanel, 'allow')
-      // Autosave: no save button in the tools panel (§7).
       await expect(toolsPanel.getByRole('button', { name: '保存' })).toHaveCount(0)
       await openDetailsTab()
       await expect(panel.getByRole('heading', { name: 'アクティビティ' })).toBeVisible()
@@ -150,7 +124,6 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       const reservationBaselineText = await panelText()
       expect(reservationBaselineText.includes(TOKEN)).toBe(false)
 
-      // 2. Send '[e2e:schedule60] SCHED86TOKEN scheduled probe instruction' from Kodama (delay_seconds exactly 60, the schema minimum - packages/agents/src/tools/scheduled-tasks.ts:43). Poll pill delta, waitIdle, expand the schedule_task tool row, parse the reservation task_id from the 結果 JSON (generator verifies the id field name from the observed row; insertReservation returns the ScheduledTask JSON, scheduling.service.ts/agent.ts:692). Open 詳細 > 予約 and poll for the SCHED86TOKEN row plus 次回の実行.
       const pillsBefore = await userPillCount(page, TOKEN)
       const echoesBefore = countInTranscript(
         await transcriptText(),
@@ -159,8 +132,6 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       const resultsBefore = countInTranscript(await transcriptText(), '結果')
       await composer.fill(MESSAGE)
       await composer.press('Enter')
-      // Poll pill/echo/result deltas before waitIdle (false-idle guard).
-      // Policy 許可： no approval card is expected for schedule_task (§7).
       await expect
         .poll(async () => (await userPillCount(page, TOKEN)) - pillsBefore, {
           timeout: 30_000,
@@ -186,9 +157,6 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
         page.locator('[data-slot="approval-request"]').filter({ hasText: 'schedule_task' }),
       ).toHaveCount(0)
       expect(await userPillCount(page, TOKEN)).toBe(pillsBefore + 1)
-      // Tool row completes with 結果 JSON. The row is a native <details> closed by
-      // default, so 結果 is hidden until the summary is expanded; parse the id
-      // only after 結果 (the collapsed summary carries a truncated id).
       const scheduleRow = transcript.locator('details').filter({ hasText: 'schedule_task' }).last()
       await expect(scheduleRow).toBeVisible()
       await scheduleRow.locator('summary').first().click()
@@ -218,7 +186,6 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
         })
         .toBe(true)
       await expect(panel.getByText(INSTRUCTION).first()).toBeVisible()
-      // Rule line (67 parity, generator-verified): '{M/D HH:mm} に1回'.
       await expect
         .poll(async () => /\d{1,2}\/\d{1,2} \d{2}:\d{2} に1回/.test(await panelText()), {
           timeout: 30_000,
@@ -229,10 +196,6 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       await expect(panel.getByText('予約はありません')).toHaveCount(0)
       await expect(panel.getByText('· 停止中')).toHaveCount(0)
 
-      // 3. Poll up to 240s (expect.poll, 5s intervals; at least one page reload mid-window is allowed to force operations refresh, but prefer live arrival) for the scheduled transcript kind, then waitIdle.
-      // No further Kodama messages during this window (polls only): a 'new'
-      // session-mode scheduled run defers while the agent is busy, which would
-      // distort the nominal time. Presence/format only — never the exact instant.
       await expect
         .poll(async () => /予約で起動 · \d{2}:\d{2}/.test(await transcriptText()), {
           timeout: 240_000,
@@ -241,8 +204,6 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
         .toBe(true)
       await waitIdle(page)
       await expect(transcript.getByText(/予約で起動 · \d{2}:\d{2}/).first()).toBeVisible()
-      // The scheduled reply is the fake echo of scheduledDraft: it embeds both
-      // the parsed task id and SCHED86TOKEN, and appears exactly once.
       const scheduledAssistant = transcript
         .locator('[data-role="assistant"]')
         .filter({ hasText: TOKEN })
@@ -252,12 +213,7 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
         .toBe(1)
       await expect(scheduledAssistant.first()).toBeVisible()
       await expect(scheduledAssistant.first()).toContainText(TOKEN)
-      // Scheduled entries render as the scheduled kind, not a user pill: the
-      // SCHED86TOKEN user-pill delta versus the pre-send baseline stays 0 in
-      // the scheduled transcript (generator-verified in-session).
       expect(await userPillCount(page, TOKEN)).toBe(pillsBefore)
-      // One reload to force the operations refresh, then re-verify the fired
-      // state (silent success: no new activity row, reservation row gone).
       await page.reload()
       await waitTranscriptLoaded(page)
       await waitIdle(page)
@@ -285,18 +241,13 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
-      // Cancel before restoring confirmation so cleanup cannot leave a pending approval.
       try {
         await cancelReservationIfStillPresent()
-      } catch {
-        // Best-effort cancel only; the original failure stays the signal.
-      }
+      } catch {}
       try {
         await openToolsTab()
         await setConfirmation(toolsPanel, 'standard')
-      } catch {
-        // Best-effort restore only; the original failure stays the signal.
-      }
+      } catch {}
       await fakeControl({ delayMs: 0 }).catch(() => {})
     }
   })

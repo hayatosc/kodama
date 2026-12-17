@@ -1,9 +1,3 @@
-/**
- * Checks the repair of Markdown cut off mid-stream and how far it settles.
- *
- * @module
- */
-
 import { describe, expect, test } from 'vite-plus/test'
 import { repair, settle } from './repair.js'
 

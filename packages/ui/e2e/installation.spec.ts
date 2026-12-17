@@ -1,12 +1,3 @@
-/**
- * Browser end-to-end: a fresh installation in a real Chromium — register a provider credential
- * through the settings screen, create the first agent, send a chat message and see the answer,
- * pause/resume from settings, and (against the fake provider) queue follow-ups, stop a run, and
- * fail a turn with a queued follow-up behind it. With `KODAMA_E2E_OPENAI_KEY` set the chat uses
- * the real OpenAI API; otherwise the local fake provider answers.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   createFirstAgent,
@@ -20,7 +11,6 @@ import {
 } from './boot.ts'
 
 const FAKE_KEY = 'sk-fake-e2e-key-0123456789'
-/** A real OpenAI API key from the environment (`op read`); absent means the fake provider. */
 const REAL_KEY = process.env.KODAMA_E2E_OPENAI_KEY
 const MESSAGE = 'こんにちは、ブラウザE2Eテストです'
 
@@ -198,7 +188,6 @@ test.describe.serial('installationから最初のメッセージまで', () => {
     test.skip(!!REAL_KEY, 'fake provider only')
     await fakeControl({ reset: true, hold: true })
     try {
-      // The transcript already holds the intentional 401 from the previous test.
       const apiErrorsBefore = await page.getByText(/OpenAI API error/).count()
       const composer = page.getByLabel(/にメッセージ/)
       await composer.fill('止めるメッセージ')

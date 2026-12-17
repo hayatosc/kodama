@@ -1,9 +1,7 @@
-/** Trusted approval notices retain the original input scope only for the reviewed mutation. @module */
 import type { Context } from '@earendil-works/chord/context'
 import type { EntryId, EntryRecord, Harness } from '@earendil-works/pi-durable'
 import { readInputEntries } from './runtime/inputs.ts'
 
-/** Identify a single host-stamped resume, never model text or a mixed-origin run. */
 export function approvalNotice(inputs: readonly EntryRecord[] | undefined) {
   const entry = inputs?.[0]
   const data = entry?.data
@@ -21,14 +19,12 @@ export function approvalNotice(inputs: readonly EntryRecord[] | undefined) {
   return { approvalId: data.approvalId, entryId: entry.id }
 }
 
-/** The permission wrapper passes this capability only to the exact matched invocation. */
 export interface MutationResume {
   entryId: EntryId
   inputEntries: string
   archivedEntry?: (id: EntryId) => Promise<EntryRecord | undefined>
 }
 
-/** Use the original adopted entries, without promoting events or resetting hop limits. */
 export async function mutationInputs(
   harness: Harness,
   context: Context,

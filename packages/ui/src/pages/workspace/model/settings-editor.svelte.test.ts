@@ -1,4 +1,3 @@
-/** Concurrent edits, stale saves and explicit conflict recovery. @module */
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test'
 import { createSettingsEditor } from './settings-editor.svelte.js'
 

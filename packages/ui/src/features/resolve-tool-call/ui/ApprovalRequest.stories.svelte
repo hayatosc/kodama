@@ -5,7 +5,6 @@
 
   const noop = () => {}
 
-  /** A request to make an agent, with what it would get in the reason. */
   const createAgentCall = {
     ...pendingApproval,
     approvalId: 'approval-create',

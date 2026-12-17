@@ -1,11 +1,3 @@
-/**
- * Deterministic running-reload (§5/§9/§10.6): reloading the page mid-run restores the
- * placed message exactly once, the in-flight call completes exactly once, and no
- * connection-error screen or duplicate placement appears. Standalone under
- * playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -38,7 +30,6 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
   test('Deterministic running-reload restores exactly once', async () => {
     const composer = page.getByLabel(/にメッセージ/)
     try {
-      // 1. Fresh seeded stack. Set delayMs 8000, send token RELOAD22, poll isRunning=true, then page.reload() while still running.
       const callsBefore = (await fakeState()).calls.length
       await fakeControl({ delayMs: 8000 })
       await composer.click()
@@ -54,7 +45,6 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
         .toBe(1)
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
 
-      // 2. Poll waitIdle (reset delayMs 0 after reload in finally-safe order), then count echo inside transcript only and inspect fakeState.
       await fakeControl({ delayMs: 0 })
       await waitIdle(page)
       expect(await userPillCount(page, TOKEN)).toBe(1)
@@ -71,7 +61,5 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       await fakeControl({ delayMs: 0 })
       await waitIdle(page).catch(() => {})
     }
-
-    // 3. Check failure conditions: pill duplicated/lost after reload, echo duplicated, a second provider call for the same placement, or a connection-error screen — covered by the steps above.
   })
 })

@@ -1,14 +1,3 @@
-/**
- * Splits Markdown into blocks, so a streaming reply re-renders only the block still growing.
- * Ported from Streamdown 2.8.1 (`parseMarkdownIntoBlocks`, Apache-2.0, see `LICENSE` here): marked's
- * block lexer cuts the text, then blocks that only make sense together are joined again (an HTML
- * element spread over several tokens, a `$$` math block, the blank lines after a block). While
- * the text only grows, the blocks before the last blank line are kept and only the rest is lexed
- * again.
- *
- * @module
- */
-
 import { Lexer, type Token, type Tokens } from 'marked'
 
 const LINK_DEFINITION = /^ {0,3}\[[^\]]+\]:/m
@@ -18,7 +7,6 @@ const OPENING_FENCE = /^[ \t]{0,3}(`{3,}|~{3,})/
 const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 const TABLE_DELIMITER_ROW = /^\|?[ \t]*:?-{1,}:?[ \t]*(\|[ \t]*:?-{1,}:?[ \t]*)*\|?$/
 
-/** Elements with no closing tag, which never hold the blocks after them. */
 const VOID_TAGS = new Set([
   'area',
   'base',
@@ -36,10 +24,8 @@ const VOID_TAGS = new Set([
   'wbr',
 ])
 
-/** A search over the last text, so a text that only grew is searched from near its old end. */
 type Scan = { input: string; found: boolean }
 
-/** The last split, with how many of its leading blocks were found again in the text after it. */
 type Split = {
   input: string
   blocks: readonly string[]
@@ -58,7 +44,6 @@ function grew(previous: Scan | undefined, input: string): previous is Scan {
   )
 }
 
-/** Whether the text defines a link reference (`[label]: url`), searched from the last `]`. */
 function hasLinkDefinition(input: string): boolean {
   const previous = linkScan
   let found: boolean
@@ -87,7 +72,6 @@ function pattern(cache: Map<string, RegExp>, tag: string, source: string): RegEx
   return created
 }
 
-/** How many elements named `tag` open in `text`, leaving out void and self-closed ones. */
 function countOpenTags(text: string, tag: string): number {
   const name = tag.toLowerCase()
   if (VOID_TAGS.has(name)) return 0
@@ -95,13 +79,11 @@ function countOpenTags(text: string, tag: string): number {
   return matches?.filter((match) => !match.trimEnd().endsWith('/>')).length ?? 0
 }
 
-/** How many elements named `tag` close in `text`. */
 function countCloseTags(text: string, tag: string): number {
   const name = tag.toLowerCase()
   return text.match(pattern(closeTagPatterns, name, `</${name}(?=[\\s>])[^>]*>`))?.length ?? 0
 }
 
-/** How many `$$` math delimiters the text holds. */
 function countMathDelimiters(text: string): number {
   let count = 0
   for (let index = 0; index < text.length - 1; index += 1) {
@@ -121,15 +103,10 @@ function lex(markdown: string): { tokens: Token[]; hasLinkDefinitions: boolean }
   }
 }
 
-/**
- * A copy of a slice that does not keep the whole text it was cut from alive, as Streamdown does:
- * a slice of a long reply would otherwise hold every earlier version of it in memory.
- */
 function detach(text: string): string {
   return ` ${text}`.slice(1)
 }
 
-/** Joins the tokens into blocks: open HTML elements and `$$` math keep what follows. */
 function joinTokens(tokens: readonly Token[]): string[] {
   const blocks: string[] = []
   const openTags: string[] = []
@@ -166,7 +143,6 @@ function joinTokens(tokens: readonly Token[]): string[] {
   return blocks
 }
 
-/** The blocks before the last blank line but one, which more text cannot change. */
 function settledCount(blocks: readonly string[]): number {
   for (let index = blocks.length - 3; index >= 0; index -= 1) {
     if (blocks[index]?.endsWith('\n\n')) return index + 1
@@ -174,7 +150,6 @@ function settledCount(blocks: readonly string[]): number {
   return 0
 }
 
-/** The split of a text that grew from the last one, or nothing when it must be split anew. */
 function extend(previous: Split, input: string): Split | undefined {
   if (
     input.length <= previous.input.length ||
@@ -208,11 +183,6 @@ function extend(previous: Split, input: string): Split | undefined {
   }
 }
 
-/**
- * The Markdown cut into blocks that render on their own. A text with footnotes stays whole, since
- * a footnote and the text citing it must be rendered together, and so does one with link
- * definitions. The result of the last call is reused while the text only grows.
- */
 export function parseMarkdownIntoBlocks(markdown: string): readonly string[] {
   if (markdown.includes('[^')) return [markdown]
   const input = markdown.includes('\r') ? markdown.replace(LINE_BREAKS, '\n') : markdown
@@ -231,7 +201,6 @@ export function parseMarkdownIntoBlocks(markdown: string): readonly string[] {
   return split.blocks
 }
 
-/** Only the last token can still grow. Container child tokens have their quote/list markers removed. */
 function trailingFence(token: Token | undefined): string | undefined {
   if (token?.type === 'blockquote') return trailingFence(token.tokens?.at(-1))
   if (token?.type === 'list') {
@@ -241,7 +210,6 @@ function trailingFence(token: Token | undefined): string | undefined {
   return token?.type === 'code' && token.codeBlockStyle !== 'indented' ? token.raw : undefined
 }
 
-/** Whether the block ends inside a code fence that has not closed yet. */
 export function hasIncompleteCodeFence(block: string): boolean {
   if (!block.includes('```') && !block.includes('~~~')) return false
   const raw = trailingFence(lex(block.replace(LINE_BREAKS, '\n')).tokens.at(-1))
@@ -252,7 +220,6 @@ export function hasIncompleteCodeFence(block: string): boolean {
   return !body.some((line) => CLOSING_FENCE.exec(line)?.[1]?.startsWith(opening))
 }
 
-/** Whether the block holds a table, found by its delimiter row (`| --- | :-: |`). */
 export function hasTable(block: string): boolean {
   return block.split('\n').some((line) => {
     const trimmed = line.trim()

@@ -1,10 +1,3 @@
-/**
- * Checks the live workspace: rows follow their agents' events, letters fly for contacts, and the
- * queue shows the follow-ups this screen sent.
- *
- * @module
- */
-
 import { describe, expect, test, vi } from 'vite-plus/test'
 import { assistantEntry, block, event, eventEntry, toolResultEntry } from '#testing/events.js'
 import { agents, ids } from '#testing/workspace.js'
@@ -230,7 +223,7 @@ describe('createLiveWorkspace', () => {
     const agent = ids.kodama
     const first = live.labelOnAck(agent, 'ack first')
     first(5)
-    live.dispatch(agent, event.inbox(4)) // Older stream delivery does not lose the pending label.
+    live.dispatch(agent, event.inbox(4))
     live.dispatch(agent, event.inbox(5))
     expect(live.queue(agent)[0]?.text).toBe('ack first')
     const late = live.labelOnAck(agent, 'event first')
@@ -248,7 +241,6 @@ describe('createLiveWorkspace', () => {
     live.dispatch(agent, event.inbox(8))
     live.dispatch(agent, event.inbox())
     removed(8)
-    // Reintroduce IDs to probe the cache: no private text should be recoverable.
     live.dispatch(agent, event.inbox(5, 6, 7, 8))
     expect(live.queue(agent).map((m) => m.text)).toEqual(Array(4).fill('メッセージ（本文なし）'))
     live.dispose()

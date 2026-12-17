@@ -1,16 +1,3 @@
-/**
- * Agent JSON versions (§8.1): 設定（JSON） starts pristine at バージョン 1 with both save
- * buttons disabled and a single 手動/create history row. Memo-only edits enable neither
- * button; a keyboard-appended trailing space enables them, and 読み込み直す (exploratory,
- * SPEC §12 S16/D1) is checked only through §10 invariants. A keyboard edit of the
- * description field saves as バージョン 2 with the memo in history, and the exploratory
- * この内容に戻す rollback (SPEC §12 S17) is likewise invariant-only. The original JSON
- * (captured before any edit) is restored as a new version in finally, polling
- * applied/latest parity, so later serial scenarios see seeded config semantics.
- * Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import { ensureWorkspace, fakeControl, waitIdle, waitTranscriptLoaded } from '../../boot.ts'
 
@@ -43,8 +30,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
   test('Agent JSON new version, history, rollback/discard exploratory', async () => {
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsNav = page.getByRole('navigation', { name: '設定の項目' })
-    // The settings dialog is identified by the settings nav it contains; other dialogs
-    // (hidden alertdialogs) may linger in the DOM, so visibility is asserted, not detachment.
     const settingsDialog = page
       .locator('dialog')
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
@@ -55,8 +40,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       name: '新しいバージョンとして保存',
       exact: true,
     })
-    // .first(): the discard confirm's Action button shares the 読み込み直す name and may
-    // still be mounted during its exit transition on the second click.
     const reloadButton = settingsDialog
       .getByRole('button', {
         name: '読み込み直す',
@@ -77,8 +60,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       const match = /バージョン (\d+)/.exec(text)
       return match?.[1] === undefined ? 0 : Number(match[1])
     }
-    // Invariant-only consistency: heading version == applied == latest (whatever the
-    // current version number is after an exploratory rollback). Poll, never sleep.
     const expectVersionConsistent = async (): Promise<void> => {
       await expect
         .poll(
@@ -109,25 +90,14 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       }
     }
 
-    // Captured in step 1, before any edit; the finally restore saves this exact text
-    // back as a new version so later serial scenarios see seeded config semantics.
     let originalJson = ''
 
-    // Restore the captured original JSON as a new version in finally and poll
-    // applied/latest. Unlike the probe edits (keyboard only, never fill-replace in
-    // steps 2-3), this restore writes the captured original back; when the applied
-    // config already is the original (e.g. after the exploratory rollback observed in
-    // step 4), the save button is pristine-disabled, so a trailing space is appended
-    // via keyboard to dirty the editor while keeping the parsed content identical.
     const restoreOriginalAsNewVersion = async (): Promise<void> => {
       if (originalJson === '') return
       if (!(await settingsDialog.isVisible().catch(() => false))) {
         await settingsButton.click()
         await expect(settingsDialog).toBeVisible({ timeout: 30_000 })
       }
-      // Dismiss a pending exploratory rollback confirmation first, if one is showing:
-      // cancelling here only protects the finally restore, it asserts nothing about
-      // whether a confirmation should exist (SPEC §12 S17, see step 4 divergence note).
       const visibleAlert = page.locator('[role="alertdialog"]:visible')
       if ((await visibleAlert.count().catch(() => 0)) > 0) {
         await page.keyboard.press('Escape').catch(() => {})
@@ -145,8 +115,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       if (currentJson !== originalJson) {
         await jsonBox.fill(originalJson)
       }
-      // Editor now holds the original text. If that is also the applied text the save
-      // button stays disabled (pristine), so dirty it with a trailing space via keyboard.
       let pristine = false
       try {
         await expect(saveButton).toBeDisabled({ timeout: 3_000 })
@@ -162,8 +130,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await memoBox.fill(MEMO_RESTORE)
       await expect(saveButton).toBeEnabled({ timeout: 30_000 })
       await saveButton.click()
-      // Poll applied/latest instead of sleeping: a newer heading version, parity, the
-      // canonical original JSON back in the editor, and the restore memo in history.
       await expect
         .poll(async () => headingVersion(), { timeout: 30_000, intervals: [250] })
         .toBeGreaterThan(beforeVersion)
@@ -179,14 +145,11 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
     }
 
     try {
-      // 1. Fresh seeded stack. Open agent detail for Kodama. Inspect 設定（JSON） card and region バージョン履歴.
       await settingsButton.click()
       await expect(settingsDialog).toBeVisible()
       await settingsNav.getByRole('button', { name: 'エージェント', exact: true }).click()
       await expect(agentsRegion).toBeVisible()
       await agentsRegion.getByRole('link', { name: 'Kodama', exact: true }).click()
-      // Shared serial runs bump the version before this file (21/25/29/30 saves):
-      // capture whatever the current version is instead of assuming the seeded 1.
       await expect
         .poll(async () => headingVersion(), { timeout: 30_000, intervals: [250] })
         .toBeGreaterThan(0)
@@ -200,7 +163,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await expect(memoBox).toHaveValue('')
       await expect(saveButton).toBeDisabled()
       await expect(reloadButton).toBeDisabled()
-      // Capture the original JSON text before edits for restore (and sanity-check it).
       originalJson = await jsonBox.inputValue()
       expect(originalJson).toContain('"description": "General-purpose assistant."')
       expect(jsonParses(originalJson)).toBe(true)
@@ -215,18 +177,13 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await expect(createRow.getByRole('cell').nth(0)).toHaveText('1')
       await expect(createRow.getByRole('cell').nth(2)).toHaveText('手動')
       await expect(createRow.getByRole('cell').nth(3)).toHaveText('create')
-      // Empty 戻す cell only when version 1 is still current (fresh stack); in shared
-      // serial runs newer versions exist and the create row legitimately has 戻す.
       if (initialVersion === 1) {
         await expect(createRow.getByRole('cell').nth(4)).toHaveText('')
       }
 
-      // 2. Edit only メモ (probe text): both save buttons stay disabled. Then dirty the JSON (append a space via keyboard at end of text — never fill-replace the whole JSON), observe buttons enable, click 読み込み直す.
       await memoBox.fill(MEMO_PROBE)
-      // Memo-only edits do not enable save buttons (plan observation).
       await expect(saveButton).toBeDisabled()
       await expect(reloadButton).toBeDisabled()
-      // Keyboard-only dirtying: focus the JSON, jump to the end, append one space.
       await jsonBox.click()
       await page.keyboard.press('Control+End')
       await page.keyboard.press(' ')
@@ -236,8 +193,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await expect(saveButton).toBeEnabled()
       await expect(reloadButton).toBeEnabled()
       await reloadButton.click()
-      // D1 fixed: reloading over unsaved edits asks first. Cancel keeps the draft;
-      // confirming discards it (JSON restored, memo cleared, buttons disabled again).
       const discardDialog = page
         .getByRole('alertdialog')
         .filter({ hasText: '編集中の内容を破棄して読み込み直しますか？' })
@@ -262,10 +217,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await expect(reloadButton).toBeDisabled()
       expect(pageErrors).toEqual([])
 
-      // 3. Make a real JSON change (description field), set メモ to a unique note, click 新しいバージョンとして保存, poll heading/history.
-      // Deterministic edit: substring-replace the captured JSON text and refill. The
-      // earlier keyboard-from-end edit (ArrowUp x5) is wrap-dependent and landed in
-      // toolPolicy under shared-run textarea metrics (observed in the full serial run).
       expect(originalJson).toContain('"description": "General-purpose assistant."')
       await jsonBox.fill(
         originalJson.replace(
@@ -279,7 +230,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await memoBox.fill(MEMO_DESC)
       await expect(saveButton).toBeEnabled()
       await saveButton.click()
-      // Poll heading/history (never a fixed sleep) for the new version.
       await expect(headingFor(initialVersion + 1)).toBeVisible({ timeout: 30_000 })
       await expect(appliedParagraph).toHaveText(
         '適用済み ' + String(initialVersion + 1) + ' / 最新 ' + String(initialVersion + 1),
@@ -292,19 +242,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await expect(descRow.getByRole('cell').nth(4)).toHaveText('')
       await expect(saveButton).toBeDisabled()
       await expect(reloadButton).toBeDisabled()
-      // さらに読み込む paging appears only when older versions exceed one page; with both
-      // versions visible above there is no paging control yet.
-      // さらに読み込む paging depends on shared-stack history length (earlier serial
-      // files save versions too), so its presence/absence is not asserted here.
 
-      // 4. Exploratory: click この内容に戻す on version 1 row if present.
-      // Generator-session observation (divergence, SPEC §12 S17 — never encode as
-      // expected): clicking it showed NO confirmation and immediately created a new
-      // version (rollback to version 1) with applied/latest advancing together and a
-      // バージョン {N} を保存しました toast. Below are §10 invariants plus
-      // applied/latest consistency only: no pageerror, heading/applied/latest agree on
-      // one version number, the editor JSON still parses, and both buttons are disabled.
-      // No assertion is made that a version was (or was not) created without confirmation.
       const version1Rollback = historyRegion
         .getByRole('row')
         .filter({ hasText: 'create' })
@@ -320,13 +258,8 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       expect(pageErrors).toEqual([])
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
 
-      // 5. Check failure conditions: pristine card enables save, saved version/history row absent after poll, restored-original version not applied, or §10 invariants break — covered above; the restored-original version is applied by the finally restore below and polled there.
       expect(pageErrors).toEqual([])
     } finally {
-      // Restore the captured original JSON as a new version in finally (polling
-      // applied/latest inside), close settings with Escape, and reset the fake delay,
-      // so later serial scenarios see seeded config semantics regardless of whether
-      // the exploratory steps above saved, rolled back, or failed mid-edit.
       await restoreOriginalAsNewVersion().catch(() => {})
       if (await settingsDialog.isVisible().catch(() => false)) {
         await page.keyboard.press('Escape').catch(() => {})

@@ -2,7 +2,6 @@
   import { defineMeta } from '@storybook/addon-svelte-csf'
   import Workspace from './Workspace.svelte'
 
-  /** Storybook viewports at the three widths the screen is drawn for. */
   const viewports = {
     desktop: { name: 'Desktop', styles: { width: '1440px', height: '900px' }, type: 'desktop' },
     tablet: { name: 'Tablet', styles: { width: '1100px', height: '820px' }, type: 'tablet' },
@@ -57,7 +56,6 @@
   import Transcript from './Transcript.svelte'
   import type { AgentEvent, DeferredCallView } from '@kodama/agents/protocol'
 
-  /** The registry; pausing an agent changes its row, as `listAgents` would report. */
   let registry = $state(registryRows.map((row) => ({ ...row, avatar: { ...row.avatar } })))
   const live = createLiveWorkspace(() => registry)
   onDestroy(() => live.dispose())
@@ -67,13 +65,11 @@
   let provider = $state('anthropic')
   let model = $state('claude-sonnet-5-5')
   let agentTools = $state(tools.map((tool) => ({ ...tool })))
-  /** Deferred calls by agent: each conversation shows only its own agent's. */
   let approvals: Record<string, DeferredCallView[]> = $state({})
 
   let nextEntry = 100
   let nextSubmission = 10
 
-  /** Dispatches one event from an agent's stream. */
   function emit(agentId: string, item: AgentEvent): void {
     live.dispatch(agentId, item)
   }
@@ -83,7 +79,6 @@
       setTimeout(resolve, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : ms),
     )
 
-  /** Streams text into a reply as `message_update` text deltas. */
   async function write(agentId: string, text: string): Promise<void> {
     emit(agentId, event.messageStart())
     for (const char of Array.from(text)) {
@@ -93,7 +88,6 @@
     emit(agentId, event.messageEnd(assistantEntry(nextEntry++, [block.text(text)])))
   }
 
-  /** The main agent's conversation so far, as a snapshot when the screen attaches. */
   function seed(): void {
     live.dispatch(
       ids.kodama,
@@ -131,16 +125,13 @@
   }
   seed()
 
-  /** Starts a run on the main agent unless one is going. */
   function ensureRun(): number {
     const submission = nextSubmission++
     if (!live.live(ids.kodama).running) emit(ids.kodama, event.runStart(submission))
     return submission
   }
 
-  /** Each control is one real sequence of events. */
   const actions = {
-    /** Typing while the agent runs, then Tab: a follow-up the agent holds behind the run. */
     async typing() {
       ensureRun()
       currentAgentId = ids.kodama
@@ -157,7 +148,6 @@
         event.inbox(...live.queue(ids.kodama).map((item) => item.submissionId), submission),
       )
     },
-    /** A tool call from start to result. */
     async tool() {
       ensureRun()
       const callId = `t${nextEntry}`
@@ -179,7 +169,6 @@
         ),
       )
     },
-    /** A reply written out, then the submission done and the run over. */
     async reply() {
       const submission = ensureRun()
       await write(
@@ -207,14 +196,12 @@
       emit(ids.kodama, event.runEnd(submission))
       emit(ids.kodama, event.inbox())
     },
-    /** The input ends without an answer. */
     async unanswered() {
       const submission = ensureRun()
       await wait(600)
       emit(ids.kodama, event.unanswered(submission, 'overflow'))
       emit(ids.kodama, event.runEnd(submission))
     },
-    /** Stop: `cancel` ends the agent's run and withdraws its queue. */
     async cancel(agentId: string = ids.kodama) {
       const submission = agentId === ids.kodama ? ensureRun() : nextSubmission++
       await wait(800)
@@ -222,7 +209,6 @@
       emit(agentId, event.runEnd(submission))
       emit(agentId, event.inbox())
     },
-    /** `contact_agent`: a letter to research, its run on the request, and the answer back. */
     async contact() {
       ensureRun()
       const callId = `c${nextEntry}`
@@ -257,7 +243,6 @@
         ),
       )
     },
-    /** A call deferred for approval: its policy is 確認. */
     async approval() {
       ensureRun()
       const callId = `x${nextEntry}`
@@ -290,7 +275,6 @@
         ],
       }
     },
-    /** A reservation wakes scheduler: it stretches, writes, and goes back to sleep. */
     async alarm() {
       const submission = nextSubmission++
       emit(ids.scheduler, event.runStart(submission))
@@ -300,7 +284,6 @@
       emit(ids.scheduler, event.done(submission, 1, nextEntry - 1))
       emit(ids.scheduler, event.runEnd(submission))
     },
-    /** Pausing or resuming writer changes its registry row; `listAgents` reports it. */
     async pause() {
       registry = registry.map((row) =>
         row.agentId === ids.writer
@@ -322,10 +305,6 @@
     },
   }
 
-  /**
-   * Plays the sequences in order once, as if the agents were working: no controls, since the
-   * screen has none. Stops when the story is left.
-   */
   function play(): () => void {
     let stopped = false
     void (async () => {

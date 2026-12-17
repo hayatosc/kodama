@@ -1,10 +1,3 @@
-/**
- * Path filter and command lock for the Quint CI manifest.
- *
- * The command list is the sequential job's argv. A change to samples, seeds,
- * or a historical invariant has to update this test on purpose.
- */
-
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,7 +8,6 @@ import { selectSpecs, specForPath } from './plan.mjs'
 import { changedFiles, commandArgs } from './run.mjs'
 import { specs } from './specs.mjs'
 
-/** @type {Record<string, string[][]>} */
 const commands = {
   'oauth-scope': [
     ['typecheck', 'tools/formal/oauth-scope/scope.qnt'],

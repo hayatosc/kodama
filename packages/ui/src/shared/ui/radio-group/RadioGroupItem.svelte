@@ -27,10 +27,6 @@
   )
 </script>
 
-<!--
-  A native radio with the checkbox's look, round, with a dot drawn as its ::before. Put it before
-  its label, or in a horizontal Field, which links the label and description to it.
--->
 <input
   bind:this={ref}
   type="radio"

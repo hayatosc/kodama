@@ -1,9 +1,3 @@
-/**
- * Working memory tools expose effective records, not superseded shared policies, and limit how
- * much one turn may ask to remember.
- *
- * @module
- */
 import { awaitWithContext, BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { Harness } from '@earendil-works/pi-durable'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -28,7 +22,6 @@ import * as checkpoints from '../../memory/store/tasks.repository.ts'
 import { memoryRevisions } from '../../memory/store/records.repository.ts'
 import * as working from './working.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
@@ -130,7 +123,6 @@ describe('working memory search', () => {
   })
 })
 
-/** Answer the next turn with `calls`, one per model request, then plain text. */
 function scriptedTurn(calls: readonly ToolCall[]) {
   return mockModel({
     usage: () => 5,
@@ -237,7 +229,6 @@ describe('working memory tools', () => {
           execute: async (input, api, context) => {
             await tool.execute(input, api, context)
             committed.resolve(await harness())
-            // D1 has committed and the approval is consumed, but Pi has no tool result yet.
             return awaitWithContext(Promise.withResolvers<never>().promise, context)
           },
         }
@@ -272,7 +263,6 @@ describe('working memory tools', () => {
       expect(replay).toContain(`"status":"${status}"`)
       expect(replay).toContain('"replayed":true')
       expect(replay).toContain(status === 'applied' ? `${agentId}/${args.slug}` : 'no_task')
-      // The next Pi task has identical arguments but no receipt and no unconsumed approval.
       expect(writes).toHaveBeenCalledTimes(1)
       expect((await exports.default.deferredCalls(agentId)).map((row) => row.state).sort()).toEqual(
         ['consumed', 'pending'],

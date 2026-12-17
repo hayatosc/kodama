@@ -14,7 +14,6 @@ test('Grouped capabilities, confirmation and memory preferences survive reload',
   const web = panel.getByRole('switch', { name: 'ウェブ検索・閲覧' })
   const standard = panel.getByRole('radio', { name: '重要な操作のみ確認する' })
   const ask = panel.getByRole('radio', { name: '毎回確認する' })
-  // Sending waits for the settings write and the worker's applied version.
   async function persist(marker: string) {
     const before = await userPillCount(page, marker)
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ' })

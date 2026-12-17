@@ -1,10 +1,3 @@
-/**
- * Reading archived segments back from R2: entries, byte ranges, and index files.
- *
- * @see docs/memory.md — Archive index
- *
- * @module
- */
 import * as v from 'valibot'
 import { isRecord } from '../../lib/record.ts'
 import { entryText } from '../transcript.ts'
@@ -15,7 +8,6 @@ import { isEntryRecord } from './segment.ts'
 import type { Chunk } from './segment.ts'
 import type { EntryRecord } from '@earendil-works/pi-durable'
 
-/** One archived entry: its ID and the record JSON as Pi stored it. */
 interface ArchivedEntry {
   id: number
   entry: EntryRecord | undefined
@@ -33,11 +25,6 @@ function parseLines(text: string): ArchivedEntry[] {
     })
 }
 
-/**
- * A segment's entries, or only those in a byte range of its `.jsonl` object.
- *
- * @throws When the segment's entries are missing from R2.
- */
 export async function readSegment(
   bucket: R2Bucket,
   prefix: string,
@@ -53,7 +40,6 @@ export async function readSegment(
   return parseLines(await object.text())
 }
 
-/** Read an exact Pi record, including non-text events omitted from the archive search index. */
 export async function archivedEntryById(
   db: MemoryDb,
   bucket: R2Bucket,
@@ -77,8 +63,6 @@ export async function archivedEntryById(
   return parseLines(pending).find((row) => row.id === id)?.entry
 }
 
-// Validate entries instead of using v.record, which drops words such as `constructor`.
-// Object.fromEntries defines own properties even for `__proto__`, preserving format-one indexes.
 const wordIndexSchema = v.pipe(
   v.custom<Record<string, unknown>>(isRecord),
   v.transform((words) => Object.entries(words)),
@@ -86,7 +70,6 @@ const wordIndexSchema = v.pipe(
   v.transform((entries) => Object.fromEntries(entries)),
 )
 
-/** The shape of a segment's `.index.json`. */
 export const indexSchema = v.object({
   format: v.number(),
   searchVersion: v.number(),
@@ -102,11 +85,6 @@ export const indexSchema = v.object({
   words: wordIndexSchema,
 })
 
-/**
- * Read and validate a JSON object, with its size.
- *
- * @returns Undefined when the object is missing or does not match `schema`.
- */
 export async function readJson<T>(
   bucket: R2Bucket,
   key: string,
@@ -119,14 +97,6 @@ export async function readJson<T>(
   return { value: v.parse(schema, parsed), bytes: object.size }
 }
 
-/**
- * Text entries of a segment after entry `after`, read through its index so only the byte ranges
- * of about `limit` entries are fetched.
- *
- * @returns The entries, and `through`: the last entry returned, or undefined once the segment has
- * no text left after `after`.
- * @throws When the segment's index or entries are missing.
- */
 export async function readArchivedText(
   bucket: R2Bucket,
   prefix: string,

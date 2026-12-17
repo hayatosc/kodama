@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props()
 </script>
 
-<!-- Fields in one column, farther apart than a label from its control. -->
 <div
   bind:this={ref}
   data-slot="field-group"

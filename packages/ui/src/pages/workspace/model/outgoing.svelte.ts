@@ -1,11 +1,3 @@
-/**
- * Sends the screen has made and the transcript has not caught up with yet. The list is raw state:
- * it is replaced, never mutated, and the view derives the bubbles from it. Streaming must not be
- * a dependency, or every token would rebuild the list.
- *
- * @module
- */
-
 import { isRecord } from '#shared/lib/record.js'
 import { UNLABELED_QUEUE_TEXT } from './live.svelte.js'
 import { reconcileRestored, settleSends, type OptimisticSend } from './transcript.js'
@@ -16,14 +8,12 @@ const STORAGE_KEY = 'kodama.outgoing'
 type UserItem = { kind: string; key: string; text?: string }
 type QueueRow = { submissionId: number }
 
-/** A negative id so an unacked follow-up can sit in the queue list without colliding. */
 export function localQueueId(requestId: string): number {
   let hash = 0
   for (const char of requestId) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0
   return hash < 0 ? hash : hash === 0 ? -1 : -hash
 }
 
-/** The queue the composer shows: local echoes first, without a second row for the same send. */
 export function shownQueue(
   server: readonly QueuedMessage[],
   echoes: readonly OptimisticSend[],
@@ -33,7 +23,6 @@ export function shownQueue(
       send.submissionId === undefined ||
       !server.some((row) => row.submissionId === send.submissionId),
   )
-  // An unlabeled server row is the same follow-up before its ack.
   let placeholders = extras.filter((send) => send.submissionId === undefined).length
   const labeled = server.filter((row) => {
     if (row.text !== UNLABELED_QUEUE_TEXT || placeholders === 0) return true
@@ -91,20 +80,13 @@ function sameSends(left: readonly OptimisticSend[], right: readonly OptimisticSe
   )
 }
 
-/** `session` marks a send made in this document. A refresh must not inherit it. */
 function writeStored(sends: readonly OptimisticSend[]): void {
   try {
     const stored = sends.map(({ session: _session, ...send }) => send)
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
-  } catch {
-    // Private mode, or a full store: the bubbles still last until this document unloads.
-  }
+  } catch {}
 }
 
-/**
- * The operator's in-flight sends. `all` is replaced as a whole (`$state.raw`), so a derived that
- * reads it updates when a send is added and not when a reply streams.
- */
 export function createOutgoing() {
   let sends = $state.raw<OptimisticSend[]>([])
 
@@ -117,16 +99,11 @@ export function createOutgoing() {
     get all(): readonly OptimisticSend[] {
       return sends
     },
-    /** Loads what the last document stored, without deciding yet whether each send landed. */
     load(): void {
       if (typeof sessionStorage === 'undefined') return
       const stored = readStored().map(({ session: _session, ...send }) => send)
       if (!sameSends(sends, stored)) commit(stored)
     },
-    /**
-     * After the first snapshot: drop what the transcript or queue already explains, and turn any
-     * other restored `sending` echo into a retry. Sends made in this document stay in flight.
-     */
     reconcile(
       agentId: string | undefined,
       items: readonly UserItem[],
@@ -144,7 +121,6 @@ export function createOutgoing() {
     remove(requestId: string): void {
       commit(sends.filter((send) => send.requestId !== requestId))
     },
-    /** Writes the list with this conversation's caught-up sends removed. */
     settle(
       agentId: string | undefined,
       items: readonly UserItem[],

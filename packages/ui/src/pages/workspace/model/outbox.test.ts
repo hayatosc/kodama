@@ -8,7 +8,6 @@ import {
   type SaveResult,
 } from './outbox.js'
 
-/** A promise and the functions that settle it. */
 function deferred<T>() {
   let resolve: (value: T) => void = () => {}
   let reject: (reason: unknown) => void = () => {}
@@ -96,7 +95,6 @@ describe('createSaveQueue', () => {
 describe('createApplyGate', () => {
   const agentId = '019abf00-0000-7000-8000-000000000001'
 
-  /** Successive reads of one agent's versions, the last repeating. */
   function registry(first: AppliedState, ...rest: AppliedState[]) {
     let reads = 0
     const states = [first, ...rest]
@@ -121,7 +119,6 @@ describe('createApplyGate', () => {
   test('checks fresh versions for the send target only', async () => {
     const versions = vi.fn(async (id: string) => {
       if (id !== agentId) throw new Error('unrelated agent')
-      // Another tab stored v2 after this page read 1/1.
       return { desiredVersion: 2, appliedVersion: 1 }
     })
     const gate = createApplyGate(versions, options)

@@ -1,9 +1,3 @@
-/**
- * MCP-purpose envelopes in the credential vault service, isolated from model-provider access.
- * Private management and live per-agent grants are distinct from server-bound token resolution.
- *
- * @module
- */
 import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
@@ -32,7 +26,6 @@ const binding = {
   access: v.pipe(token, v.regex(/^[\x21-\x7e]+$/u)),
   expiresAt: v.nullable(v.number()),
 }
-/** Payload validation is independent from Pi's provider credential decoder. */
 const mcpTokenSchema = v.variant('kind', [
   v.strictObject({ kind: v.literal('mcp_bearer'), ...binding }),
   v.strictObject({
@@ -49,7 +42,6 @@ const mcpTokenSchema = v.variant('kind', [
   }),
 ])
 
-/** Bind a client secret to its exact client and issuer inside the server-bound encrypted payload. */
 export function mcpClientSecretPayload(
   client: v.InferOutput<typeof mcpClientSchema>,
   secret: string,
@@ -57,13 +49,11 @@ export function mcpClientSecretPayload(
   return JSON.stringify({ client, secret })
 }
 
-/** Expired client secrets require explicit replacement, never automatic re-registration. */
 export function requireUnexpiredMcpClientSecret(expiresAt: number | null) {
   if (expiresAt !== null && expiresAt <= Date.now())
     throw new Error('mcp_client_registration_required')
 }
 
-/** Release a client secret only to the exact client recorded in the transaction or token envelope. */
 export async function mcpClientSecret(
   db: ManagementDb,
   kek: string,
@@ -90,7 +80,6 @@ export async function mcpClientSecret(
   return value.secret
 }
 
-/** Prepare an MCP envelope insert for an atomic workflow batch. Never return its row through RPC. */
 export async function mcpSecretInsert(
   db: ManagementDb,
   kek: string,
@@ -128,7 +117,6 @@ export async function mcpSecretInsert(
   }
 }
 
-/** Read a server-bound envelope with live revocation checks, never a provider row. */
 export async function mcpSecret(
   db: ManagementDb,
   kek: string,
@@ -158,7 +146,6 @@ export async function mcpSecret(
   return { row, secret }
 }
 
-/** Validate the live server binding before releasing a token; registration need not yet be enabled for discovery. */
 export async function mcpToken(
   db: ManagementDb,
   kek: string,
@@ -192,13 +179,11 @@ export async function mcpToken(
   return { row: stored.row, value, server }
 }
 
-/** Agent execution needs an active working agent and a live grant, not merely a config reference. */
 export async function mcpAgentGrant(db: ManagementDb, agentId: string, credentialId: string) {
   const granted = await findMcpAgentGrant(db, agentId, credentialId)
   if (!granted) throw new Error('mcp_assignment_revoked')
 }
 
-/** Register a fixed bearer token without granting it to any agent. */
 export async function putMcpBearer(
   db: ManagementDb,
   kek: string,

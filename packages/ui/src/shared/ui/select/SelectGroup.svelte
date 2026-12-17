@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLOptgroupAttributes, HTMLOptGroupElement> = $props()
 </script>
 
-<!-- An <optgroup>; its `label` is the group's heading. -->
 <optgroup
   bind:this={ref}
   data-slot="select-group"

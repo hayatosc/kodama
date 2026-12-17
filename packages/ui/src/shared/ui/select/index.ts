@@ -1,17 +1,6 @@
-/**
- * Select in the shape of shadcn-svelte's, built on the native customizable <select>.
- * For a searchable list, use the Combobox instead.
- *
- * @module
- */
-
 import Root from './Select.svelte'
 import Group from './SelectGroup.svelte'
 import Item from './SelectItem.svelte'
 import Separator from './SelectSeparator.svelte'
 
-/**
- * The parts of a native select: Root is the `<select>`, Item an `<option>`, Group an
- * `<optgroup>`, Separator an `<hr>`.
- */
 export { Root, Item, Group, Separator }

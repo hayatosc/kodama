@@ -17,22 +17,14 @@
     onchange,
     class: className,
   }: {
-    /** The chosen option's value; empty while nothing is chosen. */
     value?: string
-    /** Options with a `group` are listed under that heading, in the order the groups first appear. */
     options: readonly ComboboxOption[]
-    /** What is being chosen: the trigger's name, with its value, and the search field's. */
     label: string
-    /** Shown in the trigger while nothing is chosen. */
     placeholder?: string
-    /** `field` is outlined, for forms; `inline` has no outline, for a settings row's right edge. */
     variant?: 'field' | 'inline'
-    /** Monospaced values, such as model names. */
     mono?: boolean
     disabled?: boolean
-    /** Called with the new value when the user chooses an option. */
     onchange?: (value: string) => void
-    /** Classes for the trigger. */
     class?: string
   } = $props()
 
@@ -42,14 +34,11 @@
 
   let open = $state(false)
 
-  // Inside a Field or a settings row, the trigger takes the field's id, description, and invalid
-  // state.
   const field = getFieldState()
   const attributes = $derived(fieldControlAttributes(field, {}))
 
   const chosen = $derived(options.find((option) => option.value === value))
 
-  /** The options split by group, in the order each group first appears. */
   const groups = $derived.by(() => {
     const list: { name: string; items: ComboboxOption[] }[] = []
     for (const option of options) {
@@ -81,13 +70,6 @@
   })
 </script>
 
-<!--
-  A searchable select: a Popover holding a Command. The
-  trigger is named by the label and the current value together, so a screen reader says what is
-  being chosen and what is chosen now. Opening it focuses the search field; arrow keys move,
-  Enter chooses and closes, and Esc or a click outside closes it and returns focus to the
-  trigger. For a short list without search, use Select.
--->
 <span id={labelId} class="sr-only">{label}</span>
 <Popover.Root bind:open>
   <Popover.Trigger

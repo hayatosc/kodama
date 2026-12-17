@@ -1,11 +1,3 @@
-/**
- * The `AgentService` methods the UI Worker calls over its service binding, typed with the agents
- * package's protocol. The UI imports no agents code: this mirrors the RPC contract with
- * `import type` only (docs/agents.md — Management RPC, RPC contract).
- *
- * @module
- */
-
 import type {
   AgentCatalog,
   AgentStatus,
@@ -39,7 +31,6 @@ import type {
   UpdateConfigRequest,
 } from '@kodama/agents/protocol'
 
-/** The `AgentService` RPC methods the UI uses. */
 export interface AgentServiceRpc {
   listAgents(filter?: {
     kind?: 'working' | 'dedicated'
@@ -65,7 +56,6 @@ export interface AgentServiceRpc {
     request: ResolveDeferredCallRequest,
   ): Promise<ResolveDeferredCallResponse>
 
-  // Management (docs/agents.md — Management RPC, Lifecycle; docs/credentials.md)
   seed(): Promise<SeedResult>
   seedProviders(): Promise<string[]>
   renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary>
@@ -103,11 +93,8 @@ export interface AgentServiceRpc {
   checkConsistency(): Promise<ConsistencyReport>
 }
 
-/** The UI Worker's bindings and variables (wrangler.jsonc). It holds no D1 and no secret. */
 export interface UiEnv {
   AGENT_SERVICE: AgentServiceRpc
-  /** The Cloudflare Access team domain, such as `example.cloudflareaccess.com`. */
   ACCESS_TEAM_DOMAIN: string
-  /** The Access application's audience (AUD) tag. */
   ACCESS_AUD: string
 }

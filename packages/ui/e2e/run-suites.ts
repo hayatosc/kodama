@@ -1,10 +1,3 @@
-/**
- * Runs one or more browser e2e suites in order. Each suite selects its own stack and specs via
- * `KODAMA_E2E_SUITE` (see `playwright.config.ts`), so a comprehensive run is a sequence of
- * isolated Playwright invocations rather than one giant stack. Stops at the first failure.
- *
- * @module
- */
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

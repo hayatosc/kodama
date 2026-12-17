@@ -1,8 +1,3 @@
-/**
- * Skill writes, reads and retention preserve explicit user and memory-agent decisions.
- *
- * @module
- */
 import { uuidv7 } from '../../lib/uuid.ts'
 import { env, exports } from 'cloudflare:workers'
 import { runInDurableObject } from 'cloudflare:test'
@@ -41,7 +36,6 @@ import { jobOutcome } from './job-results.repository.ts'
 import { appliedResult } from './statements.repository.ts'
 import { newAgentId, seedOnce } from '../../testing/management.ts'
 
-// The memory agent needs the seeded installation and its credentials.
 beforeAll(seedOnce)
 
 const DAY = 24 * 60 * 60 * 1000
@@ -97,9 +91,7 @@ describe('writing skills', () => {
         { action: 'conflict', target: 'skill', targetId: key },
       ])
     }
-    while ((await purgeAgentMemoryBatch(db, agentId, 1)) > 0) {
-      /* drain bounded batches */
-    }
+    while ((await purgeAgentMemoryBatch(db, agentId, 1)) > 0) {}
     for (const { opId } of [missing, stale])
       expect(await listMemoryLedgerByOp(db, { opId })).toEqual([])
   })
@@ -179,7 +171,6 @@ describe('skills in a working agent', () => {
       expect((await storedSkills(memory)).map((row) => row.name)).toEqual(listed)
       const revisions = () => memoryRevisions(db, [`agent:${agentId}`])
       const old = await revisions()
-      // Equal recency: step-0 sorts before step-1 and takes the last visible slot.
       expect(await useSkill(db, agentId, 'step-0', 1_001)).toBe('Do it.')
       const promoted = await revisions()
       expect(promoted).not.toEqual(old)
@@ -190,7 +181,6 @@ describe('skills in a working agent', () => {
       expect(names).toContain('step-0')
       expect(names).not.toContain('step-1')
       expect(await readSkill(db, agentId, 'step-0')).toMatchObject({ revision: 1, useCount: 2 })
-      // The newer use commits while the older call is waiting to submit its batch.
       const batch = db.batch.bind(db)
       vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
         expect(await useSkill(db, agentId, 'step-0', 1_002)).toBe('Do it.')
@@ -205,7 +195,6 @@ describe('skills in a working agent', () => {
       expect(await revisions()).toEqual(promoted)
     })
 
-    // A use can be older than a subsequent body update. The later write must win the cutoff.
     const updated = await writeSkill(db, context(2_000), {
       ...skill(agentId, 'step-0', 'Updated procedure.'),
       revision: 1,

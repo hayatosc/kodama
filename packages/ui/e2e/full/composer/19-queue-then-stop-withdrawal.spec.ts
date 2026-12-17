@@ -1,11 +1,3 @@
-/**
- * Queue-then-stop withdrawal (§6/§9): a followUp queued with Tab while a turn runs is
- * withdrawn by 停止 — the queued text is never called or placed, the in-flight call
- * settles aborted/unanswered, and the next send works immediately. Verified against the
- * fake-provider call log. Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -42,7 +34,6 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
     const stopButton = page.getByRole('button', { name: '停止' })
     const queueGroup = page.locator('[aria-label="送信前のメッセージ"]')
     try {
-      // 1. Fresh seeded stack. Baseline fakeState calls length. Set delayMs 8000, send token STOP19A, poll isRunning=true, fill token STOP19B, press Tab, poll until sheet shows キュー 1 containing STOP19B.
       const callsBefore = (await fakeState()).calls.length
       await fakeControl({ delayMs: 8000 })
       await composer.click()
@@ -59,7 +50,6 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       expect(await userPillCount(page, TOKEN_A)).toBe(1)
       expect(await userPillCount(page, TOKEN_B)).toBe(0)
 
-      // 2. Click 停止, then reset delayMs 0 and waitIdle (poll isRunning=false).
       await stopButton.click()
       await fakeControl({ delayMs: 0 })
       await waitIdle(page)
@@ -77,14 +67,10 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       const callA = newCalls.find((c) => c.lastUserText === TOKEN_A)
       expect(callA?.aborted).toBe(true)
       expect(callA?.status).toBe('aborted')
-      // Withdrawn queued input must not resurface in any pre-send list (§6/§10.4).
       await expect(queueGroup.filter({ hasText: TOKEN_B })).toHaveCount(0)
 
-      // 3. Send a fresh token STOP19C, waitIdle.
       await composer.fill(TOKEN_C)
       await composer.press('Enter')
-      // Poll placement first: right after Enter the run has not started, so waitIdle alone
-      // can report a false idle before the pill is placed.
       await expect
         .poll(async () => userPillCount(page, TOKEN_C), { timeout: 30_000, intervals: [250] })
         .toBe(1)
@@ -100,7 +86,5 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       await fakeControl({ delayMs: 0 })
       await waitIdle(page).catch(() => {})
     }
-
-    // 4. Check failure conditions: B ever called/answered or pill after stop, A echo appearing, or withdrawn input returning to a list — covered by the steps above.
   })
 })

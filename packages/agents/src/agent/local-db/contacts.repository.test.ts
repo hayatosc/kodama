@@ -1,4 +1,3 @@
-/** Durable contact progress, first-terminal completion and explicit result retention. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
@@ -84,7 +83,6 @@ describe('sender contact store', () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
       const db = await openLocalDb(state.storage)
       const first = reserveContact(db, input(), 1000)
-      // Invalid notification timestamps fail after the producer update, proving transaction rollback.
       expect(() => settleContact(db, first.id, answer(), -1)).toThrow(
         'Invalid notification timestamp',
       )

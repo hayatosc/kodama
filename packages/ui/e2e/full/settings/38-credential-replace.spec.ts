@@ -1,14 +1,3 @@
-/**
- * Credential replace happy path (§8.2): filling a replacement probe key and submitting
- * opens the replace alertdialog (キャンセル focused); confirming with 置き換える leaves
- * exactly one 有効 openai row and a settings success toast, the secret is cleared and
- * never rendered (§10.7), and chat still echoes once because the fake provider ignores
- * key material. The seeded key is then restored through the same confirm flow so later
- * serial scenarios keep a working credential. Standalone under
- * playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -46,8 +35,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
   test('Credential replace happy path (confirm) and restore seeded key', async () => {
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsNav = page.getByRole('navigation', { name: '設定の項目' })
-    // The settings dialog is identified by the settings nav it contains; hidden alertdialogs
-    // may linger in the DOM, so alertdialog assertions use visibility, not detachment.
     const settingsDialog = page
       .locator('dialog')
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
@@ -61,8 +48,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
     const replaceDialog = page.getByRole('alertdialog').filter({ hasText: REPLACE_HEADING })
     const transcript = page.locator('[data-slot="transcript"]')
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
-    // Repeated identical success toasts can both be visible in fast serial runs, so toast
-    // text assertions always take .first() (never bare getByText uniqueness).
     const successToast = settingsDialog.getByText('認証情報を登録しました').first()
     let restored = false
 
@@ -80,7 +65,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       }
       await settingsNav.getByRole('button', { name: '認証情報', exact: true }).click()
       await expect(credentialsRegion).toBeVisible()
-      // Wait for the loaded list (seeded openai row, status 有効) before filling キー.
       await expect(openaiRow).toBeVisible()
       await expect(credentialsRegion.getByText('有効', { exact: true }).first()).toBeVisible()
     }
@@ -106,15 +90,12 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await replaceDialog.getByRole('button', { name: '置き換える', exact: true }).click()
       await expect(successToast).toBeVisible()
       await expectSingleValidOpenaiRow()
-      // A confirmed registration clears the form; the secret is write-only (§10.7).
       await expect(secretInput).toHaveValue('')
       expect(await page.locator('body').innerText()).not.toContain(key)
     }
     const sendAndEchoOnce = async (token: string): Promise<void> => {
       await composer.fill(token)
       await composer.press('Enter')
-      // Poll the pill before waitIdle: right after Enter the run may not be visible yet,
-      // so waitIdle alone could return on a false idle.
       await expect
         .poll(async () => userPillCount(page, token), { timeout: 30_000, intervals: [250] })
         .toBe(1)
@@ -132,8 +113,6 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
     }
 
     try {
-      // 1. Fresh seeded stack. In 認証情報， fill キー with a ≥8-char replacement probe key,
-      // click API キーで置き換える.
       await openCredentials()
       await secretInput.fill(PROBE_KEY)
       await expect(replaceButton).toBeEnabled()
@@ -145,23 +124,16 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       const cancelButton = replaceDialog.getByRole('button', { name: 'キャンセル', exact: true })
       await expect(cancelButton).toBeFocused()
 
-      // 2. Click 置き換える. Poll for table state. Then send a chat token and waitIdle.
       await replaceDialog.getByRole('button', { name: '置き換える', exact: true }).click()
       await expect(successToast).toBeVisible()
       await expectSingleValidOpenaiRow()
       await expect(secretInput).toHaveValue('')
-      // Secrets are never rendered (§10.7): the probe key must not appear in page text.
       expect(await page.locator('body').innerText()).not.toContain(PROBE_KEY)
       expect(await page.locator('body').innerText()).not.toContain(SEEDED_KEY)
-      // Close settings with Escape before the chat-send assertions.
       await page.keyboard.press('Escape')
       await expect(settingsDialog).toBeHidden()
-      // Chat still echoes because the fake provider ignores key material (§1) — assert the
-      // echo, not key validity. The pill is polled before waitIdle (false-idle guard).
       await sendAndEchoOnce(TOKEN)
 
-      // 3. Replace back with the seeded fake key sk-fake-e2e-key-0123456789 (same confirm
-      // flow) in finally, so later serial scenarios keep a working credential.
       await openCredentials()
       await doReplace(SEEDED_KEY)
       restored = true
@@ -169,13 +141,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await expect(settingsDialog).toBeHidden()
       await sendAndEchoOnce(RESTORE_TOKEN)
       expect(await page.locator('body').innerText()).not.toContain(PROBE_KEY)
-
-      // 4. Check failure conditions: two openai rows coexisting, old row remaining after
-      // confirm, secret text appearing anywhere in the page, or chat breaking after
-      // replace/restore — covered by the assertions above.
     } finally {
-      // Restore rule: always replace back to the seeded key if the main flow did not
-      // already restore it, so a failure above cannot poison later serial scenarios.
       try {
         if (await replaceDialog.isVisible().catch(() => false)) {
           await page.keyboard.press('Escape').catch(() => {})
@@ -185,9 +151,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
           await doReplace(SEEDED_KEY)
           restored = true
         }
-      } catch {
-        // Best-effort restore only: swallow here so the original failure stays the signal.
-      }
+      } catch {}
       if (await settingsDialog.isVisible().catch(() => false)) {
         await page.keyboard.press('Escape').catch(() => {})
         await expect(settingsDialog)

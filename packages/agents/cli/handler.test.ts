@@ -1,4 +1,3 @@
-/** Authenticated local adapter routes registry references without implicit seeding. @module */
 import { env, exports } from 'cloudflare:workers'
 import { runInDurableObject } from 'cloudflare:test'
 import { recordNotification } from '../src/agent/notifications.service.ts'
@@ -470,7 +469,6 @@ it('runs and reads the consistency report, and refuses unknown MCP routes', asyn
   })
   const read = await post('consistency')
   expect(read.status).toBe(200)
-  // Other files may run a check concurrently; the stored report only has to be one run's report.
   expect(await read.json()).toMatchObject({ counts: expect.any(Object), failed: expect.any(Array) })
 
   const unknown = await post('mcp/other', '{}')

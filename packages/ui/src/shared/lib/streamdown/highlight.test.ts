@@ -1,9 +1,3 @@
-/**
- * Checks code highlighting: lazy loading and retrying, the cache, and a block tokenized as it grows.
- *
- * @module
- */
-
 import { describe, expect, test, vi } from 'vite-plus/test'
 import { highlight, styleOf, type Highlighted } from './highlight.js'
 

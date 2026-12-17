@@ -1,9 +1,3 @@
-/**
- * Durable event inbox: fast-ack RPC ingestion, `requestId` deduplication, burst coalescing,
- * `sessionMode: 'new'` isolation, and `whenBusy: 'interrupt'`.
- *
- * @module
- */
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { runInDurableObject } from 'cloudflare:test'
@@ -74,7 +68,6 @@ describe('event inbox', () => {
     })
     expect(replay.eventId).toBe(first.eventId)
     expect(second.eventId).not.toBe(first.eventId)
-    // Ingestion itself must not invoke the model synchronously.
     expect(fetch).not.toHaveBeenCalled()
 
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
@@ -291,7 +284,6 @@ describe('event inbox', () => {
           },
           now - 19,
         )
-        // Simulate a crash before the receipt was copied back to the reserved rows.
         const batch = coalesceInboxBatch([row, peer.row])
         if (!batch) throw new Error('Missing batch')
         const withdrawn = format === 'legacy-withdrawn'
@@ -324,7 +316,6 @@ describe('event inbox', () => {
             finish.resolve(textResponse('Ready'))
           }
         }
-        // Event B arrives before recovery runs, already due so recovery does not depend on wall time.
         const next = enqueueInboxEvent(
           local,
           {
@@ -465,7 +456,6 @@ describe('event inbox', () => {
     await wakeInbox(id)
     await waitForAnswer(id, 'ev-new-session')
 
-    // Prior entries remain in Pi storage so memory extraction still sees the full transcript.
     await runInDurableObject(env.AGENTS.getByName(id), async (instance) => {
       const page = await instance.readEntries({ after: 0, limit: 50 })
       const joined = page.entries.map((entry) => entry.text).join('\n')
@@ -508,7 +498,6 @@ describe('event inbox', () => {
       })
       await started.promise
 
-      // Future deadlines keep native alarms out of this manually paced dispatch.
       const queuedAt = Date.now() + 60_000
       clock.mockReturnValue(queuedAt)
       await exports.default.ingestEvent(id, {
@@ -707,7 +696,6 @@ describe('inbox admission failures', () => {
           },
           async () => undefined,
         )
-        // One refusal ends the drain: a backed-off batch is not retried within the same wake.
         expect(calls).toBe(1)
         const [row] = listAllEventInbox(local.sql)
         expect(row).toMatchObject({ state, attempts, batchRequestId: null })

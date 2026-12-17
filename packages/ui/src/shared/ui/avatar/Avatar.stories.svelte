@@ -17,7 +17,6 @@
     },
   })
 
-  /** A small picture made in place, so the story loads nothing from the network. */
   const picture =
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f97316'/%3E%3Ccircle cx='16' cy='13' r='6' fill='%23fff7ed'/%3E%3Cpath d='M5 30c2-7 7-9 11-9s9 2 11 9' fill='%23fff7ed'/%3E%3C/svg%3E"
 </script>

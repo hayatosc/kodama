@@ -1,9 +1,3 @@
-/**
- * Non-blocking deferred tool approvals, auto-mode risk classification, and write-capable MCP
- * gating through real Durable Object execution.
- *
- * @module
- */
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
@@ -221,7 +215,6 @@ describe('tool permissions and deferred approvals', () => {
       ),
     ).toBe(true)
 
-    // Unrelated chat stays responsive while approval is still pending.
     vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Normal Q&A works fine.'))
     await exports.default.sendMessage(id, {
       requestId: 'req-unrelated',
@@ -231,7 +224,6 @@ describe('tool permissions and deferred approvals', () => {
     using snap = await exports.default.snapshot(id)
     expect(snap.snapshot.messages.at(-1)?.text).toContain('Normal Q&A works fine.')
 
-    // Operator approves; inbox wakes the agent to execute the exact approved call once.
     const resolved = await exports.default.resolveDeferredCall(id, {
       approvalId: pending.approvalId,
       decision: 'approve',
@@ -265,7 +257,6 @@ describe('tool permissions and deferred approvals', () => {
     const afterList = await exports.default.deferredCalls(id)
     expect(afterList[0]?.state).toBe('consumed')
 
-    // Repeating the same call requires a fresh approval (single-use consumption).
     vi.mocked(fetch)
       .mockImplementationOnce(async () =>
         toolCallResponse({
@@ -476,7 +467,6 @@ describe('tool permissions and deferred approvals', () => {
     using artifacts = await exports.default.listArtifacts(id, {})
     expect(artifacts).toHaveLength(0)
 
-    // Expired rows return state: 'expired' and do not queue execution.
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
       insertDeferredCallRaw(local.sql, {
@@ -603,7 +593,6 @@ describe('tool permissions and deferred approvals', () => {
       readOnly: false,
     })
 
-    // Verify write-capable MCP is automatically gated as 'ask' and deferred before remote execution.
     const savedMock = vi.mocked(fetch).getMockImplementation()
     vi.mocked(fetch).mockImplementation(async (url, options) => {
       const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
@@ -629,7 +618,6 @@ describe('tool permissions and deferred approvals', () => {
     await waitForAnswer(id, 'mcp-write-1')
     expect(remoteExecutions).toBe(0)
 
-    // Switching toolPolicy[mcpTool] to 'auto' still keeps write-capable MCP classified as high risk.
     await updateSettings(id, {
       toolPolicy: { [mcpTool.modelName]: 'auto' },
     })
@@ -1261,7 +1249,6 @@ describe('tool permissions and deferred approvals', () => {
       readOnly: false,
     })
 
-    // V1 approval must already be expired, and calling the tool under V2 must defer cleanly.
     expect((await exports.default.deferredCalls(id))[0]?.state).toBe('expired')
 
     round = 0
@@ -1308,7 +1295,6 @@ describe('tool permissions and deferred approvals', () => {
     expect(pendingReg.toolName).toBe('mcp_registration')
     expect(pendingReg.state).toBe('pending')
 
-    // Pushing updated settings triggers invalidateMcpDeferredCalls via onApplied.
     await updateSettings(id, {
       tools: ['mcp_registration', 'current_time'],
     })

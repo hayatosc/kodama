@@ -1,58 +1,3 @@
-/**
- * SHARED DISPLAY REGRESSION GUARD: fresh agent sees 共有から via default
- * global space, foreign own-scope stays excluded, own-scope listing
- * unchanged (Scenario 119).
- *
- * Ordered-pair contract with 118: this spec runs AFTER 118 in the SAME
- * dedicated shared stack within one playwright.config.ts (KODAMA_E2E_SUITE=shared-origin)
- * run (118-*.spec.ts sorts before 119-*.spec.ts; one stack per run, state
- * shared within the run). The SHARED118TOKEN shared:global row created by
- * 118 persists (118 deletes only its probe118, never the shared record),
- * and 119's beforeAll must NOT wipe state: ensureWorkspace on the shared
- * stack reuses the seeded workspace, so 118's records and probe-deletion
- * state carry over by design. The primary path therefore NEVER dispatches
- * scheduled() (a same-day second dispatch would dedupe to 118's settled
- * consolidate job and silently assert nothing).
- *
- * Standalone fallback (bounded, implemented in step 1): only if the
- * SHARED118TOKEN precondition row is absent on a standalone run, this
- * spec seeds a fresh SHARED119TOKEN pair (Kodama record plus a new
- * probe119 record), dispatches exactly once with scheduled_time = next
- * UTC midnight + 1ms (same-day jobId dedupe bypass; the cursor window
- * also moves past the new seeds), and substitutes SHARED119TOKEN for the
- * rest of the flow. Which path ran is recorded in annotations. The
- * fallback was verified by code-reading against the plan only (see the
- * in-session note); it is bounded to this one precondition + one
- * dispatch and every subsequent assertion is re-run with the substituted
- * token.
- *
- * Seam (supervisor-side, already landed; this spec only consumes it):
- * AgentService.memories() lists readable scopes (own agent scope plus the
- * configured shared spaces, default ['global']) interleaved newest-first
- * under one combined cursor; foreign agent scopes stay excluded. A fresh
- * agent therefore sees the 共有から row through the default global space
- * without any configuration action, while another agent's own-scope
- * record (REG119TOKEN) stays invisible to Kodama.
- *
- * In-session verification note: locators were verified via
- * generator_setup_page on the full-suite stack WITHOUT
- * dispatching scheduled() there - a dispatch from this session would hit
- * the wrong stack, not the shared-origin stack, so neither the
- * 118 producer legs nor this spec's fallback dispatch could be spiked
- * in-session. Verified in session: Kodama composer, ツール tab remember
- * switch, 記憶 tab searchbox (記憶を検索), sidebar main button
- * data-agent-id present. This spec runs only under playwright.config.ts
- * with KODAMA_E2E_SUITE=shared-origin (supervisor-run, after 118); it is
- * therefore NOT fixme, and no assertion is weakened for the in-session
- * gap.
- *
- * Token discipline: every memory assertion is scoped to SHARED118TOKEN
- * (primary) / SHARED119TOKEN (fallback) and REG119TOKEN rows; never
- * global memory counts. Never networkidle; pill polls before waitIdle
- * guard false idle. Never delete Kodama.
- *
- * @module
- */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   dispatchScheduled,
@@ -91,8 +36,6 @@ test.describe
       pageErrors.push(String(error))
     })
     await page.setViewportSize({ width: 1280, height: 800 })
-    // Must NOT wipe state: on the shared stack ensureWorkspace reuses the
-    // seeded workspace, so 118's records/probe-deletion state carry over.
     await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
     await waitTranscriptLoaded(page)
     await waitIdle(page)
@@ -201,7 +144,6 @@ test.describe
       await composer.press('Enter')
       await expect
         .poll(async () => (await userPillCount(page, pillToken)) - pillsBefore, {
-          // 60s: pill admission lagged >30s under load in serial runs (cf. 61 fix).
           timeout: 60_000,
           intervals: [250],
         })
@@ -394,8 +336,6 @@ test.describe
       )
       const step2 = kodamaCalls.some((call) => call.step === 2 && call.kind === 'text')
       const probeDone = probeCalls.some((call) => call.step === 2 && call.kind === 'text')
-      // Kodama-scope step-1 tool calls only: toolNames lists offered tools, so the
-      // probe job's decline step also carries shared_write (118 predicate parity).
       const sharedStep1Count = kodamaCalls.filter(
         (call) => call.step === 1 && call.kind === 'tool',
       ).length
@@ -456,7 +396,6 @@ test.describe
     }
 
     try {
-      // 1. Precondition (step 1 of the flow; NO dispatch in the primary path): Kodama 記憶 tab search 'SHARED118TOKEN' must find the 共有から row from 118 exactly once (bounded poll, one reload). Capture Kodama agentId from the sidebar main button data-agent-id first. Fallback ONLY if absent on a standalone run: seed a fresh SHARED119TOKEN pair on Kodama + new probe119, dispatch ONCE with scheduled_time = next UTC midnight +1ms, poll the Kodama-scope consolidate sequence and the SHARED119TOKEN shared row, and substitute that token below. Record which path ran. Then create probe119 via the '[e2e:create] ProbeShared119 | probeshared119' approve flow unless the fallback already created it.
       kodamaUuid = (await kodamaMainButton.getAttribute('data-agent-id').catch(() => null)) ?? ''
       expect(kodamaUuid).toMatch(UUID_RE)
       test.info().annotations.push({
@@ -552,7 +491,6 @@ test.describe
         await createProbe119()
       }
 
-      // 2. Seed probe119 own-scope record '[e2e:remember] [fact] REG119TOKEN probe own fact' from the probe119 conversation: poll pill delta +1 before waitIdle, waitIdle, poll probe119 記憶 row (事実/依頼から, within 120s). No dispatch after seeding.
       await openConversation(probeSidebarButton, DISPLAY_NAME + ' との会話')
       await expect(probeComposer).toBeEnabled()
       await expect
@@ -563,7 +501,6 @@ test.describe
         .toBe('true')
       await seedRemember(probeComposer, REG_CONTENT, REG_TOKEN)
 
-      // 3. Readable-scope visibility: probe119 tab finds the SHARED row (共有から) and its own REG119 row; Kodama tab finds the SHARED row exactly once and REG119TOKEN absent (exact no-match text over the loaded set - foreign own-scope stays excluded).
       await searchMemory(activeToken)
       await assertSharedRow()
       await searchMemory(REG_TOKEN)
@@ -573,7 +510,6 @@ test.describe
       await assertSharedRow()
       await assertRegAbsentInKodama()
 
-      // 4. Own-scope regression + ordering: Kodama tab unfiltered (clear search) shows both the kodama seed row (依頼から) and the shared row (共有から), the 50-row banner is absent, and the shared row sorts above the kodama seed row (relative order of these two token rows only); then reload once and re-read the token searches.
       await searchMemory('')
       await expect
         .poll(
@@ -628,7 +564,6 @@ test.describe
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
-      // Cleanup finally: delete probe119 if created (poll 削除待ち; never Kodama), close settings, deny any still-pending probe119 card, reset fake control. Never dispatch again in 119 (primary path: never at all); never delete Kodama.
       try {
         if (!deleted) {
           await openAgentsSection()
@@ -636,9 +571,7 @@ test.describe
             await deleteProbe119()
           }
         }
-      } catch {
-        // Best-effort delete only; the original failure stays the signal.
-      }
+      } catch {}
       try {
         if (await settingsDialog.isVisible().catch(() => false)) {
           await page.keyboard.press('Escape').catch(() => {})
@@ -654,14 +587,10 @@ test.describe
           await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
           await waitIdle(page, 60_000).catch(() => {})
         }
-      } catch {
-        // Best-effort close/deny only.
-      }
+      } catch {}
       await fakeControl({ delayMs: 0, chunkDelayMs: 0, failNext401: 0 }).catch(() => {})
     }
-    // Reached only when the step assertions passed: cleanup must have deleted probe119 (polled 削除待ち inside deleteProbe119).
     expect(deleted).toBe(true)
-    // Post-cleanup re-asserts: Kodama 共有から row still present exactly once (shared row is independent of probe119, which contributed no source in the primary path), and the sidebar is back to Kodama メイン + Memory only.
     await openConversation(kodamaSidebarButton, 'Kodama との会話')
     await searchMemory(activeToken)
     await assertSharedRow()

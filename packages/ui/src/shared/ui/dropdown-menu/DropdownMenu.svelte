@@ -6,7 +6,6 @@
     open = $bindable(false),
     children,
   }: {
-    /** Whether the menu is open. */
     open?: boolean
     children?: Snippet
   } = $props()

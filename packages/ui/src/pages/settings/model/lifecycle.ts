@@ -1,4 +1,3 @@
-/** Reconcile a lifecycle command with the registry even when a later object operation failed. @module */
 import { reasonOf } from '#shared/lib/failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import { adminAgents, agentConfig, moveAgent } from '../api/settings.remote.js'
@@ -13,7 +12,6 @@ const destination: Record<LifecycleMove, AgentSummary['status']> = {
   delete: 'deleting',
 }
 
-/** Both lifecycle controls report the state read after the command, not an optimistic rollback. */
 export async function reportMove(
   agent: AgentSummary,
   action: LifecycleMove,

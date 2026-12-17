@@ -1,4 +1,3 @@
-/** Bind chat management to host-admitted conversation inputs, without a separate intake ledger. @module */
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness } from '@earendil-works/pi-durable'
 import type { AgentEnv } from '../../env.ts'
@@ -11,7 +10,6 @@ import { parseMcpInstruction } from './chat-tool.ts'
 import type { McpRegistrationCall } from './chat-tool.ts'
 import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
 
-/** Legacy pi.user, peer, schedule, completion and mixed inputs never authorize management. */
 export function createMcpRegistrationCall(
   env: AgentEnv,
   agentId: string,
@@ -88,7 +86,6 @@ export function createMcpRegistrationCall(
       checkAllowed()
       return chatMcp(call, env.CREDENTIAL_KEK_V1, env.KODAMA_UI_ORIGIN, evidence, input, intent)
     }, context)
-    // Never invoke this object's RPC while holding its harness mutation line.
     if (input.operation === 'assign' && input.agentId) await pushDesired(call, input.agentId)
     return result
   }

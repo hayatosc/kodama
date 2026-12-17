@@ -1,8 +1,3 @@
-/**
- * Barrel of typed Reylo SQL queries for `credentials`.
- *
- * @module
- */
 import deleteCredentialGrant from './delete_credential_grant.sql'
 import deleteSubscriptionLogin from './delete_subscription_login.sql'
 import deleteSubscriptionLoginClaim from './delete_subscription_login_claim.sql'
@@ -35,7 +30,6 @@ import updateSubscriptionLoginCredential from './update_subscription_login_crede
 import updateSubscriptionLoginExchange from './update_subscription_login_exchange.sql'
 import updateSubscriptionLoginPosted from './update_subscription_login_posted.sql'
 
-/** Typed SQL queries owned by `credentials`. */
 export const queries = {
   deleteCredentialGrant,
   deleteSubscriptionLogin,

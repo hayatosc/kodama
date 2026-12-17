@@ -1,11 +1,3 @@
-/**
- * Steer with Enter while running (§6/§9): an Enter-while-running send is admitted as a
- * steer, enumerated in the 送信前のメッセージ sheet under キュー with the 割り込み label
- * while the first turn is still running, and both tokens are then placed and answered
- * exactly once in order. Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -40,9 +32,6 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
     const composer = page.getByLabel(/にメッセージ/)
     const queueGroup = page.locator('[aria-label="送信前のメッセージ"]')
     try {
-      // 1. Fresh seeded stack. Set delayMs 8000. Send first token STEER17A, poll
-      // isRunning=true, fill token STEER17B, press Enter (steer gesture). Poll for group
-      // 送信前のメッセージ while still running.
       const callsBefore = (await fakeState()).calls.length
       await fakeControl({ delayMs: 8000 })
       await composer.click()
@@ -60,10 +49,7 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       expect(await userPillCount(page, TOKEN_A)).toBe(1)
       expect(await userPillCount(page, TOKEN_B)).toBe(0)
 
-      // 2. Reset delayMs 0, waitIdle.
       await fakeControl({ delayMs: 0 })
-      // Poll placement first: right after the reset the steer turn may not have started
-      // yet, so waitIdle alone could report a false idle before B is placed.
       await expect
         .poll(async () => userPillCount(page, TOKEN_B), { timeout: 60_000, intervals: [250] })
         .toBe(1)
@@ -95,8 +81,5 @@ test.describe.serial('§6 Composer and sending (§9 contracts)', () => {
       await fakeControl({ delayMs: 0 })
       await waitIdle(page).catch(() => {})
     }
-
-    // 3. Check failure conditions: steer text never appearing, appearing twice, or the
-    // sheet lacking the 割り込み label while admitted — covered by the steps above.
   })
 })

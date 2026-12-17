@@ -25,7 +25,6 @@
     }
   }
 
-  /** A pointer press does not move focus; the open menu then focuses the trigger, ringless. */
   function pointerdown(event: PointerEvent & { currentTarget: HTMLButtonElement }): void {
     onpointerdown?.(event)
     if (event.pointerType === 'touch') return
@@ -33,14 +32,12 @@
     pressed = true
   }
 
-  /** Enter and Space click the trigger too; only those keyboard opens enter the menu. */
   function click(event: MouseEvent & { currentTarget: HTMLButtonElement }): void {
     onclick?.(event)
     menu.enterOnOpen = !pressed && event.detail === 0
     pressed = false
   }
 
-  /** ArrowDown opens the menu if it is closed and focuses its first item either way. */
   function keydown(event: KeyboardEvent & { currentTarget: HTMLButtonElement }): void {
     onkeydown?.(event)
     if (event.key !== 'ArrowDown' || event.defaultPrevented) return
@@ -54,11 +51,6 @@
   }
 </script>
 
-<!--
-  An ordinary button that toggles the menu with an invoker command; the browser opens and closes
-  it on click, Enter, and Space, and the trigger becomes the menu's implicit anchor. The open
-  state shows on the button as well as in aria-expanded.
--->
 <Button
   bind:ref
   id={`${menu.id}-trigger`}

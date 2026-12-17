@@ -1,4 +1,3 @@
-/** Checks the Markdown that Streamdown renders in partial and committed replies. @module */
 import { render } from 'svelte/server'
 import { expect, test } from 'vite-plus/test'
 import Streamdown from './Streamdown.svelte'

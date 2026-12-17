@@ -16,7 +16,6 @@
   import { applyEvent, emptyLive } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
 
-  /** research's conversation: a request from Kodama, a reservation's run, and a reply in progress. */
   const live = [
     event.snapshot([
       peerEntry(1, ids.kodama, 1, 'Durable Objects のアラームの論文を探して'),
@@ -40,7 +39,6 @@
     event.thinking('出典のページを開いている'),
   ].reduce((state, item, index) => applyEvent(state, item, Date.now() + index), emptyLive())
 
-  /** The result has no duration: its displayed time includes the period before reconnection. */
   const call = assistantEntry(2, [block.toolCall('timed', 'web_fetch', {})])
   const started = applyEvent(
     applyEvent(emptyLive(), event.messageEnd(call), 0),
@@ -65,7 +63,6 @@
   const nextResult = toolResultEntry(5, 'timed', 'web_fetch', 'Second page')
   const completed = applyEvent(reused, event.toolEnd('timed', 'web_fetch', nextResult), now + 4000)
 
-  /** A reply the provider refused because the key was wrong. */
   const attempt = applyEvent(
     emptyLive(),
     event.snapshot([

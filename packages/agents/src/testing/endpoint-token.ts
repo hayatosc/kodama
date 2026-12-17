@@ -1,6 +1,3 @@
-/** Local ID token fixtures for the ChatGPT token endpoint contract. @module */
-
-/** TLS-authenticated endpoint fixtures do not need a signing key. */
 export function endpointToken(
   nonce: string | null,
   audience: string | null,

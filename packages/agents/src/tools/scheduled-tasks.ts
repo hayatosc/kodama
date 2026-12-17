@@ -1,7 +1,3 @@
-/** Model-facing, opt-in reservation tools. Execution and persistence stay with the owning agent.
- * @see docs/agents.md — Scheduled tasks
- * @module
- */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
@@ -10,7 +6,6 @@ import type { Schedule } from '../agent/schedule-spec.ts'
 
 import type { SessionMode } from '../protocol.ts'
 
-/** Validated model requests, never an operator RPC authorization token. */
 export type ScheduleCall =
   | { operation: 'create'; schedule: Schedule; instruction: string; session_mode?: SessionMode }
   | {
@@ -28,7 +23,6 @@ export type ScheduleCall =
       session_mode?: SessionMode
     }
 
-/** Invocation-bound operations provided by the working agent only. */
 export type ScheduleTools = (
   call: ScheduleCall,
   api: ToolExecutionApi,
@@ -55,7 +49,6 @@ const scheduleParameter = Type.Union([
   }),
 ])
 
-/** Register the same schemas for discovery and execution; mutations are idempotent by tool task. */
 export function createScheduleTools(execute?: ScheduleTools) {
   const run = async (call: ScheduleCall, api: ToolExecutionApi, context: Context) => {
     if (!execute) throw new Error('Scheduling is unavailable in this runtime')

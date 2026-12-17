@@ -1,9 +1,3 @@
-/**
- * Shared MCP workflows for RPC, CLI, and host-authorized chat operations.
- * Discovery never assigns tools. Each assignment is an explicit operator-selected immutable version.
- *
- * @module
- */
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import { parseSettings } from '../../control-plane/config.ts'
 import { versionRow, writeVersionStatements } from '../../control-plane/versions.service.ts'
@@ -49,7 +43,6 @@ import {
   findMcpProposal,
 } from './requests.repository.ts'
 
-/** Reconciliation and mutations project invalid selections into the existing durable inbox. */
 export async function notifyMcpAssignments(call: ManagementCall, serverId?: string) {
   const pageSize = 100
   if (serverId === undefined) {
@@ -59,9 +52,7 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
         await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(
           recipient.credentialId,
         )
-      } catch {
-        /* The existing inbox deduplicates the next reconciliation attempt. */
-      }
+      } catch {}
     }
     const last = recipients.length === pageSize ? recipients.at(-1) : undefined
     await moveMcpRevocationCursor(call.db, last?.agentId ?? '', last?.credentialId ?? '')
@@ -73,9 +64,7 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
   for (const recipient of recipients) {
     try {
       await call.env.AGENTS.getByName(recipient.agentId).mcpCatalogNotice(recipient.serverId)
-    } catch {
-      /* Daily reconciliation retries notification delivery, never the tool call. */
-    }
+    } catch {}
   }
   if (serverId === undefined) {
     const last = recipients.length === pageSize ? recipients.at(-1) : undefined
@@ -83,7 +72,6 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
   }
 }
 
-/** Publish only a complete validated discovery; failed inspection leaves the previous catalog intact. */
 export async function discoverMcp(
   call: ManagementCall,
   kek: string,
@@ -213,10 +201,6 @@ export async function discoverMcp(
   return { serverId, catalogDigest, inspectedAt: call.now, tools }
 }
 
-/**
- * Explicit read-only or write-capable assignment; chat-originated proposals stay read-only, while
- * write-capable RPC assignments default each selected tool's `toolPolicy` to `'ask'`.
- */
 export async function assignMcp(
   call: ManagementCall,
   kek: string,
@@ -381,7 +365,6 @@ export async function assignMcp(
   return { agentId: agent.agentId, version: agent.currentVersion + 1, apply }
 }
 
-/** Invalidation is immediate at the guard, regardless of pending configuration versions. */
 export async function disableMcp(call: ManagementCall, serverId: string) {
   const server = await mcpServer(call.db, serverId)
   await runBatch(call.db, [

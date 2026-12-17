@@ -1,4 +1,3 @@
-/** Fixed native transports and completion fixtures; never contacts a provider. @module */
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { nativeSearch, requireSearchCredential, searchRoute } from './search.ts'
 import { readResponses } from './providers/openai.ts'
@@ -51,7 +50,6 @@ const response = {
     usage: { input_tokens: 8, output_tokens: 3 },
   },
 }
-// ChatGPT can stream the output items separately and send only usage at completion.
 const doneItems = response.response.output.map((item) => ({
   type: 'response.output_item.done',
   item,

@@ -1,4 +1,3 @@
-/** Log categories never expose exception text or storage bindings. @module */
 import { expect, it } from 'vite-plus/test'
 import { safeFailure } from './errors.ts'
 

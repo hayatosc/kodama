@@ -1,27 +1,3 @@
-/**
- * Scheduled reservation row via fake schedule_task (§7/§5).
- *
- * This scenario temporarily allows scheduling without confirmation, and
- * the send path settles the autosave before admission. '[e2e:schedule]
- * SCHED67TOKEN daily probe instruction' then completes its tool row with
- * 結果 JSON (no approval card, policy 許可）, and 詳細 > 予約 shows the row
- * 'SCHED67TOKEN daily probe instruction' + rule 'M/D HH:mm に1回' (observed
- * rendering is two lines, not one '·'-joined line) plus a '次回の実行' row,
- * with '予約はありません' gone and no '· 停止中'.
- *
- * Cleanup pollution (recorded, plan-allowed): there is no fake-cancel
- * fixture ([e2e:cancel] is absent from fake-provider.ts) and clicking the
- * reservation row exposes no cancel control in the UI (generator probe), so
- * the created once-reservation cannot be cancelled from the browser. The
- * finally block restores standard confirmation and the row text is recorded as
- * an annotation — the reservation itself remains until it fires or the
- * stack state is wiped. Part B (scheduled-run transcript kind) is the
- * separate test.fixme() below: blocked-timing (alarm min-delay), never a
- * sleep-pass. Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via
- * e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -85,7 +61,6 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
     const restoreScheduleSwitch = async (): Promise<void> => {
       await openToolsTab()
       await standard.check()
-      // Admission waits for the debounced settings save before the page closes.
       const restoreToken = 'SCHED67RESTORE'
       const restorePillsBefore = await userPillCount(page, restoreToken)
       await composer.fill(restoreToken)
@@ -107,10 +82,8 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
       await expect(scheduleSwitch).toBeChecked()
       await expect(standard).toBeChecked()
       await toolsPanel.getByRole('radio', { name: 'すべて許可する' }).check()
-      // Autosave: no save button in the tools panel (§7).
       await expect(toolsPanel.getByRole('button', { name: '保存' })).toHaveCount(0)
 
-      // 2. Send '[e2e:schedule] SCHED67TOKEN daily probe instruction' (leading text so first-40-chars predictable), waitIdle, open 詳細 > 予約. Cleanup via fake-cancel if implemented, else disable switch + record pollution.
       const tokenPillsBefore = await userPillCount(page, TOKEN)
       const resultWordsBefore = countInTranscript(await transcriptText(), '結果')
       const scheduleEchoesBefore = countInTranscript(
@@ -119,8 +92,6 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
       )
       await composer.fill(MESSAGE)
       await composer.press('Enter')
-      // Poll pill/echo/result deltas before waitIdle (false-idle guard).
-      // Policy 許可： no approval card is expected for schedule_task (§7).
       await expect
         .poll(async () => (await userPillCount(page, TOKEN)) - tokenPillsBefore, {
           timeout: 30_000,
@@ -144,15 +115,11 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
       await waitIdle(page)
       await expect(scheduleCard).toHaveCount(0)
       expect(await userPillCount(page, TOKEN)).toBe(tokenPillsBefore + 1)
-      // Tool row completes with 結果 JSON. The row is a native <details> closed by
-      // default, so 結果 is hidden until the summary is expanded (asserting visibility
-      // on the collapsed row fails even though the text is in the DOM).
       const scheduleRow = transcript.locator('details').filter({ hasText: 'schedule_task' }).last()
       await expect(scheduleRow).toBeVisible()
       await scheduleRow.locator('summary').first().click()
       await expect(scheduleRow.getByText('結果').first()).toBeVisible()
       await expect(scheduleRow.getByText('schedule_task').first()).toBeVisible()
-      // 詳細 > 予約： empty state gone, reservation row present.
       await detailsTab.click()
       await expect(detailsTab).toHaveAttribute('aria-selected', 'true')
       await expect(panel.getByRole('heading', { name: '予約' })).toBeVisible()
@@ -167,7 +134,6 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
         .not.toBe('')
       await expect(panel.getByText('予約はありません')).toHaveCount(0)
       await expect(panel.getByText(INSTRUCTION).first()).toBeVisible()
-      // Rule line (observed): '{M/D HH:mm} に1回' for the once/3600s schedule.
       await expect
         .poll(
           async () => {
@@ -183,9 +149,6 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 300)
-      // Record the un-cancellable pollution: no fake-cancel fixture and no
-      // cancel control on the reservation row (generator probe); finally
-      // disables the switch and this row remains until fired/stack wipe.
       test.info().annotations.push({
         type: 'reservation-pollution-67',
         description:
@@ -196,22 +159,12 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
       expect(pageErrors).toEqual([])
     } finally {
-      // Disable schedule_task back to baseline (polled). The reservation
-      // itself cannot be cancelled from the browser (see annotation above).
       try {
         await restoreScheduleSwitch()
-      } catch {
-        // Best-effort restore only; the original failure stays the signal.
-      }
+      } catch {}
       await fakeControl({ delayMs: 0 }).catch(() => {})
     }
   })
 
-  // Part B moved to round-3 scenario 86
-  // (e2e/full/profile/86-scheduled-run-kind.spec.ts): its 60s
-  // fake-schedule60 reservation fires and asserts the scheduled-run
-  // transcript kind '予約で起動 · HH:mm' (§5) with a bounded 240s poll and
-  // mandatory cancel cleanup. This block is kept as a pointer only and
-  // intentionally carries NO assertions (no sleep-pass here either).
   test.fixme('Scheduled-run kind 予約で起動 - covered by scenario 86 (86-scheduled-run-kind.spec.ts)', async () => {})
 })

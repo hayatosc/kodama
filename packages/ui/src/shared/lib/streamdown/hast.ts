@@ -1,12 +1,3 @@
-/**
- * What a component needs to draw a hast element, in place of the `hast-util-to-jsx-runtime` step
- * Streamdown 2.8.1 (Apache-2.0, see `LICENSE` here) uses for React: the element's attributes as
- * the DOM names them, and the parts Streamdown draws itself (a code block, an image still being
- * written, a paragraph holding only an image).
- *
- * @module
- */
-
 import { stringify as joinCommas } from 'comma-separated-tokens'
 import { find, html } from 'property-information'
 import { stringify as joinSpaces } from 'space-separated-tokens'
@@ -15,7 +6,6 @@ import type { Element, ElementContent, Properties } from 'hast'
 const LANGUAGE_CLASS = /language-([^\s]+)/
 const TRAILING_LINE_BREAKS = /\n+$/
 
-/** Elements with no content, drawn without children. */
 export const VOID_ELEMENTS: ReadonlySet<string> = new Set([
   'area',
   'base',
@@ -32,10 +22,8 @@ export const VOID_ELEMENTS: ReadonlySet<string> = new Set([
   'wbr',
 ])
 
-/** remend's link target for a link whose URL has not arrived yet. */
 export const INCOMPLETE_LINK = 'streamdown:incomplete-link'
 
-/** An element's attributes as the DOM names them (`className` → `class`). */
 export function attributesOf(properties: Properties): Record<string, string | number | boolean> {
   const attributes: Record<string, string | number | boolean> = {}
   for (const [property, value] of Object.entries(properties)) {
@@ -56,10 +44,8 @@ function textOf(node: ElementContent): string {
   return ''
 }
 
-/** A fenced code block: its language (empty when the fence names none) and its text. */
 export type CodeBlock = { language: string; code: string; preId?: string; codeId?: string }
 
-/** The code block a `<pre>` holds, as Streamdown draws `pre > code` itself. */
 export function codeBlockOf(element: Element): CodeBlock | undefined {
   if (element.tagName !== 'pre') return undefined
   const [code, ...rest] = element.children.filter(

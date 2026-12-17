@@ -1,17 +1,9 @@
-/**
- * Data-access repository for durable task progress checkpoints in memory D1.
- *
- * @see docs/memory.md — Task progress
- *
- * @module
- */
 import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
 import { TASK_PROGRESS_STATUSES } from '../tasks.ts'
 import type { TaskProgressStatus } from '../tasks.ts'
 import type { MemoryDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
-/** A task checkpoint row. */
 export interface TaskProgress {
   agentId: string
   slug: string
@@ -41,7 +33,6 @@ function parseTaskProgress(row: {
   }
 }
 
-/** Read a single task checkpoint by agent ID and slug. */
 export async function readTaskProgress(
   db: MemoryDb,
   agentId: string,
@@ -51,7 +42,6 @@ export async function readTaskProgress(
   return row === null ? undefined : parseTaskProgress(row)
 }
 
-/** List task checkpoints for an agent, most recently updated first. */
 export async function listTaskProgress(
   db: MemoryDb,
   agentId: string,
@@ -64,12 +54,10 @@ export async function listTaskProgress(
   return rows.map(parseTaskProgress)
 }
 
-/** Fetch visible task progress rows up to `limit` for always-loaded prompt construction. */
 export async function listVisibleTaskRows(db: MemoryDb, agentId: string, limit: number) {
   return queries.listVisibleTasks.run(db, { agentId, limit })
 }
 
-/** Prepare a statement inserting a new task checkpoint row. */
 export function insertTaskProgressStatement(
   db: MemoryDb,
   params: {
@@ -86,7 +74,6 @@ export function insertTaskProgressStatement(
   return prepareQuery(db, queries.insertTaskProgress, params)
 }
 
-/** Prepare a revision-guarded statement updating a task checkpoint row. */
 export function updateTaskProgressStatement(
   db: MemoryDb,
   params: {
@@ -104,7 +91,6 @@ export function updateTaskProgressStatement(
   return prepareQuery(db, queries.updateTaskProgress, params)
 }
 
-/** Prepare a revision-guarded statement archiving a completed task checkpoint. */
 export function archiveTaskProgressStatement(
   db: MemoryDb,
   params: {
@@ -118,7 +104,6 @@ export function archiveTaskProgressStatement(
   return prepareQuery(db, queries.updateArchiveTaskProgress, params)
 }
 
-/** List completed tasks updated before `before`, bounded by `limit`. */
 export async function listCompletedTasksBefore(
   db: MemoryDb,
   before: number,

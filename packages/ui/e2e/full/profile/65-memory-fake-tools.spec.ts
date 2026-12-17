@@ -1,25 +1,3 @@
-/**
- * Memory tools via fake task_write/remember (exploratory materialization) (§5/§7, §11).
- *
- * Memory writes use the agent's independent memory preference. '[e2e:task] MEMTASK65 body' emits task_write at step 0
- * and completes with 結果 JSON {"status":"applied",...}; '[e2e:remember]
- * Prefer tabs MEMREM65' emits remember at step 0 and completes with a 結果
- * text starting 'accepted (job' (enqueue receipt only). No approval cards.
- * This file never claims scenario 27 (or 66) coverage from those tool rows.
- *
- * Code evidence (divergence note): task_write writes task_progress only;
- * memories() reads memory_records only (listScopeMemories) — a task row in
- * the 記憶 tab is NOT expected. The probe observed the 記憶 tab staying
- * 'まだ何も覚えていません' after the sends (neither MEMTASK65 nor MEMREM65):
- * remember only enqueues a Memory-agent job, and materialization needs that
- * agent's model turn (SPEC §11). Since fake-curated-memory landed
- * (scenario 84), that Memory-agent turn emits memory_write and the record
- * materializes without alarm timing, so part (b) polls bounded (60s) and
- * asserts the §7 shape/search directly, with no fixme fallback. Standalone under
- * playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -73,7 +51,6 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
       await memoryTab.click()
       await expect(panel.getByRole('switch', { name: '会話中の記憶の保存' })).toBeChecked()
 
-      // --- task_write send: poll the token-scoped pill before waitIdle ---
       const taskPillsBefore = await userPillCount(page, TASK_TOKEN)
       const taskEchoesBefore = countInTranscript(
         await transcriptText(),
@@ -108,8 +85,6 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
       const taskRow = transcript.locator('details').filter({ hasText: 'task_write' }).last()
       await expect(taskRow).toBeVisible()
       await expect(taskRow.locator('summary').first()).toContainText('task_write')
-      // The native <details> row is closed by default, so 結果 stays hidden
-      // until the summary is expanded (scenario 06/67 technique).
       await taskRow.locator('summary').first().click()
       await expect(taskRow.getByText('結果', { exact: true }).first()).toBeVisible()
       await expect
@@ -125,7 +100,6 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
       expect(taskRowText.includes('失敗')).toBe(false)
       await expect(taskRow.getByText('失敗')).toHaveCount(0)
 
-      // --- remember send: poll the token-scoped pill before waitIdle ---
       const rememberPillsBefore = await userPillCount(page, REMEMBER_TOKEN)
       const rememberEchoesBefore = countInTranscript(
         await transcriptText(),
@@ -164,10 +138,6 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
       await expect(rememberRow.locator('summary').first()).toContainText('accepted (job')
       await rememberRow.locator('summary').first().click()
       await expect(rememberRow.getByText('結果', { exact: true }).first()).toBeVisible()
-      // Result text starts 'accepted (job' (enqueue receipt only — probe:
-      // 'accepted (job b2b02667…)' as the full result, no JSON payload).
-      // textContent may join 結果/コピー/result without whitespace, so strip
-      // the optional copy-button word before the starts-with check.
       await expect
         .poll(
           async () => {
@@ -201,14 +171,7 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
     const memoryTab = tabs.getByRole('tab', { name: '記憶' })
     const memoryPanel = panel.getByRole('tabpanel', { name: '記憶' })
     const searchBox = memoryPanel.getByRole('searchbox', { name: '記憶を検索' })
-    // Depends on the serial tool-row test above having sent the remember.
-    // The fixture now materializes that enqueue through fake-curated
-    // memory_write (scenario 84 unblocks 65b; supervisor-verified under the
-    // full-suite config), so this block asserts the §7 row directly with a
-    // bounded 60s poll and no fixme fallback. It still never passes on tool
-    // rows alone and never claims scenario 27/66 coverage (84/85 own those).
     try {
-      // 2. Open 記憶 tab; bounded poll (60s) for MEMREM65 row. Materialization is fixture-driven (fake-curated memory_write, scenario 84); do not wait idle+10min extraction (section 11 timing out of scope).
       await expect(panel).toBeVisible()
       await memoryTab.click()
       await expect(memoryTab).toHaveAttribute('aria-selected', 'true')
@@ -223,8 +186,6 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
           { timeout: 60_000, intervals: [500] },
         )
         .toBe(true)
-      // Row shape §7: kind badge (no [kind] marker in the part (a) send, so
-      // the fixture default kind is fact) + origin + M/D + body.
       const row = memoryPanel.locator('li').filter({ hasText: REMEMBER_TOKEN }).first()
       await expect(row).toBeVisible()
       await expect(row.getByText('事実', { exact: true })).toBeVisible()
@@ -237,15 +198,12 @@ test.describe.serial('B. Memory and scheduled reservations', () => {
         })
         .toMatch(/\d{1,2}\/\d{1,2}/)
       await expect(row.locator('time').first()).toBeVisible()
-      // Read-only: no edit/delete controls in the memory panel (§7).
       await expect(memoryPanel.getByRole('button', { name: /編集|削除/ })).toHaveCount(0)
-      // Search case-insensitive: lowercase token still hits the row once.
       await searchBox.fill('memrem65')
       await expect(searchBox).toHaveValue('memrem65')
       await expect(memoryPanel.locator('li').filter({ hasText: REMEMBER_TOKEN })).toHaveCount(1)
       await expect(row).toBeVisible()
       await expect(memoryPanel.getByText('表示中の記憶に一致するものがありません')).toHaveCount(0)
-      // No-match over a non-empty loaded set shows the exact §7 text.
       await searchBox.fill('zzzmem65nomatch')
       await expect(searchBox).toHaveValue('zzzmem65nomatch')
       await expect(

@@ -1,4 +1,3 @@
-/** Installation-wide catalog and atomic mutation fences against local management D1. @module */
 import { describe, expect, it } from 'vite-plus/test'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'

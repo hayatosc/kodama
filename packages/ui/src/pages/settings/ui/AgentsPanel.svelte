@@ -23,7 +23,6 @@
     onopen,
     onchanged,
   }: {
-    /** An agent's name was chosen, to show its details. */
     onopen: (agentId: string) => void
     onchanged: (agentId: string) => Promise<void>
   } = $props()
@@ -62,7 +61,6 @@
       {#each rows as agent (agent.agentId)}
         <Table.Row>
           <Table.Cell>
-            <!-- A link, so it also opens in a new tab; a plain click stays in this dialog. -->
             <a
               class="font-semibold underline-offset-4 hover:underline"
               href={resolve(`/${settingsHash({ section: 'agents', agentId: agent.agentId })}`)}

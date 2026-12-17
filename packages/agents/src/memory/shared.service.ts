@@ -1,12 +1,3 @@
-/**
- * Shared memory write service. The memory agent writes a shared record only when code finds it
- * backed by the records of at least two agents, so one agent's quirk or one poisoned conversation
- * cannot reach every agent. No person approves a change.
- *
- * @see docs/memory.md — Shared memory
- *
- * @module
- */
 import { planWrite, planSupersede } from './store/record-plans.ts'
 import type { MemoryRecord, MemoryDb, RecordKind, Scope } from './store/db.ts'
 import {
@@ -20,34 +11,23 @@ import type { NewRecord } from './store/records.service.ts'
 import { appliedResult } from './store/statements.repository.ts'
 import type { OperationContext, OperationResult } from './store/statements.repository.ts'
 
-/** The source agent of shared records, which belong to no single agent. */
 const SHARED_SOURCE_AGENT = 'memory'
-/** Agents whose own active records must back a record brought into a space. */
 export const MIN_SOURCE_AGENTS = 2
 
 const SPACE_PATTERN = /^[a-z0-9-]{1,64}$/
 
-/**
- * The scope of a shared space.
- *
- * @throws {@link TypeError} When `space` is not 1–64 lowercase letters, digits, or hyphens.
- */
 export function sharedScope(space: string): Scope {
   if (!SPACE_PATTERN.test(space)) throw new TypeError(`Invalid shared space: ${space}`)
   return `shared:${space}`
 }
 
-/** A record to write to a shared space. */
 export interface SharedWrite {
   space: string
   kind: RecordKind
   content: string
   importance?: number
-  /** A team rule that agent records cannot override. */
   required?: boolean
-  /** The active shared record of the space this one replaces. */
   replaces?: string
-  /** The active records the write rests on. */
   sourceIds: readonly string[]
 }
 
@@ -74,14 +54,6 @@ async function eligibleSources(
   return sources
 }
 
-/**
- * Check a shared write and apply it as one operation.
- *
- * @param jobScope - The scope of the consolidate job that writes.
- * @returns `rejected` with the reason when a check fails; the write then changes nothing but the
- * ledger.
- * @throws {@link TypeError} When the space name is invalid.
- */
 export async function writeShared(
   db: MemoryDb,
   context: OperationContext,

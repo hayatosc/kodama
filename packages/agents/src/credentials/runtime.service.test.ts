@@ -1,4 +1,3 @@
-/** Credential refresh through agent admission, model auth, and Durable Object restart. @module */
 import { evictDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
@@ -130,7 +129,6 @@ it('refuses admission with structured reauthentication facts after refresh rejec
 
 it('refuses a deleting agent its credentials even when the stop never reached its object', async () => {
   const agentId = await newAgentId()
-  // The test before leaves openai needing reauthentication.
   await putCredential(credentialCall(), env, {
     requestId: 'runtime-deleting',
     provider: 'openai',

@@ -1,18 +1,9 @@
-/**
- * The memory agent's configuration, which `MemoryAgent` uses in place of a working agent's: its
- * initial model and instructions, its version 1, its tools, and the message each job becomes.
- *
- * @see docs/memory.md — Memory agent
- *
- * @module
- */
 import { configure, createRegistry, defineExtension } from '@earendil-works/pi-durable'
 import type { AgentChange, HarnessOptions, ToolRegistration } from '@earendil-works/pi-durable'
 import { SETTINGS_SCHEMA_VERSION } from '../../../control-plane/config.ts'
 import { openaiBaseUrl, type AgentEnv } from '../../../env.ts'
 import type { DefaultModelEnv } from '../../../control-plane/config.ts'
 
-/** The variables that name the memory agent's initial model. */
 export type MemoryModelEnv = DefaultModelEnv & {
   MEMORY_MODEL_PROVIDER: string
   MEMORY_MODEL_ID: string
@@ -30,10 +21,6 @@ import { recordTools, sharedTools } from '../../../tools/memory/curator/records.
 import { skillTools } from '../../../tools/memory/curator/skills.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
 
-/**
- * The memory agent's initial model: `MEMORY_MODEL_*`, or the default model when they are empty. Only
- * the seed's version 1 and a new object read it; afterwards the registry's versions decide.
- */
 function memoryModel(env: MemoryModelEnv): { provider: string; modelId: string } {
   return {
     provider: env.MEMORY_MODEL_PROVIDER || env.DEFAULT_MODEL_PROVIDER,
@@ -41,10 +28,6 @@ function memoryModel(env: MemoryModelEnv): { provider: string; modelId: string }
   }
 }
 
-/**
- * The model, instructions, and thinking level the memory agent's conversation uses. It selects no
- * tools: its registry holds only its own.
- */
 export function memoryAgentChange(config: AgentConfig): AgentChange {
   return {
     model: config.model,
@@ -53,7 +36,6 @@ export function memoryAgentChange(config: AgentConfig): AgentChange {
   }
 }
 
-/** The configuration a new memory agent object starts with, before its first version. */
 export function memoryAgentConfig(env: MemoryModelEnv): AgentConfig {
   return {
     model: memoryModel(env),
@@ -64,22 +46,14 @@ export function memoryAgentConfig(env: MemoryModelEnv): AgentConfig {
   }
 }
 
-/** Version 1 of the memory agent, written by the seed. */
 export function memoryAgentSettings(env: MemoryModelEnv): AgentSettings {
   return {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     ...memoryAgentConfig(env),
-    // It reads and writes memory through its own tools, never through a working agent's.
     memoryPolicy: { extract: false, remember: false },
   }
 }
 
-/**
- * The memory agent's harness options: only its own tools, and its model and instructions.
- *
- * @param runningJob - Reads the job being run; the tools refuse to write outside a job.
- * @param refusal - Lifecycle and credential restrictions shared by tools and model requests.
- */
 export function memoryHarnessOptions(
   env: AgentEnv,
   runningJob: () => Promise<RunningJob | undefined>,
@@ -92,7 +66,6 @@ export function memoryHarnessOptions(
     tools: createMemoryAgentTools({ env, runningJob, storage }).map((tool): ToolRegistration => ({
       ...tool,
       execute: (args, api, context) => {
-        // Recovery from a committed execute checkpoint skips beforeTool.
         const reason = refusal() ?? toolRefusal(toolSettings(storage), tool.name, 'dedicated')
         if (reason) throw new Error(reason)
         return tool.execute(args, api, context)
@@ -114,12 +87,10 @@ export function memoryHarnessOptions(
   }
 }
 
-/** The tools the memory agent's model may call. Working agents never get them. */
 export function createMemoryAgentTools(deps: MemoryJobDeps): ToolRegistration[] {
   return [...sharedTools(deps), ...skillTools(deps), ...recordTools(deps), ...extractionTools(deps)]
 }
 
-/** The memory agent's instructions. */
 const MEMORY_SYSTEM_PROMPT = `You keep the long-term memory of the Kodama agents. Each message is one job. Do the job with your tools, then answer with one short line that says what you did.
 
 Records have a kind:
@@ -137,7 +108,6 @@ Rules:
 
 const quote = (text: string) => JSON.stringify(text)
 
-/** The input message one job becomes; the job's text is quoted as data. */
 export function jobPrompt(job: MemoryJob): string {
   switch (job.kind) {
     case 'remember':

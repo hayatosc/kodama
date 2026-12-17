@@ -1,34 +1,3 @@
-/**
- * Specs the Quint CI runs, and the exact commands the sequential job used.
- *
- * Sample counts stay as they were. On the main run of 2026-12-09 the Rust
- * simulator finished in 20–80ms; each `quint` process cost about 0.7s of
- * startup. Shrinking `--max-samples` would not move the job.
- *
- * A `violates` step is a separate `quint run`. One run reports a single
- * violation, so two invariants of a historical module need two steps.
- */
-
-/** @typedef {'typecheck' | 'test' | 'run' | 'violates'} StepKind */
-
-/**
- * @typedef {object} Step
- * @property {StepKind} kind
- * @property {string} [main]
- * @property {string} [invariant]
- * @property {number} [maxSamples]
- * @property {number} [maxSteps]
- * @property {number} [seed]
- */
-
-/**
- * @typedef {object} Spec
- * @property {string} name
- * @property {string} file
- * @property {Step[]} steps
- */
-
-/** @type {Spec[]} */
 export const specs = [
   {
     name: 'oauth-scope',

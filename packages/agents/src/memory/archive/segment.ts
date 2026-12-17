@@ -1,49 +1,33 @@
-/**
- * Archived ranges of entries in R2: building and exporting a segment and its search index.
- *
- * @see docs/memory.md — Pruning, Archive index
- *
- * @module
- */
 import type { EntryRecord } from '@earendil-works/pi-durable'
 import { isRecord } from '../../lib/record.ts'
 import { SEARCH_VERSION, storedSearchText } from '../../lib/search-text.ts'
 import { entryText } from '../transcript.ts'
 import { sha256Hex } from '../../lib/hash.ts'
 
-/** Version of the archive's object format, recorded in each manifest. */
 const ARCHIVE_FORMAT = 1
-/** Pi Durable version whose entry records the archive holds. */
 const PI_DURABLE_VERSION = '1.2.0'
-/** Characters of text per index chunk, about. */
 const CHUNK_CHARS = 2_000
 
-/** A Pi `entries` row: its ID and the record JSON exactly as stored. */
 interface EntryRow {
   id: number
   record: string
 }
 
-/** A chunk of a segment's text: its entries and its byte range in the `.jsonl` object. */
 export interface Chunk {
   first: number
   last: number
-  /** Byte range in the `.jsonl` object. */
   start: number
   end: number
   at: number
 }
 
-/** A segment's search index: its chunks, and the chunks each word occurs in. */
 export interface SegmentIndex {
   format: number
   searchVersion: number
   chunks: Chunk[]
-  /** Normalized word to the chunks that contain it. */
   words: Record<string, number[]>
 }
 
-/** What a segment holds, to verify it and to know the Pi version that wrote it. */
 interface SegmentManifest {
   format: number
   agentId: string
@@ -57,24 +41,20 @@ interface SegmentManifest {
   piDurable: string
 }
 
-/** The three objects of a segment, ready to write. */
 interface SegmentFiles {
   jsonl: string
   manifest: SegmentManifest
   index: SegmentIndex
 }
 
-/** A segment's ID: `<agentId>/<first>-<last>`. */
 export function segmentId(agentId: string, first: number, last: number): string {
   return `${agentId}/${first}-${last}`
 }
 
-/** A segment's R2 key prefix: `archive/<agentId>/<first>-<last>`. */
 export function segmentPrefix(agentId: string, first: number, last: number): string {
   return `archive/${segmentId(agentId, first, last)}`
 }
 
-/** Narrow a parsed record to the fields `entryText` reads. */
 export function isEntryRecord(value: unknown): value is EntryRecord {
   return isRecord(value) && typeof value['kind'] === 'string'
 }
@@ -84,7 +64,6 @@ function parseEntry(json: string): EntryRecord | undefined {
   return isEntryRecord(value) ? value : undefined
 }
 
-/** The first message timestamp of an entry, if any. */
 function entryTime(entry: EntryRecord | undefined): number | undefined {
   for (const message of entry?.model ?? []) {
     const value: unknown = message
@@ -93,11 +72,6 @@ function entryTime(entry: EntryRecord | undefined): number | undefined {
   return undefined
 }
 
-/**
- * The `.jsonl`, manifest, and search index of one range of entries, built in code.
- *
- * @throws When `rows` is empty.
- */
 export async function buildSegment(
   agentId: string,
   rows: readonly EntryRow[],
@@ -183,11 +157,6 @@ export async function buildSegment(
   }
 }
 
-/**
- * Write a segment's objects and read them back.
- *
- * @throws When an object is missing or differs after the write.
- */
 export async function exportSegment(
   bucket: R2Bucket,
   prefix: string,

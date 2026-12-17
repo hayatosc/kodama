@@ -1,4 +1,3 @@
-/** Numeric cron grammar and bounded calendar search through native Temporal. @module */
 import { describe, expect, it } from 'vite-plus/test'
 import { cronTime, parseCron, validateCronZone } from './cron.ts'
 
@@ -99,7 +98,6 @@ describe('bounded calendar search', () => {
   })
 
   it('handles overlap queries whose local time precedes an already elapsed first occurrence', () => {
-    // At 06:15Z the clock is 01:15 EST, but 01:59 EDT has already happened.
     expect(
       search(
         '* 1 * * *',

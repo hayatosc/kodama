@@ -1,4 +1,3 @@
-/** Binary ownership, retention and recoverable R2 transitions against real object SQLite. @module */
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'

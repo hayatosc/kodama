@@ -1,4 +1,3 @@
-/** Static registration adapter and deliberately limited operator command syntax. @module */
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
@@ -6,7 +5,6 @@ import type { Context } from '@earendil-works/chord/context'
 import { isUuid } from '../../lib/uuid.ts'
 import { mcpEndpoint } from '../connection/transport.ts'
 
-/** Model arguments contain no identity, approval, bearer token or OAuth material. */
 export interface McpRegistrationInput {
   operation: 'register' | 'status' | 'connect' | 'discover' | 'assign'
   name?: string
@@ -17,18 +15,15 @@ export interface McpRegistrationInput {
   agentId?: string
   page?: number
 }
-/** Host-owned operation checks authenticated provenance and durable explicit intent. */
 export type McpRegistrationCall = (
   input: McpRegistrationInput,
   api: ToolExecutionApi,
   context: Context,
 ) => Promise<unknown>
-/** Instructions recognized from a complete raw operator message, never from quoted substrings. */
 export type McpInstruction =
   | { operation: 'register'; name: string; endpoint?: string }
   | { operation: 'assign'; proposalId: string; toolIds: string[]; agentId: string }
 
-/** Strict whole-message syntax avoids treating prose, quotes or external URLs as authority. */
 export function parseMcpInstruction(text: string): McpInstruction | undefined {
   const register = /^\/mcp register ([^\s"'<>`]{1,128})(?: (https:\/\/[^\s]+))?$/u.exec(text)
   if (register?.[1]) {
@@ -57,7 +52,6 @@ export function parseMcpInstruction(text: string): McpInstruction | undefined {
   return { operation: 'assign', proposalId: assign[1], toolIds, agentId: assign[3] }
 }
 
-/** No remote MCP server can supply or replace this built-in tool. */
 export function createMcpRegistrationTool(call?: McpRegistrationCall) {
   return defineTool({
     name: 'mcp_registration',

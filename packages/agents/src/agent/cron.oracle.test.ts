@@ -1,14 +1,9 @@
-/**
- * Minute-walk oracle for `cronTime` across DST gaps, overlaps, and 30-minute offsets.
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { cronTime, parseCron } from './cron.ts'
 import type { CronFields } from './cron.ts'
 
 const DAY_MS = 86_400_000
 
-/** One window on each side of a 2026 transition, plus a zone with no transition. */
 const windows = [
   { zone: 'UTC', start: '2026-06-15T00:00:00Z' },
   { zone: 'America/New_York', start: '2026-03-07T12:00:00Z' },
@@ -43,7 +38,6 @@ function matches(fields: CronFields, local: Temporal.PlainDateTime): boolean {
   )
 }
 
-/** Every real wall minute in the window. Overlaps keep the earlier instant; gaps are skipped. */
 function walk(
   expression: string,
   zone: string,

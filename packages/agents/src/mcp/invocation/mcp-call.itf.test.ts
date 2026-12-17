@@ -1,11 +1,3 @@
-/**
- * Replays Quint's MCP call-gate traces against the grant SQL and the pin.
- *
- * A call is allowed when this agent still has an active grant and the applied
- * selection is still pinned. Reconnect after revoke is a new active row.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { insertCredentialStatement } from '../../credentials/vault.repository.ts'
 import { findCredentialById } from '../../credentials/vault.repository.ts'

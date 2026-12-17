@@ -1,9 +1,3 @@
-/**
- * Checks how lifecycle states map onto run states.
- *
- * @module
- */
-
 import { expect, test } from 'vite-plus/test'
 import { runStateOf } from './status.js'
 

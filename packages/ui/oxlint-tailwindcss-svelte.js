@@ -1,25 +1,12 @@
-/**
- * Oxlint JS plugin wrapper around `eslint-plugin-better-tailwindcss` that also lints static
- * `class="..."` / `valueClass="..."` attributes in `.svelte` templates.
- *
- * Oxlint only hands JS plugins the `<script>` AST of a `.svelte` file. Like
- * `@rsvelte/oxlint-plugin`, this wrapper reads the full `.svelte` file on `Program`, extracts
- * template class attributes with preserved line/column offsets, and feeds synthetic
- * `SvelteStartTag` nodes into `better-tailwindcss`'s native Svelte visitor.
- *
- * @module
- */
 import { readFileSync } from 'node:fs'
 import betterTailwindcss from 'eslint-plugin-better-tailwindcss'
 
 const ATTR_RE = /\b(class|valueClass)="([^"{}]+)"/g
 
-/** Returns whether `ch` can end an HTML tag name (whitespace, `>`, or `/`). */
 function isTagNameBoundary(ch) {
   return ch === undefined || ch === '>' || ch === '/' || /\s/.test(ch)
 }
 
-/** Finds `[start, end, bodyStart, bodyEnd]` ranges for `<tagName ...>...</tagName ...>` blocks. */
 function findElementBlocks(source, lower, tagName) {
   const openToken = `<${tagName}`
   const closeToken = `</${tagName}`
@@ -60,7 +47,6 @@ function findElementBlocks(source, lower, tagName) {
   return blocks
 }
 
-/** Finds `[start, end]` ranges for HTML comments (`<!-- ... -->`). */
 function findCommentBlocks(source) {
   const blocks = []
   let cursor = 0
@@ -75,7 +61,6 @@ function findCommentBlocks(source) {
   return blocks
 }
 
-/** Replaces `[start, end)` spans with spaces while preserving newlines so offsets stay exact. */
 function maskRanges(source, ranges) {
   if (ranges.length === 0) return source
   const chars = [...source]
@@ -87,7 +72,6 @@ function maskRanges(source, ranges) {
   return chars.join('')
 }
 
-/** Computes line start offsets for fast index -> { line, column } lookups. */
 function computeLineStarts(text) {
   const starts = [0]
   for (let i = 0; i < text.length; i += 1) {
@@ -96,7 +80,6 @@ function computeLineStarts(text) {
   return starts
 }
 
-/** Converts a 0-based string index into a 1-based line and 0-based column. */
 function locFromIndex(starts, index) {
   let lo = 0
   let hi = starts.length - 1
@@ -108,7 +91,6 @@ function locFromIndex(starts, index) {
   return { line: lo + 1, column: index - starts[lo] }
 }
 
-/** Collects `.class-name` selectors declared inside `<style>` blocks of the same component. */
 function scopedStyleClasses(source, styleBlocks) {
   const names = new Set()
   for (const { bodyStart, bodyEnd } of styleBlocks) {
@@ -120,7 +102,6 @@ function scopedStyleClasses(source, styleBlocks) {
   return names
 }
 
-/** Extracts synthetic `SvelteStartTag` nodes for static class attributes in template markup. */
 function extractTemplateTags(masked, starts) {
   const tags = []
   for (const match of masked.matchAll(ATTR_RE)) {
@@ -152,7 +133,6 @@ function extractTemplateTags(masked, starts) {
   return tags
 }
 
-/** Builds a minimal ESLint SourceCode facade over the full `.svelte` file text. */
 function createTemplateSourceCode(source, starts) {
   const lines = source.split(/\r?\n/)
   return {

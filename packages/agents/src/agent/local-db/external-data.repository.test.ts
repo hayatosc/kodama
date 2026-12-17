@@ -1,4 +1,3 @@
-/** Unconditional known-URL admission and legacy metadata across eviction. @module */
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'

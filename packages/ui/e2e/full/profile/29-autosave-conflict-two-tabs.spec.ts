@@ -1,27 +1,3 @@
-/**
- * Autosave conflict across two tabs (§7): with both pages fully loaded, page A
- * changes and applies a model (settings parity), then page B — still holding its
- * pre-change base version — changes to a different model. B's compare-and-swap
- * autosave (the profile /saveSettings remote, 600ms debounce) is rejected as a
- * conflict, so B surfaces the role=status callout
- * 設定が別の場所で更新されました with 最新の設定に戻す / 自分の編集で上書き
- * while keeping B's draft. Round 1 clicks 最新の設定に戻す (discard to the
- * applied state); round 2 recreates the conflict and clicks
- * 自分の編集で上書き (B's draft is applied). Generator discovery in-session:
- * B must be fully loaded (picker already showing the applied model) BEFORE A
- * changes — a still-loading B can pick up A's version as its base — and B's
- * edit must land before its 30s registry refresh silently rebases a clean B;
- * the attempt helper therefore reloads B fresh, reads its applied model from
- * the picker, applies A's change (parity poll), then edits B promptly. If no
- * attempt produces the callout, the part marks itself test.fixme() with the
- * reason instead of fake-passing. Pages register dialog handlers that accept
- * and record any window.confirm (未保存の設定があります。保存せずに移動しますか？)
- * so a navigation/close with unsaved edits cannot hang the test; recorded
- * prompts are asserted by exact text if any appear.
- * Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { ensureWorkspace, fakeControl, waitIdle, waitTranscriptLoaded } from '../../boot.ts'
 
@@ -44,7 +20,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
     pageA = await context.newPage()
     pageB = await context.newPage()
     for (const page of [pageA, pageB]) {
-      // Accept + record any unsaved-settings confirm so close/navigation cannot hang.
       page.on('dialog', async (dialog) => {
         dialogMessages.push(dialog.message())
         await dialog.accept().catch(() => {})
@@ -82,7 +57,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
   const conflictStatusOf = (page: Page) =>
     panelOf(page).locator('[role="status"]').filter({ hasText: '設定が別の場所で更新されました' })
 
-  // Toasts overlay the profile panel; dismiss them before panel clicks.
   const closeToasts = async (page: Page): Promise<void> => {
     const closers = page.getByRole('button', { name: '通知を閉じる' })
     for (let i = 0; i < 10; i++) {
@@ -97,7 +71,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
     (await modelButtonOf(page)
       .textContent()
       .catch(() => '')) ?? ''
-  // Picker buttons are transiently disabled right after load/settings close (D10): poll enabled first.
   const selectModel = async (page: Page, model: string): Promise<void> => {
     await closeToasts(page)
     await expect(modelButtonOf(page)).toBeEnabled({ timeout: 30_000 })
@@ -108,7 +81,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       .poll(async () => modelTextOf(page), { timeout: 30_000, intervals: [250] })
       .toContain(model)
   }
-  // Settings agents row 設定 column must reach applied/latest parity (X / X style, never a fixed version).
   const expectAppliedParity = async (page: Page): Promise<void> => {
     await closeToasts(page)
     await page.getByRole('button', { name: '設定' }).first().click()
@@ -129,7 +101,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       .not.toBe('')
     await page.keyboard.press('Escape')
   }
-  // Fresh B, fully loaded BEFORE A changes in this attempt; returns B's picker text (its applied model).
   const loadFreshB = async (): Promise<string> => {
     await pageB.goto('/')
     await waitTranscriptLoaded(pageB)
@@ -151,8 +122,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
     }
     return 'GPT-4'
   }
-  // One attempt: fresh B -> A applies a different model (parity) -> B edits to yet another model.
-  // Conflict is produced by B's CAS autosave against the version A just applied.
   const produceConflict = async (startOffset: number): Promise<ConflictRound | null> => {
     for (let attempt = 0; attempt < 2; attempt++) {
       const appliedText = await loadFreshB()
@@ -166,7 +135,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
         .then(() => true)
         .catch(() => false)
       if (produced) return { aModel, bModel }
-      // First B edit applied without conflict (B had rebased): retry once with different targets.
     }
     return null
   }
@@ -175,7 +143,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       expect(message).toBe(CONFIRM_TEXT)
     }
   }
-  // Always leave the seeded model applied, from a freshly loaded A whose base is current.
   const restoreLuna = async (): Promise<void> => {
     await pageA.goto('/')
     await waitTranscriptLoaded(pageA)
@@ -191,7 +158,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
 
   test('Autosave conflict across two tabs: callout and both resolutions', async () => {
     try {
-      // 1. Fresh seeded stack, one browser context, two pages both on Kodama workspace. In page A open 詳細 tab and start a model change but do not let it apply cleanly in B's view: change model in A, wait for A picker to show the new value; in page B (stale desired version) change the model to a different value. B surfaces role=status conflict callout 設定が別の場所で更新されました with buttons 最新の設定に戻す and 自分の編集で上書き, keeping B's draft (§7). Exact interleaving is timing-sensitive: poll for the callout, retry the B edit once if the first attempt applied without conflict, otherwise mark exploratory.
       const round = await produceConflict(0)
       if (round === null) {
         test.fixme(
@@ -207,22 +173,18 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       ).toBeVisible()
       await expect(panelOf(pageB).getByRole('button', { name: '最新の設定に戻す' })).toBeVisible()
       await expect(panelOf(pageB).getByRole('button', { name: '自分の編集で上書き' })).toBeVisible()
-      // B's draft is kept while autosave is stopped.
       await expect
         .poll(async () => modelTextOf(pageB), { timeout: 30_000, intervals: [250] })
         .toContain(producedRound.bModel)
       await expect(conflictCalloutOf(pageA)).toHaveCount(0)
 
-      // 2. Click 最新の設定に戻す in B; separately (second round) recreate conflict and click 自分の編集で上書き. Close both pages leaving picker at GPT-6 Luna. 最新の設定に戻す discards to applied state (§7).
       await panelOf(pageB).getByRole('button', { name: '最新の設定に戻す' }).click()
       await expect(conflictCalloutOf(pageB)).toHaveCount(0)
-      // Discarded to A's applied model, at applied/latest parity.
       await expect
         .poll(async () => modelTextOf(pageB), { timeout: 30_000, intervals: [250] })
         .toContain(producedRound.aModel)
       await expectAppliedParity(pageB)
 
-      // 3. Check failure conditions: silent overwrite loses a draft with no callout, callout buttons mislabelled, or leaving with unsaved edits does not prompt window.confirm 未保存の設定があります。保存せずに移動しますか？ when applicable (§7) — covered by the callout/button/draft assertions above; any recorded confirm prompt is asserted by exact text (handlers accept so navigation cannot hang).
       assertDialogTextsIfAny()
       expect(pageErrorsA).toEqual([])
       expect(pageErrorsB).toEqual([])
@@ -234,7 +196,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
 
   test('Autosave conflict across two tabs: callout and both resolutions — overwrite resolution (second round)', async () => {
     try {
-      // 1. Recreate the conflict in a second round: fresh B fully loaded, A applies a new model (parity poll), B (stale base) edits to a different model and surfaces 設定が別の場所で更新されました keeping B's draft. Retry once with different targets if the first B edit applies without conflict; otherwise this part marks itself test.fixme() with reasons.
       const round = await produceConflict(2)
       if (round === null) {
         test.fixme(
@@ -251,7 +212,6 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
         .poll(async () => modelTextOf(pageB), { timeout: 30_000, intervals: [250] })
         .toContain(producedRound.bModel)
 
-      // 2. Click 自分の編集で上書き in B: B's draft is applied (§7). Poll the callout away, B's parity, and B's model after a fresh reload (applied, not merely drafted).
       await panelOf(pageB).getByRole('button', { name: '自分の編集で上書き' }).click()
       await expect(conflictCalloutOf(pageB)).toHaveCount(0)
       await expectAppliedParity(pageB)
@@ -262,12 +222,10 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
         .poll(async () => modelTextOf(pageB), { timeout: 30_000, intervals: [250] })
         .toContain(producedRound.bModel)
 
-      // 3. Check failure conditions: silent overwrite loses a draft with no callout, callout buttons mislabelled, or leaving with unsaved edits does not prompt window.confirm 未保存の設定があります。保存せずに移動しますか？ when applicable (§7) — covered by the callout/button/draft and fresh-load assertions above; any recorded confirm prompt is asserted by exact text.
       assertDialogTextsIfAny()
       expect(pageErrorsA).toEqual([])
       expect(pageErrorsB).toEqual([])
     } finally {
-      // Final picker restored to GPT-6 Luna in finally (fresh A, current base).
       await restoreLuna().catch(() => {})
       await fakeControl({ delayMs: 0 }).catch(() => {})
     }

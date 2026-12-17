@@ -1,11 +1,3 @@
-/**
- * Restrictions that stop an agent's next external call without waiting for idle: the state the
- * object holds, checked before every model request, tool call, and message to another agent.
- *
- * @see docs/agents.md — Restrictions
- *
- * @module
- */
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { Models } from '@earendil-works/pi-ai'
@@ -15,21 +7,14 @@ import { isRegisteredTool } from '../../tools/index.ts'
 import { CALLING_STATUSES } from '../../control-plane/lifecycle.ts'
 import type { AgentSettings, AgentStatus } from '../../protocol.ts'
 
-/** The storage key of the object's copy of its registry state. */
 export const STATUS_KEY = 'kodama:status'
 
-/** Whether `status` is a deleted agent's, which never changes back. */
 export function isRemovedStatus(status: AgentStatus | undefined): boolean {
   return status === 'deleting' || status === 'deleted'
 }
 
-/** Why the object may not make an external call now, or `undefined` when it may. */
 export type Refusal = () => string | undefined
 
-/**
- * The refusal from the object's copy of its state; with no copy yet, calls are allowed. Reads the
- * synchronous key-value API, so it costs no round trip on each call.
- */
 export function statusRefusal(storage: DurableObjectStorage): Refusal {
   return () => {
     const status = storage.kv.get<AgentStatus>(STATUS_KEY)
@@ -38,7 +23,6 @@ export function statusRefusal(storage: DurableObjectStorage): Refusal {
   }
 }
 
-/** The first refusal of `refusals`; later issues add credential and permission checks here. */
 export function anyRefusal(...refusals: readonly Refusal[]): Refusal {
   return () => {
     for (const refusal of refusals) {
@@ -49,15 +33,11 @@ export function anyRefusal(...refusals: readonly Refusal[]): Refusal {
   }
 }
 
-/**
- * @throws {@link Error} With the reason, when `refusal` refuses.
- */
 export function assertAllowed(refusal: Refusal): void {
   const reason = refusal()
   if (reason !== undefined) throw new Error(reason)
 }
 
-/** A failed response that Pi does not retry, so the turn settles as `unanswered`. */
 function refusedResponse(provider: string, api: string, model: string, reason: string) {
   const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }
   const message: AssistantMessage = {
@@ -77,10 +57,6 @@ function refusedResponse(provider: string, api: string, model: string, reason: s
   return stream
 }
 
-/**
- * `models` with every model request checked against `refusal` first; a refused request fails
- * without reaching the provider.
- */
 export function guardedModels(models: Models, refusal: Refusal): Models {
   const guarded: Models = Object.create(models)
   guarded.streamSimple = (model, context, options) => {
@@ -91,10 +67,8 @@ export function guardedModels(models: Models, refusal: Refusal): Models {
   return guarded
 }
 
-/** The current tool settings, including any pending restrictions. */
 export type ReadToolSettings = () => Promise<AgentSettings | undefined>
 
-/** Common refusal at the tool hook and the execution boundary (which can run later). */
 export function toolRefusal(
   settings: AgentSettings | undefined,
   name: string,
@@ -110,7 +84,6 @@ export function toolRefusal(
   return undefined
 }
 
-/** Refuse a tool call without starting execution when lifecycle or tool permissions prohibit it. */
 export function toolGuardExtension(
   refusal: Refusal,
   settings: ReadToolSettings,

@@ -1,8 +1,3 @@
-/**
- * The UUID library integration preserves canonical IDs, timestamps, and public-ID validation.
- *
- * @module
- */
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { isUuid, uuidv7 } from './uuid.ts'
 
@@ -30,7 +25,6 @@ describe('uuidv7', () => {
   it('sorts by creation time and does not repeat within one millisecond', () => {
     const ids = Array.from({ length: 1_000 }, () => uuidv7(1_000))
     expect(new Set(ids).size).toBe(ids.length)
-    // Generation order must not override the caller's supplied timestamp.
     const later = uuidv7(65_536)
     const earlier = uuidv7(65_535)
     const first = uuidv7(1_000)

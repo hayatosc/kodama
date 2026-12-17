@@ -1,4 +1,3 @@
-/** Provider content and request identities pass through without credential redaction. @module */
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
@@ -65,7 +64,6 @@ it('does not run a registered tool that the applied version does not enable', as
   await waitForAnswer(id, 'disabled-tool')
 
   expect(execute).not.toHaveBeenCalled()
-  // The model is told the call failed rather than left waiting for it.
   expect(toolResults(requestBody(vi.mocked(globalThis.fetch).mock.calls[1]?.[1]))).toBe(1)
 })
 
@@ -155,7 +153,6 @@ it.each([
       tools: ['execute_code'],
       memoryPolicy: { remember: true, extract: false },
     })
-    // Each generated response exceeds the platform's 2 MiB SQLite row limit before Pi bounds it.
     expect(new TextEncoder().encode(JSON.stringify(text.repeat(count))).byteLength).toBeGreaterThan(
       2 * 1024 * 1024,
     )
@@ -224,7 +221,6 @@ it.each(['disabled', 'denied'] as const)(
   },
 )
 
-// The model has already requested the tool and passed beforeTool. Pause at its host boundary.
 it.each(['deny', 'ask'] as const)(
   'honors a pending %s before executing already requested code',
   async (policy) => {

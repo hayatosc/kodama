@@ -1,28 +1,3 @@
-/**
- * Streaming draft text chunk mid-run + completion commits exactly once
- * (scenario 98, with 97 closes round-3 91).
- *
- * Spike evidence (Appendix 104 gate, generator, agents stack chromium):
- * winning shape response.reasoning_summary_text.delta (full T1/T2/T3
- * dump in 97-streaming-draft-thinking.spec.ts header). This scenario
- * was additionally re-verified live at the canonical
- * fakeControl({delayMs:0, chunkDelayMs:3000}) with its own token:
- * MID-RUN text gap - streaming prose
- * ['fake-stream[STREAM98TOKEN] chunk-one '] via
- * [data-role="assistant"] [data-slot="prose"][data-streaming],
- * thinking trimmed '考え中 STREAM98TOKEN' dots=3, one user pill,
- * stop=true; COMPLETION - assistants trimmed
- * ['fake-stream[STREAM98TOKEN] chunk-one chunk-two'], thinking
- * dots=0, streaming=[], stop=false; after one reload -
- * streaming=0, typing-dots markers=0, assistants=1, thinking=1,
- * users=1 (all token-scoped). The caret is CSS-only, so the
- * data-streaming attribute presence is asserted, never pixels.
- * Evaluate is used only for token-scoped counts/text reads, as the
- * plan sanctions for these count assertions. Standalone under
- * playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -36,7 +11,6 @@ const TOKEN = 'STREAM98TOKEN'
 const THINKING_FULL = '考え中 ' + TOKEN
 const ASSISTANT_FULL = 'fake-stream[' + TOKEN + '] chunk-one chunk-two'
 
-/** Count committed thinking pills whose trimmed text is the full last line. */
 async function thinkingFullCount(page: Page): Promise<number> {
   return page.evaluate((full) => {
     return [...document.querySelectorAll('[data-slot="transcript"] [data-role="thinking"]')].filter(
@@ -45,7 +19,6 @@ async function thinkingFullCount(page: Page): Promise<number> {
   }, THINKING_FULL)
 }
 
-/** Count assistant bubbles whose trimmed text is the full committed text. */
 async function assistantFullCount(page: Page): Promise<number> {
   return page.evaluate((full) => {
     return [
@@ -54,14 +27,12 @@ async function assistantFullCount(page: Page): Promise<number> {
   }, ASSISTANT_FULL)
 }
 
-/** Count [data-streaming] elements in the transcript (draft prose only). */
 async function streamingCount(page: Page): Promise<number> {
   return page.evaluate(() => {
     return document.querySelectorAll('[data-slot="transcript"] [data-streaming]').length
   })
 }
 
-/** Count typing-dots markers (thinking span[aria-hidden="true"] with 3 <i> dots). */
 async function typingDotsMarkerCount(page: Page): Promise<number> {
   return page.evaluate(() => {
     return [...document.querySelectorAll('[data-slot="transcript"] [data-role="thinking"]')].filter(
@@ -73,11 +44,6 @@ async function typingDotsMarkerCount(page: Page): Promise<number> {
   })
 }
 
-/**
- * Mid-run streaming phase for this token: chunk-one-only wins, a
- * chunk-two sighting is reported as its own sentinel so the poll
- * failure names the defect instead of timing out generically.
- */
 async function streamingPhase(page: Page): Promise<string> {
   return page.evaluate((token) => {
     const texts = [
@@ -126,7 +92,6 @@ test.describe.serial('5. Conversation, transcript, markdown and tools (streaming
       '[data-role="assistant"] [data-slot="prose"][data-streaming]',
     )
     try {
-      // 1. Starting state: fresh seeded full-suite stack + fixture fake-streaming-chunks (Appendix 104 spike already encoded its markers; see the module header). fakeControl({delayMs:0, chunkDelayMs:3000}); token-scoped baselines for STREAM98TOKEN (user pills, assistant bubbles, [data-streaming] count). Send '[e2e:stream] STREAM98TOKEN text probe' + Enter; poll pill delta +1 before waitIdle.
       await fakeControl({ delayMs: 0, chunkDelayMs: 3000, failNext401: 0 })
       const userBaseline = await userPillCount(page, TOKEN)
       const thinkingBaseline = await thinkingFullCount(page)
@@ -143,7 +108,6 @@ test.describe.serial('5. Conversation, transcript, markdown and tools (streaming
         .toBe(1)
       expect(await userPillCount(page, TOKEN)).toBe(userBaseline + 1)
 
-      // 2. MID-RUN text window: while 停止 visible, expect.poll (30s, 250ms) for a DRAFT assistant bubble: locator '[data-role=assistant] [data-slot=prose][data-streaming]' containing 'chunk-one' and NOT containing 'chunk-two'. Assert the data-streaming attribute presence, never pixels. FAILURE if chunk-two already visible mid-run (the poll sentinel names it), or no [data-streaming] bubble appears under a >=3s gap.
       await expect(stopButton).toBeVisible({ timeout: 30_000 })
       await expect
         .poll(async () => streamingPhase(page), { timeout: 30_000, intervals: [250] })
@@ -151,7 +115,6 @@ test.describe.serial('5. Conversation, transcript, markdown and tools (streaming
       await expect(stopButton).toBeVisible()
       expect(await streamingProse.count()).toBeGreaterThanOrEqual(1)
 
-      // 3. Completion exactly-once: waitIdle(page); assert committed counts; reload once and re-assert identical counts. Finally reset fakeControl({chunkDelayMs:0, delayMs:0, failNext401:0}) (also on failure paths).
       await waitIdle(page)
       await expect
         .poll(async () => assistantFullCount(page), { timeout: 30_000, intervals: [250] })

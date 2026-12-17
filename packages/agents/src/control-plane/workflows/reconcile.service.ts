@@ -1,13 +1,3 @@
-/**
- * Daily reconciliation service of the registry with the objects: push every desired version an
- * object has not applied, finish agents stuck in `provisioning`, finish interrupted pauses, and
- * catch up objects whose copy of their state fell behind the registry, stopping their work when
- * that state stops external calls.
- *
- * @see docs/agents.md — Applying versions
- *
- * @module
- */
 import { safeFailure } from '../../lib/errors.ts'
 import type { AgentStatus } from '../../protocol.ts'
 import { listAgentsForReconcile, listAgentsForReconcileWrap } from '../registry.repository.ts'
@@ -18,7 +8,6 @@ import { completePause, syncObject } from './lifecycle.service.ts'
 
 const RECONCILE_BATCH = 100
 
-/** How many agents reconciliation pushed to, and how many of those are still behind. */
 interface ReconcileResult {
   pushed: number
   behind: number
@@ -40,14 +29,8 @@ async function nextBatch(call: ManagementCall, cursor: string) {
   return [...after, ...wrapped]
 }
 
-/** The states whose objects reconciliation catches up when they have not confirmed holding them. */
 const SYNCED_STATUSES: readonly AgentStatus[] = ['active', 'paused', 'archived']
 
-/**
- * Push desired versions that are not applied, finish provisioning, finish pauses left in
- * `pausing`, and sync objects that have not confirmed their state. One agent's failure is logged
- * and does not stop the others.
- */
 export async function reconcileAgents(call: ManagementCall): Promise<ReconcileResult> {
   const rows = await nextBatch(call, await readCursor(call))
   let behind = 0

@@ -1,4 +1,3 @@
-/** MCP response receipts remain fenced until the corresponding Pi result is durable. @module */
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
@@ -11,7 +10,6 @@ it('retains an unacknowledged response fence across eviction and receipt retenti
   const stub = env.AGENTS.getByName(await newAgentId())
   await runInDurableObject(stub, async (_, state) => {
     const local = await openLocalDb(state.storage)
-    // Persist the crash boundary: remote success without a committed Pi completion.
     beginMcpCall(local, '999', 'operator:1', 'read', 1)
     finishMcpCall(local, '999', undefined, 2)
     pruneMcpCalls(local, 'operator:1')

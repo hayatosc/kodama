@@ -7,7 +7,6 @@
   const dialog = getDialogState()
 </script>
 
-<!-- Opens the dialog as a modal with an invoker command, without a script of its own. -->
 <Button
   bind:ref
   data-slot="dialog-trigger"

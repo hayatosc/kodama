@@ -1,13 +1,7 @@
-/**
- * Job-derived ownership, evidence, and content rules for memory records; no tool or storage calls.
- *
- * @module
- */
 import type { MemoryJob } from '../jobs.ts'
 import type { RecordKind, Scope } from '../store/db.ts'
 import type { NewRecord, RecordEvidence } from '../store/records.service.ts'
 
-/** The scope a job may write: the source agent's own scope, or the scope it consolidates. */
 export function jobScope(job: MemoryJob): Scope {
   switch (job.kind) {
     case 'remember':
@@ -23,7 +17,6 @@ function sourceAgentOf(job: MemoryJob, scope: Scope): string {
   return scope.slice(scope.indexOf(':') + 1)
 }
 
-/** What the caller chooses about a record; ownership and provenance come from the job. */
 interface RecordArgs {
   kind: RecordKind
   content: string
@@ -33,11 +26,6 @@ interface RecordArgs {
   overrides?: string
 }
 
-/**
- * Ownership and evidence of a write or invalidation, derived from the job.
- *
- * @throws {@link Error} When an extraction does not cite entries after its checkpoint.
- */
 export function recordEvidence(
   job: MemoryJob,
   args: Pick<RecordArgs, 'sourceEntryFrom' | 'sourceEntryTo'>,
@@ -60,11 +48,6 @@ export function recordEvidence(
   }
 }
 
-/**
- * Build a record with job-derived ownership and evidence, and caller-selected content.
- *
- * @throws {@link Error} When a shared record would override or extraction lacks valid citations.
- */
 export function recordFor(job: MemoryJob, args: RecordArgs, now: number): NewRecord {
   const evidence = recordEvidence(job, args)
   if (args.overrides !== undefined && !evidence.scope.startsWith('agent:')) {

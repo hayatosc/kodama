@@ -1,12 +1,3 @@
-/**
- * Local fake OpenAI-compatible provider for browser e2e (no network, no API key): implements the
- * Responses SSE endpoint the agents use, echoing the last user text it received so tests can
- * prove exactly which input a turn carried. A `__control` surface scripts latency and 401
- * failures; `__state` exposes every received request (monotonic ids, never reset) and whether
- * the client aborted it. Started by `serve-stack.ts` unless a real API key is configured.
- *
- * @module
- */
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 
@@ -15,13 +6,9 @@ const port = Number(process.env.FAKE_PROVIDER_PORT ?? 4010)
 interface CallRecord {
   id: number
   lastUserText: string
-  /** Every user text in the request, in order. */
   userTexts: string[]
-  /** Tool names offered in the request (curator detection for memory fixtures). */
   toolNames: string[]
-  /** Tool-result rounds already in the request (0 for a fresh turn). */
   step: number
-  /** 'text' | 'tool' | '' while started. */
   kind: string
   status: string
   aborted: boolean
@@ -33,7 +20,6 @@ interface ProviderState {
   delayMs: number
   hold: boolean
   failNext401: number
-  /** Gap between streamed chunks for [e2e:stream] responses (draft-state tests). */
   chunkDelayMs: number
   nextId: number
   calls: CallRecord[]
@@ -59,7 +45,6 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body))
 }
 
-/** Tool names offered in a Responses (or Chat Completions) request body. */
 function toolNamesOf(body: unknown): string[] {
   if (
     typeof body !== 'object' ||
@@ -86,15 +71,6 @@ function toolNamesOf(body: unknown): string[] {
   return names
 }
 
-/**
- * Memory-curator emission: a remember job drains immediately on enqueue, but the
- * unscripted fake used to answer the curator job with a text echo, settling the job
- * declined (round-2 65b root cause). When the request offers memory_write (curator-only;
- * working agents never receive it) and carries a remember job prompt, emit one
- * memory_write parsed from the job's Candidate JSON so the record materializes through
- * the real extraction path. An optional [fact|instruction|event|task] marker at the
- * candidate start selects the kind (default fact) and is stripped from content.
- */
 function curatedEmissionFor(
   toolNames: string[],
   lastUserText: string,
@@ -121,13 +97,6 @@ function curatedEmissionFor(
   return { name: 'memory_write', args: { kind, content, importance: 0.5 } }
 }
 
-/**
- * Consolidate-job scripting (round-5 scenario 109): step 0 lists the scope records;
- * step 1 parses the list output from the raw request and supersedes the second record
- * sharing a CONSOLnnTOKEN with a merged record (origin derived server-side as
- * 'consolidation'), or declines when no token pair exists. Step >= 2 falls through to
- * the text echo, settling the job persisted.
- */
 interface ListedRecord {
   id: string
   revision: number
@@ -137,7 +106,6 @@ interface ListedRecord {
 }
 
 function parseListedRecords(text: string): ListedRecord[] {
-  // Record ids are 64-char hex (observed in spike dumps), not UUIDs.
   const linePattern =
     /^- id=([0-9a-f-]{36,64}) revision=(\d+) kind=(fact|instruction|event|task) importance=([0-9.]+)[^\n]*: ([^\n]*)$/gm
   const records: ListedRecord[] = []
@@ -161,7 +129,6 @@ function parseListedRecords(text: string): ListedRecord[] {
   return records
 }
 
-/** Every string value nested anywhere in a parsed body that contains the needle. */
 function stringsContaining(value: unknown, needle: string, depth = 0): string[] {
   if (depth > 12) return []
   if (typeof value === 'string') return value.includes(needle) ? [value] : []
@@ -174,10 +141,6 @@ function stringsContaining(value: unknown, needle: string, depth = 0): string[] 
   return []
 }
 
-/**
- * Every string nested anywhere in a parsed body, unwrapping one level of JSON-string
- * encoding (the harness may embed a tool result as a JSON string inside the request).
- */
 function allDecodedStrings(value: unknown, depth = 0): string[] {
   if (depth > 12) return []
   if (typeof value === 'string') {
@@ -186,9 +149,7 @@ function allDecodedStrings(value: unknown, depth = 0): string[] {
     if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
       try {
         out.push(...allDecodedStrings(JSON.parse(value), depth + 1))
-      } catch {
-        // Not JSON-wrapped after all.
-      }
+      } catch {}
     }
     return out
   }
@@ -199,11 +160,6 @@ function allDecodedStrings(value: unknown, depth = 0): string[] {
   return []
 }
 
-/**
- * Records from a `list_records` tool output wherever it hides in the request: decoded
- * strings first (toolOutputsOf shapes vary), then an escape-aware raw match. Deduped
- * by id (multiple sources may repeat the same listing).
- */
 function listedRecordsFrom(parsed: unknown, raw: string): ListedRecord[] {
   let records: ListedRecord[] = []
   for (const text of stringsContaining(parsed, '- id=')) {
@@ -215,9 +171,7 @@ function listedRecordsFrom(parsed: unknown, raw: string): ListedRecord[] {
         records.push(...parseListedRecords(innerText))
         if (records.length > 0) break
       }
-    } catch {
-      // Not JSON-wrapped; the raw fallback below still applies.
-    }
+    } catch {}
     if (records.length > 0) break
   }
   if (records.length === 0) {
@@ -236,9 +190,7 @@ function listedRecordsFrom(parsed: unknown, raw: string): ListedRecord[] {
       try {
         const decoded: unknown = JSON.parse('"' + content + '"')
         if (typeof decoded === 'string') content = decoded
-      } catch {
-        // Keep the raw captured content.
-      }
+      } catch {}
       records.push({
         id: found[1],
         revision: Number(found[2]),
@@ -256,7 +208,6 @@ function listedRecordsFrom(parsed: unknown, raw: string): ListedRecord[] {
   })
 }
 
-/** Function-call names invoked after the last user item, in order. */
 function functionCallNamesAfterLastUser(parsed: unknown): string[] {
   const items =
     typeof parsed === 'object' &&
@@ -306,11 +257,6 @@ function functionCallNamesAfterLastUser(parsed: unknown): string[] {
   return names
 }
 
-/**
- * Extract-job scripting (round-6 scenario 117): stateless per request, derived from
- * the calls already made in this job's history — read_entries pages, then a cited
- * memory_write, then finish_extraction; the text fallthrough settles the job.
- */
 function extractionEmissionFor(
   toolNames: string[],
   lastUserText: string,
@@ -357,11 +303,6 @@ function extractionEmissionFor(
   }
 }
 
-/**
- * Remember-job captures for the shared-write fixture: the consolidation job can only
- * list its own scope, so the fake (which saw every agent's remember jobs) recomputes
- * record ids from the job prompt fields and remembers SHARED-token records by token.
- */
 const sharedCaptures = new Map<string, Array<{ agentId: string; id: string; content: string }>>()
 
 function captureSharedRecord(
@@ -387,10 +328,6 @@ function captureSharedRecord(
   sharedCaptures.set(token, entries)
 }
 
-/**
- * Shared-write scripting (round-6 scenario 118): only the Kodama-scope consolidate job
- * emits shared_write, citing its own listed record plus the captured probe record.
- */
 function sharedEmissionFor(
   step: number,
   toolNames: string[],
@@ -462,8 +399,6 @@ function consolidatedEmissionFor(
     byToken.set(token, [...(byToken.get(token) ?? []), record])
   }
   for (const group of byToken.values()) {
-    // List order is by kind then most-used (spike: duplicate listed FIRST), so pick
-    // base/duplicate by content, not position: base lacks the ' duplicate' suffix.
     const base = group.find((r) => !r.content.endsWith(' duplicate')) ?? group[0]
     const dup =
       group.find((r) => r !== base && r.content.endsWith(' duplicate')) ??
@@ -484,7 +419,6 @@ function consolidatedEmissionFor(
   return { name: 'memory_decline', args: { reason: 'Nothing to merge' } }
 }
 
-/** Every user message text in a Responses (or Chat Completions) request body, in order. */
 function userTextsOf(body: unknown): string[] {
   if (typeof body !== 'object' || body === null) return []
   const items =
@@ -534,7 +468,6 @@ function waitDelay(req: IncomingMessage, res: ServerResponse): Promise<void> {
   })
 }
 
-/** Hold a request open until the test releases it or the client aborts, independent of timing. */
 function waitHold(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!state.hold) return Promise.resolve()
   return new Promise((resolve) => {
@@ -553,13 +486,6 @@ function waitHold(req: IncomingMessage, res: ServerResponse): Promise<void> {
   })
 }
 
-/**
- * Step-0 tool emission selected by an `[e2e:<kind>]` prefix in the last user text, so
- * tool-round behaviors (steer classification, approval deferral, scheduling, contact,
- * memory writes) can be exercised deterministically. `[e2e:tool]` keeps the original
- * allow-policy `current_time` call; `[e2e:create]` emits the ask-policy `create_agent`
- * (deferred until the operator approves in the UI). Later steps fall through to text.
- */
 function toolEmissionFor(
   text: string,
 ): { name: string; args: Record<string, unknown> } | undefined {
@@ -648,11 +574,6 @@ function waitChunk(req: IncomingMessage, res: ServerResponse, ms: number): Promi
   })
 }
 
-/**
- * Chunked streaming SSE for `[e2e:stream]` turns: reasoning deltas, a chunk-delay gap,
- * then text deltas with another gap, so draft thinking/text states are observable
- * mid-run (round-4 scenarios 97/98). Token = first word after the prefix.
- */
 async function sseStreamChunked(
   req: IncomingMessage,
   res: ServerResponse,
@@ -765,7 +686,6 @@ async function sseStreamChunked(
   res.end()
 }
 
-/** SSE for a tool call, so steer-during-tool-round and deferred approvals can be exercised. */
 function sseToolCall(res: ServerResponse, call: number, name: string, args: unknown): void {
   const argumentsJson = JSON.stringify(args)
   const item = {
@@ -922,9 +842,6 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     } catch {
       parsed = null
     }
-    // Continuation step = tool results after the LAST user item only. Counting them in
-    // the whole request breaks in serial runs: earlier turns leave function_call_output
-    // entries in the full session history fed to later requests.
     const step = (() => {
       const body: unknown = parsed
       const items =
@@ -994,9 +911,6 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       return
     }
     record.status = 'completed'
-    // Approved-deferred resume: the harness asks the model to re-call the tool with the
-    // exact approved arguments (visible in the request text). Re-emit that call once so
-    // the signed execution actually runs; denied resumes fall through to the text echo.
     let emission =
       step === 0
         ? (curatedEmissionFor(toolNames, record.lastUserText) ??
@@ -1025,9 +939,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
             for (const [key, value] of Object.entries(parsedArgs)) args[key] = value
             emission = { name: 'create_agent', args }
           }
-        } catch {
-          // Malformed approved-arguments JSON: fall through to the text echo.
-        }
+        } catch {}
       }
     }
     if (step === 0 && record.lastUserText.includes('[e2e:stream]')) {

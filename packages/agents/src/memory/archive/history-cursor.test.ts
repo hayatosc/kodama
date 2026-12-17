@@ -1,12 +1,7 @@
-/**
- * Round-trip of history cursors against an independent base64url JSON codec.
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { decodeHistoryCursor, encodeHistoryCursor } from './history.ts'
 import type { HistoryCursor } from './history.ts'
 
-/** URL-safe base64 of the JSON text, with padding removed. Independent of the archive codec. */
 function naiveEncode(cursor: object): string {
   return btoa(JSON.stringify(cursor)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 }

@@ -1,4 +1,3 @@
-/** Ordering and settlement of remote query rereads. @module */
 import { expect, test, vi } from 'vite-plus/test'
 import { createQueryRefresh } from './query-refresh.js'
 

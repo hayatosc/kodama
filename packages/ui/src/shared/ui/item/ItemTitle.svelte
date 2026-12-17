@@ -10,7 +10,6 @@
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props()
 </script>
 
-<!-- The row's name; a link or button inside it can stretch over the whole row. -->
 <div
   bind:this={ref}
   data-slot="item-title"

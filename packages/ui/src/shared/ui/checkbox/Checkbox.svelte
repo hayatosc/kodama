@@ -26,19 +26,11 @@
     }),
   )
 
-  /** A mark over the box, scaled in with its state. */
   const mark = cn(
     'pointer-events-none col-start-1 row-start-1 size-2.5 scale-0 text-primary-foreground motion-safe:transition-transform',
   )
 </script>
 
-<!--
-  A native checkbox with a custom look (checkbox guide): a 16px box with lucide's check, or its
-  minus while indeterminate, over the fill. The marks take the text color, which turns
-  CanvasText in forced colors mode. The input cannot hold them, so they sit beside it in a
-  wrapper, as Switch's knob does. The wrapper dims as one when disabled and is the peer a
-  following Label dims with. Put it before its label, and give the label a 44px-high row so the whole row is the target.
--->
 <span
   data-slot="checkbox"
   class={cn(

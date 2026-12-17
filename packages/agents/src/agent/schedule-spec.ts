@@ -1,13 +1,8 @@
-/** Pure, bounded scheduling arithmetic; wall-clock policies use the platform's IANA data.
- * @see docs/agents.md — Scheduled tasks
- * @module
- */
 import { cronTime, parseCron, validateCronZone } from './cron.ts'
 import * as v from 'valibot'
 
 const date = v.string()
 const bounds = { start_at: v.optional(date), end_at: v.optional(date) }
-/** Public schedule grammar; cron has exactly five numeric fields and an explicit IANA zone. */
 export const ScheduleSchema = v.variant('kind', [
   v.object({
     kind: v.literal('once'),
@@ -28,9 +23,7 @@ export const ScheduleSchema = v.variant('kind', [
     ...bounds,
   }),
 ])
-/** A caller's rule, before a default anchor is frozen. */
 export type Schedule = v.InferOutput<typeof ScheduleSchema>
-/** Immutable execution rule; end is exclusive and start is inclusive. */
 export type ScheduleSpec =
   | { kind: 'once'; start: number }
   | { kind: 'interval'; start: number; every: number; end?: number }
@@ -38,7 +31,6 @@ export type ScheduleSpec =
 
 const YEAR_MS = 365 * 86_400_000
 
-/** Parse an actual calendar date with an explicit UTC offset; never normalize invalid dates. */
 export function scheduleDate(value: string): number {
   if (
     !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(
@@ -53,7 +45,6 @@ export function scheduleDate(value: string): number {
   }
 }
 
-/** Freeze the default anchor once, validate limits, and require at least one occurrence. */
 export function normalizeSchedule(input: Schedule, now: number): ScheduleSpec {
   input = v.parse(ScheduleSchema, input)
   let spec: ScheduleSpec
@@ -116,7 +107,6 @@ function cronAt(
   )
 }
 
-/** First nominal occurrence strictly after `after`, within immutable start/end bounds. */
 export function nextAfter(spec: ScheduleSpec, after: number): number | undefined {
   if (spec.kind === 'once') return spec.start > after ? spec.start : undefined
   if (spec.kind === 'cron') return cronAt(spec, Math.max(after, spec.start - 1), true)
@@ -125,7 +115,6 @@ export function nextAfter(spec: ScheduleSpec, after: number): number | undefined
   return spec.end === undefined || at < spec.end ? at : undefined
 }
 
-/** Latest nominal occurrence at or before `now`, without walking missed occurrences. */
 export function latestAtOrBefore(spec: ScheduleSpec, now: number): number | undefined {
   if (now < spec.start) return undefined
   if (spec.kind === 'once') return spec.start

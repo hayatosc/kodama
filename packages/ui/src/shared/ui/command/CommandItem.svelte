@@ -10,16 +10,10 @@
     children,
     ...restProps
   }: CommandPrimitive.ItemProps & {
-    /** Marks the current value with a check at the right. */
     checked?: boolean
   } = $props()
 </script>
 
-<!--
-  min-h-9, rounded-lg (the list's 12px radius minus its 4px padding); the highlighted item and the hover use accent. The current value is marked
-  by a check and a heavier weight, and named for screen readers, since aria-selected here follows
-  the highlight rather than the value.
--->
 <CommandPrimitive.Item
   bind:ref
   data-slot="command-item"

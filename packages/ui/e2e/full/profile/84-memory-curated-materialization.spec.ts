@@ -1,17 +1,3 @@
-/**
- * Memory record materializes via fake-curated memory_write (65b unblocked) (§7).
- *
- * Spike (generator session): one '[e2e:remember] [instruction] Prefer tabs
- * CUR84TOKEN' send; fake __state showed the Memory-agent step-0 call with
- * toolNames containing memory_write completing with kind 'tool', the working
- * legs finished in <1s, and the 記憶 row '指示 依頼から · 12/11 Prefer tabs
- * CUR84TOKEN' appeared within a 4.5s poll after opening the tab (L <= 10s gate
- * passes; single-write is used, no multi-write fallback). The [instruction]
- * marker is fixture syntax only and must never reach the stored record.
- * Standalone under playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
- *
- * @module
- */
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
@@ -62,10 +48,6 @@ test.describe
       (await transcript.textContent().catch(() => '')) ?? ''
 
     try {
-      // 1. Spike gate first (generator, once): implement fake-curated-memory per Appendix 95 in e2e/fake-provider.ts only (detect Memory-agent requests by tools list containing memory_write at step 0, parse the Candidate JSON from jobPrompt, emit one memory_write). Verify with ONE [e2e:remember] send and measure latency L from send to the record appearing in the 記憶 tab. Proceed only if L <= 10s; if the tools shape differs from the spec, log the raw request-tool names (new __state toolNames field) and adapt detection before writing scenario assertions.
-      // Generator spike evidence is in the module header; the fakeState poll after the send below re-checks the curator discriminator (toolNames contains memory_write, kind 'tool') inside this test instead of claiming coverage from tool rows alone.
-
-      // The [instruction] fixture marker must never reach the stored record.
       await expect(panel).toBeVisible()
       await memoryTab.click()
       await expect(memoryPanel.getByRole('switch', { name: '会話中の記憶の保存' })).toBeChecked()
@@ -125,9 +107,6 @@ test.describe
         )
         .toMatch(/^accepted \(job /)
       await expect(rememberRow.getByText('失敗')).toHaveCount(0)
-      // Spike-gate detection evidence: a curator step-0 call in this send's
-      // fakeState slice offered memory_write and answered with a tool call
-      // for the CUR84TOKEN remember job (never fake-pass from tool rows alone).
       await expect
         .poll(
           async () => {
@@ -147,7 +126,6 @@ test.describe
         )
         .toBe('found')
 
-      // 3. Open 記憶 tab and bounded-poll for the CUR84TOKEN row (bound: max(60s, 10x spike L), intervals 500ms; reopening the tab or one page reload is allowed inside the poll to force an operations recount if the live refresh lags).
       await memoryTab.click()
       await expect(memoryTab).toHaveAttribute('aria-selected', 'true')
       await expect(memoryPanel).toBeVisible()
@@ -177,7 +155,6 @@ test.describe
       expect(rowText.includes('[instruction]')).toBe(false)
       await expect(memoryPanel.getByRole('button', { name: /編集|削除/ })).toHaveCount(0)
 
-      // 4. Search the loaded set: fill 記憶を検索 with lowercase 'cur84token', then 'zzz-cur84-nomatch', then clear. Poll aria/value between fills.
       await searchBox.fill('cur84token')
       await expect(searchBox).toHaveValue('cur84token')
       await expect(memoryPanel.locator('li').filter({ hasText: TOKEN })).toHaveCount(1)

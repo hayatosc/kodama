@@ -1,12 +1,5 @@
-/**
- * Callout styles: a bordered box whose tint follows its tone.
- *
- * @module
- */
-
 import { variants, type VariantProps } from '#shared/lib/utils.js'
 
-/** A callout's box: an icon column and a text column, tinted by tone. */
 export const calloutVariants = variants({
   base: [
     'grid w-full grid-cols-[auto_1fr] items-start gap-y-0.5 rounded-xl border px-4 py-3 text-sm',
@@ -25,5 +18,4 @@ export const calloutVariants = variants({
   },
 })
 
-/** One of the callout tones. */
 export type CalloutVariant = NonNullable<VariantProps<typeof calloutVariants>['variant']>

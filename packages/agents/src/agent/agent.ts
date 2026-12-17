@@ -1,10 +1,3 @@
-/**
- * The `Agent` Durable Object: a working agent, and the base class of the memory agent.
- *
- * @see docs/agents.md — The Agent Durable Object
- *
- * @module
- */
 import { createCodeExecutor } from '../tools/code/execute.ts'
 import { artifactReadResult } from '../tools/artifacts.ts'
 import {
@@ -249,52 +242,21 @@ import {
 
 const context = BACKGROUND_CONTEXT
 
-/**
- * One named object owns one working agent and its durable Pi session.
- *
- * @remarks
- * The class serves RPC and holds the object's in-memory state in private fields; the work is done
- * by plain functions in `src/agent/`, `src/agent/runtime/`, and `src/memory/`.
- *
- * System agents such as `MemoryAgent` (`src/agent/dedicated/memory/agent.ts`) extend it, live in the
- * same `AGENTS` namespace under reserved names (see `src/agent-object.ts`), and override the protected
- * hooks: {@link Agent.harnessOptions}, {@link Agent.defaultConfig}, {@link Agent.prepare},
- * {@link Agent.onIdle}, {@link Agent.onAlarm}, {@link Agent.archivesPrunedEntries},
- * {@link Agent.configChange}, and {@link Agent.prepareMemory}. A method
- * only a dedicated agent serves, such as {@link Agent.enqueue}, is declared here and rejects, so
- * one stub type covers every object in the namespace. TypeScript's `protected` does not exist at
- * runtime, so code holding the binding could call the hooks over RPC; only this Worker holds it.
- */
 export class Agent extends DurableObject<AgentEnv> {
-  /** Kodama's own tables in this object's SQLite, opened before the harness. */
   readonly #local: Promise<LocalDb>
-  /** The open harness; replaced when pruning closes and reopens it. */
   #harness: Promise<Harness>
-  /** Alarm updates and admissions that depend on them run one at a time. */
   readonly #serial = serialQueue()
-  /** Registry state syncs run one at a time, so a late one never replaces a newer state. */
   readonly #statusSerial = serialQueue()
-  /** Tasks the recovery alarm already watches. */
   readonly #watching = new Set<TaskId>()
-  /** Host admissions may hold a harness before Pi records any task or submission. */
   #admissions = 0
-  /** The pruning pass in progress; concurrent calls share it. */
   #pruning: Promise<PruneOutcome> | undefined
-  /** Concurrent alarm/recovery callbacks share one bounded scheduling pass. */
   #scheduling: Promise<void> | undefined
-  /** Concurrent inbox alarm callbacks share one bounded inbox dispatch pass. */
   #inboxDispatch: Promise<void> | undefined
-  /** Concurrent observations share a single network operation per contact. */
   readonly #contactFlights = new Map<string, Promise<void>>()
-  /** Purge drains each acceptance; receipt retention protects each still-verifying sender. */
   readonly #receiving = new Map<Promise<number | undefined>, string>()
-  /** The network operations behind the flights, which can outlive their observers. */
   readonly #contactOperations = new Set<Promise<void>>()
-  /** Set once the storage purge starts; no new contact flight may begin after it. */
   #purging = false
-  /** A memory change arrived while the agent was busy; refresh at the next idle moment. */
   #memoryChanged = false
-  /** Why the next external call must not happen, checked before each one. */
   readonly #refusal: Refusal
   readonly #credentials: ReturnType<typeof agentCredentialStore>
   readonly #refreshMemory = createMemoryRefresh(this.ctx.storage)
@@ -302,10 +264,8 @@ export class Agent extends DurableObject<AgentEnv> {
   readonly #registry = createRegistry()
   #mcpExtension = defineExtension({ name: 'kodama-mcp' })
   readonly #mcpCall: ReturnType<typeof createMcpCall>
-  /** The most recent code compilation; generated Worker caches are scoped to this agent. */
   readonly #executeCode: ReturnType<typeof createCodeExecutor>
 
-  /** Open the local tables and the harness; every request waits until both are ready. */
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
     this.#executeCode = createCodeExecutor(env.CODE_LOADER, this.#agentId(), {
@@ -325,8 +285,6 @@ export class Agent extends DurableObject<AgentEnv> {
       () => this.#toolSettings(),
       this.#refusal,
     )
-    // Every request waits until the harness is open and prepared. The await comes first, so a
-    // subclass has initialized its fields before opening calls its hooks.
     this.#harness = ctx.blockConcurrencyWhile(async () => {
       await this.#local
       await this.#refuseIfPurged()
@@ -343,11 +301,6 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  /**
-   * A call that reaches the object of an agent whose purge decided to remove it, however late,
-   * erases the storage that waking it created and is refused, so no path can leave storage behind
-   * after the purge.
-   */
   async #refuseIfPurged(): Promise<void> {
     const row = await findAgentByObjectName(managementDb(this.env.MANAGEMENT_DB), this.#agentId())
     if (row === undefined || (row.status !== 'deleted' && row.purgeState !== 'done')) return
@@ -357,7 +310,6 @@ export class Agent extends DurableObject<AgentEnv> {
     throw new Error(`agent_unavailable: ${row.agentId} is purged`)
   }
 
-  /** Open from local applied state, reusing the installed MCP definitions on a warm reopen. */
   async #openLocal(): Promise<Harness> {
     const local = await this.#local
     interruptUsage(local)
@@ -369,7 +321,6 @@ export class Agent extends DurableObject<AgentEnv> {
         local,
         async () => {
           const active = this.ctx.storage.kv.get<UsageAttribution>(USAGE_CONTEXT_KEY)
-          // Dedicated jobs charge their requester, not the object's Pi input provenance.
           if (active?.jobId) return active
           const inputs = await currentRunInputs(await this.#harness, context)
           if (
@@ -429,10 +380,6 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  /**
-   * Catch up and run the subclass hook before publishing the harness. Harness users wait on the
-   * open promise, not on an input gate during a warm reopen. Reconciliation retries failed pulls.
-   */
   async #prepareOpen(harness: Harness): Promise<void> {
     try {
       await pullIfBehind(this.#applyDeps(harness), {
@@ -446,29 +393,22 @@ export class Agent extends DurableObject<AgentEnv> {
     await this.prepare(harness)
   }
 
-  /** Why the next external call must not happen; checked before each one. */
   protected refusal(): Refusal {
     return this.#refusal
   }
 
-  /** The shared credential store used by working and dedicated agents. */
   protected credentialStore() {
     return this.#credentials.store
   }
 
-  /** Drop decrypted values immediately after a management restriction change. */
   async invalidateCredentials(): Promise<void> {
     this.#credentials.invalidate()
   }
 
-  /** How a version's settings become Pi's change; the memory agent has its own. */
   protected configChange(settings: AgentSettings): AgentChange {
     return agentChange(settings)
   }
 
-  /**
-   * Render the memory for a version's spaces without publishing its prompt before commit.
-   */
   protected async prepareMemory(settings: AgentSettings): Promise<(() => void) | void> {
     return prepareAlwaysLoaded({
       ...this.#workingMemory(),
@@ -476,7 +416,6 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  /** What applying a version needs from this object. */
   #applyDeps(harness: Harness): ApplyDeps {
     return {
       storage: this.ctx.storage,
@@ -517,7 +456,6 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
-  /** Recheck the call's actual authority, including at boundaries reached after an await. */
   async #toolSettings(): Promise<AgentSettings | undefined> {
     const settings = toolSettings(this.ctx.storage)
     assertExecutionPermission(settings)
@@ -529,7 +467,6 @@ export class Agent extends DurableObject<AgentEnv> {
     assertExecutionPermission(toolSettings(this.ctx.storage))
   }
 
-  /** Runtime dependencies for enforcing per-tool approval policies (`ask` and `auto`). */
   #permissions(): PermissionDeps {
     return {
       local: () => this.#local,
@@ -560,20 +497,14 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
-  /** The open harness; it changes when pruning closes and reopens it. */
   protected harness(): Promise<Harness> {
     return this.#harness
   }
 
-  /** Kodama's own tables in this object's SQLite. */
   protected local(): Promise<LocalDb> {
     return this.#local
   }
 
-  /**
-   * Runtime options of the harness, read on every open so a changed registry or setting applies
-   * after eviction. A working agent gets its tools and the long-term memory extension.
-   */
   protected harnessOptions(): HarnessOptions {
     const permissions = this.#permissions()
     return createAgentOptions(
@@ -624,7 +555,6 @@ export class Agent extends DurableObject<AgentEnv> {
           await this.#rearmContacts()
           return reserved
         })
-        // Bound observation of every peer RPC; durable collection outlives this observer.
         const deadline = new AbortController()
         const timer = setTimeout(() => deadline.abort(), CONTACT_WAIT_MS)
         const waiting = withAbortSignal(deadline.signal, invocation)
@@ -648,7 +578,6 @@ export class Agent extends DurableObject<AgentEnv> {
           }
         } catch {
           invocation.abortSignal?.throwIfAborted()
-          // A transient RPC failure cannot erase the durable handle or cancel accepted work.
           const current = contactRequest(local, row.id)
           return JSON.stringify(
             current ? contactView(current, true) : { contactId: row.id, status: 'pending' },
@@ -771,7 +700,6 @@ export class Agent extends DurableObject<AgentEnv> {
           )
         }),
       permissions,
-      // Not serialized: creation waits on the new agent's object, which must not hold up this one.
       async (input, api) => {
         assertAllowed(this.#refusal)
         const settings = await this.#toolSettings()
@@ -794,12 +722,10 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  /** The configuration a new agent starts with. */
   protected defaultConfig(): AgentConfig {
     return defaultAgentConfig(this.env)
   }
 
-  /** The last step of opening, before recovery: a working agent refreshes its memory copy. */
   protected async prepare(_harness: Harness): Promise<void> {
     const local = await this.#local
     await this.#refreshMemory(this.#workingMemory())
@@ -810,10 +736,6 @@ export class Agent extends DurableObject<AgentEnv> {
     await this.#rearmContacts()
   }
 
-  /**
-   * Runs whenever Pi has no runnable task left: schedule extraction and pruning, wake any work
-   * deferred while busy, and apply a memory change that arrived while busy.
-   */
   protected async onIdle(): Promise<void> {
     await scheduleExtraction(
       this.ctx.storage,
@@ -839,7 +761,6 @@ export class Agent extends DurableObject<AgentEnv> {
     await this.#refreshMemory(this.#workingMemory())
   }
 
-  /** Handle one due alarm purpose: extraction once idle, and pruning. */
   protected async onAlarm(purpose: AlarmPurpose): Promise<void> {
     if (purpose === 'artifacts')
       await this.#serial(async () =>
@@ -868,7 +789,6 @@ export class Agent extends DurableObject<AgentEnv> {
     if (purpose === 'extract') {
       const harness = await this.#harness
       await this.#serial(async () => {
-        // A paused or archived agent queues no memory work; the pending activity waits for resume.
         if (this.#refusal() !== undefined) return setAlarm(this.ctx.storage, 'extract', undefined)
         return runExtraction(
           this.#workingMemory(),
@@ -888,7 +808,6 @@ export class Agent extends DurableObject<AgentEnv> {
           try {
             await awaitWithContext(this.#collectContact(row.id), observing)
           } catch {
-            // Stop observing the batch, not the exclusive attempt or its late durable writes.
             if (budget.signal.aborted) break
           }
         }
@@ -912,7 +831,6 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
-  /** Admission checks for queued inbox events, checked lazily inside the inbox alarm handler. */
   async #prepareInbox(_source: InboxEventSource): Promise<void> {
     assertAllowed(this.#refusal)
     await admitAgent(managementDb(this.env.MANAGEMENT_DB), this.#agentId(), 'chat')
@@ -927,7 +845,6 @@ export class Agent extends DurableObject<AgentEnv> {
       await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
   }
 
-  /** Current admission checks, not permissions frozen at reservation creation. */
   async #prepareScheduled(): Promise<void> {
     assertAllowed(this.#refusal)
     await admitAgent(managementDb(this.env.MANAGEMENT_DB), this.#agentId(), 'chat')
@@ -941,19 +858,16 @@ export class Agent extends DurableObject<AgentEnv> {
       await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
   }
 
-  /** Whether pruning archives entries to R2 before deleting them. */
   protected archivesPrunedEntries(): boolean {
     return true
   }
 
-  /** This agent's ID, the name its object was created with. */
   #agentId(): string {
     const name = this.ctx.id.name
     if (name === undefined) throw new Error('Agents are addressed by name')
     return name
   }
 
-  /** What the working agent's memory functions need from this object. */
   #workingMemory(): WorkingMemoryDeps {
     return {
       env: this.env,
@@ -965,7 +879,6 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
-  /** The stored configuration's location and defaults. */
   async #config(): Promise<ConfigStore> {
     const harness = await this.#harness
     const settings = await appliedSettings(this.ctx.storage)
@@ -977,12 +890,10 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
-  /** The shared spaces this agent reads, earliest first. */
   #sharedSpaces(): Promise<string[]> {
     return readSharedSpaces(this.ctx.storage, this.defaultConfig().sharedSpaces)
   }
 
-  /** What pruning needs from this object. */
   #pruneDeps(): PruneDeps {
     return {
       storage: this.ctx.storage,
@@ -996,7 +907,6 @@ export class Agent extends DurableObject<AgentEnv> {
       enqueueIfExtracting: async (job) => {
         const delivery = await this.#serial(async () => {
           if (!(await extracts(this.ctx.storage)) || this.#refusal() !== undefined) return undefined
-          // Start the handoff under the configuration fence, but wait for the other object outside it.
           return { pending: this.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue(job) }
         })
         await delivery?.pending
@@ -1004,7 +914,6 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
-  /** Close the harness for `mutate` if `check` passes, then reopen it; see `exclusiveSection`. */
   async #exclusive(check: (harness: Harness) => Promise<boolean>, mutate: () => void) {
     const local = await this.#local
     const current = await this.#harness
@@ -1016,8 +925,6 @@ export class Agent extends DurableObject<AgentEnv> {
       (id) =>
         archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
     )
-    // No await between this fence and publication: a later admission awaits the replacement.
-    // Do not drain an admission under the input gate; it may be waiting on external I/O.
     if (this.#admissions || this.#scheduling || this.#inboxDispatch || this.#receiving.size)
       return false
     const section = exclusiveSection(
@@ -1027,8 +934,6 @@ export class Agent extends DurableObject<AgentEnv> {
         await reconcileSchedules(local, harness)
         await reconcileContactReceipts(local, harness)
         if (pendingContactReceipts(local).length > 0) return false
-        // Never-admitted claims need pruning to recover from storage pressure. Preserve evidence
-        // only after admission may have started or an accepted submission remains unresolved.
         if (
           pendingOccurrences(local).some(
             ({ occurrence }) => occurrence.admissionStarted || occurrence.state === 'submitted',
@@ -1053,13 +958,10 @@ export class Agent extends DurableObject<AgentEnv> {
     })
     const harness = await this.#harness
     const { mutated } = await section
-    // A queued idle refresh may be awaiting an alarm transaction held back by the input gate.
-    // Release that gate before waiting for the serial queue again.
     if (mutated) await this.#refreshRecovery(harness)
     return mutated
   }
 
-  /** Keep the recovery alarm in step with Pi's tasks; runs in the serial queue. */
   #refreshRecovery(harness: Harness): Promise<void> {
     return this.#serial(async () => {
       const local = await this.#local
@@ -1071,7 +973,6 @@ export class Agent extends DurableObject<AgentEnv> {
         harness,
         storage: this.ctx.storage,
         watching: this.#watching,
-        // A held version first, outside the overridable hook, which the memory agent replaces.
         onIdle: async () => {
           await applyPending(this.#applyDeps(harness))
           await this.onIdle()
@@ -1081,10 +982,6 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  /**
-   * Dispatch independently claimed purposes. Recovery also covers old platform-only wakes;
-   * its retry is durable before opening or refreshing Pi can fail.
-   */
   override async alarm(): Promise<void> {
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now())
     await dispatchAlarms(this.ctx.storage, Date.now(), async (purpose) => {
@@ -1102,13 +999,6 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
-  /**
-   * Durably admit input to the root conversation.
-   *
-   * @remarks
-   * The recovery alarm is persisted first, in the serial queue, which also covers the window between
-   * admission and Pi's scheduler.
-   */
   protected async admit(
     draft: SubmissionDraft,
     actorKind?: 'user' | 'agent' | 'system',
@@ -1134,7 +1024,6 @@ export class Agent extends DurableObject<AgentEnv> {
         }, context)
         if (existing?.requestId)
           return conversation.submit({ ...draft, requestId: existing.requestId }, context)
-        // Dispatch owns a reserved alias even in the gap before Pi accepts it.
         if (row?.batchRequestId) throw new Error(`inbox_receipt_unavailable: ${row.state}`)
       }
       assertAllowed(this.#refusal)
@@ -1167,7 +1056,6 @@ export class Agent extends DurableObject<AgentEnv> {
       await armRecovery(this.ctx.storage)
       await markActivity(this.ctx.storage)
       const idle = actorKind ? await isIdle(harness) : true
-      // stop() may have installed a refusal during the asynchronous admission checks.
       assertAllowed(this.#refusal)
       if (actorKind) {
         const previous = this.ctx.storage.kv.get<UsageAttribution>(USAGE_CONTEXT_KEY)
@@ -1186,10 +1074,6 @@ export class Agent extends DurableObject<AgentEnv> {
     return submission
   }
 
-  /**
-   * Fast-ack event ingestion: validate, persist durably to `event_inbox`, and arm the inbox
-   * alarm without waiting for OAuth, D1, or Pi admission.
-   */
   async ingestEvent(request: IngestEventRequest): Promise<IngestEventResponse> {
     const input = parseIngestEvent(request)
     assertAllowed(this.#refusal)
@@ -1221,19 +1105,10 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  /**
-   * Durably admit a message from a user or another agent, without waiting for the answer.
-   *
-   * @returns The submission ID.
-   * @throws {@link TypeError} When the message is invalid.
-   * @throws When the database is above the hard storage limit, or the selected provider has no
-   * credentials.
-   */
   async sendMessage(request: SendMessageRequest, origin?: AgentOrigin): Promise<number> {
     return (await this.onSendMessage(request, origin)).id
   }
 
-  /** Admit working-agent input; dedicated agents may reject input outside their job queue. */
   protected async onSendMessage(
     request: SendMessageRequest,
     origin?: AgentOrigin,
@@ -1283,16 +1158,10 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  /**
-   * Admit a message and stream its run as SSE until its submission settles.
-   *
-   * @throws {@link TypeError} When the message is invalid; nothing is admitted.
-   */
   send(request: SendMessageRequest): Promise<ReadableStream<Uint8Array>> {
     return this.onSend(request)
   }
 
-  /** Stream working-agent input through the overridable admission path. */
   protected async onSend(request: SendMessageRequest): Promise<ReadableStream<Uint8Array>> {
     const message = parseMessage(request)
     using _admission = this.#holdAdmission()
@@ -1301,18 +1170,15 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  /** Project existing execution, contact, and approval waits without changing execution or notifying. */
   async attention() {
     return attentionOf(await this.#harness, await this.#local, devClockNowMs(this.env))
   }
 
-  /** List recent and pending deferred tool call approvals, newest first. */
   async deferredCalls(): Promise<DeferredCallView[]> {
     const rows = listDeferredCalls(await this.#local, devClockNowMs(this.env))
     return rows.map(deferredCallView)
   }
 
-  /** Page pending approvals by stable ID without including settled decisions. */
   async pendingApprovals(page: { cursor?: string; limit?: number } = {}) {
     const input = parseInput(ExtensionPageSchema, page)
     return pendingApprovalPage(
@@ -1323,10 +1189,6 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  /**
-   * Record operator approval or denial for a deferred tool call and queue a follow-up inbox
-   * event to resume the conversation when undecided.
-   */
   async resolveDeferredCall(
     request: ResolveDeferredCallRequest,
   ): Promise<ResolveDeferredCallResponse> {
@@ -1358,8 +1220,6 @@ export class Agent extends DurableObject<AgentEnv> {
             : row.state === 'approved' || row.state === 'denied'
               ? row.state
               : 'expired'
-        // The decision and its initial resume commit together. Retention of the inbox row
-        // (or its older public-compatible key) does not affect decision replay.
         if (alreadyDecided || finalState === 'expired') {
           return { approvalId: row.approvalId, state: finalState }
         }
@@ -1388,12 +1248,10 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  /** Persist cleanup in the object's shared purpose-based alarm scheduler. */
   #artifactWake(at: number | undefined): Promise<void> {
     return setAlarm(this.ctx.storage, 'artifacts', at)
   }
 
-  /** Upload arbitrary bytes without interpreting their extension or declared media type. */
   async uploadArtifact(input: ArtifactUpload) {
     await this.#harness
     return this.#serial(async () => {
@@ -1404,13 +1262,11 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  /** Read only this object's unexpired metadata. */
   async listArtifacts(page: { cursor?: string; limit?: number } = {}) {
     await this.#harness
     return this.#serial(async () => readArtifacts(await this.#local, page))
   }
 
-  /** Return bytes through private RPC, never an executable public response or R2 URL. */
   async downloadArtifact(id: string) {
     await this.#harness
     return this.#serial(async () =>
@@ -1418,7 +1274,6 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  /** Hide immediately and retry interrupted storage deletion using the shared alarm. */
   async deleteArtifact(id: string): Promise<void> {
     await this.#harness
     return this.#serial(async () =>
@@ -1428,7 +1283,6 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  /** The stored configuration. */
   async getConfig(): Promise<AgentConfig> {
     const config = await readConfig(await this.#config())
     const applied = await appliedSettings(this.ctx.storage)
@@ -1438,44 +1292,23 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
-  /** An SSE stream of this agent's events, starting with a snapshot. */
   async subscribe(): Promise<ReadableStream<Uint8Array>> {
     return subscribeEvents(await this.#harness)
   }
 
-  /**
-   * Apply a configuration version pushed from the registry: now when idle, otherwise at the next
-   * idle moment. Idempotent by version number.
-   *
-   * @throws {@link TypeError} When the settings, the agent ID, or the version number is invalid.
-   */
   async applyConfig(pushed: PushedConfig): Promise<ApplyResult> {
     const settings = parseSettings(createAgentModels(), pushed.settings)
     const agentId = parseAgentId(pushed.agentId)
-    // The version orders every later push, so a malformed one must never be stored.
     const version = parseInput(VersionSchema, pushed.version)
     const harness = await this.#harness
     const deps = this.#applyDeps(harness)
     return this.#serial(() => applyOrHold(deps, { agentId, version, settings }))
   }
 
-  /**
-   * Take this agent's state from the registry, then, when that state stops external calls, stop the
-   * current run and withdraw queued input as {@link Agent.cancel} does. Each call reads the registry
-   * again in turn, so one that arrives late still leaves the newest state, and one that arrives
-   * after the agent was resumed or restored leaves its work running. The state takes effect at the
-   * next external call, even in the middle of a turn.
-   *
-   * @returns The state the object now holds and the version of the registry row it came from.
-   * @throws {@link TypeError} When the registry has no agent for this object.
-   * @throws {@link Error} `agent_unavailable:` once the purge has reached the object, writing
-   *   nothing.
-   */
   stop(): Promise<HeldStatus> {
     return this.#statusSerial(async () => {
       const held = await this.#holdRegistryStatus()
       if (!CALLING_STATUSES.includes(held.status)) await this.cancel()
-      // The purge drains the archive once the stop is confirmed; a pass still writing must end first.
       if (isRemovedStatus(held.status)) await this.#pruning?.catch(() => 'nothing')
       return held
     })
@@ -1485,7 +1318,6 @@ export class Agent extends DurableObject<AgentEnv> {
     const db = managementDb(this.env.MANAGEMENT_DB)
     const row = await findAgentByObjectName(db, this.#agentId())
     if (row === undefined) throw new TypeError(`Unknown agent object: ${this.#agentId()}`)
-    // Once the purge reaches the object, its storage is removed; writing it would recreate it.
     if (
       this.#purging ||
       row.status === 'deleted' ||
@@ -1495,7 +1327,6 @@ export class Agent extends DurableObject<AgentEnv> {
       throw new Error(`agent_unavailable: ${row.agentId} is purged`)
     const previous = this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)
     this.ctx.storage.kv.put(STATUS_KEY, row.status)
-    // Extraction held back while the agent could not call resumes from the idle delay.
     if (previous !== undefined && previous !== row.status && this.#refusal() === undefined)
       await scheduleExtraction(
         this.ctx.storage,
@@ -1504,13 +1335,6 @@ export class Agent extends DurableObject<AgentEnv> {
     return { status: row.status, updatedAt: row.updatedAt }
   }
 
-  /**
-   * Stop the current run, including a retry wait, and withdraw queued input.
-   *
-   * @remarks
-   * Affected submissions settle as `unanswered`; history and configuration are kept. Resolves once
-   * the agent is idle.
-   */
   async cancel(): Promise<void> {
     const harness = await this.#harness
     const conversation = await harness.root(context)
@@ -1518,19 +1342,10 @@ export class Agent extends DurableObject<AgentEnv> {
     await this.#refreshRecovery(harness)
   }
 
-  /**
-   * Deliver a message to another agent; acceptance does not wait for its model response.
-   *
-   * @throws {@link TypeError} When the target ID or the message is invalid, or the registry has no
-   * working agent with that ID.
-   * @throws {@link Error} When this agent's state stops external calls, or the target's state does
-   * not admit messages.
-   */
   sendTo(agentId: string, request: SendMessageRequest): Promise<SendMessageResponse> {
     return this.onSendTo(agentId, request)
   }
 
-  /** Deliver peer input only for agent kinds that support conversation delivery. */
   protected async onSendTo(
     agentId: string,
     request: SendMessageRequest,
@@ -1549,7 +1364,6 @@ export class Agent extends DurableObject<AgentEnv> {
     return { agentId, requestId: message.requestId, submissionId }
   }
 
-  /** Current sender restrictions are checked again on every new or recovered peer admission. */
   async #checkContactAllowed(): Promise<void> {
     assertAllowed(this.#refusal)
     await admitAgent(managementDb(this.env.MANAGEMENT_DB), this.#agentId(), 'chat')
@@ -1558,18 +1372,12 @@ export class Agent extends DurableObject<AgentEnv> {
       throw new Error('contact_disabled')
   }
 
-  /** Recover all pending work and retention from durable state, not in-memory observers. */
   async #rearmContacts(): Promise<void> {
     const local = await this.#local
     retainContacts(local, Date.now())
     await setAlarm(this.ctx.storage, 'contact', nextContactWake(local))
   }
 
-  /**
-   * Bound observation, not remote effects: a timed-out RPC still owns its flight until it settles.
-   * Re-observers share the same deadline and cannot launch overlapping attempts. Late results keep
-   * the normal save/notification/ack order and RPC disposal. The cap also bounds hung ack flights.
-   */
   #collectContact(id: string): Promise<void> {
     if (this.#purging) return Promise.reject(new Error('agent_purging'))
     const flight = this.#contactFlights.get(id)
@@ -1589,7 +1397,6 @@ export class Agent extends DurableObject<AgentEnv> {
     }
     const operation = (async () => {
       const local = await this.#local
-      // The batch may stop observing before this attempt does. Do not rearm a past-due busy loop.
       deferContact(local, id, Date.now())
       await setAlarmNoLaterThan(this.ctx.storage, 'contact', Date.now() + 60_000)
       try {
@@ -1600,7 +1407,6 @@ export class Agent extends DurableObject<AgentEnv> {
         await this.#rearmContacts()
       }
     })().finally(() => {
-      // Never release exclusivity merely because an observer's deadline expired.
       this.#contactFlights.delete(id)
       this.#contactOperations.delete(operation)
     })
@@ -1621,7 +1427,6 @@ export class Agent extends DurableObject<AgentEnv> {
     return observation
   }
 
-  /** Resolve the registered sender; a caller-supplied sender ID alone never authenticates a peer. */
   async #contactSender(senderAgentId: string) {
     parseAgentId(senderAgentId)
     if (isRemovedStatus(this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)))
@@ -1632,7 +1437,6 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.env.AGENTS.getByName(row.objectName)
   }
 
-  /** Internal verification: only an immutable outbox addressed to this receiver grants delivery. */
   async contactDelivery(contactId: string, receiverAgentId: string, admission = false) {
     parseInput(ExtensionIdSchema, contactId)
     parseAgentId(receiverAgentId)
@@ -1661,7 +1465,6 @@ export class Agent extends DurableObject<AgentEnv> {
     return status !== undefined && status !== 'unknown' && status.id === submissionId
   }
 
-  /** Stable receiver admission recovers the stop before or after Pi accepts the same request. */
   async acceptTrackedContact(
     senderAgentId: string,
     contactId: string,
@@ -1729,14 +1532,12 @@ export class Agent extends DurableObject<AgentEnv> {
         await reconcileContactReceipts(local, harness, proof)
         return accepted === 'unknown' ? undefined : accepted.id
       }
-      // Known pre-admission refusals are safe, bounded results, not raw provider exceptions.
       if (
         error instanceof Error &&
         /^(contact_disabled|agent_restricted|agent_unavailable:|credential_unavailable:|storage_maintenance:)/.test(
           error.message,
         )
       ) {
-        // A proven storage refusal must release the fence so pruning can make progress.
         const reason = error.message.startsWith('storage_maintenance:')
           ? 'storage_maintenance'
           : error.message.startsWith('credential_')
@@ -1751,13 +1552,11 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
-  /** Internal peer read validates the sender's persisted target, never arbitrary sender arguments. */
   async trackedContactResult(senderAgentId: string, contactId: string) {
     const sender = await this.#contactSender(senderAgentId)
     using delivery = await sender.contactDelivery(contactId, this.#agentId())
     const local = await this.#local
     const legacy = contactReceipt(local, senderAgentId, delivery.requestId)
-    // A pre-upgrade sender can already be polling a public inbox alias that never accepted its peer message.
     if (
       legacy &&
       legacy.settledAt === null &&
@@ -1797,14 +1596,12 @@ export class Agent extends DurableObject<AgentEnv> {
     return { submissionId: receipt.submissionId, result: receipt.result, expired }
   }
 
-  /** Internal acknowledgement proof is derived from the sender's committed terminal state. */
   async contactCompletion(contactId: string, receiverAgentId: string): Promise<boolean> {
     await this.contactDelivery(contactId, receiverAgentId)
     const row = contactRequest(await this.#local, contactId)
     return row !== undefined && row.settledAt !== null
   }
 
-  /** Ack only after sender result plus notification committed atomically; replay does not extend TTL. */
   async acknowledgeTrackedContact(senderAgentId: string, contactId: string): Promise<void> {
     const sender = await this.#contactSender(senderAgentId)
     using delivery = await sender.contactDelivery(contactId, this.#agentId())
@@ -1819,18 +1616,15 @@ export class Agent extends DurableObject<AgentEnv> {
     await this.#rearmContacts()
   }
 
-  /** Internal daily cleanup: do not let a config apply race the eligibility check and D1 commit. */
   async cleanupRequiredOverride(row: RequiredOverride, runId: string, now: number): Promise<void> {
     return this.#serial(async () => {
       if (row.scope !== `agent:${this.#agentId()}`) return
-      // No defaults: absent or corrupt applied evidence never authorizes a permanent write.
       const spaces = await readSharedSpaces(this.ctx.storage, [])
       if (!spaces.some((space) => row.sharedScope === `shared:${space}`)) return
       await invalidateRequiredOverride(memoryDb(this.env.MEMORY_DB), row, runId, now)
     })
   }
 
-  /** Serialize memory commits and check the job's source identity; memory cannot change settings. */
   async applyExtractionOperation(context: OperationContext, operation: Operation, job?: MemoryJob) {
     return this.#serial(async () => {
       if (job && 'sourceAgentId' in job && job.sourceAgentId !== this.#agentId())
@@ -1839,19 +1633,16 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  /** Internal accounting export, including inactive and dedicated agents. */
   async usageSince(after: number, limit: number): Promise<UsagePage> {
     this.#refuseAfterPurge()
     return usageSince(await this.#local, after, limit)
   }
 
-  /** Acknowledge a D1-committed prefix and perform safe local detail retention. */
   async acknowledgeUsage(through: number): Promise<void> {
     this.#refuseAfterPurge()
     acknowledgeUsage(await this.#local, through)
   }
 
-  /** This agent's reservations with their next nominal times and newest execution. */
   async scheduledTasks(query: ScheduledTaskQuery = {}): Promise<ScheduledTaskPage> {
     const input = parseInput(ScheduledTaskQuerySchema, query)
     const page = listReservations(await this.#local, input.state, input.cursor)
@@ -1879,13 +1670,11 @@ export class Agent extends DurableObject<AgentEnv> {
     }
   }
 
-  /** Newest-first agent-wide inbox; reading metadata never admits model input. */
   async notifications(query: NotificationQuery = {}): Promise<NotificationPage> {
     const input = parseInput(NotificationQuerySchema, query)
     return listNotifications(await this.#local, input, Date.now())
   }
 
-  /** Revocation notices remain valid after management removes the grants and references. */
   async mcpCredentialNotice(credentialId: string): Promise<void> {
     const notice = await mcpCredentialNotice(
       managementDb(this.env.MANAGEMENT_DB),
@@ -1895,7 +1684,6 @@ export class Agent extends DurableObject<AgentEnv> {
     if (notice) recordNotification(await this.#local, notice, Date.now())
   }
 
-  /** Internal invalidation reads current D1 state; the caller cannot supply inbox text. */
   async mcpCatalogNotice(serverId: string): Promise<void> {
     const notices = await mcpCatalogNotices(
       managementDb(this.env.MANAGEMENT_DB),
@@ -1905,7 +1693,6 @@ export class Agent extends DurableObject<AgentEnv> {
     for (const notice of notices) recordNotification(await this.#local, notice, Date.now())
   }
 
-  /** Internal registration completion is deduplicated and never carries owner authority. */
   async mcpRegistrationNotice(requestId: string): Promise<void> {
     const notice = await mcpRegistrationNotice(
       managementDb(this.env.MANAGEMENT_DB),
@@ -1922,22 +1709,15 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  /** Mark exactly one sequence read; returns false for missing or expired notifications. */
   async readNotification(request: NotificationRead): Promise<boolean> {
     const input = parseInput(NotificationReadSchema, request)
     return readNotification(await this.#local, input.seq, Date.now())
   }
 
-  /** Committed user and assistant messages, and whether the agent is busy. */
   async snapshot(): Promise<AgentSnapshot> {
     return snapshotOf(await this.#harness)
   }
 
-  /**
-   * The status of the submission with this request ID, if there is one.
-   *
-   * @throws {@link TypeError} When `requestId` is invalid.
-   */
   async submission(requestId: string): Promise<SubmissionStatus | undefined> {
     parseRequestId(requestId)
     const harness = await this.#harness
@@ -1955,12 +1735,6 @@ export class Agent extends DurableObject<AgentEnv> {
     return undefined
   }
 
-  /**
-   * Conversation text after entry `after`, oldest first, for the memory agent's extraction.
-   *
-   * @remarks
-   * Entries already pruned are read from their archived segment in R2.
-   */
   readEntries(request: {
     after: number
     limit: number
@@ -1969,7 +1743,6 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.onReadEntries(request)
   }
 
-  /** Read source entries for extraction; dedicated agents can refuse extraction of scratch work. */
   protected onReadEntries(request: {
     after: number
     limit: number
@@ -1987,24 +1760,15 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  /**
-   * The memory agent changed this agent's memory: refresh the copy now if idle, else when next idle.
-   */
   memoryChanged(): Promise<void> {
     return this.onMemoryChanged()
   }
 
-  /** Refresh working memory without imposing that policy on dedicated agents. */
   protected async onMemoryChanged(): Promise<void> {
     if (await isIdle(await this.#harness)) await this.#refreshMemory(this.#workingMemory())
     else this.#memoryChanged = true
   }
 
-  /**
-   * Archive and delete one bounded slice, scheduling another wake if still over the threshold.
-   * With `force`, run once. Concurrent calls share the running pass. A deleted agent archives
-   * nothing more: its archive is being drained.
-   */
   prune(request: { force?: boolean } = {}): Promise<PruneOutcome> {
     if (isRemovedStatus(this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)))
       return Promise.resolve('nothing')
@@ -2014,83 +1778,45 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.#pruning
   }
 
-  /**
-   * Queue a memory job. Only the memory agent takes jobs.
-   *
-   * @throws Always, unless overridden by `MemoryAgent`.
-   */
   enqueue(job: unknown): Promise<JobStatus> {
     return this.onEnqueue(job)
   }
 
-  /** Dedicated job admission; public RPC dispatch must not depend on constructor-return overrides. */
   protected onEnqueue(_job: unknown): Promise<JobStatus> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
   }
 
-  /**
-   * A memory job's status. Only the memory agent has jobs.
-   *
-   * @throws Always, unless overridden by `MemoryAgent`.
-   */
   jobStatus(jobId: string): Promise<JobStatus | undefined> {
     return this.onJobStatus(jobId)
   }
 
-  /** Read dedicated job state through the same hook path in development and production. */
   protected onJobStatus(_jobId: string): Promise<JobStatus | undefined> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
   }
 
-  /**
-   * The daily consolidation. Only the memory agent consolidates.
-   *
-   * @throws Always, unless overridden by `MemoryAgent`.
-   */
   consolidate(now: number): Promise<{ scopes: number }> {
     return this.onConsolidate(now)
   }
 
-  /** Dedicated consolidation policy; working agents never accept these jobs. */
   protected onConsolidate(_now: number): Promise<{ scopes: number }> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
   }
 
-  /**
-   * Decline the queued memory jobs about a purged agent, and stop the one running about it. Only
-   * the memory agent has jobs.
-   *
-   * @returns How many jobs were declined, and whether one about the agent was running; until none
-   *   is, the purge leaves the agent's memory for a later run.
-   * @throws Always, unless overridden by `MemoryAgent`.
-   */
   declineMemoryJobsOf(agentId: string): Promise<DeclinedJobs> {
     return this.onDeclineMemoryJobsOf(parseAgentId(agentId))
   }
 
-  /** Dedicated job cleanup; working agents have no job queue. */
   protected onDeclineMemoryJobsOf(_agentId: string): Promise<DeclinedJobs> {
     return Promise.reject(new Error('Only the memory agent takes jobs'))
   }
 
-  // A purge run that stalled past its lease may still call; writing would recreate the storage.
   #refuseAfterPurge(): void {
     if (this.#purging) throw new Error('agent_purging')
   }
 
-  /**
-   * Remove all of this object's storage and its alarm: the last step of purging a deleted agent.
-   * The registry guards every path to the object first, and a contact call already in flight is
-   * waited for, so nothing recreates its storage after.
-   *
-   * @throws {@link Error} `contact_in_flight` when a contact call is still pending after a short
-   *   wait; nothing is removed, and the next purge run tries again.
-   */
   purgeStorage(): Promise<void> {
-    // After any status write already reading the registry, which refuses every later one.
     return this.#statusSerial(async () => {
       this.#purging = true
-      // A flight settling after the purge would rearm the contact alarm and recreate storage.
       const pending = [...this.#contactOperations, ...this.#receiving.keys()]
       if (!(await settledWithin(pending, PURGE_CONTACT_WAIT_MS)))
         throw new Error(

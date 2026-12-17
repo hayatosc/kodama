@@ -1,11 +1,3 @@
-/**
- * The workspace's reads and commands against `AgentService`, as SvelteKit remote functions. Each
- * runs in the UI Worker after `hooks.server.ts` authenticated the operator; arguments are
- * validated here and again by `AgentService`.
- *
- * @module
- */
-
 import { command, getRequestEvent, query } from '$app/server'
 import * as v from 'valibot'
 import { isReadable } from '#entities/agent/index.js'
@@ -16,13 +8,10 @@ import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
 const service = (): AgentServiceRpc => agentService()
 
-/** Unread notifications counted per agent; the sidebar shows anything above 99 as 「99+」. */
 const UNREAD_COUNTED = 100
 
-/** An agent UUID, as `AgentService` takes it. */
 const AgentId = v.pipe(v.string(), v.uuid())
 
-/** The registry rows, the unread notifications of each working agent, and who is signed in. */
 export const workspace = query(async () => {
   const rpc = service()
   const agents = await rpc.listAgents()
@@ -46,10 +35,6 @@ export const workspace = query(async () => {
   return { agents, unread, operator: getRequestEvent().locals.operator }
 })
 
-/**
- * The providers the first agent (`seed`) needs a credential for and has none; it can be made once
- * none is missing.
- */
 export const missingSeedProviders = query(async () => {
   const rpc = service()
   const [needed, registered] = await Promise.all([rpc.seedProviders(), rpc.listCredentials()])
@@ -61,27 +46,22 @@ export const missingSeedProviders = query(async () => {
   )
 })
 
-/** Makes the installation's first agent (`seed`); seeding one that already has it changes nothing. */
 export const createFirstAgent = command(async () => {
   await service().seed()
   void workspace().refresh()
 })
 
-/** The registered tools and the model catalog. */
 export const catalog = query(async () => service().catalog())
 
-/** Only the send target's versions; admission must not wait for sidebar unread counts. */
 export const agentVersions = query(AgentId, async (agentId) => {
   const { desiredVersion, appliedVersion } = await service().getAgent(agentId)
   return { desiredVersion, appliedVersion }
 })
 
-/** Configuration is also available for dedicated and provisioning agents. */
 export const agentDetails = query(AgentId, async (agentId) => ({
   config: await service().getConfig(agentId),
 }))
 
-/** Operational reads require a readable working agent. A failure is not an empty list. */
 export const agentOperations = query(AgentId, async (agentId) => {
   const rpc = service()
   const [reservations, notifications, memories] = await Promise.all([
@@ -97,13 +77,6 @@ export const agentOperations = query(AgentId, async (agentId) => {
   }
 })
 
-/**
- * Acknowledge every unread notification of the agent the operator opened (exact-seq
- * acks). Opening a conversation is the read transition: afterwards the registry recount
- * drops the badge and the activity feed is no longer bold for those rows. Reads and acks
- * in batches of the sidebar counting limit so older unread rows remain reachable when
- * more than that are pending.
- */
 export const readNotifications = command(AgentId, async (agentId) => {
   const rpc = service()
   let acknowledged = 0
@@ -123,17 +96,11 @@ export const readNotifications = command(AgentId, async (agentId) => {
   return acknowledged
 })
 
-/** Pending approvals are paged independently from decision history. */
 export const agentApprovals = query(
   v.object({ agentId: AgentId, cursor: v.optional(v.pipe(v.string(), v.uuid())) }),
   async ({ agentId, cursor }) => service().pendingApprovals(agentId, cursor ? { cursor } : {}),
 )
 
-/**
- * Send the operator's message. `steer` joins the running turn after its current tool round;
- * `followUp` waits behind it. Either starts a run at once when the agent is idle. The browser
- * names each message with `requestId`, so sending it again after a lost answer admits it once.
- */
 export const sendInput = command(
   v.object({
     agentId: AgentId,
@@ -153,12 +120,10 @@ export const sendInput = command(
   },
 )
 
-/** Stop the agent's run and withdraw its queued input. */
 export const cancelRun = command(AgentId, async (agentId) => {
   await service().cancel(agentId)
 })
 
-/** Approve or deny a call the agent deferred for approval. */
 export const resolveApproval = command(
   v.object({
     agentId: AgentId,
@@ -187,10 +152,6 @@ export const resolveApproval = command(
 
 const ToolPolicySchema = v.picklist(['allow', 'ask', 'auto', 'deny'])
 
-/**
- * Write the model and tools the details pane edited as a new configuration version on top of
- * `expectedVersion`. It applies from the agent's next turn.
- */
 export const saveSettings = command(
   v.object({
     agentId: AgentId,
@@ -212,7 +173,6 @@ export const saveSettings = command(
   }),
   async ({ agentId, requestId, expectedVersion, ...edit }) => {
     const rpc = service()
-    // Replays must reach updateConfig even when the original write already advanced the version.
     const [base] = await rpc.configHistory(agentId, { before: expectedVersion + 1, limit: 1 })
     if (base?.version !== expectedVersion) return 'conflict' as const
     try {

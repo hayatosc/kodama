@@ -1,8 +1,3 @@
-/**
- * Local CLI credentials round-trip with owner-only permissions and actionable failures.
- *
- * @module
- */
 import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

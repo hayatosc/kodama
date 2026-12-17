@@ -1,13 +1,7 @@
-/**
- * Data-access repository for encrypted credential envelopes and leases in management D1.
- *
- * @module
- */
 import type { ManagementDb } from '../control-plane/db.ts'
 import { parseEnum, parseNullableEnum, prepareQuery, runChanges } from '../lib/reylo.ts'
 import { queries } from './queries/index.ts'
 
-/** Allowed credential kinds stored in `credentials`. */
 export const CREDENTIAL_KINDS = [
   'api_key',
   'oauth_subscription',
@@ -16,16 +10,11 @@ export const CREDENTIAL_KINDS = [
   'mcp_client',
   'mcp_transaction',
 ] as const
-/** Credential purposes isolating model providers from MCP servers. */
 export const CREDENTIAL_PURPOSES = ['model_provider', 'mcp_server'] as const
-/** Lifecycle statuses of stored credentials. */
 export const CREDENTIAL_STATUSES = ['active', 'revoked', 'needs_reauth'] as const
-/** Auth states recorded on MCP credentials requiring owner intervention. */
 export const MCP_AUTH_STATES = ['reauth_required', 'scope_required', 'outcome_unknown'] as const
-/** Classification of OAuth refresh failures. */
 export const REFRESH_FAILURE_CATEGORIES = ['rejected', 'transient', 'malformed', 'failed'] as const
 
-/** Full row shape from `credentials` with narrowed enum columns. */
 export interface CredentialRow {
   credentialId: string
   kind: (typeof CREDENTIAL_KINDS)[number]
@@ -52,7 +41,6 @@ export interface CredentialRow {
   lastRefreshFailureCategory: (typeof REFRESH_FAILURE_CATEGORIES)[number] | null
 }
 
-/** Narrow a raw SQL credential row into a {@link CredentialRow}. */
 export function parseCredentialRow(row: {
   credentialId: string
   kind: string
@@ -92,7 +80,6 @@ export function parseCredentialRow(row: {
   }
 }
 
-/** Fetch one credential row by ID, or `undefined` when absent. */
 export async function findCredentialById(
   db: ManagementDb,
   credentialId: string,
@@ -101,7 +88,6 @@ export async function findCredentialById(
   return row === null ? undefined : parseCredentialRow(row)
 }
 
-/** The one credential a model provider has, unless it was revoked. */
 export async function findProviderCredential(
   db: ManagementDb,
   provider: string,
@@ -110,17 +96,14 @@ export async function findProviderCredential(
   return row === null ? undefined : parseCredentialRow(row)
 }
 
-/** Agents whose desired or applied version uses `provider`, other than those being deleted. */
 export async function listProviderAgents(db: ManagementDb, provider: string) {
   return queries.listProviderAgents.run(db, { provider })
 }
 
-/** List all model-provider credential rows. */
 export async function listProviderCredentials(db: ManagementDb): Promise<CredentialRow[]> {
   return (await queries.listProviderCredentials.run(db)).map(parseCredentialRow)
 }
 
-/** Prepare an insert statement for one encrypted model-provider credential row. */
 export function insertCredentialStatement(
   db: ManagementDb,
   params: {
@@ -147,7 +130,6 @@ export function insertCredentialStatement(
   })
 }
 
-/** Audit a registration only if the preceding guarded insert created its credential. */
 export function registrationAuditStatement(
   db: ManagementDb,
   params: {
@@ -161,7 +143,6 @@ export function registrationAuditStatement(
   return prepareQuery(db, queries.insertRegistrationAudit, params)
 }
 
-/** Attempt to claim an exclusive refresh/modification lease on a credential row. */
 export async function claimCredentialLease(
   db: ManagementDb,
   params: { leaseId: string; leaseExpiresAt: number; credentialId: string; now: number },
@@ -170,7 +151,6 @@ export async function claimCredentialLease(
   return row === null ? undefined : parseCredentialRow(row)
 }
 
-/** Release a previously claimed lease on `credentialId`. */
 export async function releaseCredentialLease(
   db: ManagementDb,
   credentialId: string,
@@ -179,7 +159,6 @@ export async function releaseCredentialLease(
   await queries.updateReleaseCredentialLease.run(db, { credentialId, leaseId })
 }
 
-/** Release a no-change modifier only if its leased revision is still the provider's active row. */
 export function releaseUnchangedProviderLease(
   db: ManagementDb,
   params: {
@@ -193,7 +172,6 @@ export function releaseUnchangedProviderLease(
   return runChanges(db, queries.updateReleaseUnchangedProviderLease, params)
 }
 
-/** Prepare a CAS-guarded statement updating an OAuth credential envelope and expiry. */
 export function updateCredentialOAuthStatement(
   db: ManagementDb,
   params: {
@@ -215,7 +193,6 @@ export function updateCredentialOAuthStatement(
   return prepareQuery(db, queries.updateCredentialModifyOauth, params)
 }
 
-/** Prepare a CAS-guarded statement updating an API key credential envelope. */
 export function updateCredentialApiKeyStatement(
   db: ManagementDb,
   params: {
@@ -235,7 +212,6 @@ export function updateCredentialApiKeyStatement(
   return prepareQuery(db, queries.updateCredentialModifyApiKey, params)
 }
 
-/** Prepare a statement revoking a credential and wiping its encrypted envelope. */
 export function revokeCredentialStatement(
   db: ManagementDb,
   credentialId: string,
@@ -249,7 +225,6 @@ export function revokeCredentialStatement(
   })
 }
 
-/** Audit only the immediately preceding credential update, never a refused or replayed one. */
 export function revocationAuditStatement(
   db: ManagementDb,
   params: { credentialId: string; at: number; source: 'operator' | 'system' },
@@ -257,7 +232,6 @@ export function revocationAuditStatement(
   return prepareQuery(db, queries.insertRevocationAudit, params)
 }
 
-/** Unconditional CLI revocation reports only the agents affected by the winning write. */
 export async function revokeWithCoverage(
   db: ManagementDb,
   provider: string,
@@ -271,7 +245,6 @@ export async function revokeWithCoverage(
   return update?.meta.changes ? coverage?.results.map((row) => row.agentId) : undefined
 }
 
-/** Prepare a statement revoking whatever credential `provider` has, so a new one can replace it. */
 export function revokeProviderCredentialsStatement(
   db: ManagementDb,
   provider: string,

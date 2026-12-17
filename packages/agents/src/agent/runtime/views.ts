@@ -1,8 +1,3 @@
-/**
- * Read-only views of an agent's session for RPC: Pi's state mapped to snapshots and submission statuses.
- *
- * @module
- */
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID, watchEvents } from '@earendil-works/pi-durable'
 import type { Harness, AgentEventStream, SubmissionRecord } from '@earendil-works/pi-durable'
@@ -18,7 +13,6 @@ import { pendingDeferredCalls } from '../local-db/deferred.repository.ts'
 
 const context = BACKGROUND_CONTEXT
 
-/** The agent's committed messages and whether it is busy. */
 export async function snapshotOf(harness: Harness): Promise<AgentSnapshot> {
   const stream = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
   try {
@@ -28,7 +22,6 @@ export async function snapshotOf(harness: Harness): Promise<AgentSnapshot> {
   }
 }
 
-/** The status of the root conversation's submission with this request ID, if there is one. */
 export async function submissionOf(
   harness: Harness,
   requestId: string,
@@ -40,7 +33,6 @@ export async function submissionOf(
   return submission === undefined ? undefined : toSubmissionStatus(requestId, submission)
 }
 
-/** Project execution/contact/approval waits; unknown progress timestamps remain null. */
 export async function attentionOf(
   harness: Harness,
   db: LocalDb,
@@ -108,7 +100,6 @@ function messageText(content: Extract<PiModelMessage, { role: 'user' | 'assistan
     .join('\n')
 }
 
-/** Reduce Pi's session snapshot to the user-visible transcript. */
 function toAgentSnapshot(snapshot: PiSnapshot): AgentSnapshot {
   const messages: AgentMessage[] = []
   for (const entry of snapshot.entries) {
@@ -120,7 +111,6 @@ function toAgentSnapshot(snapshot: PiSnapshot): AgentSnapshot {
   return { messages, busy: snapshot.run !== undefined || snapshot.inbox.length > 0 }
 }
 
-/** Map Pi's submission record to the RPC status, with a non-string detail JSON-encoded. */
 export function toSubmissionStatus(
   requestId: string,
   submission: SubmissionRecord,

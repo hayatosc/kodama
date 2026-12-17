@@ -1,8 +1,3 @@
-/**
- * Barrel of typed Reylo SQL queries for `mcp/registration`.
- *
- * @module
- */
 import deleteMcpAssignmentsByServer from './delete_mcp_assignments_by_server.sql'
 import deleteUnassignedMcpGrants from './delete_unassigned_mcp_grants.sql'
 import getActiveWorkingAgent from './get_active_working_agent.sql'
@@ -64,7 +59,6 @@ import updateMcpServer from './update_mcp_server.sql'
 import updatePublishMcpServer from './update_publish_mcp_server.sql'
 import updateRecordMcpInspectionError from './update_record_mcp_inspection_error.sql'
 
-/** Typed SQL queries owned by `mcp/registration`. */
 export const queries = {
   deleteMcpAssignmentsByServer,
   deleteUnassignedMcpGrants,

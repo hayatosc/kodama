@@ -1,9 +1,3 @@
-/**
- * Checks the calendar-day count the time labels rely on.
- *
- * @module
- */
-
 import { expect, test } from 'vite-plus/test'
 import { calendarDaysBetween } from './dates.js'
 

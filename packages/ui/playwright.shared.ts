@@ -1,10 +1,3 @@
-/**
- * Shared Playwright configuration for the browser e2e suites. Each suite gets its own ports and
- * state root (isolated Miniflare registry + agents persist dir under `test-results/`), so spec
- * files are self-sufficient and single-file runs behave like full runs.
- *
- * @module
- */
 import path from 'node:path'
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test'
 
@@ -14,9 +7,7 @@ export interface StackPorts {
   fakePort: number
   stateSuffix: string
   testMatch: string
-  /** Agents-down variant: UI starts against an empty registry until the test triggers agents startup. */
   agentsDown?: boolean
-  /** Extra host env passed to the stack (clock restart, extract delay, ...). */
   env?: Record<string, string>
 }
 
@@ -42,7 +33,6 @@ export function stackConfig(ports: StackPorts): PlaywrightTestConfig {
   return defineConfig({
     testDir: './e2e',
     testMatch: ports.testMatch,
-    // One serial stack per suite; parallel files would share one database.
     fullyParallel: false,
     workers: 1,
     forbidOnly: !!process.env.CI,
@@ -64,7 +54,6 @@ export function stackConfig(ports: StackPorts): PlaywrightTestConfig {
       url: `http://127.0.0.1:${ports.uiPort}/`,
       reuseExistingServer: false,
       timeout: 600_000,
-      // Ask serve-stack to shut down its detached server groups on teardown.
       gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
       env: stackEnv,
     },

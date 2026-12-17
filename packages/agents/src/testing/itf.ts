@@ -1,21 +1,9 @@
-/**
- * Informal Trace Format traces from `quint run --out-itf --mbt`.
- *
- * A trace is the sequence of actions Quint took and the state after each one.
- * Replay tests perform those actions on the real code and compare its state.
- *
- * @module
- */
-
-/** One state in a Quint trace. */
 export interface ItfStep {
   action: string
-  /** Boolean arguments Quint picked for this action, when it picked any. */
   picks: Record<string, boolean>
   vars: Record<string, string | number | boolean>
 }
 
-/** One simulated execution, tied to the Quint seed that produced it. */
 export interface ItfTrace {
   seed: number
   steps: ItfStep[]
@@ -62,7 +50,6 @@ function stepOf(value: unknown): ItfStep {
   return { action, picks: picksOf(value['mbt::nondetPicks']), vars }
 }
 
-/** Parse one Quint `--out-itf --mbt` document. */
 export function readItf(document: unknown): ItfStep[] {
   if (!isRecord(document) || !Array.isArray(document.states))
     throw new TypeError('Unexpected ITF document')
@@ -94,28 +81,24 @@ function varsOf(value: unknown): Record<string, string | number | boolean> {
   return vars
 }
 
-/** A string variable from one ITF step. */
 export function itfString(step: ItfStep, name: string): string {
   const value = step.vars[name]
   if (typeof value !== 'string') throw new TypeError(`Unexpected ITF string: ${name}`)
   return value
 }
 
-/** A boolean variable from one ITF step. */
 export function itfBoolean(step: ItfStep, name: string): boolean {
   const value = step.vars[name]
   if (typeof value !== 'boolean') throw new TypeError(`Unexpected ITF boolean: ${name}`)
   return value
 }
 
-/** An integer variable from one ITF step. */
 export function itfNumber(step: ItfStep, name: string): number {
   const value = step.vars[name]
   if (typeof value !== 'number') throw new TypeError(`Unexpected ITF number: ${name}`)
   return value
 }
 
-/** Parse the committed replay file written from Quint's ITF output. */
 export function readReplayTraces(document: unknown): ItfTrace[] {
   if (!Array.isArray(document)) throw new TypeError('Unexpected replay file')
   return document.map((trace) => {

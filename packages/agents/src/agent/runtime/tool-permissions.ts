@@ -1,17 +1,13 @@
-/** Intersection of held tool permissions; publishing other settings still waits for idle. @module */
 import type { AgentSettings } from '../../protocol.ts'
 
-/** Only tool authorization fields participate in the pending ceiling. */
 export type ToolPermissions = Pick<AgentSettings, 'tools' | 'toolPolicy' | 'mcp' | 'memoryPolicy'>
 
-/** Creating an agent requires operator approval unless its policy explicitly says otherwise. */
 export function defaultToolPolicy(name: string): 'ask' | 'allow' {
   return name === 'create_agent' ? 'ask' : 'allow'
 }
 
 const priority = { allow: 0, auto: 1, ask: 2, deny: 3 }
 
-/** Keep only permissions granted by both versions, including the exact account and MCP definition. */
 export function narrowToolPermissions(
   current: ToolPermissions,
   next: ToolPermissions,

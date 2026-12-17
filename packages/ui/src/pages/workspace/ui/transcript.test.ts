@@ -1,4 +1,3 @@
-/** The retained tool clock as the workspace renders a conversation again. @module */
 import { render } from 'svelte/server'
 import { afterEach, expect, test, vi } from 'vite-plus/test'
 import { assistantEntry, assistantMessage, block, event, userEntry } from '#testing/events.js'

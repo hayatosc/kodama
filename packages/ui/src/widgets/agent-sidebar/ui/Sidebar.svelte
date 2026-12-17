@@ -22,27 +22,13 @@
     now = new Date(),
     class: className,
   }: {
-    /** Every agent from the registry; dedicated ones go under 「システム」. */
     agents: readonly SidebarAgent[]
-    /**
-     * The working agent in the slot at the top. The registry has no main agent: the operator
-     * picks one in the UI. Without one, every working agent is a plain row.
-     */
     mainAgentId?: string
-    /** The agent on screen, marked as the current one. */
     currentAgentId?: string
-    /** The signed-in user, at the bottom. */
     account: { name: string }
-    /** Called with the agent's ID when its row is chosen. */
     onselect?: (agentId: string) => void
-    /** The settings button was pressed, as to open the settings dialog. */
     onsettings?: () => void
-    /**
-     * The phone's list screen: full width on the page surface under a 「Kodama」 heading, with
-     * 40px avatars and no account row; settings move into the header.
-     */
     mobile?: boolean
-    /** The time rows write their times against; mock data passes a fixed one. */
     now?: Date
     class?: string
   } = $props()
@@ -61,14 +47,6 @@
   )
 </script>
 
-<!--
-  The agent list in the left pane, 280px wide on the sidebar surface.
-  The main agent sits in the slot at the top, then the working agents, then the dedicated ones
-  under 「システム」. Each row is a button that chooses its agent, marked with aria-current while
-  that agent is on screen; it becomes a link once the app has a route for each agent. A row's
-  state is told by its avatar and named for screen readers. On a phone
-  the same list is a whole screen under a large heading.
--->
 <nav
   aria-label="エージェント"
   data-slot="sidebar"

@@ -1,11 +1,3 @@
-/**
- * Replays Quint's OAuth callback traces against the transaction SQL.
- *
- * `sent` is the caller's memory of the code post. The row stores the phase,
- * and the server revision stores whether completion can still match.
- *
- * @module
- */
 import { describe, expect, it } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import callbackTraces from '../../testing/itf-traces/oauth-callback.json'

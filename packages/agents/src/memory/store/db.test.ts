@@ -1,8 +1,3 @@
-/**
- * D1 behavior the memory store relies on (docs/memory.md, Pi Durable assumptions).
- *
- * @module
- */
 import { uuidv7 } from '../../lib/uuid.ts'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'

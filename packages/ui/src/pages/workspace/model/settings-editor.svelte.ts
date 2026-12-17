@@ -1,9 +1,7 @@
-/** A single agent's editable settings and compare-and-swap autosaves. @module */
 import { createSaveQueue, type SaveResult } from './outbox.js'
 
 type Version<Edit> = { version: number; edit: Edit }
 
-/** Keeps a dirty draft separate from both in-flight writes and externally stored versions. */
 export function createSettingsEditor<Edit>(
   initial: Version<Edit>,
   same: (left: Edit, right: Edit) => boolean,
@@ -78,7 +76,6 @@ export function createSettingsEditor<Edit>(
     } catch (error) {
       if (retired) return 'unsaved'
       failed(error)
-      // A lost response is not a rejection. Replay the same operation before reconciling reads.
       if (++retries > 1) retryNeeded = true
       return 'unsaved'
     } finally {
