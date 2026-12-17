@@ -24,11 +24,15 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { createAgentOptions } from './config.ts'
 import { defaultAgentSettings } from '../control-plane/config.ts'
 import { testCredentialStore } from '../testing/credentials.ts'
-import { invalidateMcpDeferredCalls } from './local-db/deferred.repository.ts'
+import { getDeferredCall, invalidateMcpDeferredCalls } from './local-db/deferred.repository.ts'
 import { retainInbox, settleInboxEvents, INBOX_RETENTION_MS } from './local-db/inbox.repository.ts'
 import { parseRequestId } from '../validation.ts'
 import { openLocalDb } from './local-db/local.ts'
-import { insertReservation, cancelReservation } from './local-db/scheduled-tasks.repository.ts'
+import {
+  getReservation,
+  insertReservation,
+  cancelReservation,
+} from './local-db/scheduled-tasks.repository.ts'
 import { createOutboxTool } from '../tools/outbox.ts'
 import { sendAgentOutbox } from './outbox.service.ts'
 import { retainNotifications } from './notifications.service.ts'
@@ -436,11 +440,25 @@ describe('tool permissions and deferred approvals', () => {
         boundary.includes(`Operator ${denied ? 'denied' : 'approved'} deferred tool call`),
       ).toBe(request !== 'unrelated')
       await waitForAnswer(id, 'later')
-      expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(denied ? 0 : 1)
-      expect(await exports.default.deferredCalls(id)).toMatchObject([
+      const { tasks } = await exports.default.scheduledTasks(id)
+      expect(tasks).toHaveLength(denied ? 0 : 1)
+      const decisions = await exports.default.deferredCalls(id)
+      expect(decisions).toMatchObject([
         { state: denied ? 'denied' : 'consumed' },
         { approvalId: older, state: 'approved' },
       ])
+      if (!denied) {
+        const taskId = tasks[0]?.taskId
+        const approvalId = decisions[0]?.approvalId
+        if (!taskId || !approvalId) throw new Error('Missing approved schedule')
+        await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+          const db = await openLocalDb(state.storage)
+          const source = getReservation(db, taskId)?.sourceEntry
+          expect(getDeferredCall(db, approvalId, Date.now())?.inputEntries).toBe(
+            JSON.stringify([source]),
+          )
+        })
+      }
     },
   )
 

@@ -91,12 +91,17 @@ export async function mutationInputs(
   if (!resume) return current
   if (approvalNotice(current)?.entryId !== resume.entryId) {
     const steered = steeredApprovals(current)
+    const decision = steered?.notices.find((notice) => notice.entryId === resume.entryId)
+    const owner = steered?.inputs[0]
     if (
-      !steered?.notices.some((notice) => notice.entryId === resume.entryId) ||
+      !steered ||
+      !owner ||
+      decision?.ownerEntryId !== owner.id ||
       JSON.stringify(steered.inputs.map((entry) => entry.id)) !== resume.inputEntries
     )
       throw new Error('approval_execution_changed')
-    return steered.inputs
+    // Later steers guard against a changed execution, but did not request the mutation.
+    return [owner]
   }
   let ids: unknown
   try {

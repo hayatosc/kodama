@@ -46,10 +46,8 @@ it('restores only the matched invocation, keeping later operator inputs and reje
   const resume = { entryId: decision.id, inputEntries: JSON.stringify([owner.id, next.id]) }
   await withHarness({}, async (harness) => {
     expect(await mutationInputs(harness, BACKGROUND_CONTEXT, entries)).toEqual(entries)
-    expect(await mutationInputs(harness, BACKGROUND_CONTEXT, entries, resume)).toEqual([
-      owner,
-      next,
-    ])
+    expect(steeredApprovals(entries)?.inputs).toEqual([owner, next])
+    expect(await mutationInputs(harness, BACKGROUND_CONTEXT, entries, resume)).toEqual([owner])
     for (const mixed of [
       [owner, decision, { ...next, kind: 'kodama.agent-message' }],
       [owner, event('approval'), next],
