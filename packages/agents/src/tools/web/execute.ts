@@ -13,6 +13,7 @@ import { containsUrl, normalizeQuery, normalizeUrl } from './url.ts'
 import {
   chooseSearchModel,
   nativeSearch,
+  nativeSearchProviders,
   requireSearchCredential,
   searchRoute,
   type NativeSearchDiagnostics,
@@ -220,9 +221,20 @@ export async function executeWeb(
       ? models.getModel(state.model.provider, state.model.modelId)
       : undefined
     if (!model) throw new Error('web_failed')
-    if (tool === 'web_search' && applied?.webSearchRoute !== 'keyless' && searchModelFor) {
+    if (
+      tool === 'web_search' &&
+      applied?.webSearchRoute !== 'keyless' &&
+      searchModelFor &&
+      nativeSearchProviders().includes(model.provider)
+    ) {
       context.abortSignal?.throwIfAborted()
-      const configured = await searchModelFor(model.provider)
+      let configured: string | null = null
+      try {
+        configured = await searchModelFor(model.provider)
+      } catch {
+        configured = null
+      }
+      context.abortSignal?.throwIfAborted()
       model = chooseSearchModel(
         model,
         configured,
