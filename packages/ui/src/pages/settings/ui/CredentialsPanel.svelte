@@ -119,11 +119,18 @@
     new Map((agents.current ?? []).map((agent) => [agent.agentId, agent.displayName])),
   )
   const needsReauth = $derived(current.filter((credential) => credential.status === 'needs_reauth'))
-  const clientIdError = $derived(issueOf(LoginOption, clientId))
-  const clientSecretError = $derived(issueOf(LoginOption, clientSecret))
-  const gatewayError = $derived(issueOf(LoginOption, gateway))
+  // Only the fields shown for the selected provider are checked and sent, so a value typed
+  // under another provider can neither block this sign-in nor reach the server.
+  const usesClient = $derived(selectedEntry?.oauth?.flow === 'client')
+  const usesGateway = $derived(!usesClient && selected === 'radius')
+  const clientIdError = $derived(usesClient ? issueOf(LoginOption, clientId) : undefined)
+  const clientSecretError = $derived(usesClient ? issueOf(LoginOption, clientSecret) : undefined)
+  const gatewayError = $derived(usesGateway ? issueOf(LoginOption, gateway) : undefined)
+  const loginOptions = $derived(
+    usesClient ? { clientId, clientSecret } : usesGateway ? { gateway } : {},
+  )
   const loginBlocked = $derived(
-    (selectedEntry?.oauth?.flow === 'client' && (!clientId.trim() || !clientSecret.trim())) ||
+    (usesClient && (!clientId.trim() || !clientSecret.trim())) ||
       clientIdError !== undefined ||
       clientSecretError !== undefined ||
       gatewayError !== undefined,
@@ -402,7 +409,7 @@
         </Card.Content>
       </Card.Root>
       {#if selectedEntry?.oauth}
-        {#if selectedEntry.oauth.flow === 'client'}
+        {#if usesClient}
           <div class="grid gap-4 sm:grid-cols-2">
             <Field.Root invalid={clientIdError !== undefined}>
               <Field.Label>Google クライアント ID</Field.Label>
@@ -415,7 +422,7 @@
               <Field.Error message={clientSecretError} />
             </Field.Root>
           </div>
-        {:else if selected === 'radius'}
+        {:else if usesGateway}
           <Field.Root invalid={gatewayError !== undefined}>
             <Field.Label>Radius ゲートウェイ</Field.Label>
             <Input bind:value={gateway} placeholder="https://radius.pi.dev" autocomplete="off" />
@@ -431,7 +438,7 @@
           {onsettled}
           blocked={loginBlocked}
           current={current.find((credential) => credential.provider === selected)}
-          options={{ clientId, clientSecret, gateway }}
+          options={loginOptions}
         />
       {/if}
     </section>
