@@ -20,6 +20,11 @@ export async function currentRunInputs(
   harness: Harness,
   context: Context,
 ): Promise<readonly EntryRecord[] | undefined> {
+  return (await currentRunProvenance(harness, context))?.entries
+}
+
+/** Keep correlation IDs and permission inputs on the same snapshot, even during steering. */
+export async function currentRunProvenance(harness: Harness, context: Context) {
   const live = await harness.snapshot(LiveDoc, ROOT_CONVERSATION_ID, context)
   if (!live?.run) return undefined
   if (live.run.inputs.length === 0) throw new Error('Execution has no input provenance')
@@ -31,7 +36,7 @@ export async function currentRunInputs(
       throw new Error('Execution input provenance is unavailable')
     ids.push(status.entry)
   }
-  return readInputEntries(harness, ids, context)
+  return { submissionIds: live.run.inputs, entries: await readInputEntries(harness, ids, context) }
 }
 
 export async function readInputEntries(

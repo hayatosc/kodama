@@ -39,6 +39,11 @@ pnpm format                            # Format code with Oxfmt
 pnpm test:e2e                          # Playwright browser E2E tests
 ```
 
+## Chat diagnostics
+
+- Open `/api/diagnostics` in the authenticated UI to list readable agents. Use `?agent=assistant` for the latest 20 submissions or add `&submission=8` for one. `failureSeqs` links failed steps to `events` even when the agent eventually answered.
+- The API reads the latest 512 events. All recorded events are archived as verified gzip JSONL under `archive/<agentId>/diagnostics/v1/` in R2 until agent purge. Events include the Worker version, Git SHA when available, Pi Durable and config versions, but no chat text, tool arguments or credentials.
+
 ## Deployment
 
 - `packages/agents`: `pnpm run deploy --secrets-file /path/to/agents-secrets.env` (first deploy with `CREDENTIAL_KEK_V1`), then `pnpm run deploy`.

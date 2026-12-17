@@ -197,6 +197,15 @@ describe('tool permissions and deferred approvals', () => {
     if (!pending) throw new Error('Expected pending deferred call')
     expect(pending.state).toBe('pending')
     expect(pending.toolName).toBe('create_artifact')
+    using report = await exports.default.diagnostics(id)
+    expect(report.submissions).toMatchObject([
+      { status: 'done', pendingApprovals: 1, failureSeqs: [] },
+    ])
+    expect(report.events.find((step) => step.message === 'chat.deferred')).toMatchObject({
+      state: 'pending',
+      approvalId: pending.approvalId,
+    })
+    expect(JSON.stringify(report)).not.toContain('approved payload')
 
     using attn = await exports.default.attention(id)
     expect(attn).toContainEqual({
@@ -231,6 +240,8 @@ describe('tool permissions and deferred approvals', () => {
     })
     expect(resolved.state).toBe('approved')
     expect(resolved.resumeEventId).toBeTruthy()
+    using updated = await exports.default.diagnostics(id, report.submissions[0]?.submissionId)
+    expect(updated.submissions[0]?.pendingApprovals).toBe(0)
 
     vi.mocked(fetch)
       .mockImplementationOnce(async (_input, init) => {

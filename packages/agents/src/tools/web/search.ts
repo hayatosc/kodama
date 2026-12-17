@@ -103,18 +103,45 @@ const responseFailures = new Set([
   'empty_answer',
 ])
 
-function parseSearch(route: NativeRoute, bytes: Uint8Array) {
+const mediaTypes = new Set([
+  'text/event-stream',
+  'application/json',
+  'application/problem+json',
+  'application/octet-stream',
+  'text/plain',
+  'text/html',
+  'application/x-ndjson',
+  'application/jsonl',
+])
+
+/** Per-call measurements only. Never attach the Response, arbitrary headers, or exception text. */
+export interface NativeSearchDiagnostics {
+  provider?: NativeRoute['provider']
+  api?: NativeRoute['dialect']
+  stage?: 'request' | 'http' | 'content_type' | 'body' | 'sse' | 'parse' | 'complete'
+  status?: number
+  contentType?: string
+  declaredBytes?: number | null
+  receivedBytes?: number
+  headersMs?: number
+  events?: number
+  reason?: string
+}
+
+function parseSearch(route: NativeRoute, bytes: Uint8Array, diagnostics: NativeSearchDiagnostics) {
+  diagnostics.stage = 'sse'
+  const events = sseData(decodeUtf8(bytes))
+  diagnostics.events = events.length
+  diagnostics.stage = 'parse'
   try {
-    const events = sseData(decodeUtf8(bytes))
     if (route.dialect === 'google') return readGoogle(events)
     return { result: route.dialect === 'responses' ? readResponses(events) : readMessages(events) }
   } catch (error) {
     if (error instanceof Error && error.message === 'provider_response_invalid') {
-      const reason =
+      diagnostics.reason =
         typeof error.cause === 'string' && responseFailures.has(error.cause)
           ? error.cause
           : 'schema'
-      console.warn('Native web search response invalid', { provider: route.provider, reason })
     }
     throw error
   }
@@ -127,6 +154,7 @@ export async function nativeSearch(
   key: string,
   signal: AbortSignal,
   beforeSend: () => Promise<void>,
+  diagnostics: NativeSearchDiagnostics = {},
 ) {
   const normalized = normalizeQuery(query)
   const headers = new Headers({ 'content-type': 'application/json', accept: 'text/event-stream' })
@@ -151,6 +179,10 @@ export async function nativeSearch(
   }
   await beforeSend()
   signal.throwIfAborted()
+  diagnostics.provider = route.provider
+  diagnostics.api = route.dialect
+  diagnostics.stage = 'request'
+  const startedAt = Date.now()
   const response = await fetch(endpoint, {
     method: 'POST',
     headers,
@@ -158,22 +190,31 @@ export async function nativeSearch(
     redirect: 'manual',
     signal,
   })
+  diagnostics.headersMs = Date.now() - startedAt
+  diagnostics.status = response.status
+  const type = response.headers.get('content-type')?.toLowerCase()
+  const mime = type?.split(';', 1)[0]?.trim()
+  diagnostics.contentType = !mime ? 'missing' : mediaTypes.has(mime) ? mime : 'other'
+  const length = response.headers.get('content-length')
+  diagnostics.declaredBytes =
+    length && /^\d+$/u.test(length) && Number.isSafeInteger(Number(length)) ? Number(length) : null
   if (!response.ok) {
-    console.warn('Native web search failed', { provider: route.provider, status: response.status })
+    diagnostics.stage = 'http'
     await response.body?.cancel()
     throw new Error(response.status === 429 ? 'provider_rate_limited' : 'provider_failed')
   }
-  if (!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')) {
-    console.warn('Native web search response invalid', {
-      provider: route.provider,
-      reason: 'content_type',
-    })
+  if (!type?.startsWith('text/event-stream')) {
+    diagnostics.stage = 'content_type'
     await response.body?.cancel()
     throw new Error('provider_response_invalid')
   }
-  const bytes = await readBody(response, 512 * 1_024, signal)
-  const parsed = parseSearch(route, bytes)
+  diagnostics.stage = 'body'
+  const bytes = await readBody(response, 512 * 1_024, signal, (count) => {
+    diagnostics.receivedBytes = count
+  })
+  const parsed = parseSearch(route, bytes, diagnostics)
   signal.throwIfAborted()
+  diagnostics.stage = 'complete'
   return {
     ...parsed,
     receivedBytes: bytes.byteLength,

@@ -358,14 +358,64 @@ it.each([400, 401, 404, 429, 500])(
     if (!model) throw new Error('Missing fixture')
     const route = searchRoute(model)
     if (!route) throw new Error('Missing fixture')
-    using warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const diagnostics = {}
     const fetch = vi.fn(async () => new Response('private provider error', { status }))
     vi.stubGlobal('fetch', fetch)
     await expect(
-      nativeSearch(route, model, 'q', 'fixture', new AbortController().signal, async () => {}),
+      nativeSearch(
+        route,
+        model,
+        'q',
+        'fixture',
+        new AbortController().signal,
+        async () => {},
+        diagnostics,
+      ),
     ).rejects.toThrow(status === 429 ? 'provider_rate_limited' : 'provider_failed')
-    expect(warn.mock.calls).toEqual([['Native web search failed', { provider: 'openai', status }]])
+    expect(diagnostics).toMatchObject({ provider: 'openai', status, stage: 'http' })
+    expect(JSON.stringify(diagnostics)).not.toContain('private')
     expect(fetch).toHaveBeenCalledOnce()
+  },
+)
+
+it.each([
+  [undefined, 'missing'],
+  ['TEXT/PLAIN; charset=private', 'text/plain'],
+  ['application/json', 'application/json'],
+  ['application/private', 'other'],
+] as const)(
+  'classifies rejected Content-Type %s without copying arbitrary values',
+  async (type, expected) => {
+    const model = models[0]
+    if (!model) throw new Error('Missing fixture')
+    const route = searchRoute(model)
+    if (!route) throw new Error('Missing fixture')
+    const diagnostics = {}
+    const headers = new Headers({ 'content-length': 'private' })
+    if (type) headers.set('content-type', type)
+    const cancel = vi.fn()
+    vi.stubGlobal('fetch', async () => new Response(new ReadableStream({ cancel }), { headers }))
+    await expect(
+      nativeSearch(
+        route,
+        model,
+        'private query',
+        'private key',
+        new AbortController().signal,
+        async () => {},
+        diagnostics,
+      ),
+    ).rejects.toThrow('provider_response_invalid')
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(diagnostics).toEqual({
+      provider: 'openai',
+      api: 'responses',
+      stage: 'content_type',
+      status: 200,
+      headersMs: expect.any(Number),
+      contentType: expected,
+      declaredBytes: null,
+    })
   },
 )
 
@@ -374,7 +424,7 @@ it('logs only a fixed error category when a provider fails inside a successful H
   if (!model) throw new Error('Missing fixture')
   const route = searchRoute(model)
   if (!route) throw new Error('Missing fixture')
-  using warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const diagnostics = {}
   const fetch = vi.fn(async () =>
     stream([
       { type: 'response.failed', response: { error: { message: 'private provider detail' } } },
@@ -389,11 +439,21 @@ it('logs only a fixed error category when a provider fails inside a successful H
       'fixture',
       new AbortController().signal,
       async () => {},
+      diagnostics,
     ),
   ).rejects.toThrow('provider_response_invalid')
-  expect(warn.mock.calls).toEqual([
-    ['Native web search response invalid', { provider: 'openai', reason: 'stream_failure' }],
-  ])
+  expect(diagnostics).toEqual({
+    provider: 'openai',
+    api: 'responses',
+    stage: 'parse',
+    status: 200,
+    contentType: 'text/event-stream',
+    headersMs: expect.any(Number),
+    declaredBytes: null,
+    receivedBytes: expect.any(Number),
+    events: 1,
+    reason: 'stream_failure',
+  })
   expect(fetch).toHaveBeenCalledOnce()
 })
 

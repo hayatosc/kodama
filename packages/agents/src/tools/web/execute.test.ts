@@ -113,6 +113,102 @@ it.each([
   },
 )
 
+it('links a rejected search to both model turns without copying private chat or provider data', async () => {
+  const id = await newAgentId()
+  using info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  using warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  let turn = 0
+  vi.mocked(fetch).mockImplementation(async (_, init) => {
+    const body = requestBody(init)
+    if (body.includes('"tool_choice":"required"')) {
+      return new Response('private body', {
+        headers: { 'content-type': 'application/json; detail=private', 'content-length': '12' },
+      })
+    }
+    if (++turn === 1)
+      return toolCallResponse({ name: 'web_search', arguments: { query: 'private query' } })
+    expect(body).toContain('provider_response_invalid')
+    return textResponse('private answer')
+  })
+  const request = { requestId: 'private-id', content: 'private message' }
+  using sent = await exports.default.sendMessage(id, request)
+  await waitForAnswer(id, request.requestId)
+  using replay = await exports.default.sendMessage(id, request)
+  expect(replay.submissionId).toBe(sent.submissionId)
+  const trace = { agentId: id, submissionIds: [sent.submissionId] }
+  expect(info).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: 'chat.admitted',
+      agentId: id,
+      submissionId: sent.submissionId,
+      replay: false,
+    }),
+  )
+  expect(info).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: 'chat.admitted',
+      agentId: id,
+      submissionId: sent.submissionId,
+      replay: true,
+    }),
+  )
+  for (const toolCalls of [1, 0]) {
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'chat.model.finished',
+        ...trace,
+        toolCalls,
+        usageSeq: expect.any(Number),
+      }),
+    )
+  }
+  expect(warn).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: 'chat.web',
+      ...trace,
+      taskId: expect.any(Number),
+      tool: 'web_search',
+      route: 'native',
+      credentialKind: 'api_key',
+      stage: 'content_type',
+      contentType: 'application/json',
+      status: 200,
+      declaredBytes: 12,
+      durationMs: expect.any(Number),
+      outcome: 'provider_response_invalid',
+    }),
+  )
+  expect(JSON.stringify([info.mock.calls, warn.mock.calls])).not.toContain('private')
+  await evictDurableObject(env.AGENTS.getByName(id))
+  using report = await exports.default.diagnostics(id, sent.submissionId)
+  expect(report.failureCounts).toEqual({ 'web_search.content_type.provider_response_invalid': 1 })
+  expect(report.submissions).toMatchObject([
+    {
+      submissionId: sent.submissionId,
+      status: 'done',
+      answerEntryId: expect.any(Number),
+      failureSeqs: [expect.any(Number)],
+      pendingApprovals: 0,
+    },
+  ])
+  const failure = report.events.find((step) => step.seq === report.submissions[0]?.failureSeqs[0])
+  expect(failure).toMatchObject({
+    message: 'chat.web',
+    stage: 'content_type',
+    contentType: 'application/json',
+    outcome: 'provider_response_invalid',
+  })
+  expect(report.events.find((step) => step.message === 'chat.tool')).toMatchObject({
+    tool: 'web_search',
+    taskId: failure?.message === 'chat.web' ? failure.taskId : undefined,
+  })
+  expect(JSON.stringify(report)).not.toContain('private')
+  using missing = await exports.default.diagnostics(id, sent.submissionId + 1)
+  expect(missing.submissions).toEqual([])
+  expect(missing.events).toEqual([])
+  expect(turn).toBe(2)
+})
+
 it('searches with scoped native auth, follows sources and page links across turns, accepts remember and blocks composed URLs', async () => {
   const id = await newAgentId()
   let generation = 0

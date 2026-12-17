@@ -3,11 +3,12 @@ import type { AgentPermissions, AgentSettings } from '../protocol.ts'
 import { defaultToolPolicy } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
-import type { EntryRecord } from '@earendil-works/pi-durable'
+import type { currentRunProvenance } from './runtime/inputs.ts'
 import { approvalNotice, type MutationResume } from './approval-resume.ts'
 import type { JsonValue } from '@earendil-works/chord'
 import type { TSchema } from 'typebox'
-import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
+import type { RecordChat } from './local-db/chat.repository.ts'
+import type { SubmissionId, ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import {
@@ -33,7 +34,8 @@ export interface PermissionDeps {
   onDeferred?: () => Promise<void>
   now?: () => number
   taskWriteReceipt?: (slug: string, taskId: string) => Promise<string | undefined>
-  inputs?: (context: Context) => Promise<readonly EntryRecord[] | undefined>
+  provenance?: (context: Context) => ReturnType<typeof currentRunProvenance>
+  recordChat?: RecordChat
   archivedEntry?: MutationResume['archivedEntry']
   configVersion?: () => number
   toolDigest?: string
@@ -147,10 +149,16 @@ function needsApproval(settings: AgentSettings | undefined, name: string): boole
 }
 
 const execution = new AsyncLocalStorage<{
+  trace: { taskId: number; submissionIds: readonly SubmissionId[] }
   name: string
   approved: boolean
   agentPermissions?: AgentPermissions
 }>()
+
+/** Pi owns these IDs; provider-supplied call IDs can contain arbitrary text. */
+export function currentToolTrace() {
+  return execution.getStore()?.trace
+}
 
 export function approvedAgentPermissions(): AgentPermissions | undefined {
   return execution.getStore()?.agentPermissions
@@ -182,7 +190,12 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       if (refusal) throw new Error(refusal)
       const run = (approved: boolean, agentPermissions?: AgentPermissions) =>
         execution.run(
-          { name: tool.name, approved, ...(agentPermissions && { agentPermissions }) },
+          {
+            name: tool.name,
+            approved,
+            trace: { taskId: api.taskId, submissionIds: provenance?.submissionIds ?? [] },
+            ...(agentPermissions && { agentPermissions }),
+          },
           async () => {
             assertExecutionPermission(await deps.settings())
             return tool.execute(args, api, context)
@@ -198,7 +211,8 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
         if (receipt !== undefined)
           return { output: [{ type: 'text', text: JSON.stringify(receipt) }] }
       }
-      const inputs = await deps.inputs?.(context)
+      const provenance = await deps.provenance?.(context)
+      const inputs = provenance?.entries
       const notice = approvalNotice(inputs)
       const resumed = notice && getDeferredCall(await deps.local(), notice.approvalId, Date.now())
       if (resumed?.toolName !== tool.name && !needsApproval(applied, tool.name)) return run(false)
@@ -301,6 +315,14 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)
         return run(true, outcome.agentPermissions)
+      }
+      if (provenance) {
+        deps.recordChat?.(provenance.submissionIds, {
+          message: 'chat.deferred',
+          tool: deps.toolDigest ? 'mcp' : tool.name,
+          approvalId: outcome.row.approvalId,
+          taskId: api.taskId,
+        })
       }
       await deps.onDeferred?.()
       return {

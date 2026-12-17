@@ -226,6 +226,102 @@ export interface SubmissionResponse {
   submission: SubmissionStatus
 }
 
+/** Metadata only: no prompt, tool arguments, result text or provider diagnostics. */
+export type ChatStep =
+  | {
+      message: 'chat.admitted'
+      actorKind?: 'user' | 'agent' | 'system'
+      replay: boolean
+      durationMs: number
+    }
+  | {
+      message: 'chat.settled'
+      status: 'done' | 'unanswered'
+      inputEntryId?: number
+      answerEntryId?: number
+      reason?: 'model_error' | 'aborted' | 'other'
+    }
+  | { message: 'chat.model.started'; usageSeq: number; provider: string; model: string }
+  | {
+      message: 'chat.model.finished'
+      usageSeq: number
+      provider: string
+      model: string
+      stopReason: string
+      durationMs: number
+      inputTokens: number
+      outputTokens: number
+      toolCalls: number
+    }
+  | {
+      message: 'chat.tool'
+      tool: string
+      taskId?: number
+      entryId: number
+      durationMs?: number
+      error?: string
+    }
+  | {
+      message: 'chat.deferred'
+      tool: string
+      taskId: number
+      approvalId: string
+      state?: DeferredCallView['state'] | 'unknown'
+    }
+  | {
+      message: 'chat.web'
+      taskId?: number
+      tool: 'web_search' | 'web_fetch'
+      route?: 'native' | 'keyless' | 'page'
+      credentialKind?: 'oauth_subscription' | 'api_key'
+      admitted: boolean
+      sourceCount?: number
+      outcome: string
+      durationMs: number
+      provider?: string
+      api?: string
+      stage?: string
+      status?: number
+      contentType?: string
+      declaredBytes?: number | null
+      receivedBytes?: number
+      headersMs?: number
+      events?: number
+      reason?: string
+    }
+
+/** Frozen at observation time, not when a later Worker archives the batch. */
+export interface ChatVersion {
+  workerVersion: string
+  commit: string | null
+  piDurable: string
+  configVersion: number
+  pendingConfigVersion?: number
+}
+
+/** One agent's bounded timeline. Shared turns appear once, even with multiple inputs. */
+export interface ChatDiagnostics {
+  agentId: string
+  truncated: boolean
+  failureCounts: Record<string, number>
+  submissions: {
+    submissionId: number
+    status: SubmissionRecord['status'] | 'unknown'
+    reason?: 'model_error' | 'aborted' | 'other'
+    inputEntryId?: number
+    answerEntryId?: number
+    failureSeqs: number[]
+    pendingApprovals: number
+    eventSeqs: number[]
+  }[]
+  events: (ChatStep & {
+    seq: number
+    at: number
+    submissionIds: readonly number[]
+    version: ChatVersion
+  })[]
+}
+
 export interface AgentMessage {
   entryId: number
   role: 'user' | 'assistant'

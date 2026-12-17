@@ -75,6 +75,21 @@ test.describe.serial('installationから最初のメッセージまで', () => {
     await expect(composer).toHaveValue('')
   })
 
+  test('実行記録から本文を含めずに回答の完了を確認できる', async () => {
+    const path = '/api/diagnostics?agent=assistant'
+    const response = await page.request.get(path)
+    expect(response.ok()).toBe(true)
+    expect(response.headers()['cache-control']).toContain('no-store')
+    const report: unknown = await response.json()
+    expect(report).toMatchObject({
+      submissions: [{ status: 'done', answerEntryId: expect.any(Number), failureSeqs: [] }],
+      events: expect.arrayContaining([expect.objectContaining({ message: 'chat.model.finished' })]),
+    })
+    expect(JSON.stringify(report)).not.toContain(MESSAGE)
+    expect((await page.request.get(`${path}&submission=-1`)).status()).toBe(400)
+    expect((await page.request.get('/api/diagnostics?agent=absent')).status()).toBe(404)
+  })
+
   test('設定からエージェントを一時停止すると送信できなくなる', async () => {
     await page.getByRole('button', { name: '設定' }).first().click()
     await page.getByRole('button', { name: '一時停止', exact: true }).first().click()

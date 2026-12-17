@@ -198,7 +198,13 @@ import {
   scheduleExtraction,
 } from './memory.service.ts'
 import { snapshotOf, submissionOf, attentionOf } from './runtime/views.ts'
-import { currentRunInputs } from './runtime/inputs.ts'
+import { currentRunProvenance } from './runtime/inputs.ts'
+import {
+  chatDiagnostics,
+  chatDiagnosticsExtension,
+  recordSettledChats,
+} from './runtime/diagnostics.ts'
+import { archiveChatBatch, chatRecorder, scheduleChatArchive } from './runtime/chat-archive.ts'
 
 import { processOutbox, rearmOutbox, sendAgentOutbox } from './outbox.service.ts'
 import { armInbox, busyForNewSessionError, dispatchInbox, rearmInbox } from './inbox.service.ts'
@@ -225,6 +231,7 @@ import {
   mutationResume,
   type PermissionDeps,
   assertExecutionPermission,
+  currentToolTrace,
 } from './permissions.service.ts'
 import {
   armScheduling,
@@ -250,6 +257,8 @@ export class Agent extends DurableObject<AgentEnv> {
   readonly #watching = new Set<TaskId>()
   #admissions = 0
   #pruning: Promise<PruneOutcome> | undefined
+  #archivingChat: Promise<void> | undefined
+  readonly #recordChat = chatRecorder(this.ctx.storage, this.env)
   #scheduling: Promise<void> | undefined
   #inboxDispatch: Promise<void> | undefined
   readonly #contactFlights = new Map<string, Promise<void>>()
@@ -322,9 +331,10 @@ export class Agent extends DurableObject<AgentEnv> {
         async () => {
           const active = this.ctx.storage.kv.get<UsageAttribution>(USAGE_CONTEXT_KEY)
           if (active?.jobId) return active
-          const inputs = await currentRunInputs(await this.#harness, context)
+          const provenance = await currentRunProvenance(await this.#harness, context)
           if (
-            inputs?.some((entry) =>
+            provenance &&
+            provenance.entries.some((entry) =>
               [
                 'pi.user',
                 'kodama.operator-message',
@@ -335,6 +345,7 @@ export class Agent extends DurableObject<AgentEnv> {
               ].includes(entry.kind),
             )
           ) {
+            const inputs = provenance.entries
             const owner = inputs.some(
               (entry) => entry.kind === 'pi.user' || entry.kind === 'kodama.operator-message',
             )
@@ -350,6 +361,7 @@ export class Agent extends DurableObject<AgentEnv> {
             return {
               chargedAgentId: this.#agentId(),
               actorKind: owner ? 'user' : peer ? 'agent' : 'system',
+              submissionIds: provenance.submissionIds,
             }
           }
           if (active) return active
@@ -366,6 +378,7 @@ export class Agent extends DurableObject<AgentEnv> {
           throw new Error('Agent usage storage failed')
         },
         openaiBaseUrl(this.env),
+        this.#recordChat,
       ),
       this.#refusal,
     )
@@ -473,7 +486,8 @@ export class Agent extends DurableObject<AgentEnv> {
       serialize: (operation) => this.#serial(operation),
       settings: async () => toolSettings(this.ctx.storage),
       now: () => devClockNowMs(this.env),
-      inputs: async (invocation) => currentRunInputs(await this.#harness, invocation),
+      recordChat: this.#recordChat,
+      provenance: async (invocation) => currentRunProvenance(await this.#harness, invocation),
       archivedEntry: (id) =>
         archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
       configVersion: () => this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
@@ -511,6 +525,7 @@ export class Agent extends DurableObject<AgentEnv> {
       this.env,
       [
         this.#mcpExtension,
+        chatDiagnosticsExtension(this.#recordChat, () => this.#harness),
         createWorkingMemoryExtension(this.#workingMemory(), () => this.#harness, permissions),
         toolGuardExtension(this.#refusal, () => this.#toolSettings(), 'working'),
       ],
@@ -599,6 +614,7 @@ export class Agent extends DurableObject<AgentEnv> {
           argument,
           context,
           maximum,
+          { agentId: this.#agentId(), recordChat: this.#recordChat, ...currentToolTrace() },
         ),
       (call, api, invocation) =>
         this.#serial(async () => {
@@ -799,6 +815,20 @@ export class Agent extends DurableObject<AgentEnv> {
       })
     }
     if (purpose === 'prune') await this.prune()
+    if (
+      purpose === 'chat-archive' &&
+      !this.#purging &&
+      !isRemovedStatus(this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY))
+    ) {
+      this.#archivingChat ??= archiveChatBatch(
+        this.ctx.storage,
+        this.env.ARCHIVE,
+        this.#agentId(),
+      ).finally(() => {
+        this.#archivingChat = undefined
+      })
+      await this.#archivingChat
+    }
     if (purpose === 'contact') {
       using budget = deadline(CONTACT_ALARM_BUDGET_MS)
       const observing = withAbortSignal(budget.signal, BACKGROUND_CONTEXT)
@@ -969,6 +999,10 @@ export class Agent extends DurableObject<AgentEnv> {
       await reconcileContactReceipts(local, harness)
       await this.#rearmContacts()
       await rearmScheduling(local, this.ctx.storage)
+      if (!this.#purging && !isRemovedStatus(this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY))) {
+        await recordSettledChats(local, harness, this.#recordChat)
+        await scheduleChatArchive(local)
+      }
       await refreshRecovery({
         harness,
         storage: this.ctx.storage,
@@ -1007,6 +1041,8 @@ export class Agent extends DurableObject<AgentEnv> {
     using _admission = this.#holdAdmission()
     const harness = await this.#harness
     const conversation = await harness.root(context)
+    const startedAt = Date.now()
+    let replay = false
     const submission = await this.#serial(async () => {
       const requestId = draft.requestId
       if (requestId !== undefined) {
@@ -1022,8 +1058,10 @@ export class Agent extends DurableObject<AgentEnv> {
             (alias ? await tx.submissionByRequest(ROOT_CONVERSATION_ID, alias) : undefined)
           )
         }, context)
-        if (existing?.requestId)
+        if (existing?.requestId) {
+          replay = true
           return conversation.submit({ ...draft, requestId: existing.requestId }, context)
+        }
         if (row?.batchRequestId) throw new Error(`inbox_receipt_unavailable: ${row.state}`)
       }
       assertAllowed(this.#refusal)
@@ -1070,6 +1108,16 @@ export class Agent extends DurableObject<AgentEnv> {
         ? submitOwnerInput(this.ctx, harness, draft, submit)
         : submit()
     })
+    if (draft.type === 'input' && this.#agentId() !== MEMORY_AGENT_NAME) {
+      const step = {
+        message: 'chat.admitted',
+        actorKind,
+        replay,
+        durationMs: Date.now() - startedAt,
+      } as const
+      this.#recordChat([submission.id], step)
+      console.info({ ...step, agentId: this.#agentId(), submissionId: submission.id })
+    }
     await this.#refreshRecovery(harness)
     return submission
   }
@@ -1309,7 +1357,8 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.#statusSerial(async () => {
       const held = await this.#holdRegistryStatus()
       if (!CALLING_STATUSES.includes(held.status)) await this.cancel()
-      if (isRemovedStatus(held.status)) await this.#pruning?.catch(() => 'nothing')
+      if (isRemovedStatus(held.status))
+        await Promise.allSettled([this.#pruning, this.#archivingChat])
       return held
     })
   }
@@ -1712,6 +1761,16 @@ export class Agent extends DurableObject<AgentEnv> {
   async readNotification(request: NotificationRead): Promise<boolean> {
     const input = parseInput(NotificationReadSchema, request)
     return readNotification(await this.#local, input.seq, Date.now())
+  }
+
+  async diagnostics(submissionId?: number) {
+    return chatDiagnostics(
+      await this.#local,
+      await this.#harness,
+      this.#agentId(),
+      devClockNowMs(this.env),
+      submissionId,
+    )
   }
 
   async snapshot(): Promise<AgentSnapshot> {

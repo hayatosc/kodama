@@ -18,6 +18,7 @@ export type AlarmPurpose =
   | 'artifacts'
   | 'outbox'
   | 'inbox'
+  | 'chat-archive'
 
 const KEY_PREFIX = 'kodama:alarm:'
 const PURPOSES: readonly AlarmPurpose[] = [
@@ -30,6 +31,7 @@ const PURPOSES: readonly AlarmPurpose[] = [
   'artifacts',
   'outbox',
   'inbox',
+  'chat-archive',
 ]
 const CLAIM_PREFIX = 'kodama:alarm-claim:'
 const RETRY_MS = 60_000

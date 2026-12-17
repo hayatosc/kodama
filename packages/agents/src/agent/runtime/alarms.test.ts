@@ -32,6 +32,7 @@ describe('alarm schedule', () => {
       'jobs',
       'prune',
       'artifacts',
+      'chat-archive',
     ] as const
     await runInDurableObject(stub, async (_, state) => {
       const now = Date.now() + 100_000
@@ -146,6 +147,14 @@ describe('agent failures, cancellation, and recovery', () => {
       reason: 'model_error',
       detail: expect.stringContaining('Invalid API key'),
     })
+    using report = await exports.default.diagnostics(agentId)
+    expect(report.submissions).toMatchObject([
+      { status: 'unanswered', reason: 'model_error', failureSeqs: [expect.any(Number)] },
+    ])
+    expect(
+      report.events.find((step) => step.seq === report.submissions[0]?.failureSeqs[0]),
+    ).toMatchObject({ message: 'chat.model.finished', stopReason: 'error' })
+    expect(JSON.stringify(report)).not.toContain('Invalid API key')
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 

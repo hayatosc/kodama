@@ -1,5 +1,6 @@
 import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import type { Harness } from '@earendil-works/pi-durable'
+import type { Harness, SubmissionId } from '@earendil-works/pi-durable'
+import type { RecordChat } from '../../agent/local-db/chat.repository.ts'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import type { Context } from '@earendil-works/chord/context'
 import { deadline } from '../../lib/deadline.ts'
@@ -9,7 +10,12 @@ import { createAgentModels } from '../../control-plane/models.ts'
 import type { LocalDb } from '../../agent/local-db/local.ts'
 import { admitWeb, grantUrls } from '../../agent/local-db/external-data.repository.ts'
 import { containsUrl, normalizeQuery, normalizeUrl } from './url.ts'
-import { nativeSearch, requireSearchCredential, searchRoute } from './search.ts'
+import {
+  nativeSearch,
+  requireSearchCredential,
+  searchRoute,
+  type NativeSearchDiagnostics,
+} from './search.ts'
 import { keylessSearch } from './providers/keyless.ts'
 import type { KeylessAttempt, KeylessProvider, ProviderState } from './providers/keyless.ts'
 import { fetchPage } from './fetch.ts'
@@ -169,7 +175,19 @@ export async function executeWeb(
   argument: string,
   context: Context,
   maximum?: number,
+  trace?: {
+    agentId: string
+    recordChat: RecordChat
+    taskId?: number
+    submissionIds?: readonly SubmissionId[]
+  },
 ): Promise<string> {
+  const startedAt = Date.now()
+  const diagnostics: NativeSearchDiagnostics = {}
+  let failure: string | undefined
+  let routeKind: 'native' | 'keyless' | 'page' | undefined
+  let credentialKind: 'oauth_subscription' | 'api_key' | undefined
+  let sourceCount: number | undefined
   using limit = deadline(15_000, context.abortSignal)
   const signal = limit.signal
   let admitted = false
@@ -186,6 +204,7 @@ export async function executeWeb(
     const models = createAgentModels(
       scoped((selection) => {
         if (route) {
+          credentialKind = selection.kind
           try {
             requireSearchCredential(route, selection.kind)
           } catch {
@@ -200,6 +219,7 @@ export async function executeWeb(
       : undefined
     if (!model) throw new Error('web_failed')
     const route = tool === 'web_search' ? searchRoute(model, applied?.webSearchRoute) : undefined
+    routeKind = tool === 'web_fetch' ? 'page' : route ? 'native' : 'keyless'
     await serial(async () => {
       signal.throwIfAborted()
       requireWebEnabled(await settings(), tool, refusal())
@@ -244,9 +264,17 @@ export async function executeWeb(
     if (route && !auth?.auth.apiKey) throw new Error('credential_unavailable')
     const result =
       route && auth?.auth.apiKey
-        ? await nativeSearch(route, model, normalized, auth.auth.apiKey, signal, async () => {
-            await admit()
-          })
+        ? await nativeSearch(
+            route,
+            model,
+            normalized,
+            auth.auth.apiKey,
+            signal,
+            async () => {
+              await admit()
+            },
+            diagnostics,
+          )
         : await keylessSearch(
             normalized,
             signal,
@@ -256,12 +284,14 @@ export async function executeWeb(
             webState.sessionId,
           )
     if (result.result === undefined) {
+      failure = result.error
       return JSON.stringify({
         error: result.error,
         retryAt: result.retryAt,
         triedProviders: result.attempts.map((attempt) => attempt.provider),
       })
     }
+    sourceCount = result.result.sources.length
     if ('sessionId' in result && result.sessionId) webState.sessionId = result.sessionId
     const output = externalEnvelope(tool, normalized, {
       ...result.result,
@@ -278,10 +308,26 @@ export async function executeWeb(
     )
     return output
   } catch (error) {
-    const reason = credentialRefusal ?? webFailure(error, signal)
-    const hint = hints[reason]
-    return JSON.stringify(hint ? { error: reason, hint } : { error: reason })
+    failure = credentialRefusal ?? webFailure(error, signal)
+    const hint = hints[failure]
+    return JSON.stringify(hint ? { error: failure, hint } : { error: failure })
   } finally {
     releaseSlot?.()
+    const step = {
+      message: 'chat.web',
+      taskId: trace?.taskId,
+      tool,
+      route: routeKind,
+      credentialKind,
+      admitted,
+      ...diagnostics,
+      sourceCount,
+      outcome: failure ?? 'success',
+      durationMs: Date.now() - startedAt,
+    } as const
+    if (trace?.submissionIds) trace.recordChat(trace.submissionIds, step)
+    const event = { ...step, agentId: trace?.agentId, submissionIds: trace?.submissionIds }
+    if (failure) console.warn(event)
+    else console.info(event)
   }
 }

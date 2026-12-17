@@ -26,6 +26,8 @@ export const agentConfig = defineWorker({
     MANAGEMENT_DB: bindings.d1({ name: 'kodama-management' }),
     MEMORY_DB: bindings.d1({ name: 'kodama-memory' }),
     ARCHIVE: bindings.r2({ name: 'kodama-archive' }),
+    WORKER_VERSION: bindings.versionMetadata(),
+    HARNESS_COMMIT: bindings.text(process.env.WORKERS_CI_COMMIT_SHA ?? ''),
     CODE_LOADER: bindings.workerLoader(),
     CREDENTIAL_KEK_V1: bindings.secret(),
     KODAMA_UI_ORIGIN: bindings.text(''),

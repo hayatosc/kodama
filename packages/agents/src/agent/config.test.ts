@@ -47,6 +47,12 @@ it('preserves tool argument keys rather than guessing whether they contain crede
     await exports.default.send(id, { requestId: 'unchanged-keys', content: 'Hello' }),
   ).text()
   expect(events).toContain('test-key')
+  using report = await exports.default.diagnostics(id)
+  expect(report.events.find((step) => step.message === 'chat.tool')).toMatchObject({
+    tool: 'unknown',
+    error: 'tool_unavailable',
+  })
+  expect(JSON.stringify(report)).not.toMatch(/unknown_tool|test-key/)
 })
 
 it('does not run a registered tool that the applied version does not enable', async () => {

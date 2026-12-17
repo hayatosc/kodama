@@ -4,6 +4,7 @@ import type {
   AgentSummary,
   AuditPage,
   AuditQuery,
+  ChatDiagnostics,
   ConfigVersion,
   ConfigWriteResult,
   ConsistencyReport,
@@ -37,6 +38,7 @@ export interface AgentServiceRpc {
     status?: AgentStatus
   }): Promise<AgentSummary[]>
   getAgent(agentId: string): Promise<AgentSummary>
+  diagnostics(agentId: string, submissionId?: number): Promise<ChatDiagnostics>
   getConfig(agentId: string): Promise<ConfigVersion>
   updateConfig(agentId: string, request: UpdateConfigRequest): Promise<ConfigWriteResult>
   catalog(): Promise<AgentCatalog>

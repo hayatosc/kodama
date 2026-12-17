@@ -88,6 +88,7 @@ export default defineConfig({
       miniflare: {
         compatibilityDate: '2026-12-07',
         bindings: {
+          HARNESS_COMMIT: '1234567890abcdef1234567890abcdef12345678',
           CREDENTIAL_KEK_V1: 'MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=',
           TEST_MIGRATIONS: migrations,
           TEST_MIGRATED_COLUMNS: migratedColumns('sql/memory/migrations'),

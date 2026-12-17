@@ -18,6 +18,7 @@ import { listProviderCredentials } from './credentials/vault.repository.ts'
 import type { AgentEnv } from './env.ts'
 import type {
   AgentSnapshotResponse,
+  ChatDiagnostics,
   DeferredCallView,
   IngestEventRequest,
   IngestEventResponse,
@@ -508,6 +509,19 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   async readNotification(agentId: string, request: NotificationRead): Promise<boolean> {
     const input = parseInput(NotificationReadSchema, request)
     return (await this.#agent(agentId, 'read')).readNotification(input)
+  }
+
+  async diagnostics(agentId: string, submissionId?: number): Promise<ChatDiagnostics> {
+    if (submissionId !== undefined && (!Number.isSafeInteger(submissionId) || submissionId < 1))
+      throw new TypeError('Invalid submission ID')
+    using report = await (await this.#agent(agentId, 'read')).diagnostics(submissionId)
+    return {
+      agentId,
+      truncated: report.truncated,
+      failureCounts: report.failureCounts,
+      submissions: report.submissions,
+      events: report.events,
+    }
   }
 
   async snapshot(agentId: string): Promise<AgentSnapshotResponse> {
