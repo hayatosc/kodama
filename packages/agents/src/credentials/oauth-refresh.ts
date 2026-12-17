@@ -2,10 +2,10 @@
  * Refresh every Pi subscription Pi 1.10.0 can issue, under the vault lease. Provider bodies never
  * leave this module. OpenAI ChatGPT keeps its own refresh in `refresh.ts`.
  *
- * @see docs/credentials.md — OAuth refresh contract
  * @module
  */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
+import { GITHUB_COPILOT_MODELS } from '@earendil-works/pi-ai/providers/github-copilot.models'
 import { isRecord } from '../lib/record.ts'
 import { REFRESH_REJECTED, refreshChatGPT } from './refresh.ts'
 
@@ -195,10 +195,155 @@ const COPILOT_HEADERS = {
   'Editor-Plugin-Version': 'copilot-chat/0.35.0',
   'Copilot-Integration-Id': 'vscode-chat',
 }
+const COPILOT_API_VERSION = '2026-06-01'
+const INDIVIDUAL_COPILOT = 'https://api.individual.githubcopilot.com'
 
 function copilotDomain(credential: OAuthCredential): string {
   const domain = credential.enterpriseUrl
   return typeof domain === 'string' && domain.trim() ? domain.trim() : 'github.com'
+}
+
+function enterpriseOf(credential: OAuthCredential): string | undefined {
+  const domain = credential.enterpriseUrl
+  return typeof domain === 'string' && domain.trim() ? domain.trim() : undefined
+}
+
+function copilotBaseUrl(token: string, enterprise: string | undefined): string {
+  const proxy = /proxy-ep=([^;]+)/.exec(token)?.[1]
+  if (proxy) return `https://${proxy.replace(/^proxy\./, 'api.')}`
+  if (enterprise) return `https://copilot-api.${enterprise}`
+  return INDIVIDUAL_COPILOT
+}
+
+interface AccountModel {
+  id: string
+  type: unknown
+  pickerEnabled: boolean
+  policyState: unknown
+}
+
+function accountModels(raw: Json | undefined): AccountModel[] | undefined {
+  if (!raw || !Array.isArray(raw.data)) return undefined
+  const models: AccountModel[] = []
+  for (const item of raw.data) {
+    if (!isRecord(item) || typeof item.id !== 'string') continue
+    const capabilities = isRecord(item.capabilities) ? item.capabilities : undefined
+    const supports =
+      capabilities && isRecord(capabilities.supports) ? capabilities.supports : undefined
+    if (supports?.tool_calls === false) continue
+    const policy = isRecord(item.policy) ? item.policy : undefined
+    models.push({
+      id: item.id,
+      type: capabilities?.type,
+      pickerEnabled: item.model_picker_enabled === true,
+      policyState: policy?.state,
+    })
+  }
+  return models
+}
+
+export type GithubModelsResult =
+  | { ok: true; availableModelIds: string[]; availableClassifierModelIds: string[] }
+  | { ok: false; category: 'network' | 'invalid_token_response' | 'authorization_rejected' }
+
+function githubModelsError(
+  category: 'network' | 'invalid_token_response' | 'authorization_rejected',
+): Error {
+  if (category === 'authorization_rejected') return rejected()
+  if (category === 'network') return transient()
+  return malformed()
+}
+
+/**
+ * Read the account's Copilot catalog. Login enables policy-gated models (Claude, Grok) before
+ * recording them. Refresh does the same only when an older credential never recorded the list.
+ */
+export async function githubCopilotModels(
+  access: string,
+  enterprise: string | undefined,
+  enablePolicy: boolean,
+): Promise<GithubModelsResult> {
+  const baseUrl = copilotBaseUrl(access, enterprise)
+  let response: Response
+  try {
+    response = await fetch(`${baseUrl}/models`, {
+      headers: {
+        accept: 'application/json',
+        authorization: `Bearer ${access}`,
+        ...COPILOT_HEADERS,
+        'X-GitHub-Api-Version': COPILOT_API_VERSION,
+      },
+      signal: AbortSignal.timeout(REQUEST_MS),
+      redirect: 'manual',
+    })
+  } catch {
+    return { ok: false, category: 'network' }
+  }
+  if (response.status === 401 || response.status === 403)
+    return { ok: false, category: 'authorization_rejected' }
+  if (response.status === 429 || response.status >= 500) return { ok: false, category: 'network' }
+  const models = accountModels(await readBody(response))
+  if (!response.ok || !models) return { ok: false, category: 'invalid_token_response' }
+  const allowPolicyFallback = baseUrl === INDIVIDUAL_COPILOT
+  const classifierModelIds = models
+    .filter((model) => model.type === 'decisions' && model.policyState !== 'disabled')
+    .map((model) => model.id)
+  const pickerModelIds = models
+    .filter((model) => model.pickerEnabled && model.policyState !== 'disabled')
+    .map((model) => model.id)
+  const usePolicyFallback = allowPolicyFallback && pickerModelIds.length === 0
+  const availableModelIds =
+    pickerModelIds.length > 0 || !allowPolicyFallback
+      ? pickerModelIds
+      : models.filter((model) => model.policyState === 'enabled').map((model) => model.id)
+  const policyModelIds = enablePolicy
+    ? models
+        .filter(
+          (model) =>
+            model.policyState === 'unconfigured' &&
+            Object.hasOwn(GITHUB_COPILOT_MODELS, model.id) &&
+            (model.pickerEnabled || usePolicyFallback),
+        )
+        .map((model) => model.id)
+    : []
+  const enabled: string[] = []
+  for (const id of policyModelIds) {
+    const posted = await enableCopilotModel(access, id, baseUrl)
+    if (posted === 'rate_limited') return { ok: false, category: 'network' }
+    if (posted === 'enabled') enabled.push(id)
+  }
+  return {
+    ok: true,
+    availableModelIds: [...new Set([...availableModelIds, ...enabled])],
+    availableClassifierModelIds: classifierModelIds,
+  }
+}
+
+async function enableCopilotModel(
+  token: string,
+  modelId: string,
+  baseUrl: string,
+): Promise<'enabled' | 'skipped' | 'rate_limited'> {
+  let response: Response
+  try {
+    response = await fetch(`${baseUrl}/models/${modelId}/policy`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+        ...COPILOT_HEADERS,
+        'openai-intent': 'chat-policy',
+        'x-interaction-type': 'chat-policy',
+      },
+      body: JSON.stringify({ state: 'enabled' }),
+      signal: AbortSignal.timeout(REQUEST_MS),
+      redirect: 'manual',
+    })
+  } catch {
+    return 'skipped'
+  }
+  if (response.status === 429) return 'rate_limited'
+  return response.ok ? 'enabled' : 'skipped'
 }
 
 async function refreshGitHub(credential: OAuthCredential): Promise<OAuthCredential> {
@@ -225,7 +370,15 @@ async function refreshGitHub(credential: OAuthCredential): Promise<OAuthCredenti
   const expiresAt = json.expires_at
   if (typeof token !== 'string' || token.trim().length < 8) throw malformed()
   if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) throw malformed()
-  return { ...credential, access: token, expires: expiresAt * 1000 - 5 * 60_000 }
+  const next = { ...credential, access: token, expires: expiresAt * 1000 - 5 * 60_000 }
+  if (Array.isArray(credential.availableModelIds)) return next
+  const models = await githubCopilotModels(token, enterpriseOf(credential), true)
+  if (!models.ok) throw githubModelsError(models.category)
+  return {
+    ...next,
+    availableModelIds: models.availableModelIds,
+    availableClassifierModelIds: models.availableClassifierModelIds,
+  }
 }
 
 async function refreshKimi(credential: OAuthCredential, now: number): Promise<OAuthCredential> {
@@ -330,12 +483,8 @@ export async function googleDpopProof(
     alg: 'ES256',
     jwk: { kty: key.kty, crv: key.crv, x: key.x, y: key.y },
   }
-  const payload = {
-    ...claims,
-    htm: 'POST',
-    htu: GOOGLE_TOKEN_URL,
-    iat: Math.floor(Date.now() / 1000),
-  }
+  const { iat = Math.floor(Date.now() / 1000), ...rest } = claims
+  const payload = { ...rest, htm: 'POST', htu: GOOGLE_TOKEN_URL, iat }
   const encoder = new TextEncoder()
   const input = `${base64url(encoder.encode(JSON.stringify(header)))}.${base64url(encoder.encode(JSON.stringify(payload)))}`
   const signingKey = await crypto.subtle.importKey(
@@ -438,11 +587,12 @@ async function refreshGoogle(credential: OAuthCredential, now: number): Promise<
   const expiresIn = typeof result.json?.expires_in === 'number' ? result.json.expires_in : 3599
   if (result.status !== 200 || typeof access !== 'string' || access.trim().length < 8)
     throw malformed()
+  const dpopNonce = result.nonce ?? (typeof claims.nonce === 'string' ? claims.nonce : undefined)
   return {
     ...credential,
     access,
     expires: now + expiresIn * 1000,
-    ...(typeof claims.nonce === 'string' ? { dpopNonce: claims.nonce } : {}),
+    ...(dpopNonce ? { dpopNonce } : {}),
   }
 }
 

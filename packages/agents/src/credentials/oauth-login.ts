@@ -18,7 +18,7 @@ import {
   registeredCredential,
 } from './management.service.ts'
 import { SEAL_INFO, randomValue, seal, unseal } from './login-seal.ts'
-import { createDpopKey, googleDpopProof } from './oauth-refresh.ts'
+import { createDpopKey, githubCopilotModels, googleDpopProof } from './oauth-refresh.ts'
 import { isOAuthProvider, OAUTH_FLOWS } from './provider-catalog.ts'
 import {
   abandonSubscriptionLogin,
@@ -198,10 +198,11 @@ function deviceResult(
   json: Record<string, unknown> | undefined,
   now: number,
 ): Outcome {
+  // Tokens first, then the error code. GitHub sends authorization_pending, slow_down,
+  // access_denied, and expired_token as HTTP 200 with an error field and no tokens.
   if (status === 200) {
     const token = tokens(json, now)
-    if (!token) return { status: 'spent', category: 'invalid_token_response' }
-    return { status: 'complete', credential: { type: 'oauth', ...token } }
+    if (token) return { status: 'complete', credential: { type: 'oauth', ...token } }
   }
   const code = codeOf(json)
   if (
@@ -215,6 +216,7 @@ function deviceResult(
       status: 'spent',
       category: code === 'access_denied' ? 'authorization_rejected' : 'expired',
     }
+  if (status === 200) return { status: 'spent', category: 'invalid_token_response' }
   if (status >= 400 && status < 500) return { status: 'refused', category: 'token_rejected' }
   return { status: 'spent', category: 'network' }
 }
@@ -604,6 +606,8 @@ async function poll(pending: Pending, now: number): Promise<Outcome> {
         typeof expiresAt !== 'number'
       )
         return { status: 'spent', category: 'invalid_token_response' }
+      const models = await githubCopilotModels(session, pending.enterpriseDomain, true)
+      if (!models.ok) return { status: 'spent', category: models.category }
       return {
         status: 'complete',
         credential: {
@@ -612,6 +616,8 @@ async function poll(pending: Pending, now: number): Promise<Outcome> {
           refresh: json.access_token,
           expires: expiresAt * 1000 - 5 * 60_000,
           ...(pending.enterpriseDomain ? { enterpriseUrl: pending.enterpriseDomain } : {}),
+          availableModelIds: models.availableModelIds,
+          availableClassifierModelIds: models.availableClassifierModelIds,
         },
       }
     }
@@ -706,7 +712,7 @@ async function exchangeRedirect(
   now: number,
 ): Promise<Outcome> {
   const pasted = pastedCode(callbackUrl, pending)
-  if (pending.state && pasted.state && pasted.state !== pending.state)
+  if (pending.state && pasted.state !== pending.state)
     return { status: 'refused', category: 'state_mismatch' }
   if (pending.provider === 'anthropic') {
     const { status, json } = await request('https://platform.claude.com/v1/oauth/token', {
