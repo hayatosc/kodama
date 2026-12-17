@@ -52,7 +52,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const credentialsRegion = page.getByRole('region', { name: '登録済みの認証情報' })
     const emptyText = settingsDialog.getByText('まだ登録されていません。', { exact: true })
-    const providerInput = settingsDialog.getByRole('textbox', { name: '提供元', exact: true })
+    const providerInput = settingsDialog.locator('input[name="provider"]')
     const secretInput = settingsDialog.getByRole('textbox', { name: 'キー', exact: true })
     // With no credential registered the submit reads 登録 (not API キーで置き換える).
     const registerButton = settingsDialog.getByRole('button', { name: '登録', exact: true })

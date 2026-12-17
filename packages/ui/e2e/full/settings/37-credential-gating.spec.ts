@@ -40,7 +40,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       .locator('dialog')
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const credentialsRegion = page.getByRole('region', { name: '登録済みの認証情報' })
-    const providerInput = settingsDialog.getByRole('textbox', { name: '提供元', exact: true })
+    const providerField = settingsDialog.locator('input[name="provider"]')
     const secretInput = settingsDialog.getByRole('textbox', { name: 'キー', exact: true })
     // The submit label depends on whether the typed provider already has a credential.
     const replaceButton = settingsDialog.getByRole('button', {
@@ -54,7 +54,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       patternMismatch: boolean
       formValid: boolean | null
     } | null> =>
-      providerInput.evaluate((el) => {
+      settingsDialog.getByRole('textbox', { name: '提供元', exact: true }).evaluate((el) => {
         if (!(el instanceof HTMLInputElement)) return null
         return {
           valid: el.validity.valid,
@@ -80,7 +80,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
         ),
       ).toBeVisible()
       await expect(settingsDialog.getByText('API キーを登録', { exact: true })).toBeVisible()
-      await expect(providerInput).toHaveValue('openai')
+      await expect(providerField).toHaveValue('openai')
       // Since a credential exists the submit button reads API キーで置き換える and starts disabled.
       await expect(replaceButton).toBeVisible()
       await expect(replaceButton).toBeDisabled()
@@ -99,7 +99,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       // Trimmed length is what counts: a padded 8-char probe also enables the submit.
       await secretInput.fill('    ' + PROBE_KEY)
       await expect(replaceButton).toBeEnabled()
-      await expect(providerInput).toHaveValue('openai')
+      await expect(providerField).toHaveValue('openai')
 
       // 3. Set 提供元 to a pattern-violating value (e.g. Bad_Provider), fill a ≥8-char key,
       // click submit.
@@ -113,6 +113,8 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
           },
         )
         .toBe(1)
+      await settingsDialog.getByText('カタログにない提供元').click()
+      const providerInput = settingsDialog.getByRole('textbox', { name: '提供元', exact: true })
       await providerInput.fill('Bad_Provider')
       await secretInput.fill(PROBE_KEY)
       // No credential exists for Bad_Provider, so the submit reads 登録; it is enabled by the
@@ -153,7 +155,10 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       // Restore provider openai and clear the key, cancel any stray confirm, and close
       // settings with Escape so later serial tests start clean.
       if (await settingsDialog.isVisible().catch(() => false)) {
-        await providerInput.fill('openai').catch(() => {})
+        await settingsDialog
+          .getByRole('textbox', { name: '提供元', exact: true })
+          .fill('openai')
+          .catch(() => {})
         await secretInput.fill('').catch(() => {})
         if (
           await page

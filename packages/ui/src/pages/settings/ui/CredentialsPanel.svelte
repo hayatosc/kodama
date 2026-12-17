@@ -2,6 +2,7 @@
   import { KeyRound, Search } from '@lucide/svelte'
   import { tick } from 'svelte'
   import { reasonOf } from '#shared/lib/failure.js'
+  import { cn } from '#shared/lib/utils.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -75,6 +76,13 @@
   })
   let revokingNow = $state(false)
   let login: SubscriptionLogin | undefined = $state()
+  let detail = $state<HTMLElement | null>(null)
+  const filters = [
+    { id: 'all', label: 'すべて' },
+    { id: 'connected', label: '接続済み' },
+    { id: 'subscription', label: 'サブスクリプション' },
+    { id: 'key', label: 'API キー' },
+  ] as const
 
   const current = $derived(
     (list.current ?? [])
@@ -103,10 +111,7 @@
     current.find((credential) => credential.provider === registerProvider),
   )
   const registerDisabled = $derived(
-    !readable ||
-      registering ||
-      secret.trim().length < 8 ||
-      !/^[a-z][a-z0-9-]{0,63}$/.test(registerProvider),
+    !readable || registering || secret.trim().length < 8 || registerProvider.trim().length === 0,
   )
   const names = $derived(
     new Map((agents.current ?? []).map((agent) => [agent.agentId, agent.displayName])),
@@ -125,10 +130,12 @@
     ].join('、')
   }
 
-  function choose(entry: ProviderCatalogEntry): void {
+  async function choose(entry: ProviderCatalogEntry): Promise<void> {
     selected = entry.id
     customOpen = false
     secret = ''
+    await tick()
+    detail?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }
 
   async function register(expectedCredentialId: string | null): Promise<void> {
@@ -216,7 +223,7 @@
   }
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="flex w-full max-w-full min-w-0 flex-col gap-6">
   {#if current.length === 0 && readable}
     <Callout.Root>
       <Callout.Title>プロバイダーはまだ接続されていません</Callout.Title>
@@ -258,16 +265,25 @@
         <Input class="ps-9" type="search" placeholder="プロバイダーを検索" bind:value={query} />
       </div>
     </Field.Root>
-    <div class="flex flex-wrap gap-2" role="group" aria-label="プロバイダーの絞り込み">
-      {#each [{ id: 'all', label: 'すべて' }, { id: 'connected', label: '接続済み' }, { id: 'subscription', label: 'サブスクリプション' }, { id: 'key', label: 'API キー' }] as item (item.id)}
-        <Button
-          size="sm"
-          variant={filter === item.id ? 'secondary' : 'ghost'}
+    <div
+      class="flex min-w-0 flex-wrap gap-1 rounded-lg bg-muted p-1"
+      role="group"
+      aria-label="プロバイダーの絞り込み"
+    >
+      {#each filters as item (item.id)}
+        <button
+          type="button"
+          class={cn(
+            'rounded-md border border-transparent px-3 py-1.5 text-sm font-semibold',
+            filter === item.id
+              ? 'bg-background text-foreground shadow-sm'
+              : 'bg-transparent text-muted-foreground hover:text-foreground',
+          )}
           aria-pressed={filter === item.id}
-          onclick={() => (filter = item.id as typeof filter)}
+          onclick={() => (filter = item.id)}
         >
           {item.label}
-        </Button>
+        </button>
       {/each}
     </div>
   </div>
@@ -280,24 +296,25 @@
     />
   {/if}
 
-  <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+  <div class="grid w-full min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
     {#each visible as entry (entry.id)}
       {@const connected = current.find((credential) => credential.provider === entry.id)}
       <article
-        class="flex flex-col gap-3 rounded-xl border bg-card p-4 {selected === entry.id
-          ? 'border-ring ring-1 ring-ring'
-          : ''}"
+        class={cn(
+          'flex max-w-full min-w-0 flex-col gap-3 rounded-xl border bg-card p-4',
+          selected === entry.id ? 'border-foreground bg-muted' : 'border-border',
+        )}
         aria-label={entry.name}
       >
-        <div class="flex items-start gap-3">
+        <div class="flex min-w-0 items-start gap-3">
           <span
-            class="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-sm font-semibold"
+            class="grid size-10 shrink-0 place-items-center rounded-lg bg-background text-sm font-semibold"
             aria-hidden="true"
           >
             {entry.name.slice(0, 1)}
           </span>
           <div class="min-w-0 flex-1">
-            <h3 class="truncate font-semibold">{entry.name}</h3>
+            <h3 class="leading-snug font-semibold text-pretty">{entry.name}</h3>
             <p class="truncate text-xs text-muted-foreground">{entry.id}</p>
           </div>
           {#if connected}
@@ -326,7 +343,7 @@
             size="sm"
             variant={selected === entry.id ? 'secondary' : 'ghost'}
             aria-pressed={selected === entry.id}
-            onclick={() => choose(entry)}
+            onclick={() => void choose(entry)}
           >
             {selected === entry.id ? '選択中' : '選ぶ'}
           </Button>
@@ -343,81 +360,83 @@
         </div>
       </article>
     {:else}
-      <p class="text-sm text-muted-foreground sm:col-span-2 xl:col-span-3">
+      <p class="text-sm text-muted-foreground md:col-span-2">
         条件に合うプロバイダーはありません。
       </p>
     {/each}
   </div>
 
   {#if !customOpen && visible.some((entry) => entry.id === selected)}
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>API キーを登録</Card.Title>
-        <Card.Description>
-          {selectedEntry?.name ?? selected} の API キーです。カタログのカードで提供元を切り替えます。
-        </Card.Description>
-      </Card.Header>
-      <Card.Content>
-        <CredentialRegistrationForm
-          class="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end"
-          current={providerCredential}
-          disabled={registerDisabled}
-          onregister={register}
-        >
-          <input type="hidden" name="provider" value={registerProvider} />
+    <section bind:this={detail} class="flex min-w-0 scroll-mt-4 flex-col gap-4">
+      <Card.Root>
+        <Card.Header>
+          <Card.Title>API キーを登録</Card.Title>
+          <Card.Description>
+            {selectedEntry?.name ?? selected} の API キーです。カタログのカードで提供元を切り替えます。
+          </Card.Description>
+        </Card.Header>
+        <Card.Content>
+          <CredentialRegistrationForm
+            class="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end"
+            current={providerCredential}
+            disabled={registerDisabled}
+            onregister={register}
+          >
+            <input type="hidden" name="provider" value={registerProvider} />
+            <Field.Root>
+              <Field.Label>キー</Field.Label>
+              <Input
+                name="secret"
+                type="password"
+                autocomplete="off"
+                bind:value={secret}
+                required
+                minlength={8}
+                readonly={registering}
+              />
+            </Field.Root>
+            <Button type="submit" disabled={registerDisabled}>
+              {providerCredential ? 'API キーで置き換える' : '登録'}
+            </Button>
+          </CredentialRegistrationForm>
+        </Card.Content>
+      </Card.Root>
+      {#if selectedEntry?.oauth}
+        {#if selectedEntry.oauth.flow === 'client'}
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field.Root>
+              <Field.Label>Google クライアント ID</Field.Label>
+              <Input bind:value={clientId} autocomplete="off" />
+            </Field.Root>
+            <Field.Root>
+              <Field.Label>Google クライアント シークレット</Field.Label>
+              <Input type="password" bind:value={clientSecret} autocomplete="off" />
+            </Field.Root>
+          </div>
+        {:else if selected === 'github-copilot'}
           <Field.Root>
-            <Field.Label>キー</Field.Label>
-            <Input
-              name="secret"
-              type="password"
-              autocomplete="off"
-              bind:value={secret}
-              required
-              minlength={8}
-              readonly={registering}
-            />
+            <Field.Label>GitHub Enterprise ドメイン（空なら github.com）</Field.Label>
+            <Input bind:value={enterpriseDomain} placeholder="github.com" autocomplete="off" />
           </Field.Root>
-          <Button type="submit" disabled={registerDisabled}>
-            {providerCredential ? 'API キーで置き換える' : '登録'}
-          </Button>
-        </CredentialRegistrationForm>
-      </Card.Content>
-    </Card.Root>
-    {#if selectedEntry?.oauth}
-      {#if selectedEntry.oauth.flow === 'client'}
-        <div class="grid gap-4 sm:grid-cols-2">
+        {:else if selected === 'radius'}
           <Field.Root>
-            <Field.Label>Google クライアント ID</Field.Label>
-            <Input bind:value={clientId} autocomplete="off" />
+            <Field.Label>Radius ゲートウェイ</Field.Label>
+            <Input bind:value={gateway} placeholder="https://radius.pi.dev" autocomplete="off" />
           </Field.Root>
-          <Field.Root>
-            <Field.Label>Google クライアント シークレット</Field.Label>
-            <Input type="password" bind:value={clientSecret} autocomplete="off" />
-          </Field.Root>
-        </div>
-      {:else if selected === 'github-copilot'}
-        <Field.Root>
-          <Field.Label>GitHub Enterprise ドメイン（空なら github.com）</Field.Label>
-          <Input bind:value={enterpriseDomain} placeholder="github.com" autocomplete="off" />
-        </Field.Root>
-      {:else if selected === 'radius'}
-        <Field.Root>
-          <Field.Label>Radius ゲートウェイ</Field.Label>
-          <Input bind:value={gateway} placeholder="https://radius.pi.dev" autocomplete="off" />
-        </Field.Root>
+        {/if}
+        <SubscriptionLogin
+          bind:this={login}
+          provider={selected}
+          providerName={selectedEntry.name}
+          {session}
+          {readable}
+          {onsettled}
+          blocked={clientBlocked}
+          current={current.find((credential) => credential.provider === selected)}
+          options={{ clientId, clientSecret, enterpriseDomain, gateway }}
+        />
       {/if}
-      <SubscriptionLogin
-        bind:this={login}
-        provider={selected}
-        providerName={selectedEntry.name}
-        {session}
-        {readable}
-        {onsettled}
-        blocked={clientBlocked}
-        current={current.find((credential) => credential.provider === selected)}
-        options={{ clientId, clientSecret, enterpriseDomain, gateway }}
-      />
-    {/if}
+    </section>
   {/if}
 
   <details
