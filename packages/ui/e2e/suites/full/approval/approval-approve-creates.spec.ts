@@ -124,8 +124,27 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
           'fake-answer[[Event source=approval (create_agent)]',
         ).length - 1
       await card.getByRole('radio', { name: /^ウェブのみ/ }).check()
-      await approveButton.click()
-      await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
+      await fakeControl({ hold: true })
+      try {
+        const question = 'A separate request while approval is pending'
+        await composer.fill(question)
+        await composer.press('Enter')
+        await expect
+          .poll(async () =>
+            (await fakeState()).calls.some(
+              (call) => call.status === 'started' && call.lastUserText.includes(question),
+            ),
+          )
+          .toBe(true)
+        await approveButton.click()
+        await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
+        await page.reload()
+        await waitTranscriptLoaded(page)
+        await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible()
+        await expect(page.getByRole('group', { name: 'キュー', exact: true })).toHaveCount(0)
+      } finally {
+        await fakeControl({ hold: false })
+      }
       await expect
         .poll(
           async () => {

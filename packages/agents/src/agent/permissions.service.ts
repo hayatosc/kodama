@@ -4,7 +4,7 @@ import { defaultToolPolicy } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
 import type { currentRunProvenance } from './runtime/inputs.ts'
-import { approvalNotice, type MutationResume } from './approval-resume.ts'
+import { approvalNotice, steeredApprovals, type MutationResume } from './approval-resume.ts'
 import type { JsonValue } from '@earendil-works/chord'
 import type { TSchema } from 'typebox'
 import type { RecordChat } from './local-db/chat.repository.ts'
@@ -214,7 +214,8 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
           return { output: [{ type: 'text', text: JSON.stringify(receipt) }] }
       }
       const provenance = await deps.provenance?.(context)
-      const inputs = provenance?.entries
+      const steered = steeredApprovals(provenance?.entries)
+      const inputs = steered ? [steered.owner] : provenance?.entries
       const notice = approvalNotice(inputs)
       const resumed = notice && getDeferredCall(await deps.local(), notice.approvalId, Date.now())
       if (resumed?.toolName !== tool.name && !needsApproval(applied, tool.name)) return run(false)
@@ -251,10 +252,28 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
         const now = deps.now?.() ?? Date.now()
-        const candidate = notice
-          ? resumed
-          : approvedCall(local, tool.name, argumentsJson, now, digest)
-        const match = candidate && getDeferredCall(local, candidate.approvalId, now)
+        // Identical calls can be pending on different turns. A steered retry
+        // must not spend another turn's approval or inherit its permission preset.
+        const exact = (row: ReturnType<typeof getDeferredCall>) =>
+          row?.state === 'approved' &&
+          row.expiresAt > now &&
+          row.toolName === tool.name &&
+          row.argumentsJson === argumentsJson &&
+          row.toolDigest === digest &&
+          (row.decisionVersion === null || row.decisionVersion === deps.configVersion?.())
+        const lookup = () => {
+          if (notice) return getDeferredCall(local, notice.approvalId, now)
+          if (steered) {
+            for (const id of steered.approvalIds) {
+              const row = getDeferredCall(local, id, now)
+              if (exact(row)) return row
+            }
+            return undefined
+          }
+          const candidate = approvedCall(local, tool.name, argumentsJson, now, digest)
+          return candidate && getDeferredCall(local, candidate.approvalId, now)
+        }
+        const match = lookup()
         // A follow-up schedule change needs its own approval, but its provenance is
         // the original request, not the system event that resumed the first change.
         const scheduleFollowUp =
@@ -262,19 +281,10 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
           scheduleMutation(match.toolName) &&
           scheduleMutation(tool.name)
         const inputEntries =
-          scoped &&
-          (notice && match && (match.toolName === tool.name || scheduleFollowUp)
+          scoped && notice && match && (match.toolName === tool.name || scheduleFollowUp)
             ? match.inputEntries
-            : inputs && JSON.stringify(inputs.map(({ id }) => id)))
-        if (
-          match?.state === 'approved' &&
-          match.expiresAt > now &&
-          match.toolName === tool.name &&
-          match.argumentsJson === argumentsJson &&
-          match.toolDigest === digest &&
-          (match.decisionVersion === null || match.decisionVersion === deps.configVersion?.()) &&
-          (!notice || !scoped || inputEntries)
-        ) {
+            : inputs && JSON.stringify(inputs.map(({ id }) => id))
+        if (match && exact(match) && (!notice || !scoped || inputEntries)) {
           const consume = () => {
             if (
               (match.decisionVersion !== null &&
@@ -344,7 +354,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
               toolName: tool.name,
               reason,
               message:
-                'Tool execution deferred for non-blocking operator approval. Do not retry this tool call in this turn; inform the operator and continue any unrelated work.',
+                'Tool execution deferred for non-blocking operator approval. Continue unrelated work. Do not retry unless a host approval event requests the exact call; it can arrive after a tool batch in this turn.',
             }),
           },
         ],

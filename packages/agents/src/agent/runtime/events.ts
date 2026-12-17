@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { ROOT_CONVERSATION_ID, watchEvents } from '@earendil-works/pi-durable'
+import { InboxDoc, ROOT_CONVERSATION_ID, watchEvents } from '@earendil-works/pi-durable'
 import type {
   AgentEvent,
   AgentEventStream,
@@ -18,7 +18,27 @@ function isSettled(record: SubmissionRecord | undefined): record is SubmissionRe
   return record?.status === 'done' || record?.status === 'unanswered'
 }
 
+// Pi's wire items carry only id and mode. Intersect with the live document by
+// id so a queued approval never looks like an unlabeled operator message.
+async function composerEvent(harness: Harness, event: AgentSendEvent): Promise<AgentSendEvent> {
+  if (event.type !== 'snapshot' && event.type !== 'inbox_update') return event
+  const items = event.type === 'snapshot' ? event.inbox : event.items
+  if (!items.length) return event
+  const inbox = await harness.snapshot(InboxDoc, ROOT_CONVERSATION_ID, context)
+  const visible = new Set(
+    inbox?.items
+      .filter(
+        (item) =>
+          item.mode === 'write' || !item.entry || item.entry.kind === 'kodama.operator-message',
+      )
+      .map((item) => item.id),
+  )
+  const queued = items.filter((item) => visible.has(item.id))
+  return event.type === 'snapshot' ? { ...event, inbox: queued } : { ...event, items: queued }
+}
+
 function eventStream(
+  harness: Harness,
   watch: AgentEventStream,
   initial: Delivery,
   select: (event: AgentEvent) => Promise<Delivery>,
@@ -38,7 +58,9 @@ function eventStream(
             })
           if (ended) return
           demand = false
-          controller.enqueue(encoder.encode(encodeAgentEvent(event)))
+          const frame = await composerEvent(harness, event)
+          if (ended) return
+          controller.enqueue(encoder.encode(encodeAgentEvent(frame)))
         }
         if (close) void watch.stop()
       }
@@ -77,7 +99,9 @@ function eventStream(
 
 export async function subscribeEvents(harness: Harness): Promise<ReadableStream<Uint8Array>> {
   const watch = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
-  return eventStream(watch, { events: [watch.snapshot] }, async (event) => ({ events: [event] }))
+  return eventStream(harness, watch, { events: [watch.snapshot] }, async (event) => ({
+    events: [event],
+  }))
 }
 
 export async function sendEvents(
@@ -102,7 +126,7 @@ export async function sendEvents(
       watch.snapshot,
     ]
     if (settled) initial.push({ type: 'submission', record: existing })
-    return eventStream(watch, { events: initial, close: settled }, async (event) => {
+    return eventStream(harness, watch, { events: initial, close: settled }, async (event) => {
       if (event.type === 'snapshot') {
         active = event.run?.inputs.some((id) => id === submissionId) ?? false
         const current = await receipt()

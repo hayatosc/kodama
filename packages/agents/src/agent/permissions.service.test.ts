@@ -11,7 +11,7 @@ import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { compactedAgent, COMPACT_AFTER_TURN_7, mockModel } from '../testing/conversation.ts'
-import { useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
+import { readEvents, useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
 import {
   insertDeferredCallRaw,
   listAllDeferredCalls,
@@ -331,6 +331,109 @@ describe('tool permissions and deferred approvals', () => {
         expect(tasks).toHaveLength(0)
         expect(approvals.filter(({ state }) => state === 'pending')).toHaveLength(1)
       }
+    },
+  )
+
+  it.each(['same', 'unrelated'] as const)(
+    'delivers approval at the next tool boundary only for the %s owner request',
+    async (request) => {
+      const id = await newAgentId()
+      await updateSettings(id, {
+        tools: ['schedule_task', 'current_time'],
+        toolPolicy: { schedule_task: 'ask' },
+      })
+      const call = {
+        name: 'schedule_task',
+        arguments: {
+          instruction: 'Check status',
+          schedule: { kind: 'interval', every_seconds: 3600 },
+        },
+      }
+      const started = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      let boundary = ''
+      let calls = 0
+      vi.mocked(fetch).mockImplementation(async (_, init) => {
+        const body = requestBody(init)
+        if (++calls === 1) return toolCallResponse(call)
+        if (calls === 2 && request === 'unrelated') return textResponse('Waiting')
+        if (calls === (request === 'same' ? 2 : 3)) {
+          started.resolve()
+          await release.promise
+          return toolCallResponse({ name: 'current_time', arguments: {} })
+        }
+        if (!boundary) boundary = body
+        if (
+          body.includes('Operator approved deferred tool call') &&
+          calls === (request === 'same' ? 3 : 5)
+        )
+          return toolCallResponse(call)
+        return textResponse('Done')
+      })
+      await exports.default.sendMessage(id, { requestId: 'start', content: 'Schedule a check' })
+      if (request === 'unrelated') {
+        await waitForAnswer(id, 'start')
+        await exports.default.sendMessage(id, { requestId: 'other', content: 'What time is it?' })
+      }
+      await started.promise
+      const observer = readEvents(await exports.default.subscribe(id))
+      const older = uuidv7()
+      try {
+        expect((await observer.next()).type).toBe('snapshot')
+        const [pending] = await exports.default.deferredCalls(id)
+        if (!pending) throw new Error('Expected pending decision')
+        // The same arguments may already be approved for a different request.
+        await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+          insertDeferredCallRaw(state.storage.sql, {
+            approvalId: older,
+            toolName: pending.toolName,
+            argumentsJson: pending.argumentsJson,
+            reason: 'Earlier request',
+            sourceTask: 'earlier',
+            state: 'approved',
+            createdAt: pending.createdAt - 1000,
+            expiresAt: pending.expiresAt,
+            decidedAt: pending.createdAt - 500,
+          })
+        })
+        await exports.default.resolveDeferredCall(id, {
+          approvalId: pending.approvalId,
+          decision: 'approve',
+        })
+        await wakeInbox(id)
+        let event = await observer.next()
+        while (event.type !== 'inbox_update') event = await observer.next()
+        expect(event.data).toMatchObject({ items: [] })
+        using queued = await exports.default.sendMessage(id, {
+          requestId: 'later',
+          content: 'Next question',
+          whenBusy: 'followUp',
+        })
+        const visible = [{ id: queued.submissionId, mode: 'followUp' }]
+        event = await observer.next()
+        while (event.type !== 'inbox_update') event = await observer.next()
+        expect(event.data).toMatchObject({ items: visible })
+        const reconnect = readEvents(await exports.default.subscribe(id))
+        try {
+          expect(await reconnect.next()).toMatchObject({
+            type: 'snapshot',
+            data: { inbox: visible },
+          })
+        } finally {
+          await reconnect.cancel()
+        }
+      } finally {
+        release.resolve()
+        await observer.cancel()
+      }
+      await waitForAnswer(id, request === 'same' ? 'start' : 'other')
+      expect(boundary.includes('Operator approved deferred tool call')).toBe(request === 'same')
+      await waitForAnswer(id, 'later')
+      expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(1)
+      expect(await exports.default.deferredCalls(id)).toMatchObject([
+        { state: 'consumed' },
+        { approvalId: older, state: 'approved' },
+      ])
     },
   )
 
