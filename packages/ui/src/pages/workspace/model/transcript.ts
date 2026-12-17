@@ -687,6 +687,13 @@ export type OptimisticSend = {
   /** User-item keys already in the transcript when the send started. */
   seenKeys: readonly string[]
   submissionId?: number
+  /** The inbox listed this submission. Once that row leaves, the follow-up has been taken. */
+  seenQueued?: boolean
+  /**
+   * Created in this document. Not stored. A refresh must not treat it as still in flight:
+   * only a snapshot or the queue can account for it.
+   */
+  session?: boolean
 }
 
 /** Keys of the operator's committed messages, in order. */
@@ -722,19 +729,46 @@ export function pendingEchoes<T extends OptimisticSend>(
   return echoes.filter((echo) => echo.whenBusy === 'steer' && !consumed.has(echo.requestId))
 }
 
+/** Request ids whose text now has a user entry that was not on screen when they were sent. */
+export function landedRequestIds(
+  items: readonly { kind: string; key: string; text?: string }[],
+  echoes: readonly OptimisticSend[],
+): Set<string> {
+  const used = new Set<string>()
+  const consumed = new Set<string>()
+  for (const echo of echoes) {
+    const seen = new Set(echo.seenKeys)
+    const match = items.find(
+      (item) =>
+        item.kind === 'user' &&
+        item.text === echo.text &&
+        !seen.has(item.key) &&
+        !used.has(item.key),
+    )
+    if (!match) continue
+    used.add(match.key)
+    consumed.add(echo.requestId)
+  }
+  return consumed
+}
+
 /**
- * Follow-ups still waiting to appear in the queue. A failed send stays in the retry list, and one
- * the server has already queued is the server's row.
+ * Follow-ups still waiting to appear in the queue. One the server has queued is the server's row.
+ * One that was queued and then left, or whose user entry has landed, does not come back.
  */
 export function pendingFollowUps<T extends OptimisticSend>(
   queue: readonly { submissionId: number }[],
   echoes: readonly T[],
+  items: readonly { kind: string; key: string; text?: string }[] = [],
 ): T[] {
   const ids = new Set(queue.map((item) => item.submissionId))
+  const landed = landedRequestIds(items, echoes)
   return echoes.filter(
     (echo) =>
       echo.whenBusy === 'followUp' &&
       echo.phase === 'sending' &&
+      !echo.seenQueued &&
+      !landed.has(echo.requestId) &&
       (echo.submissionId === undefined || !ids.has(echo.submissionId)),
   )
 }
@@ -757,8 +791,9 @@ export function replyAnnouncement(text: string): string {
 }
 
 /**
- * Sends still worth keeping for one agent. A steer leaves once its user entry exists. A follow-up
- * leaves once the queue lists its submission. A failed follow-up stays until the operator drops it.
+ * Sends still worth keeping for one agent. A steer or follow-up leaves once its user entry
+ * exists. A follow-up that was seen in the inbox leaves once that row is gone, instead of
+ * returning as a queue row. A failed send stays until it lands or the operator drops it.
  */
 export function settleSends(
   sends: readonly OptimisticSend[],
@@ -768,17 +803,41 @@ export function settleSends(
 ): OptimisticSend[] {
   if (!agentId) return [...sends]
   const queued = new Set(queue.map((item) => item.submissionId))
-  const keptSteers = new Set(
-    pendingEchoes(
-      items,
-      sends.filter((send) => send.agentId === agentId && send.whenBusy === 'steer'),
-    ).map((send) => send.requestId),
+  const landed = landedRequestIds(
+    items,
+    sends.filter((send) => send.agentId === agentId),
   )
-  return sends.filter((send) => {
-    if (send.agentId !== agentId) return true
-    if (send.whenBusy === 'steer') return keptSteers.has(send.requestId)
-    if (send.phase === 'failed') return true
-    if (send.submissionId !== undefined && queued.has(send.submissionId)) return false
-    return true
+  return sends.flatMap((send) => {
+    if (send.agentId !== agentId) return [send]
+    if (landed.has(send.requestId)) return []
+    if (send.phase === 'failed') return [send]
+    if (send.whenBusy === 'followUp' && send.submissionId !== undefined) {
+      const inQueue = queued.has(send.submissionId)
+      if (inQueue) return [send.seenQueued ? send : { ...send, seenQueued: true }]
+      if (send.seenQueued) return []
+    }
+    return [send]
+  })
+}
+
+/**
+ * Restored sends the first snapshot and queue cannot explain. Ones created in this document stay
+ * in flight. Anything else still `sending`, and neither queued nor written into the transcript,
+ * becomes a retry instead of a bubble that stays on “sending”.
+ */
+export function reconcileRestored(
+  sends: readonly OptimisticSend[],
+  agentId: string | undefined,
+  items: readonly { kind: string; key: string; text?: string }[],
+  queue: readonly { submissionId: number }[],
+): OptimisticSend[] {
+  const settled = settleSends(sends, agentId, items, queue)
+  if (!agentId) return settled
+  const queued = new Set(queue.map((item) => item.submissionId))
+  return settled.map((send) => {
+    if (send.agentId !== agentId || send.phase !== 'sending' || send.session) return send
+    const inQueue = send.submissionId !== undefined && queued.has(send.submissionId)
+    if (inQueue) return send.seenQueued ? send : { ...send, seenQueued: true }
+    return { ...send, phase: 'failed' }
   })
 }

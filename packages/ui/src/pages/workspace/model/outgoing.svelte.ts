@@ -8,7 +8,7 @@
 
 import { isRecord } from '#shared/lib/record.js'
 import { UNLABELED_QUEUE_TEXT } from './live.svelte.js'
-import { settleSends, type OptimisticSend } from './transcript.js'
+import { reconcileRestored, settleSends, type OptimisticSend } from './transcript.js'
 import type { QueuedMessage } from '#features/compose-message/index.js'
 
 const STORAGE_KEY = 'kodama.outgoing'
@@ -75,9 +75,27 @@ function readStored(): OptimisticSend[] {
   }
 }
 
+function sameSends(left: readonly OptimisticSend[], right: readonly OptimisticSend[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((send, index) => {
+      const other = right[index]
+      return (
+        other !== undefined &&
+        send.requestId === other.requestId &&
+        send.phase === other.phase &&
+        send.seenQueued === other.seenQueued &&
+        send.submissionId === other.submissionId
+      )
+    })
+  )
+}
+
+/** `session` marks a send made in this document. A refresh must not inherit it. */
 function writeStored(sends: readonly OptimisticSend[]): void {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(sends))
+    const stored = sends.map(({ session: _session, ...send }) => send)
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
   } catch {
     // Private mode, or a full store: the bubbles still last until this document unloads.
   }
@@ -99,17 +117,26 @@ export function createOutgoing() {
     get all(): readonly OptimisticSend[] {
       return sends
     },
-    /** Loads what the last document stored, dropping whatever this conversation has since caught. */
-    restore(
+    /** Loads what the last document stored, without deciding yet whether each send landed. */
+    load(): void {
+      if (typeof sessionStorage === 'undefined') return
+      const stored = readStored().map(({ session: _session, ...send }) => send)
+      if (!sameSends(sends, stored)) commit(stored)
+    },
+    /**
+     * After the first snapshot: drop what the transcript or queue already explains, and turn any
+     * other restored `sending` echo into a retry. Sends made in this document stay in flight.
+     */
+    reconcile(
       agentId: string | undefined,
       items: readonly UserItem[],
       queue: readonly QueueRow[],
     ): void {
-      if (typeof sessionStorage === 'undefined') return
-      commit(settleSends(readStored(), agentId, items, queue))
+      const next = reconcileRestored(sends, agentId, items, queue)
+      if (!sameSends(sends, next)) commit(next)
     },
     add(echo: OptimisticSend): void {
-      commit([...sends, echo])
+      commit([...sends, { ...echo, session: true }])
     },
     patch(requestId: string, patch: Partial<OptimisticSend>): void {
       commit(sends.map((send) => (send.requestId === requestId ? { ...send, ...patch } : send)))
@@ -124,7 +151,7 @@ export function createOutgoing() {
       queue: readonly QueueRow[],
     ): void {
       const next = settleSends(sends, agentId, items, queue)
-      if (next.length !== sends.length) commit(next)
+      if (!sameSends(sends, next)) commit(next)
     },
   }
 }

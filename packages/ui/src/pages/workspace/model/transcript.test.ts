@@ -28,6 +28,7 @@ import {
   assistantReplyKeys,
   pendingEchoes,
   pendingFollowUps,
+  reconcileRestored,
   replyAnnouncement,
   settleSends,
   workingCue,
@@ -574,6 +575,62 @@ describe('pendingEchoes', () => {
     expect(
       pendingEchoes([...items, { kind: 'user', key: 'e3', text: 'hello' }], [first, second]),
     ).toEqual([])
+  })
+})
+
+describe('follow-up lifecycle', () => {
+  const follow = (requestId: string, options: Partial<OptimisticSend> = {}): OptimisticSend => ({
+    requestId,
+    agentId: 'agent',
+    text: 'later',
+    whenBusy: 'followUp',
+    phase: 'sending',
+    seenKeys: ['e1'],
+    ...options,
+  })
+  const hello = [
+    { kind: 'user', key: 'e1', text: 'hello' },
+    { kind: 'user', key: 'e2', text: 'later' },
+  ]
+
+  test('a queued follow-up is marked, then dropped once the inbox lets it go', () => {
+    const queued = settleSends(
+      [follow('a', { submissionId: 4 })],
+      'agent',
+      [],
+      [{ submissionId: 4 }],
+    )
+    expect(queued).toEqual([follow('a', { submissionId: 4, seenQueued: true })])
+    expect(pendingFollowUps([{ submissionId: 4 }], queued, [])).toEqual([])
+    expect(settleSends(queued, 'agent', [], [])).toEqual([])
+    expect(pendingFollowUps([], queued, [])).toEqual([])
+  })
+
+  test('an unacked follow-up whose entry landed does not return, and one the snapshot misses becomes a retry', () => {
+    const waiting = follow('a')
+    expect(settleSends([waiting], 'agent', hello, [])).toEqual([])
+    expect(pendingFollowUps([], [waiting], hello)).toEqual([])
+    const missed = follow('b', { text: 'nowhere' })
+    expect(reconcileRestored([missed], 'agent', hello, [])).toEqual([
+      { ...missed, phase: 'failed' },
+    ])
+  })
+
+  test('a restored steer the snapshot cannot see becomes a retry, and one made this session stays in flight', () => {
+    const restored: OptimisticSend = {
+      requestId: 's',
+      agentId: 'agent',
+      text: 'unsent',
+      whenBusy: 'steer',
+      phase: 'sending',
+      seenKeys: ['e1'],
+    }
+    expect(reconcileRestored([restored], 'agent', hello, [])).toEqual([
+      { ...restored, phase: 'failed' },
+    ])
+    const session = { ...restored, requestId: 'now', session: true }
+    expect(reconcileRestored([session], 'agent', hello, [])).toEqual([session])
+    expect(reconcileRestored([{ ...restored, text: 'later' }], 'agent', hello, [])).toEqual([])
   })
 })
 

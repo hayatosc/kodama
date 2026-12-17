@@ -122,6 +122,7 @@
     if (!canQueue) return
     onqueue(typed)
     value = ''
+    focusField()
   }
 
   /**

@@ -60,6 +60,7 @@
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
   import {
+    landedRequestIds,
     pendingEchoes,
     pendingFollowUps,
     userItemKeys,
@@ -431,18 +432,24 @@
         void keys
         return userItems
       }),
-      stored.filter((send) => send.agentId === currentAgentId && send.whenBusy === 'steer'),
+      // Every send of this agent, so the oldest matching text takes the new entry.
+      stored.filter((send) => send.agentId === currentAgentId),
     )
   })
   const extraQueue = $derived.by(() => {
     const signature = queueSig
+    const keys = echoed
     const stored = outgoing.all
     return pendingFollowUps(
       untrack(() => {
         void signature
         return serverQueue
       }),
-      stored.filter((send) => send.agentId === currentAgentId && send.whenBusy === 'followUp'),
+      stored.filter((send) => send.agentId === currentAgentId),
+      untrack(() => {
+        void keys
+        return userItems
+      }),
     )
   })
   const composerQueue = $derived.by(() => {
@@ -485,9 +492,34 @@
   )
 
   let retrying: string[] = $state.raw<string[]>([])
+  let storageReady = $state(false)
+  const reconciled = new SvelteSet<string>()
 
   onMount(() => {
-    outgoing.restore(currentAgentId, userItems, serverQueue)
+    outgoing.load()
+    storageReady = true
+  })
+
+  // The first snapshot is the only moment a restored send can be judged. Later snapshots must
+  // not turn a send made in this document into a retry while its admission is still in flight.
+  $effect(() => {
+    if (!storageReady) return
+    const id = currentAgentId
+    if (!id || reconciled.has(id)) return
+    if (!live.live(id).loaded) return
+    reconciled.add(id)
+    untrack(() => outgoing.reconcile(id, live.live(id).items, live.queue(id)))
+  })
+
+  // Queue and transcript changes are strings, so a streamed token does not run this. It is what
+  // removes a follow-up from memory and sessionStorage once the inbox drops it.
+  $effect(() => {
+    void echoed
+    void queueSig
+    untrack(() => {
+      if (!currentAgentId) return
+      outgoing.settle(currentAgentId, userItems, serverQueue)
+    })
   })
 
   function caughtUp(): void {
@@ -498,16 +530,12 @@
   const failedNow = $derived.by(() => {
     const keys = echoed
     const mine = outgoing.all.filter((send) => send.agentId === currentAgentId)
-    const waiting = untrack(() => {
+    const landed = untrack(() => {
       void keys
-      return pendingEchoes(userItems, mine)
+      return landedRequestIds(userItems, mine)
     })
-    const open = new Set(waiting.map((send) => send.requestId))
     return mine
-      .filter(
-        (send) =>
-          send.phase === 'failed' && (send.whenBusy === 'followUp' || open.has(send.requestId)),
-      )
+      .filter((send) => send.phase === 'failed' && !landed.has(send.requestId))
       .map((send) => ({
         requestId: send.requestId,
         text: send.text,
