@@ -1,4 +1,4 @@
-import { isRecord } from '#shared/lib/record.js'
+import * as v from 'valibot'
 import { UNLABELED_QUEUE_TEXT } from './live.svelte.js'
 import { reconcileRestored, settleSends, type OptimisticSend } from './transcript.js'
 import type { QueuedMessage } from '#features/compose-message/index.js'
@@ -39,19 +39,20 @@ export function shownQueue(
   ]
 }
 
+const StoredSend: v.GenericSchema<OptimisticSend> = v.object({
+  requestId: v.string(),
+  agentId: v.string(),
+  text: v.string(),
+  whenBusy: v.picklist(['steer', 'followUp']),
+  phase: v.picklist(['sending', 'failed']),
+  seenKeys: v.array(v.string()),
+  submissionId: v.optional(v.number()),
+  seenQueued: v.optional(v.boolean()),
+  session: v.optional(v.boolean()),
+})
+
 function isOutgoing(value: unknown): value is OptimisticSend {
-  if (!isRecord(value)) return false
-  const seen = value['seenKeys']
-  return (
-    typeof value['requestId'] === 'string' &&
-    typeof value['agentId'] === 'string' &&
-    typeof value['text'] === 'string' &&
-    (value['whenBusy'] === 'steer' || value['whenBusy'] === 'followUp') &&
-    (value['phase'] === 'sending' || value['phase'] === 'failed') &&
-    Array.isArray(seen) &&
-    seen.every((key) => typeof key === 'string') &&
-    (value['submissionId'] === undefined || typeof value['submissionId'] === 'number')
-  )
+  return v.is(StoredSend, value)
 }
 
 function readStored(): OptimisticSend[] {

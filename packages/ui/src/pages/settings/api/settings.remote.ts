@@ -166,13 +166,15 @@ export const probeCredential = command(
   (provider) => attempt(() => agentService().probeCredential(provider)),
 )
 
+const LoginOption = v.pipe(v.string(), v.maxLength(2048))
+
 export const startSubscriptionLogin = command(
   v.object({
     provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
-    clientId: v.optional(v.string()),
-    clientSecret: v.optional(v.string()),
-    enterpriseDomain: v.optional(v.string()),
-    gateway: v.optional(v.string()),
+    clientId: v.optional(LoginOption),
+    clientSecret: v.optional(LoginOption),
+    enterpriseDomain: v.optional(LoginOption),
+    gateway: v.optional(LoginOption),
     expectedCredentialId: v.optional(v.nullable(CredentialId)),
   }),
   (request) => attempt(() => agentService().startSubscriptionLogin(request)),
@@ -214,7 +216,7 @@ function readUsage(request: UsageQuery) {
 export const usage = query(UsageRange, readUsage)
 
 export const readUsagePage = command(
-  v.object({ ...UsageRange.entries, cursor: v.string() }),
+  v.object({ ...UsageRange.entries, cursor: v.pipe(v.string(), v.maxLength(1_000)) }),
   readUsage,
 )
 

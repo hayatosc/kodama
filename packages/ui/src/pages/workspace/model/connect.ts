@@ -1,3 +1,4 @@
+import { isAgentEvent } from '@kodama/agents/events'
 import { on } from 'svelte/events'
 import { agentColor, isReadable, runStateOf, type AgentPose } from '#entities/agent/index.js'
 import type { ComboboxOption } from '#shared/ui/combobox/index.js'
@@ -235,12 +236,6 @@ export function sendRefusal(
 }
 
 type AgentFrame = { agentId: string; event: AgentEvent }
-
-function isAgentEvent(value: unknown): value is AgentEvent {
-  return (
-    typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string'
-  )
-}
 
 export function parseAgentFrame(data: string): AgentFrame | undefined {
   let value: unknown

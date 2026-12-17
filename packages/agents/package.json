@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./protocol": "./src/protocol.ts",
+    "./events": "./src/events.ts",
     "./worker": "./src/index.ts",
     "./config": "./cloudflare.config.ts"
   },
