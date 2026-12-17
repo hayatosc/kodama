@@ -30,18 +30,13 @@ function isLogin(value: unknown): value is SubscriptionLoginStart {
   return typeof value === 'object' && value !== null && 'mode' in value && 'login' in value
 }
 
-it('signs in to Anthropic in Settings by answering Pi, including the authorize URL', async () => {
+it('signs in to Anthropic in Settings by pasting the code, without a method choice', async () => {
   await clear('anthropic')
   const start = await startSubscriptionLogin(call(), env, 'anthropic')
-  expect(start.mode).toBe('prompt')
-  expect(start.prompt?.options?.some((option) => option.id === 'copy_code')).toBe(true)
-  const step = await finishSubscriptionLogin(call(), env, {
-    login: start.login,
-    callbackUrl: 'copy_code',
-  })
-  if (!isLogin(step)) throw new Error('Anthropic login did not reach the authorize step')
-  expect(new URL(step.authorizationUrl).origin).toBe('https://claude.ai')
-  const state = new URL(step.authorizationUrl).searchParams.get('state') ?? ''
+  expect(start.mode).toBe('redirect')
+  expect(start.prompt?.type).toBe('manual_code')
+  expect(new URL(start.authorizationUrl).origin).toBe('https://claude.ai')
+  const state = new URL(start.authorizationUrl).searchParams.get('state') ?? ''
   const original = globalThis.fetch
   globalThis.fetch = async () =>
     Response.json({
@@ -51,11 +46,35 @@ it('signs in to Anthropic in Settings by answering Pi, including the authorize U
     })
   try {
     const registered = await finishSubscriptionLogin(call(), env, {
-      login: step.login,
+      login: start.login,
       callbackUrl: `anthropic-code#${state}`,
     })
     if (isLogin(registered)) throw new Error('Anthropic login did not finish')
     expect(registered).toMatchObject({ provider: 'anthropic', kind: 'oauth_subscription' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+it('opens OpenAI Codex on the device code, without a method choice', async () => {
+  await clear('openai-codex')
+  const original = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (url.endsWith('/deviceauth/usercode'))
+      return Response.json({
+        device_auth_id: 'codex-device',
+        user_code: 'CODE-1234',
+        interval: 5,
+      })
+    return new Response('', { status: 403 })
+  }
+  try {
+    const start = await startSubscriptionLogin(call(), env, 'openai-codex')
+    expect(start.mode).toBe('device')
+    expect(start.prompt).toBeUndefined()
+    expect(start.userCode).toBe('CODE-1234')
+    expect(start.authorizationUrl).toBe('https://auth.openai.com/codex/device')
   } finally {
     globalThis.fetch = original
   }

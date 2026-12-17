@@ -99,6 +99,21 @@ function promptView(prompt: AuthPrompt): PromptView {
   }
 }
 
+/** The Pi choice that can finish in Settings. Browser listeners cannot. */
+function webMethod(provider: string, prompt: AuthPrompt): string | undefined {
+  if (prompt.type !== 'select') return undefined
+  const preferred =
+    provider === 'anthropic'
+      ? 'copy_code'
+      : provider === 'openai-codex'
+        ? 'device_code'
+        : provider === 'radius'
+          ? 'device-code'
+          : undefined
+  if (!preferred) return undefined
+  return prompt.options.find((option) => option.id === preferred)?.id
+}
+
 function text(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
@@ -250,10 +265,8 @@ export class LoginHost {
         this.#bump()
       },
       prompt: (prompt) => {
-        if (this.#view.provider === 'radius' && prompt.type === 'select') {
-          const device = prompt.options.find((option) => option.id === 'device-code')
-          if (device) return Promise.resolve(device.id)
-        }
+        const chosen = webMethod(this.#view.provider, prompt)
+        if (chosen) return Promise.resolve(chosen)
         return new Promise((resolve, reject) => {
           if (prompt.signal?.aborted) {
             reject(new Error('Login cancelled'))

@@ -196,18 +196,11 @@ export const startSubscriptionLogin = (request: { provider: string }) => {
   if (request.provider === 'anthropic')
     return answer({
       provider: request.provider,
-      mode: 'prompt' as const,
-      authorizationUrl: '',
+      mode: 'redirect' as const,
+      authorizationUrl: 'https://claude.ai/oauth/authorize',
       login: 'sealed-login',
       expiresAt,
-      prompt: {
-        type: 'select' as const,
-        message: 'Select Anthropic login method:',
-        options: [
-          { id: 'browser', label: 'Browser login (default)' },
-          { id: 'copy_code', label: 'Copy code login (headless)' },
-        ],
-      },
+      prompt: { type: 'manual_code' as const, message: '' },
     })
   if (request.provider === 'xai' || request.provider === 'github-copilot')
     return answer({
@@ -217,7 +210,6 @@ export const startSubscriptionLogin = (request: { provider: string }) => {
       userCode: 'ABCD-EFGH',
       login: 'sealed-login',
       expiresAt,
-      progress: 'Waiting for authorization',
     })
   return answer({
     provider: request.provider,

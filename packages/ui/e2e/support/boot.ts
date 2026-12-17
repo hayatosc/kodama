@@ -47,7 +47,7 @@ export async function gotoEmptyState(page: Page): Promise<void> {
 
 export async function registerCredential(page: Page, secret: string): Promise<void> {
   await page.getByRole('button', { name: '認証情報を登録' }).click()
-  await expect(page.getByText('API キーを登録')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'API キー' })).toBeVisible()
   await expect(page.getByText('まだ登録されていません。')).toBeVisible()
   await expect(page.locator('input[name="provider"]')).toHaveValue('openai')
   await page.locator('input[name="secret"]').fill(secret)

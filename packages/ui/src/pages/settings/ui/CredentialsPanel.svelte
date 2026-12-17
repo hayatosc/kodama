@@ -225,11 +225,8 @@
 <div class="flex w-full max-w-full min-w-0 flex-col gap-6">
   {#if current.length === 0 && readable}
     <Callout.Root>
-      <Callout.Title>プロバイダーはまだ接続されていません</Callout.Title>
-      <Callout.Description>
-        API キーかサブスクリプションで、どの提供元からでも Kodama を始められます。OpenAI
-        を先に用意する必要はありません。
-      </Callout.Description>
+      <Callout.Title>まだ接続されていません</Callout.Title>
+      <Callout.Description>どの提供元からでも始められます。</Callout.Description>
     </Callout.Root>
   {/if}
 
@@ -250,7 +247,7 @@
   {/each}
 
   <p class="text-sm text-muted-foreground">
-    認証情報は提供元ごとに 1 件だけ登録できます。API キーとサブスクリプションは併用できません。
+    提供元ごとに 1 件。API キーとログインは併用できません。
   </p>
 
   <div class="flex flex-col gap-3">
@@ -359,9 +356,7 @@
         </div>
       </article>
     {:else}
-      <p class="text-sm text-muted-foreground md:col-span-2">
-        条件に合うプロバイダーはありません。
-      </p>
+      <p class="text-sm text-muted-foreground md:col-span-2">該当なし</p>
     {/each}
   </div>
 
@@ -369,10 +364,7 @@
     <section bind:this={detail} class="flex min-w-0 scroll-mt-4 flex-col gap-4">
       <Card.Root>
         <Card.Header>
-          <Card.Title>API キーを登録</Card.Title>
-          <Card.Description>
-            {selectedEntry?.name ?? selected} の API キーです。カタログのカードで提供元を切り替えます。
-          </Card.Description>
+          <Card.Title>API キー</Card.Title>
         </Card.Header>
         <Card.Content>
           <CredentialRegistrationForm
@@ -441,9 +433,6 @@
   >
     <summary class="cursor-pointer text-sm font-semibold">カタログにない提供元</summary>
     {#if customOpen}
-      <p class="mt-2 text-sm text-muted-foreground">
-        Pi のカタログにない ID でも API キーは保存できます。モデル一覧には出ません。
-      </p>
       <CredentialRegistrationForm
         class="mt-4 grid gap-4 sm:grid-cols-[12rem_1fr_auto] sm:items-end"
         current={providerCredential}

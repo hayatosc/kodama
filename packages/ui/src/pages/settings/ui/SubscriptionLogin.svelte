@@ -139,10 +139,7 @@
         return
       }
       if (reason === 'credential_login: pending') {
-        if (!quiet)
-          toast('まだサインインが完了していません', {
-            description: '画面の案内が終わってから、もう一度確認してください。',
-          })
+        if (!quiet) toast('まだサインインが完了していません')
         return
       }
       const decided = isRefused(failure) && reason !== 'credential_login: in_progress'
@@ -189,13 +186,6 @@
     <Card.Title
       >{provider === 'openai' ? 'ChatGPT でログイン' : `${providerName} でログイン`}</Card.Title
     >
-    <Card.Description>
-      {#if provider === 'openai'}
-        ChatGPT のサブスクリプションで接続します。API キーとは併用できません。
-      {:else}
-        {providerName} のサブスクリプションで接続します。API キーとは併用できません。
-      {/if}
-    </Card.Description>
   </Card.Header>
   <Card.Content>
     {#if session.pending?.provider === provider}
@@ -205,11 +195,7 @@
         disabled={finishDisabled}
         onregister={finish}
       >
-        {#if session.pending.progress}
-          <p class="text-sm text-muted-foreground">{session.pending.progress}</p>
-        {/if}
         {#if choosing && session.pending.prompt?.type === 'select'}
-          <p class="text-sm">{session.pending.prompt.message}</p>
           <div class="flex flex-wrap items-center gap-2">
             {#each session.pending.prompt.options ?? [] as option (option.id)}
               <Button
@@ -236,8 +222,7 @@
                 {openLabel}
               </Button>
             </li>
-            <li class="flex flex-col gap-2">
-              <span>このコードを入力します。</span>
+            <li>
               <div class="flex flex-wrap items-center gap-2">
                 <code class="mono-sm rounded-md bg-muted px-2 py-1 text-base tracking-widest">
                   {session.pending.userCode}
@@ -270,17 +255,23 @@
             <li>
               <Field.Root>
                 <Field.Label
-                  >{session.pending.prompt?.message ??
-                    'サインイン後にリダイレクトされたページの URL'}</Field.Label
+                  >{provider === 'openai'
+                    ? 'リダイレクト URL'
+                    : session.pending.prompt?.type === 'text'
+                      ? provider === 'github-copilot'
+                        ? 'Enterprise ドメイン'
+                        : '入力'
+                      : 'コード'}</Field.Label
                 >
                 <Input
                   name="callbackUrl"
                   type={provider === 'openai' ? 'url' : 'text'}
                   autocomplete="off"
-                  placeholder={session.pending.prompt?.placeholder ??
-                    (provider === 'openai'
-                      ? 'http://127.0.0.1:1455/auth/callback?code=…'
-                      : '表示された URL またはコード')}
+                  placeholder={provider === 'openai'
+                    ? 'http://127.0.0.1:1455/auth/callback?code=…'
+                    : provider === 'github-copilot'
+                      ? '空なら github.com'
+                      : 'URL またはコード'}
                   bind:value={callbackUrl}
                   required={session.pending.prompt?.type !== 'text'}
                   readonly={session.finishing}
