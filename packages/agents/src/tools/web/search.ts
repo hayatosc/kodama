@@ -128,9 +128,22 @@ export interface NativeSearchDiagnostics {
   reason?: string
 }
 
-function parseSearch(route: NativeRoute, bytes: Uint8Array, diagnostics: NativeSearchDiagnostics) {
+function parseSearch(
+  route: NativeRoute,
+  bytes: Uint8Array,
+  diagnostics: NativeSearchDiagnostics,
+  headerless: boolean,
+) {
   diagnostics.stage = 'sse'
-  const events = sseData(decodeUtf8(bytes))
+  const body = decodeUtf8(bytes)
+  // Without a media type, don't let the SSE reader skip non-stream text around a data line.
+  if (
+    headerless &&
+    body.split(/\r\n?|\n/u).some((line) => line && !/^(?:data|event|id|retry)?:/u.test(line))
+  ) {
+    throw new Error('provider_response_invalid')
+  }
+  const events = sseData(body)
   diagnostics.events = events.length
   diagnostics.stage = 'parse'
   try {
@@ -203,7 +216,9 @@ export async function nativeSearch(
     await response.body?.cancel()
     throw new Error(response.status === 429 ? 'provider_rate_limited' : 'provider_failed')
   }
-  if (!type?.startsWith('text/event-stream')) {
+  // OpenAI can omit Content-Type on a successful streaming Responses request.
+  const headerless = route.provider === 'openai' && !type?.trim()
+  if (!headerless && !type?.startsWith('text/event-stream')) {
     diagnostics.stage = 'content_type'
     await response.body?.cancel()
     throw new Error('provider_response_invalid')
@@ -212,7 +227,7 @@ export async function nativeSearch(
   const bytes = await readBody(response, 512 * 1_024, signal, (count) => {
     diagnostics.receivedBytes = count
   })
-  const parsed = parseSearch(route, bytes, diagnostics)
+  const parsed = parseSearch(route, bytes, diagnostics, headerless)
   signal.throwIfAborted()
   diagnostics.stage = 'complete'
   return {

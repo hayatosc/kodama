@@ -378,8 +378,72 @@ it.each([400, 401, 404, 429, 500])(
   },
 )
 
+it.each([undefined, ''])('validates OpenAI search events with Content-Type %j', async (type) => {
+  const model = models[0]
+  if (!model) throw new Error('Missing fixture')
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  const reply = stream([...doneItems, receipt])
+  if (type === undefined) reply.headers.delete('content-type')
+  else reply.headers.set('content-type', type)
+  const fetch = vi.fn(async () => reply)
+  vi.stubGlobal('fetch', fetch)
+  const diagnostics = {}
+  const result = await nativeSearch(
+    route,
+    model,
+    'q',
+    'fixture',
+    new AbortController().signal,
+    async () => {},
+    diagnostics,
+  )
+  expect(result.result).toEqual(readResponses([JSON.stringify(response)]))
+  expect(diagnostics).toMatchObject({ contentType: 'missing', stage: 'complete', events: 3 })
+  expect(fetch).toHaveBeenCalledOnce()
+})
+
+it('rejects non-stream bodies and incomplete OpenAI searches without Content-Type', async () => {
+  const model = models[0]
+  if (!model) throw new Error('Missing fixture')
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  for (const reply of [
+    Response.json(response),
+    new Response(`<html>\ndata: ${JSON.stringify(response)}\n\n</html>\n\n`),
+    stream(doneItems),
+    stream([doneItems[1], receipt]),
+  ]) {
+    reply.headers.delete('content-type')
+    vi.stubGlobal('fetch', async () => reply)
+    await expect(
+      nativeSearch(route, model, 'q', 'fixture', new AbortController().signal, async () => {}),
+    ).rejects.toThrow(/provider_response_invalid|search_not_performed/)
+  }
+})
+
+it.each(models.slice(1))('still requires Content-Type for $provider', async (model) => {
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  const reply = stream([response])
+  reply.headers.delete('content-type')
+  vi.stubGlobal('fetch', async () => reply)
+  const diagnostics = {}
+  await expect(
+    nativeSearch(
+      route,
+      model,
+      'q',
+      'fixture',
+      new AbortController().signal,
+      async () => {},
+      diagnostics,
+    ),
+  ).rejects.toThrow('provider_response_invalid')
+  expect(diagnostics).toMatchObject({ stage: 'content_type', contentType: 'missing' })
+})
+
 it.each([
-  [undefined, 'missing'],
   ['TEXT/PLAIN; charset=private', 'text/plain'],
   ['application/json', 'application/json'],
   ['application/private', 'other'],
