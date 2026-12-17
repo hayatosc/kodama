@@ -818,7 +818,14 @@ export class Agent extends DurableObject<AgentEnv> {
         replay,
         durationMs: Date.now() - startedAt,
       } as const
-      this.#recordChat([submission.id], step)
+      const role = actorKind === 'user' ? 'user' : actorKind === 'agent' ? 'peer' : undefined
+      this.#recordChat(
+        [submission.id],
+        step,
+        !replay && role && typeof draft.content === 'string'
+          ? { role, text: draft.content }
+          : undefined,
+      )
       console.info({ ...step, agentId: this.#agentId(), submissionId: submission.id })
     }
     await this.#refreshRecovery(harness)

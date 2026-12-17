@@ -13,23 +13,22 @@ import type { LocalDb } from '../local-db/local.ts'
 import { alarmAt, setAlarmNoLaterThan } from './alarms.ts'
 import { CONFIG_VERSION_KEY, PENDING_CONFIG_KEY, type PushedConfig } from './config-apply.ts'
 
-/** Pin the running build and the settings effective when each event occurs. */
-export function chatRecorder(
-  db: LocalDb,
-  env: Pick<AgentEnv, 'WORKER_VERSION' | 'HARNESS_COMMIT'>,
-): RecordChat {
-  const build = {
+type RuntimeEnv = Pick<AgentEnv, 'WORKER_VERSION' | 'HARNESS_COMMIT'>
+
+export function runtimeVersion(db: LocalDb, env: RuntimeEnv) {
+  return {
     workerVersion: env.WORKER_VERSION.id,
     commit: /^[a-f0-9]{40}$/u.test(env.HARNESS_COMMIT) ? env.HARNESS_COMMIT : null,
     piDurable: manifest.dependencies['@earendil-works/pi-durable'],
+    configVersion: db.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
+    // A pending configuration may already narrow permissions while the model is running.
+    pendingConfigVersion: db.kv.get<PushedConfig>(PENDING_CONFIG_KEY)?.version,
   }
-  return (ids, step) =>
-    recordChatStep(db, ids, step, {
-      ...build,
-      configVersion: db.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
-      // A pending configuration may already narrow permissions while the model is running.
-      pendingConfigVersion: db.kv.get<PushedConfig>(PENDING_CONFIG_KEY)?.version,
-    })
+}
+
+/** Pin the running build and the settings effective when each event occurs. */
+export function chatRecorder(db: LocalDb, env: RuntimeEnv): RecordChat {
+  return (ids, step, speech) => recordChatStep(db, ids, step, runtimeVersion(db, env), speech)
 }
 
 /** Coalesce ordinary turns without moving the deadline forward on every new message. */
@@ -43,9 +42,27 @@ export async function scheduleChatArchive(db: LocalDb) {
 export async function archiveChatBatch(db: LocalDb, bucket: R2Bucket, agentId: string) {
   const batch = claimChatBatch(db)
   if (!batch) return
-  const { first, last, events } = batch
-  const path = `archive/${agentId}/diagnostics/v1/${String(first).padStart(16, '0')}-${last}.jsonl.gz`
-  const jsonl = events.map((event) => JSON.stringify({ agentId, ...event }) + '\n').join('')
+  const { first, last, events, speech } = batch
+  const suffix = `v1/${String(first).padStart(16, '0')}-${last}.jsonl.gz`
+  await writeVerified(
+    bucket,
+    `archive/${agentId}/diagnostics/${suffix}`,
+    events.map((event) => ({ agentId, ...event })),
+  )
+  if (speech.length) {
+    const messages = speech.map((line) => {
+      const event = events[line.seq - first]
+      if (!event) throw new Error('Chat message outside archive range')
+      return { agentId, ...line, at: event.at, submissionIds: event.submissionIds }
+    })
+    await writeVerified(bucket, `archive/${agentId}/messages/${suffix}`, messages)
+  }
+  acknowledgeChatBatch(db, last, speech)
+  if (pendingChatSteps(db)) await setAlarmNoLaterThan(db, 'chat-archive', Date.now() + 1_000)
+}
+
+async function writeVerified(bucket: R2Bucket, path: string, rows: readonly unknown[]) {
+  const jsonl = rows.map((row) => JSON.stringify(row) + '\n').join('')
   const stream = new Blob([jsonl]).stream().pipeThrough(new CompressionStream('gzip'))
   const bytes = await new Response(stream).arrayBuffer()
   const sha256 = await sha256Hex(new Uint8Array(bytes))
@@ -54,6 +71,4 @@ export async function archiveChatBatch(db: LocalDb, bucket: R2Bucket, agentId: s
   if (!stored || (await sha256Hex(new Uint8Array(await stored.arrayBuffer()))) !== sha256) {
     throw new Error('Chat archive verification failed')
   }
-  acknowledgeChatBatch(db, last)
-  if (pendingChatSteps(db)) await setAlarmNoLaterThan(db, 'chat-archive', Date.now() + 1_000)
 }

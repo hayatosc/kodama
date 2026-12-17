@@ -33,6 +33,94 @@ async function readArchive(id: string) {
   }
 }
 
+async function messages(id: string) {
+  const { objects } = await env.ARCHIVE.list({ prefix: `archive/${id}/messages/v1/` })
+  const rows: unknown[] = []
+  for (const { key } of objects) {
+    const object = await env.ARCHIVE.get(key)
+    if (!object) throw new Error('Missing message archive')
+    const text = await new Response(object.body.pipeThrough(new DecompressionStream('gzip'))).text()
+    for (const line of text.trimEnd().split('\n')) rows.push(JSON.parse(line))
+  }
+  return rows
+}
+
+it('keeps speech off diagnostic surfaces and retries a failed message write without duplicating a replay', async () => {
+  const id = await newAgentId()
+  using log = vi.spyOn(console, 'info').mockImplementation(() => {})
+  const submission = await send(id, 'private-id')
+  await send(id, 'private-id')
+  await expect
+    .poll(async () => {
+      using report = await exports.default.diagnostics(id)
+      expect(JSON.stringify(report)).not.toMatch(/private prompt|Hello from Kodama/)
+      return report.events.some((event) => event.message === 'chat.settled')
+    })
+    .toBe(true)
+  const stub = env.AGENTS.getByName(id)
+  await runInDurableObject(stub, async (_, { storage }) => {
+    const get = env.ARCHIVE.get.bind(env.ARCHIVE)
+    using missing = vi
+      .spyOn(env.ARCHIVE, 'get')
+      .mockImplementation(async (key) => (key.includes('/messages/') ? null : get(key)))
+    await expect(archiveChatBatch(storage, env.ARCHIVE, id)).rejects.toThrow(
+      'Chat archive verification failed',
+    )
+    expect(missing).toHaveBeenCalledTimes(2)
+    expect(pendingChatSteps(storage)).toBeGreaterThan(0)
+  })
+  await evictDurableObject(stub)
+  await runInDurableObject(stub, async (_, { storage }) => {
+    await archiveChatBatch(storage, env.ARCHIVE, id)
+    expect(Array.from(storage.kv.list({ prefix: 'kodama:chat-text:' }))).toEqual([])
+  })
+  const { events } = await readArchive(id)
+  expect(events).toContainEqual(expect.objectContaining({ seq: 1, message: 'chat.admitted' }))
+  expect(await messages(id)).toEqual([
+    expect.objectContaining({
+      agentId: id,
+      submissionIds: [submission],
+      seq: 1,
+      role: 'user',
+      text: 'private prompt',
+      truncated: false,
+    }),
+    expect.objectContaining({
+      agentId: id,
+      submissionIds: [submission],
+      role: 'assistant',
+      text: 'Hello from Kodama',
+      truncated: false,
+    }),
+  ])
+  expect(JSON.stringify(log.mock.calls)).not.toMatch(/private prompt|Hello from Kodama/)
+})
+
+it('splits text-heavy batches without losing peer messages or breaking a Unicode pair', async () => {
+  const id = await newAgentId()
+  await send(id, 'private-id')
+  const stub = env.AGENTS.getByName(id)
+  await runInDurableObject(stub, async (_, { storage }) => {
+    const first = recentChatSteps(storage)[0]
+    if (!first) throw new Error('Missing submission')
+    const record = chatRecorder(storage, env)
+    for (let i = 0; i < 16; i++) {
+      record(
+        first.submissionIds,
+        { message: 'chat.admitted', actorKind: 'agent', replay: false, durationMs: 0 },
+        { role: 'peer', text: i === 15 ? 'a'.repeat(65_535) + '🐦' : `peer-${i}` },
+      )
+    }
+    await archiveChatBatch(storage, env.ARCHIVE, id)
+    expect(pendingChatSteps(storage)).toBeGreaterThan(0)
+    await archiveChatBatch(storage, env.ARCHIVE, id)
+    expect(pendingChatSteps(storage)).toBe(0)
+  })
+  const rows = await messages(id)
+  expect(rows).toHaveLength(18)
+  expect(rows.at(-1)).toMatchObject({ role: 'peer', truncated: true, text: 'a'.repeat(65_535) })
+})
+
 it('archives via the alarm after eviction, using each event’s original version and submission', async () => {
   const id = await newAgentId()
   const stub = env.AGENTS.getByName(id)
@@ -142,4 +230,5 @@ it('does not recreate a deleted agent’s archive on a late alarm', async () => 
     expect(pendingChatSteps(storage)).toBeGreaterThan(0)
   })
   expect((await readArchive(id)).keys).toEqual([])
+  expect(await messages(id)).toEqual([])
 })
