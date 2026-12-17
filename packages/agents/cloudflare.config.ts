@@ -11,6 +11,8 @@ const agentWorker = defineWorker({
   exports: {
     Agent: exports.durableObject({ storage: 'sqlite' }),
   },
+  // cf deploy forwards this deployment field via metadata; active objects otherwise lag by up to five minutes.
+  unsafe: { metadata: { code_update_strategy: { mode: 'immediate' } } },
   triggers: [triggers.scheduled({ schedule: '17 3 * * *' })],
   workersDev: false,
   observability: { enabled: true },
