@@ -28,6 +28,7 @@ import {
   listMcpRevocationRecipients,
   moveMcpRevocationCursor,
 } from './catalog.repository.ts'
+import * as catalog from './catalog.repository.ts'
 import { guardMcpSelection, mcpServer, registerMcpCatalog } from './catalog.service.ts'
 import { mcpCatalogNotices } from './notifications.service.ts'
 import { manageMcp, unassignMcp } from './operations.service.ts'
@@ -251,6 +252,104 @@ describe('MCP assignments', () => {
     } finally {
       locate.mockRestore()
     }
+  })
+
+  it.each(['after selection', 'before commit'])(
+    'finishes a server reset when an agent starts deleting %s',
+    async (timing) => {
+      const { call, server, agentId, selection, tool } = await fixture()
+      const other = await newAgentId()
+      const assigned = await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+      await assignMcp(call, env.CREDENTIAL_KEK_V1, { ...selection, agentId: other })
+      const list = catalog.listMcpConfigUsers
+      const batch = management.batch.bind(management)
+      const race =
+        timing === 'after selection'
+          ? vi.spyOn(catalog, 'listMcpConfigUsers').mockImplementationOnce(async (...args) => {
+              const users = await list(...args)
+              await deleteAgent(call, agentId)
+              return users
+            })
+          : vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
+              await deleteAgent(call, agentId)
+              return batch(statements)
+            })
+      const { serverId, revision: expectedRevision } = server
+      const endpoint = `https://${uuidv7()}.example.com/moved`
+      try {
+        await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+          serverId,
+          expectedRevision,
+          ...(timing === 'after selection'
+            ? { operation: 'delete' }
+            : { operation: 'update', endpoint }),
+        })
+        expect(race).toHaveBeenCalled()
+      } finally {
+        race.mockRestore()
+      }
+      if (timing === 'after selection')
+        await expect(mcpServer(management, serverId)).rejects.toThrow('mcp_server_not_found')
+      else
+        expect(await mcpServer(management, serverId)).toMatchObject({
+          endpoint,
+          revision: expectedRevision + 1,
+        })
+      expect(await versionRow(management, agentId, assigned.version + 1)).toBeUndefined()
+      expect((await desiredSettings(other)).tools).not.toContain(tool.modelName)
+      expect(await listMcpAssignmentsByAgent(management, { agentId })).toHaveLength(0)
+    },
+  )
+
+  it('does not clear an assignment added after the reset was planned', async () => {
+    const { call, server, selection, agentId, tool } = await fixture()
+    const batch = management.batch.bind(management)
+    const race = vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
+      await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+      return batch(statements)
+    })
+    try {
+      await expect(
+        manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+          operation: 'delete',
+          serverId: server.serverId,
+          expectedRevision: server.revision,
+        }),
+      ).rejects.toThrow('mcp_server_changed')
+    } finally {
+      race.mockRestore()
+    }
+    expect((await desiredSettings(agentId)).tools).toContain(tool.modelName)
+    expect(await listMcpAssignmentsByAgent(management, { agentId })).toHaveLength(1)
+  })
+
+  it('reports a competing endpoint move without clearing the losing server', async () => {
+    const { call, server, selection, tool, agentId, credential } = await fixture()
+    await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+    const other = await registerMcpCatalog(
+      management,
+      'Other',
+      `https://${uuidv7()}.example.com/original`,
+      call.now,
+    )
+    const endpoint = `https://${uuidv7()}.example.com/shared`
+    const move = (serverId: string) =>
+      manageMcp(call, env.CREDENTIAL_KEK_V1, '', { operation: 'update', serverId, endpoint })
+    const batch = management.batch.bind(management)
+    const race = vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
+      await move(other.serverId)
+      return batch(statements)
+    })
+    try {
+      await expect(move(server.serverId)).rejects.toThrow(/^mcp_endpoint_in_use$/u)
+    } finally {
+      race.mockRestore()
+    }
+    expect((await mcpServer(management, other.serverId)).endpoint).toBe(endpoint)
+    expect((await mcpServer(management, server.serverId)).endpoint).toBe(server.endpoint)
+    expect((await desiredSettings(agentId)).tools).toContain(tool.modelName)
+    await mcpAgentGrant(management, agentId, credential.credentialId)
+    expect(await findMcpToolById(management, tool.toolId)).toBeDefined()
   })
 
   it('cannot write a version after a purge racing unassignment', async () => {

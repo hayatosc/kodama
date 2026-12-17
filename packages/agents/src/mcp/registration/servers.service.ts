@@ -25,7 +25,6 @@ import {
   insertMcpAssignmentStatement,
   insertMcpDefinitionIgnoreStatement,
   listMcpCatalogRecipientPage,
-  listMcpConfigUsers,
   listMcpNoticeRecipients,
   resetMcpServerStatements,
   listMcpToolsByServer,
@@ -462,9 +461,12 @@ export async function unassignMcp(
   return plan.apply()
 }
 
-export async function prepareMcpReset(call: ManagementCall, serverId: string, remove: boolean) {
-  // Disconnecting a credential drops assignments, but its tools can remain in desired configs.
-  const users = await listMcpConfigUsers(call.db, serverId)
+export async function prepareMcpReset(
+  call: ManagementCall,
+  serverId: string,
+  remove: boolean,
+  users: readonly { agentId: string }[],
+) {
   const plans = await Promise.all(
     users.map(({ agentId }) => prepareUnassignment(call, agentId, serverId)),
   )
