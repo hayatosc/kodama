@@ -334,6 +334,63 @@ describe('tool permissions and deferred approvals', () => {
     },
   )
 
+  it('requires a separate approval to pause a schedule created during an approval resume', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, {
+      tools: ['schedule_task', 'update_scheduled_task'],
+      toolPolicy: { schedule_task: 'ask', update_scheduled_task: 'ask' },
+    })
+    const create = () =>
+      toolCallResponse({
+        name: 'schedule_task',
+        arguments: {
+          instruction: 'Check status',
+          schedule: { kind: 'interval', every_seconds: 3600 },
+        },
+      })
+    const pause = async () => {
+      const [task] = (await exports.default.scheduledTasks(id)).tasks
+      if (!task) throw new Error('Expected a created schedule')
+      return toolCallResponse({
+        name: 'update_scheduled_task',
+        arguments: { task_id: task.taskId, action: 'pause' },
+      })
+    }
+    const approve = async (tool: string, answer: string) => {
+      const pending = (await exports.default.deferredCalls(id)).find(
+        (row) => row.state === 'pending' && row.toolName === tool,
+      )
+      if (!pending) throw new Error(`Missing approval for ${tool}`)
+      await exports.default.resolveDeferredCall(id, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+      })
+      await wakeInbox(id)
+      await waitForAssistantText(id, answer)
+    }
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => create())
+      .mockImplementationOnce(async () => textResponse('Waiting for creation'))
+      .mockImplementationOnce(async () => create())
+      .mockImplementationOnce(pause)
+      .mockImplementationOnce(async () => textResponse('Waiting for pause'))
+      .mockImplementationOnce(pause)
+      .mockImplementationOnce(async () => textResponse('Pause attempted'))
+    await exports.default.sendMessage(id, {
+      requestId: 'chain',
+      content: 'Create then pause a schedule',
+    })
+    await waitForAnswer(id, 'chain')
+    await approve('schedule_task', 'Waiting for pause')
+    expect((await exports.default.scheduledTasks(id)).tasks[0]?.state).toBe('active')
+    await approve('update_scheduled_task', 'Pause attempted')
+    expect((await exports.default.scheduledTasks(id)).tasks[0]?.state).toBe('paused')
+    expect((await exports.default.deferredCalls(id)).map((row) => row.state)).toEqual([
+      'consumed',
+      'consumed',
+    ])
+  })
+
   it('requests a fresh owner message instead of replacing a legacy schedule approval', async () => {
     const id = await newAgentId()
     await updateSettings(id, { tools: ['schedule_task'], toolPolicy: { schedule_task: 'ask' } })

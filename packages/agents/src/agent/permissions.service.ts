@@ -76,13 +76,8 @@ export function mutationResume(api: ToolExecutionApi) {
   return mutationResumes.get(api)
 }
 
-function requiresEligibleRetry(tool: string): boolean {
-  return [
-    'contact_agent',
-    'schedule_task',
-    'update_scheduled_task',
-    'cancel_scheduled_task',
-  ].includes(tool)
+function scheduleMutation(tool: string): boolean {
+  return ['schedule_task', 'update_scheduled_task', 'cancel_scheduled_task'].includes(tool)
 }
 
 export function consumeMutationApproval(api: ToolExecutionApi): void {
@@ -216,7 +211,7 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       const notice = approvalNotice(inputs)
       const resumed = notice && getDeferredCall(await deps.local(), notice.approvalId, Date.now())
       if (resumed?.toolName !== tool.name && !needsApproval(applied, tool.name)) return run(false)
-      const scoped = requiresEligibleRetry(tool.name)
+      const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
       if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
         return {
           output: [
@@ -253,10 +248,16 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
           ? resumed
           : approvedCall(local, tool.name, argumentsJson, now, digest)
         const match = candidate && getDeferredCall(local, candidate.approvalId, now)
+        // A follow-up schedule change needs its own approval, but its provenance is
+        // the original request, not the system event that resumed the first change.
+        const scheduleFollowUp =
+          match?.state === 'consumed' &&
+          scheduleMutation(match.toolName) &&
+          scheduleMutation(tool.name)
         const inputEntries =
           scoped &&
-          (resumed?.toolName === tool.name
-            ? resumed.inputEntries
+          (notice && match && (match.toolName === tool.name || scheduleFollowUp)
+            ? match.inputEntries
             : inputs && JSON.stringify(inputs.map(({ id }) => id)))
         if (
           match?.state === 'approved' &&
