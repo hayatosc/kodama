@@ -207,11 +207,6 @@ export const setProviderSearchModel = command(
   },
 )
 
-/** Confirm a stored credential can authenticate, without returning the secret. */
-export const probeCredential = command(Provider, (provider) =>
-  attempt(() => agentService().probeCredential(provider)),
-)
-
 export const startSubscriptionLogin = command(
   v.object({
     provider: Provider,

@@ -133,6 +133,11 @@ const providerCatalogValue: ProviderCatalog = {
         label: 'Sign in with ChatGPT',
         flow: 'redirect',
       },
+      searchModels: [
+        { modelId: 'gpt-5-mini', name: 'GPT-5 mini' },
+        { modelId: 'gpt-5', name: 'GPT-5' },
+      ],
+      searchModel: null,
     },
     {
       id: 'xai',
@@ -160,10 +165,6 @@ export const providerCatalog = fn(() => ({
   loading: false,
   refresh: () => Promise.resolve(),
 }))
-
-export const probeCredential = fn((provider: string) =>
-  answer({ provider, source: 'stored credential' }),
-)
 
 export const credentialCoverage = (credentialId: string) =>
   read('credentialCoverage', () => coverageOf(credentialId))

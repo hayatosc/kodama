@@ -11,9 +11,18 @@ describe('parseSettingsHash', () => {
     }
   })
 
-  it('reads the section, the agent, and the MCP server', () => {
+  it('reads the section, the agent, the credential provider, and the MCP server', () => {
     expect(parseSettingsHash('#settings')).toEqual({})
     expect(parseSettingsHash('#settings/usage')).toEqual({ section: 'usage' })
+    expect(parseSettingsHash('#settings/credentials')).toEqual({ section: 'credentials' })
+    expect(parseSettingsHash('#settings/credentials/OpenAI')).toEqual({
+      section: 'credentials',
+      provider: 'openai',
+    })
+    expect(parseSettingsHash('#settings/credentials/google-ai-ultra')).toEqual({
+      section: 'credentials',
+      provider: 'google-ai-ultra',
+    })
     expect(parseSettingsHash('#settings/mcp')).toEqual({ section: 'mcp' })
     expect(parseSettingsHash(`#settings/agents/${AGENT.toUpperCase()}`)).toEqual({
       section: 'agents',
@@ -31,6 +40,10 @@ describe('parseSettingsHash', () => {
     expect(parseSettingsHash('#settings/agents/new')).toEqual({ section: 'agents' })
     expect(parseSettingsHash('#settings/agents/not-a-uuid')).toEqual({ section: 'agents' })
     expect(parseSettingsHash(`#settings/agents/${AGENT}/more`)).toEqual({ section: 'agents' })
+    expect(parseSettingsHash('#settings/credentials/123-invalid')).toEqual({
+      section: 'credentials',
+    })
+    expect(parseSettingsHash('#settings/credentials/openai/more')).toEqual({ section: 'agents' })
     expect(parseSettingsHash('#settings/mcp/not-a-uuid')).toEqual({ section: 'mcp' })
     expect(parseSettingsHash(`#settings/mcp/${SERVER}/more`)).toEqual({ section: 'agents' })
   })
@@ -41,6 +54,7 @@ describe('settingsHash', () => {
     const routes: SettingsRoute[] = [
       {},
       { section: 'credentials' },
+      { section: 'credentials', provider: 'openai' },
       { section: 'mcp' },
       { section: 'mcp', serverId: SERVER },
       { section: 'agents' },

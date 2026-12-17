@@ -46,6 +46,7 @@
   import CredentialsPanel from './CredentialsPanel.svelte'
   import McpPanel from './McpPanel.svelte'
   import McpServerDetail from './McpServerDetail.svelte'
+  import ProviderDetail from './ProviderDetail.svelte'
   import UsagePanel from './UsagePanel.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
@@ -117,6 +118,7 @@
   const place = $derived(route ?? last)
   const section = $derived(place?.section ?? (wide.current ? SECTIONS[0] : undefined))
   const agentId = $derived(place?.section === 'agents' ? place.agentId : undefined)
+  const providerId = $derived(place?.section === 'credentials' ? place.provider : undefined)
   const serverId = $derived(place?.section === 'mcp' ? place.serverId : undefined)
   const titleId = $props.id()
 
@@ -256,6 +258,15 @@
           >
             <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
           </Button>
+        {:else if providerId}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="認証情報の一覧へ戻る"
+            onclick={() => show({ section: 'credentials' })}
+          >
+            <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
+          </Button>
         {:else if serverId}
           <Button
             variant="ghost"
@@ -296,8 +307,21 @@
               onchanged={agentChanged}
               onopen={(id) => show({ section: 'agents', agentId: id })}
             />
+          {:else if providerId && open}
+            {#key providerId}
+              <ProviderDetail
+                provider={providerId}
+                {session}
+                {registrationId}
+                onsettled={credentialSettled}
+              />
+            {/key}
           {:else if section === 'credentials' && open}
-            <CredentialsPanel {session} {registrationId} onsettled={credentialSettled} />
+            <CredentialsPanel
+              {registrationId}
+              onsettled={credentialSettled}
+              onopen={(id) => show({ section: 'credentials', provider: id })}
+            />
           {:else if serverId && open}
             {#key serverId}
               <McpServerDetail {serverId} onchanged={mcpSettled} />

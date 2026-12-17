@@ -537,12 +537,6 @@ export interface SubscriptionLoginStart {
   expiresAt: number
 }
 
-/** Whether a stored credential can authenticate, without returning the secret. */
-export interface CredentialProbe {
-  provider: string
-  source: string
-}
-
 /** The agents a credential reaches: those whose model uses its provider, while it is not revoked. */
 export interface CredentialCoverage {
   credential: CredentialMetadata

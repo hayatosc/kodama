@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { KeyRound, Search } from '@lucide/svelte'
+  import { ChevronRight, Search } from '@lucide/svelte'
   import { tick } from 'svelte'
   import { reasonOf } from '#shared/api/failure.js'
   import { cn } from '#shared/lib/utils.js'
@@ -8,7 +8,6 @@
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
-  import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import * as Table from '#shared/ui/table/index.js'
@@ -16,33 +15,29 @@
   import {
     adminAgents,
     credentials,
-    probeCredential,
     providerCatalog,
     readCoverage,
     readCredentials,
-    registerCredential,
     revokeReviewedCredential,
   } from '../api/settings.remote.js'
   import { CREDENTIAL_STATUS_WORDS, formatTime, reauthCommand } from '../model/admin.js'
-  import { reportCredentialChanged, reportRegistration, toastFailure } from '../model/feedback.js'
-  import { LoginOption, Provider, Secret } from '../model/inputs.js'
+  import { Provider, Secret } from '../model/inputs.js'
+  import { submitCredentialRegistration } from '../model/register-credential.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import { credentialReads } from '../model/settings-reads.js'
   import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
+  import ProviderIcon from './ProviderIcon.svelte'
   import ReadFailed from './ReadFailed.svelte'
-  import SearchModelField from './SearchModelField.svelte'
-  import SubscriptionLogin from './SubscriptionLogin.svelte'
   import type { createRegistrationIds } from '../model/registration-ids.js'
-  import type { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
-  import type { CredentialMetadata, ProviderCatalogEntry } from '@kodama/agents/protocol'
+  import type { CredentialMetadata } from '@kodama/agents/protocol'
 
   let {
+    onopen,
     onsettled,
     registrationId,
-    session,
   }: {
+    onopen: (provider: string) => void
     onsettled: () => void
-    session: ReturnType<typeof createSubscriptionLogin>
     registrationId: ReturnType<typeof createRegistrationIds>
   } = $props()
 
@@ -50,17 +45,12 @@
   const agents = adminAgents()
   const catalog = providerCatalog()
 
-  let selected = $state('openai')
   let query = $state('')
   let filter = $state<'all' | 'connected' | 'subscription' | 'key'>('all')
   let secret = $state('')
   let customId = $state('')
   let customOpen = $state(false)
-  let clientId = $state('')
-  let clientSecret = $state('')
-  let gateway = $state('')
   let registering = $state(false)
-  let probing = $state(false)
   const review = createRevokeReview({ coverage: readCoverage }, () => {
     void credentialReads.refresh().then(async () => {
       await tick()
@@ -72,8 +62,6 @@
     })
   })
   let revokingNow = $state(false)
-  let login: SubscriptionLogin | undefined = $state()
-  let detail = $state<HTMLElement | null>(null)
   const filters = [
     { id: 'all', label: 'すべて' },
     { id: 'connected', label: '接続済み' },
@@ -102,8 +90,7 @@
       })
       .toSorted((a, b) => Number(connectedIds.has(b.id)) - Number(connectedIds.has(a.id))),
   )
-  const selectedEntry = $derived(entries.find((entry) => entry.id === selected))
-  const registerProvider = $derived(customOpen && customId.trim() ? customId.trim() : selected)
+  const registerProvider = $derived(customId.trim())
   const providerCredential = $derived(
     current.find((credential) => credential.provider === registerProvider),
   )
@@ -120,22 +107,6 @@
     new Map((agents.current ?? []).map((agent) => [agent.agentId, agent.displayName])),
   )
   const needsReauth = $derived(current.filter((credential) => credential.status === 'needs_reauth'))
-  // Only the fields shown for the selected provider are checked and sent, so a value typed
-  // under another provider can neither block this sign-in nor reach the server.
-  const usesClient = $derived(selectedEntry?.oauth?.flow === 'client')
-  const usesGateway = $derived(!usesClient && selected === 'radius')
-  const clientIdError = $derived(usesClient ? issueOf(LoginOption, clientId) : undefined)
-  const clientSecretError = $derived(usesClient ? issueOf(LoginOption, clientSecret) : undefined)
-  const gatewayError = $derived(usesGateway ? issueOf(LoginOption, gateway) : undefined)
-  const loginOptions = $derived(
-    usesClient ? { clientId, clientSecret } : usesGateway ? { gateway } : {},
-  )
-  const loginBlocked = $derived(
-    (usesClient && (!clientId.trim() || !clientSecret.trim())) ||
-      clientIdError !== undefined ||
-      clientSecretError !== undefined ||
-      gatewayError !== undefined,
-  )
 
   function nameList(ids: readonly string[]): string {
     const known = ids.flatMap((id) => names.get(id) ?? [])
@@ -146,43 +117,21 @@
     ].join('、')
   }
 
-  async function choose(entry: ProviderCatalogEntry): Promise<void> {
-    selected = entry.id
-    customOpen = false
-    secret = ''
-    await tick()
-    detail?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }
-
   async function register(expectedCredentialId: string | null): Promise<void> {
     registering = true
-    let attempt: Awaited<ReturnType<typeof registrationId>> | undefined
     try {
-      const inputs = { provider: registerProvider, secret }
-      attempt = await registrationId(registerProvider, secret)
-      const receipt = await registerCredential({
-        requestId: attempt.requestId,
+      await submitCredentialRegistration({
+        provider: registerProvider,
+        secret,
         expectedCredentialId,
-        ...inputs,
+        registrationId,
+        onRegistered: () => {
+          secret = ''
+          customId = ''
+        },
+        onSettled: onsettled,
       })
-      attempt.done()
-      secret = ''
-      customId = ''
-      reportRegistration(receipt, '認証情報を登録しました')
-    } catch (error) {
-      if (reasonOf(error) === 'credential_changed') reportCredentialChanged()
-      else {
-        const outcome = toastFailure(
-          {
-            refused: '認証情報を登録できませんでした',
-            unknown: '認証情報を登録できたか分かりません',
-          },
-          error,
-        )
-        if (outcome === 'refused') attempt?.done()
-      }
     } finally {
-      onsettled()
       registering = false
     }
   }
@@ -211,32 +160,6 @@
       revokingNow = false
     }
   }
-
-  async function probe(provider: string): Promise<void> {
-    probing = true
-    try {
-      const result = await probeCredential(provider)
-      toast('認証情報を確認しました', {
-        description: result.source,
-        variant: 'success',
-        duration: 4000,
-      })
-    } catch (error) {
-      toast('認証情報を確認できませんでした', {
-        description: reasonOf(error),
-        variant: 'destructive',
-      })
-    } finally {
-      probing = false
-    }
-  }
-
-  async function reauth(provider: string): Promise<void> {
-    selected = provider
-    customOpen = false
-    await tick()
-    await login?.begin()
-  }
 </script>
 
 <div class="flex w-full max-w-full min-w-0 flex-col gap-6">
@@ -252,7 +175,7 @@
       <Callout.Title>{credential.provider} は再ログインが必要です</Callout.Title>
       <Callout.Description>
         {#if entries.find((entry) => entry.id === credential.provider)?.oauth}
-          <Button size="sm" variant="secondary" onclick={() => void reauth(credential.provider)}>
+          <Button size="sm" variant="secondary" onclick={() => onopen(credential.provider)}>
             再ログイン
           </Button>
         {:else}
@@ -313,19 +236,11 @@
     {#each visible as entry (entry.id)}
       {@const connected = current.find((credential) => credential.provider === entry.id)}
       <article
-        class={cn(
-          'flex max-w-full min-w-0 flex-col gap-3 rounded-xl border bg-card p-4',
-          selected === entry.id ? 'border-foreground bg-muted' : 'border-border',
-        )}
+        class="flex max-w-full min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4"
         aria-label={entry.name}
       >
         <div class="flex min-w-0 items-start gap-3">
-          <span
-            class="grid size-10 shrink-0 place-items-center rounded-lg bg-background text-sm font-semibold"
-            aria-hidden="true"
-          >
-            {entry.name.slice(0, 1)}
-          </span>
+          <ProviderIcon provider={entry.id} />
           <div class="min-w-0 flex-1">
             <h3 class="leading-snug font-semibold text-pretty">{entry.name}</h3>
             <p class="truncate text-xs text-muted-foreground">{entry.id}</p>
@@ -352,107 +267,16 @@
           {/if}
         </div>
         <div class="mt-auto flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant={selected === entry.id ? 'secondary' : 'ghost'}
-            aria-pressed={selected === entry.id}
-            onclick={() => void choose(entry)}
-          >
-            {selected === entry.id ? '選択中' : '選ぶ'}
+          <Button size="sm" variant="secondary" onclick={() => onopen(entry.id)}>
+            設定
+            <ChevronRight class="size-4" aria-hidden="true" />
           </Button>
-          {#if connected}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={probing}
-              onclick={() => void probe(entry.id)}
-            >
-              確認
-            </Button>
-          {/if}
         </div>
       </article>
     {:else}
       <p class="text-sm text-muted-foreground md:col-span-2">該当なし</p>
     {/each}
   </div>
-
-  {#if !customOpen && visible.some((entry) => entry.id === selected)}
-    <section bind:this={detail} class="flex min-w-0 scroll-mt-4 flex-col gap-4">
-      {#if selectedEntry?.searchModels}
-        {#key selected}
-          <SearchModelField
-            provider={selected}
-            models={selectedEntry.searchModels}
-            current={selectedEntry.searchModel ?? null}
-          />
-        {/key}
-      {/if}
-      <Card.Root>
-        <Card.Header>
-          <Card.Title>API キー</Card.Title>
-        </Card.Header>
-        <Card.Content>
-          <CredentialRegistrationForm
-            class="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end"
-            current={providerCredential}
-            disabled={registerDisabled}
-            onregister={register}
-          >
-            <input type="hidden" name="provider" value={registerProvider} />
-            <Field.Root invalid={secretError !== undefined}>
-              <Field.Label>キー</Field.Label>
-              <Input
-                name="secret"
-                type="password"
-                autocomplete="off"
-                bind:value={secret}
-                required
-                readonly={registering}
-              />
-              <Field.Error message={secretError} />
-            </Field.Root>
-            <Button type="submit" disabled={registerDisabled}>
-              {providerCredential ? 'API キーで置き換える' : '登録'}
-            </Button>
-          </CredentialRegistrationForm>
-        </Card.Content>
-      </Card.Root>
-      {#if selectedEntry?.oauth}
-        {#if usesClient}
-          <div class="grid gap-4 sm:grid-cols-2">
-            <Field.Root invalid={clientIdError !== undefined}>
-              <Field.Label>Google クライアント ID</Field.Label>
-              <Input bind:value={clientId} autocomplete="off" />
-              <Field.Error message={clientIdError} />
-            </Field.Root>
-            <Field.Root invalid={clientSecretError !== undefined}>
-              <Field.Label>Google クライアント シークレット</Field.Label>
-              <Input type="password" bind:value={clientSecret} autocomplete="off" />
-              <Field.Error message={clientSecretError} />
-            </Field.Root>
-          </div>
-        {:else if usesGateway}
-          <Field.Root invalid={gatewayError !== undefined}>
-            <Field.Label>Radius ゲートウェイ</Field.Label>
-            <Input bind:value={gateway} placeholder="https://radius.pi.dev" autocomplete="off" />
-            <Field.Error message={gatewayError} />
-          </Field.Root>
-        {/if}
-        <SubscriptionLogin
-          bind:this={login}
-          provider={selected}
-          providerName={selectedEntry.name}
-          {session}
-          {readable}
-          {onsettled}
-          blocked={loginBlocked}
-          current={current.find((credential) => credential.provider === selected)}
-          options={loginOptions}
-        />
-      {/if}
-    </section>
-  {/if}
 
   <details
     class="rounded-xl border p-4"
@@ -515,8 +339,14 @@
         <Table.Row>
           <Table.Cell>
             <div class="flex items-center gap-2 font-semibold">
-              <KeyRound class="size-4 text-muted-foreground" aria-hidden="true" />
-              {credential.provider}
+              <ProviderIcon provider={credential.provider} size="sm" />
+              <button
+                type="button"
+                class="w-fit text-start font-semibold underline-offset-4 hover:underline"
+                onclick={() => onopen(credential.provider)}
+              >
+                {credential.provider}
+              </button>
             </div>
             <div class="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
               {formatTime(credential.createdAt)} に登録
