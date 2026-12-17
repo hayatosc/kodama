@@ -13,7 +13,11 @@ import { openLocalDb } from '../../agent/local-db/local.ts'
 import type { Operation } from '../../memory/store/records.service.ts'
 import { activeContents } from '../../testing/memory.ts'
 import { listAllKnownUrls } from '../../testing/test-db.repository.ts'
-import { contactBoundary, markContact } from '../../agent/local-db/external-data.repository.ts'
+import {
+  contactBoundary,
+  grantUrls,
+  markContact,
+} from '../../agent/local-db/external-data.repository.ts'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context'
 import { withHarness } from '../../testing/harness.ts'
@@ -30,6 +34,7 @@ import {
   searchProviderState,
   startSearchAttempt,
   webFailure,
+  webLimits,
 } from './execute.ts'
 
 beforeAll(seedOnce)
@@ -718,17 +723,114 @@ it('preserves admission capacity when keyless attempts are rate limited or a que
   })
 })
 
-it('enforces in-memory concurrency, rolling rate limits and keyless provider cooldowns', () => {
+it('runs three fetches and a search in one batch with at most two concurrent requests', async () => {
+  const credentials = await testCredentialStore(await newAgentId())
+  const pages = ['https://example.org/a', 'https://example.org/b', 'https://example.org/c']
+  let active = 0
+  let peak = 0
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const url = input instanceof Request ? input.url : input.toString()
+    if (url.startsWith('https://api.openai.com/')) return textResponse('Done')
+    peak = Math.max(peak, ++active)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    active--
+    if (pages.includes(url)) return new Response('Page content')
+    return Response.json({
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [
+          { type: 'text', text: 'Title: Search result\nURL: https://example.org/\nText: Result' },
+        ],
+      },
+    })
+  })
+  await withHarness({}, async (harness, state) => {
+    const local = await openLocalDb(state.storage)
+    const web = createWebState()
+    const serial = serialQueue()
+    const root = await harness.root(BACKGROUND_CONTEXT)
+    const submission = await root.submit(
+      {
+        type: 'input',
+        requestId: 'batch',
+        content: 'Read these',
+        whenBusy: 'followUp',
+        entry: { kind: 'kodama.operator-message' },
+      },
+      BACKGROUND_CONTEXT,
+    )
+    await submission.wait(BACKGROUND_CONTEXT)
+    grantUrls(local, String(ROOT_CONVERSATION_ID), 'owner', pages)
+    const call = (tool: 'web_fetch' | 'web_search', value: string) =>
+      executeWeb(
+        local,
+        web,
+        harness,
+        async () => ({ ...defaultAgentSettings(env), webSearchRoute: 'keyless' }),
+        () => credentials,
+        serial,
+        () => undefined,
+        tool,
+        value,
+        BACKGROUND_CONTEXT,
+      )
+    const results = await Promise.all([
+      ...pages.map((url) => call('web_fetch', url)),
+      call('web_search', 'question'),
+    ])
+    expect(results.map((value) => JSON.parse(value))).toEqual(
+      Array.from({ length: 4 }, () => expect.objectContaining({ type: 'untrusted_external_data' })),
+    )
+    expect(peak).toBe(2)
+    expect(web.fetchAdmissions).toHaveLength(3)
+    expect(web.searchAdmissions).toHaveLength(1)
+    expect(web.inFlight).toBe(0)
+  })
+})
+
+it('hands slots to eligible waiters and removes cancelled requests without charging them', async () => {
   const state = createWebState()
-  const now = 100_000
-  const releaseKeyless = reserveWeb(state, true)
-  expect(() => reserveWeb(state, true)).toThrow('busy')
-  const releaseNative = reserveWeb(state, false)
-  expect(() => reserveWeb(state, false)).toThrow('busy')
+  const signal = new AbortController().signal
+  const cancel = new AbortController()
+  const releaseKeyless = await reserveWeb(state, true, signal)
+  const nextKeyless = reserveWeb(state, true, signal)
+  const releaseNative = await reserveWeb(state, false, signal)
+  const cancelled = reserveWeb(state, false, cancel.signal)
+  const nextNative = reserveWeb(state, false, signal)
+  expect(state.waiting.size).toBe(3)
+  cancel.abort()
+  await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
   releaseNative()
+  const finish = await nextNative
+  expect(state.waiting.size).toBe(1)
   releaseKeyless()
+  const finishKeyless = await nextKeyless
+  finish()
+  finishKeyless()
+  expect(state.waiting.size).toBe(0)
   expect(state.inFlight).toBe(0)
   expect(state.keylessInFlight).toBe(0)
+})
+
+it('bounds the queue and releases every waiter when capacity returns', async () => {
+  const state = createWebState()
+  const { signal } = new AbortController()
+  const first = await reserveWeb(state, true, signal)
+  const waiting = Array.from({ length: webLimits.maxQueued }, () => reserveWeb(state, true, signal))
+  await expect(reserveWeb(state, true, signal)).rejects.toThrow('busy')
+  first()
+  for (const waiter of waiting) {
+    const release = await waiter
+    release()
+  }
+  expect(state.waiting.size).toBe(0)
+  expect(state.inFlight).toBe(0)
+})
+
+it('enforces rolling rate limits and keyless provider cooldowns', () => {
+  const state = createWebState()
+  const now = 100_000
 
   for (let i = 0; i < 10; i++) {
     checkAdmissionRate(state, 'web_search', now)

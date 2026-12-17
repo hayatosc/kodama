@@ -21,7 +21,18 @@ import type { KeylessAttempt, KeylessProvider, ProviderState } from './providers
 import { fetchPage } from './fetch.ts'
 import { externalEnvelope, searchHomepages } from './search-result.ts'
 
+export const webLimits = {
+  concurrency: 2,
+  keylessConcurrency: 1,
+  maxQueued: 16,
+  searchesPerMinute: 10,
+  fetchesPerMinute: 30,
+  nativeTimeoutMs: 60_000,
+  pageOrKeylessTimeoutMs: 15_000,
+} as const
+
 interface WebState {
+  waiting: Set<() => boolean>
   inFlight: number
   keylessInFlight: number
   searchAdmissions: number[]
@@ -33,6 +44,7 @@ interface WebState {
 
 export function createWebState(): WebState {
   return {
+    waiting: new Set(),
     inFlight: 0,
     keylessInFlight: 0,
     searchAdmissions: [],
@@ -48,8 +60,14 @@ function pruneWindow(timestamps: number[], cutoff: number): void {
   if (expired > 0) timestamps.splice(0, expired)
 }
 
-export function reserveWeb(state: WebState, keyless: boolean): () => void {
-  if (state.inFlight >= 2 || (keyless && state.keylessInFlight >= 1)) throw new Error('busy')
+function available(state: WebState, keyless: boolean) {
+  return (
+    state.inFlight < webLimits.concurrency &&
+    (!keyless || state.keylessInFlight < webLimits.keylessConcurrency)
+  )
+}
+
+function occupy(state: WebState, keyless: boolean) {
   state.inFlight++
   if (keyless) state.keylessInFlight++
   let released = false
@@ -58,7 +76,30 @@ export function reserveWeb(state: WebState, keyless: boolean): () => void {
     released = true
     state.inFlight--
     if (keyless) state.keylessInFlight--
+    // Skip keyless waiters when only a general-purpose slot is available.
+    for (const wake of state.waiting) if (wake()) break
   }
+}
+
+export async function reserveWeb(state: WebState, keyless: boolean, signal: AbortSignal) {
+  signal.throwIfAborted()
+  if (available(state, keyless)) return occupy(state, keyless)
+  if (state.waiting.size >= webLimits.maxQueued) throw new Error('busy')
+  return new Promise<() => void>((resolve, reject) => {
+    const cancel = () => {
+      state.waiting.delete(wake)
+      reject(signal.reason)
+    }
+    const wake = () => {
+      if (!available(state, keyless)) return false
+      signal.removeEventListener('abort', cancel)
+      state.waiting.delete(wake)
+      resolve(occupy(state, keyless))
+      return true
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    state.waiting.add(wake)
+  })
 }
 
 export function checkAdmissionRate(
@@ -68,7 +109,11 @@ export function checkAdmissionRate(
 ): void {
   const window = tool === 'web_search' ? state.searchAdmissions : state.fetchAdmissions
   pruneWindow(window, now - 60_000)
-  if (window.length >= (tool === 'web_search' ? 10 : 30)) throw new Error('rate_limited')
+  if (
+    window.length >=
+    (tool === 'web_search' ? webLimits.searchesPerMinute : webLimits.fetchesPerMinute)
+  )
+    throw new Error('rate_limited')
 }
 
 export function recordAdmission(
@@ -220,17 +265,18 @@ export async function executeWeb(
     const route = tool === 'web_search' ? searchRoute(model, applied?.webSearchRoute) : undefined
     routeKind = tool === 'web_fetch' ? 'page' : route ? 'native' : 'keyless'
     // Native providers generate an answer after retrieval, unlike keyless search and page fetches.
-    const remaining = (route ? 60_000 : 15_000) - (Date.now() - startedAt)
+    const remaining =
+      (route ? webLimits.nativeTimeoutMs : webLimits.pageOrKeylessTimeoutMs) -
+      (Date.now() - startedAt)
     context.abortSignal?.throwIfAborted()
     if (remaining <= 0) throw new DOMException('Deadline exceeded', 'TimeoutError')
     using limit = deadline(remaining, context.abortSignal)
     const signal = limit.signal
     failureSignal = signal
-    await serial(async () => {
-      signal.throwIfAborted()
-      requireWebEnabled(await settings(), tool, refusal())
-      releaseSlot = reserveWeb(webState, tool === 'web_search' && !route)
-    })
+    // Waiting inside serial would block the active requests' admission checks.
+    releaseSlot = await reserveWeb(webState, tool === 'web_search' && !route, signal)
+    requireWebEnabled(await settings(), tool, refusal())
+    signal.throwIfAborted()
     const admit = async (attemptSignal?: AbortSignal) =>
       serial(async () => {
         signal.throwIfAborted()
@@ -315,6 +361,13 @@ export async function executeWeb(
     return output
   } catch (error) {
     failure = credentialRefusal ?? webFailure(error, failureSignal)
+    if (failure === 'busy')
+      return JSON.stringify({
+        error: failure,
+        retryable: true,
+        scope: 'web',
+        concurrencyLimit: webLimits.concurrency,
+      })
     const hint = hints[failure]
     return JSON.stringify(hint ? { error: failure, hint } : { error: failure })
   } finally {
