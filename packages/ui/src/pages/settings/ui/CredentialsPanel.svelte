@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { KeyRound, Search } from '@lucide/svelte'
+  import { Search } from '@lucide/svelte'
   import { tick } from 'svelte'
   import { reasonOf } from '#shared/api/failure.js'
   import { cn } from '#shared/lib/utils.js'
@@ -29,6 +29,7 @@
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import { credentialReads } from '../model/settings-reads.js'
   import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
+  import ProviderIcon from './ProviderIcon.svelte'
   import ReadFailed from './ReadFailed.svelte'
   import SearchModelField from './SearchModelField.svelte'
   import SubscriptionLogin from './SubscriptionLogin.svelte'
@@ -320,12 +321,7 @@
         aria-label={entry.name}
       >
         <div class="flex min-w-0 items-start gap-3">
-          <span
-            class="grid size-10 shrink-0 place-items-center rounded-lg bg-background text-sm font-semibold"
-            aria-hidden="true"
-          >
-            {entry.name.slice(0, 1)}
-          </span>
+          <ProviderIcon provider={entry.id} />
           <div class="min-w-0 flex-1">
             <h3 class="leading-snug font-semibold text-pretty">{entry.name}</h3>
             <p class="truncate text-xs text-muted-foreground">{entry.id}</p>
@@ -515,7 +511,7 @@
         <Table.Row>
           <Table.Cell>
             <div class="flex items-center gap-2 font-semibold">
-              <KeyRound class="size-4 text-muted-foreground" aria-hidden="true" />
+              <ProviderIcon provider={credential.provider} size="sm" />
               {credential.provider}
             </div>
             <div class="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
