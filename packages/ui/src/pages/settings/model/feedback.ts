@@ -6,6 +6,7 @@
  */
 
 import { isRefused, reasonOf } from '#shared/lib/failure.js'
+import { mcpFailureWords } from '#shared/lib/mcp.js'
 import { toast } from '#shared/ui/toast/index.js'
 import type { ConfigWriteResult, CredentialMetadata } from '@kodama/agents/protocol'
 
@@ -24,6 +25,19 @@ export function toastFailure(
 ): Exclude<Outcome, 'done'> {
   const outcome = outcomeOf(failure)
   toast(titles[outcome], { description: reasonOf(failure), variant: 'destructive' })
+  return outcome
+}
+
+/** Toast a failed MCP command with operator-readable Japanese wording. */
+export function toastMcpFailure(
+  titles: { refused: string; unknown: string },
+  failure: unknown,
+): Exclude<Outcome, 'done'> {
+  const outcome = outcomeOf(failure)
+  toast(titles[outcome], {
+    description: mcpFailureWords(reasonOf(failure)),
+    variant: 'destructive',
+  })
   return outcome
 }
 

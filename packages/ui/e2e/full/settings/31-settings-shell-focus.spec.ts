@@ -1,6 +1,6 @@
 /**
  * Settings shell (§8): opening 設定 shows the settings dialog with sections in order
- * エージェント/認証情報/使用量/監査/整合性, aria-current plus autofocus on the current
+ * エージェント/認証情報/MCP/使用量/監査/整合性, aria-current plus autofocus on the current
  * section, the 設定を閉じる button, and the #settings hash; Escape closes the still-mounted
  * dialog, restores the URL to /, and returns focus to the 設定 trigger (§10.8). Standalone
  * under playwright.config.ts (KODAMA_E2E_SUITE=full) via e2e/boot.ts.
@@ -48,13 +48,20 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       const navButtonTexts = (await settingsNav.getByRole('button').allTextContents()).map((text) =>
         text.trim(),
       )
-      expect(navButtonTexts).toEqual(['エージェント', '認証情報', '使用量', '監査', '整合性'])
+      expect(navButtonTexts).toEqual([
+        'エージェント',
+        '認証情報',
+        'MCP',
+        '使用量',
+        '監査',
+        '整合性',
+      ])
       const currentNavButton = settingsNav.getByRole('button', {
         name: 'エージェント',
         exact: true,
       })
       await expect(currentNavButton).toHaveAttribute('aria-current', 'true')
-      for (const name of ['認証情報', '使用量', '監査', '整合性']) {
+      for (const name of ['認証情報', 'MCP', '使用量', '監査', '整合性']) {
         await expect(settingsNav.getByRole('button', { name, exact: true })).not.toHaveAttribute(
           'aria-current',
           'true',

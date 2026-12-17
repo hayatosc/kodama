@@ -14,6 +14,7 @@ import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
 import { mcpToken } from '../authorization/vault.service.ts'
+import { resolveMcpServerIcon } from '../connection/icon.ts'
 import { closeMcpSession, listMcpTools, openMcpSession } from '../connection/transport.ts'
 import type { McpAuthorization } from '../connection/transport.ts'
 import {
@@ -117,6 +118,7 @@ export async function discoverMcp(
   }
   let inspected: Awaited<ReturnType<typeof inspectMcpTool>>[]
   let stale = false
+  let iconDataUrl: string | null = null
   try {
     const session = await openMcpSession(server.endpoint, authorize, signal)
     try {
@@ -125,6 +127,7 @@ export async function discoverMcp(
       )
       if (new Set(inspected.map((tool) => tool.name)).size !== inspected.length)
         throw new Error('mcp_catalog_invalid')
+      iconDataUrl = await resolveMcpServerIcon(server.endpoint, session.serverIcons, signal)
     } finally {
       await closeMcpSession(session, authorize)
       stale = session.stale
@@ -195,6 +198,7 @@ export async function discoverMcp(
       catalogVersion: server.catalogVersion + 1,
       inspectedAt: call.now,
       stale,
+      iconDataUrl,
       updatedAt: call.now,
       serverId,
       revision: server.revision,
@@ -210,7 +214,7 @@ export async function discoverMcp(
     }),
   ])
   await notifyMcpAssignments(call, serverId)
-  return { serverId, catalogDigest, inspectedAt: call.now, tools }
+  return { serverId, catalogDigest, inspectedAt: call.now, iconDataUrl, tools }
 }
 
 /**

@@ -131,6 +131,7 @@ export async function manageMcp(
           explicitlyDisabled: input.enabled === undefined ? null : Number(!input.enabled),
           revision: server.revision + (moved ? 1 : 0),
           catalogDigest: moved ? null : server.catalogDigest,
+          iconDataUrl: moved ? null : server.iconDataUrl,
           catalogVersion: server.catalogVersion + 1,
           updatedAt: call.now,
           serverId: server.serverId,

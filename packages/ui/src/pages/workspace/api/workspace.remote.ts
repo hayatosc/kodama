@@ -11,6 +11,7 @@ import * as v from 'valibot'
 import { isReadable } from '#entities/agent/index.js'
 import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
 import { agentService } from '#shared/server/agent-service.server.js'
+import { syncAllEnabledMcpServersToAgent } from '#shared/server/mcp-sync.server.js'
 import { applyEdit } from '../model/connect.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
@@ -63,7 +64,12 @@ export const missingSeedProviders = query(async () => {
 
 /** Makes the installation's first agent (`seed`); seeding one that already has it changes nothing. */
 export const createFirstAgent = command(async () => {
-  await service().seed()
+  const rpc = service()
+  await rpc.seed()
+  const agents = await rpc.listAgents({ kind: 'working' })
+  for (const agent of agents.filter((entry) => entry.status === 'active')) {
+    await syncAllEnabledMcpServersToAgent(rpc, agent.agentId)
+  }
   void workspace().refresh()
 })
 

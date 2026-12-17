@@ -75,12 +75,16 @@ export function updateMcpServerStatement(
     explicitlyDisabled: number | null
     revision: number
     catalogDigest: string | null
+    iconDataUrl?: string | null
     catalogVersion: number
     updatedAt: number
     serverId: string
   },
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.updateMcpServer, params)
+  return prepareQuery(db, queries.updateMcpServer, {
+    ...params,
+    iconDataUrl: params.iconDataUrl ?? null,
+  })
 }
 
 /** Prepare a server state commit fence statement. */
@@ -122,12 +126,16 @@ export function publishMcpServerStatement(
     catalogVersion: number
     inspectedAt: number
     stale: boolean
+    iconDataUrl?: string | null
     updatedAt: number
     serverId: string
     revision: number
   },
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.updatePublishMcpServer, params)
+  return prepareQuery(db, queries.updatePublishMcpServer, {
+    ...params,
+    iconDataUrl: params.iconDataUrl ?? null,
+  })
 }
 
 /** Record an inspection error code on the current server revision and catalog version. */

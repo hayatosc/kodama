@@ -6,6 +6,8 @@ import {
   audit,
   consistency,
   credentials,
+  mcpCatalog,
+  mcpServerDetail,
 } from '../api/settings.remote.js'
 
 /** The registry shared by the settings panels. */
@@ -14,6 +16,10 @@ export const registryReads = createQueryRefresh<void>(adminAgents)
 export const configReads = createQueryRefresh(agentConfig)
 /** Credential operations can overlap; only this queue refreshes their shared list. */
 export const credentialReads = createQueryRefresh<void>(credentials)
+/** Shared MCP server catalog and UI metadata status. */
+export const mcpCatalogReads = createQueryRefresh<void>(mcpCatalog)
+/** One refresh queue per MCP server detail view. */
+export const mcpDetailReads = createQueryRefresh(mcpServerDetail)
 /** Reopening the report and settling a check reread the same stored result. */
 export const consistencyReads = createQueryRefresh<void>(consistency)
 /** Cursor pages must wait for the last reread of the first page. */

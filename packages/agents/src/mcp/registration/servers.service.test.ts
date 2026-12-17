@@ -531,4 +531,65 @@ describe('MCP assignments', () => {
     settings = await desiredSettings(agentId)
     expect(settings.toolPolicy?.[readTool.modelName]).toBe('deny')
   })
+
+  it('persists verified serverInfo.icons on discovery and clears iconDataUrl when endpoint changes', async () => {
+    const call = {
+      env,
+      db: management,
+      models: createAgentModels(),
+      source: 'operator' as const,
+      now: Date.now(),
+    }
+    const endpoint = `https://${uuidv7()}.example.com/mcp`
+    const server = await registerMcpCatalog(management, 'IconServer', endpoint, call.now)
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
+    const expectedIcon = `data:image/png;base64,${btoa(String.fromCharCode(...png))}`
+    const iconUrl = new URL('/icon.png', endpoint).href
+
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, options) => {
+      if (url === iconUrl && options?.method === 'GET') {
+        return new Response(png, { status: 200, headers: { 'Content-Type': 'image/png' } })
+      }
+      if (options?.method === 'DELETE') return new Response(null, { status: 204 })
+      const body: unknown = JSON.parse(typeof options?.body === 'string' ? options.body : '{}')
+      if (!body || typeof body !== 'object' || !('method' in body))
+        throw new Error('Bad icon test request')
+      if (body.method === 'notifications/initialized') return new Response(null, { status: 202 })
+      if (!('id' in body)) throw new Error('Missing JSON-RPC id')
+      if (body.method === 'initialize') {
+        return Response.json({
+          jsonrpc: '2.0',
+          id: body.id,
+          result: {
+            protocolVersion: MCP_PROTOCOL,
+            capabilities: { tools: {} },
+            serverInfo: {
+              name: 'IconServer',
+              version: '1.0.0',
+              icons: [{ src: iconUrl, mimeType: 'image/png' }],
+            },
+          },
+        })
+      }
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: { tools: [{ name: 'ping', inputSchema: { type: 'object' } }] },
+      })
+    })
+    vi.stubGlobal('fetch', fetcher)
+
+    const discovered = await discoverMcp(call, env.CREDENTIAL_KEK_V1, server.serverId, undefined)
+    expect(discovered.iconDataUrl).toBe(expectedIcon)
+    const persisted = await mcpServer(management, server.serverId)
+    expect(persisted.iconDataUrl).toBe(expectedIcon)
+
+    await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+      operation: 'update',
+      serverId: server.serverId,
+      endpoint: `https://${uuidv7()}.example.com/mcp`,
+    })
+    const moved = await mcpServer(management, server.serverId)
+    expect(moved.iconDataUrl).toBeNull()
+  })
 })

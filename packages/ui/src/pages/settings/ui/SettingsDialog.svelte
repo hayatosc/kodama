@@ -8,6 +8,7 @@
     ChartColumn,
     ChevronRight,
     KeyRound,
+    Plug,
     ScrollText,
     ShieldCheck,
   } from '@lucide/svelte'
@@ -32,6 +33,8 @@
     configReads,
     consistencyReads,
     credentialReads,
+    mcpCatalogReads,
+    mcpDetailReads,
     readChangedAgent,
     registryReads,
   } from '../model/settings-reads.js'
@@ -41,6 +44,8 @@
   import AuditPanel from './AuditPanel.svelte'
   import ConsistencyPanel from './ConsistencyPanel.svelte'
   import CredentialsPanel from './CredentialsPanel.svelte'
+  import McpPanel from './McpPanel.svelte'
+  import McpServerDetail from './McpServerDetail.svelte'
   import UsagePanel from './UsagePanel.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
@@ -82,10 +87,16 @@
     void credentialReads.refresh()
     oncredentialchange?.()
   }
+  function mcpSettled(): Promise<void> {
+    settingsWrites++
+    onregistrychange?.()
+    return Promise.all([mcpCatalogReads.refresh(), registryReads.refresh()]).then(() => undefined)
+  }
 
   const ICONS: Record<Section, Component> = {
     agents: Bot,
     credentials: KeyRound,
+    mcp: Plug,
     usage: ChartColumn,
     audit: ScrollText,
     consistency: ShieldCheck,
@@ -106,6 +117,7 @@
   /** The section on screen; side by side, the first one stands in for none. */
   const section = $derived(place?.section ?? (wide.current ? SECTIONS[0] : undefined))
   const agentId = $derived(place?.section === 'agents' ? place.agentId : undefined)
+  const serverId = $derived(place?.section === 'mcp' ? place.serverId : undefined)
   const titleId = $props.id()
   let dialog: HTMLDialogElement | null = $state(null)
 
@@ -129,6 +141,8 @@
 
   $effect(() => {
     if (open && section === 'credentials') untrack(() => void credentialReads.refresh())
+    if (open && section === 'mcp') untrack(() => void mcpCatalogReads.refresh())
+    if (open && serverId) untrack(() => void mcpDetailReads.refresh(serverId))
     if (open && section === 'consistency') untrack(() => void consistencyReads.refresh())
   })
 
@@ -232,6 +246,15 @@
           >
             <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
           </Button>
+        {:else if serverId}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="MCP サーバーの一覧へ戻る"
+            onclick={() => show({ section: 'mcp' })}
+          >
+            <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
+          </Button>
         {:else}
           <Button
             variant="ghost"
@@ -266,6 +289,15 @@
             />
           {:else if section === 'credentials' && open}
             <CredentialsPanel {session} {registrationId} onsettled={credentialSettled} />
+          {:else if serverId && open}
+            {#key serverId}
+              <McpServerDetail {serverId} onchanged={mcpSettled} />
+            {/key}
+          {:else if section === 'mcp' && open}
+            <McpPanel
+              onchanged={mcpSettled}
+              onopen={(id) => show({ section: 'mcp', serverId: id })}
+            />
           {:else if section === 'usage'}
             <UsagePanel visible={open} />
           {:else if section === 'audit'}

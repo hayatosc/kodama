@@ -1,7 +1,10 @@
 # MCP client v1
 
-`packages/agents` implements the agents-side MCP client; paths below are relative to that package. It does not expose a public HTTP endpoint,
-implement a UI Worker, or connect to external chat systems. All verification uses local fixtures.
+`packages/agents` implements the agents-side MCP client; paths below are relative to that package unless
+noted otherwise. It does not expose a public HTTP endpoint or connect to external chat systems.
+`packages/ui` implements the authenticated operator UI routes (`/oauth/mcp-client.json`,
+`/auth/mcp/connect`, `/auth/mcp/callback`, `/auth/mcp/result`) and the `#settings/mcp` catalog and
+OAuth management views over `AgentService`. All automated verification uses local fixtures.
 
 ## Authority and catalog
 
@@ -124,10 +127,12 @@ methods mean Basic, not public access (RFC 8414 §2). A new registration respons
 Providers that register a public client must explicitly return `none`; existing registrations
 are not rewritten.
 
-The future UI Worker must authenticate the installation operator through Access, verifying JWT
-signatures, issuer, audience, and its access policy; protect initiation with origin/CSRF checks; and
-maintain a Secure, HttpOnly, SameSite=Lax browser-binding cookie. It calls
-`AgentService.mcpAuth(input)` over its service binding, without passing a user identity:
+The `packages/ui` Worker authenticates the installation operator through Access, verifying JWT
+signatures, issuer, audience, and its access policy; protects initiation with origin/CSRF checks; and
+maintains a Secure, HttpOnly, SameSite=Lax browser-binding cookie (with only public `GET`/`HEAD`
+`/oauth/mcp-client.json` exempted from Access so external authorization servers can fetch the client
+metadata document). It calls `AgentService.mcpAuth(input)` over its service binding, without passing
+a user identity:
 
 - `metadata`: return the fixed public client document.
 - `client`: save `serverId`, `client` (issuer, clientId, method, redirectUri,
@@ -155,10 +160,14 @@ whenever present. The normal UI operations reject loopback overrides.
 Discovery supports protected-resource metadata, RFC 8414 and OIDC metadata, exact issuer pinning,
 preregistration, metadata-document clients, and explicit dynamic registration. Authorization Code
 uses PKCE S256 and a ten-minute state transaction. Browser, registration revision,
-issuer, client, resource, scope, and redirect URI are bound to the transaction. The UI must display
-the consent summary before navigating and must never log callback codes or state. Its callback
-must use `Cache-Control: no-store` and `Referrer-Policy: no-referrer` and redirect to a fixed result
-page without external content. These UI routes are intentionally not implemented in this package.
+issuer, client, resource, scope, and redirect URI are bound to the transaction. During `initialize`
+and `discover`, valid raster server icons (`PNG`, `JPEG`, or `WebP` `<= 64 KiB` from same-origin
+`https:` or `data:` `serverInfo.icons` entries with `redirect: 'error'` and magic-byte validation)
+are normalized to canonical base64 data URIs in `mcp_servers.icon_data_url` and cleared if the
+server endpoint changes. The `#settings/mcp` Web UI launches a modal OAuth dialog first, opens the
+external consent page in a centered popup, detects completion over `BroadcastChannel` (`cache: no-store`,
+`Referrer-Policy: no-referrer`), and automatically syncs enabled tools across all active working
+agents. These UI routes and settings screens live in `packages/ui`, not in `packages/agents`.
 
 MCP tokens, client secrets, initial registration tokens, and verifiers extend the existing encrypted
 vault under a separate MCP purpose. They never enter provider credential references. Refresh uses

@@ -101,6 +101,8 @@ export interface AgentServiceRpc {
   audit(query: AuditQuery): Promise<AuditPage>
   consistencyReport(): Promise<ConsistencyReport | undefined>
   checkConsistency(): Promise<ConsistencyReport>
+  mcpManage(input: unknown): Promise<unknown>
+  mcpAuth(input: unknown): Promise<unknown>
 }
 
 /** The UI Worker's bindings and variables (wrangler.jsonc). It holds no D1 and no secret. */

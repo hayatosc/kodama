@@ -36,6 +36,7 @@ export function mcpEndpoint(input: string): string {
 interface McpSession {
   endpoint: string
   sessionId?: string
+  serverIcons?: readonly unknown[]
   nextId: number
   stale: boolean
   bytes: number
@@ -92,6 +93,9 @@ export async function openMcpSession(
       !result.capabilities.tools
     )
       throw new Error('mcp_protocol_unsupported')
+    if (isRecord(result.serverInfo) && Array.isArray(result.serverInfo.icons)) {
+      session.serverIcons = result.serverInfo.icons
+    }
     // Server instructions are deliberately not adopted as instructions or permissions.
     await mcpRequest(
       session,

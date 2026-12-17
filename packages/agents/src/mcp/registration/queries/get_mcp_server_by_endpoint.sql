@@ -10,6 +10,7 @@ SELECT
   inspected_at AS inspectedAt,
   inspection_error AS inspectionError,
   stale,
+  icon_data_url AS iconDataUrl,
   created_at AS createdAt,
   updated_at AS updatedAt
 FROM mcp_servers

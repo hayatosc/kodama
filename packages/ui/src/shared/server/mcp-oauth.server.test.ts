@@ -1,0 +1,250 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
+import {
+  consumeMcpPendingServerCookie,
+  ensureMcpBrowserNonce,
+  handleMcpOAuthCallback,
+  isPublicMcpMetadataRequest,
+  readMcpBrowserNonce,
+  requireSameOrigin,
+  setMcpPendingServerCookie,
+} from './mcp-oauth.server.js'
+import type { Cookies } from '@sveltejs/kit'
+
+const NONCE = 'a'.repeat(43)
+const STATE = 'b'.repeat(43)
+const CREDENTIAL_ID = '019abf00-0000-7000-8000-000000000020'
+const REQUEST_ID = '019abf00-0000-7000-8000-000000000030'
+
+function mockCookies(initial: Record<string, string> = {}) {
+  const store = new Map(Object.entries(initial))
+  const calls: { name: string; value: string; opts: unknown }[] = []
+  const cookies: Cookies = {
+    get: (name) => store.get(name),
+    getAll: () => [...store.entries()].map(([name, value]) => ({ name, value })),
+    set: (name, value, opts) => {
+      store.set(name, value)
+      calls.push({ name, value, opts })
+    },
+    delete: (name) => {
+      store.delete(name)
+    },
+    parse: (str) => {
+      const pair = str.split(';', 1)[0] ?? ''
+      const eq = pair.indexOf('=')
+      return eq >= 0
+        ? { name: pair.slice(0, eq).trim(), value: pair.slice(eq + 1) }
+        : { name: pair.trim(), value: undefined }
+    },
+    serialize: (name, value) => `${name}=${value}`,
+  }
+  return { cookies, calls }
+}
+
+describe('isPublicMcpMetadataRequest', () => {
+  it('allows only GET and HEAD on /oauth/mcp-client.json', () => {
+    const url = new URL('https://kodama.example.com/oauth/mcp-client.json')
+    expect(isPublicMcpMetadataRequest(new Request(url, { method: 'GET' }), url)).toBe(true)
+    expect(isPublicMcpMetadataRequest(new Request(url, { method: 'HEAD' }), url)).toBe(true)
+    expect(isPublicMcpMetadataRequest(new Request(url, { method: 'POST' }), url)).toBe(false)
+    const other = new URL('https://kodama.example.com/auth/mcp/callback')
+    expect(isPublicMcpMetadataRequest(new Request(other, { method: 'GET' }), other)).toBe(false)
+  })
+})
+
+describe('requireSameOrigin', () => {
+  const target = new URL('https://kodama.example.com/_app/remote/foo')
+
+  it('accepts exact same-origin requests', () => {
+    const request = new Request(target, {
+      method: 'POST',
+      headers: {
+        origin: 'https://kodama.example.com',
+        'sec-fetch-site': 'same-origin',
+      },
+    })
+    expect(() => requireSameOrigin(request, target)).not.toThrow()
+  })
+
+  it('rejects missing, null, prefixed, cross-site, or cross-origin requests', () => {
+    const badHeaders: Record<string, string>[] = [
+      {},
+      { origin: 'null' },
+      { origin: 'https://kodama.example.com.attacker.test' },
+      { origin: 'http://kodama.example.com' },
+      { origin: 'https://sub.kodama.example.com' },
+      { origin: 'https://kodama.example.com', 'sec-fetch-site': 'cross-site' },
+      { origin: 'https://kodama.example.com', 'sec-fetch-site': 'same-site' },
+    ]
+    for (const headers of badHeaders) {
+      const request = new Request(target, { method: 'POST', headers })
+      expect(() => requireSameOrigin(request, target)).toThrow()
+    }
+  })
+})
+
+describe('browser-binding cookies', () => {
+  it('uses __Host- Secure HttpOnly SameSite=Lax cookie on HTTPS', () => {
+    const { cookies, calls } = mockCookies()
+    const url = new URL('https://kodama.example.com/settings')
+    const nonce = ensureMcpBrowserNonce(cookies, url, false)
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{32,256}$/)
+    expect(calls[0]).toEqual({
+      name: '__Host-kodama_mcp_oauth',
+      value: nonce,
+      opts: {
+        path: '/',
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        maxAge: 600,
+      },
+    })
+    expect(readMcpBrowserNonce(cookies, url, false)).toBe(nonce)
+  })
+
+  it('uses non-__Host dev cookie only when isDev is true on HTTP and refuses HTTP outside dev', () => {
+    const { cookies, calls } = mockCookies()
+    const httpUrl = new URL('http://127.0.0.1:5173/')
+    expect(() => ensureMcpBrowserNonce(cookies, httpUrl, false)).toThrow()
+    const nonce = ensureMcpBrowserNonce(cookies, httpUrl, true)
+    expect(calls[0]).toMatchObject({
+      name: 'kodama_mcp_oauth',
+      value: nonce,
+      opts: { httpOnly: true, secure: false, sameSite: 'lax', path: '/', maxAge: 600 },
+    })
+    expect(readMcpBrowserNonce(cookies, httpUrl, true)).toBe(nonce)
+    expect(readMcpBrowserNonce(cookies, httpUrl, false)).toBeUndefined()
+  })
+
+  it('reuses a valid existing nonce and rejects malformed cookie values', () => {
+    const url = new URL('https://kodama.example.com/')
+    const existing = mockCookies({ '__Host-kodama_mcp_oauth': NONCE })
+    expect(ensureMcpBrowserNonce(existing.cookies, url, false)).toBe(NONCE)
+    const bad = mockCookies({ '__Host-kodama_mcp_oauth': 'short' })
+    expect(readMcpBrowserNonce(bad.cookies, url, false)).toBeUndefined()
+    expect(ensureMcpBrowserNonce(bad.cookies, url, false)).not.toBe('short')
+  })
+})
+
+describe('handleMcpOAuthCallback', () => {
+  it('forwards exact iss without substituting one and returns closed result with no-store headers', async () => {
+    const complete = vi.fn(async () => ({
+      status: 'completed',
+      requestId: REQUEST_ID,
+      credentialId: CREDENTIAL_ID,
+      expiryKnown: true,
+      discovery: 'discovered',
+    }))
+    const result = await handleMcpOAuthCallback({
+      url: new URL(
+        `https://kodama.example.com/auth/mcp/callback?code=auth-code&state=${STATE}&iss=${encodeURIComponent('https://auth.example.com')}`,
+      ),
+      browserNonce: NONCE,
+      complete,
+    })
+    expect(complete).toHaveBeenCalledWith({
+      operation: 'complete',
+      state: STATE,
+      browserNonce: NONCE,
+      code: 'auth-code',
+      issuer: 'https://auth.example.com',
+    })
+    expect(result).toEqual({
+      search: '?outcome=completed&discovery=discovered',
+      location: '/auth/mcp/result?outcome=completed&discovery=discovered',
+      headers: {
+        'cache-control': 'no-store',
+        'referrer-policy': 'no-referrer',
+        'x-content-type-options': 'nosniff',
+      },
+    })
+  })
+
+  it('omits issuer when iss parameter is absent instead of inventing one', async () => {
+    const complete = vi.fn(async () => {
+      throw new Error('mcp_auth_binding_changed')
+    })
+    const result = await handleMcpOAuthCallback({
+      url: new URL(`https://kodama.example.com/auth/mcp/callback?code=c&state=${STATE}`),
+      browserNonce: NONCE,
+      complete,
+    })
+    expect(complete).toHaveBeenCalledWith({
+      operation: 'complete',
+      state: STATE,
+      browserNonce: NONCE,
+      code: 'c',
+    })
+    expect(result.location).toBe('/auth/mcp/result?outcome=binding_changed')
+  })
+
+  it('handles denied callbacks and maps coded errors without leaking secrets', async () => {
+    const complete = vi.fn(async () => ({ status: 'denied' }))
+    const denied = await handleMcpOAuthCallback({
+      url: new URL(
+        `https://kodama.example.com/auth/mcp/callback?error=access_denied&state=${STATE}`,
+      ),
+      browserNonce: NONCE,
+      complete,
+    })
+    expect(complete).toHaveBeenCalledWith({
+      operation: 'complete',
+      state: STATE,
+      browserNonce: NONCE,
+      denied: true,
+    })
+    expect(denied.location).toBe('/auth/mcp/result?outcome=denied')
+
+    for (const [errCode, outcome] of [
+      ['mcp_auth_callback_invalid', 'invalid_callback'],
+      ['mcp_auth_callback_consumed', 'consumed'],
+      ['mcp_scope_changed', 'scope_changed'],
+      ['mcp_reauth_required', 'reauth_required'],
+      ['unexpected_boom', 'failed'],
+    ] as const) {
+      const res = await handleMcpOAuthCallback({
+        url: new URL(`https://kodama.example.com/auth/mcp/callback?code=c&state=${STATE}`),
+        browserNonce: NONCE,
+        complete: async () => {
+          throw new Error(errCode)
+        },
+      })
+      expect(res.location).toBe(`/auth/mcp/result?outcome=${outcome}`)
+    }
+  })
+
+  it('rejects missing cookie, duplicate parameters, or conflicting error+code before calling complete', async () => {
+    const complete = vi.fn()
+    for (const url of [
+      `https://kodama.example.com/auth/mcp/callback?code=c&state=${STATE}&state=${STATE}`,
+      `https://kodama.example.com/auth/mcp/callback?code=c&error=denied&state=${STATE}`,
+      `https://kodama.example.com/auth/mcp/callback?state=${STATE}`,
+      `https://kodama.example.com/auth/mcp/callback?code=c&state=short`,
+    ]) {
+      const res = await handleMcpOAuthCallback({
+        url: new URL(url),
+        browserNonce: NONCE,
+        complete,
+      })
+      expect(res.location).toBe('/auth/mcp/result?outcome=invalid_callback')
+    }
+    const missingCookie = await handleMcpOAuthCallback({
+      url: new URL(`https://kodama.example.com/auth/mcp/callback?code=c&state=${STATE}`),
+      browserNonce: undefined,
+      complete,
+    })
+    expect(missingCookie.location).toBe('/auth/mcp/result?outcome=invalid_callback')
+    expect(complete).not.toHaveBeenCalled()
+  })
+})
+
+describe('pending server cookie', () => {
+  it('persists and consumes a valid UUID server ID cleanly', () => {
+    const { cookies } = mockCookies()
+    const serverId = '019abf00-0000-7000-8000-000000000010'
+    const url = new URL('https://kodama.example.com/settings')
+    setMcpPendingServerCookie(cookies, serverId, url, false)
+    expect(consumeMcpPendingServerCookie(cookies, url, false)).toBe(serverId)
+    expect(consumeMcpPendingServerCookie(cookies, url, false)).toBeUndefined()
+  })
+})
