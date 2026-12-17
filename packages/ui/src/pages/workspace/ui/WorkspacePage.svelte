@@ -6,6 +6,7 @@
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
+  import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
   import { reasonOf } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
@@ -351,6 +352,15 @@
     reloads.reload(agentId)
   }
 
+  async function agentChanged(agentId: string): Promise<void> {
+    await Promise.all([registryReads.refresh(), refreshAgentReads(agentId)])
+    if (agentId === currentAgentId) {
+      void detailReads.refresh(agentId)
+      if (approvals) void readAgain(approvals)
+      if (operations) void readAgain(operations)
+    }
+  }
+
   async function openSettings(route: SettingsRoute = {}): Promise<void> {
     await Promise.all(Array.from(editors.values(), (editor) => editor.settle()))
     const hash = settingsHash(route)
@@ -413,6 +423,7 @@
         ...(agentPermissions && { agentPermissions }),
       })
       if (page) void readAgain(page)
+      void registryReads.refresh()
       if (result.state === 'expired') toast('期限切れのため操作は反映されませんでした')
       else if (result.state !== (decision === 'approve' ? 'approved' : 'denied'))
         toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
@@ -551,6 +562,8 @@
     flights={live.flights}
     onland={live.land}
     onsettings={() => void openSettings()}
+    agentSummaries={summaries}
+    onagentchanged={agentChanged}
   >
     {#if currentAgentId}
       <Transcript

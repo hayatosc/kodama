@@ -34,14 +34,12 @@ import { HISTORY_PAGE } from '../model/admin.js'
 import {
   CallbackInput,
   ConfigComment,
-  DisplayName,
   LoginOption,
   Provider,
   Secret,
   SettingsJson,
-  Slug,
 } from '../model/inputs.js'
-import type { AgentSummary, UsageQuery } from '@kodama/agents/protocol'
+import type { UsageQuery } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
 const ServerId = v.pipe(v.string(), v.uuid())
@@ -61,73 +59,10 @@ async function attempt<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-export const adminAgents = query(() => attempt(() => agentService().listAgents()))
-
-export const agentConfig = query(AgentId, (agentId) =>
-  attempt(async () => {
-    const rpc = agentService()
-    const agent = await rpc.getAgent(agentId)
-    const removed = agent.status === 'deleting' || agent.status === 'deleted'
-    const [config, history] = removed
-      ? [undefined, []]
-      : await Promise.all([
-          rpc.getConfig(agentId),
-          rpc.configHistory(agentId, { limit: HISTORY_PAGE }),
-        ])
-    return { agent, config, history }
-  }),
-)
-
 export const configHistoryPage = query(
   v.object({ agentId: AgentId, before: v.pipe(v.number(), v.integer(), v.minValue(2)) }),
   ({ agentId, before }) =>
     attempt(() => agentService().configHistory(agentId, { before, limit: HISTORY_PAGE })),
-)
-
-export const renameAgent = command(
-  v.object({
-    agentId: AgentId,
-    displayName: v.optional(DisplayName),
-    slug: v.optional(v.union([Slug, v.literal('')])),
-  }),
-  async ({ agentId, displayName, slug }) => {
-    return attempt(() =>
-      agentService().renameAgent(agentId, {
-        ...(displayName === undefined ? {} : { displayName }),
-        ...(slug === undefined ? {} : { slug: slug === '' ? null : slug }),
-      }),
-    )
-  },
-)
-
-const LifecycleAction = v.picklist(['pause', 'resume', 'archive', 'restore', 'delete'])
-
-export const moveAgent = command(
-  v.object({ agentId: AgentId, action: LifecycleAction }),
-  async ({ agentId, action }) => {
-    const rpc = agentService()
-    return attempt(async () => {
-      let result: AgentSummary
-      switch (action) {
-        case 'pause':
-          result = await rpc.pauseAgent(agentId)
-          break
-        case 'resume':
-          result = await rpc.resumeAgent(agentId)
-          break
-        case 'archive':
-          result = await rpc.archiveAgent(agentId)
-          break
-        case 'restore':
-          result = await rpc.restoreAgent(agentId)
-          break
-        case 'delete':
-          result = await rpc.deleteAgent(agentId)
-          break
-      }
-      return result
-    })
-  },
 )
 
 export const writeConfig = command(

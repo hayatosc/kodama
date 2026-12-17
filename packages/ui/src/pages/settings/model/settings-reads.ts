@@ -1,7 +1,10 @@
+import {
+  agentDetailReads,
+  agentRegistryReads,
+  refreshAgentReads,
+} from '#features/manage-agent/model/reads.js'
 import { createQueryRefresh } from '#shared/api/query-refresh.js'
 import {
-  adminAgents,
-  agentConfig,
   audit,
   consistency,
   credentials,
@@ -9,8 +12,8 @@ import {
   mcpServerDetail,
 } from '../api/settings.remote.js'
 
-export const registryReads = createQueryRefresh<void>(adminAgents)
-export const configReads = createQueryRefresh(agentConfig)
+export const registryReads = agentRegistryReads
+export const configReads = agentDetailReads
 export const credentialReads = createQueryRefresh<void>(credentials)
 export const mcpCatalogReads = createQueryRefresh<void>(mcpCatalog)
 export const mcpDetailReads = createQueryRefresh(mcpServerDetail)
@@ -18,5 +21,5 @@ export const consistencyReads = createQueryRefresh<void>(consistency)
 export const firstAuditReads = createQueryRefresh<void>(() => audit({}))
 
 export async function readChangedAgent(agentId: string): Promise<void> {
-  await Promise.all([registryReads.refresh(), configReads.refresh(agentId)])
+  await refreshAgentReads(agentId)
 }

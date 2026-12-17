@@ -117,12 +117,14 @@
           で接続してください。
         </Empty.Description>
         <Empty.Content>
-          <Button type="button" onclick={openNewConnect}>MCP サーバーを接続</Button>
+          <Button type="button" aria-label="最初の MCP サーバーを接続" onclick={openNewConnect}>
+            MCP サーバーを接続
+          </Button>
         </Empty.Content>
       </Empty.Root>
     {:else}
-      <Table.Root label="登録済みの MCP サーバー">
-        <Table.Header>
+      <Table.Root label="登録済みの MCP サーバー" class="@max-sm:block">
+        <Table.Header class="@max-sm:hidden">
           <Table.Row>
             <Table.Head>サーバー</Table.Head>
             <Table.Head>接続</Table.Head>
@@ -130,11 +132,11 @@
             <Table.Head class="text-end">操作</Table.Head>
           </Table.Row>
         </Table.Header>
-        <Table.Body>
+        <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-3">
           {#each servers as server (server.serverId)}
             {@const summary = summaries[server.serverId]}
-            <Table.Row>
-              <Table.Cell>
+            <Table.Row class="@max-sm:block @max-sm:rounded-xl @max-sm:border @max-sm:p-4">
+              <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0">
                 <div class="flex min-w-0 items-center gap-3">
                   <McpServerIcon
                     name={server.name}
@@ -154,7 +156,8 @@
                   </div>
                 </div>
               </Table.Cell>
-              <Table.Cell>
+              <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2">
+                <span class="hidden text-xs text-muted-foreground @max-sm:block">接続</span>
                 <div class="flex flex-wrap items-center gap-1.5">
                   {#if summary?.authStatus === 'connected'}
                     <Badge variant="live">接続済み</Badge>
@@ -168,7 +171,8 @@
                   </Badge>
                 </div>
               </Table.Cell>
-              <Table.Cell>
+              <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1">
+                <span class="hidden text-xs text-muted-foreground @max-sm:block">ツール</span>
                 {#if server.inspectionError}
                   <Badge variant="destructive">検閲エラー</Badge>
                 {:else if server.inspectedAt === null}
@@ -179,8 +183,10 @@
                   </span>
                 {/if}
               </Table.Cell>
-              <Table.Cell class="text-end">
-                <div class="flex flex-wrap justify-end gap-1.5">
+              <Table.Cell
+                class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-3 @max-sm:text-start"
+              >
+                <div class="flex flex-wrap justify-end gap-1.5 @max-sm:justify-start">
                   {#if summary?.authStatus !== 'connected'}
                     <Button
                       type="button"

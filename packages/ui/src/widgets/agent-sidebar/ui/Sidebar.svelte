@@ -1,7 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { Settings } from '@lucide/svelte'
+  import { EllipsisVertical, Settings, X } from '@lucide/svelte'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
+  import { AgentMenu } from '#features/manage-agent/index.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -12,6 +13,7 @@
     sortAgents,
     type SidebarAgent,
   } from '../model/sidebar.js'
+  import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
     agents,
@@ -21,6 +23,9 @@
     linkAgents = false,
     onselect,
     onsettings,
+    onclose,
+    summaries,
+    onchanged,
     mobile = false,
     now = new Date(),
     class: className,
@@ -32,10 +37,33 @@
     linkAgents?: boolean
     onselect?: (agentId: string) => void
     onsettings?: () => void
+    onclose?: () => void
+    summaries?: readonly AgentSummary[]
+    onchanged?: (agentId: string) => Promise<void>
     mobile?: boolean
     now?: Date
     class?: string
   } = $props()
+
+  let menu: { agentId: string; x: number; y: number } | null = $state(null)
+
+  function canManage(agentId: string): boolean {
+    if (!summaries || !onchanged) return false
+    return summaries.some((agent) => agent.agentId === agentId && agent.kind === 'working')
+  }
+
+  function openContext(event: MouseEvent, agentId: string): void {
+    if (!canManage(agentId)) return
+    event.preventDefault()
+    menu = { agentId, x: event.clientX, y: event.clientY }
+  }
+
+  function openMenuAt(event: MouseEvent, agentId: string): void {
+    const button = event.currentTarget
+    if (!(button instanceof HTMLElement)) return
+    const rect = button.getBoundingClientRect()
+    menu = { agentId, x: rect.left, y: rect.bottom + 4 }
+  }
 
   const main = $derived(
     agents.find((agent) => agent.kind === 'working' && agent.agentId === mainAgentId),
@@ -81,10 +109,22 @@
       >
         <Settings aria-hidden="true" strokeWidth={1.75} />
       </Button>
+      {#if onclose}
+        <Button
+          variant="secondary"
+          size="icon-sm"
+          class="rounded-full bg-background"
+          aria-label="閉じる"
+          onclick={onclose}
+        >
+          <X aria-hidden="true" strokeWidth={1.75} />
+        </Button>
+      {/if}
     </div>
   {/if}
 
   {#if main}
+    {@const manageable = canManage(main.agentId)}
     {#snippet mainBody()}
       <AgentAvatar {...main.avatar} size={56} />
       <span class="min-w-0 flex-1">
@@ -115,33 +155,51 @@
       </span>
     {/snippet}
 
-    {#if linkAgents}
-      <a
-        href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(main.agentId) })}
-        aria-current={main.agentId === currentAgentId ? 'true' : undefined}
-        data-agent-id={main.agentId}
-        class={cn(rowLink, 'mb-1')}
-        onclick={(event) => selectFromLink(event, main.agentId)}
-      >
-        {@render mainBody()}
-      </a>
-    {:else}
-      <button
-        type="button"
-        aria-current={main.agentId === currentAgentId ? 'true' : undefined}
-        data-agent-id={main.agentId}
-        class={cn(rowLink, 'mb-1')}
-        onclick={() => onselect?.(main.agentId)}
-      >
-        {@render mainBody()}
-      </button>
-    {/if}
+    <div class="relative mb-1">
+      {#if linkAgents}
+        <a
+          href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(main.agentId) })}
+          aria-current={main.agentId === currentAgentId ? 'true' : undefined}
+          data-agent-id={main.agentId}
+          class={cn(rowLink, manageable && 'pe-10')}
+          onclick={(event) => selectFromLink(event, main.agentId)}
+          oncontextmenu={(event) => openContext(event, main.agentId)}
+        >
+          {@render mainBody()}
+        </a>
+      {:else}
+        <button
+          type="button"
+          aria-current={main.agentId === currentAgentId ? 'true' : undefined}
+          data-agent-id={main.agentId}
+          class={cn(rowLink, manageable && 'pe-10')}
+          onclick={() => onselect?.(main.agentId)}
+          oncontextmenu={(event) => openContext(event, main.agentId)}
+        >
+          {@render mainBody()}
+        </button>
+      {/if}
+      {#if manageable}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="absolute inset-e-1.5 top-1/2 -translate-y-1/2 rounded-full"
+          aria-label={`${main.displayName} の操作`}
+          aria-haspopup="menu"
+          aria-expanded={menu?.agentId === main.agentId}
+          onclick={(event) => openMenuAt(event, main.agentId)}
+        >
+          <EllipsisVertical aria-hidden="true" strokeWidth={1.75} />
+        </Button>
+      {/if}
+    </div>
   {/if}
 
   {#snippet section(heading: string, list: readonly SidebarAgent[], dedicated: boolean)}
     <h2 class="px-3 pt-3 pb-1 text-xs font-normal text-muted-foreground">{heading}</h2>
     <ul class="flex flex-col gap-1">
       {#each list as agent (agent.agentId)}
+        {@const manageable = canManage(agent.agentId)}
         {#snippet agentBody()}
           <AgentAvatar {...agent.avatar} size={mobile ? 40 : 36} badge={!dedicated} />
           <span class="min-w-0 flex-1">
@@ -168,13 +226,13 @@
           </span>
         {/snippet}
 
-        <li>
+        <li class="relative" oncontextmenu={(event) => openContext(event, agent.agentId)}>
           {#if linkAgents}
             <a
               href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(agent.agentId) })}
               aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
               data-agent-id={agent.agentId}
-              class={rowLink}
+              class={cn(rowLink, manageable && 'pe-10')}
               onclick={(event) => selectFromLink(event, agent.agentId)}
             >
               {@render agentBody()}
@@ -184,11 +242,24 @@
               type="button"
               aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
               data-agent-id={agent.agentId}
-              class={rowLink}
+              class={cn(rowLink, manageable && 'pe-10')}
               onclick={() => onselect?.(agent.agentId)}
             >
               {@render agentBody()}
             </button>
+          {/if}
+          {#if manageable}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="absolute inset-e-1.5 top-1/2 -translate-y-1/2 rounded-full"
+              aria-label={`${agent.displayName} の操作`}
+              aria-haspopup="menu"
+              aria-expanded={menu?.agentId === agent.agentId}
+              onclick={(event) => openMenuAt(event, agent.agentId)}
+            >
+              <EllipsisVertical aria-hidden="true" strokeWidth={1.75} />
+            </Button>
           {/if}
         </li>
       {/each}
@@ -216,5 +287,9 @@
         <Settings aria-hidden="true" strokeWidth={1.75} />
       </Button>
     </div>
+  {/if}
+
+  {#if summaries && onchanged}
+    <AgentMenu {menu} agents={summaries} onclose={() => (menu = null)} {onchanged} />
   {/if}
 </nav>

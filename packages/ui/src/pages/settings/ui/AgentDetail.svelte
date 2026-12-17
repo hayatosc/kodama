@@ -1,5 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import {
+    adminAgents,
+    agentConfig,
+    renameAgent,
+  } from '#features/manage-agent/api/agent-management.remote.js'
+  import { reportMove } from '#features/manage-agent/index.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
@@ -12,14 +18,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
-  import {
-    adminAgents,
-    agentConfig,
-    configHistoryPage,
-    renameAgent,
-    rollbackConfig,
-    writeConfig,
-  } from '../api/settings.remote.js'
+  import { configHistoryPage, rollbackConfig, writeConfig } from '../api/settings.remote.js'
   import {
     LIFECYCLE_WORDS,
     MOVE_CONFIRMATION,
@@ -42,7 +41,6 @@
     SLUG_MAX_LENGTH,
     Slug,
   } from '../model/inputs.js'
-  import { reportMove } from '../model/lifecycle.js'
   import { configReads, readChangedAgent } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { createConfigDrafts } from '../model/config-drafts.svelte.js'
@@ -421,8 +419,8 @@
           </div>
         </Callout.Root>
       {/if}
-      <Table.Root label="バージョン履歴">
-        <Table.Header>
+      <Table.Root label="バージョン履歴" class="@max-sm:block">
+        <Table.Header class="@max-sm:hidden">
           <Table.Row>
             <Table.Head class="text-end">バージョン</Table.Head>
             <Table.Head>日時</Table.Head>
@@ -431,18 +429,36 @@
             <Table.Head class="text-end">戻す</Table.Head>
           </Table.Row>
         </Table.Header>
-        <Table.Body>
+        <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-3">
           {#each versions as version (version.version)}
-            <Table.Row>
-              <Table.Cell class="text-end tabular-nums">{version.version}</Table.Cell>
-              <Table.Cell class="whitespace-nowrap tabular-nums"
-                >{formatTime(version.createdAt)}</Table.Cell
+            <Table.Row class="@max-sm:block @max-sm:rounded-xl @max-sm:border @max-sm:p-4">
+              <Table.Cell
+                class="text-end tabular-nums @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:text-start"
               >
-              <Table.Cell class="whitespace-nowrap"
-                >{version.source === 'operator' ? '手動' : 'システム'}</Table.Cell
+                <span class="hidden text-xs text-muted-foreground @max-sm:block">バージョン</span>
+                {version.version}
+              </Table.Cell>
+              <Table.Cell
+                class="whitespace-nowrap tabular-nums @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
               >
-              <Table.Cell class="min-w-48">{version.comment ?? ''}</Table.Cell>
-              <Table.Cell class="text-end">
+                <span class="hidden text-xs text-muted-foreground @max-sm:block">日時</span>
+                {formatTime(version.createdAt)}
+              </Table.Cell>
+              <Table.Cell
+                class="whitespace-nowrap @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
+              >
+                <span class="hidden text-xs text-muted-foreground @max-sm:block">変更元</span>
+                {version.source === 'operator' ? '手動' : 'システム'}
+              </Table.Cell>
+              <Table.Cell
+                class="min-w-48 @max-sm:block @max-sm:min-w-0 @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
+              >
+                <span class="hidden text-xs text-muted-foreground @max-sm:block">メモ</span>
+                {version.comment ?? ''}
+              </Table.Cell>
+              <Table.Cell
+                class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2 @max-sm:text-start"
+              >
                 {#if version.version !== config.version}
                   <Button
                     size="sm"

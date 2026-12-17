@@ -1,6 +1,7 @@
 <script lang="ts">
   import { KeyRound, Search } from '@lucide/svelte'
   import { tick } from 'svelte'
+  import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { reasonOf } from '#shared/api/failure.js'
   import { cn } from '#shared/lib/utils.js'
   import { issueOf } from '#shared/lib/validation.js'
@@ -14,7 +15,6 @@
   import * as Table from '#shared/ui/table/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
-    adminAgents,
     credentials,
     probeCredential,
     providerCatalog,
@@ -279,7 +279,7 @@
       </div>
     </Field.Root>
     <div
-      class="flex min-w-0 flex-wrap gap-1 rounded-lg bg-muted p-1"
+      class="grid w-full grid-cols-2 gap-1 rounded-lg bg-muted p-1 sm:flex sm:w-fit sm:flex-wrap"
       role="group"
       aria-label="プロバイダーの絞り込み"
     >
@@ -500,8 +500,8 @@
     />
   {/if}
 
-  <Table.Root label="登録済みの認証情報">
-    <Table.Header>
+  <Table.Root label="登録済みの認証情報" class="@max-sm:block">
+    <Table.Header class="@max-sm:hidden">
       <Table.Row>
         <Table.Head>提供元</Table.Head>
         <Table.Head>状態</Table.Head>
@@ -510,10 +510,10 @@
         <Table.Head class="text-end">失効</Table.Head>
       </Table.Row>
     </Table.Header>
-    <Table.Body>
+    <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-3">
       {#each current as credential (credential.credentialId)}
-        <Table.Row>
-          <Table.Cell>
+        <Table.Row class="@max-sm:block @max-sm:rounded-xl @max-sm:border @max-sm:p-4">
+          <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0">
             <div class="flex items-center gap-2 font-semibold">
               <KeyRound class="size-4 text-muted-foreground" aria-hidden="true" />
               {credential.provider}
@@ -522,7 +522,8 @@
               {formatTime(credential.createdAt)} に登録
             </div>
           </Table.Cell>
-          <Table.Cell>
+          <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2">
+            <span class="hidden text-xs text-muted-foreground @max-sm:block">状態</span>
             <Badge variant={credential.status === 'active' ? 'live' : 'destructive'}>
               {CREDENTIAL_STATUS_WORDS[credential.status]}
             </Badge>
@@ -532,13 +533,21 @@
               </div>
             {/if}
           </Table.Cell>
-          <Table.Cell class="whitespace-nowrap tabular-nums"
-            >{formatTime(credential.lastUsedAt)}</Table.Cell
+          <Table.Cell
+            class="whitespace-nowrap tabular-nums @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2"
           >
-          <Table.Cell class="whitespace-nowrap tabular-nums"
-            >{formatTime(credential.expiresAt)}</Table.Cell
+            <span class="hidden text-xs text-muted-foreground @max-sm:block">最後の利用</span>
+            {formatTime(credential.lastUsedAt)}
+          </Table.Cell>
+          <Table.Cell
+            class="whitespace-nowrap tabular-nums @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
           >
-          <Table.Cell class="text-end">
+            <span class="hidden text-xs text-muted-foreground @max-sm:block">有効期限</span>
+            {formatTime(credential.expiresAt)}
+          </Table.Cell>
+          <Table.Cell
+            class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-3 @max-sm:text-start"
+          >
             <AlertDialog.Root
               bind:open={
                 () => review.credentialId === credential.credentialId,

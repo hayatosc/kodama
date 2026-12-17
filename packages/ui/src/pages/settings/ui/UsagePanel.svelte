@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -7,7 +8,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, readUsagePage, usage } from '../api/settings.remote.js'
+  import { readUsagePage, usage } from '../api/settings.remote.js'
   import {
     defaultUsageRange,
     formatTime,
@@ -122,8 +123,8 @@
   {/if}
 
   {#if validRange}
-    <Table.Root label="使用量の集計">
-      <Table.Header>
+    <Table.Root label="使用量の集計" class="@max-sm:block">
+      <Table.Header class="@max-sm:hidden">
         <Table.Row>
           <Table.Head>区分</Table.Head>
           <Table.Head class="text-end">呼び出し</Table.Head>
@@ -134,33 +135,68 @@
           <Table.Head class="text-end">不明</Table.Head>
         </Table.Row>
       </Table.Header>
-      <Table.Body>
+      <Table.Body class="@max-sm:block">
         {#each pages as page, index (index)}
           {#each page?.groups ?? [] as group (group.key)}
-            <Table.Row>
-              <Table.Cell class="whitespace-nowrap">{usageLabel(group, names)}</Table.Cell>
-              <Table.Cell class="text-end whitespace-nowrap tabular-nums"
-                >{count.format(group.attempts)}</Table.Cell
+            <Table.Row
+              class="@max-sm:mb-3 @max-sm:grid @max-sm:grid-cols-2 @max-sm:gap-x-3 @max-sm:gap-y-2 @max-sm:rounded-xl @max-sm:border @max-sm:p-3 @max-sm:hover:bg-transparent"
+            >
+              <Table.Cell
+                class="whitespace-nowrap @max-sm:col-span-2 @max-sm:border-0 @max-sm:p-0 @max-sm:font-semibold @max-sm:whitespace-normal"
+                >{usageLabel(group, names)}</Table.Cell
               >
-              <Table.Cell class="text-end whitespace-nowrap tabular-nums"
-                >{count.format(group.failed)}</Table.Cell
+              <Table.Cell
+                class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
               >
-              <Table.Cell class="text-end whitespace-nowrap tabular-nums">
-                {usageAmount(
-                  group,
-                  (totals) => totals.totalTokens,
-                  (value) => count.format(value),
-                )}
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
+                  >呼び出し</span
+                ><span>{count.format(group.attempts)}</span>
               </Table.Cell>
-              <Table.Cell class="text-end whitespace-nowrap tabular-nums">
-                {usageAmount(group, (totals) => totals.payAsYouGoCatalogCostUsd, formatUsd)}
-              </Table.Cell>
-              <Table.Cell class="text-end whitespace-nowrap tabular-nums">
-                {usageAmount(group, (totals) => totals.subscriptionApiEquivalentUsd, formatUsd)}
-              </Table.Cell>
-              <Table.Cell class="text-end whitespace-nowrap tabular-nums"
-                >{count.format(group.unknown)}</Table.Cell
+              <Table.Cell
+                class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
               >
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
+                  >失敗</span
+                ><span>{count.format(group.failed)}</span>
+              </Table.Cell>
+              <Table.Cell
+                class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
+              >
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
+                  >トークン</span
+                ><span>
+                  {usageAmount(
+                    group,
+                    (totals) => totals.totalTokens,
+                    (value) => count.format(value),
+                  )}
+                </span>
+              </Table.Cell>
+              <Table.Cell
+                class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
+              >
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
+                  >従量課金</span
+                ><span>
+                  {usageAmount(group, (totals) => totals.payAsYouGoCatalogCostUsd, formatUsd)}
+                </span>
+              </Table.Cell>
+              <Table.Cell
+                class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
+              >
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
+                  >サブスクリプション換算</span
+                ><span>
+                  {usageAmount(group, (totals) => totals.subscriptionApiEquivalentUsd, formatUsd)}
+                </span>
+              </Table.Cell>
+              <Table.Cell
+                class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
+              >
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
+                  >不明</span
+                ><span>{count.format(group.unknown)}</span>
+              </Table.Cell>
             </Table.Row>
           {/each}
         {/each}

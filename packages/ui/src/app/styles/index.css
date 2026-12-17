@@ -10,6 +10,11 @@
 @import '@fontsource/geist-mono/600.css';
 @import '../../shared/styles/tokens.css' layer(base);
 
+/* kiso reserves a root scrollbar gutter; the workspace never scrolls the document. */
+html {
+  scrollbar-gutter: auto;
+}
+
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 @custom-variant anchored (@supports (position-area: block-end));
 @custom-variant unanchored (@supports not (position-area: block-end));

@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { adminAgents, audit, credentials } from '../api/settings.remote.js'
+  import { audit, credentials } from '../api/settings.remote.js'
   import { auditDetail, auditTarget, formatTime, namesOf } from '../model/admin.js'
   import { firstAuditReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
@@ -34,8 +35,8 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <Table.Root label="監査ログ">
-    <Table.Header>
+  <Table.Root label="監査ログ" class="@max-sm:block">
+    <Table.Header class="@max-sm:hidden">
       <Table.Row>
         <Table.Head>日時</Table.Head>
         <Table.Head>操作</Table.Head>
@@ -44,18 +45,42 @@
         <Table.Head>内容</Table.Head>
       </Table.Row>
     </Table.Header>
-    <Table.Body>
+    <Table.Body class="@max-sm:block">
       {#each pages as page, index (index)}
         {#each page.current?.entries ?? [] as entry (entry.seq)}
-          <Table.Row>
-            <Table.Cell class="whitespace-nowrap tabular-nums">{formatTime(entry.at)}</Table.Cell>
-            <Table.Cell class="mono-sm whitespace-nowrap">{entry.action}</Table.Cell>
-            <Table.Cell class="whitespace-nowrap">{auditTarget(entry, name)}</Table.Cell>
-            <Table.Cell class="whitespace-nowrap"
-              >{entry.source === 'operator' ? '手動' : 'システム'}</Table.Cell
+          <Table.Row
+            class="@max-sm:mb-3 @max-sm:flex @max-sm:flex-col @max-sm:gap-1 @max-sm:rounded-xl @max-sm:border @max-sm:p-3 @max-sm:hover:bg-transparent"
+          >
+            <Table.Cell
+              class="whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
+              ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
+                >日時</span
+              ><span>{formatTime(entry.at)}</span></Table.Cell
             >
-            <Table.Cell class="mono-xs min-w-64 break-all text-muted-foreground"
-              >{auditDetail(entry.detail, name)}</Table.Cell
+            <Table.Cell
+              class="mono-sm whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
+              ><span
+                class="hidden @max-sm:block @max-sm:font-sans @max-sm:text-xs @max-sm:text-muted-foreground"
+                >操作</span
+              ><span>{entry.action}</span></Table.Cell
+            >
+            <Table.Cell
+              class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
+              ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
+                >対象</span
+              ><span>{auditTarget(entry, name)}</span></Table.Cell
+            >
+            <Table.Cell
+              class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
+              ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
+                >変更元</span
+              ><span>{entry.source === 'operator' ? '手動' : 'システム'}</span></Table.Cell
+            >
+            <Table.Cell
+              class="mono-xs min-w-64 break-all text-muted-foreground @max-sm:flex @max-sm:min-w-0 @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:font-sans @max-sm:whitespace-normal"
+              ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
+                >内容</span
+              ><span class="mono-xs">{auditDetail(entry.detail, name)}</span></Table.Cell
             >
           </Table.Row>
         {/each}

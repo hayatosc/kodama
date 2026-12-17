@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
 import { toast } from '#shared/ui/toast/index.js'
 import { agentRows } from '#testing/settings.js'
-import { reportMove } from './lifecycle.js'
+import { reportMove, reportRename } from './lifecycle.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
 const reads = vi.hoisted<{
@@ -11,8 +11,10 @@ const reads = vi.hoisted<{
   registry: { current: [], error: false },
   detail: { current: {}, error: false },
 }))
-vi.mock('../api/settings.remote.js', () => ({
+const rename = vi.hoisted(() => vi.fn())
+vi.mock('#features/manage-agent/api/agent-management.remote.js', () => ({
   moveAgent: () => Promise.reject(new Error('lifecycle_error')),
+  renameAgent: rename,
   adminAgents: () => reads.registry,
   agentConfig: () => reads.detail,
 }))
@@ -20,6 +22,7 @@ vi.mock('#shared/ui/toast/index.js', () => ({ toast: vi.fn() }))
 
 beforeEach(() => {
   vi.mocked(toast).mockClear()
+  rename.mockReset()
 })
 
 test.each([
@@ -51,6 +54,38 @@ test.each([
   await done
   expect(toast).toHaveBeenCalledWith(expect.stringMatching(title), {
     description: 'lifecycle_error',
+    variant: 'destructive',
+  })
+})
+
+test('rename reports success and returns true', async () => {
+  const [agent] = agentRows
+  if (!agent) throw new Error('Missing agent')
+  rename.mockResolvedValueOnce({ ...agent, displayName: 'Renamed' })
+  const refresh = vi.fn(async () => {})
+  await expect(reportRename(agent.agentId, { displayName: 'Renamed' }, refresh)).resolves.toBe(true)
+  expect(rename).toHaveBeenCalledWith({ agentId: agent.agentId, displayName: 'Renamed' })
+  expect(refresh).toHaveBeenCalledWith(agent.agentId)
+  expect(toast).toHaveBeenCalledWith('名前とスラッグを変更しました', {
+    variant: 'success',
+    duration: 4000,
+  })
+})
+
+test.each([
+  [{ status: 400, body: { message: 'invalid_slug' } }, /変更できませんでした/, 'invalid_slug'],
+  [new Error('network down'), /変更できたか分かりません/, 'network down'],
+] as const)('rename failure reports the outcome', async (failure, title, description) => {
+  const [agent] = agentRows
+  if (!agent) throw new Error('Missing agent')
+  rename.mockRejectedValueOnce(failure)
+  const refresh = vi.fn(async () => {})
+  await expect(reportRename(agent.agentId, { displayName: 'Renamed' }, refresh)).resolves.toBe(
+    false,
+  )
+  expect(refresh).toHaveBeenCalledWith(agent.agentId)
+  expect(toast).toHaveBeenCalledWith(expect.stringMatching(title), {
+    description,
     variant: 'destructive',
   })
 })

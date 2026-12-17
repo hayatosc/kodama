@@ -116,7 +116,7 @@
   )
 
   const promptInput = cn(
-    'max-h-[8lh] min-w-0 flex-1 resize-none self-center bg-transparent px-2 py-1 text-base/6 outline-none',
+    'order-1 max-h-[8lh] min-w-0 flex-1 resize-none self-center bg-transparent px-2 py-1 text-base/6 outline-none',
     'field-sizing-content placeholder:text-muted-foreground',
     'placeholder-shown:field-sizing-fixed placeholder-shown:h-8 placeholder-shown:truncate',
   )
@@ -249,7 +249,7 @@
       <Button
         type="button"
         size="icon-sm"
-        class="rounded-full"
+        class="order-3 rounded-full"
         aria-label="停止"
         onclick={oncancel}
       >
@@ -273,7 +273,7 @@
       <Button
         type="submit"
         size="icon-sm"
-        class="rounded-full"
+        class="order-2 rounded-full"
         aria-label="送信"
         disabled={!typed || tooLong || unavailable !== undefined}
         onmousedown={(event) => event.preventDefault()}
