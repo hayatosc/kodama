@@ -1,0 +1,220 @@
+<script lang="ts">
+  import PlugIcon from '@lucide/svelte/icons/plug'
+  import PlusIcon from '@lucide/svelte/icons/plus'
+  import { Badge } from '#shared/ui/badge/index.js'
+  import { Button } from '#shared/ui/button/index.js'
+  import * as Callout from '#shared/ui/callout/index.js'
+  import * as Empty from '#shared/ui/empty/index.js'
+  import * as Table from '#shared/ui/table/index.js'
+  import { toast } from '#shared/ui/toast/index.js'
+  import { mcpCatalog, updateMcpServer } from '../api/settings.remote.js'
+  import { toastMcpFailure } from '../model/feedback.js'
+  import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
+  import McpConnectDialog from './McpConnectDialog.svelte'
+  import McpServerIcon from './McpServerIcon.svelte'
+  import ReadFailed from './ReadFailed.svelte'
+  import type { McpServer } from '#shared/lib/mcp.js'
+
+  let {
+    onopen,
+    onchanged,
+  }: {
+    onopen: (serverId: string) => void
+    onchanged: () => Promise<void> | void
+  } = $props()
+
+  const catalog = mcpCatalog()
+
+  let togglingId: string | undefined = $state()
+  let connectOpen = $state(false)
+  let connectTarget: McpServer | undefined = $state()
+
+  function openNewConnect(): void {
+    connectTarget = undefined
+    connectOpen = true
+  }
+
+  function openServerConnect(server: McpServer): void {
+    connectTarget = server
+    connectOpen = true
+  }
+
+  async function toggleEnabled(server: McpServer): Promise<void> {
+    if (togglingId) return
+    togglingId = server.serverId
+    try {
+      const updated = await updateMcpServer({
+        serverId: server.serverId,
+        enabled: !server.enabled,
+      })
+      await Promise.all([mcpCatalogReads.refresh(), mcpDetailReads.refresh(server.serverId)])
+      await onchanged()
+      toast(`「${updated.name}」を${updated.enabled ? '有効にしました' : '無効にしました'}`, {
+        variant: 'success',
+        duration: 4000,
+      })
+    } catch (error) {
+      toastMcpFailure(
+        {
+          refused: `「${server.name}」を${server.enabled ? '無効' : '有効'}にできませんでした`,
+          unknown: `「${server.name}」を更新できたか分かりません`,
+        },
+        error,
+      )
+    } finally {
+      togglingId = undefined
+    }
+  }
+
+  async function handleConnected(serverId: string): Promise<void> {
+    await Promise.all([mcpCatalogReads.refresh(), mcpDetailReads.refresh(serverId)])
+    await onchanged()
+  }
+</script>
+
+<div class="flex flex-col gap-6">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="flex flex-col gap-1">
+      <h2 class="type-lg font-semibold">MCP サーバー</h2>
+      <p class="text-sm text-muted-foreground">
+        外部ツールの OAuth
+        接続と利用可否を管理します。接続したツールは稼働中の全エージェントへ自動同期されます。
+      </p>
+    </div>
+    <Button type="button" onclick={openNewConnect}>
+      <PlusIcon class="size-4" aria-hidden="true" />
+      MCP サーバーを接続
+    </Button>
+  </div>
+
+  {#if catalog.current?.clientMetadata === null}
+    <Callout.Root variant="destructive">
+      <Callout.Title>Web UI からの OAuth 接続は無効です</Callout.Title>
+      <Callout.Description>
+        <code class="mono-xs">KODAMA_UI_ORIGIN</code> が公開 HTTPS URL として設定されていないため、新規
+        OAuth 接続を開始できません。固定 Bearer トークンは接続ダイアログ内の高度な設定から登録できます。
+      </Callout.Description>
+    </Callout.Root>
+  {/if}
+
+  {#if catalog.error}
+    <ReadFailed
+      title="MCP サーバー一覧を読み込めませんでした"
+      error={catalog.error}
+      onretry={() => mcpCatalogReads.refresh()}
+    />
+  {:else if catalog.current}
+    {@const servers = catalog.current.servers}
+    {@const summaries = catalog.current.summaries}
+    {#if servers.length === 0}
+      <Empty.Root>
+        <Empty.Media>
+          <PlugIcon class="size-6 text-muted-foreground" aria-hidden="true" />
+        </Empty.Media>
+        <Empty.Title>MCP サーバーがありません</Empty.Title>
+        <Empty.Description>
+          「MCP サーバーを接続」から公開 HTTPS エンドポイントを登録し、OAuth 2.1
+          で接続してください。
+        </Empty.Description>
+        <Empty.Content>
+          <Button type="button" onclick={openNewConnect}>MCP サーバーを接続</Button>
+        </Empty.Content>
+      </Empty.Root>
+    {:else}
+      <Table.Root label="登録済みの MCP サーバー">
+        <Table.Header>
+          <Table.Row>
+            <Table.Head>サーバー</Table.Head>
+            <Table.Head>接続</Table.Head>
+            <Table.Head>ツール</Table.Head>
+            <Table.Head class="text-end">操作</Table.Head>
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {#each servers as server (server.serverId)}
+            {@const summary = summaries[server.serverId]}
+            <Table.Row>
+              <Table.Cell>
+                <div class="flex min-w-0 items-center gap-3">
+                  <McpServerIcon
+                    name={server.name}
+                    endpoint={server.endpoint}
+                    iconDataUrl={server.iconDataUrl}
+                    decorative
+                  />
+                  <div class="flex min-w-0 flex-col gap-0.5">
+                    <button
+                      type="button"
+                      class="w-fit text-start font-semibold underline-offset-4 hover:underline"
+                      onclick={() => onopen(server.serverId)}
+                    >
+                      {server.name}
+                    </button>
+                    <span class="mono-xs truncate text-muted-foreground">{server.endpoint}</span>
+                  </div>
+                </div>
+              </Table.Cell>
+              <Table.Cell>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  {#if summary?.authStatus === 'connected'}
+                    <Badge variant="live">接続済み</Badge>
+                  {:else if summary?.authStatus === 'needs_reauth'}
+                    <Badge variant="destructive">要再認証</Badge>
+                  {:else}
+                    <Badge variant="neutral">未接続</Badge>
+                  {/if}
+                  <Badge variant={server.enabled ? 'live' : 'neutral'}>
+                    {server.enabled ? '有効' : '無効'}
+                  </Badge>
+                </div>
+              </Table.Cell>
+              <Table.Cell>
+                {#if server.inspectionError}
+                  <Badge variant="destructive">検閲エラー</Badge>
+                {:else if server.inspectedAt === null}
+                  <span class="text-xs text-muted-foreground">未取得</span>
+                {:else}
+                  <span class="text-xs">
+                    {summary?.activeToolCount ?? 0} / {summary?.totalToolCount ?? 0} 件有効
+                  </span>
+                {/if}
+              </Table.Cell>
+              <Table.Cell class="text-end">
+                <div class="flex flex-wrap justify-end gap-1.5">
+                  {#if summary?.authStatus !== 'connected'}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={summary?.authStatus === 'needs_reauth' ? 'primary' : 'secondary'}
+                      onclick={() => openServerConnect(server)}
+                    >
+                      {summary?.authStatus === 'needs_reauth' ? '再接続' : '接続'}
+                    </Button>
+                  {/if}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={togglingId === server.serverId}
+                    onclick={() => void toggleEnabled(server)}
+                  >
+                    {server.enabled ? '無効にする' : '有効にする'}
+                  </Button>
+                </div>
+              </Table.Cell>
+            </Table.Row>
+          {/each}
+        </Table.Body>
+      </Table.Root>
+    {/if}
+  {:else}
+    <p class="text-sm text-muted-foreground">MCP サーバー一覧を読み込んでいます…</p>
+  {/if}
+</div>
+
+<McpConnectDialog
+  bind:open={connectOpen}
+  server={connectTarget}
+  clientMetadata={catalog.current?.clientMetadata ?? null}
+  onconnected={handleConnected}
+/>

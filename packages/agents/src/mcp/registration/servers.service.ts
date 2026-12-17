@@ -6,14 +6,18 @@ import type { ManagementCall } from '../../control-plane/workflows/agents.servic
 import { insertCredentialGrantIgnoreStatement } from '../../credentials/grants.repository.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import type { ApplyResult } from '../../protocol.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
 import { mcpToken } from '../authorization/vault.service.ts'
+import { resolveMcpServerIcon } from '../connection/icon.ts'
 import { closeMcpSession, listMcpTools, openMcpSession } from '../connection/transport.ts'
 import type { McpAuthorization } from '../connection/transport.ts'
 import {
+  commitMcpAgentVersionStatement,
   commitMcpAssignStatement,
   commitMcpServerRevisionStatement,
   commitMcpServerStateStatement,
+  commitMcpSyncPolicyStatement,
   deleteMcpAssignmentsByServerStatement,
   deleteUnassignedMcpGrantsStatement,
   disableMcpServerStatement,
@@ -42,6 +46,27 @@ import {
   discoverMcpRequestStatement,
   findMcpProposal,
 } from './requests.repository.ts'
+
+export interface McpSyncPolicyFence {
+  revision: number
+  syncVersion: number
+  expectedCatalogVersion?: number | null
+  requireEnabled?: boolean
+  requireSyncEnabled?: boolean
+  preserveDenies?: boolean
+}
+
+async function pushDesiredSafe(
+  call: ManagementCall,
+  agentId: string,
+  fallbackAppliedVersion: number,
+): Promise<ApplyResult> {
+  try {
+    return await pushDesired(call, agentId)
+  } catch {
+    return { state: 'failed', appliedVersion: fallbackAppliedVersion }
+  }
+}
 
 export async function notifyMcpAssignments(call: ManagementCall, serverId?: string) {
   const pageSize = 100
@@ -81,30 +106,37 @@ export async function discoverMcp(
 ) {
   const server = await mcpServer(call.db, serverId)
   const signal = AbortSignal.timeout(10_000)
-  const authorize: McpAuthorization = async (sendSignal, purpose) => {
-    const authorizationSignal = AbortSignal.any([signal, sendSignal])
-    const current = await mcpServer(call.db, serverId)
-    if (current.revision !== server.revision) throw new Error('mcp_server_changed')
-    authorizationSignal.throwIfAborted()
-    if (!credentialId) return undefined
-    const token = await authorizeMcp(
-      call.db,
-      kek,
-      serverId,
-      credentialId,
-      server.endpoint,
-      authorizationSignal,
-      purpose,
-    )
-    authorizationSignal.throwIfAborted()
-    return {
-      ...token,
-      onAuthenticationFailure: (failure: string, revision: number) =>
-        markMcpAuthenticationFailure(call.db, serverId, credentialId, failure, revision),
+  const authorizeWith =
+    (parentSignal: AbortSignal | undefined): McpAuthorization =>
+    async (sendSignal, purpose) => {
+      const authorizationSignal = parentSignal
+        ? AbortSignal.any([parentSignal, sendSignal])
+        : sendSignal
+      const current = await mcpServer(call.db, serverId)
+      if (current.revision !== server.revision) throw new Error('mcp_server_changed')
+      authorizationSignal.throwIfAborted()
+      if (!credentialId) return undefined
+      const token = await authorizeMcp(
+        call.db,
+        kek,
+        serverId,
+        credentialId,
+        server.endpoint,
+        authorizationSignal,
+        purpose,
+      )
+      authorizationSignal.throwIfAborted()
+      return {
+        ...token,
+        onAuthenticationFailure: (failure: string, revision: number) =>
+          markMcpAuthenticationFailure(call.db, serverId, credentialId, failure, revision),
+      }
     }
-  }
+  const authorize = authorizeWith(signal)
+  const cleanupAuthorize = authorizeWith(undefined)
   let inspected: Awaited<ReturnType<typeof inspectMcpTool>>[]
   let stale = false
+  let iconDataUrl: string | null = null
   try {
     const session = await openMcpSession(server.endpoint, authorize, signal)
     try {
@@ -113,8 +145,9 @@ export async function discoverMcp(
       )
       if (new Set(inspected.map((tool) => tool.name)).size !== inspected.length)
         throw new Error('mcp_catalog_invalid')
+      iconDataUrl = await resolveMcpServerIcon(server.endpoint, session.serverIcons, signal)
     } finally {
-      await closeMcpSession(session, authorize)
+      await closeMcpSession(session, cleanupAuthorize)
       stale = session.stale
     }
   } catch (error) {
@@ -183,6 +216,7 @@ export async function discoverMcp(
       catalogVersion: server.catalogVersion + 1,
       inspectedAt: call.now,
       stale,
+      iconDataUrl,
       updatedAt: call.now,
       serverId,
       revision: server.revision,
@@ -198,7 +232,7 @@ export async function discoverMcp(
     }),
   ])
   await notifyMcpAssignments(call, serverId)
-  return { serverId, catalogDigest, inspectedAt: call.now, tools }
+  return { serverId, catalogDigest, inspectedAt: call.now, iconDataUrl, tools }
 }
 
 export async function assignMcp(
@@ -213,6 +247,7 @@ export async function assignMcp(
     readOnly?: boolean
   },
   intent?: McpIntent,
+  syncPolicyFence?: McpSyncPolicyFence,
 ) {
   const readOnly = input.readOnly ?? true
   if (intent && !readOnly) throw new TypeError('mcp_selection_invalid')
@@ -282,7 +317,10 @@ export async function assignMcp(
   const selectedNames = new Set(selected.map((tool) => tool.modelName))
   const nextToolPolicy: Record<string, 'allow' | 'ask' | 'auto' | 'deny'> = {}
   for (const [name, policy] of Object.entries(settings.toolPolicy ?? {})) {
-    if (!oldNames.has(name) || (selectedNames.has(name) && policy === 'deny')) {
+    if (
+      !oldNames.has(name) ||
+      (policy === 'deny' && (syncPolicyFence?.preserveDenies || selectedNames.has(name)))
+    ) {
       nextToolPolicy[name] = policy
     }
   }
@@ -314,6 +352,20 @@ export async function assignMcp(
       credentialId: input.credentialId,
       createdAt: commitNow,
     }),
+    ...(syncPolicyFence
+      ? [
+          commitMcpSyncPolicyStatement(call.db, {
+            operationId: uuidv7(),
+            serverId: server.serverId,
+            revision: syncPolicyFence.revision,
+            syncVersion: syncPolicyFence.syncVersion,
+            requireEnabled: syncPolicyFence.requireEnabled ?? true,
+            requireSyncEnabled: syncPolicyFence.requireSyncEnabled ?? true,
+            expectedCatalogVersion: syncPolicyFence.expectedCatalogVersion ?? null,
+            createdAt: commitNow,
+          }),
+        ]
+      : []),
     ...(intent ? consumeMcpIntent(call.db, intent) : []),
     ...(intent?.instruction.operation === 'assign'
       ? [
@@ -361,7 +413,9 @@ export async function assignMcp(
       },
     }),
   ])
-  const apply = intent ? undefined : await pushDesired(call, agent.agentId)
+  const apply = intent
+    ? undefined
+    : await pushDesiredSafe(call, agent.agentId, agent.appliedVersion)
   return { agentId: agent.agentId, version: agent.currentVersion + 1, apply }
 }
 
@@ -392,4 +446,76 @@ export async function disableMcp(call: ManagementCall, serverId: string) {
   ])
   await notifyMcpAssignments(call, serverId)
   return { serverId, enabled: false }
+}
+
+/** Remove the live reference before push; the old applied version is already unable to send. */
+export async function unassignMcp(
+  call: ManagementCall,
+  agentId: string,
+  serverId: string,
+  syncPolicyFence?: McpSyncPolicyFence,
+) {
+  const agent = await findWorkingAgent(call.db, agentId)
+  if (!agent) throw new Error('mcp_agent_unavailable')
+  const previous = await versionRow(call.db, agentId, agent.currentVersion)
+  if (!previous) throw new Error('mcp_agent_config_missing')
+  const settings = parseSettings(call.models, JSON.parse(previous.settingsJson))
+  const removed = (settings.mcp ?? []).filter((tool) => tool.serverId === serverId)
+  const names = new Set(removed.map((tool) => tool.modelName))
+  const nextToolPolicy: Record<string, 'allow' | 'ask' | 'auto' | 'deny'> = {}
+  for (const [toolName, policy] of Object.entries(settings.toolPolicy ?? {})) {
+    if (!names.has(toolName) || (syncPolicyFence?.preserveDenies && policy === 'deny')) {
+      nextToolPolicy[toolName] = policy
+    }
+  }
+  const updated = parseSettings(call.models, {
+    ...settings,
+    mcp: (settings.mcp ?? []).filter((tool) => tool.serverId !== serverId),
+    tools: settings.tools.filter((tool) => !names.has(tool)),
+    toolPolicy: Object.keys(nextToolPolicy).length > 0 ? nextToolPolicy : undefined,
+  })
+  const commitNow = Date.now()
+  await runBatch(call.db, [
+    commitMcpAgentVersionStatement(call.db, {
+      operationId: uuidv7(),
+      agentId,
+      currentVersion: agent.currentVersion,
+      createdAt: commitNow,
+    }),
+    ...(syncPolicyFence
+      ? [
+          commitMcpSyncPolicyStatement(call.db, {
+            operationId: uuidv7(),
+            serverId,
+            revision: syncPolicyFence.revision,
+            syncVersion: syncPolicyFence.syncVersion,
+            requireEnabled: syncPolicyFence.requireEnabled ?? true,
+            requireSyncEnabled: syncPolicyFence.requireSyncEnabled ?? true,
+            expectedCatalogVersion: syncPolicyFence.expectedCatalogVersion ?? null,
+            createdAt: commitNow,
+          }),
+        ]
+      : []),
+    ...writeVersionStatements(
+      call.db,
+      { source: call.source, now: call.now, opId: uuidv7() },
+      agentId,
+      agent.currentVersion,
+      updated,
+      { comment: 'Operator removed MCP assignment' },
+    ),
+    deleteMcpAssignmentsByServerStatement(call.db, agentId, serverId),
+    deleteUnassignedMcpGrantsStatement(call.db, agentId, serverId),
+    auditStatement(call.db, {
+      opId: uuidv7(),
+      at: call.now,
+      source: call.source,
+      action: 'mcp.unassign',
+      targetKind: 'agent',
+      targetId: agentId,
+      detail: { serverId, origin: 'rpc' },
+    }),
+  ])
+  const apply = await pushDesiredSafe(call, agentId, agent.appliedVersion)
+  return { agentId, version: agent.currentVersion + 1, apply }
 }

@@ -416,16 +416,21 @@ export async function completeMcpOAuth(
     server.endpoint !== binding.endpoint ||
     binding.resource !== server.endpoint
   )
-    throw new Error('mcp_auth_binding_changed')
+    throw new Error(`mcp_auth_binding_changed:${transaction.transactionId}`)
   const claimedChanges = await claimMcpOAuthTransaction(
     db,
     transaction.transactionId,
     input.denied ? 'denied' : 'exchanging',
   )
-  if (claimedChanges === 0) throw new Error('mcp_auth_callback_consumed')
+  if (claimedChanges === 0)
+    throw new Error(`mcp_auth_callback_consumed:${transaction.transactionId}`)
   if (input.code === undefined) {
     await eraseMcpSecret(db, transaction.verifierId, now)
-    return { status: 'denied' as const }
+    return {
+      status: 'denied' as const,
+      transactionId: transaction.transactionId,
+      serverId: server.serverId,
+    }
   }
   try {
     const verifier = await mcpSecret(db, kek, server.serverId, transaction.verifierId)
@@ -501,6 +506,8 @@ export async function completeMcpOAuth(
     ])
     return {
       status: 'completed' as const,
+      transactionId: transaction.transactionId,
+      serverId: server.serverId,
       requestId: transaction.requestId,
       credentialId: envelope.credentialId,
       expiryKnown: expiresAt !== null,
@@ -523,11 +530,13 @@ export async function completeMcpOAuth(
       if (completed)
         return {
           status: 'completed' as const,
+          transactionId: completed.transactionId,
+          serverId: completed.serverId,
           requestId: completed.requestId,
           credentialId: completed.credentialId,
           expiryKnown: completed.expiresAt !== null,
         }
     }
-    throw new Error('mcp_reauth_required')
+    throw new Error(`mcp_reauth_required:${transaction.transactionId}`)
   }
 }

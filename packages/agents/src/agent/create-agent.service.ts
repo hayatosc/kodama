@@ -5,9 +5,11 @@ import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { findAgentBySlug } from '../control-plane/registry.repository.ts'
 import { createAgent } from '../control-plane/workflows/agents.service.ts'
+import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import { findProviderCredential } from '../credentials/vault.repository.ts'
 import type { AgentEnv } from '../env.ts'
 import { sha256Hex } from '../lib/hash.ts'
+import { syncSyncedMcpServersToAgent } from '../mcp/registration/sync.service.ts'
 import type { AgentPermissions, AgentSettings } from '../protocol.ts'
 import type { CreateAgentInput } from '../tools/create-agent.ts'
 import { DisplayNameSchema, parseInput, SlugSchema } from '../validation.ts'
@@ -110,14 +112,15 @@ export async function createAgentFromChat(
       "create_agent_changed: this agent's model or tools changed after the operator approved; call create_agent again to ask for a new approval",
     )
   beforeCreate?.()
+  const call: ManagementCall = {
+    env,
+    db: managementDb(env.MANAGEMENT_DB),
+    models: createAgentModels(),
+    source: 'system',
+    now: Date.now(),
+  }
   const created = await createAgent(
-    {
-      env,
-      db: managementDb(env.MANAGEMENT_DB),
-      models: createAgentModels(),
-      source: 'system',
-      now: Date.now(),
-    },
+    call,
     {
       requestId: plan.requestId,
       displayName: plan.displayName,
@@ -129,6 +132,9 @@ export async function createAgentFromChat(
     creatorId,
     beforeCreate,
   )
+  if (created.status === 'active') {
+    await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, created.agentId)
+  }
   return JSON.stringify({
     agentId: created.agentId,
     displayName: created.displayName,

@@ -4,6 +4,10 @@ import type { ArtifactMetadata, ArtifactUpload } from './contracts.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
 import {
+  reconcileSyncedMcpFleet,
+  syncSyncedMcpServersToAgent,
+} from './mcp/registration/sync.service.ts'
+import {
   resumeAuthenticatedMcpDiscovery,
   recoverMcpRegistrations,
 } from './mcp/registration/chat.service.ts'
@@ -112,13 +116,22 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   override async scheduled(controller: ScheduledController): Promise<void> {
     try {
-      const result = await reconcileAgents({
-        env: this.env,
-        db: managementDb(this.env.MANAGEMENT_DB),
-        models: createAgentModels(),
-        source: 'system',
-        now: controller.scheduledTime,
-      })
+      const result = await reconcileAgents(
+        {
+          env: this.env,
+          db: managementDb(this.env.MANAGEMENT_DB),
+          models: createAgentModels(),
+          source: 'system',
+          now: controller.scheduledTime,
+        },
+        async (agentId) => {
+          await syncSyncedMcpServersToAgent(
+            { ...this.#systemCall(), now: controller.scheduledTime },
+            this.env.CREDENTIAL_KEK_V1,
+            agentId,
+          )
+        },
+      )
       if (result.behind > 0) console.warn('Agents still behind their configuration', result)
     } catch (error) {
       console.error('Configuration reconciliation failed', safeFailure(error))
@@ -152,6 +165,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       await recoverMcpOAuth(managementDb(this.env.MANAGEMENT_DB))
       await recoverMcpRegistrations(this.#systemCall(), this.env.CREDENTIAL_KEK_V1)
       await notifyMcpAssignments(this.#systemCall())
+      await reconcileSyncedMcpFleet(
+        { ...this.#systemCall(), now: controller.scheduledTime },
+        this.env.CREDENTIAL_KEK_V1,
+      )
     } catch {
       console.error('MCP recovery failed')
     }
@@ -344,7 +361,17 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   async seed(): Promise<SeedResult> {
-    return seed(this.#call())
+    const call = this.#call()
+    const result = await seed(call)
+    try {
+      const activeAgents = await flows.listAgents(call, { kind: 'working', status: 'active' })
+      for (const agent of activeAgents) {
+        await syncSyncedMcpServersToAgent(call, this.env.CREDENTIAL_KEK_V1, agent.agentId)
+      }
+    } catch {
+      // Seed itself committed; reconcile or operator sync can apply pending assignments later.
+    }
+    return result
   }
 
   async seedProviders(): Promise<string[]> {
@@ -354,12 +381,21 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   async createAgent(request: CreateAgentRequest): Promise<AgentSummary> {
     const call = this.#call()
     const input = parseInput(CreateAgentSchema, request)
-    return flows.createAgent(call, {
+    const created = await flows.createAgent(call, {
       requestId: input.requestId,
       displayName: input.displayName,
       ...(input.slug === undefined ? {} : { slug: input.slug }),
       ...(input.settings === undefined ? {} : { settings: input.settings }),
     })
+    if (created.status === 'active') {
+      const synced = await syncSyncedMcpServersToAgent(
+        call,
+        this.env.CREDENTIAL_KEK_V1,
+        created.agentId,
+      )
+      if (synced) return flows.getAgent(call, created.agentId)
+    }
+    return created
   }
 
   async listAgents(
@@ -389,7 +425,14 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   async resumeAgent(agentId: string): Promise<AgentSummary> {
-    return lifecycle.resumeAgent(this.#call(), parseAgentId(agentId))
+    const call = this.#call()
+    const id = parseAgentId(agentId)
+    const resumed = await lifecycle.resumeAgent(call, id)
+    if (resumed.status === 'active') {
+      const synced = await syncSyncedMcpServersToAgent(call, this.env.CREDENTIAL_KEK_V1, id)
+      if (synced) return flows.getAgent(call, id)
+    }
+    return resumed
   }
 
   async archiveAgent(agentId: string): Promise<AgentSummary> {
@@ -397,7 +440,14 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   async restoreAgent(agentId: string): Promise<AgentSummary> {
-    return lifecycle.restoreAgent(this.#call(), parseAgentId(agentId))
+    const call = this.#call()
+    const id = parseAgentId(agentId)
+    const restored = await lifecycle.restoreAgent(call, id)
+    if (restored.status === 'active') {
+      const synced = await syncSyncedMcpServersToAgent(call, this.env.CREDENTIAL_KEK_V1, id)
+      if (synced) return flows.getAgent(call, id)
+    }
+    return restored
   }
 
   async deleteAgent(agentId: string): Promise<AgentSummary> {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { parseSettingsHash, settingsHash, type SettingsRoute } from './settings-route.js'
 
 const AGENT = '019abf00-0000-7000-8000-000000000001'
+const SERVER = '019abf00-0000-7000-8000-000000000010'
 
 describe('parseSettingsHash', () => {
   it('leaves the dialog closed for any other fragment', () => {
@@ -10,12 +11,17 @@ describe('parseSettingsHash', () => {
     }
   })
 
-  it('reads the section and the agent', () => {
+  it('reads the section, the agent, and the MCP server', () => {
     expect(parseSettingsHash('#settings')).toEqual({})
     expect(parseSettingsHash('#settings/usage')).toEqual({ section: 'usage' })
+    expect(parseSettingsHash('#settings/mcp')).toEqual({ section: 'mcp' })
     expect(parseSettingsHash(`#settings/agents/${AGENT.toUpperCase()}`)).toEqual({
       section: 'agents',
       agentId: AGENT,
+    })
+    expect(parseSettingsHash(`#settings/mcp/${SERVER.toUpperCase()}`)).toEqual({
+      section: 'mcp',
+      serverId: SERVER,
     })
   })
 
@@ -25,6 +31,8 @@ describe('parseSettingsHash', () => {
     expect(parseSettingsHash('#settings/agents/new')).toEqual({ section: 'agents' })
     expect(parseSettingsHash('#settings/agents/not-a-uuid')).toEqual({ section: 'agents' })
     expect(parseSettingsHash(`#settings/agents/${AGENT}/more`)).toEqual({ section: 'agents' })
+    expect(parseSettingsHash('#settings/mcp/not-a-uuid')).toEqual({ section: 'mcp' })
+    expect(parseSettingsHash(`#settings/mcp/${SERVER}/more`)).toEqual({ section: 'agents' })
   })
 })
 
@@ -33,6 +41,8 @@ describe('settingsHash', () => {
     const routes: SettingsRoute[] = [
       {},
       { section: 'credentials' },
+      { section: 'mcp' },
+      { section: 'mcp', serverId: SERVER },
       { section: 'agents' },
       { section: 'agents', agentId: AGENT },
     ]

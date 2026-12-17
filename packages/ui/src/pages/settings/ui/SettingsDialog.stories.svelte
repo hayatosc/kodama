@@ -15,9 +15,13 @@
     adminAgents,
     agentConfig,
     audit,
+    beginMcpOAuth,
+    cancelMcpOAuth,
     consistency,
     credentials,
     finishSubscriptionLogin,
+    mcpCatalog,
+    mcpServerDetail,
     moveAgent,
     readCredentials,
     readUsagePage,
@@ -25,6 +29,7 @@
     renameAgent,
     rollbackConfig,
     runConsistency,
+    syncMcpServer,
     usage,
     writeConfig,
     revokeReviewedCredential,
@@ -35,6 +40,7 @@
     consistencyReport,
     credentialIds,
     credentialRows,
+    mcpIds,
     reauthCredentialRows,
     refusal,
     scenario,
@@ -1939,6 +1945,152 @@
     await waitFor(() => expect(confirm).toBeEnabled())
     await userEvent.click(confirm)
     await canvas.findByText('失効させましたが、後処理の完了を確認できませんでした')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP servers"
+  asChild
+  beforeEach={data()}
+  parameters={{
+    ...at({ section: 'mcp' }),
+    docs: {
+      description: {
+        story:
+          'Shared MCP server catalog: server icons (brand PNG or deterministic monogram), live connection state, tool counts, and dialog-first connect actions.',
+      },
+    },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP connect dialog"
+  asChild
+  beforeEach={data()}
+  parameters={{
+    ...at({ section: 'mcp' }),
+    docs: {
+      description: {
+        story:
+          'Dialog-first connection modal: clicking MCP サーバーを接続 opens the modal to register an endpoint and start OAuth 2.1 in a centered popup.',
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    const trigger = await canvas.findByRole('button', { name: 'MCP サーバーを接続' })
+    await userEvent.click(trigger)
+    const modal = within(await canvas.findByRole('dialog', { name: 'MCP サーバーを接続' }))
+    await expect(modal.getByRole('textbox', { name: '表示名' })).toBeVisible()
+    await expect(modal.getByRole('textbox', { name: 'エンドポイント URL' })).toBeVisible()
+    await expect(modal.getByRole('button', { name: '次へ（OAuth で接続）' })).toBeVisible()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP server detail"
+  asChild
+  beforeEach={data()}
+  parameters={{
+    ...at({ section: 'mcp', serverId: mcpIds.linearServer }),
+    docs: {
+      description: {
+        story:
+          'MCP server detail with server icon, OAuth reconnect modal button, active credentials, and agent-free vetted tool sync toggles.',
+      },
+    },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP OAuth consent"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    beginMcpOAuth.mockClear()
+    cancelMcpOAuth.mockClear()
+    mcpCatalog.mockClear()
+    mcpServerDetail.mockClear()
+  }}
+  parameters={{
+    ...at({ section: 'mcp', serverId: mcpIds.linearServer }),
+    docs: {
+      description: {
+        story:
+          'Clicking OAuth で再接続 immediately opens the modal dialog and fetches the verified Consent Summary before launching the external OAuth popup.',
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    const startButton = await canvas.findByRole('button', { name: 'OAuth で再接続' })
+    await userEvent.click(startButton)
+    await waitFor(() => expect(beginMcpOAuth).toHaveBeenCalledOnce())
+    const modal = within(await canvas.findByRole('dialog', { name: 'Linear に接続' }))
+    await modal.findByRole('heading', { name: '認可内容の確認' })
+    await expect(modal.getByText('https://auth.linear.app')).toBeVisible()
+    await expect(modal.getByText('https://kodama.ishayato.net/oauth/mcp-client.json')).toBeVisible()
+    const proceed = modal.getByRole('link', { name: '認可サーバーへ進む' })
+    await expect(proceed).toHaveAttribute(
+      'href',
+      expect.stringContaining('https://auth.linear.app/authorize'),
+    )
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP OAuth consent cancel"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    beginMcpOAuth.mockClear()
+    cancelMcpOAuth.mockClear()
+  }}
+  parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
+  play={async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'OAuth で再接続' }))
+    const modal = within(await canvas.findByRole('dialog', { name: 'Linear に接続' }))
+    await modal.findByRole('heading', { name: '認可内容の確認' })
+    await userEvent.click(modal.getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() => expect(cancelMcpOAuth).toHaveBeenCalledOnce())
+    await canvas.findByText('OAuth 認可をキャンセルしました')
+    await expect(canvas.queryByRole('dialog', { name: 'Linear に接続' })).toBeNull()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP tool sync"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    syncMcpServer.mockClear()
+    mcpServerDetail.mockClear()
+  }}
+  parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
+  play={async ({ canvas }) => {
+    const table = within(await canvas.findByRole('region', { name: '検閲済みのツール一覧' }))
+    await expect(canvas.queryByText(/Search Linear issues/)).toBeNull()
+    await expect(canvas.queryByRole('combobox')).toBeNull()
+    await expect(table.getByRole('checkbox', { name: 'raw_webhook を有効にする' })).toBeDisabled()
+    await userEvent.click(table.getByRole('checkbox', { name: 'get_issue を有効にする' }))
+    await userEvent.click(canvas.getByRole('button', { name: '変更を反映' }))
+    await waitFor(() => expect(syncMcpServer).toHaveBeenCalledOnce())
+    await expect(syncMcpServer.mock.calls[0]?.[0]).toEqual({
+      serverId: mcpIds.linearServer,
+      discover: false,
+      toolIds: [mcpIds.searchIssuesTool, mcpIds.getIssueTool],
+      readOnly: true,
+    })
   }}
 >
   {@render screen()}
