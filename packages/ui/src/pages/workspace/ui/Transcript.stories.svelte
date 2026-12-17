@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import { expect } from 'storybook/test'
+  import { expect, fn, userEvent } from 'storybook/test'
   import {
     assistantEntry,
     assistantMessage,
@@ -77,6 +77,14 @@
 
   const failed = applyEvent(attempt, event.unanswered(1, 'model_error'), 1)
 
+  const stopped = [
+    event.snapshot([userEntry(1, 'やっぱりやめて')]),
+    event.runStart(2),
+    event.unanswered(2, 'aborted'),
+    event.runEnd(2),
+  ].reduce((state, item) => applyEvent(state, item, 0), emptyLive())
+  const retry = fn()
+
   const { Story } = defineMeta({
     title: 'Screens/Transcript',
     component: Transcript,
@@ -115,6 +123,17 @@
           'A reply the model failed to give: 応答できませんでした with the provider’s error, confirmed by the terminal submission receipt. A cold snapshot shows the provider attempt without asserting a final outcome.',
       },
     },
+  }}
+/>
+
+<Story
+  name="Stopped response can be retried"
+  args={{ live: stopped, onretry: retry }}
+  play={async ({ canvas }) => {
+    retry.mockClear()
+    await expect(canvas.getByText('応答を停止しました')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '再試行' }))
+    expect(retry).toHaveBeenCalledWith('やっぱりやめて')
   }}
 />
 

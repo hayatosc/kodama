@@ -561,7 +561,7 @@
     peek={running && composerState.draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
-    onsettings={() => void openSettings()}
+    onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
     agentSummaries={summaries}
     onagentchanged={agentChanged}
   >
@@ -574,6 +574,7 @@
         approvals={pendingApprovals}
         readOnly={selected?.status !== 'active'}
         onresolve={(request) => void decide(request)}
+        onretry={(text) => void composerState.send(text, 'steer')}
       />
       {#if approvals?.current?.nextCursor}
         <p class="mt-3 text-sm text-muted-foreground">

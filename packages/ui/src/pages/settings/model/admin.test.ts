@@ -3,6 +3,7 @@ import { agentRows } from '#testing/settings.js'
 import {
   auditAction,
   auditDetail,
+  auditQueryOf,
   auditTarget,
   confirms,
   changedName,
@@ -309,6 +310,25 @@ describe('auditDetail', () => {
     expect(auditAction('agent.pause')).toBe('一時停止')
     expect(auditAction('credential.put')).toBe('認証情報を登録')
     expect(auditAction('custom.action')).toBe('custom.action')
+  })
+
+  it('builds audit filters without empty entries', () => {
+    expect(
+      auditQueryOf({
+        action: 'agent.pause',
+        source: 'operator',
+        targetId: 'agent-1',
+        from: 1000,
+        search: '  pause  ',
+      }),
+    ).toEqual({
+      action: 'agent.pause',
+      source: 'operator',
+      targetId: 'agent-1',
+      from: 1000,
+      search: 'pause',
+    })
+    expect(auditQueryOf({ source: '', search: '   ' })).toEqual({})
   })
 })
 

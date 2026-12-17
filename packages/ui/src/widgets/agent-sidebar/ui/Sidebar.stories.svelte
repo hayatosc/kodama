@@ -26,18 +26,12 @@
 
   let current = $state<string>(mainAgentId)
   const onchanged = fn(async () => {})
+  const onselect = fn((agentId: string) => (current = agentId))
 </script>
 
 <Story name="Default" asChild>
   <div class="h-dvh">
-    <Sidebar
-      {agents}
-      {mainAgentId}
-      currentAgentId={current}
-      {account}
-      onselect={(agentId) => (current = agentId)}
-      {now}
-    />
+    <Sidebar {agents} {mainAgentId} currentAgentId={current} {account} {onselect} {now} />
   </div>
 </Story>
 
@@ -73,7 +67,50 @@
       {account}
       summaries={agentRows}
       {onchanged}
-      onselect={(agentId) => (current = agentId)}
+      {onselect}
+      {now}
+    />
+  </div>
+</Story>
+
+<Story
+  name="Search and create agents"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    onchanged.mockClear()
+    onselect.mockClear()
+    const search = canvas.getByRole('searchbox', { name: 'エージェントを検索' })
+    await userEvent.type(search, 'research')
+    await waitFor(() => expect(canvas.queryAllByText('research').length).toBeGreaterThan(0))
+    expect(canvas.queryByText('Kodama')).toBeNull()
+    await userEvent.clear(search)
+    await userEvent.type(search, 'no such agent')
+    await expect(canvas.findByRole('status')).resolves.toHaveTextContent(
+      '一致するエージェントはありません。',
+    )
+    await userEvent.click(canvas.getByRole('button', { name: '検索をクリア' }))
+    await waitFor(() => expect(canvas.queryAllByText('Kodama').length).toBeGreaterThan(0))
+    await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
+    const dialog = await canvas.findByRole('dialog')
+    await expect(within(dialog).getByRole('button', { name: '作成' })).toBeDisabled()
+    await userEvent.type(within(dialog).getByLabelText('名前'), 'Notes')
+    await userEvent.type(within(dialog).getByLabelText('スラッグ'), 'notes')
+    await userEvent.click(within(dialog).getByRole('button', { name: '作成' }))
+    await waitFor(() => expect(onchanged).toHaveBeenCalledOnce())
+    await waitFor(() => expect(onselect).toHaveBeenCalledOnce())
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull())
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar
+      {agents}
+      {mainAgentId}
+      currentAgentId={current}
+      {account}
+      summaries={agentRows}
+      {onchanged}
+      {onselect}
       {now}
     />
   </div>

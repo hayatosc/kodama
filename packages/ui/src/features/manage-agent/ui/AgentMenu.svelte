@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Archive, Pause, Pencil, Play, RotateCcw, Trash2 } from '@lucide/svelte'
+  import { Archive, Pause, Pencil, Play, RotateCcw, Settings, Trash2 } from '@lucide/svelte'
   import { tick } from 'svelte'
   import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
@@ -32,12 +32,14 @@
     agents,
     onclose,
     onchanged,
+    onsettings,
     triggerId,
   }: {
     menu: { agentId: string; x: number; y: number } | null
     agents: readonly AgentSummary[]
     onclose: () => void
     onchanged: (agentId: string) => Promise<void>
+    onsettings?: (agentId: string) => void
     triggerId?: string | undefined
   } = $props()
 
@@ -127,6 +129,11 @@
     onclose()
   }
 
+  function openSettings(agent: AgentSummary): void {
+    closeMenu()
+    onsettings?.(agent.agentId)
+  }
+
   function startRename(agent: AgentSummary): void {
     draftName = agent.displayName
     draftSlug = agent.slug ?? ''
@@ -211,6 +218,12 @@
       class="flex flex-col outline-none"
       onkeydown={navigateMenu}
     >
+      {#if onsettings}
+        <button type="button" role="menuitem" class={item} onclick={() => openSettings(target)}>
+          <Settings class="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+          設定を開く
+        </button>
+      {/if}
       <button type="button" role="menuitem" class={item} onclick={() => startRename(target)}>
         <Pencil class="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
         名前を変更

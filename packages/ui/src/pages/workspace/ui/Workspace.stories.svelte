@@ -396,6 +396,9 @@
       live={live.live(currentAgentId)}
       agents={agentsNow}
       approvals={approvals[currentAgentId] ?? []}
+      onretry={(text) => {
+        emit(currentAgentId, event.entry(userEntry(nextEntry++, text)))
+      }}
       onresolve={({ approvalId, decision }) => {
         approvals = {
           ...approvals,

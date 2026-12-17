@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vite-plus/test'
 import { toast } from '#shared/ui/toast/index.js'
 import { agentRows } from '#testing/settings.js'
-import { reportMove, reportRename } from './lifecycle.js'
+import { reportCreate, reportMove, reportRename } from './lifecycle.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
 const reads = vi.hoisted<{
@@ -12,7 +12,9 @@ const reads = vi.hoisted<{
   detail: { current: {}, error: false },
 }))
 const rename = vi.hoisted(() => vi.fn())
+const create = vi.hoisted(() => vi.fn())
 vi.mock('#features/manage-agent/api/agent-management.remote.js', () => ({
+  createAgent: create,
   moveAgent: () => Promise.reject(new Error('lifecycle_error')),
   renameAgent: rename,
   adminAgents: () => reads.registry,
@@ -23,6 +25,7 @@ vi.mock('#shared/ui/toast/index.js', () => ({ toast: vi.fn() }))
 beforeEach(() => {
   vi.mocked(toast).mockClear()
   rename.mockReset()
+  create.mockReset()
 })
 
 test.each([
@@ -69,6 +72,34 @@ test('rename reports success and returns true', async () => {
   expect(toast).toHaveBeenCalledWith('名前とスラッグを変更しました', {
     variant: 'success',
     duration: 4000,
+  })
+})
+
+test('create reports success and returns the new agent', async () => {
+  const [agent] = agentRows
+  if (!agent) throw new Error('Missing agent')
+  const created = { ...agent, displayName: 'Notes', slug: 'notes' }
+  create.mockResolvedValueOnce(created)
+  await expect(reportCreate({ displayName: 'Notes', slug: 'notes' })).resolves.toEqual(created)
+  expect(create).toHaveBeenCalledWith({ displayName: 'Notes', slug: 'notes' })
+  expect(toast).toHaveBeenCalledWith('エージェントを作成しました', {
+    variant: 'success',
+    duration: 4000,
+  })
+})
+
+test.each([
+  [
+    { status: 400, body: { message: 'slug is taken: notes' } },
+    'このスラッグはすでに使われています',
+  ],
+  [new Error('network down'), 'network down'],
+] as const)('create failure reports the reason', async (failure, description) => {
+  create.mockRejectedValueOnce(failure)
+  await expect(reportCreate({ displayName: 'Notes' })).resolves.toBeUndefined()
+  expect(toast).toHaveBeenCalledWith('エージェントを作成できませんでした', {
+    description,
+    variant: 'destructive',
   })
 })
 

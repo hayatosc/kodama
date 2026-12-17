@@ -2,6 +2,7 @@ import { validate } from 'uuid'
 import { HISTORY_PAGE } from '#features/manage-agent/model/agent.js'
 import type {
   AgentSummary,
+  AuditQuery,
   ConsistencyCheck,
   ConsistencyFacts,
   ConsistencyFinding,
@@ -369,8 +370,31 @@ const AUDIT_ACTION_WORDS: Record<string, string> = {
   'mcp.credential.create': 'MCP 認証情報を登録',
 }
 
+export const AUDIT_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_WORDS)
+  .map(([value, label]) => ({ value, label }))
+  .sort((a, b) => a.label.localeCompare(b.label, 'ja'))
+
 export function auditAction(action: string): string {
   return AUDIT_ACTION_WORDS[action] ?? action
+}
+
+export function auditQueryOf(filters: {
+  action?: string
+  source?: '' | 'operator' | 'system'
+  targetId?: string
+  from?: number | undefined
+  to?: number | undefined
+  search?: string
+}): Partial<Pick<AuditQuery, 'action' | 'source' | 'targetId' | 'from' | 'to' | 'search'>> {
+  const search = filters.search?.trim()
+  return {
+    ...(filters.action ? { action: filters.action } : {}),
+    ...(filters.source ? { source: filters.source } : {}),
+    ...(filters.targetId ? { targetId: filters.targetId } : {}),
+    ...(filters.from === undefined ? {} : { from: filters.from }),
+    ...(filters.to === undefined ? {} : { to: filters.to }),
+    ...(search ? { search } : {}),
+  }
 }
 
 export function auditTarget(entry: { action: string; targetId: string }, name: NameOf): string {

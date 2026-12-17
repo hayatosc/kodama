@@ -23,6 +23,18 @@ async function attempt<T>(call: () => Promise<T>): Promise<T> {
 
 export const adminAgents = query(() => attempt(() => agentService().listAgents()))
 
+export const createAgent = command(
+  v.object({ displayName: DisplayName, slug: v.optional(Slug) }),
+  ({ displayName, slug }) =>
+    attempt(() =>
+      agentService().createAgent({
+        requestId: crypto.randomUUID(),
+        displayName,
+        ...(slug === undefined ? {} : { slug }),
+      }),
+    ),
+)
+
 export const agentConfig = query(AgentId, (agentId) =>
   attempt(async () => {
     const rpc = agentService()

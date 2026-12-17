@@ -1,3 +1,4 @@
+export { default as AgentCreateDialog } from './ui/AgentCreateDialog.svelte'
 export { default as AgentMenu } from './ui/AgentMenu.svelte'
 export {
   HISTORY_PAGE,
@@ -9,7 +10,7 @@ export {
   newestAgent,
   type LifecycleMove,
 } from './model/agent.js'
-export { reportMove, reportRename } from './model/lifecycle.js'
+export { reportCreate, reportMove, reportRename } from './model/lifecycle.js'
 export {
   DISPLAY_NAME_MAX_LENGTH,
   DisplayName,

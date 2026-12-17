@@ -528,6 +528,12 @@ export function failed(live: AgentLive): boolean {
   return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
 }
 
+export function stoppedText(live: AgentLive): string | undefined {
+  if (live.running || live.outcome?.status !== 'unanswered' || live.outcome.reason !== 'aborted')
+    return undefined
+  return live.items.findLast((item) => item.kind === 'user')?.text
+}
+
 function runningTool(live: AgentLive): string | undefined {
   return Object.entries(live.tools).find(([, tool]) => tool.state === 'running')?.[0]
 }

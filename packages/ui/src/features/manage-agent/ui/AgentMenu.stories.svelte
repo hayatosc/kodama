@@ -30,6 +30,7 @@
     menu = null
   })
   const onchanged = fn(async () => {})
+  const onsettings = fn()
 
   function openMenu(event: MouseEvent): void {
     if (!(event.currentTarget instanceof HTMLElement)) return
@@ -66,6 +67,31 @@
       操作を開く
     </button>
     <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} triggerId="menu-trigger" />
+  </div>
+</Story>
+
+<Story
+  name="Settings entry"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    onsettings.mockClear()
+    onclose.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: '操作を開く' }))
+    const menu = await canvas.findByRole('menu', { name: `${agent.displayName} の操作` })
+    const items = within(menu).getAllByRole('menuitem')
+    expect(items[0]).toHaveTextContent('設定を開く')
+    await userEvent.click(within(menu).getByRole('menuitem', { name: '設定を開く' }))
+    await waitFor(() => expect(menu).not.toBeVisible())
+    expect(onsettings).toHaveBeenCalledWith(menuAgentId)
+    expect(onclose).toHaveBeenCalled()
+  }}
+>
+  <div class="flex h-64 items-start p-8">
+    <button type="button" class="rounded-lg border px-3 py-2 text-sm" onclick={openMenu}>
+      操作を開く
+    </button>
+    <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} {onsettings} />
   </div>
 </Story>
 

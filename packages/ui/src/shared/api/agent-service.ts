@@ -8,6 +8,7 @@ import type {
   ConfigVersion,
   ConfigWriteResult,
   ConsistencyReport,
+  CreateAgentRequest,
   CredentialCoverage,
   CredentialMetadata,
   CredentialProbe,
@@ -63,6 +64,7 @@ export interface AgentServiceRpc {
 
   seed(): Promise<SeedResult>
   seedProviders(): Promise<string[]>
+  createAgent(request: CreateAgentRequest): Promise<AgentSummary>
   renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary>
   configHistory(
     agentId: string,

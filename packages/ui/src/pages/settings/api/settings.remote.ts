@@ -199,9 +199,16 @@ export const readUsagePage = command(
   readUsage,
 )
 
+const AuditSearch = v.pipe(v.string(), v.trim(), v.maxLength(200))
+
 export const audit = query(
   v.object({
     targetId: v.optional(v.pipe(v.string(), v.maxLength(128))),
+    action: v.optional(v.pipe(v.string(), v.maxLength(200))),
+    source: v.optional(v.picklist(['operator', 'system'])),
+    from: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    to: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    search: v.optional(AuditSearch),
     before: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
   }),
   async (request) =>
@@ -209,6 +216,11 @@ export const audit = query(
       agentService().audit({
         limit: 50,
         ...(request.targetId ? { targetId: request.targetId } : {}),
+        ...(request.action ? { action: request.action } : {}),
+        ...(request.source ? { source: request.source } : {}),
+        ...(request.from === undefined ? {} : { from: request.from }),
+        ...(request.to === undefined ? {} : { to: request.to }),
+        ...(request.search ? { search: request.search } : {}),
         ...(request.before ? { before: request.before } : {}),
       }),
     ),

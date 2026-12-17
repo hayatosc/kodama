@@ -55,7 +55,7 @@
     peek?: boolean
     flights?: readonly Flight[]
     onland?: (id: number) => void
-    onsettings?: () => void
+    onsettings?: (agentId?: string) => void
     agentSummaries?: readonly AgentSummary[]
     onagentchanged?: (agentId: string) => Promise<void>
     now?: Date

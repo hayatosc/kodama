@@ -1,12 +1,13 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { EllipsisVertical, Settings, X } from '@lucide/svelte'
+  import { EllipsisVertical, Plus, Search, Settings, X } from '@lucide/svelte'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
-  import { AgentMenu } from '#features/manage-agent/index.js'
+  import { AgentCreateDialog, AgentMenu } from '#features/manage-agent/index.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { Input } from '#shared/ui/input/index.js'
   import {
     formatRelativeTime,
     formatUnread,
@@ -36,7 +37,7 @@
     account: { name: string }
     linkAgents?: boolean
     onselect?: (agentId: string) => void
-    onsettings?: () => void
+    onsettings?: (agentId?: string) => void
     onclose?: () => void
     summaries?: readonly AgentSummary[]
     onchanged?: (agentId: string) => Promise<void>
@@ -47,6 +48,8 @@
 
   let menu: { agentId: string; x: number; y: number } | null = $state(null)
   let pressedOpen: string | undefined
+  let query = $state('')
+  let createOpen = $state(false)
 
   function canManage(agentId: string): boolean {
     if (!summaries || !onchanged) return false
@@ -89,6 +92,23 @@
     sortAgents(agents.filter((agent) => agent.kind === 'working' && agent !== main)),
   )
   const systemAgents = $derived(sortAgents(agents.filter((agent) => agent.kind === 'dedicated')))
+  const needle = $derived(query.trim().toLocaleLowerCase())
+  const matches = (agent: SidebarAgent): boolean =>
+    needle === '' ||
+    [agent.displayName, agent.slug ?? ''].some((value) =>
+      value.toLocaleLowerCase().includes(needle),
+    )
+  const shownMain = $derived(main && matches(main) ? main : undefined)
+  const shownWorking = $derived(workingAgents.filter(matches))
+  const shownSystem = $derived(systemAgents.filter(matches))
+  const noMatches = $derived(
+    needle !== '' && !shownMain && shownWorking.length === 0 && shownSystem.length === 0,
+  )
+
+  async function created(agent: AgentSummary): Promise<void> {
+    await onchanged?.(agent.agentId)
+    onselect?.(agent.agentId)
+  }
 
   const rowLink = cn(
     'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start',
@@ -122,7 +142,7 @@
         size="icon-sm"
         class="rounded-full bg-background"
         aria-label="設定"
-        onclick={onsettings}
+        onclick={() => onsettings?.()}
       >
         <Settings aria-hidden="true" strokeWidth={1.75} />
       </Button>
@@ -140,7 +160,47 @@
     </div>
   {/if}
 
-  {#if main}
+  <div class="flex items-center gap-1.5 px-1 pt-1 pb-2">
+    <div class="relative min-w-0 flex-1">
+      <Search
+        class="pointer-events-none absolute inset-s-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        aria-hidden="true"
+        strokeWidth={1.75}
+      />
+      <Input
+        type="search"
+        class="bg-background px-8"
+        placeholder="エージェントを検索"
+        aria-label="エージェントを検索"
+        bind:value={query}
+        onkeydown={(event) => {
+          if (event.key === 'Escape') query = ''
+        }}
+      />
+      {#if query}
+        <button
+          type="button"
+          class="absolute inset-e-1 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:size-10"
+          aria-label="検索をクリア"
+          onclick={() => (query = '')}
+        >
+          <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+        </button>
+      {/if}
+    </div>
+    <Button
+      variant="secondary"
+      size="icon"
+      class="shrink-0 rounded-lg"
+      aria-label="新しいエージェントを作成"
+      onclick={() => (createOpen = true)}
+    >
+      <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
+    </Button>
+  </div>
+
+  {#if shownMain}
+    {@const main = shownMain}
     {@const manageable = canManage(main.agentId)}
     {#snippet mainBody()}
       <AgentAvatar {...main.avatar} size={56} />
@@ -287,11 +347,16 @@
     </ul>
   {/snippet}
 
-  {#if workingAgents.length > 0}
-    {@render section('エージェント', workingAgents, false)}
+  {#if noMatches}
+    <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
+      一致するエージェントはありません。
+    </p>
   {/if}
-  {#if systemAgents.length > 0}
-    {@render section('システム', systemAgents, true)}
+  {#if shownWorking.length > 0}
+    {@render section('エージェント', shownWorking, false)}
+  {/if}
+  {#if shownSystem.length > 0}
+    {@render section('システム', shownSystem, true)}
   {/if}
 
   {#if !mobile}
@@ -304,7 +369,7 @@
         aria-hidden="true">{account.name.slice(0, 1).toUpperCase()}</span
       >
       <span class="min-w-0 flex-1 truncate font-semibold">{account.name}</span>
-      <Button variant="ghost" size="icon" aria-label="設定" onclick={onsettings}>
+      <Button variant="ghost" size="icon" aria-label="設定" onclick={() => onsettings?.()}>
         <Settings aria-hidden="true" strokeWidth={1.75} />
       </Button>
     </div>
@@ -316,7 +381,14 @@
       agents={summaries}
       onclose={() => (menu = null)}
       {onchanged}
+      onsettings={onsettings
+        ? (agentId) => {
+            pressedOpen = undefined
+            onsettings?.(agentId)
+          }
+        : undefined}
       triggerId={menu ? `agent-menu-trigger-${menu.agentId}` : undefined}
     />
   {/if}
+  <AgentCreateDialog bind:open={createOpen} oncreated={created} />
 </nav>
