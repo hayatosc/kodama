@@ -154,9 +154,9 @@ const hints: Partial<Record<string, string>> = {
     'A search query may not contain a URL. Search with words instead, or fetch a URL from earlier results.',
 }
 
-export function webFailure(error: unknown, signal: AbortSignal): string {
+export function webFailure(error: unknown, signal?: AbortSignal): string {
   if (error instanceof DOMException && error.name === 'TimeoutError') return 'timeout'
-  if (signal.aborted)
+  if (signal?.aborted)
     return signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError'
       ? 'timeout'
       : 'aborted'
@@ -188,13 +188,12 @@ export async function executeWeb(
   let routeKind: 'native' | 'keyless' | 'page' | undefined
   let credentialKind: 'oauth_subscription' | 'api_key' | undefined
   let sourceCount: number | undefined
-  using limit = deadline(15_000, context.abortSignal)
-  const signal = limit.signal
+  let failureSignal = context.abortSignal
   let admitted = false
   let credentialRefusal: string | undefined
   let releaseSlot: (() => void) | undefined
   try {
-    signal.throwIfAborted()
+    context.abortSignal?.throwIfAborted()
     const normalized = tool === 'web_search' ? normalizeQuery(argument) : normalizeUrl(argument)
     if (maximum !== undefined && (!Number.isInteger(maximum) || maximum < 1000 || maximum > 20000))
       throw new Error('invalid_max_chars')
@@ -220,6 +219,13 @@ export async function executeWeb(
     if (!model) throw new Error('web_failed')
     const route = tool === 'web_search' ? searchRoute(model, applied?.webSearchRoute) : undefined
     routeKind = tool === 'web_fetch' ? 'page' : route ? 'native' : 'keyless'
+    // Native providers generate an answer after retrieval, unlike keyless search and page fetches.
+    const remaining = (route ? 60_000 : 15_000) - (Date.now() - startedAt)
+    context.abortSignal?.throwIfAborted()
+    if (remaining <= 0) throw new DOMException('Deadline exceeded', 'TimeoutError')
+    using limit = deadline(remaining, context.abortSignal)
+    const signal = limit.signal
+    failureSignal = signal
     await serial(async () => {
       signal.throwIfAborted()
       requireWebEnabled(await settings(), tool, refusal())
@@ -308,7 +314,7 @@ export async function executeWeb(
     )
     return output
   } catch (error) {
-    failure = credentialRefusal ?? webFailure(error, signal)
+    failure = credentialRefusal ?? webFailure(error, failureSignal)
     const hint = hints[failure]
     return JSON.stringify(hint ? { error: failure, hint } : { error: failure })
   } finally {

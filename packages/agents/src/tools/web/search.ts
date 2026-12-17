@@ -4,7 +4,7 @@ import { defineTool } from '@earendil-works/pi-durable'
 import { messagesRequest, readMessages } from './providers/anthropic.ts'
 import { googleRequest, readGoogle } from './providers/google.ts'
 import { readResponses, responsesRequest } from './providers/openai.ts'
-import { decodeUtf8, readBody, sseData } from './stream.ts'
+import { bodyChunks, parseJson, record, sseData } from './stream.ts'
 import { normalizeQuery } from './url.ts'
 
 export type WebCall = (
@@ -128,14 +128,7 @@ export interface NativeSearchDiagnostics {
   reason?: string
 }
 
-function parseSearch(
-  route: NativeRoute,
-  bytes: Uint8Array,
-  diagnostics: NativeSearchDiagnostics,
-  headerless: boolean,
-) {
-  diagnostics.stage = 'sse'
-  const body = decodeUtf8(bytes)
+function searchEvents(body: string, headerless: boolean) {
   // Without a media type, don't let the SSE reader skip non-stream text around a data line.
   if (
     headerless &&
@@ -143,8 +136,70 @@ function parseSearch(
   ) {
     throw new Error('provider_response_invalid')
   }
-  const events = sseData(body)
-  diagnostics.events = events.length
+  return sseData(body)
+}
+
+function responseEnded(data: string): boolean {
+  if (data === '[DONE]') return true
+  const type = record(parseJson(data))['type']
+  return (
+    type === 'response.completed' ||
+    type === 'response.done' ||
+    type === 'response.failed' ||
+    type === 'response.incomplete' ||
+    type === 'error'
+  )
+}
+
+async function readSearchEvents(
+  response: Response,
+  route: NativeRoute,
+  signal: AbortSignal,
+  diagnostics: NativeSearchDiagnostics,
+  headerless: boolean,
+) {
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
+  const events: string[] = []
+  function decode(chunk?: Uint8Array) {
+    try {
+      return decoder.decode(chunk, { stream: chunk !== undefined })
+    } catch {
+      throw new Error('provider_response_invalid')
+    }
+  }
+  let pending = ''
+  let endedWithCR = false
+  const chunks = bodyChunks(response, 512 * 1_024, signal, (bytes) => {
+    diagnostics.receivedBytes = bytes
+  })
+  for await (const chunk of chunks) {
+    diagnostics.stage = 'sse'
+    let text = decode(chunk)
+    if (!text) {
+      diagnostics.stage = 'body'
+      continue
+    }
+    if (endedWithCR && text.startsWith('\n')) text = text.slice(1)
+    endedWithCR = text.endsWith('\r')
+    text = text.replace(/\r\n?/gu, '\n')
+    const end = text.lastIndexOf('\n\n')
+    const split = end >= 0 ? end + 2 : text.startsWith('\n') && pending.endsWith('\n') ? 1 : 0
+    if (split) {
+      const batch = searchEvents(pending + text.slice(0, split), headerless)
+      pending = text.slice(split)
+      for (const data of batch) events.push(data)
+      diagnostics.events = events.length
+      // A terminal Responses event ends generation even when the connection stays open.
+      if (route.dialect === 'responses' && batch.some(responseEnded)) return events
+    } else pending += text
+    diagnostics.stage = 'body'
+  }
+  diagnostics.stage = 'sse'
+  if (pending || decode()) throw new Error('provider_response_invalid')
+  return events
+}
+
+function parseSearch(route: NativeRoute, events: string[], diagnostics: NativeSearchDiagnostics) {
   diagnostics.stage = 'parse'
   try {
     if (route.dialect === 'google') return readGoogle(events)
@@ -224,15 +279,13 @@ export async function nativeSearch(
     throw new Error('provider_response_invalid')
   }
   diagnostics.stage = 'body'
-  const bytes = await readBody(response, 512 * 1_024, signal, (count) => {
-    diagnostics.receivedBytes = count
-  })
-  const parsed = parseSearch(route, bytes, diagnostics, headerless)
+  const events = await readSearchEvents(response, route, signal, diagnostics, headerless)
+  const parsed = parseSearch(route, events, diagnostics)
   signal.throwIfAborted()
   diagnostics.stage = 'complete'
   return {
     ...parsed,
-    receivedBytes: bytes.byteLength,
+    receivedBytes: diagnostics.receivedBytes ?? 0,
     provider: route.provider,
     model: model.id,
     api: route.dialect,

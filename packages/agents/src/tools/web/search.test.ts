@@ -134,6 +134,54 @@ it.each([
   },
 )
 
+it.each([0, 1])(
+  'keeps streamed items missing from a partial terminal snapshot (kind %i)',
+  (index) => {
+    const terminal = {
+      ...response,
+      response: { ...response.response, output: response.response.output.slice(index, index + 1) },
+    }
+    expect(readResponses([...doneItems, terminal].map((event) => JSON.stringify(event)))).toEqual(
+      readResponses([JSON.stringify(response)]),
+    )
+  },
+)
+
+it.each(['response.completed', 'response.done'])(
+  'reads text and citations streamed separately before %s',
+  (type) => {
+    const events = [
+      doneItems[0],
+      { type: 'response.output_text.delta', delta: '回答' },
+      { type: 'response.output_text.delta', delta: 'です' },
+      {
+        type: 'response.output_text.annotation.added',
+        annotation: {
+          type: 'url_citation',
+          url_citation: { url: 'https://example.org/citation', title: 'Citation' },
+        },
+      },
+      { ...receipt, type },
+    ]
+    const read = (items: unknown[]) => readResponses(items.map((item) => JSON.stringify(item)))
+    expect(read(events)).toMatchObject({
+      answer: '回答です',
+      searchCount: 1,
+      sources: [
+        { url: 'https://example.org/', title: 'Source' },
+        { url: 'https://example.org/citation', title: 'Citation' },
+      ],
+    })
+    expect(read([...events.slice(0, -1), response])).toMatchObject({
+      answer: 'Answer',
+      searchCount: 1,
+      sources: expect.arrayContaining([{ url: 'https://example.org/citation', title: 'Citation' }]),
+    })
+    expect(() => read(events.slice(1))).toThrow('search_not_performed')
+    expect(() => read(events.slice(0, -1))).toThrow('provider_response_invalid')
+  },
+)
+
 it.each([
   [],
   [{ type: 'response.failed' }],
@@ -141,6 +189,8 @@ it.each([
   [{ type: 'response.incomplete' }],
   [{ type: 'response.completed', response: { status: 'incomplete', output: [] } }],
   [receipt, receipt],
+  [{ ...receipt, type: 'response.done', response: { status: 'incomplete' } }],
+  [receipt, { type: 'response.output_text.delta', delta: 'unexpected' }],
   [receipt, ...doneItems],
 ])('does not trust streamed search results without a clean completion: %j', (...terminal) => {
   expect(() =>
@@ -322,7 +372,13 @@ it.each(models)(
     } else if (route.dialect === 'responses') {
       expect(request).toEqual({
         model: model.id,
-        input: route.provider === 'openai' ? [{ role: 'user', content: 'question' }] : 'question',
+        input: [
+          {
+            role: 'user',
+            content:
+              route.provider === 'openai' ? [{ type: 'input_text', text: 'question' }] : 'question',
+          },
+        ],
         stream: true,
         store: false,
         tools: [{ type: 'web_search' }],
@@ -401,6 +457,91 @@ it.each([undefined, ''])('validates OpenAI search events with Content-Type %j', 
   expect(result.result).toEqual(readResponses([JSON.stringify(response)]))
   expect(diagnostics).toMatchObject({ contentType: 'missing', stage: 'complete', events: 3 })
   expect(fetch).toHaveBeenCalledOnce()
+})
+
+it.each(['response.completed', 'response.done'])(
+  'finishes a headerless OpenAI search at %s without waiting for EOF',
+  async (type) => {
+    const model = models[0]
+    if (!model) throw new Error('Missing fixture')
+    const route = searchRoute(model)
+    if (!route) throw new Error('Missing fixture')
+    const cancel = vi.fn()
+    const data = new TextEncoder().encode(
+      `: 検索中\r\n\r\n${doneItems.map((event) => `event: ${event.type}\r\ndata: ${JSON.stringify(event)}\r\n\r\n`).join('')}data: ${JSON.stringify({ ...receipt, type })}\n\n`,
+    )
+    const reply = new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const byte of data) controller.enqueue(Uint8Array.of(byte))
+        },
+        cancel,
+      }),
+    )
+    vi.stubGlobal('fetch', async () => reply)
+    const diagnostics = {}
+    const result = await nativeSearch(
+      route,
+      model,
+      'q',
+      'fixture',
+      AbortSignal.timeout(1000),
+      async () => {},
+      diagnostics,
+    )
+    expect(result.result).toEqual(readResponses([JSON.stringify(response)]))
+    expect(diagnostics).toMatchObject({ stage: 'complete', events: 3, receivedBytes: data.length })
+    expect(cancel).toHaveBeenCalledOnce()
+  },
+)
+
+it('rejects an oversized Responses stream before accepting its terminal event', async () => {
+  const model = models[0]
+  if (!model) throw new Error('Missing fixture')
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  const reply = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(':' + 'x'.repeat(512 * 1024 - 3) + '\n\n'))
+        controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(response)}\n\n`))
+        controller.close()
+      },
+    }),
+  )
+  vi.stubGlobal('fetch', async () => reply)
+  await expect(
+    nativeSearch(route, model, 'q', 'fixture', new AbortController().signal, async () => {}),
+  ).rejects.toThrow('response_too_large')
+})
+
+it('does not mistake a completed item for a terminal response or accept a partial frame on abort', async () => {
+  const model = models[0]
+  if (!model) throw new Error('Missing fixture')
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  const controller = new AbortController()
+  const cancel = vi.fn()
+  const reply = new Response(
+    new ReadableStream({
+      start(stream) {
+        stream.enqueue(
+          new TextEncoder().encode(
+            `data: ${JSON.stringify(doneItems[0])}\n\ndata: ${JSON.stringify(receipt)}\n`,
+          ),
+        )
+      },
+      pull() {
+        controller.abort()
+      },
+      cancel,
+    }),
+  )
+  vi.stubGlobal('fetch', async () => reply)
+  await expect(
+    nativeSearch(route, model, 'q', 'fixture', controller.signal, async () => {}),
+  ).rejects.toMatchObject({ name: 'AbortError' })
+  expect(cancel).toHaveBeenCalledOnce()
 })
 
 it('rejects non-stream bodies and incomplete OpenAI searches without Content-Type', async () => {

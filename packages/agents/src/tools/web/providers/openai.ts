@@ -5,7 +5,12 @@ import { array, count, parseJson, record, text } from '../stream.ts'
 export function responsesRequest(provider: 'openai' | 'xai', model: string, query: string) {
   return {
     model,
-    input: provider === 'openai' ? [{ role: 'user', content: query }] : query,
+    input: [
+      {
+        role: 'user',
+        content: provider === 'openai' ? [{ type: 'input_text', text: query }] : query,
+      },
+    ],
     stream: true,
     store: false,
     tools: [{ type: 'web_search' }],
@@ -14,23 +19,38 @@ export function responsesRequest(provider: 'openai' | 'xai', model: string, quer
   }
 }
 
+function addCitation(sources: SearchSource[], value: unknown) {
+  const annotation = record(value)
+  if (annotation['type'] !== 'url_citation') return
+  const citation = record(annotation['url_citation'] ?? annotation['urlCitation'] ?? annotation)
+  sources.push({ url: text(citation['url']), title: text(citation['title'] ?? '') })
+}
+
 function completedOutput(events: readonly string[]) {
-  const streamed: unknown[] = []
+  const streamed: Record<string, unknown>[] = []
+  const citations: SearchSource[] = []
+  let deltas = ''
   let completed: Record<string, unknown> | undefined
   for (const data of events) {
     if (data === '[DONE]') continue
+    if (completed) throw new Error('provider_response_invalid')
     const event = record(parseJson(data))
     switch (text(event['type'])) {
       case 'error':
       case 'response.failed':
       case 'response.incomplete':
         throw new Error('provider_response_invalid', { cause: 'stream_failure' })
+      case 'response.output_text.delta':
+        deltas += text(event['delta'])
+        break
+      case 'response.output_text.annotation.added':
+        addCitation(citations, event['annotation'])
+        break
       case 'response.output_item.done':
-        if (completed) throw new Error('provider_response_invalid')
         streamed.push(record(event['item']))
         break
+      case 'response.done':
       case 'response.completed':
-        if (completed) throw new Error('provider_response_invalid')
         completed = record(event['response'])
         break
     }
@@ -42,19 +62,21 @@ function completedOutput(events: readonly string[]) {
   ) {
     throw new Error('provider_response_invalid', { cause: 'completion' })
   }
-  const output = completed['output'] === undefined ? [] : array(completed['output'])
-  if (!output.length && !streamed.length)
+  const items = completed['output'] === undefined ? [] : array(completed['output']).map(record)
+  // A terminal snapshot may repeat all, some, or none of the completed item kinds.
+  const kinds = new Set(items.map((item) => item['type']))
+  for (const item of streamed) if (!kinds.has(item['type'])) items.push(item)
+  if (!items.length && !deltas)
     throw new Error('provider_response_invalid', { cause: 'empty_output' })
-  return { items: output.length ? output : streamed, usage: record(completed['usage'] ?? {}) }
+  return { items, deltas, citations, usage: record(completed['usage'] ?? {}) }
 }
 
 export function readResponses(events: readonly string[]): SearchResult {
-  const { items, usage } = completedOutput(events)
+  const { items, usage, deltas, citations } = completedOutput(events)
   let answer = ''
   let searches = 0
   const sources: SearchSource[] = []
-  for (const item of items) {
-    const output = record(item)
+  for (const output of items) {
     if (output['type'] === 'web_search_call') {
       if (output['status'] !== 'completed')
         throw new Error('provider_response_invalid', { cause: 'search_status' })
@@ -83,20 +105,16 @@ export function readResponses(events: readonly string[]): SearchResult {
         const block = record(entry)
         if (block['type'] !== 'output_text') continue
         answer += text(block['text'])
-        for (const annotation of array(block['annotations'] ?? [])) {
-          const citation = record(annotation)
-          if (citation['type'] === 'url_citation') {
-            sources.push({ url: text(citation['url']), title: text(citation['title'] ?? '') })
-          }
-        }
+        for (const annotation of array(block['annotations'] ?? [])) addCitation(sources, annotation)
       }
     }
   }
   if (!searches) throw new Error('search_not_performed')
+  if (!answer) answer = deltas
   if (!answer.trim()) throw new Error('provider_response_invalid', { cause: 'empty_answer' })
   return boundedSearch({
     answer,
-    sources,
+    sources: sources.concat(citations),
     searchCount: searches,
     countKind: 'search_calls',
     inputTokens: count(usage['input_tokens']),

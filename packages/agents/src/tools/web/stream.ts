@@ -1,16 +1,15 @@
 import { isRecord } from '../../lib/record.ts'
 
-export async function readBody(
+export async function* bodyChunks(
   response: Response,
   maximum: number,
   signal: AbortSignal,
-  observeBytes: (bytes: number) => void = () => {},
-): Promise<Uint8Array> {
+  observeBytes: (bytes: number) => void,
+): AsyncGenerator<Uint8Array> {
   signal.throwIfAborted()
   const reader = response.body?.getReader()
   observeBytes(0)
-  if (!reader) return new Uint8Array()
-  const chunks: Uint8Array[] = []
+  if (!reader) return
   let bytes = 0
   const abort = () => {
     void reader.cancel().catch(() => undefined)
@@ -27,20 +26,34 @@ export async function readBody(
       signal.throwIfAborted()
       if (chunk.done) break
       if (bytes > maximum) throw new Error('response_too_large')
-      chunks.push(chunk.value)
+      yield chunk.value
     }
-    const result = new Uint8Array(bytes)
-    let offset = 0
-    for (const chunk of chunks) {
-      result.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-    return result
   } finally {
     signal.removeEventListener('abort', abort)
     await reader.cancel().catch(() => undefined)
     reader.releaseLock()
   }
+}
+
+export async function readBody(
+  response: Response,
+  maximum: number,
+  signal: AbortSignal,
+  observeBytes: (bytes: number) => void = () => {},
+): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = []
+  let bytes = 0
+  for await (const chunk of bodyChunks(response, maximum, signal, observeBytes)) {
+    chunks.push(chunk)
+    bytes += chunk.byteLength
+  }
+  const result = new Uint8Array(bytes)
+  let offset = 0
+  for (const chunk of chunks) {
+    result.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return result
 }
 
 export function decodeUtf8(bytes: Uint8Array): string {
