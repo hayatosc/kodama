@@ -22,6 +22,7 @@ import { isOAuthProvider } from './provider-catalog.ts'
 
 const LOGIN_TTL_MS = 15 * 60_000
 const SEAL_KIND = 'pi'
+const RADIUS_DEFAULT_GATEWAY = 'https://radius.pi.dev'
 export const LOGIN_OBJECT_PREFIX = 'login:'
 
 interface LoginRuntime {
@@ -126,12 +127,20 @@ function withOperatorFields(input: StartInput, credential: OAuthCredential): OAu
     if (!clientId || !clientSecret) throw new Error('credential_login: missing_client')
     return { ...credential, clientId, clientSecret }
   }
-  if (input.provider === 'radius') {
-    const gateway = text(input.gateway)
-    if (!gateway?.startsWith('https://')) throw new Error('credential_login: invalid_url')
-    return { ...credential, gateway }
-  }
+  if (input.provider === 'radius') return { ...credential, gateway: radiusGateway(input) }
   return credential
+}
+
+function radiusGateway(input: StartInput): string {
+  const gateway = text(input.gateway) ?? RADIUS_DEFAULT_GATEWAY
+  let url: URL
+  try {
+    url = new URL(gateway)
+  } catch {
+    throw new Error('credential_login: invalid_url')
+  }
+  if (url.protocol !== 'https:') throw new Error('credential_login: invalid_url')
+  return gateway
 }
 
 async function oauthFor(input: StartInput) {
@@ -144,9 +153,7 @@ async function oauthFor(input: StartInput) {
     return oauth
   }
   if (input.provider === 'radius') {
-    const gateway = text(input.gateway) ?? 'https://radius.pi.dev'
-    if (!gateway.startsWith('https://')) throw new Error('credential_login: invalid_url')
-    const oauth = radiusProvider({ gateway }).auth.oauth
+    const oauth = radiusProvider({ gateway: radiusGateway(input) }).auth.oauth
     if (!oauth) throw new Error('credential_login: unsupported_provider')
     return oauth
   }

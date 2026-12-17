@@ -270,6 +270,52 @@ it('stores a Radius device login with the operator gateway and skips the browser
   }
 })
 
+it('stores the default Radius gateway when the operator leaves it blank', async () => {
+  await clear('radius')
+  const original = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (url === 'https://radius.pi.dev/v1/oauth/device')
+      return Response.json({
+        device_code: 'radius-device-code',
+        user_code: 'RADIUS-1',
+        verification_uri: 'https://radius.pi.dev/device',
+        expires_in: 60,
+        interval: 1,
+      })
+    if (url === 'https://radius.pi.dev/v1/oauth/token')
+      return Response.json({
+        access_token: 'radius-access-token',
+        refresh_token: 'radius-refresh-token',
+        expires_in: 3600,
+      })
+    return new Response('unexpected', { status: 404 })
+  }
+  try {
+    const start = await startSubscriptionLogin(call(), env, 'radius')
+    expect(start.mode).toBe('device')
+    let registered: unknown
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try {
+        registered = await finishSubscriptionLogin(call(), env, {
+          login: start.login,
+          callbackUrl: 'device',
+        })
+        break
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes('credential_login: pending'))
+          throw error
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+    }
+    if (isLogin(registered) || registered === undefined)
+      throw new Error('Radius login did not finish')
+    expect((await storedSecret('radius')).gateway).toBe('https://radius.pi.dev')
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 it('rejects a login answer after its Agent object was recreated', async () => {
   const login = await seal(
     JSON.stringify({ kind: 'pi', loginId: crypto.randomUUID() }),
