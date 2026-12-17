@@ -867,13 +867,13 @@ it('sets one Google thinking control from the catalog, and omits it when the mod
   expect(pro3.thinkingLevelMap?.minimal).toBeNull()
   expect(gemini4.thinkingLevelMap?.minimal).toBeNull()
   expect(googleRequest('q', flash3).generationConfig).toEqual({
-    thinkingConfig: { thinkingLevel: 'minimal' },
+    thinkingConfig: { thinkingLevel: 'MINIMAL' },
   })
   expect(googleRequest('q', pro3).generationConfig).toEqual({
-    thinkingConfig: { thinkingLevel: 'low' },
+    thinkingConfig: { thinkingLevel: 'LOW' },
   })
   expect(googleRequest('q', gemini4).generationConfig).toEqual({
-    thinkingConfig: { thinkingLevel: 'low' },
+    thinkingConfig: { thinkingLevel: 'LOW' },
   })
   expect(googleRequest('q', flash).generationConfig).toEqual({
     thinkingConfig: { thinkingBudget: 0 },

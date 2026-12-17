@@ -23,13 +23,14 @@ export function googleThinking(model: {
 }):
   | {
       generationConfig: {
-        thinkingConfig: { thinkingLevel: 'minimal' | 'low' } | { thinkingBudget: number }
+        thinkingConfig: { thinkingLevel: 'MINIMAL' | 'LOW' } | { thinkingBudget: number }
       }
     }
   | undefined {
   if (!model.reasoning) return
   if (usesGoogleThinkingLevel(model.id)) {
-    const thinkingLevel = model.thinkingLevelMap?.minimal !== null ? 'minimal' : 'low'
+    // REST JSON uses the proto enum names, the same strings the GenAI SDK sends.
+    const thinkingLevel = model.thinkingLevelMap?.minimal !== null ? 'MINIMAL' : 'LOW'
     return { generationConfig: { thinkingConfig: { thinkingLevel } } }
   }
   // 2.5 Pro rejects a zero budget. Pi's budget table uses the same id check.
