@@ -215,8 +215,8 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
       }
       const provenance = await deps.provenance?.(context)
       const steered = steeredApprovals(provenance?.entries)
-      const inputs = steered ? [steered.owner] : provenance?.entries
-      const notice = approvalNotice(inputs)
+      const inputs = steered?.inputs ?? provenance?.entries
+      const notice = approvalNotice(provenance?.entries)
       const resumed = notice && getDeferredCall(await deps.local(), notice.approvalId, Date.now())
       if (resumed?.toolName !== tool.name && !needsApproval(applied, tool.name)) return run(false)
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
@@ -264,9 +264,10 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
         const lookup = () => {
           if (notice) return getDeferredCall(local, notice.approvalId, now)
           if (steered) {
-            for (const id of steered.approvalIds) {
-              const row = getDeferredCall(local, id, now)
-              if (exact(row)) return row
+            for (const decision of steered.notices) {
+              const row = getDeferredCall(local, decision.approvalId, now)
+              if (row && exact(row) && row.inputEntries === JSON.stringify([decision.ownerEntryId]))
+                return row
             }
             return undefined
           }
@@ -294,9 +295,11 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
               throw new Error('approval_unavailable')
           }
           if (scoped) {
-            if (notice && inputEntries)
+            const decision =
+              notice ?? steered?.notices.find((item) => item.approvalId === match.approvalId)
+            if (decision && inputEntries)
               mutationResumes.set(api, {
-                entryId: notice.entryId,
+                entryId: decision.entryId,
                 inputEntries,
                 archivedEntry: deps.archivedEntry,
               })

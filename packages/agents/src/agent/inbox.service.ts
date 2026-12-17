@@ -166,7 +166,7 @@ export async function dispatchInbox(
                   count: batch.batch.length,
                   ...(batch.primarySource === 'approval' &&
                   batch.batch.length === 1 &&
-                  batch.batch[0]?.requestId.endsWith(':approve')
+                  batch.batch[0]
                     ? { approvalId: batch.batch[0].requestId.split(':')[1] ?? '' }
                     : {}),
                 },
