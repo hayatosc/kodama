@@ -15,7 +15,7 @@ test.describe('§3 Empty state and §4 Agent list', () => {
     const retryButton = page.getByRole('button', { name: '再試行' })
     const emptyTitle = page.getByText('エージェントはまだいません')
     const missingCredentialGuidance = page.getByText(
-      'openai の認証情報を登録すると、最初のエージェントを作成できます。',
+      'プロバイダーを接続すると、最初のエージェントを作成できます。',
     )
     const kodamaComposer = page.getByRole('textbox', { name: 'Kodamaにメッセージ' })
 

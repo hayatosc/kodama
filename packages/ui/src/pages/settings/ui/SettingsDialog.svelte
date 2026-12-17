@@ -241,7 +241,7 @@
           <h3 id={titleId} class="type-lg truncate font-semibold">{SECTION_WORDS[section]}</h3>
         {/if}
       </header>
-      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
+      <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
         {#if place}
           {#if agentId}
             {#key agentId}

@@ -16,7 +16,7 @@ pnpm --filter @kodama/agents db:prepare
 pnpm --filter @kodama/agents cf:types
 ```
 
-Create `packages/agents/.dev.vars` with a 32-byte base64 encryption key:
+Create `packages/agents/.dev.vars` with a 32-byte base64 encryption key. Provider API keys and subscription tokens belong in the encrypted credential store. A fresh install starts from any connected provider; OpenAI is not required.
 
 ```dotenv
 CREDENTIAL_KEK_V1=...

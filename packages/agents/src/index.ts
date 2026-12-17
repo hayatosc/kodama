@@ -1,3 +1,4 @@
+import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
 import type { ArtifactMetadata, ArtifactUpload } from './contracts.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
@@ -14,6 +15,8 @@ import {
   finishSubscriptionLogin,
   startSubscriptionLogin,
 } from './credentials/subscription-login.ts'
+import { createCredentialStore } from './credentials/store.service.ts'
+import { listProviderCatalog } from './credentials/provider-catalog.ts'
 import { listProviderCredentials } from './credentials/vault.repository.ts'
 import type { AgentEnv } from './env.ts'
 import type {
@@ -45,6 +48,8 @@ import type {
   UpdateConfigRequest,
   ConsistencyReport,
   AgentCatalog,
+  CredentialProbe,
+  ProviderCatalog,
 } from './protocol.ts'
 import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
 import { aggregateUsage } from './control-plane/workflows/usage-sync.service.ts'
@@ -86,6 +91,7 @@ import {
   ExtensionPageSchema,
   parseAgentId,
   parseAgentRef,
+  ProviderIdSchema,
   parseIngestEvent,
   parseInput,
   parseResolveDeferredCall,
@@ -243,6 +249,50 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return readUsage(call.db, parseInput(UsageQuerySchema, request), call.now)
   }
 
+  /**
+   * Pi's providers and how each one authenticates, plus the provider new agents will use.
+   * The preferred default is used when that provider has a credential; otherwise any connected
+   * provider with a model is.
+   */
+  async providerCatalog(): Promise<ProviderCatalog> {
+    const call = this.#call()
+    const providers = listProviderCatalog()
+    const active = (await listProviderCredentials(call.db))
+      .filter((credential) => credential.status === 'active')
+      .map((credential) => credential.provider)
+    const connected = new Set(active)
+    const withModels = providers.filter((entry) => entry.modelCount > 0).map((entry) => entry.id)
+    const fallback = withModels.filter((id) => connected.has(id)).sort()
+    const preferred = this.env.DEFAULT_MODEL_PROVIDER
+    return {
+      providers,
+      defaultProvider: connected.has(preferred) ? preferred : (fallback[0] ?? null),
+    }
+  }
+
+  /**
+   * Resolve the provider's stored credential, refreshing an OAuth token when it is due, and return
+   * only where the auth came from.
+   */
+  async probeCredential(provider: string): Promise<CredentialProbe> {
+    return credentialFlows.credentialRpc(async () => {
+      const call = this.#call()
+      const id = parseInput(ProviderIdSchema, provider)
+      const store = createCredentialStore(
+        call.db,
+        async () => 'probe',
+        () => this.env.CREDENTIAL_KEK_V1,
+      )
+      const resolved = await createAgentModels(store.store).getAuth(id)
+      if (!resolved) throw new Error('credential_unavailable: provider is not configured')
+      return { provider: id, source: resolved.source ?? 'stored credential' }
+    })
+  }
+
+  /**
+   * The registered optional tools and the installed models of the providers with an active
+   * credential, for settings editors.
+   */
   async catalog(): Promise<AgentCatalog> {
     const usable = new Set(
       (await listProviderCredentials(this.#call().db))
@@ -383,9 +433,28 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     )
   }
 
-  async startSubscriptionLogin(provider: string) {
+  /**
+   * Start signing in with a provider subscription: the address to open, and a sealed login to
+   * pass back with the address or code the browser ends on.
+   */
+  async startSubscriptionLogin(request: unknown) {
+    const provider = typeof request === 'string' ? request : undefined
+    const input =
+      provider !== undefined
+        ? { provider }
+        : parseInput(
+            v.object({
+              provider: ProviderIdSchema,
+              clientId: v.optional(v.string()),
+              clientSecret: v.optional(v.string()),
+              enterpriseDomain: v.optional(v.string()),
+              gateway: v.optional(v.string()),
+              expectedCredentialId: v.optional(v.nullable(v.string())),
+            }),
+            request,
+          )
     return credentialFlows.credentialRpc(async () =>
-      startSubscriptionLogin(this.#call(), this.env, provider),
+      startSubscriptionLogin(this.#call(), this.env, input.provider, input),
     )
   }
 

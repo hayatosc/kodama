@@ -51,7 +51,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       .filter({ has: page.locator('nav[aria-label="設定の項目"]') })
     const credentialsRegion = page.getByRole('region', { name: '登録済みの認証情報' })
     const emptyText = settingsDialog.getByText('まだ登録されていません。', { exact: true })
-    const providerInput = settingsDialog.getByRole('textbox', { name: '提供元', exact: true })
+    const providerInput = settingsDialog.locator('input[name="provider"]')
     const secretInput = settingsDialog.getByRole('textbox', { name: 'キー', exact: true })
     const registerButton = settingsDialog.getByRole('button', { name: '登録', exact: true })
     const openaiRow = credentialsRegion.getByRole('row').filter({ hasText: 'openai' })

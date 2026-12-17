@@ -41,13 +41,13 @@ export async function gotoEmptyState(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByText('エージェントはまだいません')).toBeVisible({ timeout: 120_000 })
   await expect(
-    page.getByText('openai の認証情報を登録すると、最初のエージェントを作成できます。'),
+    page.getByText('プロバイダーを接続すると、最初のエージェントを作成できます。'),
   ).toBeVisible()
 }
 
 export async function registerCredential(page: Page, secret: string): Promise<void> {
   await page.getByRole('button', { name: '認証情報を登録' }).click()
-  await expect(page.getByText('API キーを登録')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'API キー' })).toBeVisible()
   await expect(page.getByText('まだ登録されていません。')).toBeVisible()
   await expect(page.locator('input[name="provider"]')).toHaveValue('openai')
   await page.locator('input[name="secret"]').fill(secret)

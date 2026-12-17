@@ -3,6 +3,7 @@ import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { Agent } from '../../agent/agent.ts'
 import { APPLIED_SETTINGS_KEY } from '../../agent/runtime/config-apply.ts'
+import { isRecord } from '../../lib/record.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
@@ -65,7 +66,7 @@ describe('seedProviders', () => {
 
 describe('seed', () => {
   it.each(['openai', 'xai', 'all'])(
-    'rejects a missing %s credential without creating agents or changing identity',
+    'starts from a configured provider when %s is missing',
     async (missing) => {
       await clearSeedRows()
       const call = credentialCall()
@@ -76,18 +77,32 @@ describe('seed', () => {
         await revokeCredential(call, credentialId)
       }
       const identity = await listAllSystemSettings(management)
-      await expect(
-        seed({
-          ...call,
-          env: { ...env, MEMORY_MODEL_PROVIDER: 'xai', MEMORY_MODEL_ID: 'grok-4.3' },
-        }),
-      ).rejects.toThrow('credential_unavailable')
-      expect(await listAllAgents(management)).toEqual([])
-      expect(await listAllSystemSettings(management)).toEqual(identity)
-      await runBatch(management, [
-        management.prepare('DELETE FROM audit_log'),
-        management.prepare('DELETE FROM credentials'),
-      ])
+      const seeded = seed({
+        ...call,
+        env: { ...env, MEMORY_MODEL_PROVIDER: 'xai', MEMORY_MODEL_ID: 'grok-4.3' },
+      })
+      if (missing === 'all') {
+        await expect(seeded).rejects.toThrow('credential_unavailable')
+        expect(await listAllAgents(management)).toEqual([])
+        expect(await listAllSystemSettings(management)).toEqual(identity)
+      } else {
+        await seeded
+        const providers = new Set(
+          (await listAllConfigVersions(management)).map((version) => {
+            const parsed: unknown = JSON.parse(version.settingsJson)
+            if (
+              !isRecord(parsed) ||
+              !isRecord(parsed.model) ||
+              typeof parsed.model.provider !== 'string'
+            )
+              throw new Error('Unreadable seed settings')
+            return parsed.model.provider
+          }),
+        )
+        expect(providers).toEqual(new Set([missing === 'openai' ? 'xai' : 'openai']))
+      }
+      await clearSeedRows()
+      await runBatch(management, [management.prepare('DELETE FROM credentials')])
       await registerTestCredentials()
       await exports.default.seed()
     },

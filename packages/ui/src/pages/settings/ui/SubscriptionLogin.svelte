@@ -1,41 +1,80 @@
 <script lang="ts">
   import { isRefused, reasonOf } from '#shared/api/failure.js'
+  import { useInterval } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import { finishSubscriptionLogin, startSubscriptionLogin } from '../api/settings.remote.js'
-  import { CALLBACK_PREFIX, isCallbackAddress, loginFailure } from '../model/admin.js'
+  import { isCallbackAddress, loginFailure } from '../model/admin.js'
   import { reportCredentialChanged, reportRegistration } from '../model/feedback.js'
   import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
   import type { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
-  import type { CredentialMetadata } from '@kodama/agents/protocol'
+  import type { CredentialMetadata, SubscriptionLoginStart } from '@kodama/agents/protocol'
 
   let {
+    provider,
+    providerName,
     current,
     readable,
     session,
     onsettled,
+    blocked = false,
+    options = {},
   }: {
+    provider: string
+    providerName: string
     session: ReturnType<typeof createSubscriptionLogin>
     current: CredentialMetadata | undefined
     readable: boolean
     onsettled: () => void
+    /** The sign-in still needs a client id or secret the operator has not entered. */
+    blocked?: boolean
+    options?: {
+      clientId?: string
+      clientSecret?: string
+      enterpriseDomain?: string
+      gateway?: string
+    }
   } = $props()
 
-  let callbackUrl = $derived.by(() => {
-    void session.pending
-    return ''
-  })
-  const finishDisabled = $derived(!readable || session.finishing || !isCallbackAddress(callbackUrl))
+  let callbackUrl = $state('')
+  const device = $derived(session.pending?.mode === 'device')
+  const choosing = $derived(session.pending?.mode === 'prompt')
+  const finishDisabled = $derived(
+    !readable ||
+      session.finishing ||
+      (device
+        ? false
+        : choosing
+          ? session.pending?.prompt?.type === 'select' ||
+            (session.pending?.prompt?.type !== 'text' && callbackUrl.trim().length < 1)
+          : provider === 'openai'
+            ? !isCallbackAddress(callbackUrl)
+            : callbackUrl.trim().length < 1),
+  )
   let card: HTMLElement | null = $state(null)
+  const openLabel = $derived(provider === 'openai' ? 'ChatGPT を開く' : 'サインイン画面を開く')
+  const doneLabel = $derived(
+    device
+      ? current
+        ? 'ログインして置き換える'
+        : 'ログインを確認'
+      : current
+        ? 'ログインして置き換える'
+        : 'ログインを完了',
+  )
 
   export async function begin(): Promise<void> {
     const run = ++session.starts
     session.starting = true
     try {
-      const start = await startSubscriptionLogin({ provider: 'openai' })
+      const start = await startSubscriptionLogin({
+        provider,
+        ...options,
+        expectedCredentialId: current?.credentialId ?? null,
+      })
       if (run !== session.starts) return
       session.pending = start
       card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -57,32 +96,57 @@
     callbackUrl = ''
   }
 
-  async function finish(expectedCredentialId: string | null): Promise<void> {
+  function isCredential(
+    value: CredentialMetadata | SubscriptionLoginStart,
+  ): value is CredentialMetadata {
+    return 'credentialId' in value
+  }
+
+  async function finish(
+    expectedCredentialId: string | null,
+    quiet = false,
+    answer?: string,
+  ): Promise<void> {
     if (!session.pending || session.finishing) return
     const pending = session.pending
     session.finishing = true
     try {
-      const receipt = await finishSubscriptionLogin({
+      const step = await finishSubscriptionLogin({
         login: pending.login,
-        callbackUrl,
+        callbackUrl:
+          answer ?? (pending.mode === 'device' && !pending.prompt ? 'device' : callbackUrl),
         expectedCredentialId,
       })
-      if (session.pending === pending) {
-        session.pending = undefined
-        callbackUrl = ''
+      if (isCredential(step)) {
+        if (session.pending === pending) {
+          session.pending = undefined
+          callbackUrl = ''
+        }
+        reportRegistration(
+          step,
+          provider === 'openai'
+            ? 'ChatGPT でログインしました'
+            : `${providerName} にログインしました`,
+        )
+        return
       }
-      reportRegistration(receipt, 'ChatGPT でログインしました')
+      session.pending = step
+      callbackUrl = ''
     } catch (failure) {
       const reason = reasonOf(failure)
       if (reason === 'credential_changed') {
         reportCredentialChanged()
         return
       }
+      if (reason === 'credential_login: pending') {
+        if (!quiet) toast('まだサインインが完了していません')
+        return
+      }
       const decided = isRefused(failure) && reason !== 'credential_login: in_progress'
       toast(decided ? 'ログインできませんでした' : 'ログインが完了したか分かりません', {
         description: decided
           ? loginFailure(reason)
-          : '同じ URL のまま、もう一度「ログインを完了」を押してください',
+          : '同じ手続きのまま、もう一度完了を押してください',
         variant: 'destructive',
       })
     } finally {
@@ -90,55 +154,141 @@
       session.finishing = false
     }
   }
+
+  useInterval(
+    () => {
+      if (!session.finishing) void finish(current?.credentialId ?? null, true)
+    },
+    () =>
+      session.pending?.provider === provider &&
+      session.pending.mode === 'device' &&
+      !session.pending.prompt
+        ? 3_000
+        : null,
+  )
+
+  async function copyCode(code: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(code)
+      toast('コードをコピーしました', { variant: 'success', duration: 2500 })
+    } catch {
+      toast('コードを選択してコピーしてください')
+    }
+  }
 </script>
 
+<!--
+  Subscription sign-in. Redirect providers leave the browser on a loopback address the Worker
+  cannot receive, so the operator pastes that address. Device-code providers show a code instead.
+-->
 <Card.Root bind:ref={card}>
   <Card.Header>
-    <Card.Title>ChatGPT でログイン</Card.Title>
+    <Card.Title
+      >{provider === 'openai' ? 'ChatGPT でログイン' : `${providerName} でログイン`}</Card.Title
+    >
   </Card.Header>
   <Card.Content>
-    {#if session.pending}
+    {#if session.pending?.provider === provider}
       <CredentialRegistrationForm
         class="flex flex-col gap-4"
         {current}
         disabled={finishDisabled}
         onregister={finish}
       >
-        <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
-          <li>
-            <Button
-              size="sm"
-              variant="secondary"
-              onclick={() =>
-                window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
-            >
-              ChatGPT を開く
-            </Button>
-          </li>
-          <li>
-            <Field.Root>
-              <Field.Label>サインイン後にリダイレクトされたページの URL</Field.Label>
-              <Input
-                name="callbackUrl"
-                type="url"
-                autocomplete="off"
-                placeholder={`${CALLBACK_PREFIX}code=…`}
-                bind:value={callbackUrl}
-                required
-                readonly={session.finishing}
-              />
-            </Field.Root>
-          </li>
-        </ol>
-        <div class="flex gap-2">
-          <Button type="submit" disabled={finishDisabled}>
-            {current ? 'ログインして置き換える' : 'ログインを完了'}
-          </Button>
+        {#if choosing && session.pending.prompt?.type === 'select'}
+          <div class="flex flex-wrap items-center gap-2">
+            {#each session.pending.prompt.options ?? [] as option (option.id)}
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                class="w-fit"
+                disabled={session.finishing}
+                onclick={() => void finish(current?.credentialId ?? null, false, option.id)}
+              >
+                {option.label}
+              </Button>
+            {/each}
+          </div>
+        {:else if session.pending.mode === 'device' && session.pending.userCode}
+          <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
+            <li>
+              <Button
+                size="sm"
+                variant="secondary"
+                onclick={() =>
+                  window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
+              >
+                {openLabel}
+              </Button>
+            </li>
+            <li>
+              <div class="flex flex-wrap items-center gap-2">
+                <code class="mono-sm rounded-md bg-muted px-2 py-1 text-base tracking-widest">
+                  {session.pending.userCode}
+                </code>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  type="button"
+                  onclick={() => void copyCode(session.pending?.userCode ?? '')}
+                >
+                  コードをコピー
+                </Button>
+              </div>
+            </li>
+          </ol>
+        {:else}
+          <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
+            {#if session.pending.authorizationUrl}
+              <li>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onclick={() =>
+                    window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
+                >
+                  {openLabel}
+                </Button>
+              </li>
+            {/if}
+            <li>
+              <Field.Root>
+                <Field.Label
+                  >{provider === 'openai'
+                    ? 'リダイレクト URL'
+                    : session.pending.prompt?.type === 'text'
+                      ? provider === 'github-copilot'
+                        ? 'Enterprise ドメイン'
+                        : '入力'
+                      : 'コード'}</Field.Label
+                >
+                <Input
+                  name="callbackUrl"
+                  type={provider === 'openai' ? 'url' : 'text'}
+                  autocomplete="off"
+                  placeholder={provider === 'openai'
+                    ? 'http://127.0.0.1:1455/auth/callback?code=…'
+                    : provider === 'github-copilot'
+                      ? '空なら github.com'
+                      : 'URL またはコード'}
+                  bind:value={callbackUrl}
+                  required={session.pending.prompt?.type !== 'text'}
+                  readonly={session.finishing}
+                />
+              </Field.Root>
+            </li>
+          </ol>
+        {/if}
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" disabled={finishDisabled}>{doneLabel}</Button>
           <Button variant="ghost" disabled={session.finishing} onclick={cancel}>キャンセル</Button>
         </div>
       </CredentialRegistrationForm>
     {:else}
-      <Button disabled={session.starting} onclick={() => void begin()}>ログイン</Button>
+      <Button disabled={session.starting || blocked || !readable} onclick={() => void begin()}>
+        ログイン
+      </Button>
     {/if}
   </Card.Content>
 </Card.Root>

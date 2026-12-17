@@ -1,3 +1,4 @@
+import { isOAuthProvider } from '../src/credentials/provider-catalog.ts'
 import { uuidv7 } from '../src/lib/uuid.ts'
 import type {
   CreateAgentRequest,
@@ -32,7 +33,7 @@ export const USAGE = `Usage:
   pnpm agent tools <agent> [tool ...]
   pnpm agent tools <agent-uuid> [tool ...] --request-id ID --expected-version N
   pnpm agent credentials add --provider PROVIDER_ID [--key-from-env ENV_NAME]
-  pnpm agent credentials login --provider openai
+  pnpm agent credentials login --provider PROVIDER_ID
   pnpm agent credentials list
   pnpm agent credentials revoke <credential-id>
   pnpm agent send <agent> "message" [--steer] [--events]
@@ -103,7 +104,7 @@ export type Command =
       expectedVersion?: number
     }
   | { action: 'credentials/add'; provider: string; keyFromEnv?: string; requestId: string }
-  | { action: 'credentials/login'; provider: 'openai'; requestId: string }
+  | { action: 'credentials/login'; provider: string; requestId: string }
   | { action: 'credentials/revoke'; credentialId: string }
   | { action: 'dev/seed-credentials' }
   | { action: 'snapshot' | 'cancel' | 'attention'; agentRef: string }
@@ -294,7 +295,9 @@ export function toCommand(
       const provider = parseInput(ProviderIdSchema, values.provider)
       const requestId = parseRequestId(values['request-id'] ?? newRequestId())
       if (rawAgentRef === 'login') {
-        if (provider !== 'openai') throw new Error('ChatGPT login requires --provider openai')
+        if (provider === 'google-ai-ultra')
+          throw new Error('Google AI Ultra uses your own OAuth client. Connect it in Settings.')
+        if (!isOAuthProvider(provider)) throw new Error(`No subscription login for ${provider}`)
         return { action: 'credentials/login', provider, requestId }
       }
       return {

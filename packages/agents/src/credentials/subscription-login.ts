@@ -1,6 +1,13 @@
 import type { OAuthCredential } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import { oauthTokenExpiry } from '../lib/oauth-token-expiry.ts'
+import { base64url, fromBase64url, randomValue, SEAL_INFO, seal, unseal } from './login-seal.ts'
+import {
+  advancePiSubscriptionLogin,
+  beginPiSubscriptionLogin,
+  readPiLoginId,
+} from './login-session.ts'
+import type { PiLoginOptions } from './login-session.ts'
 import { installationId } from '../control-plane/installation.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
@@ -35,7 +42,7 @@ const REDIRECT_URI = 'http://127.0.0.1:1455/auth/callback'
 const DIRECT_SCOPE = 'chatgpt.tokens.use.direct'
 const SCOPE = `openid profile email offline_access resource.invoke ${DIRECT_SCOPE}`
 const LOGIN_TTL_MS = 15 * 60_000
-const SEAL_INFO = 'kodama-subscription-login-v1'
+/** How long kept tokens wait for a retried registration after the login itself expires. */
 const KEEP_MS = 60 * 60_000
 const EXCHANGE_MS = 15_000
 const CLAIM_MS = 30_000
@@ -58,7 +65,7 @@ type PendingLogin = v.InferOutput<typeof pendingSchema>
 
 const finishSchema = v.strictObject({
   expectedCredentialId: ExpectedCredentialIdSchema,
-  login: v.pipe(v.string(), v.maxLength(4096)),
+  login: v.pipe(v.string(), v.maxLength(8192)),
   callbackUrl: v.pipe(v.string(), v.maxLength(8192)),
 })
 
@@ -93,72 +100,12 @@ function failed(category: string): Error {
   return new Error(`credential_login: ${category}`)
 }
 
-function base64url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replace(/=+$/, '')
-}
-
-function fromBase64url(value: string): Uint8Array<ArrayBuffer> {
-  const base64 = value.replaceAll('-', '+').replaceAll('_', '/')
-  const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
-  return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0))
-}
-
-function randomValue(): string {
-  return base64url(crypto.getRandomValues(new Uint8Array(32)))
-}
-
-async function sealKey(kek: string): Promise<CryptoKey> {
+/** The sealed login as JSON, before a flow's own schema accepts it. */
+export async function readSealedLogin(login: string, kek: string): Promise<unknown> {
+  const text = await unseal(login, SEAL_INFO, kek)
   try {
-    const bytes = Uint8Array.from(atob(kek), (character) => character.charCodeAt(0))
-    if (bytes.byteLength !== 32) throw new Error('Invalid encryption key')
-    const material = await crypto.subtle.importKey('raw', bytes, 'HKDF', false, ['deriveKey'])
-    return await crypto.subtle.deriveKey(
-      {
-        name: 'HKDF',
-        hash: 'SHA-256',
-        salt: new Uint8Array(),
-        info: new TextEncoder().encode(SEAL_INFO),
-      },
-      material,
-      { name: 'AES-GCM', length: 256 },
-      false,
-      ['encrypt', 'decrypt'],
-    )
-  } catch {
-    throw new Error('credential_unavailable: invalid encryption key')
-  }
-}
-
-async function seal(text: string, context: string, kek: string): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(context) },
-    await sealKey(kek),
-    new TextEncoder().encode(text),
-  )
-  const sealed = new Uint8Array(12 + ciphertext.byteLength)
-  sealed.set(iv)
-  sealed.set(new Uint8Array(ciphertext), 12)
-  return base64url(sealed)
-}
-
-async function unseal(sealed: string, context: string, kek: string): Promise<string> {
-  const key = await sealKey(kek)
-  try {
-    const bytes = fromBase64url(sealed)
-    const plaintext = await crypto.subtle.decrypt(
-      {
-        name: 'AES-GCM',
-        iv: bytes.slice(0, 12),
-        additionalData: new TextEncoder().encode(context),
-      },
-      key,
-      bytes.slice(12),
-    )
-    return new TextDecoder().decode(plaintext)
+    const parsed: unknown = JSON.parse(text)
+    return parsed
   } catch {
     throw failed('invalid_login')
   }
@@ -177,10 +124,14 @@ const credentialContext = (requestId: string) => `${SEAL_INFO}:credential:${requ
 
 export async function startSubscriptionLogin(
   call: ManagementCall,
-  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
+  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1' | 'AGENTS'>,
   provider: string,
+  options: PiLoginOptions = {},
 ): Promise<SubscriptionLoginStart> {
-  if (provider !== 'openai') throw failed('unsupported_provider')
+  if (provider !== 'openai') {
+    const installId = await installationId(call.db, call.now)
+    return beginPiSubscriptionLogin(env, provider, installId, options)
+  }
   const installId = await installationId(call.db, call.now)
   const current = await findProviderCredential(call.db, provider)
   const clientId =
@@ -214,6 +165,8 @@ export async function startSubscriptionLogin(
     nonce: pending.nonce,
   }).toString()
   return {
+    provider,
+    mode: 'redirect',
     authorizationUrl: authorizationUrl.toString(),
     login: await seal(JSON.stringify(pending), SEAL_INFO, env.CREDENTIAL_KEK_V1),
     expiresAt: pending.expiresAt,
@@ -508,11 +461,14 @@ async function finishClaimed(
 
 export async function finishSubscriptionLogin(
   call: ManagementCall,
-  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
+  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1' | 'AGENTS'>,
   request: unknown,
-): Promise<CredentialMetadata> {
+): Promise<CredentialMetadata | SubscriptionLoginStart> {
   const input = v.safeParse(finishSchema, request)
   if (!input.success) throw new TypeError('Invalid subscription login')
+  const sealed = await readSealedLogin(input.output.login, env.CREDENTIAL_KEK_V1)
+  const loginId = await readPiLoginId(sealed)
+  if (loginId) return advancePiSubscriptionLogin(env, loginId, input.output.callbackUrl)
   const pending = await unsealPending(input.output.login, env.CREDENTIAL_KEK_V1)
   const { requestId } = pending
   await forgetExpiredSubscriptionLogins(call.db, call.now)

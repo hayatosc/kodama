@@ -7,10 +7,15 @@ import { uuidv7 } from '../lib/uuid.ts'
 import type { SeedResult } from '../protocol.ts'
 import { credentialFingerprint } from './encryption.ts'
 import { putCredential } from './management.service.ts'
+import { apiKeyProviderIds } from './provider-catalog.ts'
 import { findProviderCredential } from './vault.repository.ts'
 
+const providers = new Set(apiKeyProviderIds())
 const schema = v.record(
-  v.picklist(['openai', 'anthropic', 'google', 'xai']),
+  v.pipe(
+    v.string(),
+    v.check((provider) => providers.has(provider), 'Unknown provider'),
+  ),
   v.pipe(v.string(), v.minLength(8), v.maxLength(16384)),
 )
 

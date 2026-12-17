@@ -155,9 +155,9 @@ describe('CLI entrypoint', () => {
     }
   })
   it('preserves safe command errors while refusing unsupported login providers', async () => {
-    await run('credentials', 'login', '--provider', 'xai')
+    await run('credentials', 'login', '--provider', 'groq')
     expect(process.exitCode).toBe(1)
-    expect(console.error).toHaveBeenCalledWith('ChatGPT login requires --provider openai')
+    expect(console.error).toHaveBeenCalledWith('No subscription login for groq')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

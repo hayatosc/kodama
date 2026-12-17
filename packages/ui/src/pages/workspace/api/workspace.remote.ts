@@ -37,13 +37,21 @@ export const workspace = query(async () => {
 
 export const missingSeedProviders = query(async () => {
   const rpc = service()
-  const [needed, registered] = await Promise.all([rpc.seedProviders(), rpc.listCredentials()])
-  return needed.filter(
-    (provider) =>
-      !registered.some(
-        (credential) => credential.provider === provider && credential.status === 'active',
-      ),
+  const [needed, registered, models] = await Promise.all([
+    rpc.seedProviders(),
+    rpc.listCredentials(),
+    rpc.catalog(),
+  ])
+  const active = new Set(
+    registered
+      .filter((credential) => credential.status === 'active')
+      .map((credential) => credential.provider),
   )
+  const missing = needed.filter((provider) => !active.has(provider))
+  // A connected provider can stand in for the preferred default. With none, the
+  // empty state asks for any provider instead of naming OpenAI.
+  if (missing.length === 0 || models.models.length > 0) return []
+  return ['any']
 })
 
 export const createFirstAgent = command(async () => {

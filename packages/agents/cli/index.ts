@@ -106,31 +106,51 @@ async function main(): Promise<void> {
     const cancel = () => abort.abort()
     process.once('SIGINT', cancel)
     try {
-      credentialJson = await loginRegistration(seed.installId, command.requestId, {
-        signal: abort.signal,
-        notify(event) {
-          if (event.type === 'auth_url') console.error(`Open in your browser: ${event.url}`)
+      credentialJson = await loginRegistration(
+        seed.installId,
+        command.requestId,
+        {
+          signal: abort.signal,
+          notify(event) {
+            if (event.type === 'auth_url') console.error(`Open in your browser: ${event.url}`)
+            if (event.type === 'device_code') {
+              console.error(`Open ${event.verificationUri}`)
+              console.error(`Code: ${event.userCode}`)
+            }
+          },
+          async prompt(prompt) {
+            const reader = createInterface({
+              input: process.stdin,
+              output: new Writable({
+                write(_chunk, _encoding, callback) {
+                  callback()
+                },
+              }),
+              terminal: process.stdin.isTTY,
+            })
+            reader.once('SIGINT', cancel)
+            try {
+              if (prompt.type === 'select') {
+                console.error(prompt.message)
+                for (const option of prompt.options)
+                  console.error(`  ${option.id} — ${option.label}`)
+                const answer = (await reader.question('', { signal: prompt.signal })).trim()
+                return answer || prompt.options[0]?.id || ''
+              }
+              if (prompt.type === 'text') {
+                console.error(prompt.message)
+                return (await reader.question('', { signal: prompt.signal })).trim()
+              }
+              if (prompt.type !== 'manual_code') throw new Error('Unsupported login prompt')
+              console.error('Paste the final redirect URL (input is hidden):')
+              return await reader.question('', { signal: prompt.signal })
+            } finally {
+              reader.close()
+            }
+          },
         },
-        async prompt(prompt) {
-          if (prompt.type !== 'manual_code') throw new Error('Unsupported login prompt')
-          console.error('Paste the final redirect URL (input is hidden):')
-          const reader = createInterface({
-            input: process.stdin,
-            output: new Writable({
-              write(_chunk, _encoding, callback) {
-                callback()
-              },
-            }),
-            terminal: process.stdin.isTTY,
-          })
-          reader.once('SIGINT', cancel)
-          try {
-            return await reader.question('', { signal: prompt.signal })
-          } finally {
-            reader.close()
-          }
-        },
-      })
+        command.provider,
+      )
     } finally {
       process.off('SIGINT', cancel)
     }

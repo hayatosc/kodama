@@ -1,5 +1,6 @@
 import { memoryAgentSettings } from '../../agent/dedicated/memory/config.ts'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
+import { listProviderCredentials } from '../../credentials/vault.repository.ts'
 import { requireProviderCredential } from '../../credentials/validation.ts'
 import { isConstraintError } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
@@ -10,6 +11,7 @@ import type { DefaultModelEnv } from '../config.ts'
 import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
 import { installationId } from '../installation.service.ts'
 import { insertAgentStatement, providerWriteFence } from '../registry.repository.ts'
+import { findAgentBySlug } from '../registry.repository.ts'
 import { agentRowByObjectName } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
 import { createAgent, pushDesired } from './agents.service.ts'
@@ -43,29 +45,74 @@ function firstAgentSettings(env: DefaultModelEnv): AgentSettings {
   }
 }
 
+/** The providers named by the default-model bindings. */
 export function seedProviders(env: MemoryModelEnv): string[] {
   return [
     ...new Set([memoryAgentSettings(env).model.provider, firstAgentSettings(env).model.provider]),
   ]
 }
 
+/**
+ * The model seed should store. A configured preferred provider must still name a real model.
+ * Anything else uses a provider that already has a credential, preferring the installation's
+ * default model id when that provider has it.
+ */
+async function resolveSeedModel(
+  call: ManagementCall,
+  preferred: { provider: string; modelId: string },
+): Promise<{ provider: string; modelId: string }> {
+  const active = new Set(
+    (await listProviderCredentials(call.db))
+      .filter((row) => row.status === 'active')
+      .map((row) => row.provider),
+  )
+  if (active.has(preferred.provider)) {
+    if (call.models.getModel(preferred.provider, preferred.modelId) === undefined)
+      throw new TypeError(`Unknown model: ${preferred.provider}/${preferred.modelId}`)
+    return preferred
+  }
+  const hints = [call.env.DEFAULT_MODEL_ID, call.env.MEMORY_MODEL_ID]
+  for (const provider of [...active].sort()) {
+    const modelId =
+      hints.find((id) => id !== '' && call.models.getModel(provider, id) !== undefined) ??
+      call.models.getModels(provider).find((model) => call.models.getModel(provider, model.id))?.id
+    if (modelId) return { provider, modelId }
+  }
+  throw new TypeError('credential_unavailable: configure a provider before starting')
+}
+
+/**
+ * Make sure the installation's starting rows exist: the installation ID, the memory agent with its
+ * version 1, and the first agent. Idempotent: later calls write nothing new, and an agent renamed
+ * or reconfigured since keeps its changes.
+ */
 export async function seed(call: ManagementCall): Promise<SeedResult> {
   const { db, env, now } = call
   const existingMemory = await agentRowByObjectName(db, MEMORY_AGENT_NAME)
-  const initialSettings = existingMemory
-    ? undefined
-    : parseSettings(call.models, memoryAgentSettings(env))
-  const firstSettings = firstAgentSettings(env)
-  if (initialSettings) {
-    parseSettings(call.models, firstSettings)
-    for (const provider of seedProviders(env)) await requireProviderCredential(db, provider)
+  const existingFirst = await findAgentBySlug(db, FIRST_AGENT_SLUG)
+  let initialSettings: AgentSettings | undefined
+  let firstSettings = firstAgentSettings(env)
+  if (!existingMemory || !existingFirst) {
+    // Prefer the configured default, then any provider that already has a credential.
+    const memoryModel = await resolveSeedModel(call, memoryAgentSettings(env).model)
+    const firstModel = await resolveSeedModel(call, firstSettings.model)
+    if (!existingMemory)
+      initialSettings = parseSettings(call.models, {
+        ...memoryAgentSettings(env),
+        model: memoryModel,
+      })
+    if (!existingFirst) {
+      firstSettings = parseSettings(call.models, { ...firstSettings, model: firstModel })
+      await requireProviderCredential(db, firstSettings.model.provider)
+    }
+    if (initialSettings) await requireProviderCredential(db, initialSettings.model.provider)
   }
   const installId = await installationId(db, now)
 
   if (initialSettings) {
     try {
       await runBatch(db, [
-        ...seedProviders(env).flatMap((provider) => providerWriteFence(db, provider)),
+        ...(initialSettings ? providerWriteFence(db, initialSettings.model.provider) : []),
         insertAgentStatement(db, {
           agentId: MEMORY_AGENT_ID,
           objectName: MEMORY_AGENT_NAME,
@@ -99,7 +146,7 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
     } catch (error) {
       if (!isConstraintError(error)) throw error
       if (!(await agentRowByObjectName(db, MEMORY_AGENT_NAME))) {
-        for (const provider of seedProviders(env)) await requireProviderCredential(db, provider)
+        if (initialSettings) await requireProviderCredential(db, initialSettings.model.provider)
         throw error
       }
     }

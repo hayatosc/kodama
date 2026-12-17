@@ -199,6 +199,11 @@ const LOGIN_FAILURE_WORDS: Record<string, string> = {
   network: 'ChatGPT から応答がありませんでした。最初からログインし直してください',
   in_progress: 'このログインは別の操作で処理中です。しばらく待ってから再度お試しください',
   sign_in_again: 'このログインは完了できません。最初からログインし直してください',
+  pending: 'まだサインインが完了していません',
+  missing_client: 'クライアント ID とシークレットを入力してください',
+  unsupported_provider: 'この提供元のサブスクリプションログインには対応していません',
+  use_cli: 'この提供元はターミナルの `pnpm agent credentials login` でログインします',
+  token_rejected: '提供元がコードを拒否しました。最初からやり直してください',
 }
 
 export function loginFailure(reason: string): string {

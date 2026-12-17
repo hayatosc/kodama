@@ -473,12 +473,59 @@ export interface CredentialMetadata {
   lastRefreshFailureCategory: 'rejected' | 'transient' | 'malformed' | 'failed' | null
 }
 
+/** One provider the settings catalog can connect, from the installed Pi provider list. */
+export interface ProviderCatalogEntry {
+  id: string
+  name: string
+  /** Chat models Pi ships for this provider. Dynamic catalogs can be empty until a credential exists. */
+  modelCount: number
+  /** Whether an API key can be stored for this provider. */
+  apiKey: boolean
+  /** Present when Pi ships a subscription or OAuth login for this provider. */
+  oauth?: {
+    name: string
+    subscription: boolean
+    label: string
+    flow: 'redirect' | 'device' | 'client'
+  }
+}
+
+/** Providers the operator can connect, and which one new agents use when one is connected. */
+export interface ProviderCatalog {
+  providers: ProviderCatalogEntry[]
+  /** The preferred default when it has a credential, otherwise another connected provider. */
+  defaultProvider: string | null
+}
+
+/** A started subscription sign-in: where to continue, and what finishing it needs back. */
 export interface SubscriptionLoginStart {
+  provider: string
+  /** `device` shows a code; `redirect` asks for a URL or code; `prompt` asks for Pi's next question. */
+  mode: 'redirect' | 'device' | 'prompt'
   authorizationUrl: string
+  /** The code to enter on the provider's site, for `mode: 'device'`. */
+  userCode?: string
+  /** Pi's current question, when the sign-in is waiting on the operator. */
+  prompt?: {
+    type: 'text' | 'secret' | 'select' | 'manual_code'
+    message: string
+    placeholder?: string
+    options?: { id: string; label: string }[]
+  }
+  /** A status line from Pi, such as exchanging the code or enabling models. */
+  progress?: string
+  /** Sealed for the agents Worker; pass it back unchanged. */
   login: string
   expiresAt: number
 }
 
+/** Whether a stored credential can authenticate, without returning the secret. */
+export interface CredentialProbe {
+  provider: string
+  source: string
+}
+
+/** The agents a credential reaches: those whose model uses its provider, while it is not revoked. */
 export interface CredentialCoverage {
   credential: CredentialMetadata
   agents: string[]

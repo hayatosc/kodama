@@ -13,6 +13,7 @@ export const nodeTestFiles = [
   'src/agent/scheduling/schedule-spec.pbt.test.ts',
   'src/credentials/encryption.test.ts',
   'src/credentials/local-login.test.ts',
+  'src/credentials/provider-catalog.test.ts',
   'src/credentials/refresh.test.ts',
   'src/lib/*.test.ts',
   'src/mcp/authorization/oauth-http.test.ts',

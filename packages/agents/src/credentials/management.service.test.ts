@@ -195,7 +195,7 @@ it('replaces the provider credential and leaves other providers alone', async ()
 
 it.each([
   { provider: 'openai', clientId: ' ', scopes: ['chatgpt.tokens.use.direct'] },
-  { provider: 'anthropic', clientId: 'issued-client', scopes: ['chatgpt.tokens.use.direct'] },
+  { provider: 'groq', clientId: 'issued-client', scopes: ['chatgpt.tokens.use.direct'] },
   { provider: 'openai', clientId: 'issued-client', scopes: undefined },
   { provider: 'openai', clientId: 'issued-client', scopes: ['openid'] },
 ])(

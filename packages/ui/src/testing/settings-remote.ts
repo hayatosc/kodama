@@ -13,6 +13,7 @@ import type {
   AgentSummary,
   ConfigWriteResult,
   CredentialMetadata,
+  ProviderCatalog,
   ReviewedCredentialRevocation,
   RollbackConfigRequest,
   UsageQuery,
@@ -103,6 +104,60 @@ export const rollbackConfig = fn((request: RollbackConfigRequest & { agentId: st
 
 export const credentials = fn(() => read('credentials', () => scenario.credentials))
 
+const providerCatalogValue: ProviderCatalog = {
+  defaultProvider: 'openai',
+  providers: [
+    {
+      id: 'anthropic',
+      name: 'Anthropic',
+      modelCount: 2,
+      apiKey: true,
+      oauth: {
+        name: 'Anthropic (Claude Pro/Max)',
+        subscription: true,
+        label: 'Sign in with Claude',
+        flow: 'redirect',
+      },
+    },
+    { id: 'google', name: 'Google', modelCount: 2, apiKey: true },
+    {
+      id: 'openai',
+      name: 'OpenAI',
+      modelCount: 4,
+      apiKey: true,
+      oauth: {
+        name: 'OpenAI (ChatGPT subscription)',
+        subscription: true,
+        label: 'Sign in with ChatGPT',
+        flow: 'redirect',
+      },
+    },
+    {
+      id: 'xai',
+      name: 'xAI',
+      modelCount: 2,
+      apiKey: true,
+      oauth: {
+        name: 'xAI (Grok/X subscription)',
+        subscription: true,
+        label: 'Sign in with SuperGrok',
+        flow: 'device',
+      },
+    },
+  ],
+}
+
+export const providerCatalog = fn(() => ({
+  current: providerCatalogValue,
+  error: undefined,
+  loading: false,
+  refresh: () => Promise.resolve(),
+}))
+
+export const probeCredential = fn((provider: string) =>
+  answer({ provider, source: 'stored credential' }),
+)
+
 export const credentialCoverage = (credentialId: string) =>
   read('credentialCoverage', () => coverageOf(credentialId))
 
@@ -136,13 +191,35 @@ export const registerCredential = fn(
   },
 )
 
-export const startSubscriptionLogin = (_request: { provider: 'openai' }) =>
-  answer({
+export const startSubscriptionLogin = (request: { provider: string }) => {
+  const expiresAt = now.getTime() + 15 * 60_000
+  if (request.provider === 'anthropic')
+    return answer({
+      provider: request.provider,
+      mode: 'redirect' as const,
+      authorizationUrl: 'https://claude.ai/oauth/authorize',
+      login: 'sealed-login',
+      expiresAt,
+      prompt: { type: 'manual_code' as const, message: '' },
+    })
+  if (request.provider === 'xai' || request.provider === 'github-copilot')
+    return answer({
+      provider: request.provider,
+      mode: 'device' as const,
+      authorizationUrl: 'https://github.com/login/device',
+      userCode: 'ABCD-EFGH',
+      login: 'sealed-login',
+      expiresAt,
+    })
+  return answer({
+    provider: request.provider,
+    mode: 'redirect' as const,
     authorizationUrl:
       'https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client',
     login: 'sealed-login',
-    expiresAt: now.getTime() + 15 * 60_000,
+    expiresAt,
   })
+}
 
 export const finishSubscriptionLogin = fn(
   (_request: {

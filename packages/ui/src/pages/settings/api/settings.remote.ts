@@ -157,15 +157,31 @@ export const registerCredential = command(
   (request) => attempt(() => agentService().putCredential(request)),
 )
 
+/** Pi's providers, which of them are subscriptions, and which one new agents use. */
+export const providerCatalog = query(() => attempt(() => agentService().providerCatalog()))
+
+/** Confirm a stored credential can authenticate, without returning the secret. */
+export const probeCredential = command(
+  v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
+  (provider) => attempt(() => agentService().probeCredential(provider)),
+)
+
 export const startSubscriptionLogin = command(
-  v.object({ provider: v.literal('openai') }),
-  ({ provider }) => attempt(() => agentService().startSubscriptionLogin(provider)),
+  v.object({
+    provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
+    clientId: v.optional(v.string()),
+    clientSecret: v.optional(v.string()),
+    enterpriseDomain: v.optional(v.string()),
+    gateway: v.optional(v.string()),
+    expectedCredentialId: v.optional(v.nullable(CredentialId)),
+  }),
+  (request) => attempt(() => agentService().startSubscriptionLogin(request)),
 )
 
 export const finishSubscriptionLogin = command(
   v.object({
     expectedCredentialId: v.nullable(CredentialId),
-    login: v.pipe(v.string(), v.maxLength(4096)),
+    login: v.pipe(v.string(), v.maxLength(8192)),
     callbackUrl: v.pipe(v.string(), v.trim(), v.maxLength(8192)),
   }),
   (request) => attempt(() => agentService().finishSubscriptionLogin(request)),
