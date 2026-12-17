@@ -184,7 +184,7 @@ export default defineConfig({
             {
               name: '$effect',
               message:
-                'Avoid raw $effect. Use $derived, event handlers, {@attach}, createSubscriber, or #shared/lib/effects/ (useInterval, useTimeout, watch) instead.',
+                'Use $derived, event handlers, {@attach}, createSubscriber, or #shared/lib/effects/.',
             },
           ],
           'no-restricted-imports': [
@@ -194,8 +194,7 @@ export default defineConfig({
                 {
                   name: 'svelte',
                   importNames: ['onMount', 'onDestroy'],
-                  message:
-                    'Avoid Svelte 4 lifecycle hooks (onMount/onDestroy). Use {@attach} for DOM lifecycles or #shared/lib/effects/ (useMount, watch) instead.',
+                  message: 'Use {@attach} or #shared/lib/effects/ (useMount, watch).',
                 },
               ],
               patterns: [...uiBaseImportPatterns, testingImportPattern],
@@ -205,13 +204,11 @@ export default defineConfig({
             'error',
             {
               property: 'addEventListener',
-              message:
-                'Use `on` from `svelte/events` instead of raw `addEventListener` so cleanup and Svelte 5 event delegation stay aligned.',
+              message: 'Use `on` from `svelte/events`.',
             },
             {
               property: 'removeEventListener',
-              message:
-                'Use the cleanup function returned by `on` from `svelte/events` instead of raw `removeEventListener`.',
+              message: 'Use the cleanup function returned by `on` from `svelte/events`.',
             },
           ],
           'better-tailwindcss/no-duplicate-classes': ['error', tailwindLintOptions],
