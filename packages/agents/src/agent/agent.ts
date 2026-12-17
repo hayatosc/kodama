@@ -171,6 +171,7 @@ import {
 import { processOutbox, rearmOutbox } from './outbox.service.ts'
 import { armInbox, busyForNewSessionError, dispatchInbox, rearmInbox } from './inbox.service.ts'
 import type { AdmitOptions } from './inbox.service.ts'
+import { routeApproval } from './approval-resume.ts'
 import {
   enqueueInboxEvent,
   enqueueInboxEventInTx,
@@ -834,8 +835,12 @@ export class Agent extends DurableObject<AgentEnv> {
           actorKind: !idle && previous?.actorKind === 'user' ? 'user' : actorKind,
         } satisfies UsageAttribution)
       }
+      const routed =
+        actorKind === 'system' && !idle
+          ? await routeApproval(await this.#local, harness, draft, context, devClockNowMs(this.env))
+          : draft
       options?.beforeSubmit?.()
-      const submit = () => conversation.submit(draft, context)
+      const submit = () => conversation.submit(routed, context)
       return actorKind === 'user' && draft.type === 'input'
         ? submitOwnerInput(this.ctx, harness, draft, submit)
         : submit()

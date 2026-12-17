@@ -11,7 +11,7 @@ import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../testing/management.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { compactedAgent, COMPACT_AFTER_TURN_7, mockModel } from '../testing/conversation.ts'
-import { useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
+import { readEvents, useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
 import {
   insertDeferredCallRaw,
   listAllDeferredCalls,
@@ -24,11 +24,15 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { createAgentOptions } from './config.ts'
 import { defaultAgentSettings } from '../control-plane/config.ts'
 import { testCredentialStore } from '../testing/credentials.ts'
-import { invalidateMcpDeferredCalls } from './local-db/deferred.repository.ts'
+import { getDeferredCall, invalidateMcpDeferredCalls } from './local-db/deferred.repository.ts'
 import { retainInbox, settleInboxEvents, INBOX_RETENTION_MS } from './local-db/inbox.repository.ts'
 import { parseRequestId } from '../validation.ts'
 import { openLocalDb } from './local-db/local.ts'
-import { insertReservation, cancelReservation } from './local-db/scheduled-tasks.repository.ts'
+import {
+  getReservation,
+  insertReservation,
+  cancelReservation,
+} from './local-db/scheduled-tasks.repository.ts'
 import { createOutboxTool } from '../tools/outbox.ts'
 import { sendAgentOutbox } from './outbox.service.ts'
 import { retainNotifications } from './notifications.service.ts'
@@ -333,6 +337,189 @@ describe('tool permissions and deferred approvals', () => {
       }
     },
   )
+
+  it.each(['same', 'unrelated', 'additional', 'denied'] as const)(
+    'delivers the decision at the appropriate tool boundary (%s)',
+    async (request) => {
+      const id = await newAgentId()
+      await updateSettings(id, {
+        tools: ['schedule_task', 'current_time'],
+        toolPolicy: { schedule_task: 'ask' },
+      })
+      const call = {
+        name: 'schedule_task',
+        arguments: {
+          instruction: 'Check status',
+          schedule: { kind: 'interval', every_seconds: 3600 },
+        },
+      }
+      const started = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      let boundary = ''
+      let calls = 0
+      vi.mocked(fetch).mockImplementation(async (_, init) => {
+        const body = requestBody(init)
+        if (++calls === 1) return toolCallResponse(call)
+        if (calls === 2 && request === 'unrelated') return textResponse('Waiting')
+        if (calls === (request === 'unrelated' ? 3 : 2)) {
+          started.resolve()
+          await release.promise
+          return toolCallResponse({ name: 'current_time', arguments: {} })
+        }
+        if (!boundary) boundary = body
+        if (request === 'additional' && calls === 3)
+          return toolCallResponse({ name: 'current_time', arguments: {} })
+        if (request === 'additional' && calls === 4) expect(body).toContain('Next question')
+        if (
+          body.includes('Operator approved deferred tool call') &&
+          calls === (request === 'unrelated' ? 5 : request === 'additional' ? 4 : 3)
+        )
+          return toolCallResponse(call)
+        return textResponse('Done')
+      })
+      await exports.default.sendMessage(id, { requestId: 'start', content: 'Schedule a check' })
+      if (request === 'unrelated') {
+        await waitForAnswer(id, 'start')
+        await exports.default.sendMessage(id, { requestId: 'other', content: 'What time is it?' })
+      }
+      await started.promise
+      const observer = readEvents(await exports.default.subscribe(id))
+      const older = uuidv7()
+      try {
+        expect((await observer.next()).type).toBe('snapshot')
+        const [pending] = await exports.default.deferredCalls(id)
+        if (!pending) throw new Error('Expected pending decision')
+        // The same arguments may already be approved for a different request.
+        await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+          insertDeferredCallRaw(state.storage.sql, {
+            approvalId: older,
+            toolName: pending.toolName,
+            argumentsJson: pending.argumentsJson,
+            reason: 'Earlier request',
+            sourceTask: 'earlier',
+            state: 'approved',
+            createdAt: pending.createdAt - 1000,
+            expiresAt: pending.expiresAt,
+            decidedAt: pending.createdAt - 500,
+          })
+        })
+        await exports.default.resolveDeferredCall(id, {
+          approvalId: pending.approvalId,
+          decision: request === 'denied' ? 'deny' : 'approve',
+        })
+        await wakeInbox(id)
+        let event = await observer.next()
+        while (event.type !== 'inbox_update') event = await observer.next()
+        expect(event.data).toMatchObject({ items: [] })
+        const mode = request === 'additional' ? 'steer' : 'followUp'
+        using queued = await exports.default.sendMessage(id, {
+          requestId: 'later',
+          content: 'Next question',
+          whenBusy: mode,
+        })
+        const visible = [{ id: queued.submissionId, mode }]
+        event = await observer.next()
+        while (event.type !== 'inbox_update') event = await observer.next()
+        expect(event.data).toMatchObject({ items: visible })
+        const reconnect = readEvents(await exports.default.subscribe(id))
+        try {
+          expect(await reconnect.next()).toMatchObject({
+            type: 'snapshot',
+            data: { inbox: visible },
+          })
+        } finally {
+          await reconnect.cancel()
+        }
+      } finally {
+        release.resolve()
+        await observer.cancel()
+      }
+      await waitForAnswer(id, request === 'unrelated' ? 'other' : 'start')
+      const denied = request === 'denied'
+      expect(
+        boundary.includes(`Operator ${denied ? 'denied' : 'approved'} deferred tool call`),
+      ).toBe(request !== 'unrelated')
+      await waitForAnswer(id, 'later')
+      const { tasks } = await exports.default.scheduledTasks(id)
+      expect(tasks).toHaveLength(denied ? 0 : 1)
+      const decisions = await exports.default.deferredCalls(id)
+      expect(decisions).toMatchObject([
+        { state: denied ? 'denied' : 'consumed' },
+        { approvalId: older, state: 'approved' },
+      ])
+      if (!denied) {
+        const taskId = tasks[0]?.taskId
+        const approvalId = decisions[0]?.approvalId
+        if (!taskId || !approvalId) throw new Error('Missing approved schedule')
+        await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+          const db = await openLocalDb(state.storage)
+          const source = getReservation(db, taskId)?.sourceEntry
+          expect(getDeferredCall(db, approvalId, Date.now())?.inputEntries).toBe(
+            JSON.stringify([source]),
+          )
+        })
+      }
+    },
+  )
+
+  it('does not restore operator authority for a different allowed mutation during a decision', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, {
+      tools: ['create_artifact', 'current_time', 'schedule_task'],
+      toolPolicy: { create_artifact: 'ask', schedule_task: 'allow' },
+    })
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const save = () =>
+      toolCallResponse({
+        name: 'create_artifact',
+        arguments: { filename: 'approved.txt', content: 'approved' },
+      })
+    let retry = ''
+    let result = ''
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => save())
+      .mockImplementationOnce(async () => {
+        started.resolve()
+        await release.promise
+        return toolCallResponse({ name: 'current_time', arguments: {} })
+      })
+      .mockImplementationOnce(async (_, init) => {
+        retry = requestBody(init)
+        return save()
+      })
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'schedule_task',
+          arguments: {
+            instruction: 'Unrelated',
+            schedule: { kind: 'interval', every_seconds: 3600 },
+          },
+        }),
+      )
+      .mockImplementationOnce(async (_, init) => {
+        result = requestBody(init)
+        return textResponse('Done')
+      })
+    await exports.default.sendMessage(id, { requestId: 'save', content: 'Save the file' })
+    await started.promise
+    try {
+      const [pending] = await exports.default.deferredCalls(id)
+      if (!pending) throw new Error('Expected an artifact approval')
+      await exports.default.resolveDeferredCall(id, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+      })
+      await wakeInbox(id)
+    } finally {
+      release.resolve()
+    }
+    await waitForAnswer(id, 'save')
+    expect(retry).toContain('Operator approved deferred tool call')
+    expect((await exports.default.deferredCalls(id))[0]?.state).toBe('consumed')
+    expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(0)
+    expect(result).toContain('schedule_owner_required')
+  })
 
   it('requires a separate approval to pause a schedule created during an approval resume', async () => {
     const id = await newAgentId()
