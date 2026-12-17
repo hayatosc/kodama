@@ -22,33 +22,57 @@ export function responsesRequest(provider: 'openai' | 'xai', model: string, quer
   }
 }
 
-/** Require a complete response and completed search calls; never accept answer-only output. */
-export function readResponses(events: readonly string[]): SearchResult {
+function completedOutput(events: readonly string[]) {
+  const streamed: unknown[] = []
   let completed: Record<string, unknown> | undefined
   for (const data of events) {
     if (data === '[DONE]') continue
     const event = record(parseJson(data))
-    if (['error', 'response.failed', 'response.incomplete'].includes(text(event['type']))) {
-      throw new Error('provider_response_invalid')
-    }
-    if (event['type'] === 'response.completed') {
-      if (completed) throw new Error('provider_response_invalid')
-      completed = record(event['response'])
+    switch (text(event['type'])) {
+      case 'error':
+      case 'response.failed':
+      case 'response.incomplete':
+        throw new Error('provider_response_invalid', { cause: 'stream_failure' })
+      case 'response.output_item.done':
+        if (completed) throw new Error('provider_response_invalid')
+        streamed.push(record(event['item']))
+        break
+      case 'response.completed':
+        if (completed) throw new Error('provider_response_invalid')
+        completed = record(event['response'])
+        break
     }
   }
-  if (!completed || completed['status'] !== 'completed') {
-    throw new Error('provider_response_invalid')
+  if (
+    !completed ||
+    (completed['status'] !== undefined && completed['status'] !== 'completed') ||
+    completed['error'] != null
+  ) {
+    throw new Error('provider_response_invalid', { cause: 'completion' })
   }
+  // ChatGPT may send only usage at completion. Never mix a terminal copy with the
+  // streamed items, or count partial output_item.added events as completed searches.
+  const output = completed['output'] === undefined ? [] : array(completed['output'])
+  if (!output.length && !streamed.length)
+    throw new Error('provider_response_invalid', { cause: 'empty_output' })
+  return { items: output.length ? output : streamed, usage: record(completed['usage'] ?? {}) }
+}
+
+/** Require a complete response and completed search calls; never accept answer-only output. */
+export function readResponses(events: readonly string[]): SearchResult {
+  const { items, usage } = completedOutput(events)
   let answer = ''
   let searches = 0
   const sources: SearchSource[] = []
-  for (const item of array(completed['output'])) {
+  for (const item of items) {
     const output = record(item)
     if (output['type'] === 'web_search_call') {
-      if (output['status'] !== 'completed') throw new Error('provider_response_invalid')
+      if (output['status'] !== 'completed')
+        throw new Error('provider_response_invalid', { cause: 'search_status' })
       const action = record(output['action'])
       // This validates returned evidence, not provider-side retrieval prevention.
-      if (action['type'] !== 'search') throw new Error('provider_response_invalid')
+      if (action['type'] !== 'search')
+        throw new Error('provider_response_invalid', { cause: 'search_action' })
       if (action['query'] !== undefined && !text(action['query']).trim()) {
         throw new Error('provider_response_invalid')
       }
@@ -65,6 +89,8 @@ export function readResponses(events: readonly string[]): SearchResult {
       }
     }
     if (output['type'] === 'message') {
+      if (output['status'] !== undefined && output['status'] !== 'completed')
+        throw new Error('provider_response_invalid', { cause: 'message_status' })
       for (const entry of array(output['content'])) {
         const block = record(entry)
         if (block['type'] !== 'output_text') continue
@@ -79,8 +105,7 @@ export function readResponses(events: readonly string[]): SearchResult {
     }
   }
   if (!searches) throw new Error('search_not_performed')
-  if (!answer.trim()) throw new Error('provider_response_invalid')
-  const usage = record(completed['usage'] ?? {})
+  if (!answer.trim()) throw new Error('provider_response_invalid', { cause: 'empty_answer' })
   return boundedSearch({
     answer,
     sources,

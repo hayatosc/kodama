@@ -51,6 +51,15 @@ const response = {
     usage: { input_tokens: 8, output_tokens: 3 },
   },
 }
+// ChatGPT can stream the output items separately and send only usage at completion.
+const doneItems = response.response.output.map((item) => ({
+  type: 'response.output_item.done',
+  item,
+}))
+const receipt = {
+  type: 'response.completed',
+  response: { id: 'resp_1', usage: response.response.usage },
+}
 const messages = [
   { type: 'message_start', message: { usage: { input_tokens: 8 } } },
   {
@@ -105,6 +114,41 @@ function stream(events: unknown[]) {
   })
 }
 afterEach(() => vi.unstubAllGlobals())
+
+it.each([
+  receipt,
+  { ...receipt, response: { ...receipt.response, status: 'completed', output: [] } },
+  response,
+])(
+  'uses completed streaming items exactly once with or without a terminal output copy: %j',
+  (terminal) => {
+    const events = [
+      {
+        type: 'response.output_item.added',
+        item: { type: 'web_search_call', status: 'in_progress' },
+      },
+      ...doneItems,
+      terminal,
+    ]
+    expect(readResponses(events.map((event) => JSON.stringify(event)))).toEqual(
+      readResponses([JSON.stringify(response)]),
+    )
+  },
+)
+
+it.each([
+  [],
+  [{ type: 'response.failed' }],
+  [{ type: 'error' }],
+  [{ type: 'response.incomplete' }],
+  [{ type: 'response.completed', response: { status: 'incomplete', output: [] } }],
+  [receipt, receipt],
+  [receipt, ...doneItems],
+])('does not trust streamed search results without a clean completion: %j', (...terminal) => {
+  expect(() =>
+    readResponses([...doneItems, ...terminal].map((event) => JSON.stringify(event))),
+  ).toThrow('provider_response_invalid')
+})
 
 it.each([
   undefined,
@@ -326,6 +370,34 @@ it.each([400, 401, 404, 429, 500])(
     expect(fetch).toHaveBeenCalledOnce()
   },
 )
+
+it('logs only a fixed error category when a provider fails inside a successful HTTP stream', async () => {
+  const model = models[0]
+  if (!model) throw new Error('Missing fixture')
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  using warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const fetch = vi.fn(async () =>
+    stream([
+      { type: 'response.failed', response: { error: { message: 'private provider detail' } } },
+    ]),
+  )
+  vi.stubGlobal('fetch', fetch)
+  await expect(
+    nativeSearch(
+      route,
+      model,
+      'private query',
+      'fixture',
+      new AbortController().signal,
+      async () => {},
+    ),
+  ).rejects.toThrow('provider_response_invalid')
+  expect(warn.mock.calls).toEqual([
+    ['Native web search response invalid', { provider: 'openai', reason: 'stream_failure' }],
+  ])
+  expect(fetch).toHaveBeenCalledOnce()
+})
 
 it('refuses partial and answer-only responses, and aborts before traffic', async () => {
   const model = models[0]
