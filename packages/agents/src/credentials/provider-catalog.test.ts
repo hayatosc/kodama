@@ -25,8 +25,9 @@ it('lists every bundled subscription provider and still offers API keys without 
   }
   expect(catalog.find((entry) => entry.id === 'openai')?.oauth?.flow).toBe('redirect')
   expect(catalog.find((entry) => entry.id === 'google-ai-ultra')?.oauth?.flow).toBe('client')
-  expect(catalog.find((entry) => entry.id === 'anthropic')?.oauth?.flow).toBe('cli')
-  expect(catalog.find((entry) => entry.id === 'github-copilot')?.oauth?.flow).toBe('cli')
+  expect(catalog.find((entry) => entry.id === 'anthropic')?.oauth?.flow).toBe('redirect')
+  expect(catalog.find((entry) => entry.id === 'github-copilot')?.oauth?.flow).toBe('device')
+  expect(catalog.find((entry) => entry.id === 'xai')?.oauth?.flow).toBe('device')
   expect(catalog.find((entry) => entry.id === 'google')?.oauth).toBeUndefined()
   expect(catalog.find((entry) => entry.id === 'groq')?.apiKey).toBe(true)
   expect(catalog.find((entry) => entry.id === 'openai')?.apiKey).toBe(true)

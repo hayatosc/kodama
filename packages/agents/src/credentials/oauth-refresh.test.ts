@@ -193,6 +193,25 @@ it('refreshes Radius through the gateway stored on the credential', async () => 
   expect(calls[0]).toBe('https://gateway.example/v1/oauth/token')
 })
 
+it('treats a Kimi 401 as a dead grant', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 401 }))
+  await expect(refreshOAuth('kimi-coding', credential, Date.now)).rejects.toThrow(REFRESH_REJECTED)
+})
+
+it('treats a GitHub Copilot 401 as a dead grant', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Bad credentials', { status: 401 }))
+  await expect(refreshOAuth('github-copilot', credential, Date.now)).rejects.toThrow(
+    REFRESH_REJECTED,
+  )
+})
+
+it('treats a Radius 401 as a dead grant', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 401 }))
+  await expect(
+    refreshOAuth('radius', { ...credential, gateway: 'https://gateway.example' }, Date.now),
+  ).rejects.toThrow(REFRESH_REJECTED)
+})
+
 it('rejects a provider Pi has no subscription refresh for', async () => {
   await expect(refreshOAuth('groq', credential, Date.now)).rejects.toThrow(
     'credential_unavailable: unsupported OAuth provider',

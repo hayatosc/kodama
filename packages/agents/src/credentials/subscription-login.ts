@@ -2,8 +2,12 @@ import type { OAuthCredential } from '@earendil-works/pi-ai'
 import * as v from 'valibot'
 import { oauthTokenExpiry } from '../lib/oauth-token-expiry.ts'
 import { base64url, fromBase64url, randomValue, SEAL_INFO, seal, unseal } from './login-seal.ts'
-import { finishOAuthLogin, startOAuthLogin } from './oauth-login.ts'
-import type { SubscriptionLoginOptions } from './oauth-login.ts'
+import {
+  advancePiSubscriptionLogin,
+  beginPiSubscriptionLogin,
+  readPiLoginId,
+} from './login-session.ts'
+import type { PiLoginOptions } from './login-session.ts'
 import { installationId } from '../control-plane/installation.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import type { AgentEnv } from '../env.ts'
@@ -120,11 +124,14 @@ const credentialContext = (requestId: string) => `${SEAL_INFO}:credential:${requ
 
 export async function startSubscriptionLogin(
   call: ManagementCall,
-  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
+  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1' | 'AGENTS'>,
   provider: string,
-  options: SubscriptionLoginOptions = {},
+  options: PiLoginOptions = {},
 ): Promise<SubscriptionLoginStart> {
-  if (provider !== 'openai') return startOAuthLogin(call, env, provider, options)
+  if (provider !== 'openai') {
+    const installId = await installationId(call.db, call.now)
+    return beginPiSubscriptionLogin(env, provider, installId, options)
+  }
   const installId = await installationId(call.db, call.now)
   const current = await findProviderCredential(call.db, provider)
   const clientId =
@@ -454,14 +461,14 @@ async function finishClaimed(
 
 export async function finishSubscriptionLogin(
   call: ManagementCall,
-  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1'>,
+  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1' | 'AGENTS'>,
   request: unknown,
-): Promise<CredentialMetadata> {
+): Promise<CredentialMetadata | SubscriptionLoginStart> {
   const input = v.safeParse(finishSchema, request)
   if (!input.success) throw new TypeError('Invalid subscription login')
   const sealed = await readSealedLogin(input.output.login, env.CREDENTIAL_KEK_V1)
-  if (typeof sealed === 'object' && sealed !== null && 'kind' in sealed && sealed.kind === 'oauth')
-    return finishOAuthLogin(call, env, input.output, sealed)
+  const loginId = await readPiLoginId(sealed)
+  if (loginId) return advancePiSubscriptionLogin(env, loginId, input.output.callbackUrl)
   const pending = await unsealPending(input.output.login, env.CREDENTIAL_KEK_V1)
   const { requestId } = pending
   await forgetExpiredSubscriptionLogins(call.db, call.now)

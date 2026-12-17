@@ -116,7 +116,7 @@ const providerCatalogValue: ProviderCatalog = {
         name: 'Anthropic (Claude Pro/Max)',
         subscription: true,
         label: 'Sign in with Claude',
-        flow: 'cli',
+        flow: 'redirect',
       },
     },
     { id: 'google', name: 'Google', modelCount: 2, apiKey: true },
@@ -141,7 +141,7 @@ const providerCatalogValue: ProviderCatalog = {
         name: 'xAI (Grok/X subscription)',
         subscription: true,
         label: 'Sign in with SuperGrok',
-        flow: 'cli',
+        flow: 'device',
       },
     },
   ],
@@ -191,15 +191,43 @@ export const registerCredential = fn(
   },
 )
 
-export const startSubscriptionLogin = (request: { provider: string }) =>
-  answer({
+export const startSubscriptionLogin = (request: { provider: string }) => {
+  const expiresAt = now.getTime() + 15 * 60_000
+  if (request.provider === 'anthropic')
+    return answer({
+      provider: request.provider,
+      mode: 'prompt' as const,
+      authorizationUrl: '',
+      login: 'sealed-login',
+      expiresAt,
+      prompt: {
+        type: 'select' as const,
+        message: 'Select Anthropic login method:',
+        options: [
+          { id: 'browser', label: 'Browser login (default)' },
+          { id: 'copy_code', label: 'Copy code login (headless)' },
+        ],
+      },
+    })
+  if (request.provider === 'xai' || request.provider === 'github-copilot')
+    return answer({
+      provider: request.provider,
+      mode: 'device' as const,
+      authorizationUrl: 'https://github.com/login/device',
+      userCode: 'ABCD-EFGH',
+      login: 'sealed-login',
+      expiresAt,
+      progress: 'Waiting for authorization',
+    })
+  return answer({
     provider: request.provider,
     mode: 'redirect' as const,
     authorizationUrl:
       'https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client',
     login: 'sealed-login',
-    expiresAt: now.getTime() + 15 * 60_000,
+    expiresAt,
   })
+}
 
 export const finishSubscriptionLogin = fn(
   (_request: {

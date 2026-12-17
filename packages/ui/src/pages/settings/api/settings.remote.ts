@@ -173,6 +173,7 @@ export const startSubscriptionLogin = command(
     clientSecret: v.optional(v.string()),
     enterpriseDomain: v.optional(v.string()),
     gateway: v.optional(v.string()),
+    expectedCredentialId: v.optional(v.nullable(CredentialId)),
   }),
   (request) => attempt(() => agentService().startSubscriptionLogin(request)),
 )

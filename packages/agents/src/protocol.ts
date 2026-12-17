@@ -483,7 +483,7 @@ export interface ProviderCatalogEntry {
     name: string
     subscription: boolean
     label: string
-    flow: 'redirect' | 'client' | 'cli'
+    flow: 'redirect' | 'device' | 'client'
   }
 }
 
@@ -497,11 +497,20 @@ export interface ProviderCatalog {
 /** A started subscription sign-in: where to continue, and what finishing it needs back. */
 export interface SubscriptionLoginStart {
   provider: string
-  /** `device` shows a code; `redirect` asks for the URL or code the browser was left with. */
-  mode: 'redirect' | 'device'
+  /** `device` shows a code; `redirect` asks for a URL or code; `prompt` asks for Pi's next question. */
+  mode: 'redirect' | 'device' | 'prompt'
   authorizationUrl: string
   /** The code to enter on the provider's site, for `mode: 'device'`. */
   userCode?: string
+  /** Pi's current question, when the sign-in is waiting on the operator. */
+  prompt?: {
+    type: 'text' | 'secret' | 'select' | 'manual_code'
+    message: string
+    placeholder?: string
+    options?: { id: string; label: string }[]
+  }
+  /** A status line from Pi, such as exchanging the code or enabling models. */
+  progress?: string
   /** Sealed for the agents Worker; pass it back unchanged. */
   login: string
   expiresAt: number

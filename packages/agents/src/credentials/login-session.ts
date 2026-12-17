@@ -1,0 +1,404 @@
+/**
+ * Web sign-in for Pi subscriptions. A Durable Object keeps `oauth.login()` alive across Settings
+ * requests and bridges Pi's prompts to the browser. Third-party client ids stay inside Pi.
+ * The loopback callback server cannot be reached from the operator's browser, so listen is
+ * satisfied locally and the operator pastes the redirect Pi already asks for.
+ *
+ * @module
+ */
+import type { Server } from 'node:http'
+import type { AuthInteraction, AuthPrompt, OAuthCredential } from '@earendil-works/pi-ai'
+import { googleAiUltraProvider } from '@earendil-works/pi-ai/providers/google-ai-ultra'
+import { radiusProvider } from '@earendil-works/pi-ai/providers/radius'
+import { managementDb } from '../control-plane/db.ts'
+import { createAgentModels } from '../control-plane/models.ts'
+import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
+import type { AgentEnv } from '../env.ts'
+import { isRecord } from '../lib/record.ts'
+import type { CredentialMetadata, SubscriptionLoginStart } from '../protocol.ts'
+import { putCredential } from './management.service.ts'
+import { SEAL_INFO, seal } from './login-seal.ts'
+import { isOAuthProvider } from './provider-catalog.ts'
+
+const LOGIN_TTL_MS = 15 * 60_000
+const SEAL_KIND = 'pi'
+export const LOGIN_OBJECT_PREFIX = 'login:'
+
+interface LoginRuntime {
+  env: AgentEnv
+  waitUntil(promise: Promise<unknown>): void
+  setAlarm(time: number): Promise<void>
+  deleteAlarm(): Promise<void>
+}
+
+export interface PiLoginOptions {
+  clientId?: string
+  clientSecret?: string
+  enterpriseDomain?: string
+  gateway?: string
+  expectedCredentialId?: string | null
+}
+
+interface PromptView {
+  type: 'text' | 'secret' | 'select' | 'manual_code'
+  message: string
+  placeholder?: string
+  options?: { id: string; label: string }[]
+}
+
+interface SessionView {
+  provider: string
+  mode: 'redirect' | 'device' | 'prompt'
+  authorizationUrl: string
+  userCode?: string
+  progress?: string
+  prompt?: PromptView
+  expiresAt: number
+  credential?: CredentialMetadata
+  error?: string
+}
+
+export interface StartInput {
+  provider: string
+  requestId: string
+  installId: string
+  expectedCredentialId: string | null
+  clientId?: string
+  clientSecret?: string
+  gateway?: string
+}
+
+interface PendingPrompt {
+  resolve: (value: string) => void
+  reject: (error: Error) => void
+}
+
+function loginCategory(error: unknown): string {
+  const message = error instanceof Error ? error.message : ''
+  const named = /^credential_login: (\w+)$/.exec(message)?.[1]
+  if (named) return named
+  if (/state mismatch/i.test(message)) return 'state_mismatch'
+  if (/missing authorization code|missing code/i.test(message)) return 'missing_code'
+  if (/cancel/i.test(message)) return 'sign_in_again'
+  if (/timed out|timeout/i.test(message)) return 'expired'
+  if (/HTTP 4\d\d|\bstatus[= ]4\d\d|\(4\d\d\)/.test(message)) return 'token_rejected'
+  return 'invalid_token_response'
+}
+
+function promptView(prompt: AuthPrompt): PromptView {
+  if (prompt.type === 'select')
+    return {
+      type: prompt.type,
+      message: prompt.message,
+      options: prompt.options.map((option) => ({ id: option.id, label: option.label })),
+    }
+  return {
+    type: prompt.type,
+    message: prompt.message,
+    ...(prompt.placeholder ? { placeholder: prompt.placeholder } : {}),
+  }
+}
+
+/** A callback server the operator's browser cannot reach. Pi still offers the manual paste. */
+function loopbackServer(create: () => Server): Server {
+  let port = 1455
+  const server = create()
+  const listen: Server['listen'] = (...args) => {
+    for (const arg of args) {
+      if (typeof arg === 'number' && arg !== 0) port = arg
+      if (typeof arg === 'function') queueMicrotask(arg)
+    }
+    return server
+  }
+  server.listen = listen
+  server.address = () => ({ port, address: '127.0.0.1', family: 'IPv4' })
+  return server
+}
+
+async function installLoopbackFallback(): Promise<() => void> {
+  const http = await import('node:http')
+  const original = http.createServer
+  const installed = Reflect.set(http, 'createServer', () => loopbackServer(() => new http.Server()))
+  return () => {
+    if (installed) Reflect.set(http, 'createServer', original)
+  }
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+async function oauthFor(input: StartInput) {
+  if (input.provider === 'google-ai-ultra') {
+    const clientId = text(input.clientId)
+    const clientSecret = text(input.clientSecret)
+    if (!clientId || !clientSecret) throw new Error('credential_login: missing_client')
+    const oauth = googleAiUltraProvider({ clientId, clientSecret }).auth.oauth
+    if (!oauth) throw new Error('credential_login: unsupported_provider')
+    return oauth
+  }
+  if (input.provider === 'radius') {
+    const gateway = text(input.gateway) ?? 'https://radius.pi.dev'
+    if (!gateway.startsWith('https://')) throw new Error('credential_login: invalid_url')
+    const oauth = radiusProvider({ gateway }).auth.oauth
+    if (!oauth) throw new Error('credential_login: unsupported_provider')
+    return oauth
+  }
+  const oauth = createAgentModels()
+    .getProviders()
+    .find((provider) => provider.id === input.provider)?.auth.oauth
+  if (!oauth) throw new Error('credential_login: unsupported_provider')
+  return oauth
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** One in-flight Pi login, held by the Agent object named for that login. */
+export class LoginHost {
+  #abort = new AbortController()
+  #pending: PendingPrompt | undefined
+  #version = 0
+  #keepalive: ReturnType<typeof setInterval> | undefined
+  #expected: string | null = null
+  #requestId = ''
+  readonly #runtime: LoginRuntime
+  #view: SessionView = {
+    provider: '',
+    mode: 'prompt',
+    authorizationUrl: '',
+    expiresAt: 0,
+  }
+
+  constructor(runtime: LoginRuntime) {
+    this.#runtime = runtime
+  }
+
+  async start(input: StartInput): Promise<SessionView> {
+    if (this.#requestId) return this.#wait(this.#version, 8_000)
+    this.#requestId = input.requestId
+    this.#expected = input.expectedCredentialId
+    this.#view = {
+      provider: input.provider,
+      mode: 'prompt',
+      authorizationUrl: '',
+      expiresAt: Date.now() + LOGIN_TTL_MS,
+    }
+    await this.#runtime.setAlarm(Date.now() + LOGIN_TTL_MS)
+    this.#keepalive = setInterval(() => undefined, 5_000)
+    this.#runtime.waitUntil(this.#run(input))
+    return this.#wait(0, 8_000)
+  }
+
+  async submit(answer: string): Promise<SessionView> {
+    if (this.#view.credential) return this.#view
+    if (this.#view.error) throw new Error(`credential_login: ${this.#view.error}`)
+    const before = this.#version
+    if (this.#pending && answer !== '' && answer !== 'device') {
+      const pending = this.#pending
+      this.#pending = undefined
+      this.#view = { ...this.#view, prompt: undefined }
+      pending.resolve(answer)
+    }
+    const view = await this.#wait(before, answer === '' || answer === 'device' ? 400 : 20_000)
+    if (view.error) throw new Error(`credential_login: ${view.error}`)
+    return view
+  }
+
+  async status(): Promise<SessionView> {
+    return this.#view
+  }
+
+  async alarm(): Promise<void> {
+    this.#stop()
+    if (!this.#view.credential) this.#fail('expired')
+  }
+
+  async #run(input: StartInput): Promise<void> {
+    const restore = await installLoopbackFallback()
+    try {
+      const oauth = await oauthFor(input)
+      const credential = await oauth.login(this.#interaction(), {
+        agentName: 'kodama',
+        getDeviceId: () => input.installId,
+      })
+      if (credential.type !== 'oauth') throw new Error('Invalid subscription credential')
+      const saved = await this.#store(input, credential)
+      this.#view = { ...this.#view, credential: saved, prompt: undefined }
+      this.#bump()
+    } catch (error) {
+      if (!this.#view.credential) this.#fail(loginCategory(error))
+    } finally {
+      restore()
+      this.#stop()
+      await this.#runtime.deleteAlarm()
+    }
+  }
+
+  #interaction(): AuthInteraction & { signal: AbortSignal } {
+    return {
+      signal: this.#abort.signal,
+      notify: (event) => {
+        if (event.type === 'auth_url') {
+          this.#view = {
+            ...this.#view,
+            authorizationUrl: event.url,
+            mode: this.#view.userCode ? 'device' : 'redirect',
+          }
+        } else if (event.type === 'device_code') {
+          this.#view = {
+            ...this.#view,
+            userCode: event.userCode,
+            authorizationUrl: event.verificationUri,
+            mode: 'device',
+          }
+        } else if (event.type === 'progress' || event.type === 'info') {
+          this.#view = { ...this.#view, progress: event.message }
+        }
+        this.#bump()
+      },
+      prompt: (prompt) =>
+        new Promise((resolve, reject) => {
+          if (prompt.signal?.aborted) {
+            reject(new Error('Login cancelled'))
+            return
+          }
+          const pending: PendingPrompt = {
+            resolve: (value) => {
+              prompt.signal?.removeEventListener('abort', onAbort)
+              resolve(value)
+            },
+            reject,
+          }
+          const onAbort = () => {
+            if (this.#pending === pending) this.#pending = undefined
+            reject(new Error('Login cancelled'))
+          }
+          prompt.signal?.addEventListener('abort', onAbort, { once: true })
+          this.#pending = pending
+          this.#view = {
+            ...this.#view,
+            prompt: promptView(prompt),
+            mode: prompt.type === 'manual_code' ? 'redirect' : 'prompt',
+          }
+          this.#bump()
+        }),
+    }
+  }
+
+  async #store(input: StartInput, credential: OAuthCredential): Promise<CredentialMetadata> {
+    const call: ManagementCall = {
+      db: managementDb(this.#runtime.env.MANAGEMENT_DB),
+      env: this.#runtime.env,
+      models: createAgentModels(),
+      now: Date.now(),
+      source: 'operator',
+    }
+    return putCredential(call, this.#runtime.env, {
+      provider: input.provider,
+      requestId: input.requestId,
+      kind: 'oauth_subscription',
+      secret: JSON.stringify(credential),
+      expectedCredentialId: this.#expected,
+    })
+  }
+
+  async #wait(after: number, budgetMs: number): Promise<SessionView> {
+    const deadline = Date.now() + budgetMs
+    while (
+      this.#version === after &&
+      !this.#view.error &&
+      !this.#view.credential &&
+      Date.now() < deadline
+    )
+      await sleep(20)
+    return this.#view
+  }
+
+  #bump(): void {
+    this.#version += 1
+  }
+
+  #fail(category: string): void {
+    this.#view = { ...this.#view, error: category }
+    this.#pending?.reject(new Error('Login cancelled'))
+    this.#pending = undefined
+    this.#bump()
+  }
+
+  #stop(): void {
+    if (this.#keepalive) clearInterval(this.#keepalive)
+    this.#keepalive = undefined
+    this.#abort.abort()
+  }
+}
+
+function session(env: Pick<AgentEnv, 'AGENTS'>, loginId: string) {
+  return env.AGENTS.get(env.AGENTS.idFromName(`${LOGIN_OBJECT_PREFIX}${loginId}`))
+}
+
+function published(view: SessionView, login: string): SubscriptionLoginStart {
+  return {
+    provider: view.provider,
+    mode: view.mode,
+    authorizationUrl: view.authorizationUrl,
+    ...(view.userCode ? { userCode: view.userCode } : {}),
+    ...(view.prompt ? { prompt: view.prompt } : {}),
+    ...(view.progress ? { progress: view.progress } : {}),
+    login,
+    expiresAt: view.expiresAt,
+  }
+}
+
+/** Start Pi's login for `provider` and return the first prompt or device code. */
+export async function beginPiSubscriptionLogin(
+  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1' | 'AGENTS'>,
+  provider: string,
+  installId: string,
+  options: PiLoginOptions,
+): Promise<SubscriptionLoginStart> {
+  if (!isOAuthProvider(provider) || provider === 'openai')
+    throw new Error('credential_login: unsupported_provider')
+  const requestId = crypto.randomUUID()
+  const loginId = crypto.randomUUID()
+  const view = await session(env, loginId).beginLogin({
+    provider,
+    requestId,
+    installId,
+    expectedCredentialId: options.expectedCredentialId ?? null,
+    ...(options.clientId ? { clientId: options.clientId } : {}),
+    ...(options.clientSecret ? { clientSecret: options.clientSecret } : {}),
+    ...(options.gateway ? { gateway: options.gateway } : {}),
+  })
+  if (view.error) throw new Error(`credential_login: ${view.error}`)
+  const login = await seal(
+    JSON.stringify({ kind: SEAL_KIND, loginId }),
+    SEAL_INFO,
+    env.CREDENTIAL_KEK_V1,
+  )
+  return published(view, login)
+}
+
+export async function readPiLoginId(payload: unknown): Promise<string | undefined> {
+  if (!isRecord(payload) || payload.kind !== SEAL_KIND || typeof payload.loginId !== 'string')
+    return undefined
+  return payload.loginId
+}
+
+/** Submit a prompt answer, or check a device login, and return the next step or the credential. */
+export async function advancePiSubscriptionLogin(
+  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1' | 'AGENTS'>,
+  loginId: string,
+  answer: string,
+): Promise<CredentialMetadata | SubscriptionLoginStart> {
+  const view = await session(env, loginId).submitLogin(answer)
+  if (view.credential) return view.credential
+  if (view.mode === 'device' && !view.prompt) throw new Error('credential_login: pending')
+  const login = await seal(
+    JSON.stringify({ kind: SEAL_KIND, loginId }),
+    SEAL_INFO,
+    env.CREDENTIAL_KEK_V1,
+  )
+  return published(view, login)
+}

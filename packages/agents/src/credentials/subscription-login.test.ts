@@ -16,6 +16,12 @@ import {
 } from './management.service.ts'
 import { findSubscriptionLogin, subscriptionClient } from './subscription-login.repository.ts'
 import { finishSubscriptionLogin, startSubscriptionLogin } from './subscription-login.ts'
+import type { CredentialMetadata, SubscriptionLoginStart } from '../protocol.ts'
+
+function storedCredential(value: CredentialMetadata | SubscriptionLoginStart): CredentialMetadata {
+  if (!('credentialId' in value)) throw new Error('expected a stored credential')
+  return value
+}
 
 const db = managementDb(env.MANAGEMENT_DB)
 
@@ -95,10 +101,12 @@ it('sends the operator to ChatGPT as this installation, with PKCE', async () => 
 it('registers the subscription from the pasted address, once', async () => {
   const { url, start, callback } = await started()
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(token))
-  const registered = await finishSubscriptionLogin(call(), env, {
-    login: start.login,
-    callbackUrl: ` ${callback.toString()} `,
-  })
+  const registered = storedCredential(
+    await finishSubscriptionLogin(call(), env, {
+      login: start.login,
+      callbackUrl: ` ${callback.toString()} `,
+    }),
+  )
   expect(registered).toMatchObject({ provider: 'openai', kind: 'oauth_subscription' })
   expect(fetch).toHaveBeenCalledTimes(1)
   const [target, init] = fetch.mock.calls[0] ?? []
@@ -111,10 +119,12 @@ it('registers the subscription from the pasted address, once', async () => {
   expect(body.get('code')).toBe('authorization-code')
   expect(await sha256(body.get('code_verifier') ?? '')).toBe(url.searchParams.get('code_challenge'))
 
-  const again = await finishSubscriptionLogin(call(), env, {
-    login: start.login,
-    callbackUrl: callback.toString(),
-  })
+  const again = storedCredential(
+    await finishSubscriptionLogin(call(), env, {
+      login: start.login,
+      callbackUrl: callback.toString(),
+    }),
+  )
   expect(again.credentialId).toBe(registered.credentialId)
   expect(fetch).toHaveBeenCalledTimes(1)
 })
@@ -297,7 +307,7 @@ it('exchanges the code once when two finishes overlap', async () => {
   await new Promise((resolve) => setTimeout(resolve, 50))
   answer(Response.json(token))
   const [a, b] = await Promise.all([first, second])
-  expect(b.credentialId).toBe(a.credentialId)
+  expect(storedCredential(b).credentialId).toBe(storedCredential(a).credentialId)
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
@@ -358,7 +368,7 @@ it('does not exchange again when another finish registered just before its claim
   await claiming.promise
   answer(Response.json(token))
   const [a, b] = await Promise.all([first, second])
-  expect(b.credentialId).toBe(a.credentialId)
+  expect(storedCredential(b).credentialId).toBe(storedCredential(a).credentialId)
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
@@ -408,7 +418,7 @@ it('returns the credential another finish registered even when giving up its cla
   await claiming.promise
   answer(Response.json(token))
   const [a, b] = await Promise.all([first, second])
-  expect(b.credentialId).toBe(a.credentialId)
+  expect(storedCredential(b).credentialId).toBe(storedCredential(a).credentialId)
   expect(fetch).toHaveBeenCalledTimes(1)
   expect(releases).toBeGreaterThan(0)
 })
@@ -836,10 +846,12 @@ it('rejects unusable token responses before sealing or registering the credentia
 async function signIn(options: { clientId?: string | null } = {}) {
   const { start, callback } = await started(options)
   const fetch = provider(token)
-  const registered = await finishSubscriptionLogin(call(), env, {
-    login: start.login,
-    callbackUrl: callback.toString(),
-  })
+  const registered = storedCredential(
+    await finishSubscriptionLogin(call(), env, {
+      login: start.login,
+      callbackUrl: callback.toString(),
+    }),
+  )
   const [target, init] = fetch.mock.calls[0] ?? []
   if (!target) throw new Error('Missing token request')
   const exchanged = new URLSearchParams(await new Request(target, init).text())
@@ -910,7 +922,7 @@ it('records the client of tokens kept across a failed registration', async () =>
   await expect(finishSubscriptionLogin({ ...call(), db: flaky }, env, request)).rejects.toThrow(
     'D1 unavailable',
   )
-  const registered = await finishSubscriptionLogin(call(), env, request)
+  const registered = storedCredential(await finishSubscriptionLogin(call(), env, request))
   expect(await subscriptionClient(db, registered.credentialId)).toBe('issued-client')
 })
 
@@ -958,10 +970,10 @@ it('requires a fresh replacement review for kept tokens without exchanging the c
   await expect(finishSubscriptionLogin(call(), env, request)).rejects.toThrow('credential_changed')
   expect(await current()).toEqual(changed)
   const reviewed = { ...request, expectedCredentialId: changed.credentialId }
-  const registered = await finishSubscriptionLogin(call(), env, reviewed)
+  const registered = storedCredential(await finishSubscriptionLogin(call(), env, reviewed))
   expect(registered.kind).toBe('oauth_subscription')
   await revokeCredential(call(), registered.credentialId)
-  expect(await finishSubscriptionLogin(call(), env, reviewed)).toMatchObject({
+  expect(storedCredential(await finishSubscriptionLogin(call(), env, reviewed))).toMatchObject({
     credentialId: registered.credentialId,
     status: 'revoked',
   })

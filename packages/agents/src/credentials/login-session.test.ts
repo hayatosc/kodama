@@ -1,0 +1,121 @@
+/** Web sign-in keeps Pi's login running in a Durable Object. @module */
+import { env } from 'cloudflare:workers'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { managementDb } from '../control-plane/db.ts'
+import { createAgentModels } from '../control-plane/models.ts'
+import { listCredentials, revokeCredential } from './management.service.ts'
+import { finishSubscriptionLogin, startSubscriptionLogin } from './subscription-login.ts'
+import type { SubscriptionLoginStart } from '../protocol.ts'
+
+const db = managementDb(env.MANAGEMENT_DB)
+
+function call(now = Date.now()) {
+  return { db, env, models: createAgentModels(), now, source: 'operator' as const }
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+async function clear(provider: string) {
+  const current = (await listCredentials(call())).find(
+    (credential) => credential.provider === provider && credential.status !== 'revoked',
+  )
+  if (current) await revokeCredential(call(), current.credentialId)
+}
+
+function isLogin(value: unknown): value is SubscriptionLoginStart {
+  return typeof value === 'object' && value !== null && 'mode' in value && 'login' in value
+}
+
+it('signs in to Anthropic in Settings by answering Pi, including the authorize URL', async () => {
+  await clear('anthropic')
+  const start = await startSubscriptionLogin(call(), env, 'anthropic')
+  expect(start.mode).toBe('prompt')
+  expect(start.prompt?.options?.some((option) => option.id === 'copy_code')).toBe(true)
+  const step = await finishSubscriptionLogin(call(), env, {
+    login: start.login,
+    callbackUrl: 'copy_code',
+  })
+  if (!isLogin(step)) throw new Error('Anthropic login did not reach the authorize step')
+  expect(new URL(step.authorizationUrl).origin).toBe('https://claude.ai')
+  const state = new URL(step.authorizationUrl).searchParams.get('state') ?? ''
+  const original = globalThis.fetch
+  globalThis.fetch = async () =>
+    Response.json({
+      access_token: 'anthropic-access-token',
+      refresh_token: 'anthropic-refresh-token',
+      expires_in: 3600,
+    })
+  try {
+    const registered = await finishSubscriptionLogin(call(), env, {
+      login: step.login,
+      callbackUrl: `anthropic-code#${state}`,
+    })
+    if (isLogin(registered)) throw new Error('Anthropic login did not finish')
+    expect(registered).toMatchObject({ provider: 'anthropic', kind: 'oauth_subscription' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+it('keeps an xAI device login pending in the browser until Pi receives tokens', async () => {
+  await clear('xai')
+  let polls = 0
+  const original = globalThis.fetch
+  globalThis.fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (url.endsWith('/device/code'))
+      return Response.json({
+        device_code: 'device-code-value',
+        user_code: 'ABCD-EFGH',
+        verification_uri: 'https://auth.x.ai/oauth2/device',
+        expires_in: 60,
+        interval: 1,
+      })
+    polls += 1
+    if (polls === 1) return Response.json({ error: 'authorization_pending' }, { status: 400 })
+    return Response.json({
+      access_token: 'xai-access-token',
+      refresh_token: 'xai-refresh-token',
+      expires_in: 3600,
+    })
+  }
+  try {
+    const start = await startSubscriptionLogin(call(), env, 'xai')
+    expect(start.mode).toBe('device')
+    expect(start.userCode).toBe('ABCD-EFGH')
+    expect(start.authorizationUrl).toBe('https://auth.x.ai/oauth2/device')
+    await expect(
+      finishSubscriptionLogin(call(), env, { login: start.login, callbackUrl: 'device' }),
+    ).rejects.toThrow('credential_login: pending')
+    let registered: unknown
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try {
+        registered = await finishSubscriptionLogin(call(), env, {
+          login: start.login,
+          callbackUrl: 'device',
+        })
+        break
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes('credential_login: pending'))
+          throw error
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+    }
+    if (isLogin(registered) || registered === undefined) throw new Error('xAI login did not finish')
+    expect(registered).toMatchObject({ provider: 'xai', kind: 'oauth_subscription' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+it('refuses a provider that has no Pi subscription login', async () => {
+  await expect(startSubscriptionLogin(call(), env, 'groq')).rejects.toThrow(
+    'credential_login: unsupported_provider',
+  )
+})
+
+it('requires a Google desktop client before starting AI Ultra', async () => {
+  await expect(startSubscriptionLogin(call(), env, 'google-ai-ultra')).rejects.toThrow(
+    'credential_login: missing_client',
+  )
+})

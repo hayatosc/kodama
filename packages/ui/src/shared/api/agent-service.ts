@@ -89,12 +89,13 @@ export interface AgentServiceRpc {
     clientSecret?: string
     enterpriseDomain?: string
     gateway?: string
+    expectedCredentialId?: string | null
   }): Promise<SubscriptionLoginStart>
   finishSubscriptionLogin(request: {
     expectedCredentialId: string | null
     login: string
     callbackUrl: string
-  }): Promise<CredentialMetadata>
+  }): Promise<CredentialMetadata | SubscriptionLoginStart>
   revokeReviewedCredential(
     credentialId: string,
     reviewedAgents: string[],

@@ -19,6 +19,8 @@ import type { OperationContext } from '../memory/store/statements.repository.ts'
 import { safeFailure } from '../lib/errors.ts'
 import { settledWithin } from '../lib/deadline.ts'
 import { DurableObject } from 'cloudflare:workers'
+import { LOGIN_OBJECT_PREFIX, LoginHost } from '../credentials/login-session.ts'
+import type { StartInput } from '../credentials/login-session.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { createRegistry, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import {
@@ -221,6 +223,7 @@ export class Agent extends DurableObject<AgentEnv> {
   #mcpExtension = defineExtension({ name: 'kodama-mcp' })
   readonly #mcpCall: ReturnType<typeof createMcpCall>
   readonly #executeCode: ReturnType<typeof createCodeExecutor>
+  readonly #loginHost: LoginHost | undefined
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
@@ -256,6 +259,18 @@ export class Agent extends DurableObject<AgentEnv> {
       () => this.#toolSettings(),
       this.#refusal,
     )
+    if (ctx.id.name?.startsWith(LOGIN_OBJECT_PREFIX)) {
+      this.#loginHost = new LoginHost({
+        env,
+        waitUntil: (promise) => ctx.waitUntil(promise),
+        setAlarm: (time) => ctx.storage.setAlarm(time),
+        deleteAlarm: () => ctx.storage.deleteAlarm(),
+      })
+      this.#harness = Promise.reject(new Error('subscription login'))
+      void this.#harness.catch(() => undefined)
+      return
+    }
+    this.#loginHost = undefined
     this.#harness = ctx.blockConcurrencyWhile(async () => {
       await this.#local
       await this.#refuseIfPurged()
@@ -719,7 +734,21 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
+  async beginLogin(input: StartInput) {
+    if (!this.#loginHost) throw new Error('credential_login: invalid_login')
+    return this.#loginHost.start(input)
+  }
+
+  async submitLogin(answer: string) {
+    if (!this.#loginHost) throw new Error('credential_login: invalid_login')
+    return this.#loginHost.submit(answer)
+  }
+
   override async alarm(): Promise<void> {
+    if (this.#loginHost) {
+      await this.#loginHost.alarm()
+      return
+    }
     await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now())
     await dispatchAlarms(this.ctx.storage, Date.now(), async (purpose) => {
       if (purpose === 'recovery') await this.#refreshRecovery(await this.#harness)

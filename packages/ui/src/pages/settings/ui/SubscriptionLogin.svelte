@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isRefused, reasonOf } from '#shared/api/failure.js'
+  import { useInterval } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -10,7 +11,7 @@
   import { reportCredentialChanged, reportRegistration } from '../model/feedback.js'
   import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
   import type { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
-  import type { CredentialMetadata } from '@kodama/agents/protocol'
+  import type { CredentialMetadata, SubscriptionLoginStart } from '@kodama/agents/protocol'
 
   let {
     provider,
@@ -40,14 +41,18 @@
 
   let callbackUrl = $state('')
   const device = $derived(session.pending?.mode === 'device')
+  const choosing = $derived(session.pending?.mode === 'prompt')
   const finishDisabled = $derived(
     !readable ||
       session.finishing ||
       (device
         ? false
-        : provider === 'openai'
-          ? !isCallbackAddress(callbackUrl)
-          : callbackUrl.trim().length < 8),
+        : choosing
+          ? session.pending?.prompt?.type === 'select' ||
+            (session.pending?.prompt?.type !== 'text' && callbackUrl.trim().length < 1)
+          : provider === 'openai'
+            ? !isCallbackAddress(callbackUrl)
+            : callbackUrl.trim().length < 1),
   )
   let card: HTMLElement | null = $state(null)
   const openLabel = $derived(provider === 'openai' ? 'ChatGPT を開く' : 'サインイン画面を開く')
@@ -65,7 +70,11 @@
     const run = ++session.starts
     session.starting = true
     try {
-      const start = await startSubscriptionLogin({ provider, ...options })
+      const start = await startSubscriptionLogin({
+        provider,
+        ...options,
+        expectedCredentialId: current?.credentialId ?? null,
+      })
       if (run !== session.starts) return
       session.pending = start
       card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -87,24 +96,42 @@
     callbackUrl = ''
   }
 
-  async function finish(expectedCredentialId: string | null): Promise<void> {
+  function isCredential(
+    value: CredentialMetadata | SubscriptionLoginStart,
+  ): value is CredentialMetadata {
+    return 'credentialId' in value
+  }
+
+  async function finish(
+    expectedCredentialId: string | null,
+    quiet = false,
+    answer?: string,
+  ): Promise<void> {
     if (!session.pending || session.finishing) return
     const pending = session.pending
     session.finishing = true
     try {
-      const receipt = await finishSubscriptionLogin({
+      const step = await finishSubscriptionLogin({
         login: pending.login,
-        callbackUrl: pending.mode === 'device' ? 'device' : callbackUrl,
+        callbackUrl:
+          answer ?? (pending.mode === 'device' && !pending.prompt ? 'device' : callbackUrl),
         expectedCredentialId,
       })
-      if (session.pending === pending) {
-        session.pending = undefined
-        callbackUrl = ''
+      if (isCredential(step)) {
+        if (session.pending === pending) {
+          session.pending = undefined
+          callbackUrl = ''
+        }
+        reportRegistration(
+          step,
+          provider === 'openai'
+            ? 'ChatGPT でログインしました'
+            : `${providerName} にログインしました`,
+        )
+        return
       }
-      reportRegistration(
-        receipt,
-        provider === 'openai' ? 'ChatGPT でログインしました' : `${providerName} にログインしました`,
-      )
+      session.pending = step
+      callbackUrl = ''
     } catch (failure) {
       const reason = reasonOf(failure)
       if (reason === 'credential_changed') {
@@ -112,9 +139,10 @@
         return
       }
       if (reason === 'credential_login: pending') {
-        toast('まだサインインが完了していません', {
-          description: 'コードを入力してから、もう一度確認してください。',
-        })
+        if (!quiet)
+          toast('まだサインインが完了していません', {
+            description: '画面の案内が終わってから、もう一度確認してください。',
+          })
         return
       }
       const decided = isRefused(failure) && reason !== 'credential_login: in_progress'
@@ -129,6 +157,18 @@
       session.finishing = false
     }
   }
+
+  useInterval(
+    () => {
+      if (!session.finishing) void finish(current?.credentialId ?? null, true)
+    },
+    () =>
+      session.pending?.provider === provider &&
+      session.pending.mode === 'device' &&
+      !session.pending.prompt
+        ? 3_000
+        : null,
+  )
 
   async function copyCode(code: string): Promise<void> {
     try {
@@ -165,7 +205,24 @@
         disabled={finishDisabled}
         onregister={finish}
       >
-        {#if session.pending.mode === 'device' && session.pending.userCode}
+        {#if session.pending.progress}
+          <p class="text-sm text-muted-foreground">{session.pending.progress}</p>
+        {/if}
+        {#if choosing && session.pending.prompt?.type === 'select'}
+          <p class="text-sm">{session.pending.prompt.message}</p>
+          <div class="flex flex-col gap-2">
+            {#each session.pending.prompt.options ?? [] as option (option.id)}
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={session.finishing}
+                onclick={() => void finish(current?.credentialId ?? null, false, option.id)}
+              >
+                {option.label}
+              </Button>
+            {/each}
+          </div>
+        {:else if session.pending.mode === 'device' && session.pending.userCode}
           <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
             <li>
               <Button
@@ -196,28 +253,34 @@
           </ol>
         {:else}
           <ol class="flex list-decimal flex-col gap-4 ps-5 text-sm">
-            <li>
-              <Button
-                size="sm"
-                variant="secondary"
-                onclick={() =>
-                  window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
-              >
-                {openLabel}
-              </Button>
-            </li>
+            {#if session.pending.authorizationUrl}
+              <li>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onclick={() =>
+                    window.open(session.pending?.authorizationUrl, '_blank', 'noopener,noreferrer')}
+                >
+                  {openLabel}
+                </Button>
+              </li>
+            {/if}
             <li>
               <Field.Root>
-                <Field.Label>サインイン後にリダイレクトされたページの URL</Field.Label>
+                <Field.Label
+                  >{session.pending.prompt?.message ??
+                    'サインイン後にリダイレクトされたページの URL'}</Field.Label
+                >
                 <Input
                   name="callbackUrl"
-                  type="url"
+                  type={provider === 'openai' ? 'url' : 'text'}
                   autocomplete="off"
-                  placeholder={provider === 'openai'
-                    ? 'http://127.0.0.1:1455/auth/callback?code=…'
-                    : '表示された URL またはコード'}
+                  placeholder={session.pending.prompt?.placeholder ??
+                    (provider === 'openai'
+                      ? 'http://127.0.0.1:1455/auth/callback?code=…'
+                      : '表示された URL またはコード')}
                   bind:value={callbackUrl}
-                  required
+                  required={session.pending.prompt?.type !== 'text'}
                   readonly={session.finishing}
                 />
               </Field.Root>

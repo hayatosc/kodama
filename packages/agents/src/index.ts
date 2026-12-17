@@ -449,6 +449,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
               clientSecret: v.optional(v.string()),
               enterpriseDomain: v.optional(v.string()),
               gateway: v.optional(v.string()),
+              expectedCredentialId: v.optional(v.nullable(v.string())),
             }),
             request,
           )
