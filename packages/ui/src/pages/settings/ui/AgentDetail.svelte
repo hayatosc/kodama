@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
-  import { readAgain } from '#shared/lib/read-again.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'

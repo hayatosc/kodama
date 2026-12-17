@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { reasonOf } from '#shared/lib/failure.js'
+  import { reasonOf } from '#shared/api/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
 

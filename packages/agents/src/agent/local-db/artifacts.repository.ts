@@ -1,4 +1,4 @@
-import type { ArtifactMetadata } from '../../extensions.ts'
+import type { ArtifactMetadata } from '../../contracts.ts'
 import { parseEnum } from '../../lib/reylo.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'

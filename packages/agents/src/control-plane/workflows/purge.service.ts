@@ -24,7 +24,7 @@ import type { PurgeState } from '../purge.repository.ts'
 import { agentRow } from '../registry.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 import { stopDeleting } from './lifecycle.service.ts'
-import { drainUsage } from './usage.service.ts'
+import { drainUsage } from './usage-sync.service.ts'
 
 export type PurgeCall = ManagementCall & {
   env: ManagementCall['env'] & Pick<AgentEnv, 'MEMORY_DB' | 'ARCHIVE'>

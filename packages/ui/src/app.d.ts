@@ -5,7 +5,7 @@
  * @module
  */
 
-import type { Operator } from '#shared/lib/access.js'
+import type { Operator } from '#shared/server/access.js'
 
 declare global {
   namespace App {

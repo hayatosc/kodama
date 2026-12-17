@@ -7,14 +7,14 @@ pnpm monorepo (`packages/agents`, `packages/ui`). `pnpm check` is the gate: type
 ### `packages/agents/` (Cloudflare Durable Objects + D1 + R2)
 
 - `src/index.ts`: single RPC entrypoint (`AgentService`); `src/agent-object.ts`: single Durable Object class (`AgentObject`, exported as `Agent`).
-- Layers: `src/lib/`, `src/agent/` (`runtime/`, `local-db/`), `src/control-plane/` (`MANAGEMENT_DB`, `workflows/`), `src/memory/` (`MEMORY_DB`, R2 archive), `src/credentials/`, `src/tools/`, `src/validation.ts`, `src/protocol.ts`.
+- Layers: `src/lib/`, `src/agent/` (`runtime/`, `local-db/`, `scheduling/`, `contact/`), `src/control-plane/` (`MANAGEMENT_DB`, `workflows/`), `src/memory/` (`MEMORY_DB`, R2 archive), `src/credentials/`, `src/mcp/`, `src/tools/`, `src/contracts.ts`, `src/validation.ts`, `src/protocol.ts`.
 - Prefer plain functions over classes (classes only for DOs and `AgentService`).
 - Credentials are for provider auth only; never add output redaction or env/file fallbacks.
 - Keep working vs. curator tool sets separate; never construct SQL queries in `src/tools/`.
 
 ### `packages/ui/` (SvelteKit 3 + Tailwind CSS v4 + rsvelte)
 
-- Feature-Sliced Design: `app` → `pages` → `widgets` → `features` → `entities` → `shared` via `#app/*` … `#shared/*` (same-layer slices only via `@x`). Story mocks live in `src/testing/` (`#testing/*`).
+- Feature-Sliced Design: `app` → `pages` → `widgets` → `features` → `entities` → `shared` (`api/`, `config/`, `lib/`, `server/`, `styles/`, `ui/`) via `#app/*` … `#shared/*` (same-layer slices only via `@x`). Story mocks live in `src/testing/` (`#testing/*`).
 - `src/shared/styles/tokens.css` is the design token source of truth (Oxfmt ignores it); `src/app/styles/index.css` holds `@theme inline` tokens and `@layer base` defaults (no `[data-slot]` rules or `@apply`).
 - Prefer native HTML elements (`<dialog>`, Popover API, customizable `<select>`, `switch`), `bits-ui` otherwise. Reuse `#shared/ui/*` primitives, style with Tailwind classes via `cn()`/`variants()` in `<script>`, use `lucide` icons, and avoid `<style>` blocks outside illustrations and `Prose`.
 - Stories live beside components as `<Name>.stories.svelte`.
@@ -27,7 +27,7 @@ Toolchain is pinned in `mise.toml` (Node 24, pnpm 12.14.0). Run `mise install &&
 - `pnpm --filter @kodama/agents db:prepare` / `cf:types` — rebuild Reylo `.d.sql.ts` / Worker types.
 - `pnpm dev:agents` — local Worker RPC (requires `packages/agents/.dev.vars` with 32-byte base64 `CREDENTIAL_KEK_V1`).
 - `pnpm --filter @kodama/ui storybook` / `build-storybook` — Storybook.
-- `pnpm test:e2e` / `pnpm test:e2e:full` — Playwright browser E2E suites in `packages/ui/e2e/`.
+- `pnpm test:e2e` / `pnpm test:e2e:full` — Playwright browser E2E suites in `packages/ui/e2e/suites/` (harness helpers in `packages/ui/e2e/support/`).
 
 ## Conventions
 

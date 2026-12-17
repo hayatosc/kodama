@@ -1,5 +1,5 @@
 import type { ManagementDb } from '../../control-plane/db.ts'
-import type { CompletionNotice } from '../../extensions.ts'
+import type { CompletionNotice } from '../../contracts.ts'
 import {
   findMcpCredentialNotice,
   listMcpCatalogNotices,

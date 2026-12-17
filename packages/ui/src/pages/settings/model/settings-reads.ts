@@ -1,4 +1,4 @@
-import { createQueryRefresh } from '#shared/lib/query-refresh.js'
+import { createQueryRefresh } from '#shared/api/query-refresh.js'
 import {
   adminAgents,
   agentConfig,

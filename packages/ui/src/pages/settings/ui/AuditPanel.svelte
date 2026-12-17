@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
-  import { readAgain } from '#shared/lib/read-again.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { adminAgents, audit, credentials } from '../api/settings.remote.js'

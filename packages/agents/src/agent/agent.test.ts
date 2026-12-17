@@ -15,7 +15,7 @@ import {
   updateScheduledTaskRule,
 } from '../testing/test-db.repository.ts'
 import { recordNotification } from './notifications.service.ts'
-import { EXTENSION_RETENTION_MS } from '../extensions.ts'
+import { EXTENSION_RETENTION_MS } from '../contracts.ts'
 import { parseMessage } from '../validation.ts'
 import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import {

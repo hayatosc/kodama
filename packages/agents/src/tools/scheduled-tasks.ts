@@ -2,7 +2,7 @@ import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
-import type { Schedule } from '../agent/schedule-spec.ts'
+import type { Schedule } from '../agent/scheduling/schedule-spec.ts'
 
 import type { SessionMode } from '../protocol.ts'
 

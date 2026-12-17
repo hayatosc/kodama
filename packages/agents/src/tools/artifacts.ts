@@ -1,7 +1,7 @@
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
-import type { ArtifactMetadata, ArtifactUpload } from '../extensions.ts'
-import { MAX_ARTIFACT_BYTES } from '../extensions.ts'
+import type { ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
+import { MAX_ARTIFACT_BYTES } from '../contracts.ts'
 
 const TEXT_BYTES = 8 * 1024
 const TEXT_LINES = 200

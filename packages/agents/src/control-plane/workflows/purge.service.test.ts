@@ -51,7 +51,7 @@ import { agentWriteFence, findAgentById } from '../registry.repository.ts'
 import { PURGE_GRACE_MS } from './lifecycle.service.ts'
 import { finishProvisioning, pushDesired, renameAgent } from './agents.service.ts'
 import { agentR2Prefixes, continuePurge, purgeAgent, purgeAgents } from './purge.service.ts'
-import { aggregateUsage } from './usage.service.ts'
+import { aggregateUsage } from './usage-sync.service.ts'
 import { ingestUsage, usageCheckpoint } from '../usage.service.ts'
 import { usageRecord } from '../../testing/usage.ts'
 

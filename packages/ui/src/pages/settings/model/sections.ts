@@ -1,4 +1,4 @@
-import type { Section } from '#shared/lib/settings-route.js'
+import type { Section } from '#shared/config/settings-route.js'
 
 export const SECTION_WORDS: Record<Section, string> = {
   agents: 'エージェント',

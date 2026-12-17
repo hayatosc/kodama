@@ -32,7 +32,7 @@ import { insertReservation, cancelReservation } from './local-db/scheduled-tasks
 import { createOutboxTool } from '../tools/outbox.ts'
 import { sendAgentOutbox } from './outbox.service.ts'
 import { retainNotifications } from './notifications.service.ts'
-import { EXTENSION_RETENTION_MS } from '../extensions.ts'
+import { EXTENSION_RETENTION_MS } from '../contracts.ts'
 import { reserveContact } from './local-db/contacts.repository.ts'
 import {
   classifyToolRisk,

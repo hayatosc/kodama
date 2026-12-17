@@ -2,8 +2,8 @@ import * as v from 'valibot'
 import { isUuid } from '../lib/uuid.ts'
 import type { AgentStatus, AgentSummary } from '../protocol.ts'
 import type { AgentRow, ManagementDb } from './db.ts'
-import { ADMITTED_STATUSES } from './lifecycle.ts'
-import type { AgentUse } from './lifecycle.ts'
+import { ADMITTED_STATUSES } from './lifecycle-rules.ts'
+import type { AgentUse } from './lifecycle-rules.ts'
 import {
   findAgentById,
   findAgentByObjectName,

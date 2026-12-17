@@ -1,7 +1,7 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
-import { EXTENSION_RETENTION_MS, MAX_CONTACT_RESULT_BYTES } from '../../extensions.ts'
+import { EXTENSION_RETENTION_MS, MAX_CONTACT_RESULT_BYTES } from '../../contracts.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
   deleteAllNotifications,
@@ -9,7 +9,7 @@ import {
   listAllNotifications,
   updateContactRequestFailed,
 } from '../../testing/test-db.repository.ts'
-import { boundedContactResult } from '../contact.service.ts'
+import { boundedContactResult } from '../contact/contact.service.ts'
 import { openLocalDb } from './local.ts'
 import { consumeApprovedCall, getDeferredCall } from './deferred.repository.ts'
 import {

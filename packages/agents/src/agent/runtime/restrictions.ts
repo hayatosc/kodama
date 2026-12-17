@@ -4,7 +4,7 @@ import type { Models } from '@earendil-works/pi-ai'
 import { defineExtension, hook, ToolTask } from '@earendil-works/pi-durable'
 import type { Extension } from '@earendil-works/pi-durable'
 import { isRegisteredTool } from '../../tools/index.ts'
-import { CALLING_STATUSES } from '../../control-plane/lifecycle.ts'
+import { CALLING_STATUSES } from '../../control-plane/lifecycle-rules.ts'
 import type { AgentSettings, AgentStatus } from '../../protocol.ts'
 
 export const STATUS_KEY = 'kodama:status'

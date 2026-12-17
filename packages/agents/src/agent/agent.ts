@@ -1,5 +1,4 @@
 import { createCodeExecutor } from '../tools/code/execute.ts'
-import { artifactReadResult } from '../tools/artifacts.ts'
 import {
   cleanupArtifacts,
   deleteArtifact,
@@ -7,9 +6,9 @@ import {
   readArtifacts,
   rearmArtifacts,
   uploadArtifact,
-} from '../artifacts/files.service.ts'
-import type { ArtifactUpload } from '../extensions.ts'
-import { createWebState, executeWeb } from '../tools/web/execute.ts'
+} from './artifacts.service.ts'
+import type { ArtifactUpload } from '../contracts.ts'
+import { createWebState } from '../tools/web/execute.ts'
 import { reconcileOwnerUrls, submitOwnerInput } from './owner-urls.service.ts'
 import type { MemoryJob } from '../memory/jobs.ts'
 import { applyOperation } from '../memory/store/records.service.ts'
@@ -18,13 +17,9 @@ import type { RequiredOverride } from '../memory/store/maintenance.service.ts'
 import type { Operation } from '../memory/store/records.service.ts'
 import type { OperationContext } from '../memory/store/statements.repository.ts'
 import { safeFailure } from '../lib/errors.ts'
-import { deadline, settledWithin } from '../lib/deadline.ts'
+import { settledWithin } from '../lib/deadline.ts'
 import { DurableObject } from 'cloudflare:workers'
-import {
-  BACKGROUND_CONTEXT,
-  awaitWithContext,
-  withAbortSignal,
-} from '@earendil-works/chord/context'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { createRegistry, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import {
   createMcpCall,
@@ -57,19 +52,12 @@ import {
   readConfig,
 } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
-import { CALLING_STATUSES } from '../control-plane/lifecycle.ts'
-import type { HeldStatus } from '../control-plane/lifecycle.ts'
+import { CALLING_STATUSES } from '../control-plane/lifecycle-rules.ts'
+import type { HeldStatus } from '../control-plane/lifecycle-rules.ts'
 import { findAgentByObjectName } from '../control-plane/registry.repository.ts'
-import {
-  admitAgent,
-  agentRow,
-  agentRowByObjectName,
-  discoverAgents,
-  resolveAgentRef,
-} from '../control-plane/registry.service.ts'
+import { admitAgent } from '../control-plane/registry.service.ts'
 import { interruptUsage, usageSince, acknowledgeUsage } from './local-db/usage.repository.ts'
-import type { UsagePage } from './local-db/usage.repository.ts'
-import type { UsageAttribution } from './local-db/usage.repository.ts'
+import type { UsagePage, UsageAttribution } from './local-db/usage.repository.ts'
 import { usageModels, USAGE_CONTEXT_KEY } from './runtime/usage.ts'
 import { reportApplied } from '../control-plane/versions.service.ts'
 import {
@@ -89,7 +77,6 @@ import {
   isRemovedStatus,
   STATUS_KEY,
   statusRefusal,
-  toolGuardExtension,
 } from './runtime/restrictions.ts'
 import type { Refusal } from './runtime/restrictions.ts'
 import { prepareAlwaysLoaded } from '../memory/working/always-loaded.service.ts'
@@ -97,48 +84,23 @@ import { devClockNowMs, devExtractIdleDelayMs, openaiBaseUrl, type AgentEnv } fr
 import { serialQueue } from '../lib/serial.ts'
 import { sendEvents, subscribeEvents } from './runtime/events.ts'
 import { exclusiveSection, isIdle, openHarness } from './runtime/harness.ts'
-import { createMcpRegistrationCall } from '../mcp/registration/chat-input.ts'
-import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
-import { createAgentOptions } from './config.ts'
+import { createContactCoordinator } from './contact/contact-coordinator.ts'
 import {
   contactOrigin,
   MAX_CONTACT_HOPS,
-  reserveToolContact,
   reconcileContactReceipts,
   retireOrphanReceipts,
   peerMessage,
   trackedKey,
-  trackedSubmission,
-  collectContact,
-  boundedContactResult,
-  CONTACT_ATTEMPT_MS,
-  CONTACT_ALARM_BUDGET_MS,
-  MAX_CONTACT_FLIGHTS,
   PURGE_CONTACT_WAIT_MS,
-} from './contact.service.ts'
-import { CONTACT_WAIT_MS } from '../tools/contact.ts'
-import {
-  actionableContacts,
-  contactRequest,
-  contactReceipt,
-  reserveReceipt,
-  pendingContactReceipts,
-  updateReceipt,
-  acknowledgeReceipt,
-  contactView,
-  listContacts,
-  nextContactWake,
-  retainContacts,
-  deferContact,
-  retryContact,
-} from './local-db/contacts.repository.ts'
+} from './contact/contact.service.ts'
+import { pendingContactReceipts } from './local-db/contacts.repository.ts'
 import type { AgentOrigin } from '../protocol.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import { archivedEntryById } from '../memory/archive/reader.ts'
 import type { PruneDeps, PruneOutcome } from '../memory/prune/prune.ts'
 import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
 import type { DeclinedJobs, JobStatus } from '../memory/jobs.ts'
-import { createWorkingMemoryExtension } from './memory-extension.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { agentCredentialStore } from '../credentials/runtime.service.ts'
@@ -173,7 +135,6 @@ import { listNotifications, readNotification, recordNotification } from './notif
 import type { LocalDb } from './local-db/local.ts'
 import {
   parseAgentId,
-  ExtensionIdSchema,
   parseIngestEvent,
   parseInput,
   parseMessage,
@@ -198,15 +159,14 @@ import {
   scheduleExtraction,
 } from './memory.service.ts'
 import { snapshotOf, submissionOf, attentionOf } from './runtime/views.ts'
-import { currentRunProvenance } from './runtime/inputs.ts'
-import {
-  chatDiagnostics,
-  chatDiagnosticsExtension,
-  recordSettledChats,
-} from './runtime/diagnostics.ts'
+import { chatDiagnostics, recordSettledChats } from './runtime/diagnostics.ts'
 import { archiveChatBatch, chatRecorder, scheduleChatArchive } from './runtime/chat-archive.ts'
-
-import { processOutbox, rearmOutbox, sendAgentOutbox } from './outbox.service.ts'
+import {
+  buildAgentHarnessOptions,
+  createPermissionDeps,
+  resolveUsageAttribution,
+} from './harness-wiring.ts'
+import { processOutbox, rearmOutbox } from './outbox.service.ts'
 import { armInbox, busyForNewSessionError, dispatchInbox, rearmInbox } from './inbox.service.ts'
 import type { AdmitOptions } from './inbox.service.ts'
 import {
@@ -224,23 +184,12 @@ import {
   deferredCallView,
   pendingApprovalPage,
 } from './local-db/deferred.repository.ts'
+import { type PermissionDeps, assertExecutionPermission } from './permissions.service.ts'
 import {
-  approvedAgentPermissions,
-  approvedBinding,
-  consumeMutationApproval,
-  mutationResume,
-  type PermissionDeps,
-  assertExecutionPermission,
-  currentToolTrace,
-} from './permissions.service.ts'
-import {
-  armScheduling,
   dispatchSchedules,
-  mutateSchedule,
-  readSchedules,
   rearmScheduling,
   reconcileSchedules,
-} from './scheduling.service.ts'
+} from './scheduling/scheduling.service.ts'
 import {
   deferOccurrence,
   listReservations,
@@ -261,9 +210,7 @@ export class Agent extends DurableObject<AgentEnv> {
   readonly #recordChat = chatRecorder(this.ctx.storage, this.env)
   #scheduling: Promise<void> | undefined
   #inboxDispatch: Promise<void> | undefined
-  readonly #contactFlights = new Map<string, Promise<void>>()
-  readonly #receiving = new Map<Promise<number | undefined>, string>()
-  readonly #contactOperations = new Set<Promise<void>>()
+  readonly #contacts: ReturnType<typeof createContactCoordinator>
   #purging = false
   #memoryChanged = false
   readonly #refusal: Refusal
@@ -285,6 +232,21 @@ export class Agent extends DurableObject<AgentEnv> {
     this.#refusal = anyRefusal(statusRefusal(ctx.storage))
     this.#credentials = agentCredentialStore(env, () => this.#agentId())
     this.#local = openLocalDb(ctx.storage)
+    this.#contacts = createContactCoordinator({
+      env,
+      storage: ctx.storage,
+      agentId: () => this.#agentId(),
+      local: () => this.#local,
+      harness: () => this.#harness,
+      serial: (operation) => this.#serial(operation),
+      refusal: this.#refusal,
+      toolSettings: () => this.#toolSettings(),
+      assertToolAllowed: () => this.#assertToolAllowed(),
+      isPurging: () => this.#purging,
+      refuseAfterPurge: () => this.#refuseAfterPurge(),
+      admitMessage: (message, origin, directMessage) =>
+        this.#admitMessage(message, origin, directMessage),
+    })
     this.#mcpCall = createMcpCall(
       managementDb(env.MANAGEMENT_DB),
       env.CREDENTIAL_KEK_V1,
@@ -328,50 +290,13 @@ export class Agent extends DurableObject<AgentEnv> {
       usageModels(
         options.models,
         local,
-        async () => {
-          const active = this.ctx.storage.kv.get<UsageAttribution>(USAGE_CONTEXT_KEY)
-          if (active?.jobId) return active
-          const provenance = await currentRunProvenance(await this.#harness, context)
-          if (
-            provenance &&
-            provenance.entries.some((entry) =>
-              [
-                'pi.user',
-                'kodama.operator-message',
-                'kodama.agent-message',
-                'kodama.scheduled-message',
-                'kodama.event-message',
-                'kodama.mcp-notice',
-              ].includes(entry.kind),
-            )
-          ) {
-            const inputs = provenance.entries
-            const owner = inputs.some(
-              (entry) => entry.kind === 'pi.user' || entry.kind === 'kodama.operator-message',
-            )
-            const peer = inputs.some(
-              ({ kind, data }) =>
-                kind === 'kodama.agent-message' ||
-                (kind === 'kodama.event-message' &&
-                  typeof data === 'object' &&
-                  data !== null &&
-                  'source' in data &&
-                  data.source === 'peer'),
-            )
-            return {
-              chargedAgentId: this.#agentId(),
-              actorKind: owner ? 'user' : peer ? 'agent' : 'system',
-              submissionIds: provenance.submissionIds,
-            }
-          }
-          if (active) return active
-          const agent = await agentRowByObjectName(
-            managementDb(this.env.MANAGEMENT_DB),
-            this.#agentId(),
-          )
-          if (!agent) throw new Error('Agent is not registered')
-          return { chargedAgentId: agent.agentId, actorKind: 'system' }
-        },
+        () =>
+          resolveUsageAttribution({
+            env: this.env,
+            storage: this.ctx.storage,
+            agentId: () => this.#agentId(),
+            harness: () => this.#harness,
+          }),
         this.#credentials.scoped,
         () => {
           this.ctx.abort('Agent usage storage failed')
@@ -481,34 +406,16 @@ export class Agent extends DurableObject<AgentEnv> {
   }
 
   #permissions(): PermissionDeps {
-    return {
+    return createPermissionDeps({
+      env: this.env,
+      storage: this.ctx.storage,
+      agentId: () => this.#agentId(),
       local: () => this.#local,
-      serialize: (operation) => this.#serial(operation),
-      settings: async () => toolSettings(this.ctx.storage),
-      now: () => devClockNowMs(this.env),
+      harness: () => this.#harness,
+      serial: (operation) => this.#serial(operation),
       recordChat: this.#recordChat,
-      provenance: async (invocation) => currentRunProvenance(await this.#harness, invocation),
-      archivedEntry: (id) =>
-        archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
-      configVersion: () => this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
-      onDeferred: async () => rearmScheduling(await this.#local, this.ctx.storage),
-      precheck: async (toolName, args, api) => {
-        if (
-          toolName === 'contact_agent' &&
-          typeof args === 'object' &&
-          args !== null &&
-          'target' in args &&
-          typeof args.target === 'string'
-        ) {
-          const target = await resolveAgentRef(managementDb(this.env.MANAGEMENT_DB), args.target)
-          return { binding: target.agentId, detail: `Contact agent ${target.agentId}` }
-        }
-        if (toolName !== 'create_agent') return undefined
-        const applied = await this.#toolSettings()
-        if (!applied) return undefined
-        return checkAgentFromChat(this.env, this.#agentId(), applied, args, String(api.taskId))
-      },
-    }
+      toolSettings: () => this.#toolSettings(),
+    })
   }
 
   protected harness(): Promise<Harness> {
@@ -520,222 +427,28 @@ export class Agent extends DurableObject<AgentEnv> {
   }
 
   protected harnessOptions(): HarnessOptions {
-    const permissions = this.#permissions()
-    return createAgentOptions(
-      this.env,
-      [
-        this.#mcpExtension,
-        chatDiagnosticsExtension(this.#recordChat, () => this.#harness),
-        createWorkingMemoryExtension(this.#workingMemory(), () => this.#harness, permissions),
-        toolGuardExtension(this.#refusal, () => this.#toolSettings(), 'working'),
-      ],
-      this.#refusal,
-      this.credentialStore(),
-      async (call, api, invocation) => {
-        const local = await this.#local
-        this.#assertToolAllowed()
-        if (call.operation === 'discover')
-          return JSON.stringify(await discoverAgents(managementDb(this.env.MANAGEMENT_DB), call))
-        if (call.operation === 'list') return JSON.stringify(listContacts(local, call.cursor))
-        if (call.operation === 'status' || call.operation === 'result') {
-          const row = contactRequest(local, parseInput(ExtensionIdSchema, call.contact_id))
-          return JSON.stringify(
-            row ? contactView(row, call.operation === 'result') : { status: 'not_found' },
-          )
-        }
-        if (call.operation !== 'send') throw new Error('contact_operation_invalid')
-        const row = await this.#serial(async () => {
-          await this.#checkContactAllowed()
-          const target = await resolveAgentRef(managementDb(this.env.MANAGEMENT_DB), call.target)
-          const approvedTarget = approvedBinding(api)
-          if (approvedTarget !== undefined && approvedTarget !== target.agentId)
-            throw new Error('contact_target_changed')
-          if (target.agentId === this.#agentId())
-            throw new TypeError('Cannot contact this agent itself')
-          await admitAgent(managementDb(this.env.MANAGEMENT_DB), target.agentId, 'chat')
-          await setAlarmNoLaterThan(this.ctx.storage, 'contact', Date.now() + 60_000)
-          const reserved = await reserveToolContact(
-            local,
-            await this.#harness,
-            this.#agentId(),
-            target.agentId,
-            call.target,
-            call.message,
-            api,
-            invocation,
-            () => assertAllowed(this.#refusal),
-            () => consumeMutationApproval(api),
-            mutationResume(api),
-          )
-          await this.#rearmContacts()
-          return reserved
-        })
-        const deadline = new AbortController()
-        const timer = setTimeout(() => deadline.abort(), CONTACT_WAIT_MS)
-        const waiting = withAbortSignal(deadline.signal, invocation)
-        try {
-          while (true) {
-            await awaitWithContext(this.#collectContact(row.id), waiting)
-            const current = contactRequest(local, row.id)
-            if (current?.settledAt !== null && current !== undefined)
-              return JSON.stringify(contactView(current, true))
-            let pause: ReturnType<typeof setTimeout> | undefined
-            try {
-              await awaitWithContext(
-                new Promise<void>((resolve) => {
-                  pause = setTimeout(resolve, 250)
-                }),
-                waiting,
-              )
-            } finally {
-              clearTimeout(pause)
-            }
-          }
-        } catch {
-          invocation.abortSignal?.throwIfAborted()
-          const current = contactRequest(local, row.id)
-          return JSON.stringify(
-            current ? contactView(current, true) : { contactId: row.id, status: 'pending' },
-          )
-        } finally {
-          clearTimeout(timer)
-        }
-      },
-      async (tool, argument, context, maximum) =>
-        executeWeb(
-          await this.#local,
-          this.#web,
-          await this.#harness,
-          () => this.#toolSettings(),
-          this.#credentials.scoped,
-          this.#serial,
-          this.#refusal,
-          tool,
-          argument,
-          context,
-          maximum,
-          { agentId: this.#agentId(), recordChat: this.#recordChat, ...currentToolTrace() },
-        ),
-      (call, api, invocation) =>
-        this.#serial(async () => {
-          assertAllowed(this.#refusal)
-          const settings = await this.#toolSettings()
-          const tool =
-            call.operation === 'create'
-              ? 'schedule_task'
-              : call.operation === 'cancel'
-                ? 'cancel_scheduled_task'
-                : call.operation === 'update'
-                  ? 'update_scheduled_task'
-                  : 'list_scheduled_tasks'
-          if (!settings?.tools.includes(tool) || settings.toolPolicy?.[tool] === 'deny')
-            throw new Error('schedule_disabled')
-          const local = await this.#local
-          if (call.operation === 'list') return JSON.stringify(readSchedules(local, call))
-          await armScheduling(this.ctx.storage)
-          const result = await mutateSchedule(
-            local,
-            await this.#harness,
-            call,
-            api,
-            invocation,
-            () => assertAllowed(this.#refusal),
-            () => consumeMutationApproval(api),
-            mutationResume(api),
-          )
-          await rearmScheduling(local, this.ctx.storage)
-          return JSON.stringify(result)
-        }),
-      (input, context) =>
-        this.#executeCode(
-          input,
-          () =>
-            this.#serial(async () => {
-              assertAllowed(this.#refusal)
-              const settings = await this.#toolSettings()
-              if (
-                !settings?.tools.includes('execute_code') ||
-                settings.toolPolicy?.execute_code === 'deny'
-              )
-                throw new Error('code_disabled')
-            }),
-          context.abortSignal,
-        ),
-      async (call) => {
-        await this.#harness
-        return this.#serial(async () => {
-          assertAllowed(this.#refusal)
-          const name = {
-            create: 'create_artifact',
-            read: 'read_artifact',
-            list: 'list_artifacts',
-            delete: 'delete_artifact',
-          }[call.operation]
-          const settings = await this.#toolSettings()
-          if (!settings?.tools.includes(name) || settings.toolPolicy?.[name] === 'deny')
-            throw new Error('artifacts_disabled')
-          const local = await this.#local
-          if (call.operation === 'create')
-            return JSON.stringify(
-              await uploadArtifact(local, this.env.ARCHIVE, this.#agentId(), call.upload, (at) =>
-                this.#artifactWake(at),
-              ),
-            )
-          if (call.operation === 'read')
-            return artifactReadResult(
-              await downloadArtifact(local, this.env.ARCHIVE, this.#agentId(), call.artifactId),
-            )
-          if (call.operation === 'list') {
-            const { operation: _operation, ...page } = call
-            return JSON.stringify(readArtifacts(local, page))
-          }
-          await deleteArtifact(local, this.env.ARCHIVE, this.#agentId(), call.artifactId, (at) =>
-            this.#artifactWake(at),
-          )
-          return JSON.stringify({ deleted: true })
-        })
-      },
-      this.#registry,
-      createMcpRegistrationCall(
-        this.env,
-        this.#agentId(),
-        () => this.#harness,
-        () => this.#assertToolAllowed(),
-      ),
-      (call, api, invocation) =>
-        this.#serial(async () => {
-          assertAllowed(this.#refusal)
-          const settings = await this.#toolSettings()
-          if (
-            !settings?.tools.includes('send_outbox') ||
-            settings.toolPolicy?.send_outbox === 'deny'
-          )
-            throw new Error('outbox_disabled')
-          return sendAgentOutbox(await this.#local, this.ctx.storage, api, invocation, call, () =>
-            assertAllowed(this.#refusal),
-          )
-        }),
-      permissions,
-      async (input, api) => {
-        assertAllowed(this.#refusal)
-        const settings = await this.#toolSettings()
-        if (
-          !settings?.tools.includes('create_agent') ||
-          settings.toolPolicy?.create_agent === 'deny'
-        )
-          throw new Error('create_agent_disabled')
-        return createAgentFromChat(
-          this.env,
-          this.#agentId(),
-          settings,
-          input,
-          String(api.taskId),
-          approvedBinding(api),
-          () => this.#assertToolAllowed(),
-          approvedAgentPermissions(),
-        )
-      },
-    )
+    return buildAgentHarnessOptions({
+      env: this.env,
+      storage: this.ctx.storage,
+      agentId: () => this.#agentId(),
+      local: () => this.#local,
+      harness: () => this.#harness,
+      serial: (operation) => this.#serial(operation),
+      refusal: this.#refusal,
+      credentials: this.credentialStore(),
+      scopedCredentials: this.#credentials.scoped,
+      registry: this.#registry,
+      mcpExtension: this.#mcpExtension,
+      recordChat: this.#recordChat,
+      web: this.#web,
+      executeCode: this.#executeCode,
+      workingMemory: () => this.#workingMemory(),
+      toolSettings: () => this.#toolSettings(),
+      assertToolAllowed: () => this.#assertToolAllowed(),
+      artifactWake: (at) => this.#artifactWake(at),
+      contactTool: this.#contacts.handleToolCall,
+      permissions: this.#permissions(),
+    })
   }
 
   protected defaultConfig(): AgentConfig {
@@ -749,7 +462,7 @@ export class Agent extends DurableObject<AgentEnv> {
     await rearmOutbox(local, this.ctx.storage)
     await rearmInbox(local, this.ctx.storage)
     await rearmArtifacts(local, (at) => this.#artifactWake(at))
-    await this.#rearmContacts()
+    await this.#contacts.rearm()
   }
 
   protected async onIdle(): Promise<void> {
@@ -829,22 +542,7 @@ export class Agent extends DurableObject<AgentEnv> {
       })
       await this.#archivingChat
     }
-    if (purpose === 'contact') {
-      using budget = deadline(CONTACT_ALARM_BUDGET_MS)
-      const observing = withAbortSignal(budget.signal, BACKGROUND_CONTEXT)
-      try {
-        for (const row of actionableContacts(await this.#local, Date.now()).slice(0, 10)) {
-          if (budget.signal.aborted) break
-          try {
-            await awaitWithContext(this.#collectContact(row.id), observing)
-          } catch {
-            if (budget.signal.aborted) break
-          }
-        }
-      } finally {
-        await this.#rearmContacts()
-      }
-    }
+    if (purpose === 'contact') await this.#contacts.onAlarm()
     if (purpose === 'schedule') {
       this.#scheduling ??= (async () =>
         dispatchSchedules(
@@ -951,11 +649,16 @@ export class Agent extends DurableObject<AgentEnv> {
       local,
       current,
       managementDb(this.env.MANAGEMENT_DB),
-      (sender) => [...this.#receiving.values()].includes(sender),
+      (sender) => this.#contacts.isReceivingFrom(sender),
       (id) =>
         archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
     )
-    if (this.#admissions || this.#scheduling || this.#inboxDispatch || this.#receiving.size)
+    if (
+      this.#admissions ||
+      this.#scheduling ||
+      this.#inboxDispatch ||
+      this.#contacts.receivingCount()
+    )
       return false
     const section = exclusiveSection(
       this.ctx,
@@ -997,7 +700,7 @@ export class Agent extends DurableObject<AgentEnv> {
       const local = await this.#local
       await reconcileSchedules(local, harness)
       await reconcileContactReceipts(local, harness)
-      await this.#rearmContacts()
+      await this.#contacts.rearm()
       await rearmScheduling(local, this.ctx.storage)
       if (!this.#purging && !isRemovedStatus(this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY))) {
         await recordSettledChats(local, harness, this.#recordChat)
@@ -1413,256 +1116,24 @@ export class Agent extends DurableObject<AgentEnv> {
     return { agentId, requestId: message.requestId, submissionId }
   }
 
-  async #checkContactAllowed(): Promise<void> {
-    assertAllowed(this.#refusal)
-    await admitAgent(managementDb(this.env.MANAGEMENT_DB), this.#agentId(), 'chat')
-    const settings = await this.#toolSettings()
-    if (!settings?.tools.includes('contact_agent') || settings.toolPolicy?.contact_agent === 'deny')
-      throw new Error('contact_disabled')
+  contactDelivery(contactId: string, receiverAgentId: string, admission = false) {
+    return this.#contacts.delivery(contactId, receiverAgentId, admission)
   }
 
-  async #rearmContacts(): Promise<void> {
-    const local = await this.#local
-    retainContacts(local, Date.now())
-    await setAlarm(this.ctx.storage, 'contact', nextContactWake(local))
+  acceptTrackedContact(senderAgentId: string, contactId: string): Promise<number | undefined> {
+    return this.#contacts.acceptTracked(senderAgentId, contactId)
   }
 
-  #collectContact(id: string): Promise<void> {
-    if (this.#purging) return Promise.reject(new Error('agent_purging'))
-    const flight = this.#contactFlights.get(id)
-    if (flight) {
-      return (async () => {
-        deferContact(await this.#local, id, Date.now())
-        await this.#rearmContacts()
-        await flight
-      })()
-    }
-    if (this.#contactFlights.size >= MAX_CONTACT_FLIGHTS) {
-      return (async () => {
-        deferContact(await this.#local, id, Date.now())
-        await this.#rearmContacts()
-        throw new Error('contact_collection_busy')
-      })()
-    }
-    const operation = (async () => {
-      const local = await this.#local
-      deferContact(local, id, Date.now())
-      await setAlarmNoLaterThan(this.ctx.storage, 'contact', Date.now() + 60_000)
-      try {
-        await collectContact(local, this.env, this.#agentId(), id, () =>
-          rearmScheduling(local, this.ctx.storage),
-        )
-      } finally {
-        await this.#rearmContacts()
-      }
-    })().finally(() => {
-      this.#contactFlights.delete(id)
-      this.#contactOperations.delete(operation)
-    })
-    this.#contactOperations.add(operation)
-    const observation = (async () => {
-      using budget = deadline(CONTACT_ATTEMPT_MS)
-      try {
-        await awaitWithContext(operation, withAbortSignal(budget.signal, BACKGROUND_CONTEXT))
-      } catch (error) {
-        if (budget.signal.aborted) {
-          retryContact(await this.#local, id, Date.now())
-          await this.#rearmContacts()
-        }
-        throw error
-      }
-    })()
-    this.#contactFlights.set(id, observation)
-    return observation
+  trackedContactResult(senderAgentId: string, contactId: string) {
+    return this.#contacts.trackedResult(senderAgentId, contactId)
   }
 
-  async #contactSender(senderAgentId: string) {
-    parseAgentId(senderAgentId)
-    if (isRemovedStatus(this.ctx.storage.kv.get<AgentStatus>(STATUS_KEY)))
-      throw new Error('contact_receiver_removed')
-    const row = await agentRow(managementDb(this.env.MANAGEMENT_DB), senderAgentId)
-    if (row.kind !== 'working' || senderAgentId === this.#agentId())
-      throw new Error('contact_sender_invalid')
-    return this.env.AGENTS.getByName(row.objectName)
+  contactCompletion(contactId: string, receiverAgentId: string): Promise<boolean> {
+    return this.#contacts.completion(contactId, receiverAgentId)
   }
 
-  async contactDelivery(contactId: string, receiverAgentId: string, admission = false) {
-    parseInput(ExtensionIdSchema, contactId)
-    parseAgentId(receiverAgentId)
-    const row = contactRequest(await this.#local, contactId)
-    if (!row || row.targetAgentId !== receiverAgentId) throw new Error('contact_not_authorized')
-    if (admission) {
-      if (row.settledAt !== null) throw new Error('contact_already_settled')
-      await this.#checkContactAllowed()
-    }
-    return { requestId: row.requestId, content: row.content, hop: row.hop }
-  }
-
-  async #verifiedLegacyReceipt(
-    senderAgentId: string,
-    delivery: { requestId: string; hop: number; content: string },
-    submissionId: number,
-  ): Promise<boolean> {
-    const status = await trackedSubmission(
-      await this.#harness,
-      { senderAgentId, hop: delivery.hop },
-      delivery.requestId,
-      delivery.content,
-      (id) =>
-        archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
-    )
-    return status !== undefined && status !== 'unknown' && status.id === submissionId
-  }
-
-  async acceptTrackedContact(
-    senderAgentId: string,
-    contactId: string,
-  ): Promise<number | undefined> {
-    this.#refuseAfterPurge()
-    const receiving = this.#acceptTrackedContact(senderAgentId, contactId)
-    this.#receiving.set(receiving, senderAgentId)
-    try {
-      return await receiving
-    } finally {
-      this.#receiving.delete(receiving)
-    }
-  }
-
-  async #acceptTrackedContact(
-    senderAgentId: string,
-    contactId: string,
-  ): Promise<number | undefined> {
-    parseInput(ExtensionIdSchema, contactId)
-    const sender = await this.#contactSender(senderAgentId)
-    using delivery = await sender.contactDelivery(contactId, this.#agentId())
-    const local = await this.#local
-    const harness = await this.#harness
-    this.#refuseAfterPurge()
-    await setAlarmNoLaterThan(this.ctx.storage, 'contact', Date.now() + 60_000)
-    const receipt =
-      contactReceipt(local, senderAgentId, delivery.requestId) ??
-      reserveReceipt(local, senderAgentId, trackedKey(delivery.requestId), Date.now())
-    if (receipt.settledAt !== null) {
-      if (
-        !receipt.submissionId ||
-        (receipt.requestId === delivery.requestId &&
-          !(await this.#verifiedLegacyReceipt(senderAgentId, delivery, receipt.submissionId)))
-      )
-        return undefined
-      return receipt.submissionId
-    }
-    const proof = {
-      senderAgentId,
-      requestId: receipt.requestId,
-      content: delivery.content,
-      hop: delivery.hop,
-    }
-    const existing = await trackedSubmission(harness, proof, receipt.requestId, delivery.content)
-    if (existing) {
-      await reconcileContactReceipts(local, harness, proof)
-      return existing === 'unknown' ? undefined : existing.id
-    }
-    try {
-      using checked = await sender.contactDelivery(contactId, this.#agentId(), true)
-      this.#refuseAfterPurge()
-      await admitAgent(managementDb(this.env.MANAGEMENT_DB), this.#agentId(), 'chat')
-      assertAllowed(this.#refusal)
-      const { id: submissionId } = await this.#admitMessage(
-        { requestId: trackedKey(checked.requestId), content: checked.content },
-        { senderAgentId, hop: checked.hop },
-        'tracked',
-      )
-      updateReceipt(local, receipt, submissionId)
-      await reconcileContactReceipts(local, harness)
-      return submissionId
-    } catch (error) {
-      const accepted = await trackedSubmission(harness, proof, receipt.requestId, delivery.content)
-      if (accepted) {
-        await reconcileContactReceipts(local, harness, proof)
-        return accepted === 'unknown' ? undefined : accepted.id
-      }
-      if (
-        error instanceof Error &&
-        /^(contact_disabled|agent_restricted|agent_unavailable:|credential_unavailable:|storage_maintenance:)/.test(
-          error.message,
-        )
-      ) {
-        const reason = error.message.startsWith('storage_maintenance:')
-          ? 'storage_maintenance'
-          : error.message.startsWith('credential_')
-            ? 'credential_unavailable'
-            : error.message.startsWith('agent_unavailable:')
-              ? 'admission_refused:paused_or_unavailable'
-              : 'contact_disabled_or_restricted'
-        updateReceipt(local, receipt, 0, boundedContactResult('failed', reason))
-        return undefined
-      }
-      throw error
-    }
-  }
-
-  async trackedContactResult(senderAgentId: string, contactId: string) {
-    const sender = await this.#contactSender(senderAgentId)
-    using delivery = await sender.contactDelivery(contactId, this.#agentId())
-    const local = await this.#local
-    const legacy = contactReceipt(local, senderAgentId, delivery.requestId)
-    if (
-      legacy &&
-      legacy.settledAt === null &&
-      legacy.submissionId !== 0 &&
-      !(await trackedSubmission(
-        await this.#harness,
-        { senderAgentId, hop: delivery.hop },
-        delivery.requestId,
-        delivery.content,
-      ))
-    ) {
-      await this.acceptTrackedContact(senderAgentId, contactId)
-    }
-    await reconcileContactReceipts(local, await this.#harness, {
-      senderAgentId,
-      requestId: delivery.requestId,
-      content: delivery.content,
-      hop: delivery.hop,
-    })
-    const receipt =
-      contactReceipt(local, senderAgentId, trackedKey(delivery.requestId)) ??
-      contactReceipt(local, senderAgentId, delivery.requestId)
-    if (!receipt) return undefined
-    const expired = receipt.expiresAt !== null && receipt.expiresAt <= Date.now()
-    if (
-      receipt.requestId === delivery.requestId &&
-      receipt.settledAt !== null &&
-      (receipt.submissionId !== 0 || receipt.result?.outcome === 'succeeded') &&
-      !(await this.#verifiedLegacyReceipt(senderAgentId, delivery, receipt.submissionId))
-    ) {
-      return {
-        submissionId: 0,
-        result: boundedContactResult('failed', 'legacy_receipt_unverifiable'),
-        expired,
-      }
-    }
-    return { submissionId: receipt.submissionId, result: receipt.result, expired }
-  }
-
-  async contactCompletion(contactId: string, receiverAgentId: string): Promise<boolean> {
-    await this.contactDelivery(contactId, receiverAgentId)
-    const row = contactRequest(await this.#local, contactId)
-    return row !== undefined && row.settledAt !== null
-  }
-
-  async acknowledgeTrackedContact(senderAgentId: string, contactId: string): Promise<void> {
-    const sender = await this.#contactSender(senderAgentId)
-    using delivery = await sender.contactDelivery(contactId, this.#agentId())
-    if (!(await sender.contactCompletion(contactId, this.#agentId())))
-      throw new Error('contact_completion_not_committed')
-    const local = await this.#local
-    const receipt =
-      contactReceipt(local, senderAgentId, trackedKey(delivery.requestId)) ??
-      contactReceipt(local, senderAgentId, delivery.requestId)
-    if (!receipt || receipt.settledAt === null) throw new Error('contact_receipt_not_settled')
-    acknowledgeReceipt(local, receipt, Date.now())
-    await this.#rearmContacts()
+  acknowledgeTrackedContact(senderAgentId: string, contactId: string): Promise<void> {
+    return this.#contacts.acknowledgeTracked(senderAgentId, contactId)
   }
 
   async cleanupRequiredOverride(row: RequiredOverride, runId: string, now: number): Promise<void> {
@@ -1876,7 +1347,7 @@ export class Agent extends DurableObject<AgentEnv> {
   purgeStorage(): Promise<void> {
     return this.#statusSerial(async () => {
       this.#purging = true
-      const pending = [...this.#contactOperations, ...this.#receiving.keys()]
+      const pending = this.#contacts.pendingOperations()
       if (!(await settledWithin(pending, PURGE_CONTACT_WAIT_MS)))
         throw new Error(
           'contact_in_flight: a contact call is still pending; the purge retries later',

@@ -1,5 +1,5 @@
 import { dev } from '$app/env'
-import { AccessError, authenticate } from '#shared/lib/access.js'
+import { AccessError, authenticate } from '#shared/server/access.js'
 import { accessSettings } from '#shared/server/agent-service.server.js'
 import type { Handle } from '@sveltejs/kit/hooks'
 

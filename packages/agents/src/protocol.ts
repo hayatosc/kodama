@@ -70,7 +70,7 @@ export type {
   NotificationPage,
   NotificationQuery,
   NotificationRead,
-} from './extensions.ts'
+} from './contracts.ts'
 
 export type AgentSendEvent =
   | AgentEvent

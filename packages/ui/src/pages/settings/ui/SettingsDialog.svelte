@@ -12,14 +12,14 @@
     ShieldCheck,
   } from '@lucide/svelte'
   import { MediaQuery } from 'svelte/reactivity'
-  import { watch } from '#shared/lib/effects/index.js'
   import {
     parseSettingsHash,
     SECTIONS,
     settingsHash,
     type Section,
     type SettingsRoute,
-  } from '#shared/lib/settings-route.js'
+  } from '#shared/config/settings-route.js'
+  import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
