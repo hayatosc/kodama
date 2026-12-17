@@ -333,6 +333,74 @@ it('searches with scoped native auth, follows sources and page links across turn
   expect(pages).toBe(3)
 })
 
+it('can follow a domain mentioned only in a search answer without granting arbitrary paths or queries', async () => {
+  const id = await newAgentId()
+  const homepage = 'https://profile.example.org/'
+  const requests: string[] = []
+  let turn = 0
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString()
+    if (!url.startsWith('https://api.openai.com/')) {
+      requests.push(url)
+      return new Response(url === homepage ? 'See https://profile.example.org/about' : 'Biography')
+    }
+    const body = requestBody(init)
+    if (isMemoryAgentRequest(body)) return textResponse('Finished.')
+    if (body.includes('"tool_choice":"required"')) {
+      const event = {
+        type: 'response.completed',
+        response: {
+          status: 'completed',
+          output: [
+            {
+              type: 'web_search_call',
+              status: 'completed',
+              action: { type: 'search', sources: [{ url: 'https://source.example.org/' }] },
+            },
+            {
+              type: 'message',
+              content: [{ type: 'output_text', text: '個人サイトは `profile.example.org` です。' }],
+            },
+          ],
+        },
+      }
+      return new Response(`data: ${JSON.stringify(event)}\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+    const read = (destination: string) =>
+      toolCallResponse({ name: 'web_fetch', arguments: { url: destination } })
+    switch (++turn) {
+      case 1:
+        return toolCallResponse({ name: 'web_search', arguments: { query: 'profile' } })
+      case 2:
+        expect(body).toContain('homepages')
+        expect(body).toContain(homepage)
+        return read(homepage)
+      case 3:
+        return read(`${homepage}about`)
+      case 4:
+        return read(`${homepage}private`)
+      case 5:
+        return read(`${homepage}?q=secret`)
+      case 6:
+        return read('https://other.profile.example.org/')
+      default:
+        return textResponse('Done')
+    }
+  })
+  using sent = await exports.default.sendMessage(id, {
+    requestId: 'homepage',
+    content: 'Find the personal site.',
+  })
+  await waitForAnswer(id, 'homepage')
+  expect(requests).toEqual([homepage, `${homepage}about`])
+  using report = await exports.default.diagnostics(id, sent.submissionId)
+  expect(
+    report.events.filter((step) => step.message === 'chat.web').map((step) => step.outcome),
+  ).toEqual(['success', 'success', 'success', 'unverified_url', 'unverified_url', 'unverified_url'])
+})
+
 it('lets the owner name URLs in message text that stay readable after contact', async () => {
   const id = await newAgentId()
   await env.AGENTS.getByName(id).sendMessage(

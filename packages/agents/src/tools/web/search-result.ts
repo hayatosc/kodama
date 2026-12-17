@@ -16,6 +16,37 @@ export interface SearchResult {
   sourcesTruncated: boolean
 }
 
+// Only whole host mentions grant a homepage. Never extract a suffix from an email,
+// credentials, another URL's path, or a token cut short by the answer limit.
+export function searchHomepages({
+  answer,
+  answerTruncated,
+}: Pick<SearchResult, 'answer' | 'answerTruncated'>): string[] {
+  const tokens = answer.split(/[\s「」『』（）【】：、。！？]+/u)
+  if (answerTruncated) tokens.pop()
+  const homepages = new Set<string>()
+  for (const token of tokens) {
+    if (token.length > 512) continue
+    const mention = token
+      .replace(/^\[[^\]]*\]\(/u, '(')
+      .replace(/^[<"'`*([]+/u, '')
+      .replace(/[>"'`*)\]]*[.,;!?]?$/u, '')
+    const host = mention.replace(/^https:\/\//iu, '').replace(/\/$/u, '')
+    if (
+      host.length > 253 ||
+      !/^(?:[a-z0-9-]{1,63}\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/iu.test(host)
+    )
+      continue
+    try {
+      homepages.add(normalizeUrl(`https://${host}/`))
+    } catch {
+      continue
+    }
+    if (homepages.size === 10) break
+  }
+  return [...homepages]
+}
+
 function searchSources(sources: readonly SearchSource[]): SearchSource[] {
   const seen = new Map<string, { index: number; hasTitle: boolean }>()
   const normalized: SearchSource[] = []

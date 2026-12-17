@@ -1,5 +1,46 @@
 import { expect, it } from 'vite-plus/test'
-import { boundedSearch, externalEnvelope } from './search-result.ts'
+import { boundedSearch, externalEnvelope, searchHomepages } from './search-result.ts'
+
+it('lists only exact HTTPS homepages for standalone domains, separately from citations', () => {
+  const answer =
+    '個人サイト：`Profile.Example.org`、**example.co.jp**。 [Link](https://site.example.org/) and www.example.com. profile.example.org'
+  expect(searchHomepages({ answer, answerTruncated: false })).toEqual([
+    'https://profile.example.org/',
+    'https://example.co.jp/',
+    'https://site.example.org/',
+    'https://www.example.com/',
+  ])
+})
+
+it('does not turn embedded, private, malformed or truncated hosts into permissions', () => {
+  const answer = [
+    'user@example.org',
+    'https://user:pass@example.org/',
+    'http://example.org/',
+    'https://example.org:444/',
+    'example.org/a',
+    'example.org?secret',
+    'example.org#secret',
+    'https://other.org/example.org',
+    'https://other.org/path;example.org',
+    'https://other.org/(example.org)',
+    'https://other.org/?next=https://example.org',
+    'localhost',
+    '127.0.0.1',
+    'a.localhost',
+    'service.internal',
+    '-oops.example.org',
+    'cut.example.org',
+  ].join(' ')
+  expect(searchHomepages({ answer, answerTruncated: true })).toEqual([])
+})
+
+it('caps distinct homepage grants per search and keeps complete tokens before truncation', () => {
+  const domains = Array.from({ length: 12 }, (_, i) => `site${i}.org`)
+  expect(searchHomepages({ answer: domains.join(' '), answerTruncated: true })).toEqual(
+    domains.slice(0, 10).map((host) => `https://${host}/`),
+  )
+})
 
 it('escapes fake system messages and JSON delimiters inside the untrusted payload', () => {
   const malicious =

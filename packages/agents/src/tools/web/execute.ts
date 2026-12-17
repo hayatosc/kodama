@@ -19,7 +19,7 @@ import {
 import { keylessSearch } from './providers/keyless.ts'
 import type { KeylessAttempt, KeylessProvider, ProviderState } from './providers/keyless.ts'
 import { fetchPage } from './fetch.ts'
-import { externalEnvelope } from './search-result.ts'
+import { externalEnvelope, searchHomepages } from './search-result.ts'
 
 interface WebState {
   inFlight: number
@@ -149,7 +149,7 @@ const errors = new Set([
 
 const hints: Partial<Record<string, string>> = {
   unverified_url:
-    'This URL did not come from the owner, a search result or a fetched page. Find the page with web_search, then fetch a URL from its results.',
+    'Use an exact URL from the owner, web_search sources or homepages, or fetched links. For a domain, start at its listed HTTPS homepage and follow its links.',
   query_contains_url:
     'A search query may not contain a URL. Search with words instead, or fetch a URL from earlier results.',
 }
@@ -299,19 +299,19 @@ export async function executeWeb(
     }
     sourceCount = result.result.sources.length
     if ('sessionId' in result && result.sessionId) webState.sessionId = result.sessionId
+    const homepages = searchHomepages(result.result)
     const output = externalEnvelope(tool, normalized, {
       ...result.result,
+      ...(homepages.length && { homepages }),
       provider: result.provider,
       model: result.model,
       api: result.api,
       fetchedAt: result.fetchedAt,
     })
-    grantUrls(
-      local,
-      String(ROOT_CONVERSATION_ID),
-      'search',
-      result.result.sources.map((source) => source.url),
-    )
+    grantUrls(local, String(ROOT_CONVERSATION_ID), 'search', [
+      ...result.result.sources.map((source) => source.url),
+      ...homepages,
+    ])
     return output
   } catch (error) {
     failure = credentialRefusal ?? webFailure(error, failureSignal)
