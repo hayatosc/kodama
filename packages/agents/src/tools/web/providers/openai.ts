@@ -3,9 +3,23 @@ import { boundedSearch } from '../search-result.ts'
 import type { SearchResult, SearchSource } from '../search-result.ts'
 import { array, count, parseJson, record, text } from '../stream.ts'
 
-export function responsesRequest(provider: 'openai' | 'xai', model: string, query: string) {
+/** `low` only when the catalog offers that effort. `null` hides it; a missing map cannot accept it. */
+export function responsesReasoning(model: {
+  reasoning?: boolean
+  thinkingLevelMap?: { low?: string | null }
+}): { reasoning: { effort: 'low' } } | undefined {
+  if (!model.reasoning || !model.thinkingLevelMap || model.thinkingLevelMap.low === null) return
+  return { reasoning: { effort: 'low' } }
+}
+
+export function responsesRequest(
+  provider: 'openai' | 'xai',
+  model: { id: string; reasoning?: boolean; thinkingLevelMap?: { low?: string | null } },
+  query: string,
+) {
   return {
-    model,
+    model: model.id,
+    ...responsesReasoning(model),
     input: [
       {
         role: 'user',

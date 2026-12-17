@@ -6,6 +6,7 @@ import deletePurgeMcpAssignments from './delete_purge_mcp_assignments.sql'
 import deletePurgeMcpIntents from './delete_purge_mcp_intents.sql'
 import deletePurgeMcpProposals from './delete_purge_mcp_proposals.sql'
 import deletePurgeMcpRequests from './delete_purge_mcp_requests.sql'
+import deleteProviderSearchModel from './delete_provider_search_model.sql'
 import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
 import getAgentById from './get_agent_by_id.sql'
 import getAgentByObjectName from './get_agent_by_object_name.sql'
@@ -13,11 +14,13 @@ import getAgentBySlug from './get_agent_by_slug.sql'
 import getAgentObjectStopped from './get_agent_object_stopped.sql'
 import getAuditByOpId from './get_audit_by_op_id.sql'
 import getConfigVersion from './get_config_version.sql'
+import getProviderSearchModel from './get_provider_search_model.sql'
 import getSetting from './get_setting.sql'
 import getUsageFreshness from './get_usage_freshness.sql'
 import getUsageIngestion from './get_usage_ingestion.sql'
 import insertAgent from './insert_agent.sql'
 import insertAgentWriteFence from './insert_agent_write_fence.sql'
+import insertProviderSearchModel from './insert_provider_search_model.sql'
 import insertProviderWriteFence from './insert_provider_write_fence.sql'
 import insertPurgeLeaseFence from './insert_purge_lease_fence.sql'
 import insertAudit from './insert_audit.sql'
@@ -32,6 +35,7 @@ import insertUsageDailyUpsert from './insert_usage_daily_upsert.sql'
 import insertUsageIngestionFence from './insert_usage_ingestion_fence.sql'
 import insertUsageIngestionIgnore from './insert_usage_ingestion_ignore.sql'
 import listAgentStatuses from './list_agent_statuses.sql'
+import listProviderSearchModels from './list_provider_search_models.sql'
 import listAgents from './list_agents.sql'
 import listAgentsAfterCursor from './list_agents_after_cursor.sql'
 import listAgentsByPrefix from './list_agents_by_prefix.sql'
@@ -79,6 +83,7 @@ export const queries = {
   deletePurgeMcpIntents,
   deletePurgeMcpProposals,
   deletePurgeMcpRequests,
+  deleteProviderSearchModel,
   deletePurgeUsageIngestion,
   getAgentById,
   getAgentByObjectName,
@@ -86,11 +91,13 @@ export const queries = {
   getAgentObjectStopped,
   getAuditByOpId,
   getConfigVersion,
+  getProviderSearchModel,
   getSetting,
   getUsageFreshness,
   getUsageIngestion,
   insertAgent,
   insertAgentWriteFence,
+  insertProviderSearchModel,
   insertProviderWriteFence,
   insertPurgeLeaseFence,
   insertAudit,
@@ -105,6 +112,7 @@ export const queries = {
   insertUsageIngestionFence,
   insertUsageIngestionIgnore,
   listAgentStatuses,
+  listProviderSearchModels,
   listAgents,
   listAgentsAfterCursor,
   listAgentsByPrefix,

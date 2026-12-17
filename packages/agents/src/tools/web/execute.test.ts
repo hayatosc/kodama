@@ -1,7 +1,7 @@
 import { env, exports } from 'cloudflare:workers'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { beforeAll, expect, it, vi } from 'vite-plus/test'
-import { newAgentId, updateSettings, seedOnce } from '../../testing/management.ts'
+import { management, newAgentId, updateSettings, seedOnce } from '../../testing/management.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import {
   isMemoryAgentRequest,
@@ -19,7 +19,13 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/conte
 import { withHarness } from '../../testing/harness.ts'
 import { testCredentialStore } from '../../testing/credentials.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
+import { piBuiltinModels } from '../../control-plane/models.ts'
+import {
+  deleteProviderSearchModel,
+  upsertProviderSearchModel,
+} from '../../control-plane/search-model.repository.ts'
 import { serialQueue } from '../../lib/serial.ts'
+import { searchRoute } from './search.ts'
 import {
   checkAdmissionRate,
   createWebState,
@@ -795,6 +801,91 @@ it('includes scoped auth in cancellation and makes no request after deadline', a
     expect(contactBoundary(local, String(ROOT_CONVERSATION_ID))).toBeUndefined()
     expect(fetch).not.toHaveBeenCalled()
   })
+})
+
+it('uses the configured search model for native web_search and falls back otherwise', async () => {
+  const catalog = piBuiltinModels()
+    .getModels('xai')
+    .filter((model) => searchRoute(model))
+  const agent = catalog[0]
+  const alternate = catalog.find((model) => model.id !== agent?.id)
+  if (!agent || !alternate) throw new Error('xAI search catalog needs two models')
+  const id = await newAgentId()
+  await updateSettings(id, { model: { provider: 'xai', modelId: agent.id } })
+  const seen: string[] = []
+  let stage: 'tool' | 'answer' = 'tool'
+  using info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  vi.mocked(fetch).mockImplementation(async (_input, init) => {
+    const body = requestBody(init)
+    if (isMemoryAgentRequest(body)) return textResponse('Finished.')
+    if (body.includes('"web_search_call.action.sources"')) {
+      const parsed: unknown = JSON.parse(body)
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'model' in parsed &&
+        typeof parsed.model === 'string'
+      )
+        seen.push(parsed.model)
+      stage = 'answer'
+      return new Response(
+        `data: ${JSON.stringify({
+          type: 'response.completed',
+          response: {
+            status: 'completed',
+            output: [
+              {
+                type: 'web_search_call',
+                status: 'completed',
+                action: {
+                  type: 'search',
+                  query: 'question',
+                  sources: [{ url: 'https://example.org/', title: 'Source' }],
+                },
+              },
+              { type: 'message', content: [{ type: 'output_text', text: 'Search answer' }] },
+            ],
+            usage: { input_tokens: 4, output_tokens: 2 },
+          },
+        })}\n\n`,
+        { headers: { 'content-type': 'text/event-stream' } },
+      )
+    }
+    if (stage === 'answer') {
+      stage = 'tool'
+      return textResponse('Answered.')
+    }
+    return toolCallResponse({ name: 'web_search', arguments: { query: 'question' } })
+  })
+  try {
+    await exports.default.sendMessage(id, { requestId: 'search-default', content: 'Search' })
+    await waitForAnswer(id, 'search-default')
+    expect(seen.at(-1)).toBe(agent.id)
+
+    await exports.default.setProviderSearchModel({ provider: 'xai', searchModel: alternate.id })
+    await exports.default.sendMessage(id, { requestId: 'search-override', content: 'Search again' })
+    await waitForAnswer(id, 'search-override')
+    expect(seen.at(-1)).toBe(alternate.id)
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'chat.web',
+        tool: 'web_search',
+        route: 'native',
+        model: alternate.id,
+        outcome: 'success',
+      }),
+    )
+
+    await upsertProviderSearchModel(management, 'xai', 'retired-from-catalog')
+    await exports.default.sendMessage(id, {
+      requestId: 'search-stale',
+      content: 'Search once more',
+    })
+    await waitForAnswer(id, 'search-stale')
+    expect(seen.at(-1)).toBe(agent.id)
+  } finally {
+    await deleteProviderSearchModel(management, 'xai')
+  }
 })
 
 it('tells the model a native route has no usable credential', () => {
