@@ -6,11 +6,13 @@ export type Section = (typeof SECTIONS)[number]
 
 export type SettingsRoute =
   | { section?: undefined }
-  | { section: Exclude<Section, 'agents' | 'mcp'> }
+  | { section: Exclude<Section, 'agents' | 'credentials' | 'mcp'> }
   | { section: 'agents'; agentId?: string }
+  | { section: 'credentials'; provider?: string }
   | { section: 'mcp'; serverId?: string }
 
 const PREFIX = '#settings'
+const PROVIDER_ID = /^[a-z][a-z0-9-]{0,63}$/u
 
 function isSection(value: string): value is Section {
   return SECTIONS.some((section) => section === value)
@@ -25,6 +27,11 @@ export function parseSettingsHash(hash: string): SettingsRoute | undefined {
     if (detail === undefined) return { section }
     return validate(detail) ? { section, agentId: detail.toLowerCase() } : { section }
   }
+  if (section === 'credentials') {
+    if (detail === undefined) return { section }
+    const normalized = detail.toLowerCase()
+    return PROVIDER_ID.test(normalized) ? { section, provider: normalized } : { section }
+  }
   if (section === 'mcp') {
     if (detail === undefined) return { section }
     return validate(detail) ? { section, serverId: detail.toLowerCase() } : { section }
@@ -36,6 +43,11 @@ export function settingsHash(route: SettingsRoute): `#settings${string}` {
   if (route.section === undefined) return PREFIX
   if (route.section === 'agents') {
     return route.agentId === undefined ? `${PREFIX}/agents` : `${PREFIX}/agents/${route.agentId}`
+  }
+  if (route.section === 'credentials') {
+    return route.provider === undefined
+      ? `${PREFIX}/credentials`
+      : `${PREFIX}/credentials/${route.provider}`
   }
   if (route.section === 'mcp') {
     return route.serverId === undefined ? `${PREFIX}/mcp` : `${PREFIX}/mcp/${route.serverId}`

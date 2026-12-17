@@ -161,10 +161,6 @@ export const providerCatalog = fn(() => ({
   refresh: () => Promise.resolve(),
 }))
 
-export const probeCredential = fn((provider: string) =>
-  answer({ provider, source: 'stored credential' }),
-)
-
 export const credentialCoverage = (credentialId: string) =>
   read('credentialCoverage', () => coverageOf(credentialId))
 

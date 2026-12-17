@@ -779,6 +779,23 @@
 </Story>
 
 <Story
+  name="Provider detail"
+  asChild
+  beforeEach={data()}
+  parameters={{
+    ...at({ section: 'credentials', provider: 'openai' }),
+    docs: {
+      description: {
+        story:
+          'Per-provider settings screen opened from the credentials list, showing brand icon, status, API key registration, and OAuth/subscription login.',
+      },
+    },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Credential list catches up after overlapping changes"
   asChild
   beforeEach={changingCredentials}
@@ -824,7 +841,7 @@
       reset()
     }
   }}
-  parameters={at({ section: 'credentials' })}
+  parameters={at({ section: 'credentials', provider: 'openai' })}
   play={async ({ canvas }) => {
     const key = await canvas.findByLabelText('キー')
     await userEvent.type(key, 'storybook-only')
@@ -872,7 +889,7 @@
     useSettings({})
     credentialChanged.mockClear()
   }}
-  parameters={at({ section: 'credentials' })}
+  parameters={at({ section: 'credentials', provider: 'openai' })}
   play={async ({ canvas }) => {
     const commit = pendingRegistration()
     await userEvent.type(await canvas.findByLabelText('キー'), 'storybook-only')
@@ -896,7 +913,7 @@
     credentialChanged.mockClear()
     return () => registerCredential.mockReset()
   }}
-  parameters={at({ section: 'credentials' })}
+  parameters={at({ section: 'credentials', provider: 'openai' })}
   play={async ({ canvas }) => {
     const pending = Promise.withResolvers<never>()
     registerCredential.mockReturnValueOnce(pending.promise)
@@ -908,6 +925,11 @@
     pending.reject(new Error('Registration response lost'))
     await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
     await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
+    await userEvent.click(
+      within(await canvas.findByRole('article', { name: 'OpenAI' })).getByRole('button', {
+        name: '設定',
+      }),
+    )
     await expect(await key()).toHaveValue('')
     const revoked = credentialRows.find((row) => row.status === 'revoked')
     if (!revoked) throw new Error('Missing revoked receipt')
@@ -934,7 +956,7 @@
     registerCredential.mockClear()
     return () => registerCredential.mockReset()
   }}
-  parameters={at({ section: 'credentials' })}
+  parameters={at({ section: 'credentials', provider: 'openai' })}
   play={async ({ canvas, canvasElement }) => {
     const credentialsUrl = new URL(page.url.href)
     const key = () => canvas.findByLabelText('キー')
@@ -970,7 +992,7 @@
   asChild
   beforeEach={data()}
   parameters={{
-    ...at({ section: 'credentials' }),
+    ...at({ section: 'credentials', provider: 'openai' }),
     docs: {
       description: {
         story:
@@ -1333,7 +1355,7 @@
   name="Registration commits after navigating to Audit"
   asChild
   beforeEach={pagedAudit}
-  parameters={at({ section: 'credentials' })}
+  parameters={at({ section: 'credentials', provider: 'openai' })}
   play={async ({ canvas }) => {
     const commit = pendingRegistration()
     await userEvent.type(await canvas.findByLabelText('キー'), 'storybook-only')
@@ -1753,7 +1775,7 @@
     finishSubscriptionLogin.mockClear()
     return () => finishSubscriptionLogin.mockReset()
   }}
-  parameters={at({ section: 'credentials' })}
+  parameters={at({ section: 'credentials', provider: 'openai' })}
   play={async ({ canvas }) => {
     const template = credentialRows.find((row) => row.kind === 'oauth_subscription')
     if (!template) throw new Error('Missing subscription')
@@ -1892,7 +1914,7 @@
     finishSubscriptionLogin.mockClear()
     return () => finishSubscriptionLogin.mockReset()
   }}
-  parameters={at({ section: 'credentials' })}
+  parameters={at({ section: 'credentials', provider: 'openai' })}
   play={async ({ canvas }) => {
     const lost = Promise.withResolvers<never>()
     finishSubscriptionLogin.mockReturnValueOnce(lost.promise)
@@ -1908,6 +1930,11 @@
     await canvas.findByText('ログインが完了したか分かりません')
     await waitFor(() => expect(credentialChanged).toHaveBeenCalledOnce())
     await userEvent.click(canvas.getByRole('button', { name: '認証情報' }))
+    await userEvent.click(
+      within(await canvas.findByRole('article', { name: 'OpenAI' })).getByRole('button', {
+        name: '設定',
+      }),
+    )
     await expect(await callback()).toHaveValue('')
     await expect(submit()).toBeDisabled()
     await userEvent.type(await callback(), url)
