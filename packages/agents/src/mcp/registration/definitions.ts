@@ -3,6 +3,8 @@ import { array, record } from '../../tools/web/stream.ts'
 
 const keywords = new Set([
   'type',
+  'anyOf',
+  'x-fastmcp-wrap-result',
   'description',
   'title',
   'default',
@@ -38,7 +40,29 @@ export function inspectMcpSchema(value: unknown, depth = 0): Record<string, unkn
   const schema = record(value)
   if (Object.keys(schema).some((key) => !keywords.has(key)))
     throw new Error('mcp_schema_unsupported')
-  if (typeof schema.type !== 'string' || !types.has(schema.type))
+  if (
+    schema['x-fastmcp-wrap-result'] !== undefined &&
+    typeof schema['x-fastmcp-wrap-result'] !== 'boolean'
+  )
+    throw new Error('mcp_schema_invalid')
+  if (schema.anyOf !== undefined) {
+    // Only disjoint types: choose one branch without backtracking over untrusted arrays.
+    if (
+      Object.keys(schema).some((key) => !['anyOf', 'description', 'title', 'default'].includes(key))
+    )
+      throw new Error('mcp_schema_unsupported')
+    const alternatives = array(schema.anyOf)
+    if (!alternatives.length || alternatives.length > types.size)
+      throw new Error('mcp_schema_invalid')
+    const seen = new Set<string>()
+    for (const alternative of alternatives) {
+      const { type } = inspectMcpSchema(alternative, depth + 1)
+      if (typeof type !== 'string') throw new Error('mcp_schema_unsupported')
+      const kind = type === 'integer' ? 'number' : type
+      if (seen.has(kind)) throw new Error('mcp_schema_unsupported')
+      seen.add(kind)
+    }
+  } else if (typeof schema.type !== 'string' || !types.has(schema.type))
     throw new Error('mcp_schema_unsupported')
   if (
     schema.$schema !== undefined &&
@@ -111,6 +135,15 @@ export function validateMcpValue(schema: Record<string, unknown>, value: unknown
     !array(schema.enum).some((item) => canonical(item) === canonical(value))
   )
     fail()
+  if (schema.anyOf !== undefined) {
+    const kind = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
+    for (const choice of array(schema.anyOf)) {
+      const branch = record(choice)
+      if (branch.type === kind || (kind === 'number' && branch.type === 'integer'))
+        return validateMcpValue(branch, value, depth + 1)
+    }
+    return fail()
+  }
   switch (schema.type) {
     case 'object': {
       if (!isRecord(value)) return fail()

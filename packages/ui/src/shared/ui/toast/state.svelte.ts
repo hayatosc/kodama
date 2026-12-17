@@ -32,7 +32,13 @@ let count = 0
 function currentHost(): Element | null {
   const modals = document.querySelectorAll('dialog:modal')
   const top = modals.item(modals.length - 1)
-  if (top) return top.querySelector('[data-slot="toaster"]')
+  if (top) {
+    // Closed child dialogs can precede the active dialog's own toaster in DOM order.
+    for (const host of top.querySelectorAll('[data-slot="toaster"]')) {
+      if (host.closest('dialog') === top) return host
+    }
+    return null
+  }
   return document.querySelector('[data-slot="toaster"]:not(dialog [data-slot="toaster"])')
 }
 

@@ -27,9 +27,11 @@ export function mcpCommit(db: ManagementDb, operationId: string): D1PreparedStat
   return insertMcpCommitStatement(db, operationId, Date.now())
 }
 
-export async function mcpServer(db: ManagementDb, serverId: string) {
+export async function mcpServer(db: ManagementDb, serverId: string, expectedRevision?: number) {
   const server = await findMcpServerById(db, serverId)
   if (!server) throw new Error('mcp_server_not_found')
+  if (expectedRevision !== undefined && server.revision !== expectedRevision)
+    throw new Error('mcp_server_changed')
   return server
 }
 

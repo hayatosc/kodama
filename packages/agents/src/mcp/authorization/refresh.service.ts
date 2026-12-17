@@ -57,7 +57,7 @@ export async function authorizeMcp(
   signal: AbortSignal,
   purpose: McpAuthorizationPurpose = 'request',
   agentId?: string,
-): Promise<{ access: string; expiresAt: number | null; revision: number }> {
+): Promise<{ access: string | null; expiresAt: number | null; revision: number }> {
   signal.throwIfAborted()
   if (agentId) await mcpAgentGrant(db, agentId, credentialId)
   const stored = await mcpToken(db, kek, serverId, credentialId)

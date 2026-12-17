@@ -117,6 +117,69 @@ async function fixture() {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('MCP assignments', () => {
+  it.each(['delete', 'move'])(
+    'removes assigned and disconnected tools on %s without reusing secrets',
+    async (action) => {
+      const { call, server, selection, credential, agentId, tool } = await fixture()
+      const { serverId, revision: expectedRevision } = server
+      const manage = (input: Record<string, unknown>) =>
+        manageMcp(call, env.CREDENTIAL_KEK_V1, '', { serverId, expectedRevision, ...input })
+      await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)
+      await manage({ operation: 'update', name: 'Renamed' })
+      expect((await desiredSettings(agentId)).tools).toContain(tool.modelName)
+      await mcpAgentGrant(management, agentId, credential.credentialId)
+      if (action === 'delete') {
+        await disconnectMcp(management, env.CREDENTIAL_KEK_V1, serverId, credential.credentialId)
+        await manage({ operation: 'delete' })
+        await expect(mcpServer(management, serverId)).rejects.toThrow('mcp_server_not_found')
+      } else {
+        await manage({ operation: 'update', endpoint: `https://${uuidv7()}.example.com/moved` })
+        expect(await mcpServer(management, serverId)).toMatchObject({
+          enabled: false,
+          syncEnabled: false,
+          catalogDigest: null,
+          inspectedAt: null,
+          revision: expectedRevision + 1,
+        })
+        await expect(manage({ operation: 'bearer', secret: 'old-tab' })).rejects.toThrow(
+          'mcp_server_changed',
+        )
+        await expect(manage({ operation: 'delete' })).rejects.toThrow('mcp_server_changed')
+      }
+      expect(await findMcpToolById(management, tool.toolId)).toBeUndefined()
+      expect((await desiredSettings(agentId)).tools).not.toContain(tool.modelName)
+      expect(await listMcpAssignmentsByAgent(management, { agentId })).toHaveLength(0)
+      await expect(mcpAgentGrant(management, agentId, credential.credentialId)).rejects.toThrow(
+        'mcp_assignment_revoked',
+      )
+      await expect(
+        vaultService.mcpSecret(
+          management,
+          env.CREDENTIAL_KEK_V1,
+          serverId,
+          credential.credentialId,
+        ),
+      ).rejects.toThrow('mcp_auth_required')
+      const fresh = await registerMcpCatalog(management, 'New', server.endpoint, Date.now())
+      expect(fresh.serverId).not.toBe(serverId)
+    },
+  )
+
+  it('synchronizes an explicitly public connection without sending an Authorization header', async () => {
+    const { call, server, fetcher } = await fixture()
+    fetcher.mockClear()
+    const { credentialId } = await putMcpBearer(
+      management,
+      env.CREDENTIAL_KEK_V1,
+      server.serverId,
+      null,
+    )
+    await discoverMcp(call, env.CREDENTIAL_KEK_V1, server.serverId, credentialId)
+    expect(fetcher.mock.calls.length).toBeGreaterThan(0)
+    for (const [, options] of fetcher.mock.calls)
+      expect(new Headers(options?.headers).has('Authorization')).toBe(false)
+  })
+
   it('stops waiting on a held refresh lease at the initialization deadline', async () => {
     const { call, credential, server, fetcher } = await fixture()
     fetcher.mockClear()

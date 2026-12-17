@@ -16,6 +16,7 @@
     type McpOAuthStart,
     type McpServer,
     type McpServerCredential,
+    type McpSetup,
   } from '#shared/lib/mcp.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
@@ -32,6 +33,7 @@
     beginMcpOAuth,
     cancelMcpOAuth,
     configureMcpClient,
+    connectPublicMcpServer,
     saveMcpBearer,
     saveMcpInitialToken,
     syncMcpServer,
@@ -75,6 +77,8 @@
   let syncRetryTransactionId: string | undefined = $state()
   let startError: string | undefined = $state()
   let pending: McpOAuthStart | undefined = $state()
+  let setup = $state.raw<McpSetup>()
+  const github = $derived(activeServer?.endpoint === 'https://api.githubcopilot.com/mcp/')
 
   let scopeInput = $state('')
   let issuerInput = $state('')
@@ -120,6 +124,7 @@
   function resetDialogState(initialServer: McpServer | undefined): void {
     oauthAttempt += 1
     activeServer = initialServer
+    setup = undefined
     newName = ''
     newEndpoint = ''
     creating = false
@@ -176,6 +181,9 @@
             issuer: leftoverPending.consent.issuer,
           }).catch(() => undefined)
         }
+        clientSecret = ''
+        initSecret = ''
+        bearerSecret = ''
         onclose?.()
       }
     },
@@ -220,7 +228,9 @@
     session = dialogSession,
     issuerOverride?: string,
   ): Promise<void> {
-    if (starting || !isCurrentSession(session, targetServerId)) return
+    if (!activeServer || starting || !isCurrentSession(session, targetServerId)) return
+    const expectedRevision = activeServer.revision
+    setup = undefined
     const targetRequestId = requestId
     const previousPending = pending
     oauthAttempt += 1
@@ -242,12 +252,23 @@
       }
       const started = await beginMcpOAuth({
         serverId: targetServerId,
+        expectedRevision,
         issuer: (issuerOverride ?? issuerInput.trim()) || undefined,
         scope: scopeInput.trim() || undefined,
         initialTokenId: initialTokenIdInput.trim() || undefined,
         requestId: targetRequestId,
       })
       if (!isCurrentSession(session, targetServerId, attempt)) return
+      if ('setup' in started) {
+        setup = started
+        if (started.setup === 'client') {
+          clientIssuer = started.issuer
+          clientMethod = started.method
+          scopeInput = started.scope
+          clientSecret = ''
+        }
+        return
+      }
       pending = started
       waitingForCallback = false
     } catch (error) {
@@ -541,6 +562,7 @@
     try {
       await configureMcpClient({
         serverId: targetServerId,
+        expectedRevision: activeServer.revision,
         issuer,
         clientId: id,
         method,
@@ -576,6 +598,7 @@
     try {
       const saved = await saveMcpInitialToken({
         serverId: targetServerId,
+        expectedRevision: activeServer.revision,
         issuer,
         registrationEndpoint,
         secret,
@@ -599,9 +622,9 @@
     }
   }
 
-  async function submitBearer(event: SubmitEvent): Promise<void> {
-    event.preventDefault()
-    if (!activeServer || savingBearer) return
+  async function connectWithoutOAuth(mode: 'public' | 'bearer'): Promise<void> {
+    if (!activeServer || savingBearer || starting || syncing) return
+    const binding = { serverId: activeServer.serverId, expectedRevision: activeServer.revision }
     const session = dialogSession
     const targetServerId = activeServer.serverId
     const targetRequestId = requestId
@@ -610,16 +633,16 @@
     try {
       let saved: { credentialId: string }
       try {
-        saved = await saveMcpBearer({
-          serverId: targetServerId,
-          secret,
-        })
+        saved =
+          mode === 'public'
+            ? await connectPublicMcpServer(binding)
+            : await saveMcpBearer({ ...binding, secret })
       } catch (error) {
         if (!isCurrentSession(session, targetServerId)) return
         toastMcpFailure(
           {
-            refused: 'Bearer トークンを登録できませんでした',
-            unknown: 'Bearer トークンを登録できたか分かりません',
+            refused: '接続設定を保存できませんでした',
+            unknown: '接続設定を保存できたか分かりません',
           },
           error,
         )
@@ -641,7 +664,7 @@
           ])
           if (!isCurrentSession(session, targetServerId)) return
           open = false
-          toast('Bearer トークンを登録しました', { variant: 'success', duration: 4000 })
+          toast('接続設定を保存しました', { variant: 'success', duration: 4000 })
           await onattached?.(attached.discovery)
           await onconnected?.(targetServerId)
         } catch (error) {
@@ -653,8 +676,8 @@
           toastMcpFailure(
             {
               refused:
-                'Bearer トークンは保存されましたがチャット依頼に紐付けられませんでした（上の保存済み一覧から再試行できます）',
-              unknown: 'Bearer トークンは保存されましたがチャット依頼に紐付けられたか分かりません',
+                '接続設定は保存されましたがチャット依頼に紐付けられませんでした（保存済み一覧から再試行できます）',
+              unknown: '接続設定は保存されましたがチャット依頼に紐付けられたか分かりません',
             },
             error,
           )
@@ -719,7 +742,7 @@
           <Dialog.Description class={activeServer ? 'mono-xs break-all' : undefined}>
             {activeServer
               ? activeServer.endpoint
-              : '公開 HTTPS の MCP サーバーを登録し、OAuth 2.1 認可とツール同期を続けて実行します。'}
+              : '公開 HTTPS の MCP サーバーを登録し、利用できる接続方法を確認します。'}
           </Dialog.Description>
         </div>
       </div>
@@ -793,7 +816,7 @@
               type="submit"
               disabled={creating || newName.trim().length === 0 || newEndpoint.trim().length === 0}
             >
-              {creating ? '登録中…' : '次へ（OAuth で接続）'}
+              {creating ? '登録中…' : '次へ（接続方法を確認）'}
             </Button>
           </Dialog.Footer>
         </form>
@@ -825,6 +848,33 @@
             </span>
           </div>
         </div>
+      {:else if setup?.setup === 'client'}
+        <Callout.Root>
+          <Callout.Title>OAuth クライアントの事前登録が必要です</Callout.Title>
+          <Callout.Description>
+            {#if github}
+              GitHub の個人用アクセストークン（PAT）を「固定 Bearer トークン」に入力するか、GitHub
+              で OAuth App を作成してください。
+            {/if}
+            OAuth を使う場合は、次のコールバック URL を登録し、発行されたクライアント情報を入力してください。
+            <code class="mono-xs block break-all select-all">{clientMetadata.redirect_uris[0]}</code
+            >
+          </Callout.Description>
+        </Callout.Root>
+      {:else if setup?.setup === 'issuer'}
+        <p class="text-sm font-semibold">認可サーバーを選択してください</p>
+        {#each setup.issuers as issuer (issuer)}
+          <Button
+            type="button"
+            variant="secondary"
+            class="h-auto break-all whitespace-normal"
+            disabled={savingBearer}
+            onclick={() => {
+              issuerInput = issuer
+              if (activeServer) void startOAuth(activeServer.serverId)
+            }}>{issuer}</Button
+          >
+        {/each}
       {:else if pending}
         <div class="flex flex-col gap-3 rounded-lg border bg-muted/40 p-4 text-sm">
           <div class="flex items-center justify-between gap-2">
@@ -903,11 +953,24 @@
       {/if}
 
       {#if activeServer && !syncing}
-        <details class="rounded-lg border px-3.5 py-2.5 text-sm">
+        {#if setup?.setup === 'public' || (setup?.setup === 'issuer' && setup.publicAvailable) || clientMetadata === null}
+          <Button
+            type="button"
+            disabled={savingBearer}
+            onclick={() => void connectWithoutOAuth('public')}>認証なしで接続</Button
+          >
+        {/if}
+        <details
+          open={setup?.setup === 'client' || !!startError || clientMetadata === null}
+          class="rounded-lg border px-3.5 py-2.5 text-sm"
+        >
           <summary class="cursor-pointer font-semibold select-none">
             高度な認証設定（Bearer トークン / 事前登録クライアント / DCR）
           </summary>
           <div class="mt-4 flex flex-col gap-5">
+            {#if github}
+              {@render bearerForm()}
+            {/if}
             {#if clientMetadata !== null}
               <form
                 class="flex flex-col gap-3"
@@ -1084,34 +1147,42 @@
               </form>
             {/if}
 
-            <form
-              class="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-end"
-              onsubmit={(event) => void submitBearer(event)}
-            >
-              <Field.Root class="flex-1">
-                <Field.Label>固定 Bearer トークン</Field.Label>
-                <Input
-                  name="bearerSecret"
-                  type="password"
-                  autocomplete="off"
-                  required
-                  bind:value={bearerSecret}
-                  readonly={savingBearer}
-                />
-              </Field.Root>
-              <Button
-                type="submit"
-                size="sm"
-                variant="secondary"
-                disabled={savingBearer || bearerSecret.trim().length === 0}
+            {#snippet bearerForm()}
+              <form
+                class="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-end"
+                onsubmit={(event) => {
+                  event.preventDefault()
+                  void connectWithoutOAuth('bearer')
+                }}
               >
-                {savingBearer
-                  ? '登録中…'
-                  : requestId
-                    ? 'Bearer を登録して再開'
-                    : 'Bearer を登録して同期'}
-              </Button>
-            </form>
+                <Field.Root class="flex-1">
+                  <Field.Label>固定 Bearer トークン</Field.Label>
+                  <Input
+                    name="bearerSecret"
+                    type="password"
+                    autocomplete="off"
+                    required
+                    bind:value={bearerSecret}
+                    readonly={savingBearer}
+                  />
+                </Field.Root>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="secondary"
+                  disabled={starting || savingBearer || bearerSecret.trim().length === 0}
+                >
+                  {savingBearer
+                    ? '登録中…'
+                    : requestId
+                      ? 'Bearer を登録して再開'
+                      : 'Bearer を登録して同期'}
+                </Button>
+              </form>
+            {/snippet}
+            {#if !github}
+              {@render bearerForm()}
+            {/if}
           </div>
         </details>
       {/if}

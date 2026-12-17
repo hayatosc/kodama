@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import {
   discoverMcpOAuth,
+  discoverMcpOptions,
+  exchangeMcpToken,
+  matchesMcpResource,
   mcpClientAuthentication,
   registerMcpOAuthClient,
   mcpOAuthEndpoint,
@@ -54,6 +57,105 @@ it('uses challenge metadata and OIDC fallback without leaking credentials or fol
     expect(new Headers(options?.headers).has('Authorization')).toBe(false)
   }
 })
+
+it('uses the advertised origin as the resource without accepting sibling paths or hosts', () => {
+  expect(matchesMcpResource(endpoint, 'https://mcp.example.com')).toBe(true)
+  expect(matchesMcpResource(endpoint, 'https://mcp.example.com/other')).toBe(false)
+  expect(matchesMcpResource(endpoint, 'https://other.example.com')).toBe(false)
+})
+
+it.each([undefined, 'read'])(
+  'uses challenge scope %s before resource scopes and pins the Google issuer',
+  async (scope) => {
+    const google = 'https://accounts.google.com'
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 401,
+            headers: scope ? { 'WWW-Authenticate': `Bearer scope="${scope}"` } : {},
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            resource: endpoint,
+            authorization_servers: [`${google}/`],
+            scopes_supported: ['read', 'write'],
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({ ...metadata, issuer: google })),
+    )
+    await expect(
+      discoverMcpOptions(endpoint, undefined, AbortSignal.timeout(5_000)),
+    ).resolves.toMatchObject({
+      metadata: { issuer: google },
+      challengedScope: scope ?? 'read write',
+    })
+  },
+)
+
+it('discovers a public stateless server that no longer implements initialize', async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(
+      Response.json({
+        jsonrpc: '2.0',
+        id: 1,
+        result: { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } },
+      }),
+    )
+    .mockImplementation(async () => new Response(null, { status: 404 }))
+  vi.stubGlobal('fetch', fetcher)
+  await expect(
+    discoverMcpOptions(endpoint, undefined, AbortSignal.timeout(5_000)),
+  ).resolves.toEqual({ setup: 'public' })
+  expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get('Mcp-Method')).toBe('server/discover')
+})
+
+it('offers public access and explicit issuer selection instead of choosing a provider', async () => {
+  const issuers = [issuer, 'https://auth.example.com']
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null))
+      .mockResolvedValueOnce(Response.json({ resource: endpoint, authorization_servers: issuers })),
+  )
+  await expect(
+    discoverMcpOptions(endpoint, undefined, AbortSignal.timeout(5_000)),
+  ).resolves.toEqual({ setup: 'issuer', issuers, publicAvailable: true })
+})
+
+it.each(['https://github.com/login/oauth', 'https://mcp.slack.com', issuer])(
+  'parses provider-specific scope separators for %s',
+  async (provider) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          Response.json({ access_token: 'test', token_type: 'bearer', scope: 'read,write' }),
+        ),
+    )
+    const token = await exchangeMcpToken(
+      metadata.token_endpoint,
+      {
+        issuer: provider,
+        method: 'none',
+        redirectUri: origin,
+        registration: 'preregistered',
+        clientId: 'client',
+      },
+      undefined,
+      {},
+      AbortSignal.timeout(5_000),
+    )
+    expect(token.scope).toBe(provider === issuer ? 'read,write' : 'read write')
+  },
+)
 
 it.each(['resource', 'issuer'])('requires HTTP 200 for %s metadata', async (document) => {
   const resource = { resource: endpoint, authorization_servers: [issuer] }

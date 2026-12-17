@@ -1,4 +1,12 @@
 import deleteMcpAssignmentsByServer from './delete_mcp_assignments_by_server.sql'
+import deleteMcpServer from './delete_mcp_server.sql'
+import deleteMcpServerAssignments from './delete_mcp_server_assignments.sql'
+import deleteMcpServerClients from './delete_mcp_server_clients.sql'
+import deleteMcpServerGrants from './delete_mcp_server_grants.sql'
+import deleteMcpServerProposals from './delete_mcp_server_proposals.sql'
+import deleteMcpServerSecrets from './delete_mcp_server_secrets.sql'
+import deleteMcpServerTools from './delete_mcp_server_tools.sql'
+import deleteMcpServerTransactions from './delete_mcp_server_transactions.sql'
 import deleteUnassignedMcpGrants from './delete_unassigned_mcp_grants.sql'
 import getActiveWorkingAgent from './get_active_working_agent.sql'
 import getMcpAssignment from './get_mcp_assignment.sql'
@@ -18,6 +26,7 @@ import getMcpToolById from './get_mcp_tool_by_id.sql'
 import getWorkingAgent from './get_working_agent.sql'
 import insertCommitMcpAgentVersion from './insert_commit_mcp_agent_version.sql'
 import insertCommitMcpAssign from './insert_commit_mcp_assign.sql'
+import insertCommitMcpDetached from './insert_commit_mcp_detached.sql'
 import insertCommitMcpIntent from './insert_commit_mcp_intent.sql'
 import insertCommitMcpProposal from './insert_commit_mcp_proposal.sql'
 import insertCommitMcpServerRevision from './insert_commit_mcp_server_revision.sql'
@@ -37,6 +46,7 @@ import insertMcpToolUpsert from './insert_mcp_tool_upsert.sql'
 import listMcpAssignmentAgentIds from './list_mcp_assignment_agent_ids.sql'
 import listMcpCatalogNotices from './list_mcp_catalog_notices.sql'
 import listMcpCatalogRecipientPage from './list_mcp_catalog_recipient_page.sql'
+import listMcpConfigUsers from './list_mcp_config_users.sql'
 import listMcpNoticeRecipients from './list_mcp_notice_recipients.sql'
 import listMcpRevocationRecipients from './list_mcp_revocation_recipients.sql'
 import listMcpServers from './list_mcp_servers.sql'
@@ -48,6 +58,7 @@ import listUnnotifiedMcpRequests from './list_unnotified_mcp_requests.sql'
 import updateConsumeMcpIntent from './update_consume_mcp_intent.sql'
 import updateDisableMcpServer from './update_disable_mcp_server.sql'
 import updateFailExpiredMcpRequests from './update_fail_expired_mcp_requests.sql'
+import updateFailMcpServerRequests from './update_fail_mcp_server_requests.sql'
 import updateMarkMcpRequestNotified from './update_mark_mcp_request_notified.sql'
 import updateMarkMcpServerStale from './update_mark_mcp_server_stale.sql'
 import updateMarkMcpToolsAbsent from './update_mark_mcp_tools_absent.sql'
@@ -63,6 +74,14 @@ import updateRecordMcpInspectionError from './update_record_mcp_inspection_error
 
 export const queries = {
   deleteMcpAssignmentsByServer,
+  deleteMcpServer,
+  deleteMcpServerAssignments,
+  deleteMcpServerClients,
+  deleteMcpServerGrants,
+  deleteMcpServerProposals,
+  deleteMcpServerSecrets,
+  deleteMcpServerTools,
+  deleteMcpServerTransactions,
   deleteUnassignedMcpGrants,
   getActiveWorkingAgent,
   getMcpAssignment,
@@ -82,6 +101,7 @@ export const queries = {
   getWorkingAgent,
   insertCommitMcpAgentVersion,
   insertCommitMcpAssign,
+  insertCommitMcpDetached,
   insertCommitMcpIntent,
   insertCommitMcpProposal,
   insertCommitMcpServerRevision,
@@ -101,6 +121,7 @@ export const queries = {
   listMcpAssignmentAgentIds,
   listMcpCatalogNotices,
   listMcpCatalogRecipientPage,
+  listMcpConfigUsers,
   listMcpNoticeRecipients,
   listMcpRevocationRecipients,
   listMcpServers,
@@ -112,6 +133,7 @@ export const queries = {
   updateConsumeMcpIntent,
   updateDisableMcpServer,
   updateFailExpiredMcpRequests,
+  updateFailMcpServerRequests,
   updateMarkMcpRequestNotified,
   updateMarkMcpServerStale,
   updateMarkMcpToolsAbsent,

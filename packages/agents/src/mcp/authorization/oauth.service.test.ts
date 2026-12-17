@@ -129,6 +129,45 @@ async function setup(
   return { server, fetcher }
 }
 
+it('constructs GitHub discovery requests in workerd and reaches client registration', async () => {
+  const endpoint = 'https://api.githubcopilot.com/mcp/'
+  const resource = 'https://api.githubcopilot.com/.well-known/oauth-protected-resource/mcp/'
+  const github = 'https://github.com/login/oauth'
+  const server = await registerMcpCatalog(management, 'GitHub', endpoint, Date.now())
+  const requests: Request[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (url, options) => {
+      // Construct a real request: mocks alone accept redirect modes unsupported by the Worker.
+      const request = new Request(url, options)
+      requests.push(request)
+      if (request.url === endpoint)
+        return new Response(null, {
+          status: 401,
+          headers: {
+            'WWW-Authenticate': `Bearer error="invalid_request", resource_metadata="${resource}"`,
+          },
+        })
+      if (request.url === resource)
+        return Response.json({ resource: endpoint, authorization_servers: [github] })
+      if (request.url === 'https://github.com/.well-known/oauth-authorization-server/login/oauth')
+        return Response.json({
+          issuer: github,
+          authorization_endpoint: `${github}/authorize`,
+          token_endpoint: `${github}/access_token`,
+          code_challenge_methods_supported: ['S256'],
+          response_types_supported: ['code'],
+          authorization_response_iss_parameter_supported: true,
+        })
+      throw new Error('Unexpected discovery URL')
+    }),
+  )
+  await expect(
+    startMcpOAuth(management, kek, origin, server.serverId, browserNonce),
+  ).rejects.toThrow('mcp_client_registration_required')
+  expect(requests.map((request) => request.redirect)).toEqual(['error', 'error', 'error'])
+})
+
 async function connectedFixture() {
   const { server, fetcher } = await setup()
   const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
@@ -409,15 +448,15 @@ describe('MCP OAuth transactions', () => {
       browserNonce,
       code: 'code',
     }
-    for (const fields of [{}, { issuer }, { issuer: otherIssuer.slice(0, -1) }]) {
+    for (const fields of [{ issuer }, { issuer: otherIssuer.slice(0, -1) }]) {
       await expect(
         completeMcpOAuth(management, kek, origin, { ...callback, ...fields }),
       ).rejects.toThrow('mcp_auth_binding_changed')
     }
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
-    await expect(
-      completeMcpOAuth(management, kek, origin, { ...callback, issuer: otherIssuer }),
-    ).resolves.toMatchObject({ status: 'completed' })
+    await expect(completeMcpOAuth(management, kek, origin, callback)).resolves.toMatchObject({
+      status: 'completed',
+    })
     expect(tokenCalls(fetcher.mock.calls).map(([url]) => url)).toEqual([`${otherIssuer}token`])
   })
 
@@ -992,10 +1031,13 @@ describe('MCP OAuth transactions', () => {
   it('uses the committed client and secret after a lost registration acknowledgement without replay', async () => {
     const { server, fetcher } = await setup('', true)
     const batch = management.batch.bind(management)
-    vi.spyOn(management, 'batch').mockImplementationOnce(async (statements) => {
-      await batch(statements)
-      throw new Error('lost registration acknowledgement')
-    })
+    // The first batch reserves the registration; lose the acknowledgement of the ready client.
+    vi.spyOn(management, 'batch')
+      .mockImplementationOnce(batch)
+      .mockImplementationOnce(async (statements) => {
+        await batch(statements)
+        throw new Error('lost registration acknowledgement')
+      })
     const start = () => startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
     const started = await start()
     expect(started.consent.clientId).toBe('registered-fixture')

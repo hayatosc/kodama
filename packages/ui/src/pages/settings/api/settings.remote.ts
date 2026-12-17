@@ -15,7 +15,7 @@ import {
   McpInitialTokenResultSchema,
   McpManageStatusSchema,
   McpOAuthCompleteSchema,
-  McpOAuthStartSchema,
+  McpPreparationSchema,
   McpServerSchema,
   McpSyncResultSchema,
   parseMcpSyncToolIds,
@@ -45,6 +45,10 @@ import type { AgentSummary, UsageQuery } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
 const ServerId = v.pipe(v.string(), v.uuid())
+const ServerBinding = {
+  serverId: ServerId,
+  expectedRevision: v.pipe(v.number(), v.integer(), v.minValue(1)),
+}
 const CredentialId = v.pipe(v.string(), v.uuid())
 const Version = v.pipe(v.number(), v.integer(), v.minValue(1))
 const RequestId = v.pipe(v.string(), v.uuid())
@@ -429,7 +433,7 @@ export const addMcpServer = command(
 /** Update an MCP server's display name, endpoint, or enabled flag. */
 export const updateMcpServer = command(
   v.object({
-    serverId: ServerId,
+    ...ServerBinding,
     name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(128))),
     endpoint: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4_096))),
     enabled: v.optional(v.boolean()),
@@ -442,10 +446,30 @@ export const updateMcpServer = command(
   },
 )
 
+export const deleteMcpServer = command(v.object(ServerBinding), (request) => {
+  requireSameOriginCommand()
+  return attempt(async () =>
+    v.parse(
+      v.object({ serverId: ServerId, status: v.literal('deleted') }),
+      await agentService().mcpManage({ operation: 'delete', ...request }),
+    ),
+  )
+})
+
+export const connectPublicMcpServer = command(v.object(ServerBinding), (request) => {
+  requireSameOriginCommand()
+  return attempt(async () =>
+    v.parse(
+      McpBearerResultSchema,
+      await agentService().mcpManage({ operation: 'public', ...request }),
+    ),
+  )
+})
+
 /** Store a fixed Bearer token bound to an MCP server inside the encrypted vault. */
 export const saveMcpBearer = command(
   v.object({
-    serverId: ServerId,
+    ...ServerBinding,
     secret: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(16_384)),
   }),
   (request) => {
@@ -462,7 +486,7 @@ export const saveMcpBearer = command(
 /** Save a preregistered OAuth client for the canonical Web UI callback URI. */
 export const configureMcpClient = command(
   v.object({
-    serverId: ServerId,
+    ...ServerBinding,
     issuer: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4_096)),
     clientId: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2_048)),
     method: v.picklist(['none', 'client_secret_basic', 'client_secret_post']),
@@ -481,6 +505,7 @@ export const configureMcpClient = command(
       const raw = await rpc.mcpAuth({
         operation: 'client',
         serverId: request.serverId,
+        expectedRevision: request.expectedRevision,
         client: {
           issuer: request.issuer,
           clientId: request.clientId,
@@ -498,7 +523,7 @@ export const configureMcpClient = command(
 /** Save an operator-supplied DCR initial registration token bound to issuer and endpoint. */
 export const saveMcpInitialToken = command(
   v.object({
-    serverId: ServerId,
+    ...ServerBinding,
     issuer: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4_096)),
     registrationEndpoint: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4_096)),
     secret: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(16_384)),
@@ -517,7 +542,7 @@ export const saveMcpInitialToken = command(
 /** Initiate browser OAuth 2.1 PKCE and bind the session cookie before navigating to the AS. */
 export const beginMcpOAuth = command(
   v.object({
-    serverId: ServerId,
+    ...ServerBinding,
     issuer: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(4_096))),
     scope: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(2_048))),
     initialTokenId: v.optional(CredentialId),
@@ -528,15 +553,16 @@ export const beginMcpOAuth = command(
     return attempt(async () => {
       const browserNonce = ensureMcpBrowserNonce(event.cookies, event.url, dev)
       const raw = await agentService().mcpAuth({
-        operation: 'begin',
+        operation: 'prepare',
         serverId: request.serverId,
+        expectedRevision: request.expectedRevision,
         browserNonce,
         ...(request.issuer ? { issuer: request.issuer } : {}),
         ...(request.scope ? { scope: request.scope } : {}),
         ...(request.initialTokenId ? { initialTokenId: request.initialTokenId } : {}),
         ...(request.requestId ? { requestId: request.requestId } : {}),
       })
-      return v.parse(McpOAuthStartSchema, raw)
+      return v.parse(McpPreparationSchema, raw)
     })
   },
 )

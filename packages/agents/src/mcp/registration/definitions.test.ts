@@ -68,6 +68,27 @@ describe('MCP definitions', () => {
     expect(result.definition.outputSchema).toBe(outputSchema)
   })
 
+  it('validates DeepWiki repository alternatives and the FastMCP output annotation', async () => {
+    const repoName = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] }
+    const inputSchema = { type: 'object', properties: { repoName }, required: ['repoName'] }
+    const outputSchema = {
+      type: 'object',
+      'x-fastmcp-wrap-result': true,
+      properties: { result: { type: 'string' } },
+    }
+    expect(
+      (await inspectMcpTool({ ...definition, inputSchema, outputSchema })).rejection,
+    ).toBeNull()
+    for (const value of ['owner/repo', ['owner/repo']])
+      validateMcpValue(inputSchema, { repoName: value })
+    for (const value of [false, [1], {}])
+      expect(() => validateMcpValue(inputSchema, { repoName: value })).toThrow('mcp_value_invalid')
+    expect(() => validateMcpValue(outputSchema, { result: 1 })).toThrow('mcp_value_invalid')
+    expect(() => inspectMcpSchema({ anyOf: [{ type: 'number' }, { type: 'integer' }] })).toThrow()
+    expect(() => inspectMcpSchema({ ...repoName, minLength: 1 })).toThrow()
+    expect(() => inspectMcpSchema({ anyOf: [{ type: 'string' }, { $ref: '#' }] })).toThrow()
+  })
+
   it('bounds recursive schema depth', () => {
     let schema: Record<string, unknown> = { type: 'string' }
     for (let i = 0; i < 21; i++) schema = { type: 'array', items: schema }
