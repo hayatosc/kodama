@@ -18,6 +18,7 @@ pnpm monorepo (`packages/agents`, `packages/ui`). `pnpm check` is the gate: type
 - `src/shared/styles/tokens.css` is the design token source of truth (Oxfmt ignores it); `src/app/styles/index.css` holds `@theme inline` tokens and `@layer base` defaults (no `[data-slot]` rules or `@apply`).
 - Prefer native HTML elements (`<dialog>`, Popover API, customizable `<select>`, `switch`), `bits-ui` otherwise. Reuse `#shared/ui/*` primitives, style with Tailwind classes via `cn()`/`variants()` in `<script>`, use `lucide` icons, and avoid `<style>` blocks outside illustrations and `Prose`.
 - Stories live beside components as `<Name>.stories.svelte`.
+- Agent events reach the workspace over raw SSE (`GET /api/events`, one `EventSource`), not `query.live`: its latest-wins delivery drops the `text_delta`/`thinking_delta` events the transcript applies one by one. When any upstream ends, the merged stream closes on purpose so the client reconnects with fresh snapshots.
 
 ## Commands
 
