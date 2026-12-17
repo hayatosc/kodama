@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import { Settings } from '@lucide/svelte'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
+  import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -16,6 +18,7 @@
     mainAgentId,
     currentAgentId,
     account,
+    linkAgents = false,
     onselect,
     onsettings,
     mobile = false,
@@ -26,6 +29,7 @@
     mainAgentId?: string
     currentAgentId?: string
     account: { name: string }
+    linkAgents?: boolean
     onselect?: (agentId: string) => void
     onsettings?: () => void
     mobile?: boolean
@@ -45,6 +49,14 @@
     'flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-start',
     'transition-colors hover:bg-accent aria-current:bg-muted',
   )
+
+  function selectFromLink(event: MouseEvent, agentId: string): void {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return
+    }
+    event.preventDefault()
+    onselect?.(agentId)
+  }
 </script>
 
 <nav
@@ -73,13 +85,7 @@
   {/if}
 
   {#if main}
-    <button
-      type="button"
-      aria-current={main.agentId === currentAgentId ? 'true' : undefined}
-      data-agent-id={main.agentId}
-      class={cn(rowLink, 'mb-1')}
-      onclick={() => onselect?.(main.agentId)}
-    >
+    {#snippet mainBody()}
       <AgentAvatar {...main.avatar} size={56} />
       <span class="min-w-0 flex-1">
         <span class="block text-xs text-muted-foreground">メイン</span>
@@ -107,45 +113,83 @@
           {#if main.latest}· {main.latest}{/if}</span
         >
       </span>
-    </button>
+    {/snippet}
+
+    {#if linkAgents}
+      <a
+        href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(main.agentId) })}
+        aria-current={main.agentId === currentAgentId ? 'true' : undefined}
+        data-agent-id={main.agentId}
+        class={cn(rowLink, 'mb-1')}
+        onclick={(event) => selectFromLink(event, main.agentId)}
+      >
+        {@render mainBody()}
+      </a>
+    {:else}
+      <button
+        type="button"
+        aria-current={main.agentId === currentAgentId ? 'true' : undefined}
+        data-agent-id={main.agentId}
+        class={cn(rowLink, 'mb-1')}
+        onclick={() => onselect?.(main.agentId)}
+      >
+        {@render mainBody()}
+      </button>
+    {/if}
   {/if}
 
   {#snippet section(heading: string, list: readonly SidebarAgent[], dedicated: boolean)}
     <h2 class="px-3 pt-3 pb-1 text-xs font-normal text-muted-foreground">{heading}</h2>
     <ul class="flex flex-col gap-1">
       {#each list as agent (agent.agentId)}
-        <li>
-          <button
-            type="button"
-            aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
-            data-agent-id={agent.agentId}
-            class={rowLink}
-            onclick={() => onselect?.(agent.agentId)}
-          >
-            <AgentAvatar {...agent.avatar} size={mobile ? 40 : 36} badge={!dedicated} />
-            <span class="min-w-0 flex-1">
-              <span class="flex items-baseline gap-2">
-                <span class="min-w-0 flex-1 truncate font-semibold">{agent.displayName}</span>
-                {#if agent.unread === null}
-                  <span class="shrink-0 text-xs text-muted-foreground">未読数不明</span>
-                {:else if agent.unread > 0}
-                  <Badge
-                    class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
-                    ><span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span
-                      class="sr-only">件</span
-                    ></Badge
-                  >
-                {:else}
-                  <time datetime={agent.latestAt} class="shrink-0 text-xs text-muted-foreground"
-                    >{formatRelativeTime(agent.latestAt, now)}</time
-                  >
-                {/if}
-              </span>
-              <span class="block truncate text-sm text-muted-foreground"
-                ><span class="sr-only">{STATUS_WORDS[agent.status]}: </span>{agent.latest}</span
-              >
+        {#snippet agentBody()}
+          <AgentAvatar {...agent.avatar} size={mobile ? 40 : 36} badge={!dedicated} />
+          <span class="min-w-0 flex-1">
+            <span class="flex items-baseline gap-2">
+              <span class="min-w-0 flex-1 truncate font-semibold">{agent.displayName}</span>
+              {#if agent.unread === null}
+                <span class="shrink-0 text-xs text-muted-foreground">未読数不明</span>
+              {:else if agent.unread > 0}
+                <Badge
+                  class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
+                  ><span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span
+                    class="sr-only">件</span
+                  ></Badge
+                >
+              {:else}
+                <time datetime={agent.latestAt} class="shrink-0 text-xs text-muted-foreground"
+                  >{formatRelativeTime(agent.latestAt, now)}</time
+                >
+              {/if}
             </span>
-          </button>
+            <span class="block truncate text-sm text-muted-foreground"
+              ><span class="sr-only">{STATUS_WORDS[agent.status]}: </span>{agent.latest}</span
+            >
+          </span>
+        {/snippet}
+
+        <li>
+          {#if linkAgents}
+            <a
+              href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(agent.agentId) })}
+              aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
+              data-agent-id={agent.agentId}
+              class={rowLink}
+              onclick={(event) => selectFromLink(event, agent.agentId)}
+            >
+              {@render agentBody()}
+            </a>
+          {:else}
+            <button
+              type="button"
+              aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
+              data-agent-id={agent.agentId}
+              class={rowLink}
+              onclick={() => onselect?.(agent.agentId)}
+            >
+              {@render agentBody()}
+            </button>
+          {/if}
         </li>
       {/each}
     </ul>

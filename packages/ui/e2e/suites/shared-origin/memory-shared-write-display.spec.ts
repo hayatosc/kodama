@@ -59,15 +59,12 @@ test.describe
     const transcript = page.locator('[data-slot="transcript"]')
     const rememberSwitch = memoryPanel.getByRole('switch', { name: '会話中の記憶の保存' })
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
-    const kodamaSidebarButton = sidebarNav.getByRole('button').filter({ hasText: 'メイン' })
+    const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'メイン' })
     const probeSidebarButton = sidebarNav
       .getByRole('button')
       .filter({ hasText: DISPLAY_NAME })
       .filter({ hasNotText: 'メイン' })
-    const kodamaMainButton = page
-      .locator('button[data-agent-id]')
-      .filter({ hasText: 'メイン' })
-      .first()
+    const kodamaMainButton = page.locator('a[data-agent-id]').filter({ hasText: 'メイン' }).first()
     const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
     const cardHeading = card.getByRole('heading', { name: HEADING })
     const denyButton = card.getByRole('button', { name: '拒否', exact: true })

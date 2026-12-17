@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bird, Unplug } from '@lucide/svelte'
+  import { Bird, SearchX, Unplug } from '@lucide/svelte'
   import { Button } from '#shared/ui/button/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
@@ -13,8 +13,9 @@
     onretryseed,
     oncreatefirst,
     onopencredentials,
+    onopenmain,
   }: {
-    mode: 'connection-error' | 'onboarding' | 'loading'
+    mode: 'connection-error' | 'onboarding' | 'agent-not-found' | 'loading'
     missingProviders?: readonly string[]
     seedError?: boolean
     creatingFirst?: boolean
@@ -22,6 +23,7 @@
     onretryseed: () => void
     oncreatefirst: () => void
     onopencredentials: () => void
+    onopenmain?: () => void
   } = $props()
 
   const ready = $derived(missingProviders?.length === 0)
@@ -68,6 +70,17 @@
         {:else if missingProviders}
           <Button size="sm" variant="secondary" onclick={onopencredentials}>認証情報を登録</Button>
         {/if}
+      </Empty.Content>
+    </Empty.Root>
+  </main>
+{:else if mode === 'agent-not-found'}
+  <main class="grid min-h-dvh place-items-center p-6">
+    <Empty.Root class="max-w-md">
+      <Empty.Media><SearchX strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
+      <Empty.Title>エージェントが見つかりません</Empty.Title>
+      <Empty.Description>指定されたエージェントは削除されたか、存在しません。</Empty.Description>
+      <Empty.Content>
+        <Button size="sm" variant="secondary" onclick={onopenmain}>メインエージェントへ戻る</Button>
       </Empty.Content>
     </Empty.Root>
   </main>

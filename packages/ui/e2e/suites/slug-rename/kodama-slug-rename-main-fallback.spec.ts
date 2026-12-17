@@ -38,8 +38,8 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
     const kodamaComposer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
-    const kodamaSidebarButton = sidebarNav.getByRole('button').filter({ hasText: 'Kodama' })
-    const memorySidebarButton = sidebarNav.getByRole('button').filter({ hasText: 'Memory agent' })
+    const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
+    const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Memory agent' })
     const agentsSectionHeading = sidebarNav.getByRole('heading', {
       name: 'エージェント',
       exact: true,

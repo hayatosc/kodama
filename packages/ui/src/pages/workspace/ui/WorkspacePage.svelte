@@ -1,6 +1,7 @@
 <script lang="ts">
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
@@ -13,6 +14,7 @@
     settingsHash,
     type SettingsRoute,
   } from '#shared/config/settings-route.js'
+  import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import {
@@ -56,7 +58,8 @@
   import type { AgentTool } from '#widgets/profile-panel/index.js'
   import type { AgentSummary, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
-  let { onsettingssaved }: { onsettingssaved: () => void } = $props()
+  let { onsettingssaved, routeAgentId }: { onsettingssaved: () => void; routeAgentId?: string } =
+    $props()
 
   const REGISTRY_REFRESH_MS = 30_000
   const SAVE_DELAY_MS = 600
@@ -72,8 +75,34 @@
   const summaries = $derived(registry.current?.agents ?? [])
   const mainAgentId = $derived(mainAgentOf(summaries))
   const rows = $derived(sidebarRows(summaries, registry.current?.unread ?? {}, mainAgentId))
-  let chosenAgentId: string | undefined = $state()
-  const currentAgentId = $derived(selectedAgentOf(rows, chosenAgentId, mainAgentId))
+  const routeAgentFound = $derived(
+    routeAgentId !== undefined && rows.some((row) => row.agentId === routeAgentId),
+  )
+  const agentNotFound = $derived(
+    Boolean(registry.current && mainAgentId && routeAgentId !== undefined && !routeAgentFound),
+  )
+  const currentAgentId = $derived(
+    routeAgentId !== undefined
+      ? routeAgentFound
+        ? routeAgentId
+        : undefined
+      : selectedAgentOf(rows, undefined, mainAgentId),
+  )
+  watch(
+    () =>
+      page.url.pathname === '/' &&
+      mainAgentId !== undefined &&
+      parseSettingsHash(page.url.hash) === undefined
+        ? mainAgentId
+        : undefined,
+    (id) => {
+      if (id)
+        void goto(resolve('/(workspace)/agents/[id]', { id: encodeAgentId(id) }), {
+          replace: true,
+          reset: false,
+        })
+    },
+  )
   const selected = $derived(summaries.find((agent) => agent.agentId === currentAgentId))
   const readable = $derived(
     selected?.kind === 'working' && isReadable(selected.status) ? selected.agentId : undefined,
@@ -242,7 +271,11 @@
     if (Array.from(editors.values()).some((editor) => editor.unsaved)) {
       if (navigation.type === 'leave') navigation.cancel()
       else if (
-        (navigation.willUnload || navigation.to?.route.id !== navigation.from?.route.id) &&
+        (navigation.willUnload ||
+          !(
+            navigation.to?.route.id === '/(workspace)' ||
+            navigation.to?.route.id?.startsWith('/(workspace)/')
+          )) &&
         !window.confirm('未保存の設定があります。保存せずに移動しますか？')
       )
         navigation.cancel()
@@ -320,7 +353,12 @@
 
   async function openSettings(route: SettingsRoute = {}): Promise<void> {
     await Promise.all(Array.from(editors.values(), (editor) => editor.settle()))
-    await goto(resolve(`/${settingsHash(route)}`), {
+    const hash = settingsHash(route)
+    const target =
+      page.route.id === '/(workspace)/agents/[id]' && page.params.id
+        ? resolve(`/(workspace)/agents/[id]${hash}`, { id: page.params.id })
+        : resolve(`/(workspace)${hash}`)
+    await goto(target, {
       reset: false,
       state: { settingsOpened: true },
       persistState: true,
@@ -329,7 +367,8 @@
 
   function choose(agentId: string | undefined): void {
     editing?.flush()
-    chosenAgentId = agentId
+    if (!agentId) return
+    void goto(resolve('/(workspace)/agents/[id]', { id: encodeAgentId(agentId) }), { reset: false })
   }
 
   function chooseProvider(next: string): void {
@@ -476,12 +515,22 @@
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
   />
+{:else if agentNotFound}
+  <WorkspaceEmptyStates
+    mode="agent-not-found"
+    onretryregistry={() => void registryReads.refresh()}
+    onretryseed={() => void seedReads.refresh()}
+    oncreatefirst={() => void createFirst()}
+    onopencredentials={() => void openSettings({ section: 'credentials' })}
+    onopenmain={() => choose(mainAgentId)}
+  />
 {:else}
   <Workspace
     agents={agentsNow}
     {mainAgentId}
     account={{ name: registry.current?.operator.email ?? '' }}
     bind:currentAgentId={() => currentAgentId, choose}
+    linkAgents
     {profile}
     bind:provider={() => editing?.draft.provider ?? '', chooseProvider}
     bind:model={

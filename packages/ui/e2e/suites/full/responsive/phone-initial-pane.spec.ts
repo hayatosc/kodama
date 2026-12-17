@@ -48,7 +48,7 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
       await expect(agentNav).toBeVisible()
       await expect(agentNav.getByRole('heading', { name: 'Kodama', exact: true })).toBeVisible()
       await expect(agentNav.getByRole('button', { name: '設定', exact: true })).toBeVisible()
-      const kodamaRow = agentNav.getByRole('button', { name: /Kodama/ }).first()
+      const kodamaRow = agentNav.getByRole('link', { name: /Kodama/ }).first()
       await expect(kodamaRow).toBeVisible()
       await expect(kodamaRow).toHaveAttribute('aria-current', 'true')
       await kodamaRow.click()

@@ -17,6 +17,7 @@
     mainAgentId,
     account,
     currentAgentId = $bindable(),
+    linkAgents = false,
     profile,
     provider = $bindable(''),
     model = $bindable(''),
@@ -36,6 +37,7 @@
     mainAgentId?: string
     account: { name: string }
     currentAgentId?: string
+    linkAgents?: boolean
     profile: Omit<
       ComponentProps<typeof ProfilePanel>,
       'provider' | 'model' | 'tools' | 'sheet' | 'close' | 'tab' | 'now' | 'class'
@@ -335,6 +337,7 @@
     {mainAgentId}
     {account}
     currentAgentId={current?.agentId}
+    {linkAgents}
     onselect={choose}
     {onsettings}
     mobile={phone.current}

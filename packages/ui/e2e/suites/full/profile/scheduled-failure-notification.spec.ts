@@ -46,7 +46,7 @@ test.describe
     const transcript = page.locator('[data-slot="transcript"]')
     const activityFeed = panel.locator('[data-slot="activity-feed"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
-    const kodamaMainButton = sidebarNav.getByRole('button').filter({ hasText: 'Kodama' })
+    const kodamaMainButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
     const schedule = toolsPanel.getByRole('switch', { name: 'タスクの予約・定期実行' })
     const countInTranscript = (text: string, needle: string): number =>
       text.split(needle).length - 1
