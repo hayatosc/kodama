@@ -51,6 +51,9 @@ export const McpServerSchema = v.object({
   inspectionError: v.nullable(v.string()),
   stale: SqlBool,
   iconDataUrl: v.optional(v.nullable(v.string()), null),
+  syncEnabled: v.optional(SqlBool, false),
+  syncToolIdsJson: v.optional(v.nullable(v.string()), null),
+  syncReadOnly: v.optional(SqlBool, true),
   createdAt: v.number(),
   updatedAt: v.number(),
 })
@@ -130,9 +133,15 @@ export type McpDiscoveryOutcome = v.InferOutput<typeof McpDiscoveryOutcomeSchema
 
 /** Result of `AgentService.mcpAuth({ operation: 'complete' })`. */
 export const McpOAuthCompleteSchema = v.variant('status', [
-  v.object({ status: v.literal('denied') }),
+  v.object({
+    status: v.literal('denied'),
+    transactionId: Uuid,
+    serverId: Uuid,
+  }),
   v.object({
     status: v.literal('completed'),
+    transactionId: Uuid,
+    serverId: Uuid,
     requestId: v.nullable(v.string()),
     credentialId: Uuid,
     expiryKnown: v.boolean(),
@@ -209,12 +218,21 @@ export const McpServerSummarySchema = v.object({
 
 export type McpServerSummary = v.InferOutput<typeof McpServerSummarySchema>
 
+/** Outcome of callback-side tool synchronization for non-chat OAuth flows. */
+export const McpSyncOutcomeSchema = v.picklist(['synced', 'partial', 'failed'])
+
+export type McpSyncOutcome = v.InferOutput<typeof McpSyncOutcomeSchema>
+
 /** Result of synchronizing an MCP server's discovered tools across all active working agents. */
 export const McpSyncResultSchema = v.object({
   server: McpServerSchema,
   tools: v.array(McpToolSchema),
   enabledToolIds: v.array(Uuid),
   assignedAgents: v.number(),
+  committedAgents: v.number(),
+  appliedAgents: v.number(),
+  pendingAgents: v.number(),
+  failedAgents: v.number(),
   readOnly: v.boolean(),
 })
 
@@ -229,6 +247,19 @@ export interface McpAgentAssignmentSummary {
   readOnly: boolean
   toolIds: string[]
   modelNames: string[]
+}
+
+const McpToolIdsArraySchema = v.array(Uuid)
+
+/** Safely parse a server's stored `syncToolIdsJson` JSON array. */
+export function parseMcpSyncToolIds(json: string | null): string[] | undefined {
+  if (json === null) return undefined
+  try {
+    const parsed = v.safeParse(McpToolIdsArraySchema, JSON.parse(json))
+    return parsed.success ? parsed.output : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** Fixed closed-set outcomes shown on `/auth/mcp/result`; never carries external text. */
@@ -250,13 +281,23 @@ const McpCallbackOutcomeSchema = v.picklist(MCP_CALLBACK_OUTCOMES)
 /** Parse `/auth/mcp/result` query params strictly against closed outcome enums. */
 export function parseMcpCallbackResult(searchParams: Pick<URLSearchParams, 'get'>): {
   outcome: McpCallbackOutcome
+  transactionId?: string
   discovery?: McpDiscoveryOutcome
+  sync?: McpSyncOutcome
 } {
   const parsedOutcome = v.safeParse(McpCallbackOutcomeSchema, searchParams.get('outcome'))
   const outcome = parsedOutcome.success ? parsedOutcome.output : 'failed'
-  if (outcome !== 'completed') return { outcome }
+  const parsedTx = v.safeParse(Uuid, searchParams.get('tx'))
+  const transactionId = parsedTx.success ? parsedTx.output : undefined
+  if (outcome !== 'completed') return { outcome, ...(transactionId ? { transactionId } : {}) }
   const parsedDiscovery = v.safeParse(McpDiscoveryOutcomeSchema, searchParams.get('discovery'))
-  return parsedDiscovery.success ? { outcome, discovery: parsedDiscovery.output } : { outcome }
+  const parsedSync = v.safeParse(McpSyncOutcomeSchema, searchParams.get('sync'))
+  return {
+    outcome,
+    ...(transactionId ? { transactionId } : {}),
+    ...(parsedDiscovery.success ? { discovery: parsedDiscovery.output } : {}),
+    ...(parsedSync.success ? { sync: parsedSync.output } : {}),
+  }
 }
 
 /** Safely extract the external description string from a reviewed `definitionJson` payload. */
@@ -282,8 +323,10 @@ export const MCP_OAUTH_BROADCAST_CHANNEL = 'kodama:mcp-oauth'
 
 export const McpOAuthBroadcastSchema = v.object({
   type: v.literal('kodama:mcp-oauth-result'),
+  transactionId: Uuid,
   outcome: McpCallbackOutcomeSchema,
   discovery: v.optional(McpDiscoveryOutcomeSchema),
+  sync: v.optional(McpSyncOutcomeSchema),
 })
 
 export type McpOAuthBroadcast = v.InferOutput<typeof McpOAuthBroadcastSchema>
@@ -410,6 +453,13 @@ export const MCP_DISCOVERY_OUTCOME_WORDS: Record<McpDiscoveryOutcome, string> = 
     '認証情報の保存は完了しましたが、チャット依頼のツール一覧取得は保留中です。バックグラウンドで再試行されるか、下の設定画面から手動で取得できます。',
   failed:
     '認証情報の保存は完了しましたが、チャット依頼のツール一覧取得は完了できませんでした。設定画面からツール一覧の取得をお試しください。',
+}
+
+export const MCP_SYNC_OUTCOME_WORDS: Record<Exclude<McpSyncOutcome, 'synced'>, string> = {
+  partial:
+    '認証情報の保存と一部のエージェントへの同期は完了しましたが、一部のエージェントへの反映に失敗しました。MCP 設定画面で状態を確認し、必要に応じて再同期してください。',
+  failed:
+    '認証情報の保存は完了しましたが、ツール一覧の取得またはエージェントへの同期を完了できませんでした。MCP 設定画面から再試行してください。',
 }
 
 const MCP_ERROR_WORDS: Record<string, string> = {

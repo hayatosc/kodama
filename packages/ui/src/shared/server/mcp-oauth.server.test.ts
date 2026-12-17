@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 import {
-  consumeMcpPendingServerCookie,
   ensureMcpBrowserNonce,
   handleMcpOAuthCallback,
   isPublicMcpMetadataRequest,
   readMcpBrowserNonce,
   requireSameOrigin,
-  setMcpPendingServerCookie,
 } from './mcp-oauth.server.js'
 import type { Cookies } from '@sveltejs/kit'
 
 const NONCE = 'a'.repeat(43)
 const STATE = 'b'.repeat(43)
+const TX_ID = '019abf00-0000-7000-8000-000000000010'
+const SERVER_ID = '019abf00-0000-7000-8000-000000000015'
 const CREDENTIAL_ID = '019abf00-0000-7000-8000-000000000020'
 const REQUEST_ID = '019abf00-0000-7000-8000-000000000030'
 
@@ -130,17 +130,21 @@ describe('handleMcpOAuthCallback', () => {
   it('forwards exact iss without substituting one and returns closed result with no-store headers', async () => {
     const complete = vi.fn(async () => ({
       status: 'completed',
+      transactionId: TX_ID,
+      serverId: SERVER_ID,
       requestId: REQUEST_ID,
       credentialId: CREDENTIAL_ID,
       expiryKnown: true,
       discovery: 'discovered',
     }))
+    const sync = vi.fn()
     const result = await handleMcpOAuthCallback({
       url: new URL(
         `https://kodama.example.com/auth/mcp/callback?code=auth-code&state=${STATE}&iss=${encodeURIComponent('https://auth.example.com')}`,
       ),
       browserNonce: NONCE,
       complete,
+      sync,
     })
     expect(complete).toHaveBeenCalledWith({
       operation: 'complete',
@@ -149,9 +153,10 @@ describe('handleMcpOAuthCallback', () => {
       code: 'auth-code',
       issuer: 'https://auth.example.com',
     })
+    expect(sync).not.toHaveBeenCalled()
     expect(result).toEqual({
-      search: '?outcome=completed&discovery=discovered',
-      location: '/auth/mcp/result?outcome=completed&discovery=discovered',
+      search: `?outcome=completed&tx=${TX_ID}&discovery=discovered`,
+      location: `/auth/mcp/result?outcome=completed&tx=${TX_ID}&discovery=discovered`,
       headers: {
         'cache-control': 'no-store',
         'referrer-policy': 'no-referrer',
@@ -179,13 +184,19 @@ describe('handleMcpOAuthCallback', () => {
   })
 
   it('handles denied callbacks and maps coded errors without leaking secrets', async () => {
-    const complete = vi.fn(async () => ({ status: 'denied' }))
+    const complete = vi.fn(async () => ({
+      status: 'denied',
+      transactionId: TX_ID,
+      serverId: SERVER_ID,
+    }))
+    const sync = vi.fn()
     const denied = await handleMcpOAuthCallback({
       url: new URL(
         `https://kodama.example.com/auth/mcp/callback?error=access_denied&state=${STATE}`,
       ),
       browserNonce: NONCE,
       complete,
+      sync,
     })
     expect(complete).toHaveBeenCalledWith({
       operation: 'complete',
@@ -193,7 +204,8 @@ describe('handleMcpOAuthCallback', () => {
       browserNonce: NONCE,
       denied: true,
     })
-    expect(denied.location).toBe('/auth/mcp/result?outcome=denied')
+    expect(sync).not.toHaveBeenCalled()
+    expect(denied.location).toBe(`/auth/mcp/result?outcome=denied&tx=${TX_ID}`)
 
     for (const [errCode, outcome] of [
       ['mcp_auth_callback_invalid', 'invalid_callback'],
@@ -208,9 +220,11 @@ describe('handleMcpOAuthCallback', () => {
         complete: async () => {
           throw new Error(errCode)
         },
+        sync,
       })
       expect(res.location).toBe(`/auth/mcp/result?outcome=${outcome}`)
     }
+    expect(sync).not.toHaveBeenCalled()
   })
 
   it('rejects missing cookie, duplicate parameters, or conflicting error+code before calling complete', async () => {
@@ -236,15 +250,47 @@ describe('handleMcpOAuthCallback', () => {
     expect(missingCookie.location).toBe('/auth/mcp/result?outcome=invalid_callback')
     expect(complete).not.toHaveBeenCalled()
   })
-})
 
-describe('pending server cookie', () => {
-  it('persists and consumes a valid UUID server ID cleanly', () => {
-    const { cookies } = mockCookies()
-    const serverId = '019abf00-0000-7000-8000-000000000010'
-    const url = new URL('https://kodama.example.com/settings')
-    setMcpPendingServerCookie(cookies, serverId, url, false)
-    expect(consumeMcpPendingServerCookie(cookies, url, false)).toBe(serverId)
-    expect(consumeMcpPendingServerCookie(cookies, url, false)).toBeUndefined()
+  it('runs sync with verified serverId for standalone OAuth and records partial or failed sync outcomes', async () => {
+    const complete = vi.fn(async () => ({
+      status: 'completed',
+      transactionId: TX_ID,
+      serverId: SERVER_ID,
+      requestId: null,
+      credentialId: CREDENTIAL_ID,
+      expiryKnown: true,
+    }))
+    const syncSynced = vi.fn(async () => 'synced' as const)
+    const ok = await handleMcpOAuthCallback({
+      url: new URL(`https://kodama.example.com/auth/mcp/callback?code=c&state=${STATE}`),
+      browserNonce: NONCE,
+      complete,
+      sync: syncSynced,
+    })
+    expect(syncSynced).toHaveBeenCalledWith({
+      serverId: SERVER_ID,
+      credentialId: CREDENTIAL_ID,
+    })
+    expect(ok.location).toBe(`/auth/mcp/result?outcome=completed&tx=${TX_ID}&sync=synced`)
+
+    const syncPartial = vi.fn(async () => 'partial' as const)
+    const partial = await handleMcpOAuthCallback({
+      url: new URL(`https://kodama.example.com/auth/mcp/callback?code=c&state=${STATE}`),
+      browserNonce: NONCE,
+      complete,
+      sync: syncPartial,
+    })
+    expect(partial.location).toBe(`/auth/mcp/result?outcome=completed&tx=${TX_ID}&sync=partial`)
+
+    const failingSync = vi.fn(async () => {
+      throw new Error('discover failed')
+    })
+    const failed = await handleMcpOAuthCallback({
+      url: new URL(`https://kodama.example.com/auth/mcp/callback?code=c&state=${STATE}`),
+      browserNonce: NONCE,
+      complete,
+      sync: failingSync,
+    })
+    expect(failed.location).toBe(`/auth/mcp/result?outcome=completed&tx=${TX_ID}&sync=failed`)
   })
 })

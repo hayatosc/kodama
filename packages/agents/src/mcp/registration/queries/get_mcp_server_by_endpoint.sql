@@ -11,6 +11,9 @@ SELECT
   inspection_error AS inspectionError,
   stale,
   icon_data_url AS iconDataUrl,
+  sync_enabled AS syncEnabled,
+  sync_tool_ids_json AS syncToolIdsJson,
+  sync_read_only AS syncReadOnly,
   created_at AS createdAt,
   updated_at AS updatedAt
 FROM mcp_servers

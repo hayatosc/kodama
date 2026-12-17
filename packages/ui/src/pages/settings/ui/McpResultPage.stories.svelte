@@ -23,7 +23,26 @@
     sveltekit_experimental: {
       state: {
         page: {
-          url: new URL('/auth/mcp/result?outcome=completed&discovery=discovered', location.href),
+          url: new URL(
+            '/auth/mcp/result?outcome=completed&discovery=discovered&tx=019abf00-0000-7000-8000-000000000090&sync=synced',
+            location.href,
+          ),
+        },
+      },
+    },
+  }}
+/>
+
+<Story
+  name="Partial sync"
+  parameters={{
+    sveltekit_experimental: {
+      state: {
+        page: {
+          url: new URL(
+            '/auth/mcp/result?outcome=completed&discovery=discovered&tx=019abf00-0000-7000-8000-000000000090&sync=partial',
+            location.href,
+          ),
         },
       },
     },

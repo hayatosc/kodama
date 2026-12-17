@@ -6,6 +6,7 @@
     MCP_CALLBACK_OUTCOME_WORDS,
     MCP_CREDENTIAL_KIND_WORDS,
     MCP_OAUTH_BROADCAST_CHANNEL,
+    MCP_SYNC_OUTCOME_WORDS,
     McpOAuthBroadcastSchema,
     mcpFailureWords,
     type McpClientDocument,
@@ -68,7 +69,8 @@
   let canceling = $state(false)
   let syncing = $state(false)
   let waitingForCallback = $state(false)
-  let popupBlockedUrl: string | undefined = $state()
+  let syncRetryNeeded = $state(false)
+  let syncRetryCredentialId: string | undefined = $state()
   let startError: string | undefined = $state()
   let pending: McpOAuthStart | undefined = $state()
 
@@ -95,7 +97,6 @@
 
   let dialogSession = 0
   let wasOpen = false
-  let popupWindow: Window | null = null
 
   const activeCredentials = $derived(credentials.filter((item) => item.status === 'active'))
   const attachCredentialId = $derived(
@@ -103,6 +104,14 @@
       ? selectedAttachId
       : (activeCredentials[0]?.credentialId ?? ''),
   )
+
+  function isCurrentSession(session: number, expectedServerId?: string): boolean {
+    if (session !== dialogSession || !open) return false
+    if (expectedServerId !== undefined && activeServer?.serverId !== expectedServerId) {
+      return false
+    }
+    return true
+  }
 
   function resetDialogState(initialServer: McpServer | undefined): void {
     activeServer = initialServer
@@ -113,7 +122,8 @@
     canceling = false
     syncing = false
     waitingForCallback = false
-    popupBlockedUrl = undefined
+    syncRetryNeeded = false
+    syncRetryCredentialId = undefined
     startError = undefined
     pending = undefined
     scopeInput = ''
@@ -132,7 +142,6 @@
     savingBearer = false
     selectedAttachId = ''
     attaching = false
-    popupWindow = null
   }
 
   $effect(() => {
@@ -158,7 +167,6 @@
           issuer: leftoverPending.consent.issuer,
         }).catch(() => undefined)
       }
-      popupWindow = null
       untrack(() => onclose?.())
     }
   })
@@ -178,23 +186,26 @@
     }
   })
 
-  async function startOAuth(serverId: string, session = dialogSession): Promise<void> {
-    if (starting) return
+  async function startOAuth(targetServerId: string, session = dialogSession): Promise<void> {
+    if (starting || !isCurrentSession(session, targetServerId)) return
+    const targetRequestId = requestId
     starting = true
     startError = undefined
-    popupBlockedUrl = undefined
+    syncRetryNeeded = false
+    syncRetryCredentialId = undefined
     try {
       const started = await beginMcpOAuth({
-        serverId,
+        serverId: targetServerId,
         issuer: issuerInput.trim() || undefined,
         scope: scopeInput.trim() || undefined,
         initialTokenId: initialTokenIdInput.trim() || undefined,
-        requestId,
+        requestId: targetRequestId,
       })
-      if (session !== dialogSession) return
+      if (!isCurrentSession(session, targetServerId)) return
       pending = started
+      waitingForCallback = false
     } catch (error) {
-      if (session !== dialogSession) return
+      if (!isCurrentSession(session, targetServerId)) return
       startError = mcpFailureWords(reasonOf(error))
       toastMcpFailure(
         {
@@ -211,19 +222,24 @@
   async function submitNewServer(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (creating) return
+    const session = dialogSession
+    const name = newName.trim()
+    const endpoint = newEndpoint.trim()
     creating = true
     startError = undefined
+    syncRetryNeeded = false
+    syncRetryCredentialId = undefined
     try {
-      const created = await addMcpServer({
-        name: newName.trim(),
-        endpoint: newEndpoint.trim(),
-      })
+      const created = await addMcpServer({ name, endpoint })
+      if (session !== dialogSession || !open || activeServer) return
       activeServer = created
       await mcpCatalogReads.refresh()
+      if (!isCurrentSession(session, created.serverId)) return
       if (clientMetadata !== null) {
-        await startOAuth(created.serverId)
+        await startOAuth(created.serverId, session)
       }
     } catch (error) {
+      if (!isCurrentSession(session)) return
       startError = mcpFailureWords(reasonOf(error))
       toastMcpFailure(
         {
@@ -233,7 +249,7 @@
         error,
       )
     } finally {
-      creating = false
+      if (session === dialogSession) creating = false
     }
   }
 
@@ -244,32 +260,71 @@
     const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2))
     const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2))
     const features = `popup=yes,width=${width},height=${height},left=${left},top=${top}`
-    const opened = window.open(pending.authorizationUrl, 'kodama_mcp_oauth', features)
-    if (opened) {
-      event.preventDefault()
-      opened.focus()
-      popupWindow = opened
-      waitingForCallback = true
-      popupBlockedUrl = undefined
-    } else {
-      waitingForCallback = true
-      popupBlockedUrl = pending.authorizationUrl
-    }
+    // `noopener,noreferrer` makes window.open return null even on success, so popup blocking
+    // cannot be probed reliably; we keep an explicit same-flow new-tab link while waiting.
+    event.preventDefault()
+    window.open(pending.authorizationUrl, 'kodama_mcp_oauth', `${features},noopener,noreferrer`)
+    waitingForCallback = true
   }
 
-  async function finalizeServerSync(targetServerId: string): Promise<void> {
+  async function finalizeServerSync(
+    targetServerId: string,
+    credentialId?: string,
+    session = dialogSession,
+  ): Promise<void> {
+    if (!isCurrentSession(session, targetServerId)) return
     syncing = true
+    syncRetryNeeded = false
+    syncRetryCredentialId = credentialId
     try {
-      const synced = await syncMcpServer({ serverId: targetServerId, discover: true })
+      const synced = await syncMcpServer({
+        serverId: targetServerId,
+        ...(credentialId ? { credentialId } : {}),
+        discover: true,
+        optIn: true,
+      })
+      await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
+      if (!isCurrentSession(session, targetServerId)) return
       activeServer = synced.server
-      await Promise.all([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
+
+      if (synced.failedAgents > 0) {
+        if (synced.committedAgents === 0) {
+          syncRetryNeeded = true
+          startError = MCP_SYNC_OUTCOME_WORDS.failed
+          toast('認証後のツール同期を完了できませんでした', {
+            description: MCP_SYNC_OUTCOME_WORDS.failed,
+            variant: 'destructive',
+            duration: 6000,
+          })
+          return
+        }
+        open = false
+        toast(
+          `「${synced.server.name}」を接続しましたが、${synced.failedAgents} 件のエージェントへの同期に失敗しました`,
+          { variant: 'destructive', duration: 6000 },
+        )
+        await onconnected?.(targetServerId)
+        return
+      }
+
+      syncRetryCredentialId = undefined
       open = false
-      toast(
-        `「${synced.server.name}」を接続し、${synced.tools.length} 件のツールを ${synced.assignedAgents} 件のエージェントへ同期しました`,
-        { variant: 'success', duration: 4000 },
-      )
+      if (synced.pendingAgents > 0) {
+        toast(
+          `「${synced.server.name}」を接続し、${synced.committedAgents} 件のエージェントへ保存しました（${synced.pendingAgents} 件は反映待ち）`,
+          { variant: 'success', duration: 4000 },
+        )
+      } else {
+        toast(
+          `「${synced.server.name}」を接続し、${synced.tools.length} 件のツールを ${synced.assignedAgents} 件のエージェントへ同期しました`,
+          { variant: 'success', duration: 4000 },
+        )
+      }
       await onconnected?.(targetServerId)
     } catch (error) {
+      await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
+      if (!isCurrentSession(session, targetServerId)) return
+      syncRetryNeeded = true
       startError = mcpFailureWords(reasonOf(error))
       toastMcpFailure(
         {
@@ -279,28 +334,65 @@
         error,
       )
     } finally {
-      syncing = false
+      if (session === dialogSession) syncing = false
     }
   }
 
   async function handleOAuthBroadcast(message: McpOAuthBroadcast): Promise<void> {
-    if (!open || !pending) return
-    const targetServerId = pending.consent.serverId
+    const session = dialogSession
+    const currentPending = pending
+    const targetRequestId = requestId
+    if (!open || !currentPending || message.transactionId !== currentPending.transactionId) return
+    const targetServerId = currentPending.consent.serverId
+    if (!isCurrentSession(session, targetServerId)) return
+
     pending = undefined
     waitingForCallback = false
-    popupBlockedUrl = undefined
-    popupWindow = null
 
     if (message.outcome === 'completed') {
-      if (requestId) {
-        await Promise.all([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
+      await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
+      if (!isCurrentSession(session, targetServerId)) return
+
+      if (targetRequestId) {
         open = false
         toast('OAuth 認可が完了しました', { variant: 'success', duration: 4000 })
-        await onattached?.(message.discovery ?? 'discovered')
+        if (message.discovery) await onattached?.(message.discovery)
         await onconnected?.(targetServerId)
         return
       }
-      await finalizeServerSync(targetServerId)
+
+      if (message.sync === 'synced') {
+        open = false
+        toast('OAuth 認可とツール同期が完了しました', { variant: 'success', duration: 4000 })
+        await onconnected?.(targetServerId)
+        return
+      }
+
+      if (message.sync === 'partial') {
+        open = false
+        toast('OAuth 認可は完了しましたが、一部のエージェントへの同期に失敗しました', {
+          description: MCP_SYNC_OUTCOME_WORDS.partial,
+          variant: 'destructive',
+          duration: 6000,
+        })
+        await onconnected?.(targetServerId)
+        return
+      }
+
+      if (message.sync === 'failed') {
+        syncRetryNeeded = true
+        syncRetryCredentialId = undefined
+        startError = MCP_SYNC_OUTCOME_WORDS.failed
+        toast('認証後のツール同期を完了できませんでした', {
+          description: MCP_SYNC_OUTCOME_WORDS.failed,
+          variant: 'destructive',
+          duration: 6000,
+        })
+        await onconnected?.(targetServerId)
+        return
+      }
+
+      await finalizeServerSync(targetServerId, undefined, session)
       return
     }
 
@@ -315,11 +407,12 @@
 
   async function cancelCurrentFlow(): Promise<void> {
     if (canceling || syncing) return
-    if (popupWindow && !popupWindow.closed) popupWindow.close()
+    const session = dialogSession
     if (!pending) {
       open = false
       return
     }
+    const targetServerId = pending.consent.serverId
     canceling = true
     const currentPending = pending
     pending = undefined
@@ -328,9 +421,11 @@
         authorizationUrl: currentPending.authorizationUrl,
         issuer: currentPending.consent.issuer,
       })
+      if (!isCurrentSession(session, targetServerId)) return
       open = false
       toast('OAuth 認可をキャンセルしました')
     } catch (error) {
+      if (!isCurrentSession(session, targetServerId)) return
       toastMcpFailure(
         {
           refused: 'OAuth 認可のキャンセル記録に失敗しました',
@@ -339,27 +434,37 @@
         error,
       )
     } finally {
-      canceling = false
-      open = false
+      if (session === dialogSession) {
+        canceling = false
+        open = false
+      }
     }
   }
 
   async function submitPreregisteredClient(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (!activeServer || savingClient) return
+    const session = dialogSession
+    const targetServerId = activeServer.serverId
+    const issuer = clientIssuer.trim()
+    const id = clientId.trim()
+    const method = clientMethod
+    const secret = method === 'none' ? undefined : clientSecret
     savingClient = true
     try {
       await configureMcpClient({
-        serverId: activeServer.serverId,
-        issuer: clientIssuer.trim(),
-        clientId: clientId.trim(),
-        method: clientMethod,
-        secret: clientMethod === 'none' ? undefined : clientSecret,
+        serverId: targetServerId,
+        issuer,
+        clientId: id,
+        method,
+        secret,
       })
+      if (!isCurrentSession(session, targetServerId)) return
       clientSecret = ''
       toast('事前登録 OAuth クライアントを保存しました', { variant: 'success', duration: 4000 })
-      await startOAuth(activeServer.serverId)
+      await startOAuth(targetServerId, session)
     } catch (error) {
+      if (!isCurrentSession(session, targetServerId)) return
       toastMcpFailure(
         {
           refused: '事前登録クライアントを保存できませんでした',
@@ -368,26 +473,33 @@
         error,
       )
     } finally {
-      savingClient = false
+      if (session === dialogSession) savingClient = false
     }
   }
 
   async function submitInitialToken(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (!activeServer || savingInitialToken) return
+    const session = dialogSession
+    const targetServerId = activeServer.serverId
+    const issuer = initIssuer.trim()
+    const registrationEndpoint = initRegEndpoint.trim()
+    const secret = initSecret
     savingInitialToken = true
     try {
       const saved = await saveMcpInitialToken({
-        serverId: activeServer.serverId,
-        issuer: initIssuer.trim(),
-        registrationEndpoint: initRegEndpoint.trim(),
-        secret: initSecret,
+        serverId: targetServerId,
+        issuer,
+        registrationEndpoint,
+        secret,
       })
+      if (!isCurrentSession(session, targetServerId)) return
       initSecret = ''
       initialTokenIdInput = saved.credentialId
       toast('初期登録トークンを保存しました', { variant: 'success', duration: 4000 })
-      await startOAuth(activeServer.serverId)
+      await startOAuth(targetServerId, session)
     } catch (error) {
+      if (!isCurrentSession(session, targetServerId)) return
       toastMcpFailure(
         {
           refused: '初期登録トークンを保存できませんでした',
@@ -396,32 +508,45 @@
         error,
       )
     } finally {
-      savingInitialToken = false
+      if (session === dialogSession) savingInitialToken = false
     }
   }
 
   async function submitBearer(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (!activeServer || savingBearer) return
+    const session = dialogSession
+    const targetServerId = activeServer.serverId
+    const targetRequestId = requestId
+    const secret = bearerSecret
     savingBearer = true
     try {
-      await saveMcpBearer({
-        serverId: activeServer.serverId,
-        secret: bearerSecret,
+      const saved = await saveMcpBearer({
+        serverId: targetServerId,
+        secret,
       })
+      if (!isCurrentSession(session, targetServerId)) return
       bearerSecret = ''
-      if (requestId) {
-        await Promise.all([
+      if (targetRequestId) {
+        // Bind the new credential to the chat request so discovery resumes for that request.
+        const attached = await attachMcpCredential({
+          requestId: targetRequestId,
+          credentialId: saved.credentialId,
+        })
+        await Promise.allSettled([
           mcpCatalogReads.refresh(),
-          mcpDetailReads.refresh(activeServer.serverId),
+          mcpDetailReads.refresh(targetServerId),
         ])
+        if (!isCurrentSession(session, targetServerId)) return
         open = false
         toast('Bearer トークンを登録しました', { variant: 'success', duration: 4000 })
-        await onconnected?.(activeServer.serverId)
+        await onattached?.(attached.discovery)
+        await onconnected?.(targetServerId)
         return
       }
-      await finalizeServerSync(activeServer.serverId)
+      await finalizeServerSync(targetServerId, saved.credentialId, session)
     } catch (error) {
+      if (!isCurrentSession(session, targetServerId)) return
       toastMcpFailure(
         {
           refused: 'Bearer トークンを登録できませんでした',
@@ -430,24 +555,30 @@
         error,
       )
     } finally {
-      savingBearer = false
+      if (session === dialogSession) savingBearer = false
     }
   }
 
   async function attachExisting(): Promise<void> {
     if (!requestId || !attachCredentialId || !activeServer || attaching) return
+    const session = dialogSession
+    const targetServerId = activeServer.serverId
+    const targetRequestId = requestId
+    const targetCredentialId = attachCredentialId
     attaching = true
     try {
       const attached = await attachMcpCredential({
-        requestId,
-        credentialId: attachCredentialId,
+        requestId: targetRequestId,
+        credentialId: targetCredentialId,
       })
-      await Promise.all([mcpCatalogReads.refresh(), mcpDetailReads.refresh(activeServer.serverId)])
+      await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
+      if (!isCurrentSession(session, targetServerId)) return
       open = false
       toast('認証情報をチャット依頼に紐付けました', { variant: 'success', duration: 4000 })
       await onattached?.(attached.discovery)
-      await onconnected?.(activeServer.serverId)
+      await onconnected?.(targetServerId)
     } catch (error) {
+      if (!isCurrentSession(session, targetServerId)) return
       toastMcpFailure(
         {
           refused: '既存の認証情報を紐付けられませんでした',
@@ -456,7 +587,7 @@
         error,
       )
     } finally {
-      attaching = false
+      if (session === dialogSession) attaching = false
     }
   }
 </script>
@@ -489,9 +620,26 @@
     <div class="flex flex-col gap-4">
       {#if startError}
         <Callout.Root variant="destructive">
-          <Callout.Title>接続の準備を完了できませんでした</Callout.Title>
+          <Callout.Title>
+            {syncRetryNeeded
+              ? 'ツール同期を完了できませんでした'
+              : '接続の準備を完了できませんでした'}
+          </Callout.Title>
           <Callout.Description>{startError}</Callout.Description>
         </Callout.Root>
+        {#if syncRetryNeeded && activeServer && !requestId}
+          <div>
+            <Button
+              type="button"
+              disabled={syncing}
+              onclick={() =>
+                activeServer &&
+                void finalizeServerSync(activeServer.serverId, syncRetryCredentialId)}
+            >
+              {syncing ? '同期中…' : 'ツールを再同期'}
+            </Button>
+          </div>
+        {/if}
       {/if}
 
       {#if !activeServer}
@@ -589,13 +737,10 @@
             <dd>{formatTime(pending.expiresAt)}</dd>
           </dl>
 
-          {#if popupBlockedUrl}
-            <Callout.Root>
-              <Callout.Title>ポップアップがブロックされました</Callout.Title>
-              <Callout.Description>
-                ブラウザでポップアップが許可されていない場合は、下のリンクから新しいタブで認可ページを開いてください。
-              </Callout.Description>
-            </Callout.Root>
+          {#if waitingForCallback}
+            <p class="text-xs text-muted-foreground">
+              ポップアップが開かない場合は、右側の「新しいタブで開く」から認可画面を開いてください。
+            </p>
           {/if}
 
           <div class="flex flex-wrap items-center gap-2 pt-1">
@@ -609,13 +754,24 @@
             >
               {waitingForCallback ? '認可ページをもう一度開く' : '認可サーバーへ進む'}
             </a>
-            <!-- eslint-enable svelte/no-navigation-without-resolve -->
             {#if waitingForCallback}
+              <a
+                href={pending.authorizationUrl}
+                target="_blank"
+                rel="external noopener noreferrer"
+                class={buttonVariants({ variant: 'secondary' })}
+              >
+                新しいタブで開く
+              </a>
+            {/if}
+            <!-- eslint-enable svelte/no-navigation-without-resolve -->
+            {#if waitingForCallback && !requestId}
               <Button
                 type="button"
                 variant="secondary"
                 disabled={syncing}
-                onclick={() => activeServer && void finalizeServerSync(activeServer.serverId)}
+                onclick={() =>
+                  activeServer && void finalizeServerSync(activeServer.serverId, undefined)}
               >
                 状態を更新して同期
               </Button>
@@ -835,7 +991,11 @@
                 variant="secondary"
                 disabled={savingBearer || bearerSecret.trim().length === 0}
               >
-                {savingBearer ? '登録中…' : 'Bearer を登録して同期'}
+                {savingBearer
+                  ? '登録中…'
+                  : requestId
+                    ? 'Bearer を登録して再開'
+                    : 'Bearer を登録して同期'}
               </Button>
             </form>
           </div>

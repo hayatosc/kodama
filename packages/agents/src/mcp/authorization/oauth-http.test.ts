@@ -5,6 +5,7 @@ import {
   mcpClientAuthentication,
   registerMcpOAuthClient,
   mcpOAuthEndpoint,
+  mcpUiOrigin,
 } from './oauth-http.ts'
 
 const issuer = 'https://identity.example.com/tenant'
@@ -95,6 +96,13 @@ it.each([
   'https://identity.example.com/token?tenant=one#fragment',
 ])('rejects unsafe OAuth endpoint %s even with a query', (url) => {
   expect(() => mcpOAuthEndpoint(url)).toThrow()
+})
+
+it('maps unset or invalid UI origin to mcp_ui_origin_invalid', () => {
+  for (const invalid of ['', 'not-a-url', 'http://localhost:5173', 'https://ui.example.com/sub']) {
+    expect(() => mcpUiOrigin(invalid)).toThrow('mcp_ui_origin_invalid')
+  }
+  expect(mcpUiOrigin('https://ui.example.com/')).toBe('https://ui.example.com')
 })
 
 it('encodes Basic client credentials and keeps POST secrets out of headers and URLs', () => {

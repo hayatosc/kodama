@@ -1867,6 +1867,8 @@ describe('MCP OAuth transactions', () => {
     expect(tx.status).toBe('completed')
     expect(result).toEqual({
       status: 'completed',
+      transactionId: started.transactionId,
+      serverId: server.serverId,
       credentialId: tx.credentialId,
       requestId: null,
       expiryKnown: true,
@@ -2002,7 +2004,11 @@ describe('MCP OAuth transactions', () => {
         denied: true,
         issuer,
       }),
-    ).toEqual({ status: 'denied' })
+    ).toEqual({
+      status: 'denied',
+      transactionId: started.transactionId,
+      serverId: server.serverId,
+    })
     expect(tokenCalls(fetcher.mock.calls)).toHaveLength(0)
   })
 

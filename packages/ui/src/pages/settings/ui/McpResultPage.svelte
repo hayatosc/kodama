@@ -8,6 +8,7 @@
     MCP_CALLBACK_OUTCOME_WORDS,
     MCP_DISCOVERY_OUTCOME_WORDS,
     MCP_OAUTH_BROADCAST_CHANNEL,
+    MCP_SYNC_OUTCOME_WORDS,
     parseMcpCallbackResult,
     type McpOAuthBroadcast,
   } from '#shared/lib/mcp.js'
@@ -21,11 +22,15 @@
   const copy = $derived(MCP_CALLBACK_OUTCOME_WORDS[parsed.outcome])
 
   $effect(() => {
-    if (typeof BroadcastChannel === 'undefined') return
+    // Require a verified callback transaction ID so arbitrary visits to /auth/mcp/result never
+    // trigger broadcasts or advance an unrelated open connect dialog.
+    if (typeof BroadcastChannel === 'undefined' || !parsed.transactionId) return
     const payload: McpOAuthBroadcast = {
       type: 'kodama:mcp-oauth-result',
+      transactionId: parsed.transactionId,
       outcome: parsed.outcome,
       ...(parsed.discovery ? { discovery: parsed.discovery } : {}),
+      ...(parsed.sync ? { sync: parsed.sync } : {}),
     }
     const channel = new BroadcastChannel(MCP_OAUTH_BROADCAST_CHANNEL)
     channel.postMessage(payload)
@@ -72,6 +77,12 @@
         <Callout.Root variant={parsed.discovery === 'failed' ? 'destructive' : 'live'}>
           <Callout.Title>チャットからのツール取得</Callout.Title>
           <Callout.Description>{MCP_DISCOVERY_OUTCOME_WORDS[parsed.discovery]}</Callout.Description>
+        </Callout.Root>
+      {/if}
+      {#if parsed.sync && parsed.sync !== 'synced'}
+        <Callout.Root variant={parsed.sync === 'failed' ? 'destructive' : 'running'}>
+          <Callout.Title>ツール同期の状態</Callout.Title>
+          <Callout.Description>{MCP_SYNC_OUTCOME_WORDS[parsed.sync]}</Callout.Description>
         </Callout.Root>
       {/if}
       <div class="flex flex-wrap gap-2">

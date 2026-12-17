@@ -18,6 +18,7 @@ import { resolveMcpServerIcon } from '../connection/icon.ts'
 import { closeMcpSession, listMcpTools, openMcpSession } from '../connection/transport.ts'
 import type { McpAuthorization } from '../connection/transport.ts'
 import {
+  commitMcpAgentVersionStatement,
   commitMcpAssignStatement,
   commitMcpServerRevisionStatement,
   commitMcpServerStateStatement,
@@ -413,4 +414,53 @@ export async function disableMcp(call: ManagementCall, serverId: string) {
   ])
   await notifyMcpAssignments(call, serverId)
   return { serverId, enabled: false }
+}
+
+/** Remove the live reference before push; the old applied version is already unable to send. */
+export async function unassignMcp(call: ManagementCall, agentId: string, serverId: string) {
+  const agent = await findWorkingAgent(call.db, agentId)
+  if (!agent) throw new Error('mcp_agent_unavailable')
+  const previous = await versionRow(call.db, agentId, agent.currentVersion)
+  if (!previous) throw new Error('mcp_agent_config_missing')
+  const settings = parseSettings(call.models, JSON.parse(previous.settingsJson))
+  const removed = (settings.mcp ?? []).filter((tool) => tool.serverId === serverId)
+  const names = new Set(removed.map((tool) => tool.modelName))
+  const nextToolPolicy: Record<string, 'allow' | 'ask' | 'auto' | 'deny'> = {}
+  for (const [toolName, policy] of Object.entries(settings.toolPolicy ?? {})) {
+    if (!names.has(toolName)) nextToolPolicy[toolName] = policy
+  }
+  const updated = parseSettings(call.models, {
+    ...settings,
+    mcp: (settings.mcp ?? []).filter((tool) => tool.serverId !== serverId),
+    tools: settings.tools.filter((tool) => !names.has(tool)),
+    toolPolicy: Object.keys(nextToolPolicy).length > 0 ? nextToolPolicy : undefined,
+  })
+  await runBatch(call.db, [
+    commitMcpAgentVersionStatement(call.db, {
+      operationId: uuidv7(),
+      agentId,
+      currentVersion: agent.currentVersion,
+      createdAt: Date.now(),
+    }),
+    ...writeVersionStatements(
+      call.db,
+      { source: call.source, now: call.now, opId: uuidv7() },
+      agentId,
+      agent.currentVersion,
+      updated,
+      { comment: 'Operator removed MCP assignment' },
+    ),
+    deleteMcpAssignmentsByServerStatement(call.db, agentId, serverId),
+    deleteUnassignedMcpGrantsStatement(call.db, agentId, serverId),
+    auditStatement(call.db, {
+      opId: uuidv7(),
+      at: call.now,
+      source: call.source,
+      action: 'mcp.unassign',
+      targetKind: 'agent',
+      targetId: agentId,
+      detail: { serverId, origin: 'rpc' },
+    }),
+  ])
+  return { agentId, version: agent.currentVersion + 1, apply: await pushDesired(call, agentId) }
 }

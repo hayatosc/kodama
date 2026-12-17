@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   isSafeMcpIconDataUrl,
+  MCP_SYNC_OUTCOME_WORDS,
   McpOAuthBroadcastSchema,
   McpOAuthCompleteSchema,
   McpOAuthStartSchema,
@@ -9,23 +10,41 @@ import {
   mcpServerRingClass,
   mcpToolDescription,
   parseMcpCallbackResult,
+  parseMcpSyncToolIds,
 } from './mcp.js'
 
 const ID = '019abf00-0000-7000-8000-000000000010'
 const CRED = '019abf00-0000-7000-8000-000000000020'
 
 describe('parseMcpCallbackResult', () => {
-  it('accepts closed-set outcomes and discovery states', () => {
+  it('accepts closed-set outcomes, discovery states, tx UUIDs, and sync states', () => {
     expect(
-      parseMcpCallbackResult(new URLSearchParams('outcome=completed&discovery=discovered')),
+      parseMcpCallbackResult(
+        new URLSearchParams(`outcome=completed&discovery=discovered&tx=${ID}&sync=synced`),
+      ),
     ).toEqual({
       outcome: 'completed',
       discovery: 'discovered',
+      transactionId: ID,
+      sync: 'synced',
     })
     expect(
-      parseMcpCallbackResult(new URLSearchParams('outcome=denied&discovery=discovered')),
+      parseMcpCallbackResult(
+        new URLSearchParams(`outcome=completed&discovery=discovered&tx=${ID}&sync=partial`),
+      ),
+    ).toEqual({
+      outcome: 'completed',
+      discovery: 'discovered',
+      transactionId: ID,
+      sync: 'partial',
+    })
+    expect(
+      parseMcpCallbackResult(
+        new URLSearchParams(`outcome=denied&discovery=discovered&tx=${ID}&sync=failed`),
+      ),
     ).toEqual({
       outcome: 'denied',
+      transactionId: ID,
     })
   })
 
@@ -83,10 +102,16 @@ describe('MCP RPC schemas', () => {
   })
 
   it('accepts completed and denied OAuth complete variants', () => {
-    const denied = McpOAuthCompleteSchema['~standard'].validate({ status: 'denied' })
+    const denied = McpOAuthCompleteSchema['~standard'].validate({
+      status: 'denied',
+      transactionId: ID,
+      serverId: ID,
+    })
     expect('value' in denied).toBe(true)
     const completed = McpOAuthCompleteSchema['~standard'].validate({
       status: 'completed',
+      transactionId: ID,
+      serverId: ID,
       requestId: null,
       credentialId: CRED,
       expiryKnown: true,
@@ -97,12 +122,21 @@ describe('MCP RPC schemas', () => {
   it('validates BroadcastChannel completion payloads strictly', () => {
     const valid = McpOAuthBroadcastSchema['~standard'].validate({
       type: 'kodama:mcp-oauth-result',
+      transactionId: ID,
+      outcome: 'completed',
+      discovery: 'discovered',
+      sync: 'synced',
+    })
+    expect('value' in valid).toBe(true)
+    const missingTx = McpOAuthBroadcastSchema['~standard'].validate({
+      type: 'kodama:mcp-oauth-result',
       outcome: 'completed',
       discovery: 'discovered',
     })
-    expect('value' in valid).toBe(true)
+    expect('issues' in missingTx && Boolean(missingTx.issues)).toBe(true)
     const invalid = McpOAuthBroadcastSchema['~standard'].validate({
       type: 'kodama:mcp-oauth-result',
+      transactionId: ID,
       outcome: 'unknown',
     })
     expect('issues' in invalid && Boolean(invalid.issues)).toBe(true)
@@ -118,6 +152,17 @@ describe('MCP icon helpers', () => {
     expect(mcpServerInitials('linear', 'https://mcp.linear.app/mcp')).toBe('L')
     expect(mcpServerInitials('', 'https://www.github.com/mcp')).toBe('G')
     expect(mcpServerRingClass('https://mcp.linear.app/mcp')).toMatch(/^border-agent-/)
+  })
+})
+
+describe('parseMcpSyncToolIds and MCP_SYNC_OUTCOME_WORDS', () => {
+  it('distinguishes empty array selections from unset undefined policies', () => {
+    expect(parseMcpSyncToolIds(null)).toBeUndefined()
+    expect(parseMcpSyncToolIds('[]')).toEqual([])
+    expect(parseMcpSyncToolIds(JSON.stringify([ID]))).toEqual([ID])
+    expect(parseMcpSyncToolIds('not-json')).toBeUndefined()
+    expect(MCP_SYNC_OUTCOME_WORDS.partial).toBeTruthy()
+    expect(MCP_SYNC_OUTCOME_WORDS.failed).toBeTruthy()
   })
 })
 

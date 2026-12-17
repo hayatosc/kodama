@@ -440,7 +440,11 @@ export async function completeMcpOAuth(
   if (claimedChanges === 0) throw new Error('mcp_auth_callback_consumed')
   if (input.code === undefined) {
     await eraseMcpSecret(db, transaction.verifierId, now)
-    return { status: 'denied' as const }
+    return {
+      status: 'denied' as const,
+      transactionId: transaction.transactionId,
+      serverId: server.serverId,
+    }
   }
   try {
     const verifier = await mcpSecret(db, kek, server.serverId, transaction.verifierId)
@@ -516,6 +520,8 @@ export async function completeMcpOAuth(
     ])
     return {
       status: 'completed' as const,
+      transactionId: transaction.transactionId,
+      serverId: server.serverId,
       requestId: transaction.requestId,
       credentialId: envelope.credentialId,
       expiryKnown: expiresAt !== null,
@@ -539,6 +545,8 @@ export async function completeMcpOAuth(
       if (completed)
         return {
           status: 'completed' as const,
+          transactionId: completed.transactionId,
+          serverId: completed.serverId,
           requestId: completed.requestId,
           credentialId: completed.credentialId,
           expiryKnown: completed.expiresAt !== null,

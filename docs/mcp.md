@@ -36,11 +36,15 @@ Management operations:
 | `bearer`            | `serverId`, `secret`                                                                   |
 | `assign`            | `serverId`, `credentialId`, `agentId`, `toolIds`, `catalogDigest`, optional `readOnly` |
 | `unassign`          | `serverId`, `agentId`                                                                  |
+| `sync`              | `serverId`; optional `credentialId`, `discover`, `toolIds`, `readOnly`, `optIn`        |
 | `disconnect`        | `serverId`, `credentialId`                                                             |
 
 IDs in these operations are UUIDs, not agent slugs. Inspection errors are recorded separately from
 registration. Input schemas and optional output schemas must have object roots. Unsupported schema
-definitions remain visible for review but cannot be assigned.
+definitions remain visible for review but cannot be assigned. Durable server-level sync opt-in
+(`sync_enabled`), selected tool IDs (`sync_tool_ids_json`), and `sync_read_only` persist in
+`mcp_servers` so `sync`, server re-enablement, and agent creation/activation reconcile consistently
+inside `packages/agents`.
 
 ## CLI
 
@@ -134,14 +138,15 @@ maintains a Secure, HttpOnly, SameSite=Lax browser-binding cookie (with only pub
 metadata document). It calls `AgentService.mcpAuth(input)` over its service binding, without passing
 a user identity:
 
-- `metadata`: return the fixed public client document.
+- `metadata`: return the fixed public client document (`/oauth/mcp-client.json` responds `404` `{ "error": "mcp_ui_origin_unconfigured" }` with `Cache-Control: no-store` when `KODAMA_UI_ORIGIN` fails validation via `mcp_ui_origin_invalid` / `mcp_endpoint_invalid`).
 - `client`: save `serverId`, `client` (issuer, clientId, method, redirectUri,
   registration `preregistered`), and optional secret. Methods are `none`, `client_secret_basic`,
   and `client_secret_post`.
 - `initial-token`: save an operator-supplied DCR `secret`, bound to `serverId`, `issuer`, and `registrationEndpoint`.
 - `begin`: supply `serverId`, server-side `browserNonce`, optional `issuer`, `scope`, `initialTokenId`,
   and chat `requestId`. The result contains a consent summary and authorization URL, not tokens.
-- `complete`: supply the same browser binding, returned `state`, and `code` or `denied: true`.
+- `complete`: supply the same browser binding, returned `state`, and `code` or `denied: true`, and
+  return verified `transactionId` and `serverId` alongside status/request/credential/discovery data.
   Forward the authorization response's `iss` parameter as `issuer`; never substitute the issuer
   from the consent summary. On the shared Web callback, `iss` must exactly match the issuer selected
   at initiation, whether or not its metadata advertises support. A missing or mismatched `iss`
@@ -165,9 +170,17 @@ and `discover`, valid raster server icons (`PNG`, `JPEG`, or `WebP` `<= 64 KiB` 
 `https:` or `data:` `serverInfo.icons` entries with `redirect: 'error'` and magic-byte validation)
 are normalized to canonical base64 data URIs in `mcp_servers.icon_data_url` and cleared if the
 server endpoint changes. The `#settings/mcp` Web UI launches a modal OAuth dialog first, opens the
-external consent page in a centered popup, detects completion over `BroadcastChannel` (`cache: no-store`,
-`Referrer-Policy: no-referrer`), and automatically syncs enabled tools across all active working
-agents. These UI routes and settings screens live in `packages/ui`, not in `packages/agents`.
+external consent page in a `noopener,noreferrer` popup (with a fallback manual link), and verifies
+completion messages over `BroadcastChannel` by exact origin and matching `transactionId` (broadcast
+from `/auth/mcp/result` only when a validated `tx` parameter is present; `cache: no-store`,
+`Referrer-Policy: no-referrer`). On standalone Web OAuth (`requestId === null`), `/auth/mcp/callback`
+runs `sync` (`discover: true, optIn: true`) using the verified `serverId` from `complete` (never a
+mutable cookie) and reports `sync=synced|partial|failed`; chat handoffs (`requestId !== null`) keep
+only initial discovery. Auto-sync across active working agents requires explicit opt-in
+(`sync_enabled = 1`), preserves disabled state on tool-selection updates (`discover: false`), and
+reconciles newly created or activated agents inside `packages/agents` (`AgentService` lifecycle
+methods, scheduled reconciliation, and `createAgentFromChat`). These UI routes and settings screens
+live in `packages/ui`, not in `packages/agents`.
 
 MCP tokens, client secrets, initial registration tokens, and verifiers extend the existing encrypted
 vault under a separate MCP purpose. They never enter provider credential references. Refresh uses

@@ -53,16 +53,50 @@
   let syncingSelection = $state(false)
   let disconnectingId: string | undefined = $state()
 
+  // Metadata and tool drafts are tracked separately so saving or toggling one never discards
+  // unsaved edits in the other section.
+  let loadedServerId = ''
+  let baseMeta = { name: '', endpoint: '' }
+  let baseTools = { ids: '', write: false }
+
+  function sortedToolIds(ids: readonly string[]): string {
+    return [...ids].sort().join(',')
+  }
+
   $effect(() => {
     const data = detail.current
     if (!data) return
-    const sig = `${data.server.serverId}:${data.server.updatedAt}:${data.enabledToolIds.join(',')}:${String(data.readOnly)}`
+    const nextToolKey = sortedToolIds(data.enabledToolIds)
+    const sig = `${data.server.serverId}:${data.server.updatedAt}:${data.server.name}:${data.server.endpoint}:${nextToolKey}:${String(data.readOnly)}`
     if (sig === syncedSignature) return
     syncedSignature = sig
-    editName = data.server.name
-    editEndpoint = data.server.endpoint
-    selectedToolIds = [...data.enabledToolIds]
-    allowWrite = !data.readOnly
+
+    if (data.server.serverId !== loadedServerId) {
+      loadedServerId = data.server.serverId
+      connectOpen = false
+      baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
+      editName = data.server.name
+      editEndpoint = data.server.endpoint
+      baseTools = { ids: nextToolKey, write: !data.readOnly }
+      selectedToolIds = [...data.enabledToolIds]
+      allowWrite = !data.readOnly
+      return
+    }
+
+    const metaClean = editName === baseMeta.name && editEndpoint === baseMeta.endpoint
+    baseMeta = { name: data.server.name, endpoint: data.server.endpoint }
+    if (metaClean) {
+      editName = data.server.name
+      editEndpoint = data.server.endpoint
+    }
+
+    const toolsClean =
+      sortedToolIds(selectedToolIds) === baseTools.ids && allowWrite === baseTools.write
+    baseTools = { ids: nextToolKey, write: !data.readOnly }
+    if (toolsClean) {
+      selectedToolIds = [...data.enabledToolIds]
+      allowWrite = !data.readOnly
+    }
   })
 
   async function refreshAll(): Promise<void> {
@@ -100,13 +134,19 @@
   async function submitMetadata(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (savingMeta) return
+    const targetServerId = serverId
     savingMeta = true
     try {
-      await updateMcpServer({
-        serverId,
+      const updated = await updateMcpServer({
+        serverId: targetServerId,
         name: editName.trim(),
         endpoint: editEndpoint.trim(),
       })
+      if (serverId === targetServerId) {
+        baseMeta = { name: updated.name, endpoint: updated.endpoint }
+        editName = updated.name
+        editEndpoint = updated.endpoint
+      }
       await refreshAll()
       await onchanged()
       toast('サーバー設定を更新しました', { variant: 'success', duration: 4000 })
@@ -130,10 +170,34 @@
       const result = await syncMcpServer({ serverId, discover: true })
       await refreshAll()
       await onchanged()
-      toast(
-        `${result.tools.length} 件のツールを取得し、${result.assignedAgents} 件のエージェントへ同期しました`,
-        { variant: 'success', duration: 4000 },
-      )
+      if (result.failedAgents > 0) {
+        toast(
+          result.committedAgents > 0
+            ? `${result.tools.length} 件のツールを取得しましたが、一部エージェントへの同期に失敗しました（${result.committedAgents} 件成功 / ${result.failedAgents} 件失敗）`
+            : `${result.tools.length} 件のツールを取得しましたが、エージェントへの同期に失敗しました`,
+          { variant: 'destructive', duration: 6000 },
+        )
+      } else if (!result.server.enabled) {
+        toast(`${result.tools.length} 件のツールを取得しました（サーバーは無効のままです）`, {
+          variant: 'success',
+          duration: 4000,
+        })
+      } else if (!result.server.syncEnabled) {
+        toast(`${result.tools.length} 件のツールを取得しました（自動同期は未設定です）`, {
+          variant: 'success',
+          duration: 4000,
+        })
+      } else if (result.pendingAgents > 0) {
+        toast(
+          `${result.tools.length} 件のツールを取得し、${result.committedAgents} 件のエージェントへ保存しました（${result.pendingAgents} 件は反映待ち）`,
+          { variant: 'success', duration: 4000 },
+        )
+      } else {
+        toast(
+          `${result.tools.length} 件のツールを取得し、${result.assignedAgents} 件のエージェントへ同期しました`,
+          { variant: 'success', duration: 4000 },
+        )
+      }
     } catch (error) {
       toastMcpFailure(
         {
@@ -142,6 +206,8 @@
         },
         error,
       )
+      // Part of the fan-out may already have committed, so show the real state.
+      await Promise.allSettled([refreshAll(), onchanged()])
     } finally {
       discovering = false
     }
@@ -149,20 +215,45 @@
 
   async function submitToolSync(): Promise<void> {
     if (syncingSelection || discovering) return
+    const targetServerId = serverId
     syncingSelection = true
     try {
       const result = await syncMcpServer({
-        serverId,
+        serverId: targetServerId,
         discover: false,
         toolIds: selectedToolIds,
         readOnly: !allowWrite,
       })
+      if (serverId === targetServerId) {
+        baseTools = { ids: sortedToolIds(result.enabledToolIds), write: !result.readOnly }
+        selectedToolIds = [...result.enabledToolIds]
+        allowWrite = !result.readOnly
+      }
       await refreshAll()
       await onchanged()
-      toast(
-        `${result.enabledToolIds.length} 件のツール設定を ${result.assignedAgents} 件のエージェントへ反映しました`,
-        { variant: 'success', duration: 4000 },
-      )
+      if (result.failedAgents > 0) {
+        toast(
+          result.committedAgents > 0
+            ? `${result.enabledToolIds.length} 件のツール設定を一部エージェントへ反映しましたが、${result.failedAgents} 件で失敗しました`
+            : 'ツール設定をエージェントへ反映できませんでした',
+          { variant: 'destructive', duration: 6000 },
+        )
+      } else if (!result.server.enabled) {
+        toast(
+          `${result.enabledToolIds.length} 件のツール設定を保存しました（有効化時にエージェントへ反映されます）`,
+          { variant: 'success', duration: 4000 },
+        )
+      } else if (result.pendingAgents > 0) {
+        toast(
+          `${result.enabledToolIds.length} 件のツール設定を保存しました（${result.appliedAgents} 件適用済み / ${result.pendingAgents} 件反映待ち）`,
+          { variant: 'success', duration: 4000 },
+        )
+      } else {
+        toast(
+          `${result.enabledToolIds.length} 件のツール設定を ${result.assignedAgents} 件のエージェントへ反映しました`,
+          { variant: 'success', duration: 4000 },
+        )
+      }
     } catch (error) {
       toastMcpFailure(
         {
@@ -171,6 +262,8 @@
         },
         error,
       )
+      // Part of the fan-out may already have committed, so show the real state.
+      await Promise.allSettled([refreshAll(), onchanged()])
     } finally {
       syncingSelection = false
     }

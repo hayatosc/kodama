@@ -1,4 +1,6 @@
 SELECT
+  tx.transaction_id AS transactionId,
+  tx.server_id AS serverId,
   tx.request_id AS requestId,
   credential.credential_id AS credentialId,
   credential.expires_at AS expiresAt

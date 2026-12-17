@@ -27,6 +27,7 @@ import {
   McpOAuthStartSchema,
   McpServerSchema,
   McpSyncResultSchema,
+  parseMcpSyncToolIds,
   type McpAgentAssignmentSummary,
   type McpClientDocument,
   type McpServerSummary,
@@ -37,13 +38,8 @@ import {
   ensureMcpBrowserNonce,
   readMcpBrowserNonce,
   requireSameOrigin,
-  setMcpPendingServerCookie,
 } from '#shared/server/mcp-oauth.server.js'
-import {
-  summarizeMcpServer,
-  syncAllEnabledMcpServersToAgent,
-  syncMcpServerToAgents,
-} from '#shared/server/mcp-sync.server.js'
+import { summarizeMcpServer, syncMcpServerToAgents } from '#shared/server/mcp-sync.server.js'
 import { HISTORY_PAGE, isSlug } from '../model/admin.js'
 import type { AgentSettings, AgentSummary, UsageQuery } from '@kodama/agents/protocol'
 
@@ -131,14 +127,12 @@ export const moveAgent = command(
           break
         case 'resume':
           result = await rpc.resumeAgent(agentId)
-          await syncAllEnabledMcpServersToAgent(rpc, agentId)
           break
         case 'archive':
           result = await rpc.archiveAgent(agentId)
           break
         case 'restore':
           result = await rpc.restoreAgent(agentId)
-          await syncAllEnabledMcpServersToAgent(rpc, agentId)
           break
         case 'delete':
           result = await rpc.deleteAgent(agentId)
@@ -417,10 +411,18 @@ export const mcpServerDetail = query(ServerId, (serverId) =>
       managed.tools.filter((tool) => tool.rejection === null).map((tool) => tool.toolId),
     )
     const firstActive = assignments.find((item) => item.status === 'active') ?? assignments[0]
-    const enabledToolIds = firstActive
-      ? firstActive.toolIds.filter((id) => validToolIds.has(id))
-      : [...validToolIds]
-    const readOnly = firstActive ? firstActive.readOnly : true
+    const savedToolIds = managed.server.syncEnabled
+      ? parseMcpSyncToolIds(managed.server.syncToolIdsJson)
+      : undefined
+    const enabledToolIds =
+      savedToolIds !== undefined
+        ? savedToolIds.filter((id) => validToolIds.has(id))
+        : firstActive
+          ? firstActive.toolIds.filter((id) => validToolIds.has(id))
+          : []
+    const readOnly = managed.server.syncEnabled
+      ? managed.server.syncReadOnly
+      : (firstActive?.readOnly ?? true)
     return {
       server: managed.server,
       tools: managed.tools,
@@ -548,9 +550,6 @@ export const beginMcpOAuth = command(
     const event = requireSameOriginCommand()
     return attempt(async () => {
       const browserNonce = ensureMcpBrowserNonce(event.cookies, event.url, dev)
-      if (!request.requestId) {
-        setMcpPendingServerCookie(event.cookies, request.serverId, event.url, dev)
-      }
       const raw = await agentService().mcpAuth({
         operation: 'begin',
         serverId: request.serverId,
@@ -581,7 +580,7 @@ export const cancelMcpOAuth = command(
       state = null
     }
     if (!browserNonce || !state) return { status: 'denied' as const }
-    return attempt(async () =>
+    return attempt(async () => {
       v.parse(
         McpOAuthCompleteSchema,
         await agentService().mcpAuth({
@@ -591,8 +590,9 @@ export const cancelMcpOAuth = command(
           denied: true,
           issuer: request.issuer,
         }),
-      ),
-    )
+      )
+      return { status: 'denied' as const }
+    })
   },
 )
 
@@ -677,7 +677,7 @@ export const disconnectMcpCredential = command(
   },
 )
 
-/** Synchronize an MCP server (discover/enable/assign across all active working agents). */
+/** Synchronize an MCP server (discover and optionally opt-in/persist/assign across all active agents). */
 export const syncMcpServer = command(
   v.object({
     serverId: ServerId,
@@ -685,6 +685,7 @@ export const syncMcpServer = command(
     discover: v.optional(v.boolean()),
     toolIds: v.optional(v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.maxLength(100))),
     readOnly: v.optional(v.boolean()),
+    optIn: v.optional(v.boolean()),
   }),
   (request) => {
     requireSameOriginCommand()

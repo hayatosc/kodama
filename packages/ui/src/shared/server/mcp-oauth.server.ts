@@ -8,14 +8,15 @@
 import { error, type Cookies } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { AccessError, authenticate } from '#shared/lib/access.js'
-import { McpOAuthCompleteSchema, type McpCallbackOutcome } from '#shared/lib/mcp.js'
+import {
+  McpOAuthCompleteSchema,
+  type McpCallbackOutcome,
+  type McpSyncOutcome,
+} from '#shared/lib/mcp.js'
 
 const COOKIE_HTTPS = '__Host-kodama_mcp_oauth'
 const COOKIE_DEV_HTTP = 'kodama_mcp_oauth'
-const PENDING_SERVER_COOKIE_HTTPS = '__Host-kodama_mcp_server'
-const PENDING_SERVER_COOKIE_DEV_HTTP = 'kodama_mcp_server'
 const NONCE_PATTERN = /^[A-Za-z0-9_-]{32,256}$/u
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
 const COOKIE_MAX_AGE_SECONDS = 600
 
 export const MCP_CALLBACK_HEADERS = {
@@ -78,17 +79,6 @@ function cookieDescriptor(url: URL, isDev: boolean): { name: string; secure: boo
   return undefined
 }
 
-function pendingServerCookieDescriptor(
-  url: URL,
-  isDev: boolean,
-): { name: string; secure: boolean } | undefined {
-  if (url.protocol === 'https:') return { name: PENDING_SERVER_COOKIE_HTTPS, secure: true }
-  if (isDev && url.protocol === 'http:') {
-    return { name: PENDING_SERVER_COOKIE_DEV_HTTP, secure: false }
-  }
-  return undefined
-}
-
 function randomNonce(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   return btoa(String.fromCharCode(...bytes))
@@ -125,43 +115,6 @@ export function readMcpBrowserNonce(
   return value && NONCE_PATTERN.test(value) ? value : undefined
 }
 
-/** Remember which MCP server started OAuth so callback completion can auto-discover/enable it. */
-export function setMcpPendingServerCookie(
-  cookies: Cookies,
-  serverId: string,
-  url: URL,
-  isDev: boolean,
-): void {
-  if (!UUID_PATTERN.test(serverId)) return
-  const descriptor = pendingServerCookieDescriptor(url, isDev)
-  if (!descriptor) return
-  cookies.set(descriptor.name, serverId, {
-    path: '/',
-    httpOnly: true,
-    secure: descriptor.secure,
-    sameSite: 'lax',
-    maxAge: COOKIE_MAX_AGE_SECONDS,
-  })
-}
-
-/** Consume and validate the pending MCP server ID cookie when OAuth completes. */
-export function consumeMcpPendingServerCookie(
-  cookies: Cookies,
-  url: URL,
-  isDev: boolean,
-): string | undefined {
-  const descriptor = pendingServerCookieDescriptor(url, isDev)
-  if (!descriptor) return undefined
-  const value = cookies.get(descriptor.name)
-  cookies.delete(descriptor.name, {
-    path: '/',
-    httpOnly: true,
-    secure: descriptor.secure,
-    sameSite: 'lax',
-  })
-  return value && UUID_PATTERN.test(value) ? value : undefined
-}
-
 const CALLBACK_ERROR_OUTCOME: Record<string, McpCallbackOutcome> = {
   mcp_auth_callback_invalid: 'invalid_callback',
   mcp_auth_binding_changed: 'binding_changed',
@@ -178,12 +131,14 @@ function outcomeForFailure(failure: unknown): McpCallbackOutcome {
 
 /**
  * Validate an incoming AS callback, claim and complete it once through `AgentService.mcpAuth`,
- * and return a safe closed-set result location without ever logging codes, states, or errors.
+ * optionally sync tools for non-chat completions using the transaction's verified `serverId`, and
+ * return a safe closed-set result location without ever logging codes, states, or errors.
  */
 export async function handleMcpOAuthCallback(options: {
   url: URL
   browserNonce: string | undefined
   complete: (input: unknown) => Promise<unknown>
+  sync?: (input: { serverId: string; credentialId: string }) => Promise<McpSyncOutcome>
 }): Promise<{
   search: string
   location: string
@@ -191,10 +146,16 @@ export async function handleMcpOAuthCallback(options: {
 }> {
   const resultOf = (
     outcome: McpCallbackOutcome,
-    discovery?: 'discovered' | 'pending' | 'failed',
+    extra?: {
+      transactionId?: string
+      discovery?: 'discovered' | 'pending' | 'failed'
+      sync?: McpSyncOutcome
+    },
   ) => {
     const params = new URLSearchParams({ outcome })
-    if (discovery) params.set('discovery', discovery)
+    if (extra?.transactionId) params.set('tx', extra.transactionId)
+    if (extra?.discovery) params.set('discovery', extra.discovery)
+    if (extra?.sync) params.set('sync', extra.sync)
     const search = `?${params.toString()}`
     return {
       search,
@@ -203,7 +164,7 @@ export async function handleMcpOAuthCallback(options: {
     }
   }
 
-  const { url, browserNonce, complete } = options
+  const { url, browserNonce, complete, sync } = options
   if (!browserNonce || !NONCE_PATTERN.test(browserNonce)) {
     return resultOf('invalid_callback')
   }
@@ -236,8 +197,30 @@ export async function handleMcpOAuthCallback(options: {
       ...(hasIss ? { issuer: iss } : {}),
     })
     const completed = v.parse(McpOAuthCompleteSchema, raw)
-    if (completed.status === 'denied') return resultOf('denied')
-    return resultOf('completed', completed.discovery)
+    if (completed.status === 'denied') {
+      return resultOf('denied', { transactionId: completed.transactionId })
+    }
+    if (completed.requestId !== null) {
+      return resultOf('completed', {
+        transactionId: completed.transactionId,
+        ...(completed.discovery ? { discovery: completed.discovery } : {}),
+      })
+    }
+    let syncOutcome: McpSyncOutcome | undefined
+    if (sync) {
+      try {
+        syncOutcome = await sync({
+          serverId: completed.serverId,
+          credentialId: completed.credentialId,
+        })
+      } catch {
+        syncOutcome = 'failed'
+      }
+    }
+    return resultOf('completed', {
+      transactionId: completed.transactionId,
+      ...(syncOutcome ? { sync: syncOutcome } : {}),
+    })
   } catch (failure) {
     return resultOf(outcomeForFailure(failure))
   }

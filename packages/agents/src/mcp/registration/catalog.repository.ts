@@ -76,6 +76,9 @@ export function updateMcpServerStatement(
     revision: number
     catalogDigest: string | null
     iconDataUrl?: string | null
+    syncEnabled: boolean
+    syncToolIdsJson: string | null
+    syncReadOnly: boolean
     catalogVersion: number
     updatedAt: number
     serverId: string
@@ -85,6 +88,20 @@ export function updateMcpServerStatement(
     ...params,
     iconDataUrl: params.iconDataUrl ?? null,
   })
+}
+
+/** Prepare a statement persisting the server-level durable MCP synchronization policy. */
+export function updateMcpServerSyncPolicyStatement(
+  db: ManagementDb,
+  params: {
+    syncToolIdsJson: string
+    syncReadOnly: boolean
+    updatedAt: number
+    serverId: string
+    revision: number
+  },
+): D1PreparedStatement {
+  return prepareQuery(db, queries.updateMcpServerSyncPolicy, params)
 }
 
 /** Prepare a server state commit fence statement. */

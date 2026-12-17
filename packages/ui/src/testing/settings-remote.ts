@@ -227,6 +227,9 @@ export const addMcpServer = fn((request: { name: string; endpoint: string }) => 
     name: request.name,
     endpoint: request.endpoint,
     enabled: false,
+    syncEnabled: false,
+    syncToolIdsJson: null,
+    syncReadOnly: true,
     revision: 1,
     catalogDigest: null,
     catalogVersion: 0,
@@ -335,23 +338,41 @@ export const syncMcpServer = fn(
     discover?: boolean
     toolIds?: string[]
     readOnly?: boolean
+    optIn?: boolean
   }) => {
     const detail = scenario.mcpDetails[request.serverId]
     if (!detail) throw new Error(`No mock MCP server ${request.serverId}`)
     const enabledToolIds =
       request.toolIds ??
       detail.tools.filter((tool) => !tool.rejection && tool.present).map((tool) => tool.toolId)
+    const enabled =
+      request.optIn || (request.discover !== false && detail.server.catalogDigest !== null)
+        ? true
+        : detail.server.enabled
     return answer({
       server: {
         ...detail.server,
-        enabled: true,
+        enabled,
+        syncEnabled:
+          request.optIn || request.toolIds !== undefined || request.readOnly !== undefined
+            ? true
+            : detail.server.syncEnabled,
+        syncToolIdsJson:
+          request.toolIds !== undefined
+            ? JSON.stringify(request.toolIds)
+            : detail.server.syncToolIdsJson,
+        syncReadOnly: request.readOnly ?? detail.server.syncReadOnly,
         inspectedAt: now.getTime(),
         inspectionError: null,
         stale: false,
       },
       tools: detail.tools,
       enabledToolIds,
-      assignedAgents: 1,
+      committedAgents: 1,
+      appliedAgents: 1,
+      pendingAgents: 0,
+      failedAgents: 0,
+      assignedAgents: enabledToolIds.length > 0 ? 1 : 0,
       readOnly: request.readOnly ?? detail.readOnly,
     })
   },

@@ -1,28 +1,31 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
-import {
-  summarizeMcpServer,
-  syncAllEnabledMcpServersToAgent,
-  syncMcpServerToAgents,
-  type McpSyncRpc,
-} from './mcp-sync.server.js'
-import type { AgentSummary, ConfigVersion, McpToolSelection } from '@kodama/agents/protocol'
+import { summarizeMcpServer, syncMcpServerToAgents, type McpSyncRpc } from './mcp-sync.server.js'
+import type { ConfigVersion } from '@kodama/agents/protocol'
 
 const SERVER_ID = '019abf00-0000-7000-8000-000000000010'
 const CRED_ID = '019abf00-0000-7000-8000-000000000020'
-const AGENT_A = '019abf00-0000-7000-8000-000000000031'
-const AGENT_B = '019abf00-0000-7000-8000-000000000032'
 const TOOL_1 = '019abf00-0000-7000-8000-000000000041'
 const TOOL_2 = '019abf00-0000-7000-8000-000000000042'
 const TOOL_BAD = '019abf00-0000-7000-8000-000000000043'
 const DIGEST = 'a'.repeat(64)
 
-function serverRow(enabled: boolean) {
+function serverRow(
+  enabled: boolean,
+  overrides: {
+    syncEnabled?: boolean
+    syncToolIdsJson?: string | null
+    syncReadOnly?: boolean
+  } = {},
+) {
   return {
     serverId: SERVER_ID,
     shortId: 'linear01',
     name: 'Linear',
     endpoint: 'https://mcp.linear.app/mcp',
     enabled,
+    syncEnabled: overrides.syncEnabled ?? enabled,
+    syncToolIdsJson: overrides.syncToolIdsJson ?? null,
+    syncReadOnly: overrides.syncReadOnly ?? true,
     revision: 1,
     catalogDigest: DIGEST,
     catalogVersion: 1,
@@ -71,21 +74,17 @@ const tools = [
   },
 ]
 
-function mockAgent(agentId: string, status: AgentSummary['status'] = 'active'): AgentSummary {
-  return {
-    agentId,
-    displayName: agentId === AGENT_A ? 'Kodama' : 'Research',
-    kind: 'working',
-    status,
-    desiredVersion: 1,
-    appliedVersion: 1,
-    pending: false,
-    createdAt: 1_700_000_000_000,
-    updatedAt: 1_700_000_000_000,
-  }
-}
-
-function mockConfig(_agentId: string, mcp: McpToolSelection[] = []): ConfigVersion {
+function mockConfig(
+  mcp: {
+    toolId: string
+    modelName: string
+    digest: string
+    serverId: string
+    serverRevision: number
+    credentialId: string
+    readOnly?: boolean
+  }[] = [],
+): ConfigVersion {
   return {
     version: 1,
     source: 'operator',
@@ -103,34 +102,46 @@ function mockConfig(_agentId: string, mcp: McpToolSelection[] = []): ConfigVersi
   }
 }
 
-function createMockRpc(configsByAgent: Record<string, ConfigVersion>) {
+function createMockRpc(syncResponse?: {
+  enabled?: boolean
+  syncEnabled?: boolean
+  syncToolIdsJson?: string | null
+  syncReadOnly?: boolean
+  enabledToolIds?: string[]
+  committedAgents?: number
+  appliedAgents?: number
+  pendingAgents?: number
+  failedAgents?: number
+  assignedAgents?: number
+  readOnly?: boolean
+}) {
   const mcpManage = vi.fn(async (input: unknown) => {
     if (!input || typeof input !== 'object' || !('operation' in input)) throw new Error('bad')
     switch (input.operation) {
-      case 'list':
-        return [serverRow(true)]
-      case 'status':
-        return { server: serverRow(enabled), tools }
-      case 'discover':
+      case 'sync': {
+        const enabled = syncResponse?.enabled ?? true
         return {
-          serverId: SERVER_ID,
-          catalogDigest: DIGEST,
-          inspectedAt: 1_700_000_000_000,
-          iconDataUrl: null,
+          server: serverRow(enabled, {
+            syncEnabled: syncResponse?.syncEnabled ?? true,
+            syncToolIdsJson: syncResponse?.syncToolIdsJson ?? null,
+            syncReadOnly: syncResponse?.syncReadOnly ?? true,
+          }),
           tools,
+          enabledToolIds: syncResponse?.enabledToolIds ?? [TOOL_1, TOOL_2],
+          committedAgents: syncResponse?.committedAgents ?? 2,
+          appliedAgents: syncResponse?.appliedAgents ?? 2,
+          pendingAgents: syncResponse?.pendingAgents ?? 0,
+          failedAgents: syncResponse?.failedAgents ?? 0,
+          assignedAgents: syncResponse?.assignedAgents ?? 2,
+          readOnly: syncResponse?.readOnly ?? true,
         }
-      case 'update':
-        enabled = true
-        return serverRow(true)
-      case 'assign':
-        return { agentId: AGENT_A, version: 2, apply: { state: 'applied', appliedVersion: 2 } }
-      case 'unassign':
-        return { agentId: AGENT_A, version: 3, apply: { state: 'applied', appliedVersion: 3 } }
+      }
+      case 'status':
+        return { server: serverRow(true), tools }
       default:
         return {}
     }
   })
-  let enabled = false
   const mcpAuth = vi.fn(async () => ({
     credentials: [
       {
@@ -145,84 +156,64 @@ function createMockRpc(configsByAgent: Record<string, ConfigVersion>) {
     ],
     transactions: [],
   }))
-  const rpc: McpSyncRpc = {
-    mcpManage,
-    mcpAuth,
-    listAgents: vi.fn(async () => [
-      mockAgent(AGENT_A),
-      mockAgent(AGENT_B),
-      mockAgent('019abf00-0000-7000-8000-000000000039', 'paused'),
-    ]),
-    getConfig: vi.fn(async (agentId: string) => configsByAgent[agentId] ?? mockConfig(agentId)),
-  }
-  return {
-    rpc,
-    mcpManage,
-    setEnabled: (next: boolean) => {
-      enabled = next
-    },
-  }
+  const rpc: McpSyncRpc = { mcpManage, mcpAuth }
+  return { rpc, mcpManage }
 }
 
 describe('syncMcpServerToAgents', () => {
-  it('discovers, auto-enables, and assigns all valid tools to every active working agent by default', async () => {
+  it('forwards durable sync options to agents RPC and validates the response', async () => {
     const { rpc, mcpManage } = createMockRpc({
-      [AGENT_A]: mockConfig(AGENT_A),
-      [AGENT_B]: mockConfig(AGENT_B),
+      enabled: true,
+      syncEnabled: true,
+      syncToolIdsJson: null,
+      syncReadOnly: true,
+      enabledToolIds: [TOOL_1, TOOL_2],
+      committedAgents: 2,
+      appliedAgents: 2,
+      pendingAgents: 0,
+      failedAgents: 0,
+      assignedAgents: 2,
+      readOnly: true,
     })
 
-    const result = await syncMcpServerToAgents(rpc, { serverId: SERVER_ID, discover: true })
+    const result = await syncMcpServerToAgents(rpc, {
+      serverId: SERVER_ID,
+      credentialId: CRED_ID,
+      discover: true,
+      optIn: true,
+    })
+    expect(mcpManage).toHaveBeenCalledWith({
+      operation: 'sync',
+      serverId: SERVER_ID,
+      credentialId: CRED_ID,
+      discover: true,
+      optIn: true,
+    })
     expect(result.server.enabled).toBe(true)
+    expect(result.server.syncEnabled).toBe(true)
     expect(result.enabledToolIds).toEqual([TOOL_1, TOOL_2])
+    expect(result.committedAgents).toBe(2)
+    expect(result.appliedAgents).toBe(2)
+    expect(result.pendingAgents).toBe(0)
+    expect(result.failedAgents).toBe(0)
     expect(result.assignedAgents).toBe(2)
     expect(result.readOnly).toBe(true)
-
-    expect(mcpManage).toHaveBeenCalledWith({
-      operation: 'discover',
-      serverId: SERVER_ID,
-      credentialId: CRED_ID,
-    })
-    expect(mcpManage).toHaveBeenCalledWith({
-      operation: 'update',
-      serverId: SERVER_ID,
-      enabled: true,
-    })
-    expect(mcpManage).toHaveBeenCalledWith({
-      operation: 'assign',
-      serverId: SERVER_ID,
-      credentialId: CRED_ID,
-      agentId: AGENT_A,
-      toolIds: [TOOL_1, TOOL_2],
-      catalogDigest: DIGEST,
-      readOnly: true,
-    })
-    expect(mcpManage).toHaveBeenCalledWith({
-      operation: 'assign',
-      serverId: SERVER_ID,
-      credentialId: CRED_ID,
-      agentId: AGENT_B,
-      toolIds: [TOOL_1, TOOL_2],
-      catalogDigest: DIGEST,
-      readOnly: true,
-    })
   })
 
-  it('unassigns from active agents when empty toolIds are explicitly submitted', async () => {
-    const existingSelection = [
-      {
-        toolId: TOOL_1,
-        modelName: 'mcp_linear01_search01',
-        digest: '1'.repeat(64),
-        serverId: SERVER_ID,
-        serverRevision: 1,
-        credentialId: CRED_ID,
-      },
-    ]
-    const { rpc, mcpManage, setEnabled } = createMockRpc({
-      [AGENT_A]: mockConfig(AGENT_A, existingSelection),
-      [AGENT_B]: mockConfig(AGENT_B),
+  it('forwards explicit empty toolIds unassign and partial failure counts accurately', async () => {
+    const { rpc, mcpManage } = createMockRpc({
+      enabled: false,
+      syncEnabled: true,
+      syncToolIdsJson: '[]',
+      syncReadOnly: false,
+      enabledToolIds: [],
+      committedAgents: 1,
+      appliedAgents: 0,
+      pendingAgents: 1,
+      failedAgents: 1,
+      assignedAgents: 0,
+      readOnly: false,
     })
-    setEnabled(true)
 
     const result = await syncMcpServerToAgents(rpc, {
       serverId: SERVER_ID,
@@ -230,20 +221,30 @@ describe('syncMcpServerToAgents', () => {
       toolIds: [],
       readOnly: false,
     })
-    expect(result.enabledToolIds).toEqual([])
-    expect(result.assignedAgents).toBe(0)
     expect(mcpManage).toHaveBeenCalledWith({
-      operation: 'unassign',
+      operation: 'sync',
       serverId: SERVER_ID,
-      agentId: AGENT_A,
+      discover: false,
+      toolIds: [],
+      readOnly: false,
     })
+    expect(result.server.enabled).toBe(false)
+    expect(result.server.syncToolIdsJson).toBe('[]')
+    expect(result.enabledToolIds).toEqual([])
+    expect(result.committedAgents).toBe(1)
+    expect(result.appliedAgents).toBe(0)
+    expect(result.pendingAgents).toBe(1)
+    expect(result.failedAgents).toBe(1)
+    expect(result.assignedAgents).toBe(0)
+    expect(result.readOnly).toBe(false)
   })
 })
 
-describe('syncAllEnabledMcpServersToAgent & summarizeMcpServer', () => {
-  it('syncs enabled MCP servers onto a newly active agent and computes catalog summary', async () => {
-    const { rpc, mcpManage, setEnabled } = createMockRpc({
-      [AGENT_A]: mockConfig(AGENT_A, [
+describe('summarizeMcpServer', () => {
+  it('computes auth status and distinct valid active tool count from agent configs', async () => {
+    const { rpc } = createMockRpc()
+    const summary = await summarizeMcpServer(rpc, SERVER_ID, [
+      mockConfig([
         {
           toolId: TOOL_2,
           modelName: 'mcp_linear01_getiss02',
@@ -251,29 +252,11 @@ describe('syncAllEnabledMcpServersToAgent & summarizeMcpServer', () => {
           serverId: SERVER_ID,
           serverRevision: 1,
           credentialId: CRED_ID,
-          readOnly: false,
         },
-      ]),
-    })
-    setEnabled(true)
-
-    await syncAllEnabledMcpServersToAgent(rpc, AGENT_B)
-    expect(mcpManage).toHaveBeenCalledWith({
-      operation: 'assign',
-      serverId: SERVER_ID,
-      credentialId: CRED_ID,
-      agentId: AGENT_B,
-      toolIds: [TOOL_2],
-      catalogDigest: DIGEST,
-      readOnly: false,
-    })
-
-    const summary = await summarizeMcpServer(rpc, SERVER_ID, [
-      mockConfig(AGENT_A, [
         {
-          toolId: TOOL_2,
-          modelName: 'mcp_linear01_getiss02',
-          digest: '2'.repeat(64),
+          toolId: TOOL_BAD,
+          modelName: 'mcp_linear01_webhk03',
+          digest: '3'.repeat(64),
           serverId: SERVER_ID,
           serverRevision: 1,
           credentialId: CRED_ID,
