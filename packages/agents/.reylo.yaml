@@ -1,5 +1,2 @@
-direct_url: file:./.reylo/typecheck.sqlite
-cli:
-  include:
-    - src/**/*.sql
-    - cli/**/*.sql
+# The type check reads this file. cli/prepare-reylo.ts rebuilds it from the SQL migrations.
+direct_url: sqlite:./.reylo/typecheck.sqlite

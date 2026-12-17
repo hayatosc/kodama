@@ -11,17 +11,34 @@ const dbPath = join(reyloDir, 'typecheck.sqlite')
 const schemaHashPath = join(reyloDir, 'schema.sha256')
 const typesRoot = join(reyloDir, 'types')
 
+const diagnosticSchema = v.object({
+  messageText: v.string(),
+  start: v.optional(v.number()),
+  length: v.optional(v.number()),
+  code: v.optional(v.number()),
+})
+
 const mapperResultSchema = v.object({
   text: v.string(),
-  diagnostics: v.array(
+  diagnostics: v.optional(v.array(diagnosticSchema)),
+  diagnosticDirectives: v.optional(
     v.object({
-      messageText: v.string(),
-      start: v.optional(v.number()),
-      length: v.optional(v.number()),
-      code: v.optional(v.number()),
+      unusedExpectDirectiveDiagnostics: v.array(
+        v.object({ code: v.number(), messageText: v.string() }),
+      ),
+      directives: v.array(v.array(v.number())),
     }),
   ),
 })
+
+function mapperDiagnostics(raw: v.InferOutput<typeof mapperResultSchema>): string[] {
+  const fromDirectives = (raw.diagnosticDirectives?.directives ?? []).flatMap((directive) => {
+    const index = directive[5]
+    const message = raw.diagnosticDirectives?.unusedExpectDirectiveDiagnostics[index ?? -1]
+    return message === undefined ? [] : [message.messageText]
+  })
+  return [...(raw.diagnostics ?? []).map((diagnostic) => diagnostic.messageText), ...fromDirectives]
+}
 
 interface MapperHandlers {
   initialize(params: Record<string, unknown>): Promise<unknown>
@@ -166,8 +183,8 @@ async function prepareReylo(): Promise<void> {
       const content = readFileSync(file, 'utf8')
       const raw = await handlers.transform({ projectHandle, fileName: file, content })
       const parsed = v.parse(mapperResultSchema, raw)
-      for (const diag of parsed.diagnostics) {
-        errors.push(`${relative(packageRoot, file)}: ${diag.messageText}`)
+      for (const message of mapperDiagnostics(parsed)) {
+        errors.push(`${relative(packageRoot, file)}: ${message}`)
       }
       const target = declarationPathFor(file)
       mkdirSync(dirname(target), { recursive: true })

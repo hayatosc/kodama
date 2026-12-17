@@ -50,14 +50,18 @@ function reyloWorkerdPlugin(): ReturnType<typeof reylo> {
     ...base,
     resolveId: {
       order: 'pre',
+      filter: base.resolveId.filter,
       handler(source, importer) {
         const resolved = base.resolveId.handler(source, importer)
         return resolved === null ? null : `${resolved}${REYLO_SUFFIX}`
       },
     },
-    load(id) {
-      if (!id.endsWith(REYLO_SUFFIX)) return Promise.resolve(null)
-      return base.load.call(this, id.slice(0, -REYLO_SUFFIX.length))
+    load: {
+      filter: { id: /\.sql(?:\?reylo)?$/ },
+      handler(this: ThisParameterType<(typeof base.load)['handler']>, id) {
+        if (!id.endsWith(REYLO_SUFFIX)) return Promise.resolve(null)
+        return base.load.handler.call(this, id.slice(0, -REYLO_SUFFIX.length))
+      },
     },
     configureVitest(context) {
       const key = ({ id }: { id: string }): false | undefined =>

@@ -5,6 +5,7 @@ export const nodeTestFiles = [
   'cli/command.test.ts',
   'cli/index.test.ts',
   'cli/mcp-login.test.ts',
+  'cli/d1-deploy.test.ts',
   'cli/migrate.test.ts',
   'cli/stream.test.ts',
   'cli/token.test.ts',

@@ -13,7 +13,7 @@
     "cli": "node --experimental-strip-types cli/index.ts",
     "db:prepare": "node --experimental-strip-types cli/prepare-reylo.ts",
     "dev": "pnpm db:prepare && node --experimental-strip-types cli/migrate.ts && vp dev",
-    "deploy": "pnpm db:prepare && cf deploy",
+    "deploy": "pnpm db:prepare && wrangler d1 migrations apply MANAGEMENT_DB --remote --config wrangler.d1.jsonc && wrangler d1 migrations apply MEMORY_DB --remote --config wrangler.d1.jsonc && cf deploy",
     "build": "pnpm db:prepare && cf build",
     "cf": "cf",
     "cf:types": "cf workers types",
@@ -28,7 +28,7 @@
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-durable": "1.2.0",
     "entities": "9.0.0",
-    "reylo": "^0.7.0",
+    "reylo": "0.12.0",
     "typebox": "1.3.27",
     "uuid": "^14.0.3",
     "valibot": "1.5.0"
@@ -42,6 +42,7 @@
     "miniflare": "5.20261006.2-beta",
     "vite": "catalog:",
     "vite-plus": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "wrangler": "4.152.0"
   }
 }

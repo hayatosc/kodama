@@ -379,7 +379,8 @@ it.each(['update', 'select'])(
     fetcher.mockImplementationOnce(async () => {
       const prepare = management.prepare.bind(management)
       const spy = vi.spyOn(management, 'prepare').mockImplementation((sql) => {
-        if (sql.trimStart().toLowerCase().startsWith(operation) && /\bmcp_requests\b/iu.test(sql)) {
+        const statement = sql.replace(/^\s*\/\*file='[^']*'\*\/\s*/, '')
+        if (statement.toLowerCase().startsWith(operation) && /\bmcp_requests\b/iu.test(statement)) {
           spy.mockRestore()
           failed = true
           throw new Error('discovery status unavailable')

@@ -46,5 +46,5 @@ pnpm test:e2e                          # Playwright browser E2E tests
 
 ## Deployment
 
-- `packages/agents`: `pnpm run deploy --secrets-file /path/to/agents-secrets.env` (first deploy with `CREDENTIAL_KEK_V1`), then `pnpm run deploy`.
+- `packages/agents`: `pnpm run deploy` applies pending D1 migrations for `kodama-management` and `kodama-memory` (`wrangler d1 migrations apply`, recorded in `d1_migrations`), then `cf deploy`. First deploy: `pnpm run deploy --secrets-file /path/to/agents-secrets.env` (`CREDENTIAL_KEK_V1`). Workers Builds should run `pnpm run deploy`.
 - `packages/ui`: Configure `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `packages/ui/wrangler.jsonc`, then `pnpm --filter @kodama/ui run deploy`.

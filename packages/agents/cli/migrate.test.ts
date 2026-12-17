@@ -32,7 +32,23 @@ it('initializes fresh storage and preserves installation settings after another 
       const settings = await management
         .prepare('SELECT key, value_json AS valueJson FROM system_settings')
         .all()
+      const applied = await management
+        .prepare('SELECT name FROM d1_migrations ORDER BY name')
+        .all<{ name: string }>()
+      const searchModels = await management
+        .prepare(
+          "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'provider_search_models'",
+        )
+        .all<{ name: string }>()
       expect(settings.results).toEqual([{ key: 'install_id', valueJson: '"existing"' }])
+      const names = applied.results.flatMap((row: { name?: unknown }) =>
+        typeof row.name === 'string' ? [row.name] : [],
+      )
+      const tables = searchModels.results.flatMap((row: { name?: unknown }) =>
+        typeof row.name === 'string' ? [row.name] : [],
+      )
+      expect(names).toContain('0010_provider_search_models.sql')
+      expect(tables).toEqual(['provider_search_models'])
     } finally {
       await reopened.dispose()
     }

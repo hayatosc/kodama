@@ -1,0 +1,16 @@
+{
+  "name": "kodama-agents",
+  "compatibility_date": "2026-12-07",
+  "d1_databases": [
+    {
+      "binding": "MANAGEMENT_DB",
+      "database_name": "kodama-management",
+      "migrations_dir": "sql/management/migrations",
+    },
+    {
+      "binding": "MEMORY_DB",
+      "database_name": "kodama-memory",
+      "migrations_dir": "sql/memory/migrations",
+    },
+  ],
+}

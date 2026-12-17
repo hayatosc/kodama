@@ -311,6 +311,10 @@ it('exchanges the code once when two finishes overlap', async () => {
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
+function statementSql(sql: string): string {
+  return sql.replace(/^\s*\/\*file='[^']*'\*\/\s*/, '')
+}
+
 function intercepting(
   prefix: string,
   change: (statement: D1PreparedStatement) => D1PreparedStatement,
@@ -320,7 +324,7 @@ function intercepting(
       if (key === 'prepare')
         return (sql: string) => {
           const statement = target.prepare(sql)
-          return sql.trimStart().startsWith(prefix) ? change(statement) : statement
+          return statementSql(sql).startsWith(prefix) ? change(statement) : statement
         }
       const value: unknown = Reflect.get(target, key)
       return typeof value === 'function' ? value.bind(target) : value
@@ -678,7 +682,7 @@ it('returns the registered credential when only forgetting the login afterwards 
     get(target, key) {
       if (key === 'prepare')
         return (sql: string) =>
-          sql.trimStart().startsWith('DELETE FROM subscription_logins\nWHERE request_id = ? /*')
+          statementSql(sql).startsWith('DELETE FROM subscription_logins\nWHERE request_id = ?')
             ? failing(target.prepare(sql))
             : target.prepare(sql)
       const value: unknown = Reflect.get(target, key)
