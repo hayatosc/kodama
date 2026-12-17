@@ -25,7 +25,15 @@ import {
   emptyLive,
   FLASH_MS,
   lookOf,
+  assistantReplyKeys,
+  pendingEchoes,
+  pendingFollowUps,
+  reconcileRestored,
+  replyAnnouncement,
+  settleSends,
+  workingCue,
   type AgentLive,
+  type OptimisticSend,
 } from './transcript.js'
 import type { AgentEvent } from '@kodama/agents/protocol'
 
@@ -506,5 +514,184 @@ describe('activityOf', () => {
       activityOf(play([event.runStart(1), event.thinking('一行目\n公式と突き合わせ中')])),
     ).toBe('公式と突き合わせ中')
     expect(activityOf(play([event.runStart(1)]))).toBe('考えています')
+  })
+})
+
+describe('workingCue', () => {
+  test('shows a pill until text, thinking, or a tool is on screen', () => {
+    expect(workingCue(emptyLive())).toBe('none')
+    const waiting = play([event.snapshot([userEntry(1, 'hello')]), event.runStart(1)])
+    expect(workingCue(waiting)).toBe('pill')
+    expect(workingCue(play([event.runStart(1), event.messageStart(), event.text('途中')]))).toBe(
+      'none',
+    )
+    const thought = play([
+      event.snapshot([assistantEntry(1, [block.thinking('調べ中')])]),
+      event.runStart(1),
+    ])
+    expect(workingCue(thought)).toBe('typing')
+    expect(workingCue(thought, true)).toBe('pill')
+    const answered = play([
+      event.snapshot([assistantEntry(1, [block.text('done')])]),
+      event.runStart(1),
+    ])
+    expect(workingCue(answered)).toBe('none')
+    expect(workingCue(answered, true)).toBe('pill')
+  })
+})
+
+describe('pendingEchoes', () => {
+  const echo = (text: string, seenKeys: string[], requestId = text): OptimisticSend => ({
+    requestId,
+    agentId: 'agent',
+    text,
+    whenBusy: 'steer',
+    phase: 'sending',
+    seenKeys,
+  })
+
+  test('keeps a send until a new user item with the same text arrives', () => {
+    const hello = echo('hello', ['e1'])
+    expect(pendingEchoes([{ kind: 'user', key: 'e1', text: 'hello' }], [hello])).toEqual([hello])
+    expect(
+      pendingEchoes(
+        [
+          { kind: 'user', key: 'e1', text: 'hello' },
+          { kind: 'user', key: 'e2', text: 'hello' },
+        ],
+        [hello],
+      ),
+    ).toEqual([])
+  })
+
+  test('two sends of the same text consume two new items, in order', () => {
+    const first = echo('hello', ['e1'], 'a')
+    const second = echo('hello', ['e1'], 'b')
+    const items = [
+      { kind: 'user', key: 'e1', text: 'hello' },
+      { kind: 'user', key: 'e2', text: 'hello' },
+    ]
+    expect(pendingEchoes(items, [first, second]).map((send) => send.requestId)).toEqual(['b'])
+    expect(
+      pendingEchoes([...items, { kind: 'user', key: 'e3', text: 'hello' }], [first, second]),
+    ).toEqual([])
+  })
+})
+
+describe('follow-up lifecycle', () => {
+  const follow = (requestId: string, options: Partial<OptimisticSend> = {}): OptimisticSend => ({
+    requestId,
+    agentId: 'agent',
+    text: 'later',
+    whenBusy: 'followUp',
+    phase: 'sending',
+    seenKeys: ['e1'],
+    ...options,
+  })
+  const hello = [
+    { kind: 'user', key: 'e1', text: 'hello' },
+    { kind: 'user', key: 'e2', text: 'later' },
+  ]
+
+  test('a queued follow-up is marked, then dropped once the inbox lets it go', () => {
+    const queued = settleSends(
+      [follow('a', { submissionId: 4 })],
+      'agent',
+      [],
+      [{ submissionId: 4 }],
+    )
+    expect(queued).toEqual([follow('a', { submissionId: 4, seenQueued: true })])
+    expect(pendingFollowUps([{ submissionId: 4 }], queued, [])).toEqual([])
+    expect(settleSends(queued, 'agent', [], [])).toEqual([])
+    expect(pendingFollowUps([], queued, [])).toEqual([])
+  })
+
+  test('an unacked follow-up whose entry landed does not return, and one the snapshot misses becomes a retry', () => {
+    const waiting = follow('a')
+    expect(settleSends([waiting], 'agent', hello, [])).toEqual([])
+    expect(pendingFollowUps([], [waiting], hello)).toEqual([])
+    const missed = follow('b', { text: 'nowhere' })
+    expect(reconcileRestored([missed], 'agent', hello, [])).toEqual([
+      { ...missed, phase: 'failed' },
+    ])
+  })
+
+  test('a restored steer the snapshot cannot see becomes a retry, and one made this session stays in flight', () => {
+    const restored: OptimisticSend = {
+      requestId: 's',
+      agentId: 'agent',
+      text: 'unsent',
+      whenBusy: 'steer',
+      phase: 'sending',
+      seenKeys: ['e1'],
+    }
+    expect(reconcileRestored([restored], 'agent', hello, [])).toEqual([
+      { ...restored, phase: 'failed' },
+    ])
+    const session = { ...restored, requestId: 'now', session: true }
+    expect(reconcileRestored([session], 'agent', hello, [])).toEqual([session])
+    expect(reconcileRestored([{ ...restored, text: 'later' }], 'agent', hello, [])).toEqual([])
+  })
+})
+
+describe('settleSends', () => {
+  const steer = (requestId: string, phase: 'sending' | 'failed' = 'sending'): OptimisticSend => ({
+    requestId,
+    agentId: 'agent',
+    text: 'hello',
+    whenBusy: 'steer',
+    phase,
+    seenKeys: ['e1'],
+  })
+
+  test('drops a steer once its entry exists and keeps a failed follow-up', () => {
+    const follow: OptimisticSend = {
+      requestId: 'later',
+      agentId: 'agent',
+      text: 'later',
+      whenBusy: 'followUp',
+      phase: 'failed',
+      seenKeys: [],
+    }
+    const landed = [
+      { kind: 'user', key: 'e1', text: 'hello' },
+      { kind: 'user', key: 'e2', text: 'hello' },
+    ]
+    expect(
+      settleSends([steer('a'), follow], 'agent', landed, []).map((send) => send.requestId),
+    ).toEqual(['later'])
+    expect(
+      settleSends([steer('a', 'failed')], 'agent', landed, []).map((send) => send.requestId),
+    ).toEqual([])
+  })
+})
+
+describe('assistant replies', () => {
+  test('keys ignore drafts and the announcement is one line', () => {
+    expect(
+      assistantReplyKeys([
+        { kind: 'user', key: 'e1' },
+        { kind: 'assistant', key: 'e2.0' },
+        { kind: 'thinking', key: 'e2.1' },
+      ]),
+    ).toBe('e2.0\n')
+    expect(replyAnnouncement('一行目\n続き')).toBe('応答が届きました。一行目')
+  })
+})
+
+describe('pendingFollowUps', () => {
+  test('keeps an unacked follow-up and drops one the queue already lists', () => {
+    const waiting: OptimisticSend = {
+      requestId: 'a',
+      agentId: 'agent',
+      text: 'later',
+      whenBusy: 'followUp',
+      phase: 'sending',
+      seenKeys: [],
+    }
+    const queued: OptimisticSend = { ...waiting, requestId: 'b', submissionId: 4 }
+    expect(pendingFollowUps([], [waiting, queued])).toEqual([waiting, queued])
+    expect(pendingFollowUps([{ submissionId: 4 }], [waiting, queued])).toEqual([waiting])
+    expect(pendingFollowUps([], [{ ...waiting, phase: 'failed' }])).toEqual([])
   })
 })

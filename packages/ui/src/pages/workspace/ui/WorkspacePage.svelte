@@ -2,7 +2,7 @@
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { Bird, Unplug } from '@lucide/svelte'
-  import { onDestroy, untrack } from 'svelte'
+  import { onDestroy, onMount, untrack } from 'svelte'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
@@ -19,6 +19,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
+  import { Skeleton } from '#shared/ui/skeleton/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import {
     agentDetails,
@@ -55,8 +56,16 @@
   } from '../model/connect.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate, createOutbox, type Outgoing } from '../model/outbox.js'
+  import { createOutgoing, shownQueue } from '../model/outgoing.svelte.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
+  import {
+    landedRequestIds,
+    pendingEchoes,
+    pendingFollowUps,
+    userItemKeys,
+    type OptimisticSend,
+  } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import type { AgentTool } from '#widgets/profile-panel/index.js'
@@ -403,6 +412,58 @@
   // boundary with the retryable draft; a reconnect may have skipped the terminal event.
   const unknownLabels = new SvelteMap<string, (submissionId: number) => void>()
 
+  /**
+   * In-flight sends. The bubbles are derived from this list and from the committed user-message
+   * keys, so a streamed token does not rebuild them and a landed entry drops its echo.
+   */
+  const outgoing = createOutgoing()
+  const userItems = $derived(currentAgentId ? live.live(currentAgentId).items : [])
+  const serverQueue = $derived(currentAgentId ? live.queue(currentAgentId) : [])
+  // Strings, not the live objects: a draft token keeps the same keys and the same queue text.
+  const echoed = $derived(`${currentAgentId ?? ''}\n${userItemKeys(userItems).join('\n')}`)
+  const queueSig = $derived(
+    `${currentAgentId ?? ''}\n${serverQueue.map((item) => `${item.submissionId}:${item.text}`).join('\n')}`,
+  )
+  const optimistic = $derived.by(() => {
+    const keys = echoed
+    const stored = outgoing.all
+    return pendingEchoes(
+      untrack(() => {
+        void keys
+        return userItems
+      }),
+      // Every send of this agent, so the oldest matching text takes the new entry.
+      stored.filter((send) => send.agentId === currentAgentId),
+    )
+  })
+  const extraQueue = $derived.by(() => {
+    const signature = queueSig
+    const keys = echoed
+    const stored = outgoing.all
+    return pendingFollowUps(
+      untrack(() => {
+        void signature
+        return serverQueue
+      }),
+      stored.filter((send) => send.agentId === currentAgentId),
+      untrack(() => {
+        void keys
+        return userItems
+      }),
+    )
+  })
+  const composerQueue = $derived.by(() => {
+    const signature = queueSig
+    const extras = extraQueue
+    return shownQueue(
+      untrack(() => {
+        void signature
+        return serverQueue
+      }),
+      extras,
+    )
+  })
+
   // A message runs under the settings the pane shows, so it waits for their saves to be applied.
   const outbox = createOutbox(
     async (agentId) => {
@@ -430,33 +491,86 @@
     },
   )
 
-  /**
-   * Sends whose acceptance is unknown, kept to be retried as the same message or dropped; typing
-   * the text again would send a second message.
-   */
-  let failed: Outgoing[] = $state([])
-  let retrying: string[] = $state([])
-  const failedNow = $derived(
-    failed
-      .filter((message) => message.agentId === currentAgentId)
-      .map((message) => ({
-        requestId: message.requestId,
-        text: message.content,
-        sending: retrying.includes(message.requestId),
-      })),
-  )
+  let retrying: string[] = $state.raw<string[]>([])
+  let storageReady = $state(false)
+  const reconciled = new SvelteSet<string>()
+
+  onMount(() => {
+    outgoing.load()
+    storageReady = true
+  })
+
+  // The first snapshot is the only moment a restored send can be judged. Later snapshots must
+  // not turn a send made in this document into a retry while its admission is still in flight.
+  $effect(() => {
+    if (!storageReady) return
+    const id = currentAgentId
+    if (!id || reconciled.has(id)) return
+    if (!live.live(id).loaded) return
+    reconciled.add(id)
+    untrack(() => outgoing.reconcile(id, live.live(id).items, live.queue(id)))
+  })
+
+  // Queue and transcript changes are strings, so a streamed token does not run this. It is what
+  // removes a follow-up from memory and sessionStorage once the inbox drops it.
+  $effect(() => {
+    void echoed
+    void queueSig
+    untrack(() => {
+      if (!currentAgentId) return
+      outgoing.settle(currentAgentId, userItems, serverQueue)
+    })
+  })
+
+  function caughtUp(): void {
+    outgoing.settle(currentAgentId, userItems, serverQueue)
+  }
+
+  /** Failed sends still waiting. A landed steer leaves this list because `echoed` changed. */
+  const failedNow = $derived.by(() => {
+    const keys = echoed
+    const mine = outgoing.all.filter((send) => send.agentId === currentAgentId)
+    const landed = untrack(() => {
+      void keys
+      return landedRequestIds(userItems, mine)
+    })
+    return mine
+      .filter((send) => send.phase === 'failed' && !landed.has(send.requestId))
+      .map((send) => ({
+        requestId: send.requestId,
+        text: send.text,
+        sending: retrying.includes(send.requestId),
+      }))
+  })
 
   /** Sends the operator's message and remembers its text for the queue. */
   async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
     const agentId = currentAgentId
     if (!agentId) return
-    const outcome = await outbox.send(agentId, text, whenBusy)
+    const requestId = crypto.randomUUID()
+    const echo: OptimisticSend = {
+      requestId,
+      agentId,
+      text,
+      whenBusy,
+      phase: 'sending',
+      seenKeys: userItemKeys(live.live(agentId).items),
+    }
+    // On screen before admission. The derived drops the echo when the entry or queue row arrives.
+    outgoing.add(echo)
+    caughtUp()
+    const outcome = await outbox.send(agentId, text, whenBusy, requestId)
     if (outcome.status === 'accepted') {
-      if (whenBusy === 'followUp') announce('メッセージが受け付けられました')
+      if (whenBusy === 'followUp') {
+        outgoing.patch(requestId, { submissionId: outcome.submissionId })
+        caughtUp()
+        announce('メッセージが受け付けられました')
+      }
       return
     }
     if (outcome.status === 'failed') {
-      failed = [...failed, outcome.message]
+      outgoing.patch(requestId, { phase: 'failed' })
+      caughtUp()
       toast('送信に失敗しました', {
         description: reasonOf(outcome.error),
         variant: 'destructive',
@@ -466,6 +580,8 @@
     if (outcome.status === 'sending') return
     // Nothing was sent, so the text is kept to be sent as a new message, in the input when that
     // is free and in the agent's unsent list otherwise, never over a newer draft.
+    outgoing.remove(requestId)
+    caughtUp()
     if (!(drafts[agentId] ?? '').trim()) drafts[agentId] = text
     else unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy }]
     if (outcome.status !== 'stopped') stopped(agentId, outcome.status)
@@ -502,13 +618,19 @@
 
   /** Sends a failed message again under its request ID, so the agent takes it at most once. */
   async function retry(requestId: string): Promise<void> {
-    const message = failed.find((each) => each.requestId === requestId)
-    if (!message) return
+    const message = outgoing.all.find((send) => send.requestId === requestId)
+    if (!message || message.phase !== 'failed') return
     retrying = [...retrying, requestId]
-    const outcome = await outbox.retry(message)
+    const outcome = await outbox.retry({
+      agentId: message.agentId,
+      content: message.text,
+      whenBusy: message.whenBusy,
+      requestId: message.requestId,
+    })
     retrying = retrying.filter((each) => each !== requestId)
     if (outcome.status === 'accepted') {
-      failed = failed.filter((each) => each.requestId !== requestId)
+      outgoing.patch(requestId, { phase: 'sending', submissionId: outcome.submissionId })
+      caughtUp()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {
       toast('再送に失敗しました', {
@@ -521,7 +643,8 @@
 
   function discard(requestId: string): void {
     unknownLabels.delete(requestId)
-    failed = failed.filter((each) => each.requestId !== requestId)
+    outgoing.remove(requestId)
+    caughtUp()
   }
 
   function stopped(agentId: string, status: 'unsaved' | 'unapplied' | 'stale'): void {
@@ -624,8 +747,9 @@
     bind:value={() => draft, setDraft}
     agentName={current?.displayName ?? ''}
     {running}
-    queue={currentAgentId ? live.queue(currentAgentId) : []}
+    queue={composerQueue}
     {mobile}
+    focusToken={currentAgentId ?? ''}
     unavailable={refusal}
     failed={failedNow}
     onretry={(requestId) => void retry(requestId)}
@@ -641,6 +765,8 @@
 {/snippet}
 
 <!-- A failed background refresh keeps the last registry: only a first read that failed blocks the page. -->
+<svelte:window onpagehide={caughtUp} />
+
 {#if registry.error && !registry.current}
   <main class="grid min-h-dvh place-items-center p-6">
     <Empty.Root class="max-w-md">
@@ -693,6 +819,27 @@
       </Empty.Content>
     </Empty.Root>
   </main>
+{:else if !registry.current}
+  <!-- The same columns as the loaded screen, so the conversation does not appear by pushing the panes. -->
+  <div data-slot="workspace" class="flex h-dvh overflow-hidden bg-background" aria-busy="true">
+    <div data-slot="sidebar" class="hidden h-full w-sidebar shrink-0 bg-sidebar lg:block"></div>
+    <main class="flex min-w-0 flex-1 flex-col">
+      <header class="flex h-14 shrink-0 items-center border-b px-4 lg:hidden">
+        <Skeleton class="h-4 w-24" />
+      </header>
+      <div class="flex min-h-0 flex-1 flex-col justify-end gap-3 p-4 lg:px-10 lg:pt-12">
+        <span class="sr-only" role="status">読み込んでいます</span>
+        <div class="mx-auto flex w-full max-w-conversation flex-col gap-3">
+          <Skeleton class="ms-auto h-10 w-2/5 rounded-3xl" />
+          <Skeleton class="h-16 w-3/5 max-w-message rounded-2xl" />
+        </div>
+      </div>
+      <div class="shrink-0 px-3 pt-1 pb-safe lg:px-10 lg:pt-4">
+        <Skeleton class="mx-auto h-12 w-full max-w-composer rounded-3xl" />
+      </div>
+    </main>
+    <div data-slot="profile-panel" class="hidden h-full w-panel shrink-0 border-s xl:block"></div>
+  </div>
 {:else}
   <Workspace
     agents={agentsNow}
@@ -723,6 +870,12 @@
       <Transcript
         live={live.live(currentAgentId)}
         agents={agentsNow}
+        agentId={currentAgentId}
+        optimistic={optimistic.map((echo) => ({
+          requestId: echo.requestId,
+          text: echo.text,
+          phase: retrying.includes(echo.requestId) ? 'sending' : echo.phase,
+        }))}
         approvals={pendingApprovals}
         readOnly={selected?.status !== 'active'}
         onresolve={(request) => void decide(request)}

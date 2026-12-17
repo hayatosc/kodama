@@ -217,9 +217,17 @@ export function createOutbox(
   }
 
   return {
-    /** Sends a new message. */
-    send(agentId: string, content: string, whenBusy: Outgoing['whenBusy']): Promise<SendOutcome> {
-      return dispatch({ agentId, content, whenBusy, requestId: newId() })
+    /**
+     * Sends a new message. `requestId` lets the screen name the optimistic echo before admission;
+     * a retry of a failed send reuses the id `dispatch` already carries.
+     */
+    send(
+      agentId: string,
+      content: string,
+      whenBusy: Outgoing['whenBusy'],
+      requestId: string = newId(),
+    ): Promise<SendOutcome> {
+      return dispatch({ agentId, content, whenBusy, requestId })
     },
     /** Sends a message whose send failed again, as the same message. */
     retry: dispatch,

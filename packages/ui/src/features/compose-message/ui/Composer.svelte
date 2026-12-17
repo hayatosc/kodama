@@ -6,6 +6,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as KeyboardKey from '#shared/ui/keyboard-key/index.js'
   import type { QueuedMessage } from '../model/queue.js'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
     value = $bindable(''),
@@ -24,6 +25,7 @@
     onsendunsent,
     onrestoreunsent,
     ondropunsent,
+    focusToken = '',
     class: className,
   }: {
     /** The text being typed; bind it to keep a draft. */
@@ -64,8 +66,36 @@
     onsendunsent?: (id: string) => void
     onrestoreunsent?: (id: string) => void
     ondropunsent?: (id: string) => void
+    /**
+     * Focus the field when the operator switches to another agent. The first value does not,
+     * so opening the screen leaves focus where it is.
+     */
+    focusToken?: string
     class?: string
   } = $props()
+
+  let field: HTMLTextAreaElement | undefined
+  let focusedToken = ''
+
+  function focusField(): void {
+    field?.focus({ preventScroll: true })
+  }
+
+  /**
+   * Re-runs when the agent changes. The first value is recorded and not focused, so opening the
+   * screen leaves focus where it is. Sending focuses the same element.
+   */
+  function focusAgent(token: string, blocked: string | undefined): Attachment<HTMLTextAreaElement> {
+    return (node) => {
+      field = node
+      if (token && blocked === undefined && focusedToken !== '' && focusedToken !== token)
+        node.focus({ preventScroll: true })
+      if (token) focusedToken = token
+      return () => {
+        if (field === node) field = undefined
+      }
+    }
+  }
 
   const id = $props.id()
   const hintId = `${id}-hint`
@@ -85,12 +115,14 @@
     if (!typed || tooLong || unavailable !== undefined) return
     onsend(typed)
     value = ''
+    focusField()
   }
 
   function addToQueue(): void {
     if (!canQueue) return
     onqueue(typed)
     value = ''
+    focusField()
   }
 
   /**
@@ -274,8 +306,10 @@
       </Button>
     {/if}
     <textarea
+      {@attach focusAgent(focusToken, unavailable)}
       bind:value
       rows="1"
+      enterkeyhint="send"
       {placeholder}
       data-agent-name={agentName}
       aria-label={placeholder}
@@ -291,6 +325,7 @@
         class="rounded-full"
         aria-label="送信"
         disabled={!typed || tooLong || unavailable !== undefined}
+        onmousedown={(event) => event.preventDefault()}
       >
         <ArrowUp aria-hidden="true" />
       </Button>
