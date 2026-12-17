@@ -18,12 +18,11 @@
     providerCatalog,
     readCoverage,
     readCredentials,
-    registerCredential,
     revokeReviewedCredential,
   } from '../api/settings.remote.js'
   import { CREDENTIAL_STATUS_WORDS, formatTime, reauthCommand } from '../model/admin.js'
-  import { reportCredentialChanged, reportRegistration, toastFailure } from '../model/feedback.js'
   import { Provider, Secret } from '../model/inputs.js'
+  import { submitCredentialRegistration } from '../model/register-credential.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import { credentialReads } from '../model/settings-reads.js'
   import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
@@ -120,33 +119,19 @@
 
   async function register(expectedCredentialId: string | null): Promise<void> {
     registering = true
-    let attempt: Awaited<ReturnType<typeof registrationId>> | undefined
     try {
-      const inputs = { provider: registerProvider, secret }
-      attempt = await registrationId(registerProvider, secret)
-      const receipt = await registerCredential({
-        requestId: attempt.requestId,
+      await submitCredentialRegistration({
+        provider: registerProvider,
+        secret,
         expectedCredentialId,
-        ...inputs,
+        registrationId,
+        onRegistered: () => {
+          secret = ''
+          customId = ''
+        },
+        onSettled: onsettled,
       })
-      attempt.done()
-      secret = ''
-      customId = ''
-      reportRegistration(receipt, '認証情報を登録しました')
-    } catch (error) {
-      if (reasonOf(error) === 'credential_changed') reportCredentialChanged()
-      else {
-        const outcome = toastFailure(
-          {
-            refused: '認証情報を登録できませんでした',
-            unknown: '認証情報を登録できたか分かりません',
-          },
-          error,
-        )
-        if (outcome === 'refused') attempt?.done()
-      }
     } finally {
-      onsettled()
       registering = false
     }
   }

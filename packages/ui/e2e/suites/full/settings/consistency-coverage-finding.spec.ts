@@ -93,8 +93,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await openCredentialsSection()
       await expect(emptyText).toBeVisible()
       await settingsDialog
-        .locator('article')
-        .filter({ has: settingsDialog.getByText('openai', { exact: true }) })
+        .getByRole('article', { name: 'OpenAI', exact: true })
         .getByRole('button', { name: '設定' })
         .click()
       await expect(providerInput).toHaveValue('openai')

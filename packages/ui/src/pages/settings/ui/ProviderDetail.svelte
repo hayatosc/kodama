@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { reasonOf } from '#shared/api/failure.js'
   import { issueOf } from '#shared/lib/validation.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -7,10 +6,10 @@
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
-  import { credentials, providerCatalog, registerCredential } from '../api/settings.remote.js'
+  import { credentials, providerCatalog } from '../api/settings.remote.js'
   import { CREDENTIAL_STATUS_WORDS, reauthCommand } from '../model/admin.js'
-  import { reportCredentialChanged, reportRegistration, toastFailure } from '../model/feedback.js'
   import { LoginOption, Provider, Secret } from '../model/inputs.js'
+  import { submitCredentialRegistration } from '../model/register-credential.js'
   import { credentialReads } from '../model/settings-reads.js'
   import CredentialRegistrationForm from './CredentialRegistrationForm.svelte'
   import ProviderIcon from './ProviderIcon.svelte'
@@ -77,32 +76,18 @@
 
   async function register(expectedCredentialId: string | null): Promise<void> {
     registering = true
-    let attempt: Awaited<ReturnType<typeof registrationId>> | undefined
     try {
-      const inputs = { provider, secret }
-      attempt = await registrationId(provider, secret)
-      const receipt = await registerCredential({
-        requestId: attempt.requestId,
+      await submitCredentialRegistration({
+        provider,
+        secret,
         expectedCredentialId,
-        ...inputs,
+        registrationId,
+        onRegistered: () => {
+          secret = ''
+        },
+        onSettled: onsettled,
       })
-      attempt.done()
-      secret = ''
-      reportRegistration(receipt, '認証情報を登録しました')
-    } catch (error) {
-      if (reasonOf(error) === 'credential_changed') reportCredentialChanged()
-      else {
-        const outcome = toastFailure(
-          {
-            refused: '認証情報を登録できませんでした',
-            unknown: '認証情報を登録できたか分かりません',
-          },
-          error,
-        )
-        if (outcome === 'refused') attempt?.done()
-      }
     } finally {
-      onsettled()
       registering = false
     }
   }

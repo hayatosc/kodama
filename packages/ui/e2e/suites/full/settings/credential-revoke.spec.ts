@@ -74,8 +74,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       await openCredentialsSection()
       await expect(emptyText).toBeVisible()
       await settingsDialog
-        .locator('article')
-        .filter({ has: settingsDialog.getByText('openai', { exact: true }) })
+        .getByRole('article', { name: 'OpenAI', exact: true })
         .getByRole('button', { name: '設定' })
         .click()
       await expect(providerInput).toHaveValue('openai')

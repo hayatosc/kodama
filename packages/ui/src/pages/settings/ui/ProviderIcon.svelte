@@ -31,9 +31,10 @@
       <span
         class={cn(glyphClass, 'block bg-current mask-contain mask-center mask-no-repeat')}
         style:mask-image={`url("${icon.src}")`}
+        style:-webkit-mask-image={`url("${icon.src}")`}
       ></span>
     {:else}
-      <KeyRound class="size-4 text-muted-foreground" />
+      <KeyRound class={cn(glyphClass, 'text-muted-foreground')} />
     {/if}
   </span>
 {:else if icon?.kind === 'color'}
@@ -52,6 +53,7 @@
       className,
     )}
     style:mask-image={`url("${icon.src}")`}
+    style:-webkit-mask-image={`url("${icon.src}")`}
   ></span>
 {:else}
   <KeyRound

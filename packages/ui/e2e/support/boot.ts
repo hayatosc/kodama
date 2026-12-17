@@ -48,8 +48,7 @@ export async function gotoEmptyState(page: Page): Promise<void> {
 export async function registerCredential(page: Page, secret: string): Promise<void> {
   const openOpenaiDetail = async (): Promise<void> => {
     await page
-      .locator('article')
-      .filter({ has: page.getByText('openai', { exact: true }) })
+      .getByRole('article', { name: 'OpenAI', exact: true })
       .getByRole('button', { name: '設定' })
       .click()
     await expect(page.getByRole('heading', { name: 'API キー' })).toBeVisible()
