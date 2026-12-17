@@ -121,6 +121,7 @@
       .catch(() => {})
       .finally(() => ackInFlight.delete(agentId))
   })
+  let recoverStream: (() => void) | undefined
   const live = createLiveWorkspace(
     () => rows,
     Date.now,
@@ -131,6 +132,7 @@
       if (operations) void readAgain(operations)
     },
     () => summaries,
+    () => recoverStream?.(),
   )
   onDestroy(() => live.dispose())
   const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)
@@ -188,8 +190,16 @@
         retry = setTimeout(open, wait)
       })
     }
+    recoverStream = () => {
+      if (!source) return // A failed connection already has a backoff retry.
+      source.close()
+      snapshots.clear()
+      disconnected = true
+      open()
+    }
     open()
     return () => {
+      recoverStream = undefined
       clearTimeout(retry)
       source?.close()
       source = undefined

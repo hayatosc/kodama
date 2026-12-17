@@ -5,7 +5,7 @@
  * @module
  */
 
-import { describe, expect, test } from 'vite-plus/test'
+import { describe, expect, test, vi } from 'vite-plus/test'
 import { assistantEntry, block, event, eventEntry, toolResultEntry } from '#testing/events.js'
 import { agents, ids } from '#testing/workspace.js'
 import { createLiveWorkspace, resolveTarget } from './live.svelte.js'
@@ -270,6 +270,41 @@ describe('createLiveWorkspace', () => {
       'メッセージ（本文なし）',
     ])
     live.dispose()
+  })
+
+  test('checks admission per agent, not reply time or traffic on another agent', () => {
+    vi.useFakeTimers()
+    const recover = vi.fn()
+    const live = createLiveWorkspace(() => agents, Date.now, undefined, undefined, recover)
+    try {
+      const agent = ids.kodama
+      live.dispatch(agent, event.snapshot([]))
+      const early = live.labelOnAck(agent, 'early')
+      live.dispatch(agent, event.done(1, 1, 2))
+      early(1)
+      live.labelOnAck(agent, 'queued')(2)
+      live.dispatch(agent, event.inbox(2))
+      vi.advanceTimersByTime(10_000)
+      expect(recover).not.toHaveBeenCalled()
+      live.labelOnAck(agent, 'missed')(3)
+      live.dispatch(agent, event.snapshot([]))
+      vi.advanceTimersByTime(10_000)
+      expect(recover).not.toHaveBeenCalled()
+      live.labelOnAck(agent, 'silent')(4)
+      live.dispatch(ids.research, event.done(4, 1, 2))
+      live.labelOnAck(agent, 'also silent')(5)
+      vi.advanceTimersByTime(10_000)
+      expect(recover).toHaveBeenCalledTimes(1)
+      live.labelOnAck(agent, 'pending')(6)
+      const late = live.labelOnAck(agent, 'late')
+      live.dispose()
+      late(7)
+      vi.advanceTimersByTime(10_000)
+      expect(recover).toHaveBeenCalledTimes(1)
+    } finally {
+      live.dispose()
+      vi.useRealTimers()
+    }
   })
 
   test('asks for the approvals again when a call is deferred or an approval resumes', () => {
