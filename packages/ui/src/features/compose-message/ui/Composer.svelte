@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowUp, Square } from '@lucide/svelte'
-  import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
+  import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/config/message-limit.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'

@@ -1,7 +1,7 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vite-plus/test'
-import { EXTENSION_RETENTION_MS } from '../extensions.ts'
+import { EXTENSION_RETENTION_MS } from '../contracts.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import {
   deleteAllContactRequests,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isRefused, reasonOf } from '#shared/lib/failure.js'
+  import { isRefused, reasonOf } from '#shared/api/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'

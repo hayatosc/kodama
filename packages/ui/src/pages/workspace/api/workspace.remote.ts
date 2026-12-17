@@ -1,7 +1,7 @@
 import { command, getRequestEvent, query } from '$app/server'
 import * as v from 'valibot'
 import { isReadable } from '#entities/agent/index.js'
-import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/lib/message-limit.js'
+import { MESSAGE_CONTENT_MAX_LENGTH } from '#shared/config/message-limit.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { applyEdit } from '../model/connect.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'

@@ -1,4 +1,4 @@
-import { reasonOf } from '#shared/lib/failure.js'
+import { reasonOf } from '#shared/api/failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import { adminAgents, agentConfig, moveAgent } from '../api/settings.remote.js'
 import { LIFECYCLE_WORDS, MOVE_WORDS, newestAgent, type LifecycleMove } from './admin.js'

@@ -28,7 +28,7 @@ import {
   SETTINGS_SCHEMA_VERSION,
 } from '../config.ts'
 import type { AgentRow, ManagementDb, VersionRow } from '../db.ts'
-import { CALLING_STATUSES } from '../lifecycle.ts'
+import { CALLING_STATUSES } from '../lifecycle-rules.ts'
 import {
   activateAgentStatement,
   agentWriteFence,

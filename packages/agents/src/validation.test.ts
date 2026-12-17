@@ -10,7 +10,7 @@ import {
   parseRequestId,
   SlugSchema,
 } from './validation.ts'
-import { MAX_ARTIFACT_BYTES } from './extensions.ts'
+import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 
 describe('extension boundaries', () => {
   it('accepts arbitrary binary files, including empty files, without an extension allowlist', () => {

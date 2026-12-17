@@ -1,7 +1,7 @@
 import { command, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
-import { isServiceRefusal } from '#shared/lib/failure.js'
+import { isServiceRefusal } from '#shared/api/failure.js'
 import { isRecord } from '#shared/lib/record.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { HISTORY_PAGE, isSlug } from '../model/admin.js'

@@ -1,6 +1,6 @@
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { MAX_ARTIFACT_BYTES } from '../src/extensions.ts'
+import { MAX_ARTIFACT_BYTES } from '../src/contracts.ts'
 import { parseArgs } from 'node:util'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'

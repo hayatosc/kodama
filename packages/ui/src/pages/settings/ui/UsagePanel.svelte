@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { watch } from '#shared/lib/effects/index.js'
-  import { createQueryRefresh } from '#shared/lib/query-refresh.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Field from '#shared/ui/field/index.js'

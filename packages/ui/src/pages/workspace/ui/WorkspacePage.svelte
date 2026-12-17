@@ -8,16 +8,16 @@
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
-  import { announce } from '#shared/lib/announce.js'
-  import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
-  import { reasonOf } from '#shared/lib/failure.js'
-  import { createQueryRefresh } from '#shared/lib/query-refresh.js'
-  import { readAgain } from '#shared/lib/read-again.js'
+  import { reasonOf } from '#shared/api/failure.js'
+  import { createQueryRefresh } from '#shared/api/query-refresh.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import {
     parseSettingsHash,
     settingsHash,
     type SettingsRoute,
-  } from '#shared/lib/settings-route.js'
+  } from '#shared/config/settings-route.js'
+  import { announce } from '#shared/lib/announce.js'
+  import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'

@@ -20,7 +20,7 @@ import {
 import type { LocalDb } from './local-db/local.ts'
 import { contactReplay, contactView } from './local-db/contacts.repository.ts'
 import { cancellationReplay } from './local-db/scheduled-tasks.repository.ts'
-import { scheduledCreationReplay } from './scheduling.service.ts'
+import { scheduledCreationReplay } from './scheduling/scheduling.service.ts'
 import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'

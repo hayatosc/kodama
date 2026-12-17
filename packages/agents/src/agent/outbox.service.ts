@@ -13,7 +13,7 @@ import {
   type NotificationRow,
 } from './local-db/notifications.repository.ts'
 import { setAlarm, setAlarmNoLaterThan } from './runtime/alarms.ts'
-import { MAX_NOTIFICATION_SUMMARY_BYTES, MAX_OUTBOX_DETAILS_BYTES } from '../extensions.ts'
+import { MAX_NOTIFICATION_SUMMARY_BYTES, MAX_OUTBOX_DETAILS_BYTES } from '../contracts.ts'
 import type { OutboxCall } from '../tools/outbox.ts'
 
 const encoder = new TextEncoder()

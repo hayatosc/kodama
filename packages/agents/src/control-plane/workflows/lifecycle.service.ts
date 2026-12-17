@@ -1,8 +1,8 @@
 import { runBatch } from '../../lib/reylo.ts'
 import type { AgentStatus, AgentSummary } from '../../protocol.ts'
 import type { AgentRow } from '../db.ts'
-import { canMove } from '../lifecycle.ts'
-import type { HeldStatus } from '../lifecycle.ts'
+import { canMove } from '../lifecycle-rules.ts'
+import type { HeldStatus } from '../lifecycle-rules.ts'
 import { deleteAgentStatement, markObjectStopped } from '../purge.repository.ts'
 import {
   confirmObjectStatus,

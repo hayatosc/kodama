@@ -7,8 +7,8 @@ import {
   readArtifacts,
   rearmArtifacts,
   uploadArtifact,
-} from '../artifacts/files.service.ts'
-import type { ArtifactUpload } from '../extensions.ts'
+} from './artifacts.service.ts'
+import type { ArtifactUpload } from '../contracts.ts'
 import { createWebState, executeWeb } from '../tools/web/execute.ts'
 import { reconcileOwnerUrls, submitOwnerInput } from './owner-urls.service.ts'
 import type { MemoryJob } from '../memory/jobs.ts'
@@ -57,8 +57,8 @@ import {
   readConfig,
 } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
-import { CALLING_STATUSES } from '../control-plane/lifecycle.ts'
-import type { HeldStatus } from '../control-plane/lifecycle.ts'
+import { CALLING_STATUSES } from '../control-plane/lifecycle-rules.ts'
+import type { HeldStatus } from '../control-plane/lifecycle-rules.ts'
 import { findAgentByObjectName } from '../control-plane/registry.repository.ts'
 import {
   admitAgent,
@@ -115,7 +115,7 @@ import {
   CONTACT_ALARM_BUDGET_MS,
   MAX_CONTACT_FLIGHTS,
   PURGE_CONTACT_WAIT_MS,
-} from './contact.service.ts'
+} from './contact/contact.service.ts'
 import { CONTACT_WAIT_MS } from '../tools/contact.ts'
 import {
   actionableContacts,
@@ -240,7 +240,7 @@ import {
   readSchedules,
   rearmScheduling,
   reconcileSchedules,
-} from './scheduling.service.ts'
+} from './scheduling/scheduling.service.ts'
 import {
   deferOccurrence,
   listReservations,

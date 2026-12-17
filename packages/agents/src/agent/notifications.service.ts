@@ -2,8 +2,8 @@ import {
   EXTENSION_RETENTION_MS,
   MAX_NOTIFICATION_SUMMARY_BYTES,
   MAX_OUTBOX_DETAILS_BYTES,
-} from '../extensions.ts'
-import type { CompletionNotice, NotificationPage } from '../extensions.ts'
+} from '../contracts.ts'
+import type { CompletionNotice, NotificationPage } from '../contracts.ts'
 import { NotificationQuerySchema, parseInput } from '../validation.ts'
 import type { LocalDb } from './local-db/local.ts'
 import {

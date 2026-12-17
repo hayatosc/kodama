@@ -1,5 +1,5 @@
 import { managementDb } from '../control-plane/db.ts'
-import { CALLING_STATUSES } from '../control-plane/lifecycle.ts'
+import { CALLING_STATUSES } from '../control-plane/lifecycle-rules.ts'
 import { agentRowByObjectName } from '../control-plane/registry.service.ts'
 import type { AgentEnv } from '../env.ts'
 import { createCredentialStore } from './store.service.ts'

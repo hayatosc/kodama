@@ -1,4 +1,4 @@
-import { isRefused, reasonOf } from '#shared/lib/failure.js'
+import { isRefused, reasonOf } from '#shared/api/failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import type { ConfigWriteResult, CredentialMetadata } from '@kodama/agents/protocol'
 

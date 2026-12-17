@@ -1,6 +1,6 @@
 import * as v from 'valibot'
-import { EXTENSION_RETENTION_MS } from '../../extensions.ts'
-import type { ContactResult } from '../../extensions.ts'
+import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
+import type { ContactResult } from '../../contracts.ts'
 import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import type { LocalDb } from './local.ts'

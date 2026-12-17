@@ -8,7 +8,7 @@
     parseSettingsHash,
     settingsHash,
     type SettingsRoute,
-  } from '#shared/lib/settings-route.js'
+  } from '#shared/config/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
   import {

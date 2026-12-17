@@ -7,7 +7,7 @@ import {
   NotificationQuerySchema,
   NotificationReadSchema,
 } from '../src/validation.ts'
-import { MAX_ARTIFACT_BYTES } from '../src/extensions.ts'
+import { MAX_ARTIFACT_BYTES } from '../src/contracts.ts'
 import type AgentService from '../src/index.ts'
 import { isUuid } from '../src/lib/uuid.ts'
 import {

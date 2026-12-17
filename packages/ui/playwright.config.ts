@@ -6,7 +6,7 @@ const suites = {
     agentsPort: 5187,
     fakePort: 4010,
     stateSuffix: '.stack-state',
-    testMatch: 'installation.spec.ts',
+    testMatch: 'smoke/installation.spec.ts',
   },
   full: {
     uiPort: 5177,
@@ -20,7 +20,7 @@ const suites = {
     agentsPort: 5188,
     fakePort: 4011,
     stateSuffix: '.stack-state-random',
-    testMatch: 'random.spec.ts',
+    testMatch: 'random/random.spec.ts',
   },
   'connection-error': {
     uiPort: 5178,

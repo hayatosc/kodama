@@ -31,7 +31,7 @@ export function stackConfig(ports: StackPorts): PlaywrightTestConfig {
     ...ports.env,
   }
   return defineConfig({
-    testDir: './e2e',
+    testDir: './e2e/suites',
     testMatch: ports.testMatch,
     fullyParallel: false,
     workers: 1,
@@ -49,7 +49,7 @@ export function stackConfig(ports: StackPorts): PlaywrightTestConfig {
     },
     projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
     webServer: {
-      command: 'node --experimental-strip-types e2e/serve-stack.ts',
+      command: 'node --experimental-strip-types e2e/support/serve-stack.ts',
       cwd: '.',
       url: `http://127.0.0.1:${ports.uiPort}/`,
       reuseExistingServer: false,

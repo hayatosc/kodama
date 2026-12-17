@@ -1,5 +1,5 @@
 import { safeFailure } from './lib/errors.ts'
-import type { ArtifactMetadata, ArtifactUpload } from './extensions.ts'
+import type { ArtifactMetadata, ArtifactUpload } from './contracts.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
 import {
@@ -47,13 +47,13 @@ import type {
   AgentCatalog,
 } from './protocol.ts'
 import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
-import { aggregateUsage } from './control-plane/workflows/usage.service.ts'
+import { aggregateUsage } from './control-plane/workflows/usage-sync.service.ts'
 import { readUsage } from './control-plane/usage.service.ts'
 import { UsageQuerySchema, AuditQuerySchema } from './validation.ts'
 import type { UsageQuery, AuditQuery } from './protocol.ts'
 import { readAudit } from './control-plane/audit.service.ts'
 import { managementDb } from './control-plane/db.ts'
-import type { AgentUse } from './control-plane/lifecycle.ts'
+import type { AgentUse } from './control-plane/lifecycle-rules.ts'
 import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { memoryDb, readableScopes } from './memory/store/db.ts'

@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import type { StorybookConfig } from '@storybook/sveltekit'
 
 const config: StorybookConfig = {
-  stories: ['../src/**/*.mdx', '../src/**/*.stories.@(ts|svelte)'],
+  stories: ['./**/*.mdx', '../src/**/*.stories.@(ts|svelte)'],
   addons: [
     '@storybook/addon-svelte-csf',
     '@storybook/addon-docs',

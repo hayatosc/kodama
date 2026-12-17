@@ -3,8 +3,8 @@ import {
   EXTENSION_RETENTION_MS,
   MAX_NOTIFICATION_SUMMARY_BYTES,
   MAX_OUTBOX_DETAILS_BYTES,
-} from '../../extensions.ts'
-import type { CompletionNotice } from '../../extensions.ts'
+} from '../../contracts.ts'
+import type { CompletionNotice } from '../../contracts.ts'
 import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
