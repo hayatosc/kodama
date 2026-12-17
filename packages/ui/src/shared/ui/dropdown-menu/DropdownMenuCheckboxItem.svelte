@@ -3,6 +3,7 @@
   import { type WithElementRef } from '#shared/lib/utils.js'
   import { getDropdownMenuState } from './context.js'
   import { CHECKED_CLOSE_DELAY, closeMenu, focusOnPointer, menuItemVariants } from './menu.js'
+  import type { Attachment } from 'svelte/attachments'
   import type { HTMLButtonAttributes } from 'svelte/elements'
 
   let {
@@ -22,6 +23,8 @@
 
   const menu = getDropdownMenuState()
   let bySpace = false
+  let closeTimer: ReturnType<typeof setTimeout> | undefined
+  const cancelClose: Attachment = () => () => clearTimeout(closeTimer)
 
   /** Space clicks on key up, so remember it here: Space keeps the menu open (APG). */
   function keydown(event: KeyboardEvent & { currentTarget: HTMLButtonElement }): void {
@@ -37,7 +40,8 @@
     bySpace = false
     if (stayOpen) return
     const fromPointer = event.detail !== 0
-    setTimeout(() => closeMenu(menu, fromPointer), CHECKED_CLOSE_DELAY)
+    clearTimeout(closeTimer)
+    closeTimer = setTimeout(() => closeMenu(menu, fromPointer), CHECKED_CLOSE_DELAY)
   }
 </script>
 
@@ -52,6 +56,7 @@
   onclick={toggle}
   onkeydown={keydown}
   onpointermove={focusOnPointer}
+  {@attach cancelClose}
   {...restProps}
 >
   {#if checked}<CheckIcon aria-hidden="true" strokeWidth={2.5} />{/if}

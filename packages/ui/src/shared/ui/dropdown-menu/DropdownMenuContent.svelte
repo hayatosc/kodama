@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { on } from 'svelte/events'
   import { anchoredBase } from '#shared/lib/styles.js'
   import { placeWithoutAnchor } from '#shared/lib/top-layer.js'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
@@ -36,16 +37,21 @@
    * hidden content. Switching windows keeps the focused element, so it keeps the menu open.
    */
   const closeOnFocusOut: Attachment<HTMLDivElement> = (element) => {
-    const onFocusOut = (): void => {
-      requestAnimationFrame(() => {
+    let frame: number | undefined
+    const stop = on(element, 'focusout', () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        frame = undefined
         const focused = document.activeElement
         if (!element.matches(':popover-open')) return
         if (element.contains(focused) || menu.trigger?.contains(focused ?? null)) return
         element.hidePopover()
       })
+    })
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      stop()
     }
-    element.addEventListener('focusout', onFocusOut)
-    return () => element.removeEventListener('focusout', onFocusOut)
   }
 
   /**

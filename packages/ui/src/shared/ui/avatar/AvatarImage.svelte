@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { getAvatarState } from './context.js'
+  import type { Attachment } from 'svelte/attachments'
   import type { HTMLImgAttributes } from 'svelte/elements'
 
   let {
@@ -16,7 +16,12 @@
 
   const avatar = getAvatarState()
   avatar.hasImage = true
-  onDestroy(() => (avatar.hasImage = false))
+  const register: Attachment = () => {
+    avatar.hasImage = true
+    return () => {
+      avatar.hasImage = false
+    }
+  }
 </script>
 
 <!--
@@ -34,5 +39,6 @@
   )}
   onload={() => (avatar.status = 'loaded')}
   onerror={() => (avatar.status = 'error')}
+  {@attach register}
   {...restProps}
 />

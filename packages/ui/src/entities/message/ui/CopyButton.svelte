@@ -5,6 +5,7 @@
 
 <script lang="ts">
   import { Check, Copy } from '@lucide/svelte'
+  import { on } from 'svelte/events'
   import { cn } from '#shared/lib/utils.js'
 
   let {
@@ -49,9 +50,9 @@
       // Untrimmed, so a code block keeps its first line's indentation.
       void copy(event.target.innerText)
     }
-    document.addEventListener('command', oncommand, true)
+    const stop = on(document, 'command', oncommand, { capture: true })
     return () => {
-      document.removeEventListener('command', oncommand, true)
+      stop()
       clearTimeout(timer)
     }
   }

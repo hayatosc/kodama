@@ -190,7 +190,28 @@ export default defineConfig({
           'no-restricted-imports': [
             'error',
             {
+              paths: [
+                {
+                  name: 'svelte',
+                  importNames: ['onMount', 'onDestroy'],
+                  message:
+                    'Avoid Svelte 4 lifecycle hooks (onMount/onDestroy). Use {@attach} for DOM lifecycles or #shared/lib/effects/ (useMount, watch) instead.',
+                },
+              ],
               patterns: [...uiBaseImportPatterns, testingImportPattern],
+            },
+          ],
+          'no-restricted-properties': [
+            'error',
+            {
+              property: 'addEventListener',
+              message:
+                'Use `on` from `svelte/events` instead of raw `addEventListener` so cleanup and Svelte 5 event delegation stay aligned.',
+            },
+            {
+              property: 'removeEventListener',
+              message:
+                'Use the cleanup function returned by `on` from `svelte/events` instead of raw `removeEventListener`.',
             },
           ],
           'better-tailwindcss/no-duplicate-classes': ['error', tailwindLintOptions],
@@ -289,6 +310,12 @@ export default defineConfig({
         files: ['packages/ui/src/shared/lib/effects/**/*.svelte.ts'],
         rules: {
           'no-restricted-globals': 'off',
+        },
+      },
+      {
+        files: ['packages/ui/src/**/*.server.ts'],
+        rules: {
+          'no-restricted-properties': 'off',
         },
       },
       {

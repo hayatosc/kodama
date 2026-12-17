@@ -98,12 +98,15 @@
   const route = $derived(parseSettingsHash(page.url.hash))
   const open = $derived(route !== undefined)
   /** The place last open, kept while the dialog plays its closing transition. */
-  let last: SettingsRoute | undefined
+  let last: SettingsRoute | undefined = $state.raw()
+  watch(
+    () => route,
+    (next) => {
+      if (next) last = next
+    },
+  )
   /** Where the dialog is; nothing is read before it first opens. */
-  const place = $derived.by(() => {
-    if (route) last = route
-    return route ?? last
-  })
+  const place = $derived(route ?? last)
   /** The section on screen; side by side, the first one stands in for none. */
   const section = $derived(place?.section ?? (wide.current ? SECTIONS[0] : undefined))
   const agentId = $derived(place?.section === 'agents' ? place.agentId : undefined)

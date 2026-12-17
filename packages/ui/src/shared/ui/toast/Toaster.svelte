@@ -3,6 +3,7 @@
   import CircleCheckIcon from '@lucide/svelte/icons/circle-check'
   import XIcon from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
+  import { on } from 'svelte/events'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { dismissToast, listToasts, rehostToasts, type Toast } from './state.svelte.js'
@@ -59,8 +60,7 @@
     const onClose = (event: Event): void => {
       if (event.target instanceof HTMLDialogElement) rehostToasts()
     }
-    document.addEventListener('close', onClose, true)
-    return () => document.removeEventListener('close', onClose, true)
+    return on(document, 'close', onClose, { capture: true })
   }
 
   /**
@@ -79,16 +79,15 @@
       }
       const pause = (): void => clearTimeout(timer)
       start()
-      element.addEventListener('focusin', pause)
-      element.addEventListener('pointerenter', pause)
-      element.addEventListener('focusout', start)
-      element.addEventListener('pointerleave', start)
+      const stops = [
+        on(element, 'focusin', pause),
+        on(element, 'pointerenter', pause),
+        on(element, 'focusout', start),
+        on(element, 'pointerleave', start),
+      ]
       return () => {
         clearTimeout(timer)
-        element.removeEventListener('focusin', pause)
-        element.removeEventListener('pointerenter', pause)
-        element.removeEventListener('focusout', start)
-        element.removeEventListener('pointerleave', start)
+        for (const stop of stops) stop()
       }
     }
   }

@@ -5,6 +5,7 @@
  * @module
  */
 
+import { on } from 'svelte/events'
 import { variants } from '#shared/lib/utils.js'
 import type { DropdownMenuState } from './context.js'
 import type { Attachment } from 'svelte/attachments'
@@ -51,7 +52,7 @@ export const menuKeys: Attachment<HTMLElement> = (group) => {
   const native = supportsFocusgroup()
   if (!native) group.setAttribute('role', 'menu')
   const keys = native ? ['Home', 'End'] : ['ArrowDown', 'ArrowUp', 'Home', 'End']
-  const onKeyDown = (event: KeyboardEvent): void => {
+  return on(group, 'keydown', (event: KeyboardEvent) => {
     if (!keys.includes(event.key)) return
     const items = menuItems(group)
     const current = items.findIndex((item) => item === document.activeElement)
@@ -64,9 +65,7 @@ export const menuKeys: Attachment<HTMLElement> = (group) => {
           : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length
     event.preventDefault()
     items[next]?.focus({ preventScroll: true })
-  }
-  group.addEventListener('keydown', onKeyDown)
-  return () => group.removeEventListener('keydown', onKeyDown)
+  })
 }
 
 /**

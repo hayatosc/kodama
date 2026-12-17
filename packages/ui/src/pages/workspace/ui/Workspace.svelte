@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowDown, ChevronLeft, Info, Mail, X } from '@lucide/svelte'
+  import { on } from 'svelte/events'
   import { createSubscriber, MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
@@ -193,13 +194,13 @@
       attributes: true,
       attributeFilter: ['data-loaded'],
     })
-    viewport.addEventListener('scroll', onscroll)
+    const stopScroll = on(viewport, 'scroll', onscroll)
     const giveUp = setTimeout(() => content.classList.remove('invisible'), 8000)
     reveal()
     return () => {
       clearTimeout(giveUp)
       if (scroller === viewport) scroller = undefined
-      viewport.removeEventListener('scroll', onscroll)
+      stopScroll()
       observer.disconnect()
       mutations.disconnect()
     }

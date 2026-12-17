@@ -6,6 +6,7 @@
  * @module
  */
 
+import { on } from 'svelte/events'
 import { agentColor, isReadable, runStateOf, type AgentPose } from '#entities/agent/index.js'
 import type { ComboboxOption } from '#shared/ui/combobox/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
@@ -302,7 +303,7 @@ export function streamOpenDuration(
   now = () => performance.now(),
 ): () => number {
   let openedAt: number | undefined
-  source.addEventListener('open', () => {
+  on(source, 'open', () => {
     openedAt = now()
   })
   return () => (openedAt === undefined ? 0 : now() - openedAt)

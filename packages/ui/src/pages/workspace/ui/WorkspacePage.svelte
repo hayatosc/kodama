@@ -2,13 +2,14 @@
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { Bird, Unplug } from '@lucide/svelte'
-  import { onDestroy, onMount, untrack } from 'svelte'
+  import { untrack } from 'svelte'
+  import { on } from 'svelte/events'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { announce } from '#shared/lib/announce.js'
-  import { useInterval, useTimeout, watch } from '#shared/lib/effects/index.js'
+  import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
   import { reasonOf } from '#shared/lib/failure.js'
   import { createQueryRefresh } from '#shared/lib/query-refresh.js'
   import { readAgain } from '#shared/lib/read-again.js'
@@ -146,7 +147,7 @@
     () => summaries,
     () => recoverStream?.(),
   )
-  onDestroy(() => live.dispose())
+  useMount(() => () => live.dispose())
   const details = $derived(currentAgentId ? agentDetails(currentAgentId) : undefined)
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
@@ -190,14 +191,15 @@
         const opened = new EventSource('/api/events')
         const openDuration = streamOpenDuration(opened)
         source = opened
-        opened.addEventListener('agent', (message) => {
+        on(opened, 'agent', (message) => {
+          if (!(message instanceof MessageEvent) || typeof message.data !== 'string') return
           const frame = parseAgentFrame(message.data)
           if (source !== opened || !frame) return
           if (frame.event.type === 'snapshot') snapshots.add(frame.agentId)
           live.dispatch(frame.agentId, frame.event)
         })
         // The browser would reconnect at a fixed pace; a stream that keeps failing backs off.
-        opened.addEventListener('error', () => {
+        on(opened, 'error', () => {
           opened.close()
           if (source !== opened) return
           source = undefined
@@ -369,7 +371,7 @@
         variant: 'destructive',
       }),
   )
-  onDestroy(() => reloads.dispose())
+  useMount(() => () => reloads.dispose())
 
   // Track the version, not the detail object: a reread at the same version must not loop.
   const detailVersion = $derived(details?.current?.config.version)
@@ -513,7 +515,7 @@
   let storageReady = $state(false)
   const reconciled = new SvelteSet<string>()
 
-  onMount(() => {
+  useMount(() => {
     outgoing.load()
     storageReady = true
   })

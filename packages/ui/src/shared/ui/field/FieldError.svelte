@@ -1,8 +1,8 @@
 <script lang="ts">
   import CircleAlertIcon from '@lucide/svelte/icons/circle-alert'
-  import { onDestroy } from 'svelte'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { getFieldState } from './context.js'
+  import type { Attachment } from 'svelte/attachments'
   import type { HTMLAttributes } from 'svelte/elements'
 
   let {
@@ -20,9 +20,13 @@
 
   // Linked to the control for as long as it is rendered; while empty it describes nothing.
   if (field) field.erred = true
-  onDestroy(() => {
-    if (field) field.erred = false
-  })
+  const register: Attachment = () => {
+    if (!field) return
+    field.erred = true
+    return () => {
+      field.erred = false
+    }
+  }
 </script>
 
 <!--
@@ -36,6 +40,7 @@
   data-slot="field-error"
   aria-live="polite"
   class={cn('type-xs flex items-start gap-1 text-destructive empty:-mt-1.5', className)}
+  {@attach register}
   {...restProps}
 >
   {#if shown}<CircleAlertIcon

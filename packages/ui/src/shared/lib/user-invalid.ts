@@ -6,6 +6,7 @@
  * @module
  */
 
+import { on } from 'svelte/events'
 import type { Attachment } from 'svelte/attachments'
 
 /** The controls `:user-invalid` applies to. */
@@ -16,18 +17,20 @@ type FormControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
  * blocked submit, and after a form reset.
  */
 export const syncUserInvalid: Attachment<FormControl> = (control) => {
+  let resetTimer: ReturnType<typeof setTimeout> | undefined
   const sync = (): void => {
     control.setAttribute('aria-invalid', String(control.matches(':user-invalid')))
   }
   const afterReset = (): void => {
-    setTimeout(sync)
+    clearTimeout(resetTimer)
+    resetTimer = setTimeout(sync)
   }
   sync()
   const events = ['blur', 'change', 'input', 'invalid'] as const
-  for (const type of events) control.addEventListener(type, sync)
-  control.form?.addEventListener('reset', afterReset)
+  const stops = events.map((type) => on(control, type, sync))
+  if (control.form) stops.push(on(control.form, 'reset', afterReset))
   return () => {
-    for (const type of events) control.removeEventListener(type, sync)
-    control.form?.removeEventListener('reset', afterReset)
+    clearTimeout(resetTimer)
+    for (const stop of stops) stop()
   }
 }

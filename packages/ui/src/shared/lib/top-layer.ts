@@ -7,6 +7,8 @@
  * @module
  */
 
+import { on } from 'svelte/events'
+
 let displayTransition: boolean | undefined
 
 /**
@@ -96,11 +98,11 @@ export function closeOnBackdrop(
   const up = (event: PointerEvent): void => {
     if (pressedOutside && outside(event, dialog)) close()
   }
-  dialog.addEventListener('pointerdown', down)
-  dialog.addEventListener('pointerup', up)
+  const stopDown = on(dialog, 'pointerdown', down)
+  const stopUp = on(dialog, 'pointerup', up)
   return () => {
-    dialog.removeEventListener('pointerdown', down)
-    dialog.removeEventListener('pointerup', up)
+    stopDown()
+    stopUp()
   }
 }
 

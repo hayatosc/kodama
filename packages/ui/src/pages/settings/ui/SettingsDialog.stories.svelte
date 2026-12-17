@@ -3,6 +3,7 @@
   import { defineMeta } from '@storybook/addon-svelte-csf'
   import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
   import { tick } from 'svelte'
+  import { on } from 'svelte/events'
   import {
     parseSettingsHash,
     settingsHash,
@@ -338,9 +339,7 @@
   /** Simulate Back and wait for the native dialog before Forward restores its URL. */
   async function leaveSettings(dialog: HTMLElement): Promise<URL> {
     const url = new URL(page.url.href)
-    const closed = new Promise((resolve) =>
-      dialog.addEventListener('close', resolve, { once: true }),
-    )
+    const closed = new Promise((resolve) => on(dialog, 'close', resolve, { once: true }))
     page.url = new URL('/', url)
     await closed
     return url
@@ -675,9 +674,7 @@
 
     // The mock URL follows Back and then Forward, as it does in the workspace.
     const outer = canvas.getByRole('dialog', { hidden: true })
-    const closed = new Promise((resolve) =>
-      outer.addEventListener('close', resolve, { once: true }),
-    )
+    const closed = new Promise((resolve) => on(outer, 'close', resolve, { once: true }))
     page.url = new URL('/', detail)
     await closed
     await waitFor(() => expect(canvasElement.querySelector('dialog:modal')).toBeNull())
@@ -1048,9 +1045,7 @@
     const next = trigger(/openai/)
     await userEvent.click(trigger(/anthropic/))
     const first = await canvas.findByRole('alertdialog', { name: /anthropic/ })
-    const closed = new Promise((resolve) =>
-      first.addEventListener('close', resolve, { once: true }),
-    )
+    const closed = new Promise((resolve) => on(first, 'close', resolve, { once: true }))
     // Dispatch both commands in the same task, before the native close event can run.
     within(first).getByRole('button', { name: 'キャンセル' }).click()
     next.click()
@@ -1308,9 +1303,7 @@
     await userEvent.click(await more())
     await canvas.findByText('credential.put')
     const dialog = canvas.getByRole('dialog')
-    const closed = new Promise((resolve) =>
-      dialog.addEventListener('close', resolve, { once: true }),
-    )
+    const closed = new Promise((resolve) => on(dialog, 'close', resolve, { once: true }))
     page.url = new URL('/', auditUrl)
     await closed
     await canvas.findByRole('button', { name: '設定を開く' })
