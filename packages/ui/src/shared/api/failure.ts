@@ -8,7 +8,9 @@ export function reasonOf(failure: unknown): string {
 export function isServiceRefusal(failure: unknown): boolean {
   return (
     failure instanceof TypeError ||
-    (failure instanceof Error && /^[a-z][a-z_]*(?::|$)/.test(failure.message))
+    (failure instanceof Error &&
+      /^[a-z][a-z_]*(?::|$)/.test(failure.message) &&
+      !/^mcp_(?:auth_)?outcome_unknown(?::|$)/.test(failure.message))
   )
 }
 

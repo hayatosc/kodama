@@ -4,6 +4,7 @@ SET catalog_digest = :catalogDigest,
     inspected_at = :inspectedAt,
     inspection_error = NULL,
     stale = :stale,
+    icon_data_url = :iconDataUrl::nullable(text),
     updated_at = :updatedAt,
     enabled = NOT explicitly_disabled
 WHERE server_id = :serverId

@@ -61,12 +61,63 @@ export function updateMcpServerStatement(
     explicitlyDisabled: number | null
     revision: number
     catalogDigest: string | null
+    iconDataUrl?: string | null
+    resetSyncPolicy: boolean
     catalogVersion: number
     updatedAt: number
     serverId: string
   },
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.updateMcpServer, params)
+  const { resetSyncPolicy, iconDataUrl, ...rest } = params
+  return prepareQuery(db, queries.updateMcpServer, {
+    ...rest,
+    resetSyncPolicy: Number(resetSyncPolicy),
+    iconDataUrl: iconDataUrl ?? null,
+  })
+}
+
+/** Prepare a statement persisting the server-level durable MCP synchronization policy. */
+export function updateMcpServerSyncPolicyStatement(
+  db: ManagementDb,
+  params: {
+    syncToolIdsJson: string
+    syncReadOnly: boolean
+    syncCredentialId: string | null
+    updatedAt: number
+    serverId: string
+    revision: number
+    expectedSyncVersion: number
+    expectedCatalogVersion?: number | null
+  },
+): D1PreparedStatement {
+  const { expectedCatalogVersion, ...rest } = params
+  return prepareQuery(db, queries.updateMcpServerSyncPolicy, {
+    ...rest,
+    expectedCatalogVersion: expectedCatalogVersion ?? null,
+  })
+}
+
+/** Prepare a commit fence verifying sync_enabled, sync_version, revision, catalog_version, and enabled state. */
+export function commitMcpSyncPolicyStatement(
+  db: ManagementDb,
+  params: {
+    operationId: string
+    serverId: string
+    revision: number
+    syncVersion: number
+    requireEnabled: boolean
+    requireSyncEnabled?: boolean
+    expectedCatalogVersion?: number | null
+    createdAt: number
+  },
+): D1PreparedStatement {
+  const { requireEnabled, requireSyncEnabled, expectedCatalogVersion, ...rest } = params
+  return prepareQuery(db, queries.insertCommitMcpSyncPolicy, {
+    ...rest,
+    requireEnabled: Number(requireEnabled),
+    requireSyncEnabled: Number(requireSyncEnabled ?? true),
+    expectedCatalogVersion: expectedCatalogVersion ?? null,
+  })
 }
 
 export function commitMcpServerStateStatement(
@@ -104,12 +155,16 @@ export function publishMcpServerStatement(
     catalogVersion: number
     inspectedAt: number
     stale: boolean
+    iconDataUrl?: string | null
     updatedAt: number
     serverId: string
     revision: number
   },
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.updatePublishMcpServer, params)
+  return prepareQuery(db, queries.updatePublishMcpServer, {
+    ...params,
+    iconDataUrl: params.iconDataUrl ?? null,
+  })
 }
 
 export async function recordMcpInspectionError(

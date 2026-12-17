@@ -92,6 +92,8 @@ describe('OAuth callback ITF replay', () => {
             explicitlyDisabled: null,
             revision: server.revision + 1,
             catalogDigest: server.catalogDigest,
+            iconDataUrl: server.iconDataUrl,
+            resetSyncPolicy: false,
             catalogVersion: server.catalogVersion,
             updatedAt: now,
             serverId,

@@ -22,6 +22,7 @@ import insertCommitMcpIntent from './insert_commit_mcp_intent.sql'
 import insertCommitMcpProposal from './insert_commit_mcp_proposal.sql'
 import insertCommitMcpServerRevision from './insert_commit_mcp_server_revision.sql'
 import insertCommitMcpServerState from './insert_commit_mcp_server_state.sql'
+import insertCommitMcpSyncPolicy from './insert_commit_mcp_sync_policy.sql'
 import insertCommitMcpTransition from './insert_commit_mcp_transition.sql'
 import insertMcpAssignment from './insert_mcp_assignment.sql'
 import insertMcpCatalogNoticeCursor from './insert_mcp_catalog_notice_cursor.sql'
@@ -56,6 +57,7 @@ import updateMcpRequestAwaitingOwnerAuth from './update_mcp_request_awaiting_own
 import updateMcpRequestDiscovered from './update_mcp_request_discovered.sql'
 import updateMcpRequestReady from './update_mcp_request_ready.sql'
 import updateMcpServer from './update_mcp_server.sql'
+import updateMcpServerSyncPolicy from './update_mcp_server_sync_policy.sql'
 import updatePublishMcpServer from './update_publish_mcp_server.sql'
 import updateRecordMcpInspectionError from './update_record_mcp_inspection_error.sql'
 
@@ -84,6 +86,7 @@ export const queries = {
   insertCommitMcpProposal,
   insertCommitMcpServerRevision,
   insertCommitMcpServerState,
+  insertCommitMcpSyncPolicy,
   insertCommitMcpTransition,
   insertMcpAssignment,
   insertMcpCatalogNoticeCursor,
@@ -118,6 +121,7 @@ export const queries = {
   updateMcpRequestDiscovered,
   updateMcpRequestReady,
   updateMcpServer,
+  updateMcpServerSyncPolicy,
   updatePublishMcpServer,
   updateRecordMcpInspectionError,
 } as const

@@ -8,6 +8,7 @@ import type {
   SubmissionId,
 } from '@earendil-works/pi-durable'
 import { managementDb } from '../control-plane/db.ts'
+import { findProviderSearchModel } from '../control-plane/search-model.repository.ts'
 import { agentRowByObjectName, resolveAgentRef } from '../control-plane/registry.service.ts'
 import type { agentCredentialStore } from '../credentials/runtime.service.ts'
 import { devClockNowMs, type AgentEnv } from '../env.ts'
@@ -144,6 +145,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         context,
         maximum,
         { agentId: deps.agentId(), recordChat: deps.recordChat, ...currentToolTrace() },
+        (provider) => findProviderSearchModel(managementDb(deps.env.MANAGEMENT_DB), provider),
       ),
     (call, api, invocation) =>
       deps.serial(async () => {

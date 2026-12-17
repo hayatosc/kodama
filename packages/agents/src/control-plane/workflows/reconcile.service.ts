@@ -31,7 +31,15 @@ async function nextBatch(call: ManagementCall, cursor: string) {
 
 const SYNCED_STATUSES: readonly AgentStatus[] = ['active', 'paused', 'archived']
 
-export async function reconcileAgents(call: ManagementCall): Promise<ReconcileResult> {
+/**
+ * Push desired versions that are not applied, finish provisioning, finish pauses left in
+ * `pausing`, and sync objects that have not confirmed their state. One agent's failure is logged
+ * and does not stop the others.
+ */
+export async function reconcileAgents(
+  call: ManagementCall,
+  onActivated?: (agentId: string) => Promise<void>,
+): Promise<ReconcileResult> {
   const rows = await nextBatch(call, await readCursor(call))
   let behind = 0
   for (const row of rows) {
@@ -39,10 +47,27 @@ export async function reconcileAgents(call: ManagementCall): Promise<ReconcileRe
       if (row.status === 'pausing') await completePause(call, row.agentId)
       if (row.kind === 'working' && SYNCED_STATUSES.includes(row.status))
         await syncObject(call, row.agentId)
-      const after =
-        row.status === 'provisioning'
-          ? (await finishProvisioning(call, row.agentId)).appliedVersion
-          : (await pushDesired(call, row.agentId)).appliedVersion
+      let after: number
+      if (row.status === 'provisioning') {
+        const finished = await finishProvisioning(call, row.agentId)
+        after = finished.appliedVersion
+        if (finished.status === 'active' && onActivated) {
+          try {
+            await onActivated(row.agentId)
+          } catch {
+            // Delayed MCP sync is best-effort and never marks an activated agent behind.
+          }
+        }
+      } else {
+        after = (await pushDesired(call, row.agentId)).appliedVersion
+        if (row.kind === 'working' && row.status === 'active' && onActivated) {
+          try {
+            await onActivated(row.agentId)
+          } catch {
+            // Best-effort MCP sync on active rows retries missed activation sync without marking behind.
+          }
+        }
+      }
       if (after < row.currentVersion) behind++
     } catch (error) {
       behind++

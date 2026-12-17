@@ -8,11 +8,14 @@ describe('isServiceRefusal', () => {
       true,
     )
     expect(isServiceRefusal(new Error('credential_changed'))).toBe(true)
+    expect(isServiceRefusal(new Error('mcp_auth_binding_changed'))).toBe(true)
   })
 
   it('treats transport and storage failures as unknown outcomes', () => {
     expect(isServiceRefusal(new Error('Network connection lost.'))).toBe(false)
     expect(isServiceRefusal(new Error('D1_ERROR: database is locked'))).toBe(false)
+    expect(isServiceRefusal(new Error('mcp_outcome_unknown'))).toBe(false)
+    expect(isServiceRefusal(new Error('mcp_auth_outcome_unknown'))).toBe(false)
     expect(isServiceRefusal('boom')).toBe(false)
   })
 })

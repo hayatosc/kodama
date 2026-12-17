@@ -281,6 +281,8 @@ export type ChatStep =
       outcome: string
       durationMs: number
       provider?: string
+      /** Model id that ran native search, when one was chosen. */
+      model?: string
       api?: string
       stage?: string
       status?: number
@@ -488,6 +490,22 @@ export interface ProviderCatalogEntry {
     label: string
     flow: 'redirect' | 'device' | 'client'
   }
+  /** Native web_search models. Absent when this provider has no native route. */
+  searchModels?: SearchModelChoice[]
+  /** Saved native search model, or null to use the agent's model. */
+  searchModel?: string | null
+}
+
+/** A Pi catalog model that can run this provider's native web_search route. */
+export interface SearchModelChoice {
+  modelId: string
+  name: string
+}
+
+/** The saved native web_search model for one provider. */
+export interface ProviderSearchSetting {
+  provider: string
+  searchModel: string | null
 }
 
 /** Providers the operator can connect, and which one new agents use when one is connected. */

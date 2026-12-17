@@ -14,14 +14,19 @@ export type AgentCredentialStore = CredentialStore & {
   ) => Promise<{ apiKey: string; source: 'OAuth' | 'stored credential' }>
 }
 
+/** Pi's installed catalog, without providers Kodama registers itself. */
+export function piBuiltinModels(credentials?: AgentCredentialStore) {
+  return builtinModels({
+    ...(credentials ? { credentials } : {}),
+    authContext: { env: async () => undefined, fileExists: async () => false },
+  })
+}
+
 export function createAgentModels(
   credentials?: AgentCredentialStore,
   openaiBaseUrl?: string,
 ): Models {
-  const models = builtinModels({
-    ...(credentials ? { credentials } : {}),
-    authContext: { env: async () => undefined, fileExists: async () => false },
-  })
+  const models = piBuiltinModels(credentials)
   // Pi leaves this provider out of the builtin list because each app brings its own Google client.
   // Login and refresh use the client stored with the credential, not this placeholder.
   models.setProvider(

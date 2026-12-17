@@ -31,11 +31,18 @@ export function createWebSearchTool(call?: WebCall) {
   })
 }
 
-interface SearchModel {
+/** Pi catalog fields that decide whether native search may lower reasoning. */
+export interface SearchModel {
   provider: string
   api: string
   id: string
   baseUrl: string
+  reasoning?: boolean
+  thinkingLevelMap?: {
+    off?: string | null
+    minimal?: string | null
+    low?: string | null
+  }
 }
 
 const ROUTES = [
@@ -87,6 +94,33 @@ export function searchRoute(
     (route) =>
       route.provider === model.provider && route.api === model.api && route.base === model.baseUrl,
   )
+}
+
+/** Providers with a native web_search route. Derived from `ROUTES`, not a second list. */
+export function nativeSearchProviders(): string[] {
+  return [...new Set(ROUTES.map((route) => route.provider))]
+}
+
+/**
+ * The model that runs native web_search. A saved id is used only when it is still in the
+ * catalog and matches `searchRoute`; otherwise the agent's own model is used.
+ */
+export function chooseSearchModel<T extends SearchModel>(
+  agentModel: T,
+  configured: string | null | undefined,
+  lookup: (provider: string, id: string) => T | undefined,
+  mode: 'auto' | 'keyless' = 'auto',
+): T {
+  if (mode === 'keyless' || !configured) return agentModel
+  const candidate = lookup(agentModel.provider, configured)
+  if (
+    !candidate ||
+    candidate.provider !== agentModel.provider ||
+    candidate.id !== configured ||
+    !searchRoute(candidate, mode)
+  )
+    return agentModel
+  return candidate
 }
 
 export function requireSearchCredential(route: NativeRoute, kind: string): void {
@@ -237,18 +271,18 @@ export async function nativeSearch(
   switch (route.dialect) {
     case 'responses':
       headers.set('authorization', `Bearer ${key}`)
-      body = responsesRequest(route.provider, model.id, normalized)
+      body = responsesRequest(route.provider, model, normalized)
       break
     case 'anthropic-messages':
     case 'deepseek-messages':
       headers.set('x-api-key', key)
       headers.set('anthropic-version', '2023-06-01')
-      body = messagesRequest(route.provider, model.id, normalized)
+      body = messagesRequest(route.provider, model, normalized)
       break
     case 'google':
       headers.set('x-goog-api-key', key)
       endpoint += `/models/${encodeURIComponent(model.id)}:streamGenerateContent?alt=sse`
-      body = googleRequest(normalized)
+      body = googleRequest(normalized, model)
       break
   }
   await beforeSend()

@@ -56,7 +56,12 @@ const metadataSchema = v.looseObject({
 })
 
 export function mcpUiOrigin(value: string): string {
-  const url = new URL(mcpEndpoint(value))
+  let url: URL
+  try {
+    url = new URL(mcpEndpoint(value))
+  } catch {
+    throw new Error('mcp_ui_origin_invalid')
+  }
   if (url.pathname !== '/') throw new Error('mcp_ui_origin_invalid')
   return url.origin
 }
