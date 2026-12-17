@@ -26,21 +26,22 @@
 
   // Opening can throw while a dialog is still entering the top layer. Retry once on the next
   // frame; otherwise the region stays closed and the toast is hidden from queries.
-  $effect(() => {
-    const element = ref
-    if (!element?.isConnected) return
-    const open = (): void => {
-      if (element.isConnected && shown.length > 0 && !element.matches(':popover-open'))
-        element.showPopover()
-    }
-    if (shown.length === 0) {
+  const syncPopover: Attachment<HTMLElement> = (element) => {
+    const hasToasts = shown.length > 0
+    if (!element.isConnected) return
+    if (!hasToasts) {
       if (element.matches(':popover-open')) element.hidePopover()
       return
     }
+    const open = (): void => {
+      if (element.isConnected && !element.matches(':popover-open')) element.showPopover()
+    }
+    let frame: number | undefined
     try {
       open()
     } catch {
-      requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        frame = undefined
         try {
           open()
         } catch {
@@ -48,7 +49,10 @@
         }
       })
     }
-  })
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+    }
+  }
 
   const releaseOnDialogClose: Attachment<HTMLElement> = () => {
     // `close` does not bubble, so listen in the capture phase.
@@ -134,6 +138,7 @@
     'sm:w-96',
     className,
   )}
+  {@attach syncPopover}
   {@attach releaseOnDialogClose}
   {...restProps}
 >

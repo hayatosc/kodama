@@ -8,6 +8,7 @@
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { announce } from '#shared/lib/announce.js'
+  import { useInterval, useTimeout, watch } from '#shared/lib/effects/index.js'
   import { reasonOf } from '#shared/lib/failure.js'
   import { createQueryRefresh } from '#shared/lib/query-refresh.js'
   import { readAgain } from '#shared/lib/read-again.js'
@@ -100,19 +101,17 @@
   const pendingApprovals = $derived(
     approvals?.current?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
   )
-  $effect(() => {
-    const page = approvals
-    const next = Math.min(...pendingApprovals.map((call) => call.expiresAt))
-    if (!page || !Number.isFinite(next)) return
-    const timer = setTimeout(
-      () => {
-        approvalsCheckedAt = Date.now()
-        void readAgain(page)
-      },
-      Math.max(0, next - Date.now()),
-    )
-    return () => clearTimeout(timer)
-  })
+  useTimeout(
+    () => {
+      approvalsCheckedAt = Date.now()
+      if (approvals) void readAgain(approvals)
+    },
+    () => {
+      if (!approvals) return null
+      const next = Math.min(...pendingApprovals.map((call) => call.expiresAt))
+      return Number.isFinite(next) ? Math.max(0, next - Date.now()) : null
+    },
+  )
   const operations = $derived(readable ? agentOperations(readable) : undefined)
   // Opening an agent acknowledges its notifications: while the registry counts unread rows for
   // it, mark them read (exact-seq acks server-side) so the sidebar badge and bold activity rows
@@ -120,16 +119,20 @@
   // ack is needed; in-flight calls are untracked so a failed ack retries on a later refresh
   // instead of looping immediately.
   const ackInFlight = new SvelteSet<string>()
-  $effect(() => {
-    const agentId = readable
-    if (!agentId) return
-    const unread = registry.current?.unread[agentId] ?? 0
-    if (unread <= 0 || untrack(() => ackInFlight.has(agentId))) return
-    untrack(() => ackInFlight.add(agentId))
-    void readNotifications(agentId)
-      .catch(() => {})
-      .finally(() => ackInFlight.delete(agentId))
-  })
+  watch(
+    () => {
+      const agentId = readable
+      if (!agentId) return undefined
+      return (registry.current?.unread[agentId] ?? 0) > 0 ? agentId : undefined
+    },
+    (agentId) => {
+      if (!agentId || ackInFlight.has(agentId)) return
+      ackInFlight.add(agentId)
+      void readNotifications(agentId)
+        .catch(() => {})
+        .finally(() => ackInFlight.delete(agentId))
+    },
+  )
   let recoverStream: (() => void) | undefined
   const live = createLiveWorkspace(
     () => rows,
@@ -159,89 +162,100 @@
   const editors = new SvelteMap<string, ReturnType<typeof createSettingsEditor<Edit>>>()
   const editing = $derived(currentAgentId ? editors.get(currentAgentId) : undefined)
 
-  $effect(() => {
-    for (const row of summaries) {
-      if (isListed(row)) continue
-      editors.get(row.agentId)?.retire()
-      editors.delete(row.agentId)
-    }
-  })
+  watch(
+    () => summaries,
+    (currentSummaries) => {
+      for (const row of currentSummaries) {
+        if (isListed(row)) continue
+        editors.get(row.agentId)?.retire()
+        editors.delete(row.agentId)
+      }
+    },
+  )
 
   // Every working agent's events arrive on one stream; a new set of agents opens a new one.
   const streamKey = $derived(streamKeyOf(summaries))
   const snapshots = new SvelteSet<string>()
   let disconnected = $state(false)
-  $effect(() => {
-    snapshots.clear()
-    disconnected = false
-    if (!streamKey) return
-    let source: EventSource | undefined
-    let retry: ReturnType<typeof setTimeout> | undefined
-    let wait = 0
-    const open = () => {
-      const opened = new EventSource('/api/events')
-      const openDuration = streamOpenDuration(opened)
-      source = opened
-      opened.addEventListener('agent', (message) => {
-        const frame = parseAgentFrame(message.data)
-        if (source !== opened || !frame) return
-        if (frame.event.type === 'snapshot') snapshots.add(frame.agentId)
-        live.dispatch(frame.agentId, frame.event)
-      })
-      // The browser would reconnect at a fixed pace; a stream that keeps failing backs off.
-      opened.addEventListener('error', () => {
-        opened.close()
-        if (source !== opened) return
-        source = undefined
+  watch(
+    () => streamKey,
+    (key) => {
+      snapshots.clear()
+      disconnected = false
+      if (!key) return
+      let source: EventSource | undefined
+      let retry: ReturnType<typeof setTimeout> | undefined
+      let wait = 0
+      const open = () => {
+        const opened = new EventSource('/api/events')
+        const openDuration = streamOpenDuration(opened)
+        source = opened
+        opened.addEventListener('agent', (message) => {
+          const frame = parseAgentFrame(message.data)
+          if (source !== opened || !frame) return
+          if (frame.event.type === 'snapshot') snapshots.add(frame.agentId)
+          live.dispatch(frame.agentId, frame.event)
+        })
+        // The browser would reconnect at a fixed pace; a stream that keeps failing backs off.
+        opened.addEventListener('error', () => {
+          opened.close()
+          if (source !== opened) return
+          source = undefined
+          snapshots.clear()
+          disconnected = true
+          wait = reconnectDelay(wait, openDuration())
+          retry = setTimeout(open, wait)
+        })
+      }
+      recoverStream = () => {
+        if (!source) return // A failed connection already has a backoff retry.
+        source.close()
         snapshots.clear()
         disconnected = true
-        wait = reconnectDelay(wait, openDuration())
-        retry = setTimeout(open, wait)
-      })
-    }
-    recoverStream = () => {
-      if (!source) return // A failed connection already has a backoff retry.
-      source.close()
-      snapshots.clear()
-      disconnected = true
+        open()
+      }
       open()
-    }
-    open()
-    return () => {
-      recoverStream = undefined
-      clearTimeout(retry)
-      source?.close()
-      source = undefined
-    }
-  })
+      return () => {
+        recoverStream = undefined
+        clearTimeout(retry)
+        source?.close()
+        source = undefined
+      }
+    },
+  )
 
-  $effect(() => {
-    const timer = setInterval(() => {
+  useInterval(
+    () => {
       void registryReads.refresh()
       if (approvals) void readAgain(approvals)
       if (operations) void readAgain(operations)
-    }, REGISTRY_REFRESH_MS)
-    return () => clearInterval(timer)
-  })
+    },
+    () => REGISTRY_REFRESH_MS,
+  )
 
-  $effect(() => {
-    const loaded = details?.current
-    const catalogNow = tools.current
-    const agentId = currentAgentId
-    const working = selected?.kind === 'working'
-    if (!loaded || !catalogNow || !agentId) return
-    const versionOf = ({ config }: typeof loaded) => ({
-      version: config.version,
-      edit: {
-        provider: config.settings.model.provider,
-        modelId: config.settings.model.modelId,
-        tools: working ? toolRows(catalogNow, config.settings) : [],
-      },
-    })
-    untrack(() => {
+  watch(
+    () => ({
+      loaded: details?.current,
+      catalogNow: tools.current,
+      agentId: currentAgentId,
+      working: selected?.kind === 'working',
+    }),
+    ({ loaded, catalogNow, agentId, working }) => {
+      if (!loaded || !catalogNow || !agentId) return
+      const versionOf = ({ config }: typeof loaded) => ({
+        version: config.version,
+        edit: {
+          provider: config.settings.model.provider,
+          modelId: config.settings.model.modelId,
+          tools: working ? toolRows(catalogNow, config.settings) : [],
+        },
+      })
       const initial = versionOf(loaded)
       const existing = editors.get(agentId)
-      if (existing) return existing.loaded(initial)
+      if (existing) {
+        existing.loaded(initial)
+        return
+      }
       editors.set(
         agentId,
         createSettingsEditor<Edit>(
@@ -283,8 +297,8 @@
           SAVE_DELAY_MS,
         ),
       )
-    })
-  })
+    },
+  )
 
   const applies = createApplyGate(async (agentId) => {
     const versions = agentVersions(agentId)
@@ -359,11 +373,15 @@
 
   // Track the version, not the detail object: a reread at the same version must not loop.
   const detailVersion = $derived(details?.current?.config.version)
-  $effect(() => {
-    const row = selected
-    if (row && detailVersion !== undefined && detailVersion < row.desiredVersion)
-      untrack(() => reloads.reload(row.agentId))
-  })
+  watch(
+    () =>
+      selected && detailVersion !== undefined && detailVersion < selected.desiredVersion
+        ? selected.agentId
+        : undefined,
+    (id) => {
+      if (id) reloads.reload(id)
+    },
+  )
 
   /** Settings can be open on an agent other than the one selected in the workspace. */
   export function observedAgents(): readonly AgentSummary[] {
@@ -502,25 +520,27 @@
 
   // The first snapshot is the only moment a restored send can be judged. Later snapshots must
   // not turn a send made in this document into a retry while its admission is still in flight.
-  $effect(() => {
-    if (!storageReady) return
-    const id = currentAgentId
-    if (!id || reconciled.has(id)) return
-    if (!live.live(id).loaded) return
-    reconciled.add(id)
-    untrack(() => outgoing.reconcile(id, live.live(id).items, live.queue(id)))
-  })
+  watch(
+    () =>
+      storageReady && currentAgentId && live.live(currentAgentId).loaded
+        ? currentAgentId
+        : undefined,
+    (id) => {
+      if (!id || reconciled.has(id)) return
+      reconciled.add(id)
+      outgoing.reconcile(id, live.live(id).items, live.queue(id))
+    },
+  )
 
   // Queue and transcript changes are strings, so a streamed token does not run this. It is what
   // removes a follow-up from memory and sessionStorage once the inbox drops it.
-  $effect(() => {
-    void echoed
-    void queueSig
-    untrack(() => {
+  watch(
+    () => `${echoed}\0${queueSig}`,
+    () => {
       if (!currentAgentId) return
       outgoing.settle(currentAgentId, userItems, serverQueue)
-    })
-  })
+    },
+  )
 
   function caughtUp(): void {
     outgoing.settle(currentAgentId, userItems, serverQueue)

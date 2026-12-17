@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ChevronRight } from '@lucide/svelte'
+  import { useInterval } from '#shared/lib/effects/index.js'
   import { cn, variants } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Progress } from '#shared/ui/progress/index.js'
@@ -77,13 +78,12 @@
     props.state === 'running' ? formatElapsed(elapsedMs) : formatDuration(elapsedMs),
   )
 
-  $effect(() => {
-    if (props.state !== 'running') return
-    const interval = setInterval(() => {
+  useInterval(
+    () => {
       now = Date.now()
-    }, 1000)
-    return () => clearInterval(interval)
-  })
+    },
+    () => (props.state === 'running' ? 1000 : null),
+  )
 
   let showAll = $state(false)
   let resultHeight = $state(0)

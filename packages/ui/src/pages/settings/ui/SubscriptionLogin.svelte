@@ -24,14 +24,13 @@
     onsettled: () => void
   } = $props()
 
-  let callbackUrl = $state('')
+  // A start can settle in another instance after this form mounts. Its callback must be repasted.
+  let callbackUrl = $derived.by(() => {
+    void session.pending
+    return ''
+  })
   const finishDisabled = $derived(!readable || session.finishing || !isCallbackAddress(callbackUrl))
   let card: HTMLElement | null = $state(null)
-
-  // A start can settle in another instance after this form mounts. Its callback must be repasted.
-  $effect(() => {
-    if (session.pending) callbackUrl = ''
-  })
 
   /** Start a sign-in; finishing it replaces the provider's credential. */
   export async function begin(): Promise<void> {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowDown, ChevronLeft, Info, Mail, X } from '@lucide/svelte'
-  import { MediaQuery } from 'svelte/reactivity'
+  import { createSubscriber, MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -82,19 +82,25 @@
   const phone = new MediaQuery('(width < 64rem)', false)
   const wide = new MediaQuery('(width >= 80rem)', true)
 
-  let clock = $state(Date.now())
-  const now = $derived(fixedNow ?? new Date(clock))
-  $effect(() => {
-    if (fixedNow !== undefined) return
+  const subscribeMinute = createSubscriber((update) => {
     const minute = 60_000
     let timer: ReturnType<typeof setTimeout>
-    function tick(): void {
-      const time = Date.now()
-      clock = time
-      timer = setTimeout(tick, minute - (time % minute))
+    function schedule(): void {
+      timer = setTimeout(
+        () => {
+          update()
+          schedule()
+        },
+        minute - (Date.now() % minute),
+      )
     }
-    tick()
+    schedule()
     return () => clearTimeout(timer)
+  })
+  const now = $derived.by(() => {
+    if (fixedNow !== undefined) return fixedNow
+    subscribeMinute()
+    return new Date()
   })
 
   let tab: 'details' | 'memory' | 'tools' = $state('details')

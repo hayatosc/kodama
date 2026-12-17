@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { watch } from '#shared/lib/effects/index.js'
   import { readAgain } from '#shared/lib/read-again.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -94,20 +95,27 @@
     name.base = next
   }
 
-  $effect(() => {
-    if (!agent) return
-    const next = { displayName: agent.displayName, slug: agent.slug ?? '' }
-    untrack(() => loadName(next, false))
-  })
+  watch(
+    () => (agent ? { displayName: agent.displayName, slug: agent.slug ?? '' } : undefined),
+    (next) => {
+      if (next) loadName(next, false)
+    },
+  )
 
-  $effect(() => {
-    if (!config) return
-    if (draft.base?.version === config.version) return
-    if (draft.base && (draft.json !== draft.base.json || draft.comment)) return
-    const json = JSON.stringify(config.settings, null, 2)
-    draft.json = json
-    draft.base = { version: config.version, json }
-  })
+  watch(
+    () => ({
+      config,
+      baseVersion: draft.base?.version,
+      hasEdits:
+        draft.base !== undefined && (draft.json !== draft.base.json || Boolean(draft.comment)),
+    }),
+    ({ config: current, baseVersion, hasEdits }) => {
+      if (!current || baseVersion === current.version || hasEdits) return
+      const json = JSON.stringify(current.settings, null, 2)
+      draft.json = json
+      draft.base = { version: current.version, json }
+    },
+  )
 
   const dirty = $derived(draft.base !== undefined && draft.json !== draft.base.json)
   const memoDirty = $derived(draft.base !== undefined && draft.comment !== '')

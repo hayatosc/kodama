@@ -11,8 +11,8 @@
     ScrollText,
     ShieldCheck,
   } from '@lucide/svelte'
-  import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
+  import { watch } from '#shared/lib/effects/index.js'
   import {
     parseSettingsHash,
     SECTIONS,
@@ -44,6 +44,7 @@
   import UsagePanel from './UsagePanel.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
     workspaceSaves = 0,
@@ -97,48 +98,53 @@
   const route = $derived(parseSettingsHash(page.url.hash))
   const open = $derived(route !== undefined)
   /** The place last open, kept while the dialog plays its closing transition. */
-  let last: SettingsRoute | undefined = $state.raw()
-  $effect(() => {
-    if (route) last = route
-  })
+  let last: SettingsRoute | undefined
   /** Where the dialog is; nothing is read before it first opens. */
-  const place = $derived(route ?? last)
+  const place = $derived.by(() => {
+    if (route) last = route
+    return route ?? last
+  })
   /** The section on screen; side by side, the first one stands in for none. */
   const section = $derived(place?.section ?? (wide.current ? SECTIONS[0] : undefined))
   const agentId = $derived(place?.section === 'agents' ? place.agentId : undefined)
   const titleId = $props.id()
-  let dialog: HTMLDialogElement | null = $state(null)
 
   // Forward can restore the mounted editor before a flushed workspace save has finished.
   const registry = $derived(
     open ? registryRevision(workspaceSaves, observedAgents ?? []) : undefined,
   )
-  $effect(() => {
-    if (registry !== undefined) untrack(() => void registryReads.refresh())
-  })
+  watch(
+    () => registry,
+    (revision) => {
+      if (revision !== undefined) void registryReads.refresh()
+    },
+  )
   const observed = $derived(
     open && agentId ? observedAgents?.find((row) => row.agentId === agentId) : undefined,
   )
   const detailRevision = $derived(
     open && agentId ? registryRevision(workspaceSaves, [observed]) : undefined,
   )
-  $effect(() => {
-    const id = detailRevision !== undefined ? agentId : undefined
-    if (id) untrack(() => void configReads.refresh(id))
-  })
+  watch(
+    () => (detailRevision !== undefined ? agentId : undefined),
+    (id) => {
+      if (id) void configReads.refresh(id)
+    },
+  )
 
-  $effect(() => {
-    if (open && section === 'credentials') untrack(() => void credentialReads.refresh())
-    if (open && section === 'consistency') untrack(() => void consistencyReads.refresh())
-  })
+  watch(
+    () => (open ? section : undefined),
+    (current) => {
+      if (current === 'credentials') void credentialReads.refresh()
+      if (current === 'consistency') void consistencyReads.refresh()
+    },
+  )
 
   // Native confirmations have their own top-layer entries even when their parent closes.
-  $effect.pre(() => {
-    if (!open && dialog) {
-      for (const nested of dialog.querySelectorAll<HTMLDialogElement>('dialog[open]'))
-        nested.close()
-    }
-  })
+  const closeNestedDialogs: Attachment<HTMLDialogElement> = (element) => {
+    if (open) return
+    for (const nested of element.querySelectorAll<HTMLDialogElement>('dialog[open]')) nested.close()
+  }
 
   /** Move within the dialog; the history entry is replaced, so Back leaves the dialog. */
   function show(next: SettingsRoute): void {
@@ -181,10 +187,10 @@
   }
 >
   <Dialog.Content
-    bind:ref={dialog}
     presentation="large"
     class="open:flex-row"
     closeLabel="設定を閉じる"
+    {@attach closeNestedDialogs}
   >
     <nav
       aria-label="設定の項目"

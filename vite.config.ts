@@ -179,6 +179,14 @@ export default defineConfig({
       {
         files: ['packages/ui/src/**/*.ts', 'packages/ui/src/**/*.svelte'],
         rules: {
+          'no-restricted-globals': [
+            'error',
+            {
+              name: '$effect',
+              message:
+                'Avoid raw $effect. Use $derived, event handlers, {@attach}, createSubscriber, or #shared/lib/effects/ (useInterval, useTimeout, watch) instead.',
+            },
+          ],
           'no-restricted-imports': [
             'error',
             {
@@ -275,6 +283,12 @@ export default defineConfig({
               patterns: uiBaseImportPatterns,
             },
           ],
+        },
+      },
+      {
+        files: ['packages/ui/src/shared/lib/effects/**/*.svelte.ts'],
+        rules: {
+          'no-restricted-globals': 'off',
         },
       },
       {

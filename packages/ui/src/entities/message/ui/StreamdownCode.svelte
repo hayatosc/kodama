@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { watch } from '#shared/lib/effects/index.js'
   import { highlight, styleOf, type Highlighted } from '#shared/lib/streamdown/highlight.js'
   import ProseCodeBlock from './ProseCodeBlock.svelte'
   import type { CodeBlock } from '#shared/lib/streamdown/hast.js'
@@ -35,17 +36,19 @@
 
   // As Streamdown's highlighted body: the cached result at once, or the last one until Shiki
   // answers. An answer for code since replaced is dropped.
-  $effect(() => {
-    let current = true
-    const request = { code, language, incomplete }
-    const result = highlight(request, (ready) => {
-      if (current) shown = { code: request.code, result: ready }
-    })
-    if (result) shown = { code: request.code, result }
-    return () => {
-      current = false
-    }
-  })
+  watch(
+    () => ({ code, language, incomplete }),
+    (request) => {
+      let current = true
+      const result = highlight(request, (ready) => {
+        if (current) shown = { code: request.code, result: ready }
+      })
+      if (result) shown = { code: request.code, result }
+      return () => {
+        current = false
+      }
+    },
+  )
 </script>
 
 <!--

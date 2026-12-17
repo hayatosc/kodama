@@ -1,9 +1,9 @@
 <script lang="ts">
   import { CalendarClock, CircleAlert, Inbox } from '@lucide/svelte'
-  import { untrack } from 'svelte'
   import { Message, Streamdown, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
+  import { watch } from '#shared/lib/effects/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import {
@@ -55,23 +55,24 @@
   // opened it. The items themselves are read untracked: only a new key string schedules this.
   let seenAgent = ''
   let seenMark = ''
-  $effect(() => {
-    const id = agentId
-    const mark = replyMark
-    if (!live.loaded) return
-    if (seenAgent !== id) {
-      seenAgent = id
-      seenMark = mark
-      return
-    }
-    if (mark === seenMark) return
-    const previous = new Set(seenMark.split('\n'))
-    seenMark = mark
-    for (const item of untrack(() => live.items)) {
-      if (item.kind !== 'assistant' || previous.has(item.key)) continue
-      announce(replyAnnouncement(item.text))
-    }
-  })
+  watch(
+    () => (live.loaded ? { id: agentId, mark: replyMark } : undefined),
+    (next) => {
+      if (!next) return
+      if (seenAgent !== next.id) {
+        seenAgent = next.id
+        seenMark = next.mark
+        return
+      }
+      if (next.mark === seenMark) return
+      const previous = new Set(seenMark.split('\n'))
+      seenMark = next.mark
+      for (const item of live.items) {
+        if (item.kind !== 'assistant' || previous.has(item.key)) continue
+        announce(replyAnnouncement(item.text))
+      }
+    },
+  )
 
   /** A thinking pill holds one sentence: the latest line. */
   function lastLine(text: string): string {
