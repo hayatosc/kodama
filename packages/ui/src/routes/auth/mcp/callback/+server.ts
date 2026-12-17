@@ -33,6 +33,7 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
       if (synced.failedAgents > 0) {
         return synced.committedAgents > 0 ? 'partial' : 'failed'
       }
+      if (synced.pendingAgents > 0) return 'pending'
       return 'synced'
     },
   })

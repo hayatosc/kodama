@@ -50,7 +50,10 @@ import {
 export interface McpSyncPolicyFence {
   revision: number
   syncVersion: number
+  expectedCatalogVersion?: number | null
   requireEnabled?: boolean
+  requireSyncEnabled?: boolean
+  preserveDenies?: boolean
 }
 
 async function pushDesiredSafe(
@@ -103,28 +106,34 @@ export async function discoverMcp(
 ) {
   const server = await mcpServer(call.db, serverId)
   const signal = AbortSignal.timeout(10_000)
-  const authorize: McpAuthorization = async (sendSignal, purpose) => {
-    const authorizationSignal = AbortSignal.any([signal, sendSignal])
-    const current = await mcpServer(call.db, serverId)
-    if (current.revision !== server.revision) throw new Error('mcp_server_changed')
-    authorizationSignal.throwIfAborted()
-    if (!credentialId) return undefined
-    const token = await authorizeMcp(
-      call.db,
-      kek,
-      serverId,
-      credentialId,
-      server.endpoint,
-      authorizationSignal,
-      purpose,
-    )
-    authorizationSignal.throwIfAborted()
-    return {
-      ...token,
-      onAuthenticationFailure: (failure: string, revision: number) =>
-        markMcpAuthenticationFailure(call.db, serverId, credentialId, failure, revision),
+  const authorizeWith =
+    (parentSignal: AbortSignal | undefined): McpAuthorization =>
+    async (sendSignal, purpose) => {
+      const authorizationSignal = parentSignal
+        ? AbortSignal.any([parentSignal, sendSignal])
+        : sendSignal
+      const current = await mcpServer(call.db, serverId)
+      if (current.revision !== server.revision) throw new Error('mcp_server_changed')
+      authorizationSignal.throwIfAborted()
+      if (!credentialId) return undefined
+      const token = await authorizeMcp(
+        call.db,
+        kek,
+        serverId,
+        credentialId,
+        server.endpoint,
+        authorizationSignal,
+        purpose,
+      )
+      authorizationSignal.throwIfAborted()
+      return {
+        ...token,
+        onAuthenticationFailure: (failure: string, revision: number) =>
+          markMcpAuthenticationFailure(call.db, serverId, credentialId, failure, revision),
+      }
     }
-  }
+  const authorize = authorizeWith(signal)
+  const cleanupAuthorize = authorizeWith(undefined)
   let inspected: Awaited<ReturnType<typeof inspectMcpTool>>[]
   let stale = false
   let iconDataUrl: string | null = null
@@ -138,7 +147,7 @@ export async function discoverMcp(
         throw new Error('mcp_catalog_invalid')
       iconDataUrl = await resolveMcpServerIcon(server.endpoint, session.serverIcons, signal)
     } finally {
-      await closeMcpSession(session, authorize)
+      await closeMcpSession(session, cleanupAuthorize)
       stale = session.stale
     }
   } catch (error) {
@@ -308,7 +317,10 @@ export async function assignMcp(
   const selectedNames = new Set(selected.map((tool) => tool.modelName))
   const nextToolPolicy: Record<string, 'allow' | 'ask' | 'auto' | 'deny'> = {}
   for (const [name, policy] of Object.entries(settings.toolPolicy ?? {})) {
-    if (!oldNames.has(name) || (selectedNames.has(name) && policy === 'deny')) {
+    if (
+      !oldNames.has(name) ||
+      (policy === 'deny' && (syncPolicyFence?.preserveDenies || selectedNames.has(name)))
+    ) {
       nextToolPolicy[name] = policy
     }
   }
@@ -348,6 +360,8 @@ export async function assignMcp(
             revision: syncPolicyFence.revision,
             syncVersion: syncPolicyFence.syncVersion,
             requireEnabled: syncPolicyFence.requireEnabled ?? true,
+            requireSyncEnabled: syncPolicyFence.requireSyncEnabled ?? true,
+            expectedCatalogVersion: syncPolicyFence.expectedCatalogVersion ?? null,
             createdAt: commitNow,
           }),
         ]
@@ -450,7 +464,9 @@ export async function unassignMcp(
   const names = new Set(removed.map((tool) => tool.modelName))
   const nextToolPolicy: Record<string, 'allow' | 'ask' | 'auto' | 'deny'> = {}
   for (const [toolName, policy] of Object.entries(settings.toolPolicy ?? {})) {
-    if (!names.has(toolName)) nextToolPolicy[toolName] = policy
+    if (!names.has(toolName) || (syncPolicyFence?.preserveDenies && policy === 'deny')) {
+      nextToolPolicy[toolName] = policy
+    }
   }
   const updated = parseSettings(call.models, {
     ...settings,
@@ -474,6 +490,8 @@ export async function unassignMcp(
             revision: syncPolicyFence.revision,
             syncVersion: syncPolicyFence.syncVersion,
             requireEnabled: syncPolicyFence.requireEnabled ?? true,
+            requireSyncEnabled: syncPolicyFence.requireSyncEnabled ?? true,
+            expectedCatalogVersion: syncPolicyFence.expectedCatalogVersion ?? null,
             createdAt: commitNow,
           }),
         ]

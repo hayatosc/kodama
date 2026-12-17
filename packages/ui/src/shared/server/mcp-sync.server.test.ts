@@ -96,7 +96,7 @@ function mockConfig(
       thinkingLevel: 'medium',
       sharedSpaces: ['global'],
       memoryPolicy: { extract: true, remember: true },
-      tools: [],
+      tools: mcp.map((entry) => entry.modelName),
       mcp,
     },
   }
@@ -304,5 +304,22 @@ describe('summarizeMcpServer', () => {
       activeToolCount: 1,
       totalToolCount: 2,
     })
+  })
+
+  it('ignores assignments whose model name is not enabled in settings.tools', async () => {
+    const { rpc } = createMockRpc()
+    const config = mockConfig([
+      {
+        toolId: TOOL_2,
+        modelName: 'mcp_linear01_getiss02',
+        digest: '2'.repeat(64),
+        serverId: SERVER_ID,
+        serverRevision: 1,
+        credentialId: CRED_ID,
+      },
+    ])
+    config.settings.tools = []
+    const summary = await summarizeMcpServer(rpc, SERVER_ID, [config])
+    expect(summary.activeToolCount).toBe(0)
   })
 })

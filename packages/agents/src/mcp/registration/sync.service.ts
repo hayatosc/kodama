@@ -9,6 +9,7 @@ import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import { parseStoredSettings } from '../../control-plane/config.ts'
 import { listRegistryAgents } from '../../control-plane/registry.repository.ts'
+import { findSettingJson, upsertSetting } from '../../control-plane/settings.repository.ts'
 import { versionRow } from '../../control-plane/versions.service.ts'
 import { pushDesired } from '../../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
@@ -166,7 +167,10 @@ export async function applyServerSyncPolicyToActiveAgents(
   const fence: McpSyncPolicyFence = {
     revision: server.revision,
     syncVersion: server.syncVersion,
+    expectedCatalogVersion: server.catalogVersion,
     requireEnabled: true,
+    requireSyncEnabled: true,
+    preserveDenies: true,
   }
 
   const activeCredentialId =
@@ -260,7 +264,8 @@ export async function applyServerSyncPolicyToActiveAgents(
             !latest.syncEnabled ||
             !latest.catalogDigest ||
             latest.revision !== server.revision ||
-            latest.syncVersion !== server.syncVersion
+            latest.syncVersion !== server.syncVersion ||
+            latest.catalogVersion !== server.catalogVersion
           ) {
             failedAgents += activeAgents.length - index
             break
@@ -348,7 +353,8 @@ export async function applyServerSyncPolicyToActiveAgents(
           !latest.syncEnabled ||
           !latest.catalogDigest ||
           latest.revision !== server.revision ||
-          latest.syncVersion !== server.syncVersion
+          latest.syncVersion !== server.syncVersion ||
+          latest.catalogVersion !== server.catalogVersion
         ) {
           failedAgents += activeAgents.length - index
           break
@@ -393,7 +399,10 @@ export async function reconcileDisabledServerBeforeEnable(
   const fence: McpSyncPolicyFence = {
     revision: server.revision,
     syncVersion: server.syncVersion,
+    expectedCatalogVersion: server.catalogVersion,
     requireEnabled: false,
+    requireSyncEnabled: true,
+    preserveDenies: true,
   }
 
   for (const agent of workingAgents) {
@@ -445,17 +454,33 @@ export async function syncMcpServer(
   },
 ) {
   let requestedCredentialId = input.credentialId
+  let fromOAuthTransaction = false
   if (requestedCredentialId === undefined && input.transactionId !== undefined) {
     const completed = await findCompletedMcpOAuthResult(call.db, input.transactionId)
     if (!completed || completed.serverId !== input.serverId) {
       throw new Error('mcp_credential_unavailable')
     }
     requestedCredentialId = completed.credentialId
+    fromOAuthTransaction = true
   }
   if (requestedCredentialId !== undefined) {
     const credentials = await listMcpServerCredentials(call.db, input.serverId)
-    if (!credentials.some((item) => item.credentialId === requestedCredentialId)) {
+    const matched = credentials.find((item) => item.credentialId === requestedCredentialId)
+    if (matched?.status !== 'active') {
       throw new Error('mcp_credential_unavailable')
+    }
+    if (fromOAuthTransaction) {
+      const currentServer = await mcpServer(call.db, input.serverId)
+      if (
+        currentServer.syncCredentialId &&
+        currentServer.syncCredentialId > requestedCredentialId &&
+        credentials.some(
+          (item) =>
+            item.credentialId === currentServer.syncCredentialId && item.status === 'active',
+        )
+      ) {
+        throw new Error('mcp_server_changed')
+      }
     }
   }
 
@@ -524,58 +549,85 @@ export async function syncMcpServer(
   const credentials = await listMcpServerCredentials(call.db, server.serverId)
   let nextSyncCredentialId: string | null
   if (requestedCredentialId !== undefined) {
-    if (!credentials.some((item) => item.credentialId === requestedCredentialId)) {
+    const matched = credentials.find((item) => item.credentialId === requestedCredentialId)
+    if (matched?.status !== 'active') {
       throw new Error('mcp_credential_unavailable')
+    }
+    if (
+      fromOAuthTransaction &&
+      server.syncCredentialId &&
+      server.syncCredentialId > requestedCredentialId &&
+      credentials.some(
+        (item) => item.credentialId === server.syncCredentialId && item.status === 'active',
+      )
+    ) {
+      throw new Error('mcp_server_changed')
     }
     nextSyncCredentialId = requestedCredentialId
   } else if (server.syncEnabled && server.syncCredentialId !== null) {
     nextSyncCredentialId = server.syncCredentialId
   } else {
     const active = credentials.filter((item) => item.status === 'active')
-    nextSyncCredentialId = active.length === 1 ? (active[0]?.credentialId ?? null) : null
+    nextSyncCredentialId = active[0]?.credentialId ?? null
   }
 
-  await runBatch(call.db, [
-    ...requireMcpTransition(
-      call.db,
-      updateMcpServerSyncPolicyStatement(call.db, {
-        syncToolIdsJson: JSON.stringify(persistedToolIds),
-        syncReadOnly: readOnly,
-        syncCredentialId: nextSyncCredentialId,
-        updatedAt: call.now,
+  const expectedCatalogVersion =
+    input.toolIds && input.toolIds.length > 0 ? server.catalogVersion : null
+
+  try {
+    await runBatch(call.db, [
+      ...requireMcpTransition(
+        call.db,
+        updateMcpServerSyncPolicyStatement(call.db, {
+          syncToolIdsJson: JSON.stringify(persistedToolIds),
+          syncReadOnly: readOnly,
+          syncCredentialId: nextSyncCredentialId,
+          updatedAt: call.now,
+          serverId: server.serverId,
+          revision: server.revision,
+          expectedSyncVersion: server.syncVersion,
+          expectedCatalogVersion,
+        }),
+        uuidv7(),
+        Date.now(),
+      ),
+      commitMcpSyncPolicyStatement(call.db, {
+        operationId: uuidv7(),
         serverId: server.serverId,
         revision: server.revision,
-        expectedSyncVersion: server.syncVersion,
-      }),
-      uuidv7(),
-      Date.now(),
-    ),
-    commitMcpSyncPolicyStatement(call.db, {
-      operationId: uuidv7(),
-      serverId: server.serverId,
-      revision: server.revision,
-      syncVersion: server.syncVersion + 1,
-      requireEnabled: false,
-      createdAt: Date.now(),
-    }),
-    auditStatement(call.db, {
-      opId: uuidv7(),
-      at: call.now,
-      source: call.source,
-      action: 'mcp.sync_policy',
-      targetKind: 'system',
-      targetId: server.serverId,
-      detail: {
-        revision: server.revision,
         syncVersion: server.syncVersion + 1,
-        toolIds: persistedToolIds,
-        enabledToolIds,
-        readOnly,
-        enabled: server.enabled,
-        credentialId: nextSyncCredentialId,
-      },
-    }),
-  ])
+        requireEnabled: false,
+        requireSyncEnabled: true,
+        expectedCatalogVersion,
+        createdAt: Date.now(),
+      }),
+      auditStatement(call.db, {
+        opId: uuidv7(),
+        at: call.now,
+        source: call.source,
+        action: 'mcp.sync_policy',
+        targetKind: 'system',
+        targetId: server.serverId,
+        detail: {
+          revision: server.revision,
+          syncVersion: server.syncVersion + 1,
+          toolIds: persistedToolIds,
+          enabledToolIds,
+          readOnly,
+          enabled: server.enabled,
+          credentialId: nextSyncCredentialId,
+        },
+      }),
+    ])
+  } catch (error) {
+    if (expectedCatalogVersion !== null && /mcp_commit_authorized/u.test(errorText(error))) {
+      const latest = await mcpServer(call.db, server.serverId).catch(() => null)
+      if (latest && latest.catalogVersion !== server.catalogVersion) {
+        throw new Error('mcp_tool_selection_stale')
+      }
+    }
+    throw error
+  }
 
   const counts = await applyServerSyncPolicyToActiveAgents(
     call,
@@ -640,7 +692,10 @@ export async function syncSyncedMcpServersToAgent(
           const fence: McpSyncPolicyFence = {
             revision: current.revision,
             syncVersion: current.syncVersion,
+            expectedCatalogVersion: current.catalogVersion,
             requireEnabled: true,
+            requireSyncEnabled: true,
+            preserveDenies: true,
           }
 
           if (toolIds.length === 0) {
@@ -704,4 +759,67 @@ export async function syncSyncedMcpServersToAgent(
     // Ignore global lookup failures during agent lifecycle transitions.
   }
   return changed
+}
+
+const MCP_FLEET_SYNC_BATCH = 50
+const MCP_SYNC_CURSOR_KEY = 'mcp_sync_cursor'
+
+async function readMcpSyncCursor(call: ManagementCall): Promise<string> {
+  const raw = await findSettingJson(call.db, MCP_SYNC_CURSOR_KEY)
+  if (raw === undefined) return ''
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return typeof parsed === 'string' ? parsed : ''
+  } catch {
+    return ''
+  }
+}
+
+async function writeMcpSyncCursor(call: ManagementCall, agentId: string): Promise<void> {
+  await upsertSetting(call.db, MCP_SYNC_CURSOR_KEY, JSON.stringify(agentId))
+}
+
+/**
+ * Bounded cursor sweep across already-active working agents so transient catalog or lookup
+ * errors during activation cannot permanently leave an agent behind server sync policies.
+ */
+export async function reconcileSyncedMcpFleet(
+  call: ManagementCall,
+  kek: string,
+): Promise<{ scanned: number; synced: number }> {
+  const servers = await listMcpCatalog(call.db)
+  const hasEligible = servers.some(
+    (server) => server.enabled && server.syncEnabled && server.catalogDigest !== null,
+  )
+  if (!hasEligible) return { scanned: 0, synced: 0 }
+
+  const activeAgents = await listRegistryAgents(call.db, { kind: 'working', status: 'active' })
+  if (activeAgents.length === 0) return { scanned: 0, synced: 0 }
+
+  const sorted = activeAgents
+    .slice()
+    .sort((a, b) => (a.agentId < b.agentId ? -1 : a.agentId > b.agentId ? 1 : 0))
+  const cursor = await readMcpSyncCursor(call)
+  const after = cursor === '' ? sorted : sorted.filter((agent) => agent.agentId > cursor)
+  const batch =
+    after.length >= MCP_FLEET_SYNC_BATCH || cursor === ''
+      ? after.slice(0, MCP_FLEET_SYNC_BATCH)
+      : [
+          ...after,
+          ...sorted
+            .filter((agent) => agent.agentId <= cursor)
+            .slice(0, MCP_FLEET_SYNC_BATCH - after.length),
+        ]
+
+  let synced = 0
+  for (const agent of batch) {
+    if (await syncSyncedMcpServersToAgent(call, kek, agent.agentId)) {
+      synced += 1
+    }
+  }
+  const last = batch.at(-1)
+  if (last !== undefined) {
+    await writeMcpSyncCursor(call, last.agentId)
+  }
+  return { scanned: batch.length, synced }
 }

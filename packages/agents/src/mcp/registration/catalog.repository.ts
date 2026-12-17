@@ -87,12 +87,17 @@ export function updateMcpServerSyncPolicyStatement(
     serverId: string
     revision: number
     expectedSyncVersion: number
+    expectedCatalogVersion?: number | null
   },
 ): D1PreparedStatement {
-  return prepareQuery(db, queries.updateMcpServerSyncPolicy, params)
+  const { expectedCatalogVersion, ...rest } = params
+  return prepareQuery(db, queries.updateMcpServerSyncPolicy, {
+    ...rest,
+    expectedCatalogVersion: expectedCatalogVersion ?? null,
+  })
 }
 
-/** Prepare a commit fence verifying sync_enabled, sync_version, revision, and optional enabled=1. */
+/** Prepare a commit fence verifying sync_enabled, sync_version, revision, catalog_version, and enabled state. */
 export function commitMcpSyncPolicyStatement(
   db: ManagementDb,
   params: {
@@ -101,13 +106,17 @@ export function commitMcpSyncPolicyStatement(
     revision: number
     syncVersion: number
     requireEnabled: boolean
+    requireSyncEnabled?: boolean
+    expectedCatalogVersion?: number | null
     createdAt: number
   },
 ): D1PreparedStatement {
-  const { requireEnabled, ...rest } = params
+  const { requireEnabled, requireSyncEnabled, expectedCatalogVersion, ...rest } = params
   return prepareQuery(db, queries.insertCommitMcpSyncPolicy, {
     ...rest,
     requireEnabled: Number(requireEnabled),
+    requireSyncEnabled: Number(requireSyncEnabled ?? true),
+    expectedCatalogVersion: expectedCatalogVersion ?? null,
   })
 }
 

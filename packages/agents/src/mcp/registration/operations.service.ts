@@ -119,8 +119,8 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
       const moved = input.endpoint !== undefined && input.endpoint !== server.endpoint
       if (input.enabled && (moved || !server.catalogDigest))
         throw new Error('mcp_discovery_required')
-      const reenablingSynced =
-        !moved && input.enabled === true && !server.enabled && server.syncEnabled
+      const enablingFromDisabled = !moved && input.enabled === true && !server.enabled
+      const reenablingSynced = enablingFromDisabled && server.syncEnabled
       if (reenablingSynced) {
         await reconcileDisabledServerBeforeEnable(call, server)
       }
@@ -133,7 +133,7 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
           catalogVersion: server.catalogVersion,
           createdAt: commitNow,
         }),
-        ...(reenablingSynced
+        ...(enablingFromDisabled
           ? [
               commitMcpSyncPolicyStatement(call.db, {
                 operationId: uuidv7(),
@@ -141,6 +141,8 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
                 revision: server.revision,
                 syncVersion: server.syncVersion,
                 requireEnabled: false,
+                requireSyncEnabled: server.syncEnabled,
+                expectedCatalogVersion: server.catalogVersion,
                 createdAt: commitNow,
               }),
             ]

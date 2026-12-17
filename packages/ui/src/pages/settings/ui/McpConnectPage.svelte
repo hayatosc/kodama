@@ -24,12 +24,17 @@
   let { withToaster = true }: { withToaster?: boolean } = $props()
 
   const rawServer = $derived(page.url.searchParams.get('server') ?? '')
-  const rawRequest = $derived(page.url.searchParams.get('request') ?? '')
+  const rawRequestParam = $derived(page.url.searchParams.get('request'))
   const serverId = $derived(validate(rawServer) ? rawServer.toLowerCase() : undefined)
-  const requestId = $derived(validate(rawRequest) ? rawRequest.toLowerCase() : undefined)
+  const requestId = $derived(
+    rawRequestParam !== null && validate(rawRequestParam)
+      ? rawRequestParam.toLowerCase()
+      : undefined,
+  )
+  const hasInvalidRequest = $derived(rawRequestParam !== null && !requestId)
 
   const catalog = mcpCatalog()
-  const detail = $derived(serverId ? mcpServerDetail(serverId) : undefined)
+  const detail = $derived(serverId && !hasInvalidRequest ? mcpServerDetail(serverId) : undefined)
   let connectOpen = $state(false)
   let attaching = $state(false)
   let attachedDiscovery: McpDiscoveryOutcome | undefined = $state()
@@ -76,11 +81,25 @@
         有効な <code class="mono-xs">server</code> パラメータがありません。MCP 設定画面から対象サーバーを選んで接続してください。
       </Callout.Description>
     </Callout.Root>
+  {:else if hasInvalidRequest}
+    <Callout.Root variant="destructive">
+      <Callout.Title>接続リクエストのパラメータが不正です</Callout.Title>
+      <Callout.Description>
+        <code class="mono-xs">request</code> パラメータの形式が正しくありません。元のチャットから最新のリンクを開き直すか、MCP
+        設定画面から接続してください。
+      </Callout.Description>
+    </Callout.Root>
   {:else if detail?.error}
     <ReadFailed
       title="MCP サーバーを読み込めませんでした"
       error={detail.error}
       onretry={() => mcpDetailReads.refresh(serverId)}
+    />
+  {:else if catalog.error}
+    <ReadFailed
+      title="MCP クライアント設定を読み込めませんでした"
+      error={catalog.error}
+      onretry={() => mcpCatalogReads.refresh()}
     />
   {:else if detail?.current}
     {@const data = detail.current}
@@ -109,8 +128,16 @@
         </div>
       </div>
 
-      <Button type="button" onclick={() => (connectOpen = true)}>
-        {activeCredentials.length > 0 ? 'OAuth で再接続' : 'OAuth で接続'}
+      <Button
+        type="button"
+        disabled={catalog.loading || !catalog.current}
+        onclick={() => (connectOpen = true)}
+      >
+        {catalog.loading && !catalog.current
+          ? '設定を確認中…'
+          : activeCredentials.length > 0
+            ? 'OAuth で再接続'
+            : 'OAuth で接続'}
       </Button>
     </section>
 
@@ -159,17 +186,19 @@
       {/if}
     {/if}
 
-    <McpConnectDialog
-      bind:open={connectOpen}
-      server={data.server}
-      clientMetadata={catalog.current?.clientMetadata ?? null}
-      credentials={data.credentials}
-      {requestId}
-      onconnected={refresh}
-      onattached={(outcome) => {
-        attachedDiscovery = outcome
-      }}
-    />
+    {#if catalog.current}
+      <McpConnectDialog
+        bind:open={connectOpen}
+        server={data.server}
+        clientMetadata={catalog.current.clientMetadata}
+        credentials={data.credentials}
+        {requestId}
+        onconnected={refresh}
+        onattached={(outcome) => {
+          attachedDiscovery = outcome
+        }}
+      />
+    {/if}
   {:else}
     <p class="text-sm text-muted-foreground">サーバー情報を読み込んでいます…</p>
   {/if}

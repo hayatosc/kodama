@@ -2,7 +2,10 @@ import { safeFailure } from './lib/errors.ts'
 import type { ArtifactMetadata, ArtifactUpload } from './contracts.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
-import { syncSyncedMcpServersToAgent } from './mcp/registration/sync.service.ts'
+import {
+  reconcileSyncedMcpFleet,
+  syncSyncedMcpServersToAgent,
+} from './mcp/registration/sync.service.ts'
 import {
   resumeAuthenticatedMcpDiscovery,
   recoverMcpRegistrations,
@@ -150,6 +153,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       await recoverMcpOAuth(managementDb(this.env.MANAGEMENT_DB))
       await recoverMcpRegistrations(this.#systemCall(), this.env.CREDENTIAL_KEK_V1)
       await notifyMcpAssignments(this.#systemCall())
+      await reconcileSyncedMcpFleet(
+        { ...this.#systemCall(), now: controller.scheduledTime },
+        this.env.CREDENTIAL_KEK_V1,
+      )
     } catch {
       console.error('MCP recovery failed')
     }

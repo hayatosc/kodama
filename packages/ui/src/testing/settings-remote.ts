@@ -293,7 +293,7 @@ export const beginMcpOAuth = fn(
     return answer({
       transactionId: mcpIds.completedTx,
       authorizationUrl: `${issuer}/authorize?client_id=${encodeURIComponent(clientId)}&state=storybook-oauth-state`,
-      expiresAt: now.getTime() + 600_000,
+      expiresAt: Date.now() + 600_000,
       consent: {
         serverId: request.serverId,
         resource,
@@ -306,9 +306,10 @@ export const beginMcpOAuth = fn(
   },
 )
 
-export const cancelMcpOAuth = fn((_request: { authorizationUrl: string; issuer: string }) =>
-  answer({ status: 'denied' as const }),
-)
+export const cancelMcpOAuth = fn((_request: { authorizationUrl: string; issuer: string }) => {
+  const result: { status: 'denied' | 'dismissed' } = { status: 'denied' }
+  return answer(result)
+})
 
 export const attachMcpCredential = fn((request: { requestId: string; credentialId: string }) =>
   answer({

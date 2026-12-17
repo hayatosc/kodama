@@ -98,6 +98,7 @@
   let attaching = $state(false)
 
   let dialogSession = 0
+  let oauthAttempt = 0
   let wasOpen = false
 
   const activeCredentials = $derived(credentials.filter((item) => item.status === 'active'))
@@ -107,8 +108,9 @@
       : (activeCredentials[0]?.credentialId ?? ''),
   )
 
-  function isCurrentSession(session: number, expectedServerId?: string): boolean {
+  function isCurrentSession(session: number, expectedServerId?: string, attempt?: number): boolean {
     if (session !== dialogSession || !open) return false
+    if (attempt !== undefined && attempt !== oauthAttempt) return false
     if (expectedServerId !== undefined && activeServer?.serverId !== expectedServerId) {
       return false
     }
@@ -116,6 +118,7 @@
   }
 
   function resetDialogState(initialServer: McpServer | undefined): void {
+    oauthAttempt += 1
     activeServer = initialServer
     newName = ''
     newEndpoint = ''
@@ -163,9 +166,11 @@
       } else if (!isOpen && wasOpen) {
         wasOpen = false
         dialogSession += 1
+        oauthAttempt += 1
         const leftoverPending = pending
         if (leftoverPending) {
           pending = undefined
+          waitingForCallback = false
           void cancelMcpOAuth({
             authorizationUrl: leftoverPending.authorizationUrl,
             issuer: leftoverPending.consent.issuer,
@@ -194,27 +199,59 @@
     },
   )
 
-  async function startOAuth(targetServerId: string, session = dialogSession): Promise<void> {
+  watch(
+    () => (open ? pending : undefined),
+    (currentPending) => {
+      if (!currentPending) return
+      const delay = Math.max(0, currentPending.expiresAt - Date.now())
+      const timer = setTimeout(() => {
+        if (pending?.transactionId !== currentPending.transactionId) return
+        oauthAttempt += 1
+        pending = undefined
+        waitingForCallback = false
+        startError = '認可セッションの有効期限が切れました。もう一度 OAuth 接続を開始してください。'
+      }, delay)
+      return () => clearTimeout(timer)
+    },
+  )
+
+  async function startOAuth(
+    targetServerId: string,
+    session = dialogSession,
+    issuerOverride?: string,
+  ): Promise<void> {
     if (starting || !isCurrentSession(session, targetServerId)) return
     const targetRequestId = requestId
+    const previousPending = pending
+    oauthAttempt += 1
+    const attempt = oauthAttempt
+    pending = undefined
+    waitingForCallback = false
     starting = true
     startError = undefined
     syncRetryNeeded = false
     syncRetryCredentialId = undefined
     syncRetryTransactionId = undefined
     try {
+      if (previousPending) {
+        await cancelMcpOAuth({
+          authorizationUrl: previousPending.authorizationUrl,
+          issuer: previousPending.consent.issuer,
+        }).catch(() => undefined)
+        if (!isCurrentSession(session, targetServerId, attempt)) return
+      }
       const started = await beginMcpOAuth({
         serverId: targetServerId,
-        issuer: issuerInput.trim() || undefined,
+        issuer: (issuerOverride ?? issuerInput.trim()) || undefined,
         scope: scopeInput.trim() || undefined,
         initialTokenId: initialTokenIdInput.trim() || undefined,
         requestId: targetRequestId,
       })
-      if (!isCurrentSession(session, targetServerId)) return
+      if (!isCurrentSession(session, targetServerId, attempt)) return
       pending = started
       waitingForCallback = false
     } catch (error) {
-      if (!isCurrentSession(session, targetServerId)) return
+      if (!isCurrentSession(session, targetServerId, attempt)) return
       startError = mcpFailureWords(reasonOf(error))
       toastMcpFailure(
         {
@@ -241,9 +278,9 @@
     syncRetryTransactionId = undefined
     try {
       const created = await addMcpServer({ name, endpoint })
+      await mcpCatalogReads.refresh()
       if (session !== dialogSession || !open || activeServer) return
       activeServer = created
-      await mcpCatalogReads.refresh()
       if (!isCurrentSession(session, created.serverId)) return
       if (clientMetadata !== null) {
         await startOAuth(created.serverId, session)
@@ -369,13 +406,14 @@
     if (!open || !currentPending || message.transactionId !== currentPending.transactionId) return
     const targetServerId = currentPending.consent.serverId
     if (!isCurrentSession(session, targetServerId)) return
+    const attempt = oauthAttempt
 
     pending = undefined
     waitingForCallback = false
 
     if (message.outcome === 'completed') {
       await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
-      if (!isCurrentSession(session, targetServerId)) return
+      if (!isCurrentSession(session, targetServerId, attempt)) return
 
       if (targetRequestId) {
         open = false
@@ -388,6 +426,16 @@
       if (message.sync === 'synced') {
         open = false
         toast('OAuth 認可とツール同期が完了しました', { variant: 'success', duration: 4000 })
+        await onconnected?.(targetServerId)
+        return
+      }
+
+      if (message.sync === 'pending') {
+        open = false
+        toast('OAuth 認可は完了しました。エージェントへの反映待ちです', {
+          description: MCP_SYNC_OUTCOME_WORDS.pending,
+          duration: 5000,
+        })
         await onconnected?.(targetServerId)
         return
       }
@@ -452,13 +500,17 @@
     const currentPending = pending
     pending = undefined
     try {
-      await cancelMcpOAuth({
+      const cancelled = await cancelMcpOAuth({
         authorizationUrl: currentPending.authorizationUrl,
         issuer: currentPending.consent.issuer,
       })
       if (!isCurrentSession(session, targetServerId)) return
       open = false
-      toast('OAuth 認可をキャンセルしました')
+      toast(
+        cancelled.status === 'denied'
+          ? 'OAuth 認可をキャンセルしました'
+          : 'OAuth 認可ダイアログを閉じました',
+      )
     } catch (error) {
       if (!isCurrentSession(session, targetServerId)) return
       toastMcpFailure(
@@ -497,7 +549,7 @@
       if (!isCurrentSession(session, targetServerId)) return
       clientSecret = ''
       toast('事前登録 OAuth クライアントを保存しました', { variant: 'success', duration: 4000 })
-      await startOAuth(targetServerId, session)
+      await startOAuth(targetServerId, session, issuer)
     } catch (error) {
       if (!isCurrentSession(session, targetServerId)) return
       toastMcpFailure(
@@ -532,7 +584,7 @@
       initSecret = ''
       initialTokenIdInput = saved.credentialId
       toast('初期登録トークンを保存しました', { variant: 'success', duration: 4000 })
-      await startOAuth(targetServerId, session)
+      await startOAuth(targetServerId, session, issuer)
     } catch (error) {
       if (!isCurrentSession(session, targetServerId)) return
       toastMcpFailure(
@@ -830,7 +882,10 @@
                 variant="secondary"
                 disabled={syncing}
                 onclick={() =>
-                  activeServer && void finalizeServerSync(activeServer.serverId, undefined)}
+                  activeServer &&
+                  void finalizeServerSync(activeServer.serverId, {
+                    transactionId: pending?.transactionId,
+                  })}
               >
                 状態を更新して同期
               </Button>

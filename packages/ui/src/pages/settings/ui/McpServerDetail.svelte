@@ -98,6 +98,13 @@
       if (toolsClean) {
         selectedToolIds = [...data.enabledToolIds]
         allowWrite = !data.readOnly
+      } else {
+        const selectableIds = new Set(
+          data.tools
+            .filter((tool) => tool.rejection === null && tool.present)
+            .map((tool) => tool.toolId),
+        )
+        selectedToolIds = selectedToolIds.filter((id) => selectableIds.has(id))
       }
     },
   )
@@ -122,13 +129,16 @@
         duration: 4000,
       })
     } catch (error) {
-      toastMcpFailure(
+      const outcome = toastMcpFailure(
         {
           refused: `「${server.name}」を${server.enabled ? '無効' : '有効'}にできませんでした`,
           unknown: `「${server.name}」を更新できたか分かりません`,
         },
         error,
       )
+      if (outcome === 'unknown') {
+        await Promise.allSettled([refreshAll(), onchanged()])
+      }
     } finally {
       toggling = false
     }
@@ -154,13 +164,16 @@
       await onchanged()
       toast('サーバー設定を更新しました', { variant: 'success', duration: 4000 })
     } catch (error) {
-      toastMcpFailure(
+      const outcome = toastMcpFailure(
         {
           refused: 'サーバー設定を更新できませんでした',
           unknown: 'サーバー設定を更新できたか分かりません',
         },
         error,
       )
+      if (outcome === 'unknown') {
+        await Promise.allSettled([refreshAll(), onchanged()])
+      }
     } finally {
       savingMeta = false
     }
@@ -291,13 +304,16 @@
         duration: 4000,
       })
     } catch (error) {
-      toastMcpFailure(
+      const outcome = toastMcpFailure(
         {
           refused: '認証情報を切断できませんでした',
           unknown: '認証情報を切断できたか分かりません',
         },
         error,
       )
+      if (outcome === 'unknown') {
+        await Promise.allSettled([refreshAll(), onchanged()])
+      }
     } finally {
       disconnectingId = undefined
     }

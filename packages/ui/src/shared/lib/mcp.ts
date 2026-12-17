@@ -221,7 +221,13 @@ export const McpServerSummarySchema = v.object({
 export type McpServerSummary = v.InferOutput<typeof McpServerSummarySchema>
 
 /** Outcome of callback-side tool synchronization for non-chat OAuth flows. */
-export const McpSyncOutcomeSchema = v.picklist(['synced', 'disabled', 'partial', 'failed'])
+export const McpSyncOutcomeSchema = v.picklist([
+  'synced',
+  'pending',
+  'disabled',
+  'partial',
+  'failed',
+])
 
 export type McpSyncOutcome = v.InferOutput<typeof McpSyncOutcomeSchema>
 
@@ -402,8 +408,7 @@ export const MCP_CALLBACK_OUTCOME_WORDS: Record<
 > = {
   completed: {
     title: 'MCP の OAuth 認可が完了しました',
-    description:
-      '認証情報は暗号化して保存されました。有効なツール一覧の取得とエージェントへの同期を自動的に進めます。',
+    description: '認証情報は暗号化して保存されました。',
     tone: 'live',
   },
   denied: {
@@ -457,7 +462,10 @@ export const MCP_DISCOVERY_OUTCOME_WORDS: Record<McpDiscoveryOutcome, string> = 
     '認証情報の保存は完了しましたが、チャット依頼のツール一覧取得は完了できませんでした。設定画面からツール一覧の取得をお試しください。',
 }
 
-export const MCP_SYNC_OUTCOME_WORDS: Record<Exclude<McpSyncOutcome, 'synced'>, string> = {
+export const MCP_SYNC_OUTCOME_WORDS: Record<McpSyncOutcome, string> = {
+  synced: '認証情報の保存とツール一覧の取得、アクティブなエージェントへの同期まで完了しました。',
+  pending:
+    '認証情報の保存とツール一覧の取得・設定保存は完了しました。一部のエージェントへの反映はバックグラウンドで順次行われます。',
   disabled:
     '認証情報の保存とツール一覧の取得は完了しましたが、サーバーが無効のためエージェントへはまだ同期されていません。MCP 設定画面で有効にすると反映されます。',
   partial:

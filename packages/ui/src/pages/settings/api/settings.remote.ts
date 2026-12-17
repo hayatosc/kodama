@@ -339,8 +339,9 @@ export const mcpServerDetail = query(ServerId, (serverId) =>
     const assignments: McpAgentAssignmentSummary[] = []
     for (const entry of configs) {
       if (entry.status !== 'fulfilled') continue
+      const enabledTools = new Set(entry.value.config.settings.tools)
       const selected = (entry.value.config.settings.mcp ?? []).filter(
-        (selection) => selection.serverId === serverId,
+        (selection) => selection.serverId === serverId && enabledTools.has(selection.modelName),
       )
       const first = selected[0]
       if (!first) continue
@@ -528,7 +529,7 @@ export const cancelMcpOAuth = command(
     } catch {
       state = null
     }
-    if (!browserNonce || !state) return { status: 'denied' as const }
+    if (!browserNonce || !state) return { status: 'dismissed' as const }
     return attempt(async () => {
       v.parse(
         McpOAuthCompleteSchema,

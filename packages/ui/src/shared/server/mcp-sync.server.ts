@@ -78,13 +78,15 @@ export async function summarizeMcpServer(
   )
   const assignedIds = new Set<string>()
   for (const config of activeConfigs) {
+    const enabledTools = new Set(config.settings.tools)
     for (const item of config.settings.mcp ?? []) {
       const tool = validToolsById.get(item.toolId)
       if (
         item.serverId === serverId &&
         tool &&
         item.serverRevision === managed.server.revision &&
-        item.digest === tool.digest
+        item.digest === tool.digest &&
+        enabledTools.has(item.modelName)
       ) {
         assignedIds.add(item.toolId)
       }
