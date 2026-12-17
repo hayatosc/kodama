@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { agentRows } from '#testing/settings.js'
 import {
+  auditAction,
   auditDetail,
   auditTarget,
   confirms,
@@ -25,6 +26,7 @@ import {
   reauthCommand,
   requestIds,
   usageLabel,
+  usageRangeDays,
 } from './admin.js'
 import type { AgentSummary, ConsistencyFinding, UsageTotals } from '@kodama/agents/protocol'
 
@@ -163,6 +165,10 @@ describe('formatting', () => {
       from: '2026-11-03',
       to: '2026-12-03',
     })
+    expect(usageRangeDays(new Date(Date.UTC(2026, 11, 2, 12)), 7)).toEqual({
+      from: '2026-11-26',
+      to: '2026-12-03',
+    })
     const names = new Map([['agent-1', 'Kodama']])
     expect(usageLabel({ key: '["agent-1"]' }, names)).toBe('Kodama')
     expect(usageLabel({ key: '["2026-12-01",null]' }, names)).toBe('2026-12-01 / （なし）')
@@ -297,6 +303,12 @@ describe('auditDetail', () => {
     expect(auditTarget({ action: 'consistency.check', targetId: 'consistency' }, name)).toBe(
       'consistency',
     )
+  })
+
+  it('writes known actions in Japanese and keeps unknown keys as they are', () => {
+    expect(auditAction('agent.pause')).toBe('一時停止')
+    expect(auditAction('credential.put')).toBe('認証情報を登録')
+    expect(auditAction('custom.action')).toBe('custom.action')
   })
 })
 

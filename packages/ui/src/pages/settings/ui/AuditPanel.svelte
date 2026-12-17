@@ -5,7 +5,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { audit, credentials } from '../api/settings.remote.js'
-  import { auditDetail, auditTarget, formatTime, namesOf } from '../model/admin.js'
+  import { auditAction, auditDetail, auditTarget, formatTime, namesOf } from '../model/admin.js'
   import { firstAuditReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
 
@@ -48,6 +48,7 @@
     <Table.Body class="@max-sm:block">
       {#each pages as page, index (index)}
         {#each page.current?.entries ?? [] as entry (entry.seq)}
+          {@const actionWord = auditAction(entry.action)}
           <Table.Row
             class="@max-sm:mb-3 @max-sm:flex @max-sm:flex-col @max-sm:gap-1 @max-sm:rounded-xl @max-sm:border @max-sm:p-3 @max-sm:hover:bg-transparent"
           >
@@ -58,11 +59,14 @@
               ><span>{formatTime(entry.at)}</span></Table.Cell
             >
             <Table.Cell
-              class="mono-sm whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-              ><span
-                class="hidden @max-sm:block @max-sm:font-sans @max-sm:text-xs @max-sm:text-muted-foreground"
+              class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
+              ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
                 >操作</span
-              ><span>{entry.action}</span></Table.Cell
+              ><span class="flex flex-col gap-0.5"
+                ><span>{actionWord}</span>{#if actionWord !== entry.action}<span
+                    class="mono-xs text-muted-foreground">{entry.action}</span
+                  >{/if}</span
+              ></Table.Cell
             >
             <Table.Cell
               class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"

@@ -2,6 +2,7 @@
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -10,21 +11,31 @@
   import * as Table from '#shared/ui/table/index.js'
   import { readUsagePage, usage } from '../api/settings.remote.js'
   import {
+    USAGE_RANGE_PRESETS,
     defaultUsageRange,
     formatTime,
     formatUsd,
     usageAmount,
     usageFreshness,
     usageLabel,
+    usageRangeDays,
   } from '../model/admin.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { UsageReport } from '@kodama/agents/protocol'
 
   let { visible }: { visible: boolean } = $props()
 
-  const initial = defaultUsageRange(new Date())
+  const today = new Date()
+  const initial = defaultUsageRange(today)
   let from = $state(initial.from)
   let to = $state(initial.to)
+  const presets = USAGE_RANGE_PRESETS.map((preset) => ({
+    ...preset,
+    ...usageRangeDays(today, preset.days),
+  }))
+  const activePreset = $derived(
+    presets.find((preset) => preset.from === from && preset.to === to)?.id,
+  )
   let groupBy: 'day' | 'agent' | 'credential' | 'model' = $state('day')
   const agents = adminAgents()
   const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
@@ -56,6 +67,12 @@
     },
   )
 
+  function applyPreset(days: number): void {
+    const range = usageRangeDays(today, days)
+    from = range.from
+    to = range.to
+  }
+
   async function readMore(cursor: string): Promise<void> {
     const view = continuation
     if (view.loading || firstReads.pending(query) || first.loading || last?.nextCursor !== cursor)
@@ -74,6 +91,27 @@
 </script>
 
 <div class="flex flex-col gap-4">
+  <div
+    class="flex w-fit flex-wrap items-center gap-1 rounded-lg bg-muted p-1"
+    role="group"
+    aria-label="期間のプリセット"
+  >
+    {#each presets as preset (preset.id)}
+      <button
+        type="button"
+        class={cn(
+          'rounded-md border border-transparent px-3 py-1.5 text-sm font-semibold',
+          activePreset === preset.id
+            ? 'bg-background text-foreground shadow-sm'
+            : 'bg-transparent text-muted-foreground hover:text-foreground',
+        )}
+        aria-pressed={activePreset === preset.id}
+        onclick={() => applyPreset(preset.days)}
+      >
+        {preset.label}
+      </button>
+    {/each}
+  </div>
   <div class="grid gap-4 sm:grid-cols-3">
     <Field.Root>
       <Field.Label>開始日（UTC）</Field.Label>

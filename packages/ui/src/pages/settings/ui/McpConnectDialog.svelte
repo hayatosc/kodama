@@ -809,10 +809,10 @@
         </div>
       {:else if clientMetadata === null}
         <Callout.Root variant="destructive">
-          <Callout.Title>OAuth 接続は現在無効です</Callout.Title>
+          <Callout.Title>OAuth 接続は現在利用できません</Callout.Title>
           <Callout.Description>
-            <code class="mono-xs">KODAMA_UI_ORIGIN</code> が未設定か公開 HTTPS ではないため、Web UI からの
-            OAuth 接続を開始できません。固定 Bearer トークンを利用してください。
+            この環境では接続先の公開 HTTPS URL が設定されていないため、Web UI からの OAuth
+            接続を開始できません。固定の Bearer トークンを利用してください。
           </Callout.Description>
         </Callout.Root>
       {:else if starting && !pending}

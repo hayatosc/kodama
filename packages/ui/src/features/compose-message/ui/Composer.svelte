@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowUp, Square } from '@lucide/svelte'
+  import { tick } from 'svelte'
   import * as v from 'valibot'
   import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
@@ -50,6 +51,7 @@
   } = $props()
 
   let field: HTMLTextAreaElement | undefined
+  let stopButton: HTMLElement | null = $state(null)
   let focusedToken = ''
 
   function focusField(): void {
@@ -100,6 +102,9 @@
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       send()
+    } else if (event.key === 'Tab' && event.shiftKey && running) {
+      event.preventDefault()
+      stopButton?.focus({ preventScroll: true })
     } else if (event.key === 'Tab' && !event.shiftKey && canQueue && !mobile) {
       event.preventDefault()
       addToQueue()
@@ -116,7 +121,7 @@
   )
 
   const promptInput = cn(
-    'order-1 max-h-[8lh] min-w-0 flex-1 resize-none self-center bg-transparent px-2 py-1 text-base/6 outline-none',
+    'max-h-[8lh] min-w-0 flex-1 resize-none self-center bg-transparent px-2 py-1 text-base/6 outline-none',
     'field-sizing-content placeholder:text-muted-foreground',
     'placeholder-shown:field-sizing-fixed placeholder-shown:h-8 placeholder-shown:truncate',
   )
@@ -245,17 +250,6 @@
       send()
     }}
   >
-    {#if running}
-      <Button
-        type="button"
-        size="icon-sm"
-        class="order-3 rounded-full"
-        aria-label="停止"
-        onclick={oncancel}
-      >
-        <Square class="fill-current" aria-hidden="true" />
-      </Button>
-    {/if}
     <textarea
       {@attach focusAgent(focusToken, unavailable)}
       bind:value
@@ -273,12 +267,27 @@
       <Button
         type="submit"
         size="icon-sm"
-        class="order-2 rounded-full"
+        class="rounded-full"
         aria-label="送信"
         disabled={!typed || tooLong || unavailable !== undefined}
         onmousedown={(event) => event.preventDefault()}
       >
         <ArrowUp aria-hidden="true" />
+      </Button>
+    {/if}
+    {#if running}
+      <Button
+        bind:ref={stopButton}
+        type="button"
+        size="icon-sm"
+        class="rounded-full"
+        aria-label="停止"
+        onclick={() => {
+          oncancel()
+          void tick().then(() => focusField())
+        }}
+      >
+        <Square class="fill-current" aria-hidden="true" />
       </Button>
     {/if}
   </form>

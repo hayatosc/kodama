@@ -148,8 +148,18 @@ function utcDate(now: Date, days: number): string {
   return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10)
 }
 
+export const USAGE_RANGE_PRESETS = [
+  { id: '7d', label: '直近7日', days: 7 },
+  { id: '30d', label: '直近30日', days: 30 },
+  { id: '90d', label: '直近90日', days: 90 },
+] as const
+
+export function usageRangeDays(now: Date, days: number): Pick<UsageQuery, 'from' | 'to'> {
+  return { from: utcDate(now, days - 1), to: utcDate(now, -1) }
+}
+
 export function defaultUsageRange(now: Date): Pick<UsageQuery, 'from' | 'to'> {
-  return { from: utcDate(now, 29), to: utcDate(now, -1) }
+  return usageRangeDays(now, 30)
 }
 
 export function usageLabel(
@@ -323,6 +333,44 @@ const TARGET_WORDS: Record<string, string> = {
   agent: 'エージェント',
   credential: '認証情報',
   mcp: 'MCP サーバー',
+}
+
+const AUDIT_ACTION_WORDS: Record<string, string> = {
+  'agent.create': 'エージェントを作成',
+  'agent.activate': 'エージェントを有効化',
+  'agent.rename': '名前を変更',
+  'agent.pause': '一時停止',
+  'agent.pause.complete': '一時停止が完了',
+  'agent.resume': '再開',
+  'agent.archive': 'アーカイブ',
+  'agent.restore': '復元',
+  'agent.delete': '削除',
+  'agent.purge': '完全削除',
+  'agent.config': '設定を保存',
+  'agent.config.rollback': '設定を復元',
+  'credential.put': '認証情報を登録',
+  'credential.revoke': '認証情報を失効',
+  'credential.modify.attempt': '認証情報の変更を試行',
+  'credential.needs_reauth': '再ログインが必要',
+  'credential.refresh.failed': '認証情報の更新に失敗',
+  'config.update': '設定を更新',
+  'system.seed': '初期設定を作成',
+  'consistency.check': '整合性をチェック',
+  'mcp.register': 'MCP サーバーを登録',
+  'mcp.update': 'MCP サーバーを更新',
+  'mcp.discover': 'MCP ツールを取得',
+  'mcp.assign': 'MCP サーバーを割り当て',
+  'mcp.unassign': 'MCP サーバーの割り当てを解除',
+  'mcp.disable': 'MCP サーバーを無効化',
+  'mcp.disconnect': 'MCP 接続を解除',
+  'mcp.sync_policy': 'MCP 同期ポリシーを更新',
+  'mcp.oauth.start': 'OAuth 接続を開始',
+  'mcp.oauth.complete': 'OAuth 接続を完了',
+  'mcp.credential.create': 'MCP 認証情報を登録',
+}
+
+export function auditAction(action: string): string {
+  return AUDIT_ACTION_WORDS[action] ?? action
 }
 
 export function auditTarget(entry: { action: string; targetId: string }, name: NameOf): string {

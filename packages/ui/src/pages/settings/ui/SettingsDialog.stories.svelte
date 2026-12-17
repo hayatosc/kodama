@@ -1786,6 +1786,7 @@
   asChild
   beforeEach={() => {
     useSettings({})
+    registryChanged.mockClear()
     renameAgent.mockRejectedValueOnce(refusal('slug is taken: writer'))
     return () => renameAgent.mockReset()
   }}
@@ -1811,6 +1812,8 @@
       displayName: 'New name',
       slug: 'writer-two',
     })
+    await waitFor(() => expect(registryChanged).toHaveBeenCalledOnce())
+    await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
   }}
 >
   {@render screen()}

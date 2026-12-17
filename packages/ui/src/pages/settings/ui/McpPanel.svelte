@@ -89,10 +89,11 @@
 
   {#if catalog.current?.clientMetadata === null}
     <Callout.Root variant="destructive">
-      <Callout.Title>Web UI からの OAuth 接続は無効です</Callout.Title>
+      <Callout.Title>Web UI からの OAuth 接続は利用できません</Callout.Title>
       <Callout.Description>
-        <code class="mono-xs">KODAMA_UI_ORIGIN</code> が公開 HTTPS URL として設定されていないため、新規
-        OAuth 接続を開始できません。固定 Bearer トークンは接続ダイアログ内の高度な設定から登録できます。
+        この環境では接続先の公開 HTTPS URL が設定されていないため、新しい OAuth
+        接続を開始できません。固定の Bearer
+        トークンは、接続ダイアログの「高度な設定」から登録できます。
       </Callout.Description>
     </Callout.Root>
   {/if}

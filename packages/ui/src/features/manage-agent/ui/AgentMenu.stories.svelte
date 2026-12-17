@@ -53,13 +53,19 @@
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(menu).not.toBeVisible())
     expect(onclose).toHaveBeenCalledOnce()
+    await waitFor(() => expect(canvas.getByRole('button', { name: '操作を開く' })).toHaveFocus())
   }}
 >
   <div class="flex h-64 items-start p-8">
-    <button type="button" class="rounded-lg border px-3 py-2 text-sm" onclick={openMenu}>
+    <button
+      id="menu-trigger"
+      type="button"
+      class="rounded-lg border px-3 py-2 text-sm"
+      onclick={openMenu}
+    >
       操作を開く
     </button>
-    <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} />
+    <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} triggerId="menu-trigger" />
   </div>
 </Story>
 

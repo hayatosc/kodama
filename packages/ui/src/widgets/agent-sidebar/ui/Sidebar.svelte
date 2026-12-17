@@ -46,6 +46,7 @@
   } = $props()
 
   let menu: { agentId: string; x: number; y: number } | null = $state(null)
+  let pressedOpen: string | undefined
 
   function canManage(agentId: string): boolean {
     if (!summaries || !onchanged) return false
@@ -58,9 +59,25 @@
     menu = { agentId, x: event.clientX, y: event.clientY }
   }
 
+  function trackTriggerPress(event: PointerEvent, agentId: string): void {
+    pressedOpen = undefined
+    if (event.button !== 0 || menu?.agentId !== agentId) return
+    pressedOpen = agentId
+    menu = null
+  }
+
   function openMenuAt(event: MouseEvent, agentId: string): void {
     const button = event.currentTarget
     if (!(button instanceof HTMLElement)) return
+    if (pressedOpen === agentId) {
+      pressedOpen = undefined
+      button.focus({ preventScroll: true })
+      return
+    }
+    if (menu?.agentId === agentId) {
+      menu = null
+      return
+    }
     const rect = button.getBoundingClientRect()
     menu = { agentId, x: rect.left, y: rect.bottom + 4 }
   }
@@ -181,12 +198,14 @@
       {/if}
       {#if manageable}
         <Button
+          id={`agent-menu-trigger-${main.agentId}`}
           variant="ghost"
           size="icon-sm"
           class="absolute inset-e-1.5 top-1/2 -translate-y-1/2 rounded-full"
           aria-label={`${main.displayName} の操作`}
           aria-haspopup="menu"
           aria-expanded={menu?.agentId === main.agentId}
+          onpointerdown={(event) => trackTriggerPress(event, main.agentId)}
           onclick={(event) => openMenuAt(event, main.agentId)}
         >
           <EllipsisVertical aria-hidden="true" strokeWidth={1.75} />
@@ -250,12 +269,14 @@
           {/if}
           {#if manageable}
             <Button
+              id={`agent-menu-trigger-${agent.agentId}`}
               variant="ghost"
               size="icon-sm"
               class="absolute inset-e-1.5 top-1/2 -translate-y-1/2 rounded-full"
               aria-label={`${agent.displayName} の操作`}
               aria-haspopup="menu"
               aria-expanded={menu?.agentId === agent.agentId}
+              onpointerdown={(event) => trackTriggerPress(event, agent.agentId)}
               onclick={(event) => openMenuAt(event, agent.agentId)}
             >
               <EllipsisVertical aria-hidden="true" strokeWidth={1.75} />
@@ -290,6 +311,12 @@
   {/if}
 
   {#if summaries && onchanged}
-    <AgentMenu {menu} agents={summaries} onclose={() => (menu = null)} {onchanged} />
+    <AgentMenu
+      {menu}
+      agents={summaries}
+      onclose={() => (menu = null)}
+      {onchanged}
+      triggerId={menu ? `agent-menu-trigger-${menu.agentId}` : undefined}
+    />
   {/if}
 </nav>

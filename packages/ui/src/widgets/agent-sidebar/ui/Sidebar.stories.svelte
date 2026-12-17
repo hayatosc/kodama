@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { agentRows } from '#testing/settings.js'
   import { account, agents, mainAgentId, now } from '#testing/workspace.js'
   import Sidebar from './Sidebar.svelte'
 
@@ -21,7 +22,10 @@
 </script>
 
 <script lang="ts">
+  import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+
   let current = $state<string>(mainAgentId)
+  const onchanged = fn(async () => {})
 </script>
 
 <Story name="Default" asChild>
@@ -31,6 +35,44 @@
       {mainAgentId}
       currentAgentId={current}
       {account}
+      onselect={(agentId) => (current = agentId)}
+      {now}
+    />
+  </div>
+</Story>
+
+<Story
+  name="Agent actions from the ellipsis"
+  asChild
+  parameters={{
+    docs: {
+      description: {
+        story:
+          'The ellipsis opens the agent management menu; pressing it again closes the menu and keeps focus on the trigger.',
+      },
+    },
+  }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const trigger = canvas.getByRole('button', { name: 'Kodama の操作' })
+    await userEvent.click(trigger)
+    const menu = await canvas.findByRole('menu', { name: 'Kodama の操作' })
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(menu.contains(document.activeElement)).toBe(true)
+    await userEvent.click(trigger)
+    await waitFor(() => expect(canvas.queryByRole('menu')).not.toBeInTheDocument())
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(trigger).toHaveFocus()
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar
+      {agents}
+      {mainAgentId}
+      currentAgentId={current}
+      {account}
+      summaries={agentRows}
+      {onchanged}
       onselect={(agentId) => (current = agentId)}
       {now}
     />

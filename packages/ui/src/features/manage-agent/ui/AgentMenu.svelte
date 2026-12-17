@@ -32,11 +32,13 @@
     agents,
     onclose,
     onchanged,
+    triggerId,
   }: {
     menu: { agentId: string; x: number; y: number } | null
     agents: readonly AgentSummary[]
     onclose: () => void
     onchanged: (agentId: string) => Promise<void>
+    triggerId?: string | undefined
   } = $props()
 
   const MOVE_ICONS: Record<LifecycleMove, Component> = {
@@ -56,6 +58,7 @@
   let draftSlug = $state('')
   let saving = $state(false)
   let shownKey = ''
+  let returnTo = ''
 
   const target = $derived(menu ? agents.find((agent) => agent.agentId === menu.agentId) : undefined)
   const actions = $derived.by((): LifecycleMove[] => {
@@ -109,24 +112,38 @@
     },
   )
 
-  function closeMenu(): void {
+  function focusRemembered(): void {
+    const id = returnTo
+    returnTo = ''
+    if (!id) return
+    void tick().then(() => document.getElementById(id)?.focus({ preventScroll: true }))
+  }
+
+  function closeMenu(returnFocus = false): void {
+    if (returnFocus) {
+      returnTo = triggerId ?? ''
+      focusRemembered()
+    }
     onclose()
   }
 
   function startRename(agent: AgentSummary): void {
     draftName = agent.displayName
     draftSlug = agent.slug ?? ''
+    returnTo = triggerId ?? ''
     renaming = agent
     renameOpen = true
     closeMenu()
   }
 
   function choose(agent: AgentSummary, action: LifecycleMove): void {
-    closeMenu()
     if (confirms(action)) {
+      returnTo = triggerId ?? ''
+      closeMenu()
       confirming = { agent, action }
       return
     }
+    closeMenu(true)
     void reportMove(agent, action, onchanged)
   }
 
@@ -134,7 +151,7 @@
     const element = panel
     if (!element) return
     if (event.key === 'Escape' || event.key === 'Tab') {
-      closeMenu()
+      closeMenu(true)
       return
     }
     const items = Array.from(element.querySelectorAll('[role="menuitem"]')).filter(
@@ -225,7 +242,9 @@
   bind:open={
     () => confirming !== undefined,
     (next) => {
-      if (!next) confirming = undefined
+      if (next) return
+      confirming = undefined
+      focusRemembered()
     }
   }
 >
@@ -255,7 +274,9 @@
     () => renameOpen,
     (next) => {
       renameOpen = next
-      if (!next) renaming = undefined
+      if (next) return
+      renaming = undefined
+      focusRemembered()
     }
   }
 >
