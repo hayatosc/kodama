@@ -483,7 +483,7 @@ export interface ProviderCatalogEntry {
     name: string
     subscription: boolean
     label: string
-    flow: 'redirect' | 'device' | 'client'
+    flow: 'redirect' | 'client' | 'cli'
   }
 }
 

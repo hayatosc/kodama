@@ -60,8 +60,6 @@
   let customOpen = $state(false)
   let clientId = $state('')
   let clientSecret = $state('')
-  let enterpriseDomain = $state('')
-  let gateway = $state('')
   let registering = $state(false)
   let probing = $state(false)
   const review = createRevokeReview({ coverage: readCoverage }, () => {
@@ -235,10 +233,13 @@
   {/if}
 
   {#each needsReauth as credential (credential.credentialId)}
+    {@const reauthInSettings =
+      entries.find((entry) => entry.id === credential.provider)?.oauth?.flow !== 'cli' &&
+      entries.find((entry) => entry.id === credential.provider)?.oauth !== undefined}
     <Callout.Root variant="destructive">
       <Callout.Title>{credential.provider} は再ログインが必要です</Callout.Title>
       <Callout.Description>
-        {#if entries.find((entry) => entry.id === credential.provider)?.oauth}
+        {#if reauthInSettings}
           <Button size="sm" variant="secondary" onclick={() => void reauth(credential.provider)}>
             再ログイン
           </Button>
@@ -401,7 +402,20 @@
           </CredentialRegistrationForm>
         </Card.Content>
       </Card.Root>
-      {#if selectedEntry?.oauth}
+      {#if selectedEntry?.oauth?.flow === 'cli'}
+        <Card.Root>
+          <Card.Header>
+            <Card.Title>{selectedEntry.name} でログイン</Card.Title>
+            <Card.Description>
+              このサブスクリプションはターミナルでログインします。Pi
+              がブラウザかデバイスコードを案内します。ログイン後のトークン更新はこちらで行います。
+            </Card.Description>
+          </Card.Header>
+          <Card.Content>
+            <code class="mono-sm">{reauthCommand({ provider: selected })}</code>
+          </Card.Content>
+        </Card.Root>
+      {:else if selectedEntry?.oauth}
         {#if selectedEntry.oauth.flow === 'client'}
           <div class="grid gap-4 sm:grid-cols-2">
             <Field.Root>
@@ -413,16 +427,6 @@
               <Input type="password" bind:value={clientSecret} autocomplete="off" />
             </Field.Root>
           </div>
-        {:else if selected === 'github-copilot'}
-          <Field.Root>
-            <Field.Label>GitHub Enterprise ドメイン（空なら github.com）</Field.Label>
-            <Input bind:value={enterpriseDomain} placeholder="github.com" autocomplete="off" />
-          </Field.Root>
-        {:else if selected === 'radius'}
-          <Field.Root>
-            <Field.Label>Radius ゲートウェイ</Field.Label>
-            <Input bind:value={gateway} placeholder="https://radius.pi.dev" autocomplete="off" />
-          </Field.Root>
         {/if}
         <SubscriptionLogin
           bind:this={login}
@@ -433,7 +437,7 @@
           {onsettled}
           blocked={clientBlocked}
           current={current.find((credential) => credential.provider === selected)}
-          options={{ clientId, clientSecret, enterpriseDomain, gateway }}
+          options={{ clientId, clientSecret }}
         />
       {/if}
     </section>

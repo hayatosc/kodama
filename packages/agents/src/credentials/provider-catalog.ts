@@ -10,20 +10,20 @@ import type { ProviderCatalogEntry } from '../protocol.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 
 /**
- * How the settings UI finishes a sign-in. `client` is a loopback redirect that also needs the
- * operator's own OAuth client (Google AI Ultra).
+ * How Settings can sign in. `redirect` and `client` run in the Worker. `cli` is a Pi login that
+ * binds a loopback server or polls inside one call, so it runs with `pnpm agent credentials login`.
  */
 export const OAUTH_FLOWS = {
-  anthropic: 'redirect',
+  anthropic: 'cli',
   openai: 'redirect',
-  'openai-codex': 'device',
-  'github-copilot': 'device',
-  openrouter: 'redirect',
-  'kimi-coding': 'device',
-  meta: 'device',
-  xai: 'device',
+  'openai-codex': 'cli',
+  'github-copilot': 'cli',
+  openrouter: 'cli',
+  'kimi-coding': 'cli',
+  meta: 'cli',
+  xai: 'cli',
   'google-ai-ultra': 'client',
-  radius: 'device',
+  radius: 'cli',
 } as const
 
 export type OAuthFlow = (typeof OAUTH_FLOWS)[keyof typeof OAUTH_FLOWS]

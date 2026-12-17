@@ -1,10 +1,9 @@
-/** Subscription refresh follows each Pi provider's grant and never echoes provider bodies. @module */
+/** Worker refresh calls Pi's own oauth.refresh and does not keep provider bodies. @module */
 import type { OAuthCredential } from '@earendil-works/pi-ai'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { isRecord } from '../lib/record.ts'
-import { createDpopKey, googleDpopProof } from './oauth-refresh.ts'
-import { REFRESH_REJECTED } from './refresh.ts'
 import { refreshOAuth } from './oauth-refresh.ts'
+import { REFRESH_REJECTED } from './refresh.ts'
 
 const credential: OAuthCredential = {
   type: 'oauth',
@@ -15,7 +14,36 @@ const credential: OAuthCredential = {
 
 afterEach(() => vi.restoreAllMocks())
 
-it('refreshes an Anthropic subscription and keeps a rotated refresh token', async () => {
+async function dpopKey(): Promise<Record<string, string>> {
+  const generated = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+    'sign',
+  ])
+  if (!('privateKey' in generated)) throw new Error('DPoP key')
+  const jwk = await crypto.subtle.exportKey('jwk', generated.privateKey)
+  if (jwk instanceof ArrayBuffer || !jwk.kty || !jwk.crv || !jwk.x || !jwk.y || !jwk.d)
+    throw new Error('DPoP key')
+  return { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y, d: jwk.d }
+}
+
+function proofClaims(proof: string): Record<string, unknown> {
+  const encoded = proof.split('.')[1] ?? ''
+  const parsed: unknown = JSON.parse(
+    atob(
+      encoded
+        .replaceAll('-', '+')
+        .replaceAll('_', '/')
+        .padEnd(Math.ceil(encoded.length / 4) * 4, '='),
+    ),
+  )
+  if (!isRecord(parsed)) throw new Error('DPoP proof payload')
+  return parsed
+}
+
+function requestUrl(input: RequestInfo | URL): string {
+  return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+}
+
+it('refreshes an Anthropic subscription through Pi and keeps a rotated refresh token', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(
     Response.json({
       access_token: 'next-access-token',
@@ -23,11 +51,13 @@ it('refreshes an Anthropic subscription and keeps a rotated refresh token', asyn
       expires_in: 3600,
     }),
   )
-  const now = 1_700_000_000_000
-  const next = await refreshOAuth('anthropic', credential, () => now)
+  const before = Date.now()
+  const next = await refreshOAuth('anthropic', credential, () => 1_700_000_000_000)
+  const skew = 5 * 60_000
   expect(next.access).toBe('next-access-token')
   expect(next.refresh).toBe('next-refresh-token')
-  expect(next.expires).toBe(now + 3600 * 1000 - 5 * 60_000)
+  expect(next.expires).toBeGreaterThanOrEqual(before + 3600 * 1000 - skew)
+  expect(next.expires).toBeLessThanOrEqual(Date.now() + 3600 * 1000 - skew)
 })
 
 it('treats an Anthropic invalid_grant as a terminal reauthentication', async () => {
@@ -53,28 +83,7 @@ it('does not refresh an OpenRouter key', async () => {
   expect(fetch).not.toHaveBeenCalled()
 })
 
-function proofClaims(proof: string): Record<string, unknown> {
-  const encoded = proof.split('.')[1] ?? ''
-  const parsed: unknown = JSON.parse(
-    atob(
-      encoded
-        .replaceAll('-', '+')
-        .replaceAll('_', '/')
-        .padEnd(Math.ceil(encoded.length / 4) * 4, '='),
-    ),
-  )
-  if (!isRecord(parsed)) throw new Error('DPoP proof payload')
-  return parsed
-}
-
-it('keeps a caller-supplied Google DPoP iat and a nonce from the first successful refresh', async () => {
-  const key = await createDpopKey()
-  const proof = await googleDpopProof(key, {
-    iat: 1_700_000_000,
-    nonce: 'stored-nonce',
-    jti: 'proof-id',
-  })
-  expect(proofClaims(proof).iat).toBe(1_700_000_000)
+it('keeps a Google DPoP nonce from a successful Pi refresh', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(
     new Response(JSON.stringify({ access_token: 'google-access-token', expires_in: 3600 }), {
       status: 200,
@@ -83,15 +92,20 @@ it('keeps a caller-supplied Google DPoP iat and a nonce from the first successfu
   )
   const next = await refreshOAuth(
     'google-ai-ultra',
-    { ...credential, clientId: 'desktop-client', clientSecret: 'desktop-secret', dpopKey: key },
+    {
+      ...credential,
+      clientId: 'desktop-client',
+      clientSecret: 'desktop-secret',
+      dpopKey: await dpopKey(),
+    },
     () => 5_000,
   )
   expect(next.dpopNonce).toBe('fresh-nonce')
   expect(next.access).toBe('google-access-token')
+  expect(next.clientId).toBe('desktop-client')
 })
 
-it('retries a Google DPoP proof with the server clock instead of overwriting it', async () => {
-  const key = await createDpopKey()
+it('retries a Google DPoP proof with the server clock', async () => {
   const proofs: string[] = []
   let calls = 0
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
@@ -110,7 +124,12 @@ it('retries a Google DPoP proof with the server clock instead of overwriting it'
   })
   const next = await refreshOAuth(
     'google-ai-ultra',
-    { ...credential, clientId: 'desktop-client', clientSecret: 'desktop-secret', dpopKey: key },
+    {
+      ...credential,
+      clientId: 'desktop-client',
+      clientSecret: 'desktop-secret',
+      dpopKey: await dpopKey(),
+    },
     () => 5_000,
   )
   const serverTime = Math.floor(Date.parse('Thu, 01 Jan 2026 00:00:10 GMT') / 1000)
@@ -118,10 +137,10 @@ it('retries a Google DPoP proof with the server clock instead of overwriting it'
   expect(next.dpopNonce).toBe('after-retry')
 })
 
-it('backfills GitHub Copilot model ids and enables policy-gated models when the list is missing', async () => {
+it('refreshes GitHub Copilot through Pi and records the account model list', async () => {
   const calls: string[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    const url = requestUrl(input)
     calls.push(`${init?.method ?? 'GET'} ${url}`)
     if (url.endsWith('/copilot_internal/v2/token'))
       return Response.json({ token: 'copilot-session-token', expires_at: 1_800_000_000 })
@@ -142,28 +161,36 @@ it('backfills GitHub Copilot model ids and enables policy-gated models when the 
           },
         ],
       })
-    if (url.endsWith('/models/claude-fable-5.2/policy'))
-      return new Response(JSON.stringify({ state: 'enabled' }), { status: 200 })
+    if (url.endsWith('/models/claude-fable-5.2/policy')) return Response.json({ state: 'enabled' })
     return Response.json({ error: 'unexpected' }, { status: 500 })
   })
   const next = await refreshOAuth('github-copilot', credential, () => 5_000)
+  expect(next.access).toBe('copilot-session-token')
+  expect(next.refresh).toBe(credential.refresh)
   expect(next.availableModelIds).toEqual(['claude-haiku-4.5', 'claude-fable-5.2'])
-  expect(calls).toContain(
-    'POST https://api.individual.githubcopilot.com/models/claude-fable-5.2/policy',
-  )
+  expect(calls).toEqual([
+    'GET https://api.github.com/copilot_internal/v2/token',
+    'GET https://api.individual.githubcopilot.com/models',
+  ])
 })
 
-it('keeps a recorded GitHub Copilot model list without fetching the catalog again', async () => {
-  const fetch = vi
-    .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(Response.json({ token: 'copilot-session-token', expires_at: 1_800_000_000 }))
+it('refreshes Radius through the gateway stored on the credential', async () => {
+  const calls: string[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    calls.push(requestUrl(input))
+    return Response.json({
+      access_token: 'radius-access-token',
+      refresh_token: 'radius-refresh-token',
+      expires_in: 3600,
+    })
+  })
   const next = await refreshOAuth(
-    'github-copilot',
-    { ...credential, availableModelIds: ['claude-haiku-4.5'] },
+    'radius',
+    { ...credential, gateway: 'https://gateway.example' },
     () => 5_000,
   )
-  expect(next.availableModelIds).toEqual(['claude-haiku-4.5'])
-  expect(fetch).toHaveBeenCalledOnce()
+  expect(next.access).toBe('radius-access-token')
+  expect(calls[0]).toBe('https://gateway.example/v1/oauth/token')
 })
 
 it('rejects a provider Pi has no subscription refresh for', async () => {

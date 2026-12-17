@@ -202,6 +202,7 @@ const LOGIN_FAILURE_WORDS: Record<string, string> = {
   pending: 'まだサインインが完了していません',
   missing_client: 'クライアント ID とシークレットを入力してください',
   unsupported_provider: 'この提供元のサブスクリプションログインには対応していません',
+  use_cli: 'この提供元はターミナルの `pnpm agent credentials login` でログインします',
   token_rejected: '提供元がコードを拒否しました。最初からやり直してください',
 }
 
