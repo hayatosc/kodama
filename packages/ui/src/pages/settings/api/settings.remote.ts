@@ -2,15 +2,23 @@ import { command, query } from '$app/server'
 import { error } from '@sveltejs/kit'
 import * as v from 'valibot'
 import { isServiceRefusal } from '#shared/api/failure.js'
-import { isRecord } from '#shared/lib/record.js'
 import { agentService } from '#shared/server/agent-service.server.js'
-import { HISTORY_PAGE, isSlug } from '../model/admin.js'
-import type { AgentSettings, UsageQuery } from '@kodama/agents/protocol'
+import { HISTORY_PAGE } from '../model/admin.js'
+import {
+  CallbackInput,
+  ConfigComment,
+  DisplayName,
+  LoginOption,
+  Provider,
+  Secret,
+  SettingsJson,
+  Slug,
+} from '../model/inputs.js'
+import type { UsageQuery } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
 const CredentialId = v.pipe(v.string(), v.uuid())
 const Version = v.pipe(v.number(), v.integer(), v.minValue(1))
-const Slug = v.pipe(v.string(), v.trim(), v.check(isSlug, 'Invalid slug'))
 const RequestId = v.pipe(v.string(), v.uuid())
 
 function messageOf(failure: unknown): string {
@@ -51,7 +59,7 @@ export const configHistoryPage = query(
 export const renameAgent = command(
   v.object({
     agentId: AgentId,
-    displayName: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100))),
+    displayName: v.optional(DisplayName),
     slug: v.optional(v.union([Slug, v.literal('')])),
   }),
   async ({ agentId, displayName, slug }) => {
@@ -87,34 +95,23 @@ export const moveAgent = command(
   },
 )
 
-const SettingsObject = v.custom<AgentSettings>(isRecord, 'Settings must be a JSON object')
-
 export const writeConfig = command(
   v.object({
     requestId: RequestId,
     agentId: AgentId,
     expectedVersion: Version,
-    settingsJson: v.pipe(v.string(), v.maxLength(200_000)),
-    comment: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
+    settingsJson: SettingsJson,
+    comment: v.optional(ConfigComment),
   }),
-  async ({ requestId, agentId, expectedVersion, settingsJson, comment }) => {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(settingsJson)
-    } catch (failure) {
-      error(400, `Invalid JSON: ${messageOf(failure)}`)
-    }
-    const settings = v.safeParse(SettingsObject, parsed)
-    if (!settings.success) error(400, 'Settings must be a JSON object')
-    return attempt(() =>
+  ({ requestId, agentId, expectedVersion, settingsJson: settings, comment }) =>
+    attempt(() =>
       agentService().updateConfig(agentId, {
         requestId,
         expectedVersion,
-        settings: settings.output,
+        settings,
         ...(comment ? { comment } : {}),
       }),
-    )
-  },
+    ),
 )
 
 export const rollbackConfig = command(
@@ -151,8 +148,8 @@ export const registerCredential = command(
   v.object({
     expectedCredentialId: v.nullable(CredentialId),
     requestId: RequestId,
-    provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
-    secret: v.pipe(v.string(), v.trim(), v.minLength(8), v.maxLength(16_384)),
+    provider: Provider,
+    secret: Secret,
   }),
   (request) => attempt(() => agentService().putCredential(request)),
 )
@@ -161,16 +158,13 @@ export const registerCredential = command(
 export const providerCatalog = query(() => attempt(() => agentService().providerCatalog()))
 
 /** Confirm a stored credential can authenticate, without returning the secret. */
-export const probeCredential = command(
-  v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
-  (provider) => attempt(() => agentService().probeCredential(provider)),
+export const probeCredential = command(Provider, (provider) =>
+  attempt(() => agentService().probeCredential(provider)),
 )
-
-const LoginOption = v.pipe(v.string(), v.maxLength(2048))
 
 export const startSubscriptionLogin = command(
   v.object({
-    provider: v.pipe(v.string(), v.trim(), v.regex(/^[a-z][a-z0-9-]{0,63}$/)),
+    provider: Provider,
     clientId: v.optional(LoginOption),
     clientSecret: v.optional(LoginOption),
     enterpriseDomain: v.optional(LoginOption),
@@ -184,7 +178,7 @@ export const finishSubscriptionLogin = command(
   v.object({
     expectedCredentialId: v.nullable(CredentialId),
     login: v.pipe(v.string(), v.maxLength(8192)),
-    callbackUrl: v.pipe(v.string(), v.trim(), v.maxLength(8192)),
+    callbackUrl: CallbackInput,
   }),
   (request) => attempt(() => agentService().finishSubscriptionLogin(request)),
 )

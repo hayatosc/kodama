@@ -346,14 +346,6 @@ export function findingWords(finding: ConsistencyFinding): string {
   return finding.detail
 }
 
-export const SLUG_PATTERN = '[a-z0-9\\-]{1,48}'
-
-export function isSlug(value: string): boolean {
-  return /^[a-z0-9-]{1,48}$/.test(value) && !validate(value)
-}
-
-export const PROVIDER_PATTERN = '[a-z][a-z0-9\\-]{0,63}'
-
 export function requestIds(newId: () => string = () => crypto.randomUUID()) {
   const pending = new Map<string, string>()
   return {
