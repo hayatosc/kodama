@@ -30,6 +30,7 @@ import {
 import type { ScheduledOccurrence, ScheduledTask } from '../local-db/scheduled-tasks.repository.ts'
 import { latestAtOrBefore, nextAfter, normalizeSchedule, ScheduleSchema } from './schedule-spec.ts'
 import { mutationInputs, type MutationResume } from '../approval-resume.ts'
+import { resumeInput } from '../runtime/background-context.ts'
 import { currentRunInputs } from '../runtime/inputs.ts'
 import { setAlarm, setAlarmNoLaterThan } from '../runtime/alarms.ts'
 import { isIdle } from '../runtime/harness.ts'
@@ -358,7 +359,12 @@ export async function dispatchSchedules(
           if (deferred) continue
         }
         await prepare()
-        await admit(scheduledDraft(task, occurrence), {
+        const draft = scheduledDraft(task, occurrence)
+        const input =
+          task.category === 'followup' && task.sessionMode === 'resume'
+            ? await resumeInput(harness, draft, task.sourceEntry)
+            : draft
+        await admit(input, {
           sessionMode: task.sessionMode,
           beforeSubmit: () => {
             markAdmissionStarted(local, occurrence.id)

@@ -2,6 +2,7 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { COMPACT_AFTER_TURN_7, FILLER, headOf, mockModel, say } from '../../testing/conversation.ts'
 import { withHarness } from '../../testing/harness.ts'
 import { busyForNewSessionError } from '../inbox.service.ts'
 import { dispatchSchedules, mutateSchedule, rearmScheduling } from './scheduling.service.ts'
@@ -885,6 +886,12 @@ describe('scheduled dispatch and receipts', () => {
     ])
 
     if (!followup) throw new Error('Missing follow-up task')
+    vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Owner response'))
+    await exports.default.sendMessage(id, {
+      requestId: 'between-runs',
+      content: 'Owner-only message',
+    })
+    await waitForAnswer(id, 'between-runs')
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
       const past = Date.now() - 1000
@@ -937,6 +944,8 @@ describe('scheduled dispatch and receipts', () => {
           (await rows(id)).tasks.find((t) => t.taskId === followup.taskId)?.latest?.outcome,
       )
       .toBe('done')
+    expect(observedCreateReject).toContain(task.instruction)
+    expect(observedCreateReject).not.toContain('Owner-only message')
     expect(observedCreateReject).toContain('schedule_followup_limit')
     expect(observedUpdateReject).toContain('schedule_followup_limit')
     const afterHop5 = (await rows(id)).tasks
@@ -1086,7 +1095,7 @@ describe('scheduled dispatch and receipts', () => {
     expect((await rows(id)).tasks.find((t) => t.taskId === followup.taskId)?.followupHop).toBe(3)
   })
 
-  it('isolates session_mode new scheduled turns via root.reset() without breaking prior history', async () => {
+  it('isolates a fresh scheduled turn without replacing the owner transcript or context', async () => {
     const id = await enabled()
     vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Remembered prior-secret-99.'))
     await exports.default.sendMessage(id, {
@@ -1106,6 +1115,21 @@ describe('scheduled dispatch and receipts', () => {
     await waitForScheduledRun(id, task.id, task.rule.start)
     expect(observedBody).toContain('Read https://example.org/scheduled-only')
     expect(observedBody).not.toContain('prior-secret-99')
+    using snapshot = await exports.default.snapshot(id)
+    expect(snapshot.snapshot.messages.map((message) => message.text)).toContain(
+      'User fact prior-secret-99.',
+    )
+
+    let resumedBody = ''
+    vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
+      resumedBody = requestBody(init)
+      return textResponse('Continuing our conversation.')
+    })
+    await exports.default.sendMessage(id, { requestId: 'resume-owner', content: 'Continue.' })
+    await waitForAnswer(id, 'resume-owner')
+    expect(resumedBody).toContain('prior-secret-99')
+    expect(resumedBody).not.toContain('Fresh scheduled check complete.')
+    expect(resumedBody).not.toContain('https://example.org/scheduled-only')
     await runInDurableObject(env.AGENTS.getByName(id), async (instance) => {
       const page = await instance.readEntries({ after: 0, limit: 50 })
       expect(page.entries.map((e) => e.text).join('\n')).toContain('prior-secret-99')
@@ -1115,6 +1139,84 @@ describe('scheduled dispatch and receipts', () => {
         ),
       ).toEqual([expect.objectContaining({ role: 'scheduled' })])
     })
+  })
+
+  it('defers an isolated follow-up rather than settling it together with an owner steer', async () => {
+    const id = await enabled()
+    const task = await due(id)
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'schedule_task',
+        arguments: {
+          schedule: { kind: 'once', delay_seconds: 120 },
+          instruction: 'Background continuation',
+        },
+      }),
+    )
+    await wake(id)
+    await waitForScheduledRun(id, task.id, task.rule.start)
+    const followup = (await rows(id)).tasks.find((t) => t.category === 'followup')
+    if (!followup) throw new Error('Missing follow-up')
+    const baseline = vi.mocked(fetch).mock.calls.length
+    const started = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<Response>()
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      started.resolve()
+      return gate.promise
+    })
+    await exports.default.sendMessage(id, { requestId: 'active', content: 'Owner request' })
+    await started.promise
+    const start = Date.now() - 1000
+    try {
+      await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        updateScheduledTaskHopAndRule(local.sql, {
+          id: followup.taskId,
+          followupHop: 1,
+          rule: JSON.stringify({ kind: 'once', start }),
+          nextDue: start,
+        })
+      })
+      await wake(id)
+      await exports.default.sendMessage(id, {
+        requestId: 'steer',
+        whenBusy: 'steer',
+        content: 'Owner steer',
+      })
+      expect((await rows(id)).tasks.find((t) => t.taskId === followup.taskId)?.latest?.state).toBe(
+        'dispatching',
+      )
+    } finally {
+      gate.resolve(textResponse('Owner response'))
+    }
+    await waitForAnswer(id, 'steer')
+    await runInDurableObject(env.AGENTS.getByName(id), (_, state) => {
+      updateScheduledOccurrencesRetryAt(state.storage.sql, { retryAt: Date.now() - 1 })
+    })
+    await wake(id)
+    await waitForScheduledRun(id, followup.taskId, start)
+    const bodies = vi
+      .mocked(fetch)
+      .mock.calls.slice(baseline)
+      .map(([, init]) => requestBody(init))
+    const background = bodies.filter((body) => body.includes('Background continuation'))
+    expect(background).toHaveLength(1)
+    expect(background[0]).toContain(task.instruction)
+    expect(background[0]).not.toContain('Owner steer')
+    expect(bodies.some((body) => body.includes('Owner steer'))).toBe(true)
+  })
+
+  it('does not compact the owner transcript when a fresh run hits the shared threshold', async () => {
+    const id = await enabled()
+    const bodies = mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    for (let turn = 0; turn <= 7; turn++) await say(id, `t${turn}`, `Owner turn ${turn}.${FILLER}`)
+    const head = await headOf(id)
+    const task = await due(id)
+    await wake(id)
+    await waitForScheduledRun(id, task.id, task.rule.start)
+    expect(await headOf(id)).toBe(head)
+    expect(bodies.at(-1)).toContain(task.instruction)
+    expect(bodies.at(-1)).not.toContain('Owner turn')
   })
 
   it('defers session_mode new scheduled dispatch while a turn is active and runs isolated after it finishes', async () => {

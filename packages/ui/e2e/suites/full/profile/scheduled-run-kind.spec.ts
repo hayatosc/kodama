@@ -125,6 +125,8 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       expect(reservationBaselineText.includes(TOKEN)).toBe(false)
 
       const pillsBefore = await userPillCount(page, TOKEN)
+      const runs = transcript.getByText(/予約で起動 · \d{2}:\d{2}/)
+      const runsBefore = await runs.count()
       const echoesBefore = countInTranscript(
         await transcriptText(),
         'fake-answer[[e2e:schedule60] SCHED86TOKEN',
@@ -196,14 +198,9 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       await expect(panel.getByText('予約はありません')).toHaveCount(0)
       await expect(panel.getByText('· 停止中')).toHaveCount(0)
 
-      await expect
-        .poll(async () => /予約で起動 · \d{2}:\d{2}/.test(await transcriptText()), {
-          timeout: 240_000,
-          intervals: [5_000],
-        })
-        .toBe(true)
+      await expect(runs).toHaveCount(runsBefore + 1, { timeout: 240_000 })
       await waitIdle(page)
-      await expect(transcript.getByText(/予約で起動 · \d{2}:\d{2}/).first()).toBeVisible()
+      await expect(runs.last()).toBeVisible()
       const scheduledAssistant = transcript
         .locator('[data-role="assistant"]')
         .filter({ hasText: TOKEN })
@@ -213,20 +210,15 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
         .toBe(1)
       await expect(scheduledAssistant.first()).toBeVisible()
       await expect(scheduledAssistant.first()).toContainText(TOKEN)
-      expect(await userPillCount(page, TOKEN)).toBe(pillsBefore)
+      expect(await userPillCount(page, TOKEN)).toBe(pillsBefore + 1)
       await page.reload()
       await waitTranscriptLoaded(page)
       await waitIdle(page)
-      await expect
-        .poll(async () => /予約で起動 · \d{2}:\d{2}/.test(await transcriptText()), {
-          timeout: 60_000,
-          intervals: [500],
-        })
-        .toBe(true)
+      await expect(runs).toHaveCount(runsBefore + 1, { timeout: 60_000 })
       await expect
         .poll(async () => scheduledAssistant.count(), { timeout: 60_000, intervals: [500] })
         .toBe(1)
-      expect(await userPillCount(page, TOKEN)).toBe(pillsBefore)
+      expect(await userPillCount(page, TOKEN)).toBe(pillsBefore + 1)
       await openDetailsTab()
       await expect(panel.getByRole('heading', { name: 'アクティビティ' })).toBeVisible()
       await expect

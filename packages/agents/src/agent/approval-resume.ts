@@ -1,5 +1,6 @@
 import type { Context } from '@earendil-works/chord/context'
 import type { EntryId, EntryRecord, Harness, SubmissionDraft } from '@earendil-works/pi-durable'
+import { resumeInput } from './runtime/background-context.ts'
 import { currentRunInputs, operatorInput, readInputEntries } from './runtime/inputs.ts'
 import { getDeferredCall } from './local-db/deferred.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
@@ -55,11 +56,13 @@ export async function routeApproval(
   const decision = getDeferredCall(local, data.approvalId, now)
   if ((decision?.state !== 'approved' && decision?.state !== 'denied') || !decision.inputEntries)
     return draft
+  const source = inputIds(decision.inputEntries).at(-1)
+  if (source === undefined) throw new Error('approval_inputs_unavailable')
   const entries = await currentRunInputs(harness, context)
   const sources = steeredApprovals(entries)?.inputs ?? entries
   const owner = sources?.length === 1 ? sources[0] : undefined
   if (!owner || !operatorInput(owner) || decision.inputEntries !== JSON.stringify([owner.id]))
-    return draft
+    return resumeInput(harness, draft, source)
   return {
     ...draft,
     whenBusy: 'steer',
@@ -103,9 +106,13 @@ export async function mutationInputs(
     // Later steers guard against a changed execution, but did not request the mutation.
     return [owner]
   }
+  return readInputEntries(harness, inputIds(resume.inputEntries), context, resume.archivedEntry)
+}
+
+function inputIds(serialized: string): EntryId[] {
   let ids: unknown
   try {
-    ids = JSON.parse(resume.inputEntries)
+    ids = JSON.parse(serialized)
   } catch {
     throw new Error('approval_inputs_unavailable')
   }
@@ -117,5 +124,5 @@ export async function mutationInputs(
     )
   )
     throw new Error('approval_inputs_unavailable')
-  return readInputEntries(harness, ids, context, resume.archivedEntry)
+  return ids
 }

@@ -96,6 +96,7 @@ import listPiEntriesRange from './list_pi_entries_range.sql'
 import listReadyArtifacts from './list_ready_artifacts.sql'
 import listRecentOutboxSummaries from './list_recent_outbox_summaries.sql'
 import listReservedInboxRows from './list_reserved_inbox_rows.sql'
+import listContinuationSources from './list_continuation_sources.sql'
 import listScheduledTasks from './list_scheduled_tasks.sql'
 import listSettledMemoryJobsBefore from './list_settled_memory_jobs_before.sql'
 import listUsageSince from './list_usage_since.sql'
@@ -247,6 +248,7 @@ export const queries = {
   listReadyArtifacts,
   listRecentOutboxSummaries,
   listReservedInboxRows,
+  listContinuationSources,
   listScheduledTasks,
   listSettledMemoryJobsBefore,
   listUsageSince,

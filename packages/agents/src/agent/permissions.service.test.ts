@@ -9,8 +9,8 @@ import { manageMcp } from '../mcp/registration/operations.service.ts'
 import { discoverMcp } from '../mcp/registration/servers.service.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../testing/management.ts'
-import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
-import { compactedAgent, COMPACT_AFTER_TURN_7, mockModel } from '../testing/conversation.ts'
+import { isSummaryRequest, requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
+import { compactedAgent, COMPACT_AFTER_TURN_7, headOf, mockModel } from '../testing/conversation.ts'
 import { readEvents, useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
 import {
   insertDeferredCallRaw,
@@ -677,6 +677,68 @@ describe('tool permissions and deferred approvals', () => {
     expect((await exports.default.deferredCalls(id))[0]?.state).toBe('consumed')
     expect((await exports.default.scheduledTasks(id, { state: 'open' })).tasks).toHaveLength(100)
   })
+
+  it.each(['approve', 'deny'] as const)(
+    'resumes isolated webhook context on %s',
+    async (decision) => {
+      const id = await newAgentId()
+      await updateSettings(id, {
+        tools: ['create_artifact'],
+        toolPolicy: { create_artifact: 'ask' },
+      })
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () =>
+          toolCallResponse({
+            name: 'create_artifact',
+            arguments: { filename: 'audit.txt', content: 'result' },
+          }),
+        )
+        .mockImplementationOnce(async () => textResponse('Awaiting audit approval.'))
+      await exports.default.ingestEvent(id, {
+        requestId: 'audit',
+        source: 'webhook',
+        sessionMode: 'new',
+        content: 'Isolated audit request',
+      })
+      await wakeInbox(id)
+      await waitForAnswer(id, 'audit')
+      const call = (await exports.default.deferredCalls(id))[0]
+      if (!call) throw new Error('Expected deferred call')
+      vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Owner reply'))
+      await exports.default.sendMessage(id, {
+        requestId: 'owner',
+        content: 'Private owner message',
+      })
+      await waitForAnswer(id, 'owner')
+      if (decision === 'approve') {
+        const requests = mockModel({ usage: COMPACT_AFTER_TURN_7 })
+        await compactedAgent(id, 'owner-codename')
+        expect(await headOf(id)).toBeDefined()
+        const summaries = vi
+          .mocked(fetch)
+          .mock.calls.map(([, init]) => requestBody(init))
+          .filter(isSummaryRequest)
+        expect(summaries).toHaveLength(1)
+        expect(summaries[0]).toContain('owner-codename')
+        expect(summaries[0]).not.toContain('Isolated audit request')
+        expect(requests.at(-1)).not.toContain('Awaiting audit approval.')
+      }
+      let body = ''
+      vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
+        body = requestBody(init)
+        return textResponse('Audit decision received.')
+      })
+      await exports.default.resolveDeferredCall(id, { approvalId: call.approvalId, decision })
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Audit decision received.')
+      expect(body).toContain('Isolated audit request')
+      expect(body).toContain('Awaiting audit approval.')
+      expect(body).not.toContain('Private owner message')
+      expect(body).not.toContain('owner-codename')
+      expect(body).not.toContain('kodamaScope')
+      expect(body).not.toContain('kodamaSource')
+    },
+  )
 
   it('handles operator denial and expired approvals without executing the gated tool', async () => {
     const id = await newAgentId()
