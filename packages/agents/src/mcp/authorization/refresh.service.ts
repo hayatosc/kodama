@@ -104,7 +104,7 @@ export async function authorizeMcp(
   let exchangeStarted = false
   try {
     signal.throwIfAborted()
-    const secret = await mcpClientSecret(db, kek, serverId, value.clientSecretId, value.client)
+    const secret = await mcpClientSecret(db, kek, serverId, value)
     signal.throwIfAborted()
     exchangeStarted = true
     const tokens = await exchangeMcpToken(
@@ -236,9 +236,13 @@ export async function disconnectMcp(
   }
   let externalRevocation: 'unavailable' | 'succeeded' | 'failed' = 'unavailable'
   const value = snapshotMatches ? active?.value : undefined
-  if (value?.kind === 'mcp_oauth' && value.revocationEndpoint) {
+  if (
+    value?.kind === 'mcp_oauth' &&
+    value.revocationEndpoint &&
+    value.client.registration !== 'preset'
+  ) {
     try {
-      const secret = await mcpClientSecret(db, kek, serverId, value.clientSecretId, value.client)
+      const secret = await mcpClientSecret(db, kek, serverId, value)
       const { body, headers } = mcpClientAuthentication(value.client, secret)
       body.set('token', value.refresh ?? value.access)
       body.set('token_type_hint', value.refresh ? 'refresh_token' : 'access_token')

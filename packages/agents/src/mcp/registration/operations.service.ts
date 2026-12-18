@@ -8,6 +8,7 @@ import { mcpUiOrigin } from '../authorization/oauth-http.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
 import { putMcpBearer } from '../authorization/vault.service.ts'
 import { mcpEndpoint } from '../connection/transport.ts'
+import { findMcpPreset } from '../presets.ts'
 import {
   commitMcpServerStateStatement,
   commitMcpSyncPolicyStatement,
@@ -39,7 +40,11 @@ export { unassignMcp }
 
 const id = v.pipe(v.string(), v.uuid())
 const name = v.pipe(v.string(), v.minLength(1), v.maxLength(128))
-const endpoint = v.pipe(v.string(), v.transform(mcpEndpoint))
+const endpoint = v.pipe(
+  v.string(),
+  v.transform(mcpEndpoint),
+  v.transform((url) => findMcpPreset(url)?.endpoint ?? url),
+)
 const revision = v.pipe(v.number(), v.integer(), v.minValue(1))
 const expectedRevision = v.optional(revision)
 const requestSchema = v.variant('operation', [
