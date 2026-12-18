@@ -15,6 +15,7 @@
     adminAgents,
     agentConfig,
     audit,
+    addMcpServer,
     beginMcpOAuth,
     cancelMcpOAuth,
     consistency,
@@ -2014,6 +2015,16 @@
     await expect(modal.getByRole('textbox', { name: '表示名' })).toBeVisible()
     await expect(modal.getByRole('textbox', { name: 'エンドポイント URL' })).toBeVisible()
     await expect(modal.getByRole('button', { name: '次へ（接続方法を確認）' })).toBeVisible()
+    await userEvent.type(
+      modal.getByRole('textbox', { name: 'エンドポイント URL' }),
+      'https://api.githubcopilot.com/mcp',
+    )
+    await expect(modal.getByRole('button', { name: 'GitHub の接続方法を確認' })).toBeEnabled()
+    await userEvent.click(modal.getByRole('button', { name: /GitHub に接続/ }))
+    await expect(addMcpServer).toHaveBeenLastCalledWith({
+      name: 'GitHub',
+      endpoint: 'https://api.githubcopilot.com/mcp/',
+    })
   }}
 >
   {@render screen()}

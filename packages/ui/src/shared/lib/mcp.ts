@@ -5,6 +5,7 @@
  */
 
 import * as v from 'valibot'
+export { MCP_PRESETS, findMcpPreset } from '@kodama/agents/mcp-presets'
 
 const SqlBool = v.union([
   v.boolean(),

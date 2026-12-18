@@ -1,4 +1,5 @@
 <script lang="ts">
+  import githubIcon from '@lobehub/icons-static-svg/icons/github.svg'
   import { on } from 'svelte/events'
   import * as v from 'valibot'
   import { reasonOf } from '#shared/api/failure.js'
@@ -7,6 +8,8 @@
     MCP_CALLBACK_OUTCOME_WORDS,
     MCP_CREDENTIAL_KIND_WORDS,
     MCP_OAUTH_BROADCAST_CHANNEL,
+    MCP_PRESETS,
+    findMcpPreset,
     MCP_SYNC_OUTCOME_WORDS,
     McpOAuthBroadcastSchema,
     mcpFailureWords,
@@ -80,7 +83,10 @@
   let startError: string | undefined = $state()
   let pending: McpOAuthStart | undefined = $state()
   let setup = $state.raw<McpSetup>()
-  const github = $derived(activeServer?.endpoint === 'https://api.githubcopilot.com/mcp/')
+  const presetIcons = { github: githubIcon }
+  const github = $derived(activeServer && findMcpPreset(activeServer.endpoint)?.id === 'github')
+  const matchedPreset = $derived(findMcpPreset(newEndpoint.trim()))
+  const displayName = $derived(newName.trim() || matchedPreset?.name || '')
 
   let scopeInput = $state('')
   let issuerInput = $state('')
@@ -288,12 +294,9 @@
     }
   }
 
-  async function submitNewServer(event: SubmitEvent): Promise<void> {
-    event.preventDefault()
+  async function submitNewServer(name: string, endpoint: string): Promise<void> {
     if (creating) return
     const session = dialogSession
-    const name = newName.trim()
-    const endpoint = newEndpoint.trim()
     creating = true
     startError = undefined
     syncRetryNeeded = false
@@ -782,13 +785,38 @@
       {/if}
 
       {#if !activeServer}
-        <form class="flex flex-col gap-3" onsubmit={(event) => void submitNewServer(event)}>
+        {#each MCP_PRESETS as preset (preset.id)}
+          <Button
+            type="button"
+            variant="secondary"
+            class="h-auto w-full justify-start gap-3 py-3 text-start whitespace-normal"
+            disabled={creating}
+            onclick={() => void submitNewServer(preset.name, preset.endpoint)}
+          >
+            <span
+              aria-hidden="true"
+              class="size-6 shrink-0 bg-current mask-contain mask-center mask-no-repeat"
+              style:mask-image={`url(${presetIcons[preset.icon]})`}
+            ></span>
+            <span class="flex flex-col gap-0.5">
+              <span>{preset.name} に接続</span>
+              <span class="text-xs font-normal text-muted-foreground">{preset.description}</span>
+            </span>
+          </Button>
+        {/each}
+        <form
+          class="flex flex-col gap-3 border-t pt-4"
+          onsubmit={(event) => {
+            event.preventDefault()
+            void submitNewServer(displayName, matchedPreset?.endpoint ?? newEndpoint.trim())
+          }}
+        >
           <Field.Root>
             <Field.Label>表示名</Field.Label>
             <Input
               name="mcpName"
-              required
-              placeholder="Linear"
+              required={!matchedPreset}
+              placeholder={matchedPreset?.name ?? 'Linear'}
               bind:value={newName}
               readonly={creating}
               autofocus
@@ -817,11 +845,12 @@
             >
               キャンセル
             </Button>
-            <Button
-              type="submit"
-              disabled={creating || newName.trim().length === 0 || newEndpoint.trim().length === 0}
-            >
-              {creating ? '登録中…' : '次へ（接続方法を確認）'}
+            <Button type="submit" disabled={creating || !displayName || !newEndpoint.trim()}>
+              {creating
+                ? '登録中…'
+                : matchedPreset
+                  ? `${matchedPreset.name} の接続方法を確認`
+                  : '次へ（接続方法を確認）'}
             </Button>
           </Dialog.Footer>
         </form>
