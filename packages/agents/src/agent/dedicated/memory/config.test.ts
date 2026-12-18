@@ -91,7 +91,12 @@ it.each(['deny', 'ask', 'auto', 'allow'] as const)(
       })
       const second = await open(async () => ({
         jobId: uuidv7(),
-        job: { kind: 'consolidate', scope: `agent:${agentId}`, day: '2026-12-06' },
+        job: {
+          kind: 'remember',
+          sourceAgentId: agentId,
+          content: args.content,
+          sourceEntries: { from: 1, to: 1 },
+        },
       }))
       try {
         await waitForAllTasks(second)

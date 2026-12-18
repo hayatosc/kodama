@@ -17,6 +17,19 @@ export function extractionTools(deps: MemoryJobDeps): ToolRegistration[] {
     execute: async ({ after, limit }) => {
       const page = await readExtractionEntries(deps, after, limit)
       const lines = page.entries.map((entry) => `#${entry.id} ${entry.role}: ${entry.text}`)
+      if (page.memories.length) {
+        lines.push('Active memories citing this page (for comparison, not new evidence):')
+        for (const memory of page.memories) {
+          lines.push(
+            `- id=${memory.id} revision=${memory.revision} kind=${memory.kind} entries=${memory.firstEntry}-${memory.lastEntry}: ${memory.content}`,
+          )
+        }
+      }
+      if (page.moreMemories) {
+        lines.push(
+          'More active memories cite this page. Use memory_search to compare omitted claims before writing.',
+        )
+      }
       lines.push(
         page.end ? `(end of entries, through #${page.through})` : `(more after #${page.through})`,
       )

@@ -48,6 +48,7 @@ import listHistorySegments from './list_history_segments.sql'
 import listMemories from './list_memories.sql'
 import listMemoryAgentIds from './list_memory_agent_ids.sql'
 import listOverridesOfRequired from './list_overrides_of_required.sql'
+import listPageMemories from './list_page_memories.sql'
 import listPromptRecords from './list_prompt_records.sql'
 import listRecordsWithTermExact from './list_records_with_term_exact.sql'
 import listRecordsWithTermPrefix from './list_records_with_term_prefix.sql'
@@ -123,6 +124,7 @@ export const queries = {
   listMemories,
   listMemoryAgentIds,
   listOverridesOfRequired,
+  listPageMemories,
   listPromptRecords,
   listRecordsWithTermExact,
   listRecordsWithTermPrefix,

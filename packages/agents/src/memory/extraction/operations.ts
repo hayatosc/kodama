@@ -66,6 +66,11 @@ export async function executeJobOperation(
   if (job.kind === 'consolidate' && job.scope.startsWith('shared:') && op.type !== 'decline') {
     throw new Error('Shared records change only through shared_write, which checks their sources')
   }
+  if (job.kind === 'consolidate' && op.type === 'write') {
+    throw new Error(
+      'Consolidation cannot add records. Keep equivalent records unchanged or use memory_supersede to revise one.',
+    )
+  }
   const context = await jobOperationContext(running, callId, now)
   if (job.kind === 'extract' || job.kind === 'remember')
     return deps.env.AGENTS.getByName(job.sourceAgentId).applyExtractionOperation(context, op, job)

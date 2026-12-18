@@ -83,7 +83,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
   })
   const write = writingTool(deps, {
     name: 'memory_write',
-    description: 'Write a new record for the job.',
+    description: 'Write a new record for a remember or extract job only.',
     parameters: recordParameters,
     operation: (args, job, now) => ({ type: 'write', record: recordFor(job, args, now) }),
   })
@@ -152,6 +152,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
         (record) =>
           `- id=${record.id} revision=${record.revision} kind=${record.kind}` +
           ` importance=${record.importance} used=${record.useCount}` +
+          ` origin=${record.origin} entries=${record.sourceEntryFrom ?? '-'}..${record.sourceEntryTo ?? '-'}` +
           ` observed=${new Date(record.observedAt).toISOString().slice(0, 10)}` +
           `${record.pinned ? ' pinned' : ''}${record.required ? ' required' : ''}` +
           `${record.overrides === null ? '' : ` overrides=${record.overrides}`}: ${record.content}`,

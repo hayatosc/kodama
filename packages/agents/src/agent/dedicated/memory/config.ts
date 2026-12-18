@@ -119,13 +119,13 @@ export function jobPrompt(job: MemoryJob): string {
     case 'extract':
       return [
         `Job: extract, from agent ${job.sourceAgentId}, entries after ${job.afterEntry}.`,
-        'Call read_entries to page through the entries. For each lasting fact, instruction, event, or task, cite the entries it rests on and write, supersede, or skip it. Keep only what the cited entries support.',
+        'Call read_entries to page through the entries. Compare against active memories citing each page as well as search results. Skip equivalent claims already saved, not the whole entry. For each lasting fact, instruction, event, or task, cite the entries it rests on and write, supersede, or skip it. Keep only what the cited entries support.',
         'When the last page is done, call finish_extraction with the last entry ID you read.',
       ].join('\n')
     case 'consolidate':
       return [
         `Job: consolidate scope ${job.scope} for ${job.day}.`,
-        'Call list_records. For agent records, keep one copy of equivalent facts across languages and use memory_invalidate on redundant copies, citing the retained id in the reason. Prefer the most recent supported statement; retire advice contradicted by newer evidence. Preserve pinned records, distinct historical events and exceptions. If evidence is ambiguous, leave the records unchanged.',
+        'Call list_records. Never call memory_write during consolidation. For equivalent agent records (including translations or accounts of the same event), keep an existing record unchanged, preferring one with source entries. Use memory_invalidate only on redundant copies, citing the retained id in the reason. Use memory_supersede only for a substantive correction or importance change. Prefer the most recent supported evidence; retire advice contradicted by newer evidence. Preserve pinned records, distinct historical events and exceptions. If evidence is ambiguous, leave the records unchanged.',
         'For an agent scope, also call list_skills. When the records show a procedure that worked at least twice, write it as a skill with skill_write: a description of when to use it, the steps, and the entry ranges and failure lessons as evidence. Update a skill the records improve on, and archive one they show is wrong.',
         'When a record is true for the whole team, or several agents keep the same one, write it to a shared space with shared_write, citing the records of each agent. For a shared scope, merge and replace its records only with shared_write, citing the records of that scope.',
       ].join('\n')

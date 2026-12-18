@@ -21,6 +21,24 @@ export async function memoryRevisions(
   return Object.fromEntries(rows.map((row) => [row.scope, row.revision]))
 }
 
+export function pageMemories(
+  db: MemoryDb,
+  agentId: string,
+  readable: readonly Scope[],
+  afterEntry: number,
+  throughEntry: number,
+  limit: number,
+) {
+  return queries.listPageMemories.run(db, {
+    scope: agentScope(agentId),
+    agentId,
+    readableJson: JSON.stringify(readable),
+    afterEntry,
+    throughEntry,
+    limit,
+  })
+}
+
 export async function promptRecords(
   db: MemoryDb,
   agentId: string,
