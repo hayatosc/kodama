@@ -84,6 +84,7 @@ import type { Refusal } from './runtime/restrictions.ts'
 import { prepareAlwaysLoaded } from '../memory/working/always-loaded.service.ts'
 import { devClockNowMs, devExtractIdleDelayMs, openaiBaseUrl, type AgentEnv } from '../env.ts'
 import { serialQueue } from '../lib/serial.ts'
+import { isolatedInput } from './runtime/background-context.ts'
 import { sendEvents, subscribeEvents } from './runtime/events.ts'
 import { exclusiveSection, isIdle, openHarness } from './runtime/harness.ts'
 import { createContactCoordinator } from './contact/contact-coordinator.ts'
@@ -820,7 +821,9 @@ export class Agent extends DurableObject<AgentEnv> {
       }
       if (options?.sessionMode === 'new') {
         if (!(await isIdle(harness))) throw busyForNewSessionError()
-        if ((await latestEntryId(harness)) !== undefined) {
+        if (actorKind !== 'user') {
+          draft = isolatedInput(draft)
+        } else if ((await latestEntryId(harness)) !== undefined) {
           await conversation.reset(undefined, context)
         }
       }

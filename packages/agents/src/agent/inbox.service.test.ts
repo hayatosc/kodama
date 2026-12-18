@@ -428,7 +428,7 @@ describe('event inbox', () => {
     },
   )
 
-  it('isolates sessionMode new via root.reset() while keeping older entries for memory extraction', async () => {
+  it('isolates a fresh webhook without replacing the owner transcript or extraction history', async () => {
     const id = await newAgentId()
     await updateSettings(id, { memoryPolicy: { remember: true, extract: false } })
 
@@ -455,6 +455,10 @@ describe('event inbox', () => {
 
     await wakeInbox(id)
     await waitForAnswer(id, 'ev-new-session')
+    using snapshot = await exports.default.snapshot(id)
+    expect(snapshot.snapshot.messages).toContainEqual(
+      expect.objectContaining({ text: 'Remember alpha-secret-42 for later.' }),
+    )
 
     await runInDurableObject(env.AGENTS.getByName(id), async (instance) => {
       const page = await instance.readEntries({ after: 0, limit: 50 })
