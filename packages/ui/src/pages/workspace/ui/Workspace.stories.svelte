@@ -205,7 +205,7 @@
     async cancel(agentId: string = ids.kodama) {
       const submission = agentId === ids.kodama ? ensureRun() : nextSubmission++
       await wait(800)
-      emit(agentId, event.unanswered(submission, 'aborted'))
+      emit(agentId, event.unanswered(submission, 'aborted', 1))
       emit(agentId, event.runEnd(submission))
       emit(agentId, event.inbox())
     },

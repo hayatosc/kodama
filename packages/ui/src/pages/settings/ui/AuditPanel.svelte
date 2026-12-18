@@ -42,6 +42,7 @@
   let from = $state<number | undefined>(undefined)
   let search = $state('')
   let searchInput = $state('')
+  let refreshVersion = $state(0)
 
   watch(
     () => searchInput,
@@ -69,6 +70,7 @@
     void visibleRevision
     void filterKey
     void period
+    void refreshVersion
     return [undefined]
   })
 
@@ -77,7 +79,11 @@
   watch(
     () => visibleRevision,
     (revision) => {
-      if (revision !== undefined) void firstReads.refresh(filter)
+      if (revision === undefined) return
+      const selected = PERIODS.find((option) => option.id === period)
+      if (selected?.duration !== undefined) from = Date.now() - selected.duration
+      refreshVersion += 1
+      void firstReads.refresh(filter)
     },
   )
 

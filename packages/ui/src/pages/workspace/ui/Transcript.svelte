@@ -42,6 +42,7 @@
 
   const pending = $derived(approvals.filter((call) => call.state === 'pending'))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
+  const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
   const stopped = $derived(awaitingEcho ? undefined : stoppedText(live))
   const cue = $derived(workingCue(live, awaitingEcho))
   const replyMark = $derived(live.loaded ? assistantReplyKeys(live.items) : '')
@@ -205,7 +206,7 @@
         <Square class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
         応答を停止しました
       </p>
-      {#if onretry}
+      {#if onretry && !failedEcho}
         <Button
           type="button"
           size="sm"

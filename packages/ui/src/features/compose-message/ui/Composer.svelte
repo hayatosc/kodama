@@ -51,7 +51,6 @@
   } = $props()
 
   let field: HTMLTextAreaElement | undefined
-  let stopButton: HTMLElement | null = $state(null)
   let focusedToken = ''
 
   function focusField(): void {
@@ -102,9 +101,6 @@
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       send()
-    } else if (event.key === 'Tab' && event.shiftKey && running) {
-      event.preventDefault()
-      stopButton?.focus({ preventScroll: true })
     } else if (event.key === 'Tab' && !event.shiftKey && canQueue && !mobile) {
       event.preventDefault()
       addToQueue()
@@ -277,7 +273,6 @@
     {/if}
     {#if running}
       <Button
-        bind:ref={stopButton}
         type="button"
         size="icon-sm"
         class="rounded-full"

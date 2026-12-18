@@ -68,7 +68,7 @@ export const createAgent = fn(
   ({ displayName, slug }: { displayName: string; slug?: string }): Promise<AgentSummary> => {
     const template = scenario.agents[0]
     if (!template) throw new Error('No mock agent template')
-    return answer({
+    const created: AgentSummary = {
       ...template,
       agentId: crypto.randomUUID(),
       displayName,
@@ -79,7 +79,9 @@ export const createAgent = fn(
       pending: false,
       createdAt: now.getTime(),
       updatedAt: now.getTime(),
-    })
+    }
+    scenario.agents = [...scenario.agents, created]
+    return answer(created)
   },
 )
 

@@ -96,13 +96,24 @@
   }}
   play={async ({ canvas, args }) => {
     const input = canvas.getByRole('textbox')
+    await userEvent.click(input)
+    await userEvent.tab()
+    await expect(canvas.getByRole('button', { name: '停止' })).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    await expect(input).toHaveFocus()
     await userEvent.type(input, 'retain this draft')
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    input.dispatchEvent(event)
+    await expect(event.defaultPrevented).toBe(false)
     await expect(canvas.getByRole('button', { name: '送信' })).toBeEnabled()
     await expect(canvas.getByText('1')).toBeVisible()
     await expect(canvas.getByText('割り込み')).toBeVisible()
-    await userEvent.tab({ shift: true })
-    await expect(canvas.getByRole('button', { name: '停止' })).toHaveFocus()
-    await userEvent.keyboard('{Enter}')
+    await userEvent.click(canvas.getByRole('button', { name: '停止' }))
     await expect(args.oncancel).toHaveBeenCalledOnce()
     await expect(input).toHaveValue('retain this draft')
   }}

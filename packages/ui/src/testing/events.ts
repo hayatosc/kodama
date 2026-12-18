@@ -222,13 +222,14 @@ export const event = {
       answer: id<EntryId>(answer),
     },
   }),
-  unanswered: (submission: number, reason: string): AgentEvent => ({
+  unanswered: (submission: number, reason: string, entry?: number): AgentEvent => ({
     type: 'submission',
     record: {
       id: id<SubmissionId>(submission),
       conversationId,
       type: 'input',
       status: 'unanswered',
+      ...(entry === undefined ? {} : { entry: id<EntryId>(entry) }),
       reason,
     },
   }),

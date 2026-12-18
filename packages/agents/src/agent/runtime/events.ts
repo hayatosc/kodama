@@ -8,6 +8,8 @@ import type {
   SubmissionRecord,
 } from '@earendil-works/pi-durable'
 import { encodeAgentEvent } from '../../events.ts'
+import { harnessStorage } from './harness.ts'
+import { operatorInput } from './inputs.ts'
 import type { AgentSendEvent } from '../../protocol.ts'
 
 const context = BACKGROUND_CONTEXT
@@ -98,9 +100,37 @@ function eventStream(
   })
 }
 
+async function stoppedSubmission(
+  harness: Harness,
+  running: boolean,
+): Promise<SubmissionRecord | undefined> {
+  if (running) return undefined
+  const storage = harnessStorage(harness)
+  if (!storage) return undefined
+  const page = await storage.scanSubmissions(
+    { conversationId: ROOT_CONVERSATION_ID, order: 'descending' },
+    32,
+    undefined,
+    context,
+  )
+  for (const record of page.items) {
+    if (record.type !== 'input' || record.status === 'queued' || record.status === 'placed')
+      continue
+    if (record.status !== 'unanswered' || record.reason !== 'aborted') return undefined
+    if (record.entry === undefined) return undefined
+    const stored = await storage.entry(record.entry, context)
+    return stored && operatorInput(stored.entry) ? record : undefined
+  }
+  return undefined
+}
+
 export async function subscribeEvents(harness: Harness): Promise<ReadableStream<Uint8Array>> {
   const watch = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
-  return eventStream(harness, watch, { events: [watch.snapshot] }, async (event) => ({
+  const stopped = await stoppedSubmission(harness, watch.snapshot.run !== undefined)
+  const initial: AgentSendEvent[] = stopped
+    ? [watch.snapshot, { type: 'submission', record: stopped }]
+    : [watch.snapshot]
+  return eventStream(harness, watch, { events: initial }, async (event) => ({
     events: [event],
   }))
 }

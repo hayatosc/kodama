@@ -25,14 +25,16 @@
 
   let { visible }: { visible: boolean } = $props()
 
-  const today = new Date()
+  let today = new Date()
   const initial = defaultUsageRange(today)
   let from = $state(initial.from)
   let to = $state(initial.to)
-  const presets = USAGE_RANGE_PRESETS.map((preset) => ({
-    ...preset,
-    ...usageRangeDays(today, preset.days),
-  }))
+  let presets = $state(
+    USAGE_RANGE_PRESETS.map((preset) => ({
+      ...preset,
+      ...usageRangeDays(today, preset.days),
+    })),
+  )
   const activePreset = $derived(
     presets.find((preset) => preset.from === from && preset.to === to)?.id,
   )
@@ -68,7 +70,12 @@
   )
 
   function applyPreset(days: number): void {
+    today = new Date()
     const range = usageRangeDays(today, days)
+    presets = USAGE_RANGE_PRESETS.map((preset) => ({
+      ...preset,
+      ...usageRangeDays(today, preset.days),
+    }))
     from = range.from
     to = range.to
   }

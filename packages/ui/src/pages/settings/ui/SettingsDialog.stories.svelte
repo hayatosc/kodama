@@ -1882,7 +1882,7 @@
       displayName: 'New name',
       slug: 'writer-two',
     })
-    await waitFor(() => expect(registryChanged).toHaveBeenCalledOnce())
+    await waitFor(() => expect(registryChanged).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
   }}
 >

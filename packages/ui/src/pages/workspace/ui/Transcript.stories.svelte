@@ -80,7 +80,7 @@
   const stopped = [
     event.snapshot([userEntry(1, 'やっぱりやめて')]),
     event.runStart(2),
-    event.unanswered(2, 'aborted'),
+    event.unanswered(2, 'aborted', 1),
     event.runEnd(2),
   ].reduce((state, item) => applyEvent(state, item, 0), emptyLive())
   const retry = fn()

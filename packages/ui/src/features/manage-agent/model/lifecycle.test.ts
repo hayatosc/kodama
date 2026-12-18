@@ -80,8 +80,14 @@ test('create reports success and returns the new agent', async () => {
   if (!agent) throw new Error('Missing agent')
   const created = { ...agent, displayName: 'Notes', slug: 'notes' }
   create.mockResolvedValueOnce(created)
-  await expect(reportCreate({ displayName: 'Notes', slug: 'notes' })).resolves.toEqual(created)
-  expect(create).toHaveBeenCalledWith({ displayName: 'Notes', slug: 'notes' })
+  await expect(
+    reportCreate({ requestId: 'create-1', displayName: 'Notes', slug: 'notes' }),
+  ).resolves.toEqual(created)
+  expect(create).toHaveBeenCalledWith({
+    requestId: 'create-1',
+    displayName: 'Notes',
+    slug: 'notes',
+  })
   expect(toast).toHaveBeenCalledWith('エージェントを作成しました', {
     variant: 'success',
     duration: 4000,
@@ -96,7 +102,9 @@ test.each([
   [new Error('network down'), 'network down'],
 ] as const)('create failure reports the reason', async (failure, description) => {
   create.mockRejectedValueOnce(failure)
-  await expect(reportCreate({ displayName: 'Notes' })).resolves.toBeUndefined()
+  await expect(
+    reportCreate({ requestId: 'create-1', displayName: 'Notes' }),
+  ).resolves.toBeUndefined()
   expect(toast).toHaveBeenCalledWith('エージェントを作成できませんでした', {
     description,
     variant: 'destructive',

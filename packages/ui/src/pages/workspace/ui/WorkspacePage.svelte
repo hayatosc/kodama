@@ -354,6 +354,9 @@
 
   async function agentChanged(agentId: string): Promise<void> {
     await Promise.all([registryReads.refresh(), refreshAgentReads(agentId)])
+    if (!registry.current?.agents.some((agent) => agent.agentId === agentId)) {
+      throw new Error('エージェント一覧を更新できませんでした')
+    }
     if (agentId === currentAgentId) {
       void detailReads.refresh(agentId)
       if (approvals) void readAgain(approvals)

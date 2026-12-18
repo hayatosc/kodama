@@ -69,6 +69,10 @@
     menu = null
   }
 
+  function trackTriggerCancel(agentId: string): void {
+    if (pressedOpen === agentId) pressedOpen = undefined
+  }
+
   function openMenuAt(event: MouseEvent, agentId: string): void {
     const button = event.currentTarget
     if (!(button instanceof HTMLElement)) return
@@ -266,6 +270,7 @@
           aria-haspopup="menu"
           aria-expanded={menu?.agentId === main.agentId}
           onpointerdown={(event) => trackTriggerPress(event, main.agentId)}
+          onpointercancel={() => trackTriggerCancel(main.agentId)}
           onclick={(event) => openMenuAt(event, main.agentId)}
         >
           <EllipsisVertical aria-hidden="true" strokeWidth={1.75} />
@@ -337,6 +342,7 @@
               aria-haspopup="menu"
               aria-expanded={menu?.agentId === agent.agentId}
               onpointerdown={(event) => trackTriggerPress(event, agent.agentId)}
+              onpointercancel={() => trackTriggerCancel(agent.agentId)}
               onclick={(event) => openMenuAt(event, agent.agentId)}
             >
               <EllipsisVertical aria-hidden="true" strokeWidth={1.75} />

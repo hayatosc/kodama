@@ -59,6 +59,7 @@ export async function reportMove(
 }
 
 export async function reportCreate(input: {
+  requestId: string
   displayName: string
   slug?: string
 }): Promise<AgentSummary | undefined> {

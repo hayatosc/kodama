@@ -22,7 +22,10 @@
 
   let draftName = $state('')
   let draftSlug = $state('')
-  let saving = $state(false)
+  let session = $state(0)
+  let pending = $state<{ requestId: string } | undefined>()
+  let attempt: { key: string; requestId: string } | undefined
+  const saving = $derived(pending !== undefined)
 
   const displayNameError = $derived(draftName === '' ? undefined : issueOf(DisplayName, draftName))
   const slugError = $derived(draftSlug.trim() === '' ? undefined : issueOf(Slug, draftSlug))
@@ -36,9 +39,10 @@
     () => open,
     (next) => {
       if (!next) return
+      session += 1
+      attempt = undefined
       draftName = ''
       draftSlug = ''
-      saving = false
       void tick()
     },
   )
@@ -46,15 +50,21 @@
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     if (!canCreate) return
-    saving = true
+    const current = session
+    const name = draftName.trim()
+    const slug = draftSlug.trim()
+    const key = JSON.stringify([name, slug])
+    const requestId = (attempt?.key === key ? attempt : undefined)?.requestId ?? crypto.randomUUID()
+    attempt = { key, requestId }
+    pending = { requestId }
     try {
-      const name = draftName.trim()
-      const slug = draftSlug.trim()
       const created = await reportCreate({
+        requestId,
         displayName: name,
         ...(slug === '' ? {} : { slug }),
       })
       if (!created) return
+      if (session !== current) return
       open = false
       try {
         await oncreated?.(created)
@@ -65,7 +75,7 @@
         })
       }
     } finally {
-      saving = false
+      if (pending?.requestId === requestId) pending = undefined
     }
   }
 </script>

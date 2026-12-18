@@ -13,6 +13,8 @@ function messageOf(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure)
 }
 
+const RequestId = v.pipe(v.string(), v.uuid())
+
 async function attempt<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call()
@@ -24,11 +26,11 @@ async function attempt<T>(call: () => Promise<T>): Promise<T> {
 export const adminAgents = query(() => attempt(() => agentService().listAgents()))
 
 export const createAgent = command(
-  v.object({ displayName: DisplayName, slug: v.optional(Slug) }),
-  ({ displayName, slug }) =>
+  v.object({ requestId: RequestId, displayName: DisplayName, slug: v.optional(Slug) }),
+  ({ requestId, displayName, slug }) =>
     attempt(() =>
       agentService().createAgent({
-        requestId: crypto.randomUUID(),
+        requestId,
         displayName,
         ...(slug === undefined ? {} : { slug }),
       }),

@@ -58,7 +58,9 @@
   let renameOpen = $state(false)
   let draftName = $state('')
   let draftSlug = $state('')
-  let saving = $state(false)
+  let savingSession: number | undefined = $state(undefined)
+  let renameSession = $state(0)
+  const saving = $derived(savingSession === renameSession)
   let shownKey = ''
   let returnTo = ''
 
@@ -135,6 +137,7 @@
   }
 
   function startRename(agent: AgentSummary): void {
+    renameSession += 1
     draftName = agent.displayName
     draftSlug = agent.slug ?? ''
     returnTo = triggerId ?? ''
@@ -183,15 +186,17 @@
     event.preventDefault()
     if (!renaming || saving || !canRename) return
     const target = renaming
-    saving = true
+    const session = renameSession
+    savingSession = session
     try {
       const changed = await reportRename(target.agentId, renameFields, onchanged)
+      if (session !== renameSession) return
       if (changed) {
         renameOpen = false
         renaming = undefined
       }
     } finally {
-      saving = false
+      if (savingSession === session) savingSession = undefined
     }
   }
 </script>
