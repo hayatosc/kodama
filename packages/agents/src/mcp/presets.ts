@@ -1,4 +1,22 @@
-export const MCP_PRESETS = [
+import type { McpPresetEnv } from '../env.ts'
+
+interface McpPreset {
+  id: string
+  name: string
+  description: string
+  icon: string
+  endpoint: string
+  oauth?: {
+    issuer: string
+    authorizationEndpoint: string
+    tokenEndpoint: string
+    defaultMethods: readonly ('client_secret_post' | 'client_secret_basic')[]
+    clientIdEnv: keyof McpPresetEnv
+    clientSecretEnv: keyof McpPresetEnv
+  }
+}
+
+export const MCP_PRESETS: readonly McpPreset[] = [
   {
     id: 'github',
     name: 'GitHub',
@@ -14,9 +32,75 @@ export const MCP_PRESETS = [
       clientSecretEnv: 'GITHUB_MCP_CLIENT_SECRET',
     },
   },
-] as const
+  {
+    id: 'linear',
+    name: 'Linear',
+    description: 'Issue やプロジェクトを管理します。',
+    icon: 'linear',
+    endpoint: 'https://mcp.linear.app/mcp',
+  },
+  {
+    id: 'notion',
+    name: 'Notion',
+    description: 'ページを検索し、内容を編集します。',
+    icon: 'notion',
+    endpoint: 'https://mcp.notion.com/mcp',
+  },
+  {
+    id: 'vercel',
+    name: 'Vercel',
+    description: 'デプロイ状況やログを確認します。',
+    icon: 'vercel',
+    endpoint: 'https://mcp.vercel.com',
+  },
+  {
+    id: 'supabase',
+    name: 'Supabase',
+    description: 'データベースを検索・更新します。',
+    icon: 'supabase',
+    endpoint: 'https://mcp.supabase.com/mcp',
+  },
+  {
+    id: 'figma',
+    name: 'Figma',
+    description: 'デザインやコンポーネントを参照します。',
+    icon: 'figma',
+    endpoint: 'https://mcp.figma.com/mcp',
+  },
+  {
+    id: 'sentry',
+    name: 'Sentry',
+    description: 'エラーの原因や影響範囲を調べます。',
+    icon: 'sentry',
+    endpoint: 'https://mcp.sentry.dev/mcp',
+  },
+  {
+    id: 'atlassian',
+    name: 'Atlassian',
+    description: 'Jira の課題や Confluence のページを管理します。',
+    icon: 'atlassian',
+    endpoint: 'https://mcp.atlassian.com/v2/mcp',
+  },
+  {
+    id: 'stripe',
+    name: 'Stripe',
+    description: '顧客や決済、請求書を管理します。',
+    icon: 'stripe',
+    endpoint: 'https://mcp.stripe.com',
+  },
+  {
+    id: 'cloudflare',
+    name: 'Cloudflare',
+    description: 'DNS や Workers の設定を管理します。',
+    icon: 'cloudflare',
+    endpoint: 'https://mcp.cloudflare.com/mcp',
+  },
+]
 
-export function findMcpPreset(endpoint: string) {
-  const url = URL.parse(endpoint)?.href
-  return MCP_PRESETS.find((preset) => url === preset.endpoint || `${url}/` === preset.endpoint)
+const presetsByUrl = new Map(MCP_PRESETS.map((preset) => [new URL(preset.endpoint).href, preset]))
+
+export function findMcpPreset(endpoint: string): McpPreset | undefined {
+  const url = URL.parse(endpoint)
+  if (!url) return undefined
+  return presetsByUrl.get(url.href) ?? presetsByUrl.get(`${url.href}/`)
 }

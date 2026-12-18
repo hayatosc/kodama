@@ -5,6 +5,7 @@ import bedrockColor from '@lobehub/icons-static-svg/icons/bedrock-color.svg'
 import cerebras from '@lobehub/icons-static-svg/icons/cerebras.svg'
 import cloudflareColor from '@lobehub/icons-static-svg/icons/cloudflare-color.svg'
 import deepseekColor from '@lobehub/icons-static-svg/icons/deepseek-color.svg'
+import figmaColor from '@lobehub/icons-static-svg/icons/figma-color.svg'
 import fireworksColor from '@lobehub/icons-static-svg/icons/fireworks-color.svg'
 import geminiColor from '@lobehub/icons-static-svg/icons/gemini-color.svg'
 import github from '@lobehub/icons-static-svg/icons/github.svg'
@@ -18,6 +19,7 @@ import metaColor from '@lobehub/icons-static-svg/icons/meta-color.svg'
 import minimaxColor from '@lobehub/icons-static-svg/icons/minimax-color.svg'
 import mistralColor from '@lobehub/icons-static-svg/icons/mistral-color.svg'
 import moonshot from '@lobehub/icons-static-svg/icons/moonshot.svg'
+import notion from '@lobehub/icons-static-svg/icons/notion.svg'
 import nvidiaColor from '@lobehub/icons-static-svg/icons/nvidia-color.svg'
 import openai from '@lobehub/icons-static-svg/icons/openai.svg'
 import opencode from '@lobehub/icons-static-svg/icons/opencode.svg'
@@ -29,6 +31,11 @@ import vertexaiColor from '@lobehub/icons-static-svg/icons/vertexai-color.svg'
 import xai from '@lobehub/icons-static-svg/icons/xai.svg'
 import xiaomiMimo from '@lobehub/icons-static-svg/icons/xiaomimimo.svg'
 import zai from '@lobehub/icons-static-svg/icons/zai.svg'
+import atlassian from '../assets/atlassian.svg'
+import linear from '../assets/linear.svg'
+import sentry from '../assets/sentry.svg'
+import stripe from '../assets/stripe.svg'
+import supabaseColor from '../assets/supabase.svg'
 
 export interface ProviderIconAsset {
   readonly src: string
@@ -47,14 +54,17 @@ const PROVIDER_ICONS: Record<string, ProviderIconAsset> = {
   'amazon-bedrock': color(bedrockColor),
   'ant-ling': color(lingColor),
   anthropic: mask(anthropic),
+  atlassian: mask(atlassian),
   azure: color(azureColor),
   baseten: mask(baseten),
   // cerebras-color.svg and kimi-color.svg mix brand fills with `currentColor`, which turns black
   // inside `<img>` on dark themes; use their monochrome masks so both themes keep contrast.
   cerebras: mask(cerebras),
+  cloudflare: color(cloudflareColor),
   'cloudflare-ai-gateway': color(cloudflareColor),
   'cloudflare-workers-ai': color(cloudflareColor),
   deepseek: color(deepseekColor),
+  figma: color(figmaColor),
   fireworks: color(fireworksColor),
   github: mask(github),
   'github-copilot': mask(githubCopilot),
@@ -64,12 +74,14 @@ const PROVIDER_ICONS: Record<string, ProviderIconAsset> = {
   groq: mask(groq),
   huggingface: color(huggingfaceColor),
   'kimi-coding': mask(kimi),
+  linear: mask(linear),
   meta: color(metaColor),
   minimax: color(minimaxColor),
   'minimax-cn': color(minimaxColor),
   mistral: color(mistralColor),
   moonshotai: mask(moonshot),
   'moonshotai-cn': mask(moonshot),
+  notion: mask(notion),
   nvidia: color(nvidiaColor),
   openai: mask(openai),
   'openai-codex': mask(openai),
@@ -80,7 +92,11 @@ const PROVIDER_ICONS: Record<string, ProviderIconAsset> = {
   'qwen-token-plan-cn': color(qwenColor),
   'qwen-token-plan-individual': color(qwenColor),
   'qwen-token-plan-individual-cn': color(qwenColor),
+  sentry: mask(sentry),
+  stripe: mask(stripe),
+  supabase: color(supabaseColor),
   together: color(togetherColor),
+  vercel: mask(vercel),
   'vercel-ai-gateway': mask(vercel),
   xai: mask(xai),
   xiaomi: mask(xiaomiMimo),

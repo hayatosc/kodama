@@ -2010,8 +2010,22 @@
   parameters={at({ section: 'mcp' })}
   play={async ({ canvas }) => {
     const catalog = within(await canvas.findByRole('region', { name: 'コネクター' }))
-    await expect(catalog.getByText('GitHub')).toBeVisible()
-    await userEvent.click(catalog.getByRole('button', { name: '接続' }))
+    await expect(catalog.getAllByRole('listitem')).toHaveLength(10)
+    for (const name of [
+      'GitHub',
+      'Linear',
+      'Notion',
+      'Vercel',
+      'Supabase',
+      'Figma',
+      'Sentry',
+      'Atlassian',
+      'Stripe',
+      'Cloudflare',
+    ]) {
+      await expect(catalog.getByText(name)).toBeVisible()
+    }
+    await userEvent.click(catalog.getByRole('button', { name: 'GitHub に接続' }))
     await expect(addMcpServer).toHaveBeenCalledOnce()
     await expect(addMcpServer).toHaveBeenCalledWith({
       name: 'GitHub',
@@ -2048,8 +2062,9 @@
   parameters={at({ section: 'mcp' })}
   play={async ({ canvas }) => {
     const catalog = within(await canvas.findByRole('region', { name: 'コネクター' }))
-    await expect(catalog.getByText('接続済み')).toBeVisible()
-    await expect(catalog.queryByRole('button', { name: '接続' })).not.toBeInTheDocument()
+    const github = within(catalog.getByRole('listitem', { name: 'GitHub' }))
+    await expect(github.getByText('接続済み')).toBeVisible()
+    await expect(github.queryByRole('button')).not.toBeInTheDocument()
   }}
 >
   {@render screen()}

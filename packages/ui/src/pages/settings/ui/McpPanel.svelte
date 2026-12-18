@@ -130,19 +130,22 @@
     {@const summaries = catalog.current.summaries}
     <section aria-label="コネクター" class="@container flex flex-col gap-2">
       <h3 class="text-sm font-semibold">コネクター</h3>
-      <ul class="divide-y rounded-lg border">
+      <ul class="grid gap-2 @3xl:grid-cols-2">
         {#each MCP_PRESETS as preset (preset.id)}
           {@const server = servers.find((item) => findMcpPreset(item.endpoint)?.id === preset.id)}
           {@const status = server && summaries[server.serverId]?.authStatus}
           <li
-            class="grid grid-cols-[auto_1fr_auto] items-center gap-3 p-3 @max-sm:grid-cols-[auto_1fr]"
+            aria-label={preset.name}
+            class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border p-3 @max-2xs:grid-cols-[auto_1fr]"
           >
             <ProviderIcon provider={preset.icon} class="bg-muted" />
             <div class="flex flex-col gap-0.5">
               <span class="text-sm font-semibold">{preset.name}</span>
               <p class="text-xs text-muted-foreground">{preset.description}</p>
             </div>
-            <div class="flex flex-wrap items-center gap-2 @max-sm:col-start-2">
+            <div
+              class="flex flex-col items-end gap-1.5 @max-2xs:col-start-2 @max-2xs:flex-row @max-2xs:items-center"
+            >
               {#if status === 'connected'}
                 <Badge variant="live">接続済み</Badge>
               {:else}
@@ -155,6 +158,7 @@
                   type="button"
                   size="sm"
                   variant="secondary"
+                  aria-label={`${preset.name} に${status === 'needs_reauth' ? '再接続' : '接続'}`}
                   disabled={catalog.current.clientMetadata === null || !!registeringId}
                   onclick={() =>
                     server ? openServerConnect(server) : void registerConnector(preset)}
