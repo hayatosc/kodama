@@ -355,6 +355,30 @@ describe('consolidation tools', () => {
     sourceEntries: { from: 1, to: 1 },
   })
 
+  it('cannot add paraphrases on successive consolidation runs', async () => {
+    const owner = uuidv7()
+    const scope = `agent:${owner}` as const
+    const content = 'The build server is in Kyoto.'
+    const id = await write({
+      scope,
+      sourceAgentId: owner,
+      kind: 'fact',
+      content,
+      sourceEntries: { from: 2, to: 2 },
+    })
+    for (const date of [day, '2026-10-03']) {
+      const { outputs } = await runScriptedJob({ kind: 'consolidate', scope, day: date }, [
+        {
+          name: 'memory_write',
+          arguments: { kind: 'fact', content: 'Kyoto hosts the build server.' },
+        },
+      ])
+      expect(outputs[0]).toContain('memory_supersede')
+      expect(await activeContents(owner)).toEqual([content])
+      expect(await record(id)).toMatchObject({ revision: 1, sourceEntryFrom: 2 })
+    }
+  })
+
   it('lists the active records of the scope with their flags', async () => {
     const owner = uuidv7()
     const shared = await write({

@@ -2,7 +2,7 @@ import { uuidv7 } from '../../../lib/uuid.ts'
 import { exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, seedOnce } from '../../../testing/management.ts'
-import { db, memoryAgent, activeContents, runScriptedJob } from '../../../testing/memory.ts'
+import { db, memoryAgent, activeContents, runScriptedJob, write } from '../../../testing/memory.ts'
 import { waitForAnswer } from '../../../testing/rpc.ts'
 import {
   isMemoryAgentRequest,
@@ -22,6 +22,21 @@ describe('extraction read bounds', () => {
     'checks %s against the read page',
     async (mode) => {
       const agentId = await newAgentId()
+      if (mode === 'valid') {
+        for (const [owner, from, content] of [
+          [agentId, 1, 'Already remembered'],
+          [agentId, 999999, 'Future evidence'],
+          [uuidv7(), 1, 'Peer evidence'],
+        ] as const) {
+          await write({
+            scope: `agent:${owner}`,
+            sourceAgentId: owner,
+            kind: 'event',
+            content,
+            sourceEntries: { from, to: from },
+          })
+        }
+      }
       const responses: string[] = []
       let through = 0
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
@@ -69,6 +84,9 @@ describe('extraction read bounds', () => {
         })
         .toBe('settled')
       if (mode === 'valid') {
+        expect(responses[0]).toContain('Already remembered')
+        expect(responses[0]).not.toContain('Future evidence')
+        expect(responses[0]).not.toContain('Peer evidence')
         expect(through).toBeGreaterThan(0)
         expect(await extractionCheckpoint(db, agentId)).toBe(through)
       } else {
