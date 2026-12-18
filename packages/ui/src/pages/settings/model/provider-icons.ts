@@ -7,6 +7,7 @@ import cloudflareColor from '@lobehub/icons-static-svg/icons/cloudflare-color.sv
 import deepseekColor from '@lobehub/icons-static-svg/icons/deepseek-color.svg'
 import fireworksColor from '@lobehub/icons-static-svg/icons/fireworks-color.svg'
 import geminiColor from '@lobehub/icons-static-svg/icons/gemini-color.svg'
+import github from '@lobehub/icons-static-svg/icons/github.svg'
 import githubCopilot from '@lobehub/icons-static-svg/icons/githubcopilot.svg'
 import googleColor from '@lobehub/icons-static-svg/icons/google-color.svg'
 import groq from '@lobehub/icons-static-svg/icons/groq.svg'
@@ -55,6 +56,7 @@ const PROVIDER_ICONS: Record<string, ProviderIconAsset> = {
   'cloudflare-workers-ai': color(cloudflareColor),
   deepseek: color(deepseekColor),
   fireworks: color(fireworksColor),
+  github: mask(github),
   'github-copilot': mask(githubCopilot),
   google: color(googleColor),
   'google-ai-ultra': color(geminiColor),
