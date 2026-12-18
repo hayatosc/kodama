@@ -16,7 +16,7 @@ import { alarmAt, setAlarm } from './runtime/alarms.ts'
 import { COMPACT_AFTER_TURN_7, compactedAgent, mockModel } from '../testing/conversation.ts'
 import { withHarness } from '../testing/harness.ts'
 import { newAgentId, updateSettings } from '../testing/management.ts'
-import { requestBody, textResponse } from '../testing/model.ts'
+import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import { decodeEvents, rejectionInObject, useMockModel, waitForAnswer } from '../testing/rpc.ts'
 import {
   listAllEventInbox,
@@ -469,6 +469,45 @@ describe('event inbox', () => {
         page.entries.filter((entry) => entry.text.includes('Run isolated audit check.')),
       ).toEqual([expect.objectContaining({ role: 'event' })])
     })
+  })
+
+  it('runs an owner steer separately from a fresh background tool loop', async () => {
+    const id = await newAgentId()
+    const started = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<Response>()
+    const requests: string[] = []
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      requests.push(requestBody(init))
+      if (requests.length === 1) {
+        started.resolve()
+        return gate.promise
+      }
+      return textResponse(requests.length === 2 ? 'Background complete' : 'Owner complete')
+    })
+    await exports.default.ingestEvent(id, {
+      requestId: 'job',
+      source: 'webhook',
+      sessionMode: 'new',
+      content: 'Background payload',
+    })
+    await wakeInbox(id)
+    await started.promise
+    try {
+      await exports.default.sendMessage(id, {
+        requestId: 'steer',
+        whenBusy: 'steer',
+        content: 'Owner payload',
+      })
+    } finally {
+      gate.resolve(toolCallResponse({ name: 'current_time', arguments: {} }))
+    }
+    await waitForAnswer(id, 'job')
+    await waitForAnswer(id, 'steer')
+    expect(requests).toHaveLength(3)
+    expect(requests[1]).toContain('Background payload')
+    expect(requests[1]).not.toContain('Owner payload')
+    expect(requests[2]).toContain('Owner payload')
+    expect(requests[2]).not.toContain('Background payload')
   })
 
   it('dispatches a due interrupt past a deferred new session, then admits each event once', async () => {

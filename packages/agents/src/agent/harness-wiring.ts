@@ -128,7 +128,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
     deps.env,
     [
       deps.mcpExtension,
-      backgroundContextExtension(deps.harness),
+      backgroundContextExtension(deps.harness, deps.local),
       chatDiagnosticsExtension(deps.recordChat, deps.harness),
       defineExtension({
         name: 'kodama-status',

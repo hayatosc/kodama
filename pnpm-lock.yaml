@@ -185,6 +185,7 @@ overrides:
 
 patchedDependencies:
   '@earendil-works/pi-ai@^1.10.0': f98f626d1631372bac742bfd1b5434ab6ce9b189b47b8372c807d00a45a11b23
+  '@earendil-works/pi-durable@1.2.0': 02a86851bda14bb75407c1bc155ba45767461662717c122ebd4f67fade67e2df
 
 importers:
 
@@ -222,7 +223,7 @@ importers:
         version: 1.10.0(patch_hash=f98f626d1631372bac742bfd1b5434ab6ce9b189b47b8372c807d00a45a11b23)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@7.29.1)(ws@8.22.0)(zod@4.6.5)
       '@earendil-works/pi-durable':
         specifier: 1.2.0
-        version: 1.2.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@7.29.1)(ws@8.22.0)(zod@4.6.5)
+        version: 1.2.0(patch_hash=02a86851bda14bb75407c1bc155ba45767461662717c122ebd4f67fade67e2df)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@7.29.1)(ws@8.22.0)(zod@4.6.5)
       entities:
         specifier: 9.0.0
         version: 9.0.0
@@ -4933,7 +4934,7 @@ snapshots:
     dependencies:
       quickjs-wasi: 3.6.2
 
-  '@earendil-works/pi-durable@1.2.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@7.29.1)(ws@8.22.0)(zod@4.6.5)':
+  '@earendil-works/pi-durable@1.2.0(patch_hash=02a86851bda14bb75407c1bc155ba45767461662717c122ebd4f67fade67e2df)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@7.29.1)(ws@8.22.0)(zod@4.6.5)':
     dependencies:
       '@earendil-works/chord': 1.2.0
       '@earendil-works/pi-ai': 1.10.0(patch_hash=f98f626d1631372bac742bfd1b5434ab6ce9b189b47b8372c807d00a45a11b23)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@7.29.1)(ws@8.22.0)(zod@4.6.5)

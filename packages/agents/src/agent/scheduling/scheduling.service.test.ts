@@ -1141,6 +1141,69 @@ describe('scheduled dispatch and receipts', () => {
     })
   })
 
+  it('defers an isolated follow-up rather than settling it together with an owner steer', async () => {
+    const id = await enabled()
+    const task = await due(id)
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'schedule_task',
+        arguments: {
+          schedule: { kind: 'once', delay_seconds: 120 },
+          instruction: 'Background continuation',
+        },
+      }),
+    )
+    await wake(id)
+    await waitForScheduledRun(id, task.id, task.rule.start)
+    const followup = (await rows(id)).tasks.find((t) => t.category === 'followup')
+    if (!followup) throw new Error('Missing follow-up')
+    const started = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<Response>()
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      started.resolve()
+      return gate.promise
+    })
+    await exports.default.sendMessage(id, { requestId: 'active', content: 'Owner request' })
+    await started.promise
+    const start = Date.now() - 1000
+    try {
+      await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        updateScheduledTaskHopAndRule(local.sql, {
+          id: followup.taskId,
+          followupHop: 1,
+          rule: JSON.stringify({ kind: 'once', start }),
+          nextDue: start,
+        })
+      })
+      await wake(id)
+      await exports.default.sendMessage(id, {
+        requestId: 'steer',
+        whenBusy: 'steer',
+        content: 'Owner steer',
+      })
+      expect((await rows(id)).tasks.find((t) => t.taskId === followup.taskId)?.latest?.state).toBe(
+        'dispatching',
+      )
+    } finally {
+      gate.resolve(textResponse('Owner response'))
+    }
+    await waitForAnswer(id, 'steer')
+    await runInDurableObject(env.AGENTS.getByName(id), (_, state) => {
+      updateScheduledOccurrencesRetryAt(state.storage.sql, { retryAt: Date.now() - 1 })
+    })
+    let body = ''
+    vi.mocked(fetch).mockImplementationOnce(async (_, init) => {
+      body = requestBody(init)
+      return textResponse('Done')
+    })
+    await wake(id)
+    await waitForScheduledRun(id, followup.taskId, start)
+    expect(body).toContain('Background continuation')
+    expect(body).toContain(task.instruction)
+    expect(body).not.toContain('Owner steer')
+  })
+
   it('does not compact the owner transcript when a fresh run hits the shared threshold', async () => {
     const id = await enabled()
     const bodies = mockModel({ usage: COMPACT_AFTER_TURN_7 })

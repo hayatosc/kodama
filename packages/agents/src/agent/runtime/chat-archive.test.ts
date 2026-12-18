@@ -96,6 +96,28 @@ it('keeps speech off diagnostic surfaces and retries a failed message write with
   expect(JSON.stringify(log.mock.calls)).not.toMatch(/private prompt|Hello from Kodama/)
 })
 
+it('archives the original peer speech for a fresh background input', async () => {
+  const id = await newAgentId()
+  await exports.default.ingestEvent(id, {
+    requestId: 'peer-new',
+    source: 'peer',
+    sessionMode: 'new',
+    content: 'Peer speech',
+  })
+  const stub = env.AGENTS.getByName(id)
+  await runInDurableObject(stub, async (instance, { storage }) => {
+    await setAlarm(storage, 'inbox', Date.now() - 1)
+    await instance.alarm()
+  })
+  await waitForAnswer(id, 'peer-new')
+  await runInDurableObject(stub, async (_, { storage }) => {
+    await archiveChatBatch(storage, env.ARCHIVE, id)
+  })
+  expect(await messages(id)).toContainEqual(
+    expect.objectContaining({ role: 'peer', text: '[Event source=peer]\nPeer speech' }),
+  )
+})
+
 it('splits text-heavy batches without losing peer messages or breaking a Unicode pair', async () => {
   const id = await newAgentId()
   await send(id, 'private-id')
