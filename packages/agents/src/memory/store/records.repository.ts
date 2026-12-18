@@ -24,14 +24,18 @@ export async function memoryRevisions(
 export function pageMemories(
   db: MemoryDb,
   agentId: string,
+  readable: readonly Scope[],
   afterEntry: number,
   throughEntry: number,
+  limit: number,
 ) {
   return queries.listPageMemories.run(db, {
     scope: agentScope(agentId),
     agentId,
+    readableJson: JSON.stringify(readable),
     afterEntry,
     throughEntry,
+    limit,
   })
 }
 

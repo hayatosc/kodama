@@ -1,7 +1,8 @@
 import { uuidv7 } from '../../../lib/uuid.ts'
 import { exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
-import { newAgentId, seedOnce } from '../../../testing/management.ts'
+import { newAgentId, seedOnce, updateSettings } from '../../../testing/management.ts'
+import { mockModel, say } from '../../../testing/conversation.ts'
 import { db, memoryAgent, activeContents, runScriptedJob, write } from '../../../testing/memory.ts'
 import { waitForAnswer } from '../../../testing/rpc.ts'
 import {
@@ -18,6 +19,45 @@ beforeAll(seedOnce)
 afterEach(() => vi.restoreAllMocks())
 
 describe('extraction read bounds', () => {
+  it.each([true, false])(
+    'filters readable required rules before limiting comparisons (subscribed=%s)',
+    async (subscribed) => {
+      const agentId = await newAgentId()
+      const space = uuidv7()
+      await updateSettings(agentId, { sharedSpaces: subscribed ? [space] : [] })
+      mockModel({ usage: () => 5 })
+      await say(agentId, 'source', 'Review the build rules.')
+      const required = await write({
+        scope: `shared:${space}`,
+        sourceAgentId: 'memory',
+        kind: 'instruction',
+        required: true,
+        content: 'Use the shared build rule.',
+      })
+      const local = {
+        scope: `agent:${agentId}` as const,
+        sourceAgentId: agentId,
+        kind: 'instruction' as const,
+      }
+      await write({
+        ...local,
+        content: 'Local exception',
+        overrides: required,
+        sourceEntries: { from: 2, to: 2 },
+      })
+      for (let n = 0; n < 10; n++) {
+        await write({ ...local, content: `Build rule ${n}`, sourceEntries: { from: 1, to: 1 } })
+      }
+      const { outputs } = await runScriptedJob(
+        { kind: 'extract', sourceAgentId: agentId, afterEntry: 0 },
+        [{ name: 'read_entries', arguments: {} }],
+      )
+      expect(outputs[0]?.match(/- id=/g)).toHaveLength(10)
+      expect(outputs[0]?.includes('Local exception')).toBe(!subscribed)
+      expect(outputs[0]?.includes('More active memories cite this page')).toBe(!subscribed)
+    },
+  )
+
   it.each(['checkpoint', 'citation', 'skip', 'valid'] as const)(
     'checks %s against the read page',
     async (mode) => {

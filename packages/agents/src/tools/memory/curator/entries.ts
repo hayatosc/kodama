@@ -25,6 +25,11 @@ export function extractionTools(deps: MemoryJobDeps): ToolRegistration[] {
           )
         }
       }
+      if (page.moreMemories) {
+        lines.push(
+          'More active memories cite this page. Use memory_search to compare omitted claims before writing.',
+        )
+      }
       lines.push(
         page.end ? `(end of entries, through #${page.through})` : `(more after #${page.through})`,
       )
