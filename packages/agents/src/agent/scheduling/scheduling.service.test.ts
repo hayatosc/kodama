@@ -1157,6 +1157,7 @@ describe('scheduled dispatch and receipts', () => {
     await waitForScheduledRun(id, task.id, task.rule.start)
     const followup = (await rows(id)).tasks.find((t) => t.category === 'followup')
     if (!followup) throw new Error('Missing follow-up')
+    const baseline = vi.mocked(fetch).mock.calls.length
     const started = Promise.withResolvers<void>()
     const gate = Promise.withResolvers<Response>()
     vi.mocked(fetch).mockImplementationOnce(async () => {
@@ -1192,16 +1193,17 @@ describe('scheduled dispatch and receipts', () => {
     await runInDurableObject(env.AGENTS.getByName(id), (_, state) => {
       updateScheduledOccurrencesRetryAt(state.storage.sql, { retryAt: Date.now() - 1 })
     })
-    let body = ''
-    vi.mocked(fetch).mockImplementationOnce(async (_, init) => {
-      body = requestBody(init)
-      return textResponse('Done')
-    })
     await wake(id)
     await waitForScheduledRun(id, followup.taskId, start)
-    expect(body).toContain('Background continuation')
-    expect(body).toContain(task.instruction)
-    expect(body).not.toContain('Owner steer')
+    const bodies = vi
+      .mocked(fetch)
+      .mock.calls.slice(baseline)
+      .map(([, init]) => requestBody(init))
+    const background = bodies.filter((body) => body.includes('Background continuation'))
+    expect(background).toHaveLength(1)
+    expect(background[0]).toContain(task.instruction)
+    expect(background[0]).not.toContain('Owner steer')
+    expect(bodies.some((body) => body.includes('Owner steer'))).toBe(true)
   })
 
   it('does not compact the owner transcript when a fresh run hits the shared threshold', async () => {
