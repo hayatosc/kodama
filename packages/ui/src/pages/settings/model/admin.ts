@@ -1,7 +1,8 @@
 import { validate } from 'uuid'
+import { HISTORY_PAGE } from '#features/manage-agent/model/agent.js'
 import type {
-  AgentStatus,
   AgentSummary,
+  AuditQuery,
   ConsistencyCheck,
   ConsistencyFacts,
   ConsistencyFinding,
@@ -12,100 +13,17 @@ import type {
   UsageTotals,
 } from '@kodama/agents/protocol'
 
-type EditableName = { displayName: string; slug: string }
-
-export function changedName(base: EditableName, draft: EditableName): Partial<EditableName> {
-  const displayName = draft.displayName.trim()
-  const slug = draft.slug.trim()
-  return {
-    ...(displayName === base.displayName ? {} : { displayName }),
-    ...(slug === base.slug ? {} : { slug }),
-  }
-}
-
-export function newestAgent(...rows: (AgentSummary | undefined)[]): AgentSummary | undefined {
-  let newest: AgentSummary | undefined
-  for (const row of rows) {
-    if (!row) continue
-    if (
-      !newest ||
-      row.updatedAt > newest.updatedAt ||
-      (row.updatedAt === newest.updatedAt &&
-        row.desiredVersion === newest.desiredVersion &&
-        row.appliedVersion > newest.appliedVersion)
-    )
-      newest = row
-  }
-  return newest
-}
-
-export const LIFECYCLE_WORDS: Record<AgentStatus, string> = {
-  provisioning: '準備中',
-  active: '稼働中',
-  pausing: '停止処理中',
-  paused: '一時停止',
-  archived: 'アーカイブ',
-  deleting: '削除待ち',
-  deleted: '削除済み',
-}
-
-export type LifecycleMove = 'pause' | 'resume' | 'archive' | 'restore' | 'delete'
-
-export const MOVE_WORDS: Record<LifecycleMove, string> = {
-  pause: '一時停止',
-  resume: '再開',
-  archive: 'アーカイブ',
-  restore: '復元',
-  delete: '削除',
-}
-
-type LifecycleRow = Pick<AgentSummary, 'agentId' | 'kind' | 'status'>
-
-function stateMoves(agent: LifecycleRow): LifecycleMove[] {
-  if (agent.kind !== 'working') return []
-  switch (agent.status) {
-    case 'active':
-      return ['pause', 'archive', 'delete']
-    case 'pausing':
-      return ['resume']
-    case 'paused':
-      return ['resume', 'archive', 'delete']
-    case 'archived':
-      return ['restore', 'delete']
-    case 'provisioning':
-      return ['delete']
-    case 'deleting':
-    case 'deleted':
-      return []
-  }
-}
-
-export function movesOf(
-  agent: LifecycleRow,
-  agents: readonly LifecycleRow[] | undefined,
-): LifecycleMove[] {
-  const moves = stateMoves(agent)
-  const another = agents?.some(
-    (other) =>
-      other.kind === 'working' &&
-      other.agentId !== agent.agentId &&
-      other.status !== 'deleting' &&
-      other.status !== 'deleted',
-  )
-  return another ? moves : moves.filter((move) => move !== 'delete')
-}
-
-export const MOVE_CONFIRMATION = {
-  pause:
-    '実行中の処理を止め、待機中の入力を取り下げます。再開しても、取り下げた入力は元に戻りません。',
-  archive:
-    '実行中の処理を止め、待機中の入力を取り下げます。履歴・記憶・設定は残りますが、エージェントを復元しても、取り下げた入力は元に戻りません。',
-  delete: '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。',
-}
-
-export function confirms(move: LifecycleMove): move is keyof typeof MOVE_CONFIRMATION {
-  return move in MOVE_CONFIRMATION
-}
+export {
+  HISTORY_PAGE,
+  LIFECYCLE_WORDS,
+  MOVE_CONFIRMATION,
+  MOVE_WORDS,
+  confirms,
+  movesOf,
+  newestAgent,
+  type LifecycleMove,
+} from '#features/manage-agent/model/agent.js'
+export { changedName } from '#features/manage-agent/model/name.js'
 
 const pad = (value: number) => String(value).padStart(2, '0')
 
@@ -144,8 +62,6 @@ export function usageAmount(
   const value = format(pick(group.reported) + pick(group.partial), lowerBound)
   return lowerBound ? `${value} 以上` : value
 }
-
-export const HISTORY_PAGE = 50
 
 export function olderHistoryBefore(page: readonly { version: number }[]): number | undefined {
   if (page.length < HISTORY_PAGE) return undefined
@@ -233,8 +149,18 @@ function utcDate(now: Date, days: number): string {
   return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10)
 }
 
+export const USAGE_RANGE_PRESETS = [
+  { id: '7d', label: '直近7日', days: 7 },
+  { id: '30d', label: '直近30日', days: 30 },
+  { id: '90d', label: '直近90日', days: 90 },
+] as const
+
+export function usageRangeDays(now: Date, days: number): Pick<UsageQuery, 'from' | 'to'> {
+  return { from: utcDate(now, days - 1), to: utcDate(now, -1) }
+}
+
 export function defaultUsageRange(now: Date): Pick<UsageQuery, 'from' | 'to'> {
-  return { from: utcDate(now, 29), to: utcDate(now, -1) }
+  return usageRangeDays(now, 30)
 }
 
 export function usageLabel(
@@ -408,6 +334,67 @@ const TARGET_WORDS: Record<string, string> = {
   agent: 'エージェント',
   credential: '認証情報',
   mcp: 'MCP サーバー',
+}
+
+const AUDIT_ACTION_WORDS: Record<string, string> = {
+  'agent.create': 'エージェントを作成',
+  'agent.activate': 'エージェントを有効化',
+  'agent.rename': '名前を変更',
+  'agent.pause': '一時停止',
+  'agent.pause.complete': '一時停止が完了',
+  'agent.resume': '再開',
+  'agent.archive': 'アーカイブ',
+  'agent.restore': '復元',
+  'agent.delete': '削除',
+  'agent.purge': '完全削除',
+  'agent.config': '設定を保存',
+  'agent.config.rollback': '設定を復元',
+  'credential.put': '認証情報を登録',
+  'credential.revoke': '認証情報を失効',
+  'credential.modify.attempt': '認証情報の変更を試行',
+  'credential.needs_reauth': '再ログインが必要',
+  'credential.refresh.failed': '認証情報の更新に失敗',
+  'config.update': '設定を更新',
+  'system.seed': '初期設定を作成',
+  'consistency.check': '整合性をチェック',
+  'mcp.register': 'MCP サーバーを登録',
+  'mcp.update': 'MCP サーバーを更新',
+  'mcp.discover': 'MCP ツールを取得',
+  'mcp.assign': 'MCP サーバーを割り当て',
+  'mcp.unassign': 'MCP サーバーの割り当てを解除',
+  'mcp.disable': 'MCP サーバーを無効化',
+  'mcp.disconnect': 'MCP 接続を解除',
+  'mcp.sync_policy': 'MCP 同期ポリシーを更新',
+  'mcp.oauth.start': 'OAuth 接続を開始',
+  'mcp.oauth.complete': 'OAuth 接続を完了',
+  'mcp.credential.create': 'MCP 認証情報を登録',
+}
+
+export const AUDIT_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_WORDS)
+  .map(([value, label]) => ({ value, label }))
+  .sort((a, b) => a.label.localeCompare(b.label, 'ja'))
+
+export function auditAction(action: string): string {
+  return AUDIT_ACTION_WORDS[action] ?? action
+}
+
+export function auditQueryOf(filters: {
+  action?: string
+  source?: '' | 'operator' | 'system'
+  targetId?: string
+  from?: number | undefined
+  to?: number | undefined
+  search?: string
+}): Partial<Pick<AuditQuery, 'action' | 'source' | 'targetId' | 'from' | 'to' | 'search'>> {
+  const search = filters.search?.trim()
+  return {
+    ...(filters.action ? { action: filters.action } : {}),
+    ...(filters.source ? { source: filters.source } : {}),
+    ...(filters.targetId ? { targetId: filters.targetId } : {}),
+    ...(filters.from === undefined ? {} : { from: filters.from }),
+    ...(filters.to === undefined ? {} : { to: filters.to }),
+    ...(search ? { search } : {}),
+  }
 }
 
 export function auditTarget(entry: { action: string; targetId: string }, name: NameOf): string {

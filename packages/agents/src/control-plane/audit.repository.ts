@@ -37,6 +37,11 @@ export function auditIgnoreStatement(db: ManagementDb, entry: AuditEntry): D1Pre
 export async function listAuditRows(db: ManagementDb, query: AuditQuery & { limit: number }) {
   return queries.listAudit.run(db, {
     targetId: query.targetId || null,
+    action: query.action || null,
+    source: query.source ?? null,
+    fromAt: query.from ?? null,
+    toAt: query.to ?? null,
+    search: query.search?.trim() || null,
     before: query.before ?? null,
     limit: query.limit + 1,
   })

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowUp, Square } from '@lucide/svelte'
+  import { tick } from 'svelte'
   import * as v from 'valibot'
   import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
@@ -245,17 +246,6 @@
       send()
     }}
   >
-    {#if running}
-      <Button
-        type="button"
-        size="icon-sm"
-        class="rounded-full"
-        aria-label="停止"
-        onclick={oncancel}
-      >
-        <Square class="fill-current" aria-hidden="true" />
-      </Button>
-    {/if}
     <textarea
       {@attach focusAgent(focusToken, unavailable)}
       bind:value
@@ -279,6 +269,20 @@
         onmousedown={(event) => event.preventDefault()}
       >
         <ArrowUp aria-hidden="true" />
+      </Button>
+    {/if}
+    {#if running}
+      <Button
+        type="button"
+        size="icon-sm"
+        class="rounded-full"
+        aria-label="停止"
+        onclick={() => {
+          oncancel()
+          void tick().then(() => focusField())
+        }}
+      >
+        <Square class="fill-current" aria-hidden="true" />
       </Button>
     {/if}
   </form>

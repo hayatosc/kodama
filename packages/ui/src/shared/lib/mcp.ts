@@ -496,7 +496,7 @@ const MCP_ERROR_WORDS: Record<string, string> = {
   mcp_endpoint_invalid:
     '公開 HTTPS のエンドポイント URL を入力してください（クエリやフラグメントは不可です）。',
   mcp_ui_origin_invalid:
-    'KODAMA_UI_ORIGIN が未設定か不正なため、Web UI の OAuth 機能は無効化されています。',
+    '接続先の公開 HTTPS URL が設定されていないか不正なため、Web UI の OAuth 機能は無効化されています。',
   mcp_server_not_found: '指定された MCP サーバーが見つかりません。',
   mcp_discovery_required: '有効化する前にツール一覧を取得して検閲を完了してください。',
   mcp_auth_required: '認証が必要です。OAuth で接続するか Bearer トークンを登録してください。',

@@ -6,6 +6,7 @@
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
+  import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
   import { reasonOf } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
@@ -351,6 +352,18 @@
     reloads.reload(agentId)
   }
 
+  async function agentChanged(agentId: string): Promise<void> {
+    await Promise.all([registryReads.refresh(), refreshAgentReads(agentId)])
+    if (!registry.current?.agents.some((agent) => agent.agentId === agentId)) {
+      throw new Error('エージェント一覧を更新できませんでした')
+    }
+    if (agentId === currentAgentId) {
+      void detailReads.refresh(agentId)
+      if (approvals) void readAgain(approvals)
+      if (operations) void readAgain(operations)
+    }
+  }
+
   async function openSettings(route: SettingsRoute = {}): Promise<void> {
     await Promise.all(Array.from(editors.values(), (editor) => editor.settle()))
     const hash = settingsHash(route)
@@ -413,6 +426,7 @@
         ...(agentPermissions && { agentPermissions }),
       })
       if (page) void readAgain(page)
+      void registryReads.refresh()
       if (result.state === 'expired') toast('期限切れのため操作は反映されませんでした')
       else if (result.state !== (decision === 'approve' ? 'approved' : 'denied'))
         toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
@@ -550,7 +564,9 @@
     peek={running && composerState.draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
-    onsettings={() => void openSettings()}
+    onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
+    agentSummaries={summaries}
+    onagentchanged={agentChanged}
   >
     {#if currentAgentId}
       <Transcript
@@ -561,6 +577,7 @@
         approvals={pendingApprovals}
         readOnly={selected?.status !== 'active'}
         onresolve={(request) => void decide(request)}
+        onretry={(text) => void composerState.send(text, 'steer')}
       />
       {#if approvals?.current?.nextCursor}
         <p class="mt-3 text-sm text-muted-foreground">

@@ -30,7 +30,9 @@ type ToolProgress = {
   durationMs: number
 }
 
-export type Outcome = { status: 'done' } | { status: 'unanswered'; reason: string }
+export type Outcome =
+  | { status: 'done' }
+  | { status: 'unanswered'; reason: string; inputEntryId?: number }
 
 type Flash = { look: Omit<AgentLook, 'color'>; until: number }
 
@@ -499,7 +501,11 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
         }
       }
       if (record.status === 'unanswered') {
-        const outcome: Outcome = { status: 'unanswered', reason: record.reason }
+        const outcome: Outcome = {
+          status: 'unanswered',
+          reason: record.reason,
+          ...(record.entry === undefined ? {} : { inputEntryId: record.entry }),
+        }
         const last = live.items.at(-1)
         if (record.reason === 'model_error' && last?.kind === 'attempt-error')
           return {
@@ -526,6 +532,15 @@ const FAILURES = new Set(['model_error', 'no_model', 'faulted', 'missing_result'
 
 export function failed(live: AgentLive): boolean {
   return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
+}
+
+export function stoppedText(live: AgentLive): string | undefined {
+  if (live.running || live.outcome?.status !== 'unanswered' || live.outcome.reason !== 'aborted')
+    return undefined
+  const inputEntryId = live.outcome.inputEntryId
+  if (inputEntryId === undefined) return undefined
+  const item = live.items.find((item) => item.entryId === inputEntryId)
+  return item?.kind === 'user' ? item.text : undefined
 }
 
 function runningTool(live: AgentLive): string | undefined {

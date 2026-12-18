@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { CalendarClock, CircleAlert, Inbox } from '@lucide/svelte'
+  import { CalendarClock, CircleAlert, Inbox, RotateCcw, Square } from '@lucide/svelte'
   import { Message, Streamdown, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import {
@@ -11,6 +12,7 @@
     contactOutcome,
     contactRecipient,
     replyAnnouncement,
+    stoppedText,
     workingCue,
     type AgentLive,
     type TurnItem,
@@ -26,6 +28,7 @@
     optimistic = [],
     readOnly = false,
     onresolve,
+    onretry,
   }: {
     live: AgentLive
     agents: readonly SidebarAgent[]
@@ -34,10 +37,13 @@
     optimistic?: readonly { requestId: string; text: string; phase: 'sending' | 'failed' }[]
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void
+    onretry?: (text: string) => void
   } = $props()
 
   const pending = $derived(approvals.filter((call) => call.state === 'pending'))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
+  const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
+  const stopped = $derived(awaitingEcho ? undefined : stoppedText(live))
   const cue = $derived(workingCue(live, awaitingEcho))
   const replyMark = $derived(live.loaded ? assistantReplyKeys(live.items) : '')
 
@@ -194,6 +200,26 @@
       {/if}
     {/if}
   {/each}
+  {#if stopped !== undefined}
+    <div class="flex flex-wrap items-center gap-2">
+      <p role="status" class="flex items-center gap-1.5 text-sm text-muted-foreground">
+        <Square class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+        応答を停止しました
+      </p>
+      {#if onretry && !failedEcho}
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={readOnly}
+          onclick={() => onretry(stopped)}
+        >
+          <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+          再試行
+        </Button>
+      {/if}
+    </div>
+  {/if}
   {#each pending as call (call.approvalId)}
     <ApprovalRequest
       {call}

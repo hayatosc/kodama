@@ -25,6 +25,7 @@ import {
   reconcileRestored,
   replyAnnouncement,
   settleSends,
+  stoppedText,
   workingCue,
   type AgentLive,
   type OptimisticSend,
@@ -472,6 +473,43 @@ describe('lookOf', () => {
     const broken = play([event.runStart(1), event.unanswered(1, 'model_error'), event.runEnd(1)])
     expect(lookOf(broken, 5000)).toEqual({ pose: 'error' })
     expect(activityOf(broken)).toBe('応答できませんでした')
+  })
+
+  test('returns the stopped prompt for retry only when aborted and idle', () => {
+    const stopped = play([
+      event.snapshot([userEntry(1, 'やっぱりやめて')]),
+      event.runStart(2),
+      event.unanswered(2, 'aborted', 1),
+      event.runEnd(2),
+    ])
+    expect(stoppedText(stopped)).toBe('やっぱりやめて')
+    expect(
+      stoppedText(play([event.runStart(1), event.unanswered(1, 'aborted', 1)])),
+    ).toBeUndefined()
+    expect(
+      stoppedText(
+        play([
+          event.snapshot([userEntry(1, 'overflow')]),
+          event.runStart(2),
+          event.unanswered(2, 'overflow', 1),
+          event.runEnd(2),
+        ]),
+      ),
+    ).toBeUndefined()
+  })
+
+  test('restores only the aborted user input from an authoritative snapshot receipt', () => {
+    const stopped = play([
+      event.snapshot([userEntry(1, 'やっぱりやめて'), scheduledEntry(2, 'task-1', 0)]),
+      event.unanswered(2, 'aborted', 2),
+    ])
+    expect(stoppedText(stopped)).toBeUndefined()
+    const restored = play([
+      event.snapshot([userEntry(1, '古い依頼')]),
+      event.unanswered(2, 'aborted', 1),
+    ])
+    expect(stoppedText(restored)).toBe('古い依頼')
+    expect(stoppedText(applyEvent(restored, event.runStart(3), 1000))).toBeUndefined()
   })
 
   test('stretches when a reservation wakes it, and a new run ends a passing pose', () => {

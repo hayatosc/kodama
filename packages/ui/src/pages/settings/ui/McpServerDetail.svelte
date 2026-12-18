@@ -531,8 +531,8 @@
             登録済みの認証情報はありません。「接続」から接続方法を選んでください。
           </p>
         {:else}
-          <Table.Root label="登録済みの MCP 認証情報">
-            <Table.Header>
+          <Table.Root label="登録済みの MCP 認証情報" class="@max-sm:block">
+            <Table.Header class="@max-sm:hidden">
               <Table.Row>
                 <Table.Head>種別</Table.Head>
                 <Table.Head>状態</Table.Head>
@@ -540,15 +540,18 @@
                 <Table.Head class="text-end">操作</Table.Head>
               </Table.Row>
             </Table.Header>
-            <Table.Body>
+            <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-3">
               {#each data.credentials as credential (credential.credentialId)}
-                <Table.Row>
-                  <Table.Cell class="font-semibold">
+                <Table.Row class="@max-sm:block @max-sm:rounded-xl @max-sm:border @max-sm:p-4">
+                  <Table.Cell class="font-semibold @max-sm:block @max-sm:border-0 @max-sm:p-0">
                     {MCP_CREDENTIAL_KIND_WORDS[credential.kind]}
                     <span class="mono-xs ms-1 text-muted-foreground">rev {credential.revision}</span
                     >
                   </Table.Cell>
-                  <Table.Cell>
+                  <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2">
+                    <span class="hidden text-xs font-normal text-muted-foreground @max-sm:block"
+                      >状態</span
+                    >
                     <div class="flex flex-wrap items-center gap-1.5">
                       <Badge
                         variant={credential.status === 'active'
@@ -566,14 +569,19 @@
                       {/if}
                     </div>
                   </Table.Cell>
-                  <Table.Cell class="text-xs text-muted-foreground">
+                  <Table.Cell
+                    class="text-xs text-muted-foreground @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2"
+                  >
+                    <span class="hidden text-xs text-muted-foreground @max-sm:block">有効期限</span>
                     {#if credential.expiresAt !== null}
                       {formatTime(credential.expiresAt)}
                     {:else}
                       {credential.expiryKnown ? '期限設定あり' : '無期限 / 不明'}
                     {/if}
                   </Table.Cell>
-                  <Table.Cell class="text-end">
+                  <Table.Cell
+                    class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-3 @max-sm:text-start"
+                  >
                     {#if credential.status !== 'revoked'}
                       <Button
                         type="button"
@@ -643,20 +651,22 @@
             />
           </label>
 
-          <Table.Root label="検閲済みのツール一覧">
-            <Table.Header>
+          <Table.Root label="検閲済みのツール一覧" class="@max-sm:block">
+            <Table.Header class="@max-sm:hidden">
               <Table.Row>
                 <Table.Head class="w-14">有効</Table.Head>
                 <Table.Head>ツール</Table.Head>
                 <Table.Head class="text-end">状態</Table.Head>
               </Table.Row>
             </Table.Header>
-            <Table.Body>
+            <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-2">
               {#each data.tools as tool (tool.toolId)}
                 {@const selectable = !tool.rejection && tool.present}
                 {@const isChecked = selectable && selectedToolIds.includes(tool.toolId)}
-                <Table.Row>
-                  <Table.Cell>
+                <Table.Row
+                  class="@max-sm:flex @max-sm:items-center @max-sm:gap-3 @max-sm:rounded-xl @max-sm:border @max-sm:p-3"
+                >
+                  <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0">
                     <Checkbox
                       checked={isChecked}
                       disabled={!selectable || syncingSelection}
@@ -664,7 +674,9 @@
                       onchange={(event) => toggleTool(tool.toolId, event.currentTarget.checked)}
                     />
                   </Table.Cell>
-                  <Table.Cell>
+                  <Table.Cell
+                    class="@max-sm:block @max-sm:min-w-0 @max-sm:flex-1 @max-sm:border-0 @max-sm:p-0"
+                  >
                     <div class="flex flex-wrap items-baseline gap-2">
                       <span class="font-semibold">{tool.remoteName}</span>
                       {#if tool.modelName && tool.modelName !== tool.remoteName}
@@ -672,7 +684,7 @@
                       {/if}
                     </div>
                   </Table.Cell>
-                  <Table.Cell class="text-end">
+                  <Table.Cell class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0">
                     {#if tool.rejection}
                       <Badge variant="destructive">却下（{tool.rejection}）</Badge>
                     {:else if !tool.present}

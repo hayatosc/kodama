@@ -1,7 +1,13 @@
-import { reasonOf } from '#shared/api/failure.js'
+import { isRefused, reasonOf } from '#shared/api/failure.js'
 import { toast } from '#shared/ui/toast/index.js'
-import { adminAgents, agentConfig, moveAgent } from '../api/settings.remote.js'
-import { LIFECYCLE_WORDS, MOVE_WORDS, newestAgent, type LifecycleMove } from './admin.js'
+import {
+  adminAgents,
+  agentConfig,
+  createAgent,
+  moveAgent,
+  renameAgent,
+} from '../api/agent-management.remote.js'
+import { LIFECYCLE_WORDS, MOVE_WORDS, newestAgent, type LifecycleMove } from './agent.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
 const destination: Record<LifecycleMove, AgentSummary['status']> = {
@@ -50,4 +56,47 @@ export async function reportMove(
   }
   const title = action === 'delete' ? `${displayName} は削除予定です` : `${label}しました`
   toast(title, { variant: 'success', duration: 4000 })
+}
+
+export async function reportCreate(input: {
+  requestId: string
+  displayName: string
+  slug?: string
+}): Promise<AgentSummary | undefined> {
+  try {
+    const created = await createAgent(input)
+    toast('エージェントを作成しました', { variant: 'success', duration: 4000 })
+    return created
+  } catch (failure) {
+    const message = reasonOf(failure)
+    toast('エージェントを作成できませんでした', {
+      description: message.startsWith('slug is taken')
+        ? 'このスラッグはすでに使われています'
+        : message,
+      variant: 'destructive',
+    })
+    return undefined
+  }
+}
+
+export async function reportRename(
+  agentId: string,
+  changes: Partial<{ displayName: string; slug: string }>,
+  changed: (id: string) => Promise<void>,
+): Promise<boolean> {
+  try {
+    await renameAgent({ agentId, ...changes })
+  } catch (failure) {
+    await changed(agentId)
+    toast(
+      isRefused(failure)
+        ? '名前とスラッグを変更できませんでした'
+        : '名前とスラッグを変更できたか分かりません',
+      { description: reasonOf(failure), variant: 'destructive' },
+    )
+    return false
+  }
+  await changed(agentId)
+  toast('名前とスラッグを変更しました', { variant: 'success', duration: 4000 })
+  return true
 }

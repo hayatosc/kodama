@@ -9,6 +9,7 @@
   import { Sidebar, type SidebarAgent } from '#widgets/agent-sidebar/index.js'
   import { ProfilePanel } from '#widgets/profile-panel/index.js'
   import type { Flight } from '../model/live.svelte.js'
+  import type { AgentSummary } from '@kodama/agents/protocol'
   import type { ComponentProps, Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
 
@@ -30,6 +31,8 @@
     flights = [],
     onland,
     onsettings,
+    agentSummaries,
+    onagentchanged,
     now: fixedNow,
     class: className,
   }: {
@@ -52,7 +55,9 @@
     peek?: boolean
     flights?: readonly Flight[]
     onland?: (id: number) => void
-    onsettings?: () => void
+    onsettings?: (agentId?: string) => void
+    agentSummaries?: readonly AgentSummary[]
+    onagentchanged?: (agentId: string) => Promise<void>
     now?: Date
     class?: string
   } = $props()
@@ -340,6 +345,9 @@
     {linkAgents}
     onselect={choose}
     {onsettings}
+    onclose={phone.current ? () => (pane = 'conversation') : undefined}
+    summaries={agentSummaries}
+    onchanged={onagentchanged}
     mobile={phone.current}
     {now}
     class={paneClass}

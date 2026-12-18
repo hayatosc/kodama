@@ -1,14 +1,19 @@
-import { validate } from 'uuid'
 import * as v from 'valibot'
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentSettings } from '@kodama/agents/protocol'
+
+export {
+  DISPLAY_NAME_MAX_LENGTH,
+  DisplayName,
+  SLUG_MAX_LENGTH,
+  Slug,
+  isSlug,
+} from '#features/manage-agent/model/name.js'
 
 // The rules for what the settings screens send. The remote functions validate
 // with these schemas, and the screens check the same schemas before sending,
 // so a rule lives in one place and the error shows under its field.
 
-export const DISPLAY_NAME_MAX_LENGTH = 100
-export const SLUG_MAX_LENGTH = 48
 export const CONFIG_COMMENT_MAX_LENGTH = 200
 const SETTINGS_JSON_MAX_LENGTH = 200_000
 const SECRET_MIN_LENGTH = 8
@@ -17,29 +22,6 @@ const LOGIN_OPTION_MAX_LENGTH = 2048
 const CALLBACK_MAX_LENGTH = 8192
 
 const count = (length: number): string => length.toLocaleString('ja-JP')
-
-export function isSlug(value: string): boolean {
-  return /^[a-z0-9-]{1,48}$/u.test(value) && !validate(value)
-}
-
-export const DisplayName = v.pipe(
-  v.string(),
-  v.trim(),
-  v.minLength(1, '名前を入力してください'),
-  v.maxLength(
-    DISPLAY_NAME_MAX_LENGTH,
-    `名前は${count(DISPLAY_NAME_MAX_LENGTH)}文字以内にしてください`,
-  ),
-)
-
-export const Slug = v.pipe(
-  v.string(),
-  v.trim(),
-  v.check(
-    isSlug,
-    `スラッグは英小文字、数字、ハイフンの${count(SLUG_MAX_LENGTH)}文字以内にしてください（UUID の形は使えません）`,
-  ),
-)
 
 export const ConfigComment = v.pipe(
   v.string(),

@@ -122,6 +122,11 @@ export interface UsageQuery {
 
 export interface AuditQuery {
   targetId?: string
+  action?: string
+  source?: 'operator' | 'system'
+  from?: number
+  to?: number
+  search?: string
   before?: number
   limit?: number
 }

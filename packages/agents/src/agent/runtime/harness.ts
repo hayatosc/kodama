@@ -1,10 +1,15 @@
 import { safeFailure } from '../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { Harness } from '@earendil-works/pi-durable'
-import type { Extension, HarnessOptions } from '@earendil-works/pi-durable'
+import type { Extension, HarnessOptions, Storage } from '@earendil-works/pi-durable'
 import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/cloudflare'
 
 const context = BACKGROUND_CONTEXT
+const harnessStorages = new WeakMap<Harness, Storage>()
+
+export function harnessStorage(harness: Harness): Storage | undefined {
+  return harnessStorages.get(harness)
+}
 
 const MODEL_REQUEST_TIMEOUT_MS = 300_000
 
@@ -39,6 +44,7 @@ export async function openHarness(
     },
     context,
   )
+  harnessStorages.set(harness, storage)
   void harness.closed.then((end) => {
     if (end.reason === 'failed') ctx.abort('Agent storage failed')
   })

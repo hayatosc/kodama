@@ -1304,7 +1304,55 @@
   {@render screen()}
 </Story>
 
+<Story
+  name="Agent list search and create dialog"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('Kodama')
+    const search = canvas.getByLabelText('エージェント一覧を検索')
+    await userEvent.type(search, 'research')
+    await waitFor(() => expect(canvas.queryByText('Kodama')).toBeNull())
+    await expect(canvas.queryAllByText('research').length).toBeGreaterThan(0)
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェント検索をクリア' }))
+    await canvas.findByText('Kodama')
+    await userEvent.click(canvas.getByRole('button', { name: '新しいエージェント' }))
+    const dialog = await canvas.findByRole('dialog', { name: '新しいエージェントを作成' })
+    await expect(within(dialog).getByRole('button', { name: '作成' })).toBeDisabled()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() =>
+      expect(canvas.queryByRole('dialog', { name: '新しいエージェントを作成' })).toBeNull(),
+    )
+  }}
+>
+  {@render screen()}
+</Story>
+
 <Story name="Audit" asChild beforeEach={data()} parameters={at({ section: 'audit' })}>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Audit filters narrow rows"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'audit' })}
+  play={async ({ canvas }) => {
+    await canvas.findByText('config.update')
+    await userEvent.selectOptions(canvas.getByLabelText('操作'), 'credential.put')
+    await waitFor(() => expect(canvas.queryByText('config.update')).toBeNull())
+    await canvas.findByText('credential.put')
+    await userEvent.selectOptions(canvas.getByLabelText('対象'), ids.kodama)
+    await waitFor(() =>
+      expect(canvas.getByText('条件に一致する監査ログはありません。')).toBeVisible(),
+    )
+    await userEvent.click(canvas.getByRole('button', { name: '絞り込みを解除' }))
+    await canvas.findByText('config.update')
+    await expect(canvas.getByLabelText('操作')).toHaveValue('')
+    await expect(canvas.getByLabelText('対象')).toHaveValue('')
+  }}
+>
   {@render screen()}
 </Story>
 
@@ -1808,6 +1856,7 @@
   asChild
   beforeEach={() => {
     useSettings({})
+    registryChanged.mockClear()
     renameAgent.mockRejectedValueOnce(refusal('slug is taken: writer'))
     return () => renameAgent.mockReset()
   }}
@@ -1833,6 +1882,8 @@
       displayName: 'New name',
       slug: 'writer-two',
     })
+    await waitFor(() => expect(registryChanged).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(name).not.toHaveAttribute('readonly'))
   }}
 >
   {@render screen()}

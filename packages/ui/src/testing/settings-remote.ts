@@ -13,6 +13,7 @@ import { now } from './workspace.js'
 import type { McpOAuthStart } from '#shared/lib/mcp.js'
 import type {
   AgentSummary,
+  AuditQuery,
   ConfigWriteResult,
   CredentialMetadata,
   ProviderCatalog,
@@ -62,6 +63,27 @@ export const agentConfig = fn((agentId: string) =>
 
 export const configHistoryPage = (request: { agentId: string; before: number }) =>
   read('configHistoryPage', () => history.filter((version) => version.version < request.before))
+
+export const createAgent = fn(
+  ({ displayName, slug }: { displayName: string; slug?: string }): Promise<AgentSummary> => {
+    const template = scenario.agents[0]
+    if (!template) throw new Error('No mock agent template')
+    const created: AgentSummary = {
+      ...template,
+      agentId: crypto.randomUUID(),
+      displayName,
+      ...(slug === undefined ? {} : { slug }),
+      status: 'active',
+      desiredVersion: 1,
+      appliedVersion: 1,
+      pending: false,
+      createdAt: now.getTime(),
+      updatedAt: now.getTime(),
+    }
+    scenario.agents = [...scenario.agents, created]
+    return answer(created)
+  },
+)
 
 export const renameAgent = fn(
   ({ agentId, ...changes }: { agentId: string; displayName?: string; slug?: string }) =>
@@ -268,7 +290,27 @@ export const readUsagePage = fn((_request: UsageQuery & { cursor: string }) =>
   readNow('usage', () => usagePage(scenario.usageIncomplete)),
 )
 
-export const audit = fn((_request: { before?: number }) => read('audit', () => scenario.audit))
+export const audit = fn((request: AuditQuery) =>
+  read('audit', () => {
+    if (Object.keys(request).length === 0) return scenario.audit
+    const needle = request.search?.trim().toLocaleLowerCase()
+    const entries = scenario.audit.entries.filter(
+      (entry) =>
+        (!request.targetId || entry.targetId === request.targetId) &&
+        (!request.action || entry.action === request.action) &&
+        (!request.source || entry.source === request.source) &&
+        (request.from === undefined || entry.at >= request.from) &&
+        (request.to === undefined || entry.at < request.to) &&
+        (!needle ||
+          [entry.action, entry.opId, entry.targetId, JSON.stringify(entry.detail)]
+            .join(' ')
+            .toLocaleLowerCase()
+            .includes(needle)) &&
+        (request.before === undefined || entry.seq < request.before),
+    )
+    return { entries, nextCursor: null }
+  }),
+)
 
 export const consistency = fn(() => read('consistency', () => scenario.consistency))
 

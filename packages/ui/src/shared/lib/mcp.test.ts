@@ -187,7 +187,7 @@ describe('parseMcpSyncToolIds and MCP_SYNC_OUTCOME_WORDS', () => {
 describe('mcpFailureWords', () => {
   it('translates coded mcp_* failures and keeps unknown strings verbatim', () => {
     expect(mcpFailureWords('mcp_discovery_required')).toContain('検閲')
-    expect(mcpFailureWords('mcp_ui_origin_invalid')).toContain('KODAMA_UI_ORIGIN')
+    expect(mcpFailureWords('mcp_ui_origin_invalid')).toContain('OAuth')
     expect(mcpFailureWords('mcp_tool_selection_stale')).toContain('再取得')
     expect(mcpFailureWords('mcp_sync_reconcile_failed')).toContain('整理')
     expect(mcpFailureWords(`mcp_reauth_required:${ID}`)).toContain('再認可')
