@@ -678,6 +678,51 @@ describe('tool permissions and deferred approvals', () => {
     expect((await exports.default.scheduledTasks(id, { state: 'open' })).tasks).toHaveLength(100)
   })
 
+  it.each(['approve', 'deny'] as const)(
+    'resumes isolated webhook context on %s',
+    async (decision) => {
+      const id = await newAgentId()
+      await updateSettings(id, {
+        tools: ['create_artifact'],
+        toolPolicy: { create_artifact: 'ask' },
+      })
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () =>
+          toolCallResponse({
+            name: 'create_artifact',
+            arguments: { filename: 'audit.txt', content: 'result' },
+          }),
+        )
+        .mockImplementationOnce(async () => textResponse('Awaiting audit approval.'))
+      await exports.default.ingestEvent(id, {
+        requestId: 'audit',
+        source: 'webhook',
+        sessionMode: 'new',
+        content: 'Isolated audit request',
+      })
+      await wakeInbox(id)
+      await waitForAnswer(id, 'audit')
+      const call = (await exports.default.deferredCalls(id))[0]
+      if (!call) throw new Error('Expected deferred call')
+      vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Owner reply'))
+      await exports.default.sendMessage(id, {
+        requestId: 'owner',
+        content: 'Private owner message',
+      })
+      await waitForAnswer(id, 'owner')
+      let body = ''
+      vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
+        body = requestBody(init)
+        return textResponse('Audit decision received.')
+      })
+      await exports.default.resolveDeferredCall(id, { approvalId: call.approvalId, decision })
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Audit decision received.')
+      expect(body).toContain('Isolated audit request')
+      expect(body).not.toContain('Private owner message')
+    },
+  )
+
   it('handles operator denial and expired approvals without executing the gated tool', async () => {
     const id = await newAgentId()
     await updateSettings(id, {

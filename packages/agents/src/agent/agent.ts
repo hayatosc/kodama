@@ -839,7 +839,7 @@ export class Agent extends DurableObject<AgentEnv> {
         } satisfies UsageAttribution)
       }
       const routed =
-        actorKind === 'system' && !idle
+        actorKind === 'system'
           ? await routeApproval(await this.#local, harness, draft, context, devClockNowMs(this.env))
           : draft
       options?.beforeSubmit?.()
