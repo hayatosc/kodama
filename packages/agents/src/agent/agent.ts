@@ -84,6 +84,7 @@ import type { Refusal } from './runtime/restrictions.ts'
 import { prepareAlwaysLoaded } from '../memory/working/always-loaded.service.ts'
 import { devClockNowMs, devExtractIdleDelayMs, openaiBaseUrl, type AgentEnv } from '../env.ts'
 import { serialQueue } from '../lib/serial.ts'
+import { hasBackgroundInput, isolatedInput, scopedInput } from './runtime/background-context.ts'
 import { sendEvents, subscribeEvents } from './runtime/events.ts'
 import { exclusiveSection, isIdle, openHarness } from './runtime/harness.ts'
 import { createContactCoordinator } from './contact/contact-coordinator.ts'
@@ -171,6 +172,7 @@ import {
 import { processOutbox, rearmOutbox } from './outbox.service.ts'
 import { armInbox, busyForNewSessionError, dispatchInbox, rearmInbox } from './inbox.service.ts'
 import type { AdmitOptions } from './inbox.service.ts'
+import { routeApproval } from './approval-resume.ts'
 import {
   enqueueInboxEvent,
   enqueueInboxEventInTx,
@@ -817,15 +819,33 @@ export class Agent extends DurableObject<AgentEnv> {
       if (options?.interrupt && !(await isIdle(harness))) {
         await conversation.abort(context)
       }
+      let routed = draft
       if (options?.sessionMode === 'new') {
         if (!(await isIdle(harness))) throw busyForNewSessionError()
-        if ((await latestEntryId(harness)) !== undefined) {
+        if (actorKind !== 'user') {
+          routed = isolatedInput(draft)
+        } else if ((await latestEntryId(harness)) !== undefined) {
           await conversation.reset(undefined, context)
         }
       }
       await armRecovery(this.ctx.storage)
       await markActivity(this.ctx.storage)
+      if (actorKind === 'system') {
+        routed = await routeApproval(
+          await this.#local,
+          harness,
+          routed,
+          context,
+          devClockNowMs(this.env),
+        )
+      }
       const idle = actorKind ? await isIdle(harness) : true
+      if (!idle && routed.type === 'input') {
+        if (scopedInput(routed.content)) throw busyForNewSessionError()
+        if (routed.whenBusy === 'steer' && (await hasBackgroundInput(harness))) {
+          routed = { ...routed, whenBusy: 'followUp' }
+        }
+      }
       assertAllowed(this.#refusal)
       if (actorKind) {
         const previous = this.ctx.storage.kv.get<UsageAttribution>(USAGE_CONTEXT_KEY)
@@ -835,7 +855,7 @@ export class Agent extends DurableObject<AgentEnv> {
         } satisfies UsageAttribution)
       }
       options?.beforeSubmit?.()
-      const submit = () => conversation.submit(draft, context)
+      const submit = () => conversation.submit(routed, context)
       return actorKind === 'user' && draft.type === 'input'
         ? submitOwnerInput(this.ctx, harness, draft, submit)
         : submit()

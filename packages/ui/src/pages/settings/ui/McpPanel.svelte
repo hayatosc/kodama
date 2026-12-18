@@ -45,6 +45,7 @@
     try {
       const updated = await updateMcpServer({
         serverId: server.serverId,
+        expectedRevision: server.revision,
         enabled: !server.enabled,
       })
       await Promise.all([mcpCatalogReads.refresh(), mcpDetailReads.refresh(server.serverId)])
@@ -77,8 +78,7 @@
     <div class="flex flex-col gap-1">
       <h2 class="type-lg font-semibold">MCP サーバー</h2>
       <p class="text-sm text-muted-foreground">
-        外部ツールの OAuth
-        接続と利用可否を管理します。接続したツールは稼働中の全エージェントへ自動同期されます。
+        接続したツールは稼働中の全エージェントへ自動同期されます。
       </p>
     </div>
     <Button type="button" onclick={openNewConnect}>
@@ -114,8 +114,7 @@
         </Empty.Media>
         <Empty.Title>MCP サーバーがありません</Empty.Title>
         <Empty.Description>
-          「MCP サーバーを接続」から公開 HTTPS エンドポイントを登録し、OAuth 2.1
-          で接続してください。
+          「MCP サーバーを接続」から公開 HTTPS エンドポイントを登録してください。
         </Empty.Description>
         <Empty.Content>
           <Button type="button" aria-label="最初の MCP サーバーを接続" onclick={openNewConnect}>
@@ -188,6 +187,12 @@
                 class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-3 @max-sm:text-start"
               >
                 <div class="flex flex-wrap justify-end gap-1.5 @max-sm:justify-start">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onclick={() => onopen(server.serverId)}>編集</Button
+                  >
                   {#if summary?.authStatus !== 'connected'}
                     <Button
                       type="button"

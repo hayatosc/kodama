@@ -73,16 +73,24 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
     const registerSeededKey = async (): Promise<void> => {
       await openCredentialsSection()
       await expect(emptyText).toBeVisible()
+      await settingsDialog
+        .getByRole('article', { name: 'OpenAI', exact: true })
+        .getByRole('button', { name: '設定' })
+        .click()
       await expect(providerInput).toHaveValue('openai')
       await expect(registerButton).toBeDisabled()
       await secretInput.fill(SEEDED_KEY)
       await expect(registerButton).toBeEnabled()
       await registerButton.click()
       await expect(registerToast).toBeVisible()
-      await expectSingleValidOpenaiRow()
       restored = true
-      await expect(emptyText).toHaveCount(0)
       await expect(secretInput).toHaveValue('')
+      await settingsDialog
+        .getByRole('button', { name: '認証情報の一覧へ戻る', exact: true })
+        .click()
+      await expect(credentialsRegion).toBeVisible()
+      await expectSingleValidOpenaiRow()
+      await expect(emptyText).toHaveCount(0)
       expect(await page.locator('body').innerText()).not.toContain(SEEDED_KEY)
     }
 

@@ -26,6 +26,7 @@ import {
   insertMcpDefinitionIgnoreStatement,
   listMcpCatalogRecipientPage,
   listMcpNoticeRecipients,
+  resetMcpServerStatements,
   listMcpToolsByServer,
   markMcpToolsAbsentStatement,
   listMcpRevocationRecipients,
@@ -455,6 +456,41 @@ export async function unassignMcp(
   serverId: string,
   syncPolicyFence?: McpSyncPolicyFence,
 ) {
+  const plan = await prepareUnassignment(call, agentId, serverId, syncPolicyFence)
+  await runBatch(call.db, plan.statements)
+  return plan.apply()
+}
+
+export async function prepareMcpReset(
+  call: ManagementCall,
+  serverId: string,
+  remove: boolean,
+  users: readonly { agentId: string }[],
+) {
+  const plans = await Promise.all(
+    users.map(({ agentId }) => prepareUnassignment(call, agentId, serverId)),
+  )
+  return {
+    statements: [
+      ...plans.flatMap((plan) => plan.statements),
+      ...resetMcpServerStatements(
+        call.db,
+        { serverId, operationId: uuidv7(), createdAt: call.now },
+        remove,
+      ),
+    ],
+    async apply() {
+      for (const plan of plans) await plan.apply()
+    },
+  }
+}
+
+async function prepareUnassignment(
+  call: ManagementCall,
+  agentId: string,
+  serverId: string,
+  syncPolicyFence?: McpSyncPolicyFence,
+) {
   const agent = await findWorkingAgent(call.db, agentId)
   if (!agent) throw new Error('mcp_agent_unavailable')
   const previous = await versionRow(call.db, agentId, agent.currentVersion)
@@ -475,7 +511,7 @@ export async function unassignMcp(
     toolPolicy: Object.keys(nextToolPolicy).length > 0 ? nextToolPolicy : undefined,
   })
   const commitNow = Date.now()
-  await runBatch(call.db, [
+  const statements = [
     commitMcpAgentVersionStatement(call.db, {
       operationId: uuidv7(),
       agentId,
@@ -515,7 +551,12 @@ export async function unassignMcp(
       targetId: agentId,
       detail: { serverId, origin: 'rpc' },
     }),
-  ])
-  const apply = await pushDesiredSafe(call, agentId, agent.appliedVersion)
-  return { agentId, version: agent.currentVersion + 1, apply }
+  ]
+  return {
+    statements,
+    async apply() {
+      const apply = await pushDesiredSafe(call, agentId, agent.appliedVersion)
+      return { agentId, version: agent.currentVersion + 1, apply }
+    },
+  }
 }

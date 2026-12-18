@@ -1,20 +1,79 @@
 import type { Context } from '@earendil-works/chord/context'
-import type { EntryId, EntryRecord, Harness } from '@earendil-works/pi-durable'
-import { readInputEntries } from './runtime/inputs.ts'
+import type { EntryId, EntryRecord, Harness, SubmissionDraft } from '@earendil-works/pi-durable'
+import { resumeInput } from './runtime/background-context.ts'
+import { currentRunInputs, operatorInput, readInputEntries } from './runtime/inputs.ts'
+import { getDeferredCall } from './local-db/deferred.repository.ts'
+import type { LocalDb } from './local-db/local.ts'
+
+function isApproval(data: unknown): data is { source: 'approval'; approvalId: string } {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    'source' in data &&
+    data.source === 'approval' &&
+    'approvalId' in data &&
+    typeof data.approvalId === 'string'
+  )
+}
+
+// Pi can append further operator steers before the retry. Keep those inputs and
+// never fall back to another turn's decision when a mixed run is ineligible.
+export function steeredApprovals(entries: readonly EntryRecord[] | undefined) {
+  if (!entries || entries.length < 2) return undefined
+  const owner = entries[0]
+  const inputs: EntryRecord[] = []
+  const notices: { entryId: EntryId; approvalId: string; ownerEntryId: EntryId }[] = []
+  for (const entry of entries) {
+    const { data } = entry
+    if (entry.kind !== 'kodama.event-message' || !isApproval(data)) {
+      inputs.push(entry)
+      continue
+    }
+    if (
+      !owner ||
+      !operatorInput(owner) ||
+      !('ownerEntryId' in data) ||
+      data.ownerEntryId !== owner.id
+    )
+      return { inputs: entries, notices: [] }
+    notices.push({ entryId: entry.id, approvalId: data.approvalId, ownerEntryId: owner.id })
+  }
+  if (!notices.length) return undefined
+  if (!inputs.every(operatorInput)) return { inputs: entries, notices: [] }
+  return { inputs, notices }
+}
+
+export async function routeApproval(
+  local: LocalDb,
+  harness: Harness,
+  draft: SubmissionDraft,
+  context: Context,
+  now: number,
+): Promise<SubmissionDraft> {
+  if (draft.type !== 'input' || draft.entry?.kind !== 'kodama.event-message') return draft
+  const data = draft.entry.data
+  if (!isApproval(data)) return draft
+  const decision = getDeferredCall(local, data.approvalId, now)
+  if ((decision?.state !== 'approved' && decision?.state !== 'denied') || !decision.inputEntries)
+    return draft
+  const source = inputIds(decision.inputEntries).at(-1)
+  if (source === undefined) throw new Error('approval_inputs_unavailable')
+  const entries = await currentRunInputs(harness, context)
+  const sources = steeredApprovals(entries)?.inputs ?? entries
+  const owner = sources?.length === 1 ? sources[0] : undefined
+  if (!owner || !operatorInput(owner) || decision.inputEntries !== JSON.stringify([owner.id]))
+    return resumeInput(harness, draft, source)
+  return {
+    ...draft,
+    whenBusy: 'steer',
+    entry: { ...draft.entry, data: { ...data, ownerEntryId: owner.id } },
+  }
+}
 
 export function approvalNotice(inputs: readonly EntryRecord[] | undefined) {
   const entry = inputs?.[0]
   const data = entry?.data
-  if (
-    inputs?.length !== 1 ||
-    entry?.kind !== 'kodama.event-message' ||
-    !data ||
-    typeof data !== 'object' ||
-    !('source' in data) ||
-    data.source !== 'approval' ||
-    !('approvalId' in data) ||
-    typeof data.approvalId !== 'string'
-  )
+  if (inputs?.length !== 1 || entry?.kind !== 'kodama.event-message' || !isApproval(data))
     return undefined
   return { approvalId: data.approvalId, entryId: entry.id }
 }
@@ -31,12 +90,29 @@ export async function mutationInputs(
   current: readonly EntryRecord[] | undefined,
   resume?: MutationResume,
 ) {
+  // Only the exact approved tool invocation gets a resume from the gate.
   if (!resume) return current
-  if (approvalNotice(current)?.entryId !== resume.entryId)
-    throw new Error('approval_execution_changed')
+  if (approvalNotice(current)?.entryId !== resume.entryId) {
+    const steered = steeredApprovals(current)
+    const decision = steered?.notices.find((notice) => notice.entryId === resume.entryId)
+    const owner = steered?.inputs[0]
+    if (
+      !steered ||
+      !owner ||
+      decision?.ownerEntryId !== owner.id ||
+      JSON.stringify(steered.inputs.map((entry) => entry.id)) !== resume.inputEntries
+    )
+      throw new Error('approval_execution_changed')
+    // Later steers guard against a changed execution, but did not request the mutation.
+    return [owner]
+  }
+  return readInputEntries(harness, inputIds(resume.inputEntries), context, resume.archivedEntry)
+}
+
+function inputIds(serialized: string): EntryId[] {
   let ids: unknown
   try {
-    ids = JSON.parse(resume.inputEntries)
+    ids = JSON.parse(serialized)
   } catch {
     throw new Error('approval_inputs_unavailable')
   }
@@ -48,5 +124,5 @@ export async function mutationInputs(
     )
   )
     throw new Error('approval_inputs_unavailable')
-  return readInputEntries(harness, ids, context, resume.archivedEntry)
+  return ids
 }

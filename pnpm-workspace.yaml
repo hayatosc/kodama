@@ -29,6 +29,7 @@ overrides:
   # so they have no native Temporal. 1.20261207.1's newest date is 2026-12-07.
   workerd: 1.20261207.1
 patchedDependencies:
+  '@earendil-works/pi-durable@1.2.0': patches/pi-durable-compaction-projection.patch
   '@earendil-works/pi-ai@^1.10.0': patches/pi-ai-chatgpt-login.patch
 peerDependencyRules:
   allowAny:

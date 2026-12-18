@@ -7,7 +7,8 @@ const agentWorker = defineWorker({
   name: 'kodama-agents',
   entrypoint,
   compatibilityDate: '2026-12-07',
-  compatibilityFlags: ['global_fetch_strictly_public'],
+  // MCP requests must reject redirects before credentials can leave their bound endpoint.
+  compatibilityFlags: ['global_fetch_strictly_public', 'fetch_redirect_error'],
   exports: {
     Agent: exports.durableObject({ storage: 'sqlite' }),
   },
@@ -32,8 +33,8 @@ export const agentConfig = defineWorker({
     HARNESS_COMMIT: bindings.text(process.env.WORKERS_CI_COMMIT_SHA ?? ''),
     CODE_LOADER: bindings.workerLoader(),
     CREDENTIAL_KEK_V1: bindings.secret(),
-    // Canonical UI origin for Web UI OAuth; fails closed when empty until explicitly configured.
-    KODAMA_UI_ORIGIN: bindings.text<string>(''),
+    // Canonical UI origin for Web UI OAuth.
+    KODAMA_UI_ORIGIN: bindings.text<string>('https://kodama.hayatosc.dev'),
     DEFAULT_MODEL_PROVIDER: bindings.text('openai'),
     DEFAULT_MODEL_ID: bindings.text('gpt-6-luna'),
     MEMORY_MODEL_PROVIDER: bindings.text(''),

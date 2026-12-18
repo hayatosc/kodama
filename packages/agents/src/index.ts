@@ -19,7 +19,6 @@ import {
   finishSubscriptionLogin,
   startSubscriptionLogin,
 } from './credentials/subscription-login.ts'
-import { createCredentialStore } from './credentials/store.service.ts'
 import { listProviderCatalog } from './credentials/provider-catalog.ts'
 import { listProviderSearchModels } from './control-plane/search-model.repository.ts'
 import {
@@ -57,7 +56,6 @@ import type {
   UpdateConfigRequest,
   ConsistencyReport,
   AgentCatalog,
-  CredentialProbe,
   ProviderCatalog,
   ProviderSearchSetting,
 } from './protocol.ts'
@@ -302,25 +300,6 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   /** Save or clear the model native web_search uses for one provider. */
   async setProviderSearchModel(request: unknown): Promise<ProviderSearchSetting> {
     return writeProviderSearchModel(this.#call().db, request)
-  }
-
-  /**
-   * Resolve the provider's stored credential, refreshing an OAuth token when it is due, and return
-   * only where the auth came from.
-   */
-  async probeCredential(provider: string): Promise<CredentialProbe> {
-    return credentialFlows.credentialRpc(async () => {
-      const call = this.#call()
-      const id = parseInput(ProviderIdSchema, provider)
-      const store = createCredentialStore(
-        call.db,
-        async () => 'probe',
-        () => this.env.CREDENTIAL_KEK_V1,
-      )
-      const resolved = await createAgentModels(store.store).getAuth(id)
-      if (!resolved) throw new Error('credential_unavailable: provider is not configured')
-      return { provider: id, source: resolved.source ?? 'stored credential' }
-    })
   }
 
   /**

@@ -46,6 +46,7 @@ import {
 } from './permissions.service.ts'
 import type { chatRecorder } from './runtime/chat-archive.ts'
 import { CONFIG_VERSION_KEY, toolSettings } from './runtime/config-apply.ts'
+import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
 import { currentRunProvenance } from './runtime/inputs.ts'
 import { assertAllowed, toolGuardExtension, type Refusal } from './runtime/restrictions.ts'
@@ -127,6 +128,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
     deps.env,
     [
       deps.mcpExtension,
+      backgroundContextExtension(deps.harness, deps.local),
       chatDiagnosticsExtension(deps.recordChat, deps.harness),
       defineExtension({
         name: 'kodama-status',

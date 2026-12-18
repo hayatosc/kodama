@@ -46,7 +46,7 @@
     ],
     variants: {
       size: {
-        default: 'h-9 min-w-56 rounded-lg px-2.5 base-select:pe-9',
+        default: 'h-9 min-w-[min(100%,14rem)] rounded-lg px-2.5 base-select:pe-9',
         sm: 'h-7 min-w-max rounded-md px-2 hover:bg-accent base-select:pe-8',
       },
     },
@@ -72,7 +72,7 @@
   })
 </script>
 
-<span class={cn('relative inline-grid', className)}>
+<span class={cn('relative inline-grid max-w-full min-w-0 grid-cols-1', className)}>
   <select
     bind:this={ref}
     bind:value

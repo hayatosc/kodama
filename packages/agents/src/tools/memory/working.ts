@@ -67,7 +67,17 @@ export function memoryInspectionTools(deps: WorkingMemoryDeps): ToolRegistration
           10,
           RECORD_KINDS,
         )
-        const memories = records.map(({ kind, content }) => ({ kind, content }))
+        const memories = records.map(
+          ({ id, kind, content, origin, revision, observedAt, updatedAt }) => ({
+            id,
+            kind,
+            content,
+            origin,
+            revision,
+            observedAt,
+            updatedAt,
+          }),
+        )
         return { output: [{ type: 'text', text: JSON.stringify({ memories }) }] }
       },
     }),

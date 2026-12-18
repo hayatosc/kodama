@@ -1,7 +1,8 @@
 import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolRegistration, ToolExecutionApi } from '@earendil-works/pi-durable'
-import { memoryDb, readableScopes } from '../../../memory/store/db.ts'
+import { agentScope, memoryDb, readableScopes, RECORD_KINDS } from '../../../memory/store/db.ts'
+import { promptRecords } from '../../../memory/store/records.repository.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
 import type { SearchOptions } from '../../../memory/store/search.service.ts'
 import { searchMemory } from '../../../memory/store/search.service.ts'
@@ -46,13 +47,29 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
     replay: 'safe',
     execute: async ({ query }) => {
       const { job } = await requireMemoryJob(deps)
+      const visibility = await searchVisibility(deps, job)
       const records = await searchMemory(db, {
         query,
-        ...(await searchVisibility(deps, job)),
+        ...visibility,
         now: deps.now?.() ?? Date.now(),
         countUse: false,
       })
-      return text(formatRecords(records))
+      if (job.kind === 'consolidate') return text(formatRecords(records))
+      // Translations need not share a single search term. Include a bounded
+      // comparison set without changing user-facing search or counting uses.
+      const local = await promptRecords(
+        db,
+        job.sourceAgentId,
+        [agentScope(job.sourceAgentId)],
+        visibility.scopes,
+        10,
+        RECORD_KINDS,
+      )
+      const others = local.filter((row) => !records.some((hit) => hit.id === row.id))
+      if (!others.length) return text(formatRecords(records))
+      return text(
+        `${formatRecords(records)}\nOther active local records for comparison (not search hits):\n${formatRecords(others)}`,
+      )
     },
   })
 

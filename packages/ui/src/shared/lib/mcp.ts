@@ -128,6 +128,23 @@ export const McpOAuthStartSchema = v.object({
 
 export type McpOAuthStart = v.InferOutput<typeof McpOAuthStartSchema>
 
+const McpSetupSchema = v.variant('setup', [
+  v.object({ setup: v.literal('public') }),
+  v.object({
+    setup: v.literal('issuer'),
+    issuers: v.array(HttpsUrl),
+    publicAvailable: v.boolean(),
+  }),
+  v.object({
+    setup: v.literal('client'),
+    issuer: HttpsUrl,
+    method: v.picklist(['none', 'client_secret_basic', 'client_secret_post']),
+    scope: v.string(),
+  }),
+])
+export type McpSetup = v.InferOutput<typeof McpSetupSchema>
+export const McpPreparationSchema = v.union([McpOAuthStartSchema, McpSetupSchema])
+
 /** Outcome of resuming chat-initiated discovery after OAuth or credential attachment. */
 export const McpDiscoveryOutcomeSchema = v.picklist(['discovered', 'pending', 'failed'])
 
@@ -385,7 +402,7 @@ export function mcpServerRingClass(seed: string): string {
 
 export const MCP_CREDENTIAL_KIND_WORDS: Record<McpServerCredential['kind'], string> = {
   mcp_oauth: 'OAuth',
-  mcp_bearer: 'Bearer トークン',
+  mcp_bearer: '固定接続（Bearer または認証なし）',
 }
 
 export const MCP_AUTH_STATE_WORDS: Record<NonNullable<McpServerCredential['authState']>, string> = {
@@ -475,6 +492,7 @@ export const MCP_SYNC_OUTCOME_WORDS: Record<McpSyncOutcome, string> = {
 }
 
 const MCP_ERROR_WORDS: Record<string, string> = {
+  mcp_endpoint_in_use: 'このエンドポイントは別の MCP サーバーに登録されています。',
   mcp_endpoint_invalid:
     '公開 HTTPS のエンドポイント URL を入力してください（クエリやフラグメントは不可です）。',
   mcp_ui_origin_invalid:

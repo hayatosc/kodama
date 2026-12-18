@@ -11,7 +11,6 @@ import type {
   CreateAgentRequest,
   CredentialCoverage,
   CredentialMetadata,
-  CredentialProbe,
   ProviderCatalog,
   ProviderSearchSetting,
   RenameAgentRequest,
@@ -82,7 +81,6 @@ export interface AgentServiceRpc {
     provider: string
     searchModel: string | null
   }): Promise<ProviderSearchSetting>
-  probeCredential(provider: string): Promise<CredentialProbe>
   putCredential(request: {
     expectedCredentialId: string | null
     requestId: string

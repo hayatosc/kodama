@@ -290,7 +290,7 @@ test.describe
           intervals: [500],
         })
         .toBe(false)
-      expect(await userPillCount(page, TOKEN)).toBe(pillsBefore)
+      expect(await userPillCount(page, TOKEN)).toBe(pillsBefore + 1)
 
       await page.reload()
       await waitTranscriptLoaded(page)
@@ -327,7 +327,7 @@ test.describe
           intervals: [500],
         })
         .toBe(false)
-      expect(await userPillCount(page, TOKEN)).toBe(pillsBefore)
+      expect(await userPillCount(page, TOKEN)).toBe(pillsBefore + 1)
       await kodamaMainButton.first().click()
       await expect(page.getByRole('main', { name: 'Kodama との会話' })).toBeVisible({
         timeout: 30_000,

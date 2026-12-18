@@ -55,6 +55,53 @@ describe('MCP Streamable HTTP', () => {
     )
   })
 
+  it.each(['2025-06-18', '2025-03-26'])(
+    'uses negotiated %s for subsequent requests',
+    async (protocolVersion) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(reply(1, { protocolVersion, capabilities: { tools: {} } }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(reply(2, { tools: [] }))
+      vi.stubGlobal('fetch', fetcher)
+      const connection = await openMcpSession(endpoint, authorize, signal())
+      await listMcpTools(connection, authorize, signal())
+      for (const [, options] of fetcher.mock.calls.slice(1))
+        expect(new Headers(options?.headers).get('MCP-Protocol-Version')).toBe(protocolVersion)
+    },
+  )
+
+  it('negotiates stateless discovery and never retries a failed tool invocation', async () => {
+    const version = '2026-07-28'
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 400 }))
+      .mockResolvedValueOnce(
+        reply(2, { supportedVersions: [version], capabilities: { tools: {} } }),
+      )
+      .mockResolvedValueOnce(reply(3, { tools: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 400 }))
+    vi.stubGlobal('fetch', fetcher)
+    const connection = await openMcpSession(endpoint, authorize, signal())
+    await listMcpTools(connection, authorize, signal())
+    await expect(
+      mcpRequest(connection, 'tools/call', { name: 'read' }, authorize, signal()),
+    ).rejects.toThrow('mcp_unavailable')
+    const calls = fetcher.mock.calls.slice(1).map(([, init]) => new Request(endpoint, init))
+    expect(calls.map((req) => req.headers.get('Mcp-Method'))).toEqual([
+      'server/discover',
+      'tools/list',
+      'tools/call',
+    ])
+    expect(calls.at(-1)?.headers.get('Mcp-Name')).toBe('read')
+    for (const request of calls) {
+      expect(request.headers.get('MCP-Protocol-Version')).toBe(version)
+      expect(await request.json()).toMatchObject({
+        params: { _meta: { 'io.modelcontextprotocol/protocolVersion': version } },
+      })
+    }
+  })
+
   it('reads multiline SSE and marks list changes stale without installing tools', async () => {
     vi.stubGlobal(
       'fetch',

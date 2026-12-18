@@ -89,6 +89,34 @@
 </Story>
 
 <Story
+  name="Advanced OAuth credentials"
+  asChild
+  beforeEach={() => useSettings({})}
+  parameters={{
+    sveltekit_experimental: {
+      state: {
+        page: {
+          url: new URL(`/auth/mcp/connect?server=${mcpIds.githubServer}`, location.href),
+        },
+      },
+    },
+  }}
+  play={async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'OAuth で接続' }))
+    await canvas.findByRole('heading', { name: '認可内容の確認' })
+    await userEvent.click(canvas.getByText(/高度な認証設定/))
+    await userEvent.click(canvas.getByText('事前登録 OAuth クライアントを保存'))
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'トークン認証方式' }),
+      'client_secret_basic',
+    )
+    await expect(await canvas.findByLabelText('クライアントシークレット')).toBeVisible()
+  }}
+>
+  {@render connectScreen()}
+</Story>
+
+<Story
   name="Origin not configured"
   asChild
   beforeEach={() => useSettings({ mcpClientMetadata: null })}

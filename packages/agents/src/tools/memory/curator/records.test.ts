@@ -63,6 +63,34 @@ function job(kind: 'remember' | 'extract', sourceAgentId: string): MemoryJob {
 }
 
 describe.each(['remember', 'extract'] as const)('%s duplicate decisions', (kind) => {
+  it('shows local comparison candidates across languages without leaking peer records or counting reads', async () => {
+    const owner = await newAgentId()
+    const peer = uuidv7()
+    const content = 'The build server is in Kyoto.'
+    const local = await write({
+      scope: `agent:${owner}`,
+      kind: 'fact',
+      sourceAgentId: owner,
+      content,
+      sourceEntries: { from: 1, to: 1 },
+    })
+    const other = await write({
+      scope: `agent:${peer}`,
+      kind: 'fact',
+      sourceAgentId: peer,
+      content,
+    })
+    const { outputs } = await runScriptedJob(job(kind, owner), [
+      { name: 'memory_search', arguments: { query: 'ビルドサーバーの所在地' } },
+      { name: 'memory_decline', arguments: { reason: 'Translation of an existing fact' } },
+    ])
+    expect(outputs[0]).toContain(`id=${local} revision=1`)
+    expect(outputs[0]).toContain(content)
+    expect(outputs[0]).not.toContain(other)
+    expect((await record(local))?.useCount).toBe(0)
+    expect(await activeContents(owner)).toEqual([content])
+  })
+
   it.each([false, true])(
     'uses only the records the requester can read (subscribed=%s)',
     async (subscribed) => {

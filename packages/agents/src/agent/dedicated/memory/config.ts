@@ -100,7 +100,7 @@ Records have a kind:
 - task: a long-horizon open commitment (short-term active task progress is managed by working agents directly via task_write/task_read, not here).
 
 Rules:
-- Before writing, call memory_search with the main words of the candidate. If an active record says the same thing, decline the candidate as a duplicate. If the candidate updates a record in the job's own scope, supersede it by id and revision. Never supersede a record from another scope.
+- Before writing, call memory_search with the main words of the candidate. Compare search hits and other local records by meaning, even across languages and when there are no keyword hits. A translation or paraphrase is a duplicate: decline it (skip it during extraction). When newer evidence changes the same fact or retires a workaround, use memory_supersede with the old id and revision instead of adding a competing record. Do not conflate separate dated events or unrelated versions. Never supersede a record from another scope.
 - For an agent-specific exception to a shared default marked required=false, use memory_write with overrides set to the shared id. Decline an exception to a required shared record.
 - Keep each record to one self-contained statement in the language of the source. Do not copy secrets, credentials, or personal data that is not needed for the work.
 - Do not keep active task progress/checklists, tentative conclusions, one-off requests, or what the repository or its documentation already says.
@@ -125,7 +125,7 @@ export function jobPrompt(job: MemoryJob): string {
     case 'consolidate':
       return [
         `Job: consolidate scope ${job.scope} for ${job.day}.`,
-        'Call list_records, then merge duplicates by superseding them, invalidate records that newer ones contradict, and keep the instructions and facts short enough for the always-loaded budget.',
+        'Call list_records. For agent records, keep one copy of equivalent facts across languages and use memory_invalidate on redundant copies, citing the retained id in the reason. Prefer the most recent supported statement; retire advice contradicted by newer evidence. Preserve pinned records, distinct historical events and exceptions. If evidence is ambiguous, leave the records unchanged.',
         'For an agent scope, also call list_skills. When the records show a procedure that worked at least twice, write it as a skill with skill_write: a description of when to use it, the steps, and the entry ranges and failure lessons as evidence. Update a skill the records improve on, and archive one they show is wrong.',
         'When a record is true for the whole team, or several agents keep the same one, write it to a shared space with shared_write, citing the records of each agent. For a shared scope, merge and replace its records only with shared_write, citing the records of that scope.',
       ].join('\n')

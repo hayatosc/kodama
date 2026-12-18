@@ -1,5 +1,6 @@
 import type { ManagementDb } from '../../control-plane/db.ts'
 import { prepareQuery } from '../../lib/reylo.ts'
+import { uuidv7 } from '../../lib/uuid.ts'
 import { queries } from './queries/index.ts'
 
 export function insertMcpCommitStatement(
@@ -50,6 +51,31 @@ export function insertMcpServerStatement(
   },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.insertMcpServer, params)
+}
+
+export async function listMcpConfigUsers(db: ManagementDb, serverId: string) {
+  return queries.listMcpConfigUsers.run(db, { serverId })
+}
+
+export function resetMcpServerStatements(
+  db: ManagementDb,
+  params: { serverId: string; operationId: string; createdAt: number },
+  remove: boolean,
+) {
+  const key = { serverId: params.serverId }
+  // Reject the batch if another agent selected this server after we read the configurations.
+  return [
+    prepareQuery(db, queries.insertCommitMcpDetached, params),
+    prepareQuery(db, queries.deleteMcpServerAssignments, key),
+    prepareQuery(db, queries.deleteMcpServerGrants, key),
+    prepareQuery(db, queries.deleteMcpServerTransactions, key),
+    prepareQuery(db, queries.deleteMcpServerClients, key),
+    prepareQuery(db, queries.deleteMcpServerSecrets, key),
+    prepareQuery(db, queries.deleteMcpServerProposals, key),
+    prepareQuery(db, queries.updateFailMcpServerRequests, key),
+    prepareQuery(db, queries.deleteMcpServerTools, key),
+    ...(remove ? [prepareQuery(db, queries.deleteMcpServer, key)] : []),
+  ]
 }
 
 export function updateMcpServerStatement(
@@ -132,6 +158,15 @@ export function commitMcpServerStateStatement(
   },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.insertCommitMcpServerState, params)
+}
+
+export function guardMcpRevision(db: ManagementDb, server: { serverId: string; revision: number }) {
+  return commitMcpServerRevisionStatement(db, {
+    operationId: uuidv7(),
+    serverId: server.serverId,
+    revision: server.revision,
+    createdAt: Date.now(),
+  })
 }
 
 export function commitMcpServerRevisionStatement(
