@@ -63,6 +63,8 @@
     onclose?: () => void
   } = $props()
 
+  const authGroup = $props.id()
+
   let activeServer: McpServer | undefined = $state()
   let newName = $state('')
   let newEndpoint = $state('')
@@ -724,8 +726,11 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content closedby={syncing ? 'none' : 'any'}>
-    <Dialog.Header>
+  <Dialog.Content
+    closedby={syncing ? 'none' : 'any'}
+    class="max-h-[calc(100dvh-2rem)] overflow-hidden p-4 sm:p-6 {activeServer ? 'w-2xl' : ''}"
+  >
+    <Dialog.Header class="shrink-0">
       <div class="flex items-center gap-3">
         {#if activeServer}
           <McpServerIcon
@@ -748,7 +753,7 @@
       </div>
     </Dialog.Header>
 
-    <div class="flex flex-col gap-4">
+    <div class="@container -m-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain p-1">
       {#if startError}
         <Callout.Root variant="destructive">
           <Callout.Title>
@@ -962,194 +967,201 @@
         {/if}
         <details
           open={setup?.setup === 'client' || !!startError || clientMetadata === null}
-          class="rounded-lg border px-3.5 py-2.5 text-sm"
+          class="@container rounded-lg border px-3.5 py-2.5 text-sm"
         >
           <summary class="cursor-pointer font-semibold select-none">
             高度な認証設定（Bearer トークン / 事前登録クライアント / DCR）
           </summary>
-          <div class="mt-4 flex flex-col gap-5">
+          <div class="mt-3 flex flex-col gap-3">
             {#if github}
               {@render bearerForm()}
             {/if}
             {#if clientMetadata !== null}
-              <form
-                class="flex flex-col gap-3"
-                onsubmit={(event) => {
-                  event.preventDefault()
-                  if (activeServer) void startOAuth(activeServer.serverId)
-                }}
-              >
-                <p class="text-xs font-semibold text-muted-foreground">
-                  スコープ・Issuer を指定して再開始
-                </p>
-                <div class="grid gap-3 sm:grid-cols-2">
-                  <Field.Root>
-                    <Field.Label>要求スコープ</Field.Label>
-                    <Input
-                      name="oauthScope"
-                      placeholder="read write"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={scopeInput}
-                      readonly={starting}
-                    />
-                  </Field.Root>
-                  <Field.Root>
-                    <Field.Label>Issuer URL</Field.Label>
-                    <Input
-                      name="oauthIssuer"
-                      type="url"
-                      placeholder="https://auth.example.com"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={issuerInput}
-                      readonly={starting}
-                    />
-                  </Field.Root>
-                </div>
-                <Field.Root>
-                  <Field.Label>初期登録トークン ID</Field.Label>
-                  <Input
-                    name="initialTokenId"
-                    placeholder="保存済みクレデンシャル UUID"
-                    autocorrect="off"
-                    autocapitalize="none"
-                    spellcheck="false"
-                    bind:value={initialTokenIdInput}
-                    readonly={starting}
-                  />
-                </Field.Root>
-                <div>
-                  <Button type="submit" size="sm" variant="secondary" disabled={starting}>
-                    {starting ? '準備中…' : '指定値で OAuth を開始'}
-                  </Button>
-                </div>
-              </form>
-
-              <form
-                class="flex flex-col gap-3 border-t pt-4"
-                onsubmit={(event) => void submitPreregisteredClient(event)}
-              >
-                <p class="text-xs font-semibold text-muted-foreground">
-                  事前登録 OAuth クライアントを保存
-                </p>
-                <div class="grid gap-3 sm:grid-cols-2">
-                  <Field.Root>
-                    <Field.Label>Issuer URL</Field.Label>
-                    <Input
-                      name="clientIssuer"
-                      type="url"
-                      required
-                      placeholder="https://auth.example.com"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={clientIssuer}
-                      readonly={savingClient}
-                    />
-                  </Field.Root>
-                  <Field.Root>
-                    <Field.Label>クライアント ID</Field.Label>
-                    <Input
-                      name="clientId"
-                      required
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={clientId}
-                      readonly={savingClient}
-                    />
-                  </Field.Root>
-                  <Field.Root>
-                    <Field.Label>トークン認証方式</Field.Label>
-                    <Select.Root bind:value={clientMethod} disabled={savingClient}>
-                      <Select.Item value="none">none（公開クライアント）</Select.Item>
-                      <Select.Item value="client_secret_basic">client_secret_basic</Select.Item>
-                      <Select.Item value="client_secret_post">client_secret_post</Select.Item>
-                    </Select.Root>
-                  </Field.Root>
-                  {#if clientMethod !== 'none'}
+              <details name={authGroup} class="border-t pt-3">
+                <summary class="cursor-pointer font-semibold"
+                  >スコープ・Issuer を指定して再開始</summary
+                >
+                <form
+                  class="mt-3 flex flex-col gap-3"
+                  onsubmit={(event) => {
+                    event.preventDefault()
+                    if (activeServer) void startOAuth(activeServer.serverId)
+                  }}
+                >
+                  <div class="grid grid-cols-1 gap-3 @lg:grid-cols-2">
                     <Field.Root>
-                      <Field.Label>クライアントシークレット</Field.Label>
+                      <Field.Label>要求スコープ</Field.Label>
                       <Input
-                        name="clientSecret"
-                        type="password"
-                        autocomplete="off"
+                        name="oauthScope"
+                        placeholder="read write"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        bind:value={scopeInput}
+                        readonly={starting}
+                      />
+                    </Field.Root>
+                    <Field.Root>
+                      <Field.Label>Issuer URL</Field.Label>
+                      <Input
+                        name="oauthIssuer"
+                        type="url"
+                        placeholder="https://auth.example.com"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        bind:value={issuerInput}
+                        readonly={starting}
+                      />
+                    </Field.Root>
+                  </div>
+                  <Field.Root>
+                    <Field.Label>初期登録トークン ID</Field.Label>
+                    <Input
+                      name="initialTokenId"
+                      placeholder="保存済みクレデンシャル UUID"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      bind:value={initialTokenIdInput}
+                      readonly={starting}
+                    />
+                  </Field.Root>
+                  <div>
+                    <Button type="submit" size="sm" variant="secondary" disabled={starting}>
+                      {starting ? '準備中…' : '指定値で OAuth を開始'}
+                    </Button>
+                  </div>
+                </form>
+              </details>
+              <details name={authGroup} open={setup?.setup === 'client'} class="border-t pt-3">
+                <summary class="cursor-pointer font-semibold"
+                  >事前登録 OAuth クライアントを保存</summary
+                >
+                <form
+                  class="mt-3 flex flex-col gap-3"
+                  onsubmit={(event) => void submitPreregisteredClient(event)}
+                >
+                  <div class="grid grid-cols-1 gap-3 @lg:grid-cols-2">
+                    <Field.Root>
+                      <Field.Label>Issuer URL</Field.Label>
+                      <Input
+                        name="clientIssuer"
+                        type="url"
                         required
-                        bind:value={clientSecret}
+                        placeholder="https://auth.example.com"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        bind:value={clientIssuer}
                         readonly={savingClient}
                       />
                     </Field.Root>
-                  {/if}
-                </div>
-                <div>
-                  <Button type="submit" size="sm" variant="secondary" disabled={savingClient}>
-                    {savingClient ? '保存中…' : 'クライアントを保存して開始'}
-                  </Button>
-                </div>
-              </form>
-
-              <form
-                class="flex flex-col gap-3 border-t pt-4"
-                onsubmit={(event) => void submitInitialToken(event)}
-              >
-                <p class="text-xs font-semibold text-muted-foreground">
-                  DCR 初期登録トークンを保存
-                </p>
-                <div class="grid gap-3 sm:grid-cols-2">
+                    <Field.Root>
+                      <Field.Label>クライアント ID</Field.Label>
+                      <Input
+                        name="clientId"
+                        required
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        bind:value={clientId}
+                        readonly={savingClient}
+                      />
+                    </Field.Root>
+                    <Field.Root>
+                      <Field.Label>トークン認証方式</Field.Label>
+                      <Select.Root bind:value={clientMethod} disabled={savingClient}>
+                        <Select.Item value="none">none（公開クライアント）</Select.Item>
+                        <Select.Item value="client_secret_basic">client_secret_basic</Select.Item>
+                        <Select.Item value="client_secret_post">client_secret_post</Select.Item>
+                      </Select.Root>
+                    </Field.Root>
+                    {#if clientMethod !== 'none'}
+                      <Field.Root>
+                        <Field.Label>クライアントシークレット</Field.Label>
+                        <Input
+                          name="clientSecret"
+                          type="password"
+                          autocomplete="off"
+                          required
+                          bind:value={clientSecret}
+                          readonly={savingClient}
+                        />
+                      </Field.Root>
+                    {/if}
+                  </div>
+                  <div>
+                    <Button type="submit" size="sm" variant="secondary" disabled={savingClient}>
+                      {savingClient ? '保存中…' : 'クライアントを保存して開始'}
+                    </Button>
+                  </div>
+                </form>
+              </details>
+              <details name={authGroup} class="border-t pt-3">
+                <summary class="cursor-pointer font-semibold">DCR 初期登録トークンを保存</summary>
+                <form
+                  class="mt-3 flex flex-col gap-3"
+                  onsubmit={(event) => void submitInitialToken(event)}
+                >
+                  <div class="grid grid-cols-1 gap-3 @lg:grid-cols-2">
+                    <Field.Root>
+                      <Field.Label>Issuer URL</Field.Label>
+                      <Input
+                        name="initIssuer"
+                        type="url"
+                        required
+                        placeholder="https://auth.example.com"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        bind:value={initIssuer}
+                        readonly={savingInitialToken}
+                      />
+                    </Field.Root>
+                    <Field.Root>
+                      <Field.Label>登録エンドポイント</Field.Label>
+                      <Input
+                        name="initRegEndpoint"
+                        type="url"
+                        required
+                        placeholder="https://auth.example.com/register"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        bind:value={initRegEndpoint}
+                        readonly={savingInitialToken}
+                      />
+                    </Field.Root>
+                  </div>
                   <Field.Root>
-                    <Field.Label>Issuer URL</Field.Label>
+                    <Field.Label>初期登録トークン</Field.Label>
                     <Input
-                      name="initIssuer"
-                      type="url"
+                      name="initSecret"
+                      type="password"
+                      autocomplete="off"
                       required
-                      placeholder="https://auth.example.com"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={initIssuer}
+                      bind:value={initSecret}
                       readonly={savingInitialToken}
                     />
                   </Field.Root>
-                  <Field.Root>
-                    <Field.Label>登録エンドポイント</Field.Label>
-                    <Input
-                      name="initRegEndpoint"
-                      type="url"
-                      required
-                      placeholder="https://auth.example.com/register"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={initRegEndpoint}
-                      readonly={savingInitialToken}
-                    />
-                  </Field.Root>
-                </div>
-                <Field.Root>
-                  <Field.Label>初期登録トークン</Field.Label>
-                  <Input
-                    name="initSecret"
-                    type="password"
-                    autocomplete="off"
-                    required
-                    bind:value={initSecret}
-                    readonly={savingInitialToken}
-                  />
-                </Field.Root>
-                <div>
-                  <Button type="submit" size="sm" variant="secondary" disabled={savingInitialToken}>
-                    {savingInitialToken ? '保存中…' : '初期トークンを保存して開始'}
-                  </Button>
-                </div>
-              </form>
+                  <div>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="secondary"
+                      disabled={savingInitialToken}
+                    >
+                      {savingInitialToken ? '保存中…' : '初期トークンを保存して開始'}
+                    </Button>
+                  </div>
+                </form>
+              </details>
             {/if}
 
             {#snippet bearerForm()}
               <form
-                class="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-end"
+                class="flex flex-col gap-3 border-t pt-3 @lg:flex-row @lg:items-end"
                 onsubmit={(event) => {
                   event.preventDefault()
                   void connectWithoutOAuth('bearer')
@@ -1190,7 +1202,7 @@
       {#if activeServer && requestId && activeCredentials.length > 0 && !syncing}
         <div class="flex flex-col gap-2.5 rounded-lg border bg-muted/30 p-3.5 text-sm">
           <p class="font-semibold">既存の認証情報でツール取得を再開</p>
-          <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <div class="flex flex-col gap-2 @lg:flex-row @lg:items-end">
             <Field.Root class="flex-1">
               <Field.Label>使用する認証情報</Field.Label>
               <Select.Root bind:value={selectedAttachId} disabled={attaching}>
