@@ -157,6 +157,7 @@
       <CredentialRegistrationForm
         class="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end"
         current={providerCredential}
+        providerLabel={entry?.name ?? provider}
         disabled={registerDisabled}
         onregister={register}
       >

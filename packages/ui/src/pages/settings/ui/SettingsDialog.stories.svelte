@@ -1094,7 +1094,8 @@
   beforeEach={replacedCredential}
   parameters={at({ section: 'audit' })}
   play={async ({ canvas }) => {
-    await canvas.findByText('credential.put')
+    const table = within(await canvas.findByRole('table'))
+    await table.findByText('認証情報を登録')
     const template = credentialRows[1]
     if (!template) throw new Error('Missing credential')
     scenario.credentials = [
@@ -1342,16 +1343,17 @@
   beforeEach={data()}
   parameters={at({ section: 'audit' })}
   play={async ({ canvas }) => {
-    await canvas.findByText('config.update')
+    const table = () => within(canvas.getByRole('table'))
+    await within(await canvas.findByRole('table')).findByText('設定を更新')
     await userEvent.selectOptions(canvas.getByLabelText('操作'), 'credential.put')
-    await waitFor(() => expect(canvas.queryByText('config.update')).toBeNull())
-    await canvas.findByText('credential.put')
+    await waitFor(() => expect(table().queryByText('設定を更新')).toBeNull())
+    await table().findByText('認証情報を登録')
     await userEvent.selectOptions(canvas.getByLabelText('対象'), ids.kodama)
     await waitFor(() =>
       expect(canvas.getByText('条件に一致する監査ログはありません。')).toBeVisible(),
     )
     await userEvent.click(canvas.getByRole('button', { name: '絞り込みを解除' }))
-    await canvas.findByText('config.update')
+    await within(await canvas.findByRole('table')).findByText('設定を更新')
     await expect(canvas.getByLabelText('操作')).toHaveValue('')
     await expect(canvas.getByLabelText('対象')).toHaveValue('')
   }}
@@ -1368,7 +1370,7 @@
     const auditUrl = new URL(page.url.href)
     const more = () => canvas.findByRole('button', { name: 'さらに読み込む' })
     await userEvent.click(await more())
-    await canvas.findByText('credential.put')
+    await within(await canvas.findByRole('table')).findByText('認証情報を登録')
     const dialog = canvas.getByRole('dialog')
     const closed = new Promise((resolve) => on(dialog, 'close', resolve, { once: true }))
     page.url = new URL('/', auditUrl)
@@ -1390,12 +1392,13 @@
       forward.release()
       committed.release()
     }
-    await canvas.findByText('config.update')
-    await expect(canvas.queryByText('credential.put')).toBeNull()
-    await expect(canvas.queryByText('agent.pause')).toBeNull()
+    const table = within(await canvas.findByRole('table'))
+    await table.findByText('設定を更新')
+    await expect(table.queryByText('認証情報を登録')).toBeNull()
+    await expect(table.queryByText('一時停止')).toBeNull()
     await userEvent.click(await more())
-    await canvas.findByText('agent.pause')
-    await canvas.findByText('credential.put')
+    await table.findByText('一時停止')
+    await table.findByText('認証情報を登録')
     await expect(canvas.getAllByRole('row')).toHaveLength(5)
   }}
 >
@@ -1413,12 +1416,13 @@
     await approveReplacement(canvas, 'API キーで置き換える')
     await userEvent.click(canvas.getByRole('button', { name: '監査' }))
     await userEvent.click(await canvas.findByRole('button', { name: 'さらに読み込む' }))
-    await expect(await canvas.findByText('credential.put')).toBeVisible()
+    const table = within(await canvas.findByRole('table'))
+    await expect(await table.findByText('認証情報を登録')).toBeVisible()
     await expect(canvas.getAllByRole('row')).toHaveLength(4)
     commit()
     await waitFor(() => expect(canvas.getAllByRole('row')).toHaveLength(3))
-    await expect(canvas.getAllByRole('row')[1]).toHaveTextContent('credential.put')
-    await expect(canvas.queryByText('agent.pause')).toBeNull()
+    await expect(canvas.getAllByRole('row')[1]).toHaveTextContent('認証情報を登録')
+    await expect(table.queryByText('一時停止')).toBeNull()
     await expect(credentialChanged).toHaveBeenCalledOnce()
   }}
 >
@@ -2189,7 +2193,7 @@
     const modal = within(await canvas.findByRole('dialog', { name: 'Linear に接続' }))
     await modal.findByRole('heading', { name: '認可内容の確認' })
     await expect(modal.getByText('https://auth.linear.app')).toBeVisible()
-    await expect(modal.getByText('https://kodama.ishayato.net/oauth/mcp-client.json')).toBeVisible()
+    await expect(modal.queryByText('https://kodama.ishayato.net/oauth/mcp-client.json')).toBeNull()
     const proceed = modal.getByRole('link', { name: '認可サーバーへ進む' })
     await expect(proceed).toHaveAttribute(
       'href',

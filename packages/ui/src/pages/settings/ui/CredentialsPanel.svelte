@@ -303,6 +303,7 @@
       <CredentialRegistrationForm
         class="mt-4 grid gap-4 sm:grid-cols-[12rem_1fr_auto] sm:items-end"
         current={providerCredential}
+        providerLabel={providerName(registerProvider, providerNames)}
         disabled={registerDisabled}
         onregister={register}
       >
