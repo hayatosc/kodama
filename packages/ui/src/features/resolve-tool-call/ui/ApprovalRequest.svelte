@@ -31,12 +31,19 @@
     onresolve: (
       decision: ResolveDeferredCallRequest['decision'],
       agentPermissions?: AgentPermissions,
+      scope?: ResolveDeferredCallRequest['scope'],
     ) => void
     class?: string
   } = $props()
 
   const id = $props.id()
   const creating = $derived(call.toolName === 'create_agent')
+  let scope = $state<NonNullable<ResolveDeferredCallRequest['scope']>>('once')
+  const scopes = [
+    { value: 'once', label: '今回だけ' },
+    { value: 'session', label: 'この会話中' },
+    { value: 'always', label: '今後も許可' },
+  ] as const
   let selectedPermissions = $state<AgentPermissions>()
   const permissions = $derived(selectedPermissions ?? proposedPermissions(call.argumentsJson))
 </script>
@@ -54,7 +61,11 @@
       の実行に承認が必要です
     </span>
   </h3>
-  <p class="text-sm text-muted-foreground">{call.reason}</p>
+  {#if !call.grantTarget && !call.toolName.startsWith('mcp_')}<p
+      class="text-sm text-muted-foreground"
+    >
+      {call.reason}
+    </p>{/if}
   <pre
     {@attach focusableWhileScrolling}
     class="mono-sm m-0 max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap">{formatArguments(
@@ -84,6 +95,17 @@
         {/each}
       </RadioGroup.Root>
     {/if}
+    {#if call.grantTarget}
+      <h4 class="text-sm font-semibold" id={`${id}-scope`}>許可する範囲</h4>
+      <RadioGroup.Root aria-labelledby={`${id}-scope`} disabled={readOnly} bind:value={scope}>
+        {#each scopes as choice (choice.value)}
+          <label class="flex items-center gap-2 py-1 text-sm">
+            <RadioGroup.Item value={choice.value} />
+            {choice.label}
+          </label>
+        {/each}
+      </RadioGroup.Root>
+    {/if}
     {#if readOnly}
       <p class="text-sm text-muted-foreground">
         承認・拒否するにはエージェントを再開してください。
@@ -101,7 +123,12 @@
       <Button
         size="sm"
         disabled={readOnly}
-        onclick={() => onresolve('approve', creating ? permissions : undefined)}
+        onclick={() =>
+          onresolve(
+            'approve',
+            creating ? permissions : undefined,
+            call.grantTarget ? scope : undefined,
+          )}
       >
         承認
       </Button>

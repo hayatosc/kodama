@@ -45,36 +45,45 @@ export interface ToolCall {
   arguments: Record<string, unknown>
 }
 
-export function toolCallResponse(call: ToolCall): Response {
-  const id = `fc_${crypto.randomUUID().replaceAll('-', '')}`
-  const callId = `call_${crypto.randomUUID().replaceAll('-', '')}`
-  const args = JSON.stringify(call.arguments)
-  const item = {
-    type: 'function_call',
-    id,
-    call_id: callId,
-    name: call.name,
-    arguments: args,
-    status: 'completed',
-  }
+export function toolCallResponse(call: ToolCall, ...additional: ToolCall[]): Response {
+  const output = [call, ...additional].map((tool) => {
+    const id = `fc_${crypto.randomUUID().replaceAll('-', '')}`
+    const callId = `call_${crypto.randomUUID().replaceAll('-', '')}`
+    const args = JSON.stringify(tool.arguments)
+    return {
+      type: 'function_call',
+      id,
+      call_id: callId,
+      name: tool.name,
+      arguments: args,
+      status: 'completed',
+    }
+  })
   return stream([
     { type: 'response.created', response: { id: 'resp_tool' } },
-    {
-      type: 'response.output_item.added',
-      output_index: 0,
-      item: { ...item, arguments: '', status: 'in_progress' },
-    },
-    { type: 'response.function_call_arguments.delta', output_index: 0, item_id: id, delta: args },
-    {
-      type: 'response.function_call_arguments.done',
-      output_index: 0,
-      item_id: id,
-      arguments: args,
-    },
-    { type: 'response.output_item.done', output_index: 0, item },
+    ...output.flatMap((item, index) => [
+      {
+        type: 'response.output_item.added',
+        output_index: index,
+        item: { ...item, arguments: '', status: 'in_progress' },
+      },
+      {
+        type: 'response.function_call_arguments.delta',
+        output_index: index,
+        item_id: item.id,
+        delta: item.arguments,
+      },
+      {
+        type: 'response.function_call_arguments.done',
+        output_index: index,
+        item_id: item.id,
+        arguments: item.arguments,
+      },
+      { type: 'response.output_item.done', output_index: index, item },
+    ]),
     {
       type: 'response.completed',
-      response: { id: 'resp_tool', status: 'completed', output: [item], usage },
+      response: { id: 'resp_tool', status: 'completed', output, usage },
     },
   ])
 }

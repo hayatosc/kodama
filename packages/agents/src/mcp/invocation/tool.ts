@@ -3,7 +3,11 @@ import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import type { McpToolSelection } from '../../protocol.ts'
-import { inspectMcpSchema, validateMcpValue } from '../registration/definitions.ts'
+import {
+  declaredMcpAccess,
+  inspectMcpSchema,
+  validateMcpValue,
+} from '../registration/definitions.ts'
 import { isRecord } from '../../lib/record.ts'
 import { record } from '../../tools/web/stream.ts'
 
@@ -20,11 +24,43 @@ export function validateMcpResult({ outputSchema }: Record<string, unknown>, val
   const { content, structuredContent, isError = false } = value
   if (!Array.isArray(content) || typeof isError !== 'boolean') throw new Error('mcp_result_invalid')
   const text: string[] = []
+  const unsupportedContentTypes = new Set<string>()
   for (const block of content) {
     if (!isRecord(block) || typeof block.type !== 'string') throw new Error('mcp_result_invalid')
-    if (block.type !== 'text') continue
-    if (typeof block.text !== 'string') throw new Error('mcp_result_invalid')
-    text.push(block.text)
+    if (block.type === 'text') {
+      if (typeof block.text !== 'string') throw new Error('mcp_result_invalid')
+      text.push(block.text)
+      continue
+    }
+    if (block.type === 'resource_link') {
+      const { type, name, uri, mimeType } = block
+      if (
+        typeof name !== 'string' ||
+        typeof uri !== 'string' ||
+        !uri ||
+        (mimeType !== undefined && typeof mimeType !== 'string')
+      )
+        throw new Error('mcp_result_invalid')
+      text.push(JSON.stringify({ type, name, uri, mimeType }))
+      continue
+    }
+    if (block.type === 'resource') {
+      const resource = block.resource
+      if (
+        !isRecord(resource) ||
+        typeof resource.uri !== 'string' ||
+        !resource.uri ||
+        (resource.mimeType !== undefined && typeof resource.mimeType !== 'string')
+      )
+        throw new Error('mcp_result_invalid')
+      if (typeof resource.text === 'string' && resource.blob === undefined) {
+        text.push(resource.text)
+        continue
+      }
+      if (typeof resource.blob !== 'string' || resource.text !== undefined)
+        throw new Error('mcp_result_invalid')
+    }
+    if (unsupportedContentTypes.size < 8) unsupportedContentTypes.add(block.type.slice(0, 48))
   }
   if (outputSchema !== undefined && !isError) {
     if (structuredContent === undefined) throw new Error('mcp_result_invalid')
@@ -32,7 +68,17 @@ export function validateMcpResult({ outputSchema }: Record<string, unknown>, val
   } else if (structuredContent !== undefined && !isRecord(structuredContent)) {
     throw new Error('mcp_result_invalid')
   }
-  return { text, structuredContent, isError, unsupportedContent: text.length !== content.length }
+  const unsupportedContentCount = content.length - text.length
+  return {
+    text,
+    structuredContent,
+    isError,
+    unsupportedContent: unsupportedContentCount > 0,
+    ...(unsupportedContentCount > 0 && {
+      unsupportedContentCount,
+      unsupportedContentTypes: [...unsupportedContentTypes],
+    }),
+  }
 }
 
 export function createMcpTool(
@@ -49,7 +95,9 @@ export function createMcpTool(
     replay: 'unsafe',
     outputLimits: { maxBytes: 131_072 },
     execute: async (args, api, context) => {
-      const { text, structuredContent, isError, unsupportedContent } = await call(
+      if (selected.readOnly !== false && declaredMcpAccess(definition) === 'write')
+        throw new Error('mcp_tool_disabled')
+      const { text, structuredContent, isError, ...unsupported } = await call(
         selected,
         definition,
         args,
@@ -64,16 +112,17 @@ export function createMcpTool(
         isError,
         data: { text, structuredContent },
         truncated: false,
-        unsupportedContent,
+        ...unsupported,
       }
       let serialized = JSON.stringify(envelope)
       if (new TextEncoder().encode(serialized).length > 128_000) {
-        const preview = new TextDecoder().decode(
-          new TextEncoder().encode(text.join('\n')).slice(0, 16_000),
-        )
+        const source = text.some((part) => part.trim())
+          ? text.join('\n')
+          : JSON.stringify(structuredContent)
+        const preview = new TextDecoder().decode(new TextEncoder().encode(source).slice(0, 16_000))
         serialized = JSON.stringify({ ...envelope, data: { text: [preview] }, truncated: true })
       }
-      return { output: [{ type: 'text', text: serialized }] }
+      return { isError, output: [{ type: 'text', text: serialized }] }
     },
   })
 }

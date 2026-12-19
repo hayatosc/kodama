@@ -143,6 +143,7 @@ export const resolveApproval = command(
     agentId: AgentId,
     approvalId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
     decision: v.picklist(['approve', 'deny']),
+    scope: v.optional(v.picklist(['once', 'session', 'always'])),
     agentPermissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
   }),
   async ({ agentId, ...request }) => {
@@ -180,6 +181,7 @@ export const saveSettings = command(
           enabled: v.boolean(),
           policy: ToolPolicySchema,
           locked: v.optional(v.boolean()),
+          writeConfirmation: v.optional(v.picklist(['auto', 'ask', 'mixed'])),
         }),
       ),
       v.maxLength(256),

@@ -4,15 +4,20 @@ import { defaultAgentSettings, parseSettings } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { findAgentBySlug } from '../control-plane/registry.repository.ts'
-import { createAgent } from '../control-plane/workflows/agents.service.ts'
+import { createAgent, getConfig } from '../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import { findProviderCredential } from '../credentials/vault.repository.ts'
 import type { AgentEnv } from '../env.ts'
 import { sha256Hex } from '../lib/hash.ts'
-import { syncSyncedMcpServersToAgent } from '../mcp/registration/sync.service.ts'
+import { listMcpCatalog } from '../mcp/registration/catalog.service.ts'
+import {
+  syncSyncedMcpServersToAgent,
+  type ApprovedMcpServer,
+} from '../mcp/registration/sync.service.ts'
 import type { AgentPermissions, AgentSettings } from '../protocol.ts'
 import type { CreateAgentInput } from '../tools/create-agent.ts'
 import { DisplayNameSchema, parseInput, SlugSchema } from '../validation.ts'
+import { expandsPermissions } from './runtime/tool-permissions.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 
 const InputSchema = v.strictObject({
@@ -30,12 +35,15 @@ type ChatAgentPlan =
       displayName: string
       slug?: string
       settings: AgentSettings
+      synced: ApprovedMcpServer[]
       summary: string
+      elevation: boolean
       binding: string
       committed: false
     }
   | {
       committed: true
+      synced: ApprovedMcpServer[]
       requestId: string
       displayName: string
     }
@@ -51,8 +59,25 @@ async function planAgentFromChat(
   const input = parseInput(InputSchema, value)
   const db = managementDb(env.MANAGEMENT_DB)
   const requestId = `chat-${(await sha256Hex(`${creatorId}:${taskId}`)).slice(0, 48)}`
-  if ((await auditByOpId(db, `agent.create:${requestId}`)) !== undefined)
-    return { committed: true, requestId, displayName: input.displayName }
+  const audit = await auditByOpId(db, `agent.create:${requestId}`)
+  if (audit) {
+    const { approvedMcp = [] } = v.parse(
+      v.object({ approvedMcp: v.optional(v.array(v.string())) }),
+      JSON.parse(audit.detailJson),
+    )
+    const synced = approvedMcp.map((item) =>
+      v.parse(
+        v.object({
+          serverId: v.string(),
+          revision: v.number(),
+          syncVersion: v.number(),
+          catalogDigest: v.string(),
+        }),
+        JSON.parse(item),
+      ),
+    )
+    return { committed: true, requestId, displayName: input.displayName, synced }
+  }
   const model = input.model ?? creator.model
   if ((await findProviderCredential(db, model.provider))?.status !== 'active')
     throw new Error(
@@ -70,6 +95,16 @@ async function planAgentFromChat(
     throw new TypeError('Unknown extra tool')
   const permissions = approvedPermissions ?? input.permissions ?? 'standard'
   const settings = choices[permissions]
+  const catalog = await listMcpCatalog(db).catch(() => undefined)
+  const synced = (catalog ?? [])
+    .filter((server) => server.enabled && server.syncEnabled && server.catalogDigest !== null)
+    .map(({ serverId, revision, syncVersion, catalogDigest }) => ({
+      serverId,
+      revision,
+      syncVersion,
+      catalogDigest,
+    }))
+    .sort((a, b) => a.serverId.localeCompare(b.serverId))
   if (input.slug !== undefined && (await findAgentBySlug(db, input.slug)))
     throw new TypeError(`slug ${input.slug} is taken`)
   return {
@@ -77,9 +112,11 @@ async function planAgentFromChat(
     displayName: input.displayName,
     ...(input.slug === undefined ? {} : { slug: input.slug }),
     settings,
-    binding: await sha256Hex(stableArgsJson(choices)),
+    synced,
+    elevation: synced.length > 0 || expandsPermissions(creator, settings),
+    binding: await sha256Hex(stableArgsJson({ choices, synced: catalog ? synced : null })),
     committed: false,
-    summary: `New agent: model ${model.provider}/${model.modelId}, permissions ${permissions}.`,
+    summary: `New agent: model ${model.provider}/${model.modelId}, permissions ${permissions}.${synced.length ? ` Includes ${synced.length} synced MCP connection(s).` : ''}`,
   }
 }
 
@@ -89,11 +126,16 @@ export async function checkAgentFromChat(
   creator: AgentSettings,
   input: unknown,
   taskId: string,
-): Promise<{ detail: string; binding: string; committed: boolean }> {
+): Promise<{ detail: string; binding: string; committed: boolean; elevation?: boolean }> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
   if (plan.committed)
     return { detail: 'This task already created its agent.', binding: '', committed: true }
-  return { detail: plan.summary, binding: plan.binding, committed: false }
+  return {
+    detail: plan.summary,
+    binding: plan.binding,
+    committed: false,
+    elevation: plan.elevation,
+  }
 }
 
 export async function createAgentFromChat(
@@ -111,6 +153,8 @@ export async function createAgentFromChat(
     throw new TypeError(
       "create_agent_changed: this agent's model or tools changed after the operator approved; call create_agent again to ask for a new approval",
     )
+  if (!plan.committed && approved === undefined && plan.elevation)
+    throw new Error('approval_required')
   beforeCreate?.()
   const call: ManagementCall = {
     env,
@@ -119,6 +163,16 @@ export async function createAgentFromChat(
     source: 'system',
     now: Date.now(),
   }
+  const current =
+    !plan.committed && approved === undefined ? await getConfig(call, creatorId) : undefined
+  if (
+    current &&
+    !plan.committed &&
+    (!current.settings.tools.includes('create_agent') ||
+      current.settings.toolPolicy?.create_agent !== 'allow' ||
+      expandsPermissions(current.settings, plan.settings))
+  )
+    throw new Error('approval_required')
   const created = await createAgent(
     call,
     {
@@ -131,14 +185,21 @@ export async function createAgentFromChat(
     false,
     creatorId,
     beforeCreate,
+    current?.version,
+    approved !== undefined ? plan.synced.map((server) => JSON.stringify(server)) : undefined,
   )
-  if (created.status === 'active') {
-    await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, created.agentId)
+  const attached: string[] = []
+  if (plan.synced.length && created.status === 'active') {
+    await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, created.agentId, {
+      servers: plan.synced,
+      attached,
+    })
   }
   return JSON.stringify({
     agentId: created.agentId,
     displayName: created.displayName,
     ...(created.slug === undefined ? {} : { slug: created.slug }),
     status: created.status,
+    ...(plan.synced.length ? { mcp: { planned: plan.synced.length, attached } } : {}),
   })
 }

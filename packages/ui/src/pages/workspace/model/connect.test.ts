@@ -253,6 +253,64 @@ describe('settings', () => {
     expect(restored.toolPolicy).toEqual(base.toolPolicy)
   })
 
+  it('overwrites concurrent MCP confirmation edits only while writes are still eligible', () => {
+    const pane = (writeConfirmation: 'mixed' | 'ask' | 'auto' | undefined) => ({
+      ...settings.model,
+      tools: [
+        {
+          name: 'mcp:s',
+          description: 'GitHub',
+          enabled: true,
+          external: true,
+          policy: 'allow' as const,
+          writeConfirmation,
+        },
+      ],
+    })
+    const base = pane('mixed')
+    const draft = pane('ask')
+    expect(rebaseEdit(base, draft, pane('auto'))).toEqual(draft)
+    expect(rebaseEdit(base, base, pane('auto'))).toEqual(pane('auto'))
+    expect(rebaseEdit(base, draft, pane(undefined))).toEqual(pane(undefined))
+  })
+
+  it('switches legacy asks to auto only for writable, non-denied tools on the selected server', () => {
+    const selected = {
+      serverId: 's',
+      serverRevision: 1,
+      credentialId: 'c',
+      digest: 'd',
+      readOnly: false,
+    }
+    const base = {
+      ...settings,
+      mcp: [
+        { ...selected, toolId: 'write', modelName: 'mcp_write' },
+        { ...selected, toolId: 'read', modelName: 'mcp_read', readOnly: true },
+        { ...selected, toolId: 'denied', modelName: 'mcp_denied' },
+        { ...selected, toolId: 'other', modelName: 'mcp_other', serverId: 'b' },
+      ],
+      toolPolicy: {
+        mcp_write: 'ask',
+        mcp_read: 'ask',
+        mcp_denied: 'deny',
+        mcp_other: 'ask',
+      } as const,
+    }
+    const servers = [{ serverId: 's', name: 'GitHub' }]
+    const rows = toolRows(catalog, base, servers)
+    expect(rows.find((row) => row.external)?.writeConfirmation).toBe('ask')
+    const edit = editOf(
+      base,
+      rows.map((row) => (row.external ? { ...row, writeConfirmation: 'auto' as const } : row)),
+    )
+    expect(sameEdit(edit, editOf(base, rows))).toBe(false)
+    const next = applyEdit(base, edit)
+    expect(next.toolPolicy).toEqual({ ...base.toolPolicy, mcp_write: 'auto' })
+    expect(sameEdit(edit, editOf(next, toolRows(catalog, next, servers)))).toBe(true)
+    expect(applyEdit(next, editOf(next, rows)).toolPolicy).toEqual(base.toolPolicy)
+  })
+
   it('keeps a model draft on newly assigned rows and does not restore a removed MCP policy', () => {
     const selection = {
       serverId: 's',

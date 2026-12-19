@@ -3,8 +3,9 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { holdStatus, newAgentId, updateSettings } from '../../testing/management.ts'
+import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
-import { pendingChatSteps, recentChatSteps } from '../local-db/chat.repository.ts'
+import { claimChatBatch, pendingChatSteps, recentChatSteps } from '../local-db/chat.repository.ts'
 import { alarmAt, setAlarm } from './alarms.ts'
 import { archiveChatBatch, chatRecorder } from './chat-archive.ts'
 
@@ -45,6 +46,45 @@ async function messages(id: string) {
   return rows
 }
 
+it('recovers private bodies after a legacy exporter advances the event cursor', async () => {
+  const id = await newAgentId()
+  await runInDurableObject(env.AGENTS.getByName(id), async (_, { storage }) => {
+    chatRecorder(storage, env)(
+      [],
+      { message: 'chat.mcp', taskId: 1 },
+      { role: 'mcp', name: 'read', arguments: {}, result: 'preserved' },
+    )
+    const batch = claimChatBatch(storage)
+    expect(batch?.speech).toEqual([])
+    storage.kv.put('kodama:chat-cursor', { last: 1, archived: 1 })
+    storage.kv.delete('kodama:chat-step:0000000000000001')
+    expect(pendingChatSteps(storage)).toBe(1)
+    await archiveChatBatch(storage, env.ARCHIVE, id)
+    expect(pendingChatSteps(storage)).toBe(0)
+  })
+  expect(await messages(id)).toEqual([expect.objectContaining({ seq: 1, result: 'preserved' })])
+})
+
+it('retains the claimed payload when another exporter acknowledges it during R2 verification', async () => {
+  const id = await newAgentId()
+  await runInDurableObject(env.AGENTS.getByName(id), async (_, { storage }) => {
+    chatRecorder(storage, env)(
+      [],
+      { message: 'chat.mcp', taskId: 1 },
+      { role: 'mcp', name: 'read', arguments: {}, result: 'saved' },
+    )
+    const get = env.ARCHIVE.get.bind(env.ARCHIVE)
+    using verification = vi.spyOn(env.ARCHIVE, 'get').mockImplementationOnce(async (key) => {
+      await archiveChatBatch(storage, env.ARCHIVE, id)
+      expect(pendingChatSteps(storage)).toBe(0)
+      return get(key)
+    })
+    await archiveChatBatch(storage, env.ARCHIVE, id)
+    expect(verification).toHaveBeenCalledTimes(4)
+  })
+  expect(await messages(id)).toEqual([expect.objectContaining({ role: 'mcp', result: 'saved' })])
+})
+
 it('keeps speech off diagnostic surfaces and retries a failed message write without duplicating a replay', async () => {
   const id = await newAgentId()
   using log = vi.spyOn(console, 'info').mockImplementation(() => {})
@@ -73,6 +113,7 @@ it('keeps speech off diagnostic surfaces and retries a failed message write with
   await runInDurableObject(stub, async (_, { storage }) => {
     await archiveChatBatch(storage, env.ARCHIVE, id)
     expect(Array.from(storage.kv.list({ prefix: 'kodama:chat-text:' }))).toEqual([])
+    expect(Array.from(storage.kv.list({ prefix: 'kodama:chat-part:' }))).toEqual([])
   })
   const { events } = await readArchive(id)
   expect(events).toContainEqual(expect.objectContaining({ seq: 1, message: 'chat.admitted' }))
@@ -86,6 +127,11 @@ it('keeps speech off diagnostic surfaces and retries a failed message write with
       truncated: false,
     }),
     expect.objectContaining({
+      role: 'context',
+      submissionIds: [submission],
+      context: expect.objectContaining({ messages: expect.any(Array) }),
+    }),
+    expect.objectContaining({
       agentId: id,
       submissionIds: [submission],
       role: 'assistant',
@@ -94,6 +140,46 @@ it('keeps speech off diagnostic surfaces and retries a failed message write with
     }),
   ])
   expect(JSON.stringify(log.mock.calls)).not.toMatch(/private prompt|Hello from Kodama/)
+})
+
+it('archives model inputs, tool calls and committed results without putting their bodies in diagnostics', async () => {
+  const id = await newAgentId()
+  await updateSettings(id, {
+    systemPrompt: 'private instructions',
+    tools: ['create_artifact'],
+    toolPolicy: { create_artifact: 'allow' },
+  })
+  const call = {
+    name: 'create_artifact',
+    arguments: { filename: 'private.txt', content: 'private file' },
+  }
+  vi.mocked(fetch)
+    .mockImplementationOnce(async () => toolCallResponse(call))
+    .mockImplementationOnce(async () => textResponse('Saved'))
+  await send(id, 'private-tool')
+  await runInDurableObject(env.AGENTS.getByName(id), async (_, { storage }) => {
+    await archiveChatBatch(storage, env.ARCHIVE, id)
+  })
+  const rows = await messages(id)
+  expect(rows).toContainEqual(
+    expect.objectContaining({ role: 'assistant', toolCalls: [expect.objectContaining(call)] }),
+  )
+  expect(rows).toContainEqual(
+    expect.objectContaining({
+      role: 'tool',
+      result: expect.objectContaining({ toolName: call.name, isError: false }),
+    }),
+  )
+  const inputs = rows.filter(
+    (row) => typeof row === 'object' && row !== null && 'role' in row && row.role === 'context',
+  )
+  expect(inputs).toHaveLength(2)
+  expect(JSON.stringify(inputs[0])).toContain('private instructions')
+  expect(JSON.stringify(inputs[0])).toContain(call.name)
+  expect(JSON.stringify(inputs[1])).toContain('artifactId')
+  expect(JSON.stringify(await readArchive(id))).not.toMatch(
+    /private instructions|private.txt|private file|artifactId/,
+  )
 })
 
 it('archives the original peer speech for a fresh background input', async () => {
@@ -130,7 +216,7 @@ it('splits text-heavy batches without losing peer messages or breaking a Unicode
       record(
         first.submissionIds,
         { message: 'chat.admitted', actorKind: 'agent', replay: false, durationMs: 0 },
-        { role: 'peer', text: i === 15 ? 'a'.repeat(65_535) + '🐦' : `peer-${i}` },
+        { role: 'peer', text: i === 15 ? 'a'.repeat(1_048_575) + '🐦' : `peer-${i}` },
       )
     }
     await archiveChatBatch(storage, env.ARCHIVE, id)
@@ -139,8 +225,12 @@ it('splits text-heavy batches without losing peer messages or breaking a Unicode
     expect(pendingChatSteps(storage)).toBe(0)
   })
   const rows = await messages(id)
-  expect(rows).toHaveLength(18)
-  expect(rows.at(-1)).toMatchObject({ role: 'peer', truncated: true, text: 'a'.repeat(65_535) })
+  expect(rows).toHaveLength(19)
+  expect(rows.at(-1)).toMatchObject({
+    role: 'peer',
+    truncated: false,
+    text: 'a'.repeat(1_048_575) + '🐦',
+  })
 })
 
 it('archives via the alarm after eviction, using each event’s original version and submission', async () => {

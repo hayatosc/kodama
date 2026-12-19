@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../../../../packages/agents"
 cf=./node_modules/.bin/cf
 bucket=kodama-archive
 usage() {
-  printf '%s\n' 'trace.sh events agents|ui FROM_MS TO_MS' 'trace.sh index AGENT_ID [AFTER_FILENAME]' 'trace.sh steps AGENT_ID FILENAME [SUBMISSION]' 'trace.sh messages AGENT_ID FILENAME SUBMISSION' >&2
+  printf '%s\n' 'trace.sh events agents|ui FROM_MS TO_MS' 'trace.sh index|payload-index AGENT_ID [AFTER_FILENAME]' 'trace.sh steps AGENT_ID FILENAME [SUBMISSION]' 'trace.sh messages AGENT_ID FILENAME SUBMISSION' 'trace.sh payload AGENT_ID FILENAME SUBMISSION SEQ' >&2
   exit 2
 }
 
@@ -28,8 +28,9 @@ fi
 
 [[ $# -ge 2 && $2 =~ ^[A-Za-z0-9_-]{1,64}$ ]] || usage
 prefix="archive/$2/diagnostics/v1/"
-filename='^[0-9]{16}-[0-9]+\.jsonl\.gz$'
-if [[ $1 == index ]]; then
+filename='^[0-9]{16}-[0-9]+(-payload)?\.jsonl\.gz$'
+if [[ $1 == index || $1 == payload-index ]]; then
+  if [[ $1 == payload-index ]]; then prefix="archive/$2/messages/v1/"; fi
   args=()
   if [[ $# == 3 && $3 =~ $filename ]]; then
     args=(--start-after "$prefix$3")
@@ -41,12 +42,16 @@ if [[ $1 == index ]]; then
   exit
 fi
 
-[[ $# -ge 3 && $# -le 4 && $3 =~ $filename && ${4:-0} =~ ^(0|[1-9][0-9]*)$ ]] || usage
+[[ $# -ge 3 && $# -le 5 && $3 =~ $filename && ${4:-0} =~ ^(0|[1-9][0-9]*)$ ]] || usage
 case $1 in
-  steps) ;;
+  steps) [[ $# -le 4 ]] || usage ;;
+  payload) [[ $# == 5 && $5 =~ ^[1-9][0-9]*$ ]] || usage; prefix="archive/$2/messages/v1/" ;;
   messages) [[ $# == 4 ]] || usage; prefix="archive/$2/messages/v1/" ;;
   *) usage ;;
 esac
 "$cf" r2 objects get "$prefix$3" --bucket-name "$bucket" | gzip -dc |
-  jq -c --arg agent "$2" --argjson submission "${4-null}" '
-    select(.agentId == $agent and ($submission == null or (.submissionIds | index($submission) != null)))'
+  jq -c --arg mode "$1" --arg agent "$2" --argjson submission "${4-null}" --argjson seq "${5-null}" '
+    select(.agentId == $agent and ($submission == null or ($submission == 0 and .submissionIds == []) or (.submissionIds | index($submission) != null))) |
+    if $mode == "payload" then select(.seq == $seq)
+    elif $mode == "messages" then select(.text != null and .text != "") | del(.toolCalls)
+    else . end'

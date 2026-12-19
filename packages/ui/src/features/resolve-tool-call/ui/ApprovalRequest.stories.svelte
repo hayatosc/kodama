@@ -24,7 +24,7 @@
     title: 'Kodama/ApprovalRequest',
     component: ApprovalRequest,
     tags: ['autodocs'],
-    args: { call: pendingApproval, onresolve: noop },
+    args: { call: { ...pendingApproval, grantTarget: pendingApproval.toolName }, onresolve: noop },
     parameters: {
       docs: {
         description: {
@@ -41,6 +41,22 @@
 </script>
 
 <Story name="Default" />
+
+<Story
+  name="GitHub"
+  args={{
+    toolLabel: 'GitHub · プルリクエストをマージ',
+    call: {
+      ...pendingApproval,
+      toolName: 'mcp_github_merge_pull_request',
+      argumentsJson: JSON.stringify({
+        owner: 'example',
+        repo: 'docs',
+        pullNumber: 42,
+      }),
+    },
+  }}
+/>
 
 <Story
   name="Resolved"

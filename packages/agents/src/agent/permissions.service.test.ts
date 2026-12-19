@@ -1,4 +1,4 @@
-import { runInDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { createAgentModels } from '../control-plane/models.ts'
@@ -144,11 +144,14 @@ describe('tool permissions and deferred approvals', () => {
     expect(classifyToolRisk('send_outbox', { summary: 'alert' })).toBe('low')
     expect(classifyToolRisk('skill_read', { name: 'ops' })).toBe('low')
 
-    expect(classifyToolRisk('execute_code', { code: '1+1' })).toBe('high')
-    expect(classifyToolRisk('create_artifact', { filename: 'a.txt', content: 'hi' })).toBe('high')
+    expect(classifyToolRisk('execute_code', { code: '1+1' })).toBe('low')
+    expect(classifyToolRisk('create_artifact', { filename: 'a.txt', content: 'hi' })).toBe('low')
     expect(classifyToolRisk('delete_artifact', { artifactId: '1' })).toBe('high')
-    expect(classifyToolRisk('contact_agent', { target: 'peer', message: 'hi' })).toBe('high')
-    expect(classifyToolRisk('schedule_task', { intervalSeconds: 60 })).toBe('high')
+    expect(classifyToolRisk('contact_agent', { target: 'peer', message: 'hi' })).toBe('low')
+    for (const name of ['schedule_task', 'update_scheduled_task', 'cancel_scheduled_task'])
+      expect(classifyToolRisk(name, {})).toBe('low')
+    for (const name of ['create_agent', 'mcp_registration'])
+      expect(classifyToolRisk(name, {})).toBe('high')
 
     expect(classifyToolRisk('mcp_aaa_bbb', {}, true)).toBe('low')
     expect(classifyToolRisk('mcp_aaa_bbb', {}, false)).toBe('high')
@@ -171,27 +174,18 @@ describe('tool permissions and deferred approvals', () => {
       toolPolicy: { create_artifact: 'ask' },
     })
 
-    let observedDeferredOutput = ''
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () =>
-        toolCallResponse({
-          name: 'create_artifact',
-          arguments: { filename: 'note.txt', content: 'approved payload' },
-        }),
-      )
-      .mockImplementationOnce(async (_input, init) => {
-        observedDeferredOutput = requestBody(init)
-        return textResponse('Waiting for operator approval on create_artifact.')
-      })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'create_artifact',
+        arguments: { filename: 'note.txt', content: 'approved payload' },
+      }),
+    )
 
     await exports.default.sendMessage(id, {
       requestId: 'req-create',
       content: 'Save note.txt with approved payload.',
     })
     await waitForAnswer(id, 'req-create')
-
-    expect(observedDeferredOutput).toContain('\\"status\\":\\"deferred\\"')
-    expect(observedDeferredOutput).toContain('\\"toolName\\":\\"create_artifact\\"')
 
     using initialArtifacts = await exports.default.listArtifacts(id, {})
     expect(initialArtifacts).toHaveLength(0)
@@ -203,6 +197,7 @@ describe('tool permissions and deferred approvals', () => {
     expect(pending.state).toBe('pending')
     expect(pending.toolName).toBe('create_artifact')
     using report = await exports.default.diagnostics(id)
+    expect(report.events.filter((step) => step.message === 'chat.model.started')).toHaveLength(1)
     expect(report.submissions).toMatchObject([
       { status: 'done', pendingApprovals: 1, failureSeqs: [] },
     ])
@@ -273,14 +268,12 @@ describe('tool permissions and deferred approvals', () => {
     const afterList = await exports.default.deferredCalls(id)
     expect(afterList[0]?.state).toBe('consumed')
 
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () =>
-        toolCallResponse({
-          name: 'create_artifact',
-          arguments: { filename: 'note.txt', content: 'approved payload' },
-        }),
-      )
-      .mockImplementationOnce(async () => textResponse('Needs new approval.'))
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'create_artifact',
+        arguments: { filename: 'note.txt', content: 'approved payload' },
+      }),
+    )
 
     await exports.default.sendMessage(id, {
       requestId: 'req-second-call',
@@ -295,17 +288,14 @@ describe('tool permissions and deferred approvals', () => {
     async (change) => {
       const id = await newAgentId()
       await updateSettings(id, { tools: ['schedule_task'], toolPolicy: { schedule_task: 'ask' } })
-      const turn = (instruction: string, answer: string) =>
-        vi
-          .mocked(fetch)
-          .mockImplementationOnce(async () =>
-            toolCallResponse({
-              name: 'schedule_task',
-              arguments: { instruction, schedule: { kind: 'interval', every_seconds: 3600 } },
-            }),
-          )
-          .mockImplementationOnce(async () => textResponse(answer))
-      turn('Check status', 'Waiting')
+      const turn = (instruction: string) =>
+        vi.mocked(fetch).mockImplementationOnce(async () =>
+          toolCallResponse({
+            name: 'schedule_task',
+            arguments: { instruction, schedule: { kind: 'interval', every_seconds: 3600 } },
+          }),
+        )
+      turn('Check status')
       await exports.default.sendMessage(id, {
         requestId: 'start',
         content: 'Schedule a status check',
@@ -324,9 +314,18 @@ describe('tool permissions and deferred approvals', () => {
       })
       if (change === 'settings')
         await updateSettings(id, { toolPolicy: { schedule_task: 'allow' } })
-      turn(change === 'arguments' ? 'Changed instruction' : 'Check status', 'Resume complete')
+      turn(change === 'arguments' ? 'Changed instruction' : 'Check status')
+      const executes = change === 'unchanged' || change === 'pruned'
+      if (executes)
+        vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Resume complete'))
       await wakeInbox(id)
-      await waitForAssistantText(id, 'Resume complete')
+      if (executes) await waitForAssistantText(id, 'Resume complete')
+      else
+        await expect
+          .poll(async () =>
+            (await exports.default.deferredCalls(id)).some((row) => row.state === 'pending'),
+          )
+          .toBe(true)
       const tasks = (await exports.default.scheduledTasks(id)).tasks
       const approvals = await exports.default.deferredCalls(id)
       if (change === 'unchanged' || change === 'pruned') {
@@ -360,9 +359,11 @@ describe('tool permissions and deferred approvals', () => {
       let calls = 0
       vi.mocked(fetch).mockImplementation(async (_, init) => {
         const body = requestBody(init)
-        if (++calls === 1) return toolCallResponse(call)
-        if (calls === 2 && request === 'unrelated') return textResponse('Waiting')
-        if (calls === (request === 'unrelated' ? 3 : 2)) {
+        if (++calls === 1)
+          return request === 'unrelated'
+            ? toolCallResponse(call)
+            : toolCallResponse(call, { name: 'current_time', arguments: {} })
+        if (calls === 2) {
           started.resolve()
           await release.promise
           return toolCallResponse({ name: 'current_time', arguments: {} })
@@ -373,7 +374,7 @@ describe('tool permissions and deferred approvals', () => {
         if (request === 'additional' && calls === 4) expect(body).toContain('Next question')
         if (
           body.includes('Operator approved deferred tool call') &&
-          calls === (request === 'unrelated' ? 5 : request === 'additional' ? 4 : 3)
+          calls === (request === 'unrelated' || request === 'additional' ? 4 : 3)
         )
           return toolCallResponse(call)
         return textResponse('Done')
@@ -471,15 +472,16 @@ describe('tool permissions and deferred approvals', () => {
     })
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
-    const save = () =>
-      toolCallResponse({
-        name: 'create_artifact',
-        arguments: { filename: 'approved.txt', content: 'approved' },
-      })
+    const save = {
+      name: 'create_artifact',
+      arguments: { filename: 'approved.txt', content: 'approved' },
+    }
     let retry = ''
     let result = ''
     vi.mocked(fetch)
-      .mockImplementationOnce(async () => save())
+      .mockImplementationOnce(async () =>
+        toolCallResponse(save, { name: 'current_time', arguments: {} }),
+      )
       .mockImplementationOnce(async () => {
         started.resolve()
         await release.promise
@@ -487,7 +489,7 @@ describe('tool permissions and deferred approvals', () => {
       })
       .mockImplementationOnce(async (_, init) => {
         retry = requestBody(init)
-        return save()
+        return toolCallResponse(save)
       })
       .mockImplementationOnce(async () =>
         toolCallResponse({
@@ -544,7 +546,7 @@ describe('tool permissions and deferred approvals', () => {
         arguments: { task_id: task.taskId, action: 'pause' },
       })
     }
-    const approve = async (tool: string, answer: string) => {
+    const approve = async (tool: string) => {
       const pending = (await exports.default.deferredCalls(id)).find(
         (row) => row.state === 'pending' && row.toolName === tool,
       )
@@ -554,14 +556,12 @@ describe('tool permissions and deferred approvals', () => {
         decision: 'approve',
       })
       await wakeInbox(id)
-      await waitForAssistantText(id, answer)
     }
     vi.mocked(fetch)
       .mockImplementationOnce(async () => create())
-      .mockImplementationOnce(async () => textResponse('Waiting for creation'))
       .mockImplementationOnce(async () => create())
       .mockImplementationOnce(pause)
-      .mockImplementationOnce(async () => textResponse('Waiting for pause'))
+
       .mockImplementationOnce(pause)
       .mockImplementationOnce(async () => textResponse('Pause attempted'))
     await exports.default.sendMessage(id, {
@@ -569,9 +569,11 @@ describe('tool permissions and deferred approvals', () => {
       content: 'Create then pause a schedule',
     })
     await waitForAnswer(id, 'chain')
-    await approve('schedule_task', 'Waiting for pause')
+    await approve('schedule_task')
+    await expect.poll(async () => (await exports.default.deferredCalls(id)).length).toBe(2)
     expect((await exports.default.scheduledTasks(id)).tasks[0]?.state).toBe('active')
-    await approve('update_scheduled_task', 'Pause attempted')
+    await approve('update_scheduled_task')
+    await waitForAssistantText(id, 'Pause attempted')
     expect((await exports.default.scheduledTasks(id)).tasks[0]?.state).toBe('paused')
     expect((await exports.default.deferredCalls(id)).map((row) => row.state)).toEqual([
       'consumed',
@@ -636,7 +638,7 @@ describe('tool permissions and deferred approvals', () => {
         .mocked(fetch)
         .mockImplementationOnce(async () => toolCallResponse(call))
         .mockImplementationOnce(async () => textResponse(answer))
-    turn()
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
     await exports.default.sendMessage(id, { requestId: 'ask', content: 'Set a timer' })
     await waitForAnswer(id, 'ask')
     const [row] = await exports.default.deferredCalls(id)
@@ -687,14 +689,13 @@ describe('tool permissions and deferred approvals', () => {
         tools: ['create_artifact'],
         toolPolicy: { create_artifact: 'ask' },
       })
-      vi.mocked(fetch)
-        .mockImplementationOnce(async () =>
-          toolCallResponse({
-            name: 'create_artifact',
-            arguments: { filename: 'audit.txt', content: 'result' },
-          }),
-        )
-        .mockImplementationOnce(async () => textResponse('Awaiting audit approval.'))
+      vi.mocked(fetch).mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'create_artifact',
+          arguments: { filename: 'audit.txt', content: 'result' },
+        }),
+      )
+
       await exports.default.ingestEvent(id, {
         requestId: 'audit',
         source: 'webhook',
@@ -722,7 +723,7 @@ describe('tool permissions and deferred approvals', () => {
         expect(summaries).toHaveLength(1)
         expect(summaries[0]).toContain('owner-codename')
         expect(summaries[0]).not.toContain('Isolated audit request')
-        expect(requests.at(-1)).not.toContain('Awaiting audit approval.')
+        expect(requests.at(-1)).not.toContain('audit.txt')
       }
       let body = ''
       vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
@@ -733,7 +734,7 @@ describe('tool permissions and deferred approvals', () => {
       await wakeInbox(id)
       await waitForAssistantText(id, 'Audit decision received.')
       expect(body).toContain('Isolated audit request')
-      expect(body).toContain('Awaiting audit approval.')
+      expect(body).toContain('audit.txt')
       expect(body).not.toContain('Private owner message')
       expect(body).not.toContain('owner-codename')
       expect(body).not.toContain('kodamaScope')
@@ -749,14 +750,12 @@ describe('tool permissions and deferred approvals', () => {
       toolPolicy: { create_artifact: 'ask' },
     })
 
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () =>
-        toolCallResponse({
-          name: 'create_artifact',
-          arguments: { filename: 'denied.txt', content: 'secret' },
-        }),
-      )
-      .mockImplementationOnce(async () => textResponse('Queued approval.'))
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'create_artifact',
+        arguments: { filename: 'denied.txt', content: 'secret' },
+      }),
+    )
 
     await exports.default.sendMessage(id, {
       requestId: 'req-deny',
@@ -810,6 +809,85 @@ describe('tool permissions and deferred approvals', () => {
     })
   })
 
+  it('prevents peers from using the receiver’s tools even with explicit allow', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, {
+      tools: ['create_artifact'],
+      toolPolicy: { create_artifact: 'allow' },
+    })
+    vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Private owner response'))
+    await exports.default.sendMessage(id, {
+      requestId: 'private',
+      content: 'Private owner request',
+    })
+    await waitForAnswer(id, 'private')
+    let result = ''
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'create_artifact',
+          arguments: { filename: 'peer.txt', content: 'note' },
+        }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        result = requestBody(init)
+        return textResponse('Cannot write.')
+      })
+    await env.AGENTS.getByName(uuidv7()).sendTo(id, { requestId: 'peer', content: 'Write a note' })
+    await waitForAnswer(id, 'peer')
+    expect(result).toContain('peer_tool_restricted')
+    expect(result).not.toContain('Private owner')
+    using files = await exports.default.listArtifacts(id, {})
+    expect(files).toHaveLength(0)
+  })
+
+  it.each(['session', 'always'] as const)(
+    'reuses %s approval only for direct owner calls until its boundary',
+    async (scope) => {
+      const id = await newAgentId()
+      await updateSettings(id, {
+        tools: ['create_artifact'],
+        toolPolicy: { create_artifact: 'ask' },
+      })
+      const call = (filename: string) =>
+        toolCallResponse({ name: 'create_artifact', arguments: { filename, content: 'note' } })
+      vi.mocked(fetch).mockImplementationOnce(async () => call('first.txt'))
+      await exports.default.sendMessage(id, { requestId: 'first', content: 'Save first' })
+      await waitForAnswer(id, 'first')
+      const [pending] = await exports.default.deferredCalls(id)
+      if (!pending) throw new Error('Missing call')
+      expect(pending.grantTarget).toBe('create_artifact')
+      const request = { approvalId: pending.approvalId, decision: 'approve' as const, scope }
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () => call('first.txt'))
+        .mockImplementationOnce(async () => textResponse('Saved first note.'))
+      await exports.default.resolveDeferredCall(id, request)
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Saved first note.')
+      await runInDurableObject(env.AGENTS.getByName(id), async (agent) => {
+        await expect(agent.resolveDeferredCall({ ...request, scope: 'once' })).rejects.toThrow(
+          'approval_scope_conflict',
+        )
+      })
+      await evictDurableObject(env.AGENTS.getByName(id))
+      for (const name of ['second', 'third']) {
+        vi.mocked(fetch).mockImplementationOnce(async () => call(`${name}.txt`))
+        if (name === 'second' || scope === 'always')
+          vi.mocked(fetch).mockImplementationOnce(async () => textResponse(`Saved ${name}.`))
+        using receipt = await exports.default.sendMessage(id, {
+          requestId: name,
+          content: `Save ${name}`,
+          sessionMode: name === 'third' ? 'new' : 'resume',
+        })
+        expect(receipt.sessionReset).toBe(name === 'third' ? true : undefined)
+        await waitForAnswer(id, name)
+        using files = await exports.default.listArtifacts(id, {})
+        expect(files).toHaveLength(name === 'third' && scope === 'always' ? 3 : 2)
+      }
+      expect(await exports.default.deferredCalls(id)).toHaveLength(scope === 'session' ? 2 : 1)
+    },
+  )
+
   it('auto mode runs low-risk tools automatically while deferring high-risk tools', async () => {
     const id = await newAgentId()
     await updateSettings(id, {
@@ -819,16 +897,12 @@ describe('tool permissions and deferred approvals', () => {
     })
 
     let timeOutput = ''
-    let deleteOutput = ''
+
     vi.mocked(fetch)
       .mockImplementationOnce(async () => toolCallResponse({ name: 'current_time', arguments: {} }))
       .mockImplementationOnce(async (_input, init) => {
         timeOutput = requestBody(init)
         return toolCallResponse({ name: 'delete_artifact', arguments: { artifactId: 'missing-1' } })
-      })
-      .mockImplementationOnce(async (_input, init) => {
-        deleteOutput = requestBody(init)
-        return textResponse('Checked time and deferred deletion.')
       })
 
     await exports.default.sendMessage(id, {
@@ -838,12 +912,24 @@ describe('tool permissions and deferred approvals', () => {
     await waitForAnswer(id, 'req-auto')
 
     expect(timeOutput).not.toContain('\\"status\\":\\"deferred\\"')
-    expect(deleteOutput).toContain('\\"status\\":\\"deferred\\"')
-    expect(deleteOutput).toContain('\\"toolName\\":\\"delete_artifact\\"')
+    using report = await exports.default.diagnostics(id)
+    expect(report.events.filter((step) => step.message === 'chat.model.started')).toHaveLength(2)
 
     const calls = await exports.default.deferredCalls(id)
     expect(calls).toHaveLength(1)
     expect(calls[0]?.toolName).toBe('delete_artifact')
+    const [deletion] = calls
+    if (!deletion) throw new Error('Missing approval')
+    await runInDurableObject(env.AGENTS.getByName(id), async (agent) => {
+      await expect(
+        agent.resolveDeferredCall({
+          approvalId: deletion.approvalId,
+          decision: 'approve',
+          scope: 'always',
+        }),
+      ).rejects.toThrow('approval_scope_unavailable')
+    })
+    expect((await exports.default.deferredCalls(id))[0]?.state).toBe('pending')
   })
 
   it.each([true, false])(
@@ -1617,14 +1703,12 @@ describe('tool permissions and deferred approvals', () => {
       toolPolicy: { mcp_registration: 'ask' },
     })
 
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () =>
-        toolCallResponse({
-          name: 'mcp_registration',
-          arguments: { operation: 'status' },
-        }),
-      )
-      .mockImplementationOnce(async () => textResponse('Awaiting mcp_registration approval.'))
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'mcp_registration',
+        arguments: { operation: 'status' },
+      }),
+    )
 
     await exports.default.sendMessage(id, {
       requestId: 'req-mcp-reg',

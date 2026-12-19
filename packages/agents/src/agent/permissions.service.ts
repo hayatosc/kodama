@@ -1,8 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { AgentPermissions, AgentSettings } from '../protocol.ts'
-import { defaultToolPolicy } from './runtime/tool-permissions.ts'
+import { defaultToolPolicy, highRiskTools } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
+import { activateGrant, hasGrant, offerApproval } from './local-db/approval-grants.repository.ts'
+import { operatorInput } from './runtime/inputs.ts'
 import type { currentRunProvenance } from './runtime/inputs.ts'
 import { approvalNotice, steeredApprovals, type MutationResume } from './approval-resume.ts'
 import type { RecordChat } from './local-db/chat.repository.ts'
@@ -37,11 +39,14 @@ export interface PermissionDeps {
   archivedEntry?: MutationResume['archivedEntry']
   configVersion?: () => number
   toolDigest?: string
+  automaticMcpWrite?: (args: unknown) => Promise<boolean>
   precheck?: (
     toolName: string,
     args: unknown,
     api: ToolExecutionApi,
-  ) => Promise<{ detail: string; binding: string; committed?: boolean } | undefined>
+  ) => Promise<
+    { detail: string; binding: string; committed?: boolean; elevation?: boolean } | undefined
+  >
 }
 
 function mutationReceipt(db: LocalDb, tool: string, task: string, args: unknown) {
@@ -111,18 +116,12 @@ const LOW_RISK_TOOLS = new Set([
   'task_read',
   'task_write',
   'send_outbox',
-])
-
-const HIGH_RISK_TOOLS = new Set([
   'execute_code',
   'contact_agent',
-  'delete_artifact',
   'create_artifact',
   'schedule_task',
   'update_scheduled_task',
   'cancel_scheduled_task',
-  'mcp_registration',
-  'create_agent',
 ])
 
 export function classifyToolRisk(
@@ -131,27 +130,30 @@ export function classifyToolRisk(
   isReadOnlyMcp?: boolean,
 ): ToolRisk {
   if (LOW_RISK_TOOLS.has(toolName)) return 'low'
-  if (HIGH_RISK_TOOLS.has(toolName)) return 'high'
+  if (highRiskTools.has(toolName)) return 'high'
   if (toolName.startsWith('mcp_')) {
     return isReadOnlyMcp === true ? 'low' : 'high'
   }
   return 'high'
 }
 
-function needsApproval(settings: AgentSettings | undefined, name: string): boolean {
+function needsApproval(
+  settings: AgentSettings | undefined,
+  name: string,
+  automaticMcpWrite = false,
+): boolean {
   const policy = settings?.toolPolicy?.[name] ?? defaultToolPolicy(name)
-  if (policy !== 'auto') return policy === 'ask'
+  if (policy === 'ask') return true
   const selected = settings?.mcp?.find((tool) => tool.modelName === name)
-  return (
-    classifyToolRisk(name, undefined, selected !== undefined && selected.readOnly !== false) ===
-    'high'
-  )
+  if (selected) return selected.readOnly === false && !automaticMcpWrite
+  return policy === 'auto' && classifyToolRisk(name, undefined) === 'high'
 }
 
 const execution = new AsyncLocalStorage<{
   trace: { taskId: number; submissionIds: readonly SubmissionId[] }
   name: string
   approved: boolean
+  automaticMcpWrite: boolean
   agentPermissions?: AgentPermissions
 }>()
 
@@ -173,7 +175,10 @@ export function assertExecutionPermission(
   if (!name) return
   const reason = toolRefusal(settings, name, 'working')
   if (reason) throw new Error(reason)
-  if (needsApproval(settings, name) && !(call?.name === name && call.approved))
+  if (
+    needsApproval(settings, name, call?.name === name && call.automaticMcpWrite) &&
+    !(call?.name === name && call.approved)
+  )
     throw new Error('approval_required')
 }
 
@@ -188,11 +193,13 @@ export function wrapToolWithPermissions(
       const policy = applied?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)
       const refusal = toolRefusal(applied, tool.name, 'working')
       if (refusal) throw new Error(refusal)
+      let automaticMcpWrite = false
       const run = (approved: boolean, agentPermissions?: AgentPermissions) =>
         execution.run(
           {
             name: tool.name,
             approved,
+            automaticMcpWrite,
             trace: { taskId: api.taskId, submissionIds: provenance?.submissionIds ?? [] },
             ...(agentPermissions && { agentPermissions }),
           },
@@ -212,11 +219,30 @@ export function wrapToolWithPermissions(
           return { output: [{ type: 'text', text: JSON.stringify(receipt) }] }
       }
       const provenance = await deps.provenance?.(context)
+      if (
+        provenance?.entries.some(
+          ({ kind, data }) =>
+            kind === 'kodama.agent-message' ||
+            (kind === 'kodama.event-message' &&
+              typeof data === 'object' &&
+              data !== null &&
+              'source' in data &&
+              data.source === 'peer'),
+        ) &&
+        !['current_time', 'discover_agents', 'contact_agent'].includes(tool.name)
+      )
+        throw new Error(
+          scheduleMutation(tool.name) ? 'schedule_owner_required' : 'peer_tool_restricted',
+        )
       const steered = steeredApprovals(provenance?.entries)
       const inputs = steered?.inputs ?? provenance?.entries
       const notice = approvalNotice(provenance?.entries)
       const resumed = notice && getDeferredCall(await deps.local(), notice.approvalId, Date.now())
-      if (resumed?.toolName !== tool.name && !needsApproval(applied, tool.name)) return run(false)
+      if (policy !== 'ask' && deps.automaticMcpWrite)
+        automaticMcpWrite = await deps.automaticMcpWrite(args)
+      const automatic =
+        resumed?.toolName !== tool.name && !needsApproval(applied, tool.name, automaticMcpWrite)
+      if (automatic && tool.name !== 'create_agent') return run(false)
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
       if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
         return {
@@ -242,8 +268,10 @@ export function wrapToolWithPermissions(
       }
       const check = await deps.precheck?.(tool.name, args, api)
       if (check?.committed === true) return run(true)
-      const base =
-        policy === 'ask'
+      if (automatic && !check?.elevation) return run(false)
+      const base = check?.elevation
+        ? 'Creating this agent would expand permissions and requires operator approval'
+        : policy === 'ask'
           ? `Tool ${tool.name} requires operator approval before execution`
           : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
       const reason = check ? `${base}. ${check.detail}` : base
@@ -251,6 +279,16 @@ export function wrapToolWithPermissions(
       const digest =
         [deps.toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
+      const owner =
+        !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
+      const continuation = resumed?.state === 'consumed' ? resumed.approvalId : undefined
+      const target =
+        (owner || continuation) && !deps.toolDigest && LOW_RISK_TOOLS.has(tool.name) && !scoped
+          ? tool.name
+          : undefined
+      const grantKey =
+        target && (await sha256Hex(JSON.stringify([tool.name, digest, target, policy])))
+      const version = deps.configVersion?.()
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
         const now = deps.now?.() ?? Date.now()
@@ -273,6 +311,7 @@ export function wrapToolWithPermissions(
             }
             return undefined
           }
+          if (provenance && !owner) return undefined
           const candidate = approvedCall(local, tool.name, argumentsJson, now, digest)
           return candidate && getDeferredCall(local, candidate.approvalId, now)
         }
@@ -288,14 +327,16 @@ export function wrapToolWithPermissions(
             ? match.inputEntries
             : inputs && JSON.stringify(inputs.map(({ id }) => id))
         if (match && exact(match) && (!notice || !scoped || inputEntries)) {
-          const consume = () => {
-            if (
-              (match.decisionVersion !== null &&
-                match.decisionVersion !== deps.configVersion?.()) ||
-              !consumeApprovalById(local, match.approvalId, deps.now?.() ?? Date.now())
-            )
-              throw new Error('approval_unavailable')
-          }
+          const consume = () =>
+            local.transactionSync(() => {
+              if (
+                (match.decisionVersion !== null &&
+                  match.decisionVersion !== deps.configVersion?.()) ||
+                !consumeApprovalById(local, match.approvalId, deps.now?.() ?? Date.now())
+              )
+                throw new Error('approval_unavailable')
+              activateGrant(local, match.approvalId)
+            })
           if (scoped) {
             const decision =
               notice ?? steered?.notices.find((item) => item.approvalId === match.approvalId)
@@ -310,6 +351,13 @@ export function wrapToolWithPermissions(
           else consume()
           return { kind: 'approved' as const, agentPermissions: match.agentPermissions }
         }
+        if (
+          grantKey &&
+          version !== undefined &&
+          version === deps.configVersion?.() &&
+          hasGrant(local, grantKey, version, now, continuation)
+        )
+          return { kind: 'approved' as const, agentPermissions: undefined }
         const row = createDeferredCall(
           local,
           {
@@ -322,6 +370,8 @@ export function wrapToolWithPermissions(
           },
           now,
         )
+        if (owner && target && grantKey && version !== undefined && row.state === 'pending')
+          offerApproval(local, row.approvalId, grantKey, target, version)
         recordNotification(
           local,
           {
@@ -350,6 +400,7 @@ export function wrapToolWithPermissions(
       }
       await deps.onDeferred?.()
       return {
+        control: { terminate: true },
         output: [
           {
             type: 'text',
@@ -360,7 +411,7 @@ export function wrapToolWithPermissions(
               toolName: tool.name,
               reason,
               message:
-                'Tool execution deferred for non-blocking operator approval. Continue unrelated work. Do not retry unless a host approval event requests the exact call; it can arrive after a tool batch in this turn.',
+                'The host shows the approval request. Do not announce it or retry unless a host approval event requests the exact call. Continue unrelated work only.',
             }),
           },
         ],

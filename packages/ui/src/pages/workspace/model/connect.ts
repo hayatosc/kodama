@@ -90,6 +90,21 @@ export function refreshMcpLabels(
   })
 }
 
+function writeConfirmation(
+  settings: AgentSettings,
+  serverId: string,
+): AgentTool['writeConfirmation'] {
+  const writes = settings.mcp?.filter(
+    (tool) =>
+      tool.serverId === serverId &&
+      tool.readOnly === false &&
+      settings.toolPolicy?.[tool.modelName] !== 'deny',
+  )
+  if (!writes?.length) return undefined
+  const asks = writes.filter((tool) => settings.toolPolicy?.[tool.modelName] === 'ask').length
+  return asks === 0 ? 'auto' : asks === writes.length ? 'ask' : 'mixed'
+}
+
 export function toolRows(
   catalog: AgentCatalog,
   settings: AgentSettings,
@@ -119,6 +134,7 @@ export function toolRows(
         enabled: !settings.disabledMcpServerIds?.includes(serverId),
         policy: 'allow' as const,
         external: true,
+        writeConfirmation: writeConfirmation(settings, serverId),
       })),
   ]
 }
@@ -163,7 +179,7 @@ export function isSavable(catalog: AgentCatalog, edit: SettingsEdit): boolean {
 type SettingsEdit = {
   provider: string
   modelId: string
-  tools: readonly Pick<AgentTool, 'name' | 'enabled' | 'policy' | 'locked'>[]
+  tools: readonly Pick<AgentTool, 'name' | 'enabled' | 'policy' | 'locked' | 'writeConfirmation'>[]
 }
 
 export function editOf(settings: AgentSettings, tools: readonly AgentTool[]): SettingsEdit {
@@ -184,7 +200,15 @@ export function rebaseEdit(base: PaneEdit, draft: PaneEdit, latest: PaneEdit): P
       const after = edited.get(row.name)
       if (!before || !after) return row
       if (row.external)
-        return before.enabled === after.enabled ? row : { ...row, enabled: after.enabled }
+        return {
+          ...row,
+          enabled: before.enabled === after.enabled ? row.enabled : after.enabled,
+          writeConfirmation:
+            row.writeConfirmation !== undefined &&
+            before.writeConfirmation !== after.writeConfirmation
+              ? after.writeConfirmation
+              : row.writeConfirmation,
+        }
       return {
         ...row,
         enabled:
@@ -202,7 +226,7 @@ export function sameEdit(a: SettingsEdit, b: SettingsEdit): boolean {
     JSON.stringify([
       edit.provider,
       edit.modelId,
-      edit.tools.map((tool) => [tool.name, tool.enabled, tool.policy]),
+      edit.tools.map((tool) => [tool.name, tool.enabled, tool.policy, tool.writeConfirmation]),
     ])
   return key(a) === key(b)
 }
@@ -222,9 +246,19 @@ export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSet
     else enabled.delete(tool.name)
   }
   const disabled = new Set(settings.disabledMcpServerIds)
-  for (const { serverId, modelName } of settings.mcp ?? []) {
+  const toolPolicy = { ...settings.toolPolicy }
+  for (const { serverId, modelName, readOnly } of settings.mcp ?? []) {
     const row = edit.tools.find((tool) => tool.name === mcpRowName(serverId))
-    if (!row || row.enabled === !settings.disabledMcpServerIds?.includes(serverId)) continue
+    if (!row) continue
+    const choice = row.writeConfirmation
+    if (
+      readOnly === false &&
+      toolPolicy[modelName] !== 'deny' &&
+      (choice === 'auto' || choice === 'ask') &&
+      choice !== writeConfirmation(settings, serverId)
+    )
+      toolPolicy[modelName] = choice
+    if (row.enabled === !settings.disabledMcpServerIds?.includes(serverId)) continue
     if (row.enabled) {
       disabled.delete(serverId)
       enabled.add(modelName)
@@ -234,9 +268,9 @@ export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSet
     }
   }
   const remember = editable.find((tool) => tool.name === 'remember')
-  const toolPolicy = { ...settings.toolPolicy }
   for (const tool of editable) {
-    const fallback = tool.name === 'create_agent' ? 'ask' : 'allow'
+    const fallback =
+      tool.name === 'create_agent' || tool.name === 'delete_artifact' ? 'ask' : 'allow'
     if ((toolPolicy[tool.name] ?? fallback) !== tool.policy) toolPolicy[tool.name] = tool.policy
   }
   return {

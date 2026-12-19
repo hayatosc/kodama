@@ -6,7 +6,7 @@
  * @module
  */
 import * as v from 'valibot'
-import { auditStatement } from '../../control-plane/audit.service.ts'
+import { auditByOpId, auditStatement } from '../../control-plane/audit.service.ts'
 import { parseStoredSettings } from '../../control-plane/config.ts'
 import { listRegistryAgents } from '../../control-plane/registry.repository.ts'
 import { findSettingJson, upsertSetting } from '../../control-plane/settings.repository.ts'
@@ -27,7 +27,8 @@ import {
   updateMcpServerSyncPolicyStatement,
 } from './catalog.repository.ts'
 import { listMcpCatalog, mcpCatalogTools, mcpServer } from './catalog.service.ts'
-import { assignMcp, discoverMcp, unassignMcp } from './servers.service.ts'
+import { isReadOnlyMcpTool } from './definitions.ts'
+import { assignMcp, creationAssignmentId, discoverMcp, unassignMcp } from './servers.service.ts'
 import type { McpSyncPolicyFence } from './servers.service.ts'
 
 const syncToolIdsSchema = v.array(v.pipe(v.string(), v.uuid()))
@@ -63,14 +64,28 @@ function readAgentMcpEntries(settingsJson: string, serverId: string): AgentMcpEn
   }
 }
 
+function selectionPolicy(
+  server: Awaited<ReturnType<typeof mcpServer>>,
+  tools: Awaited<ReturnType<typeof mcpCatalogTools>>,
+) {
+  return new Map(
+    tools.map((tool) => [
+      tool.toolId,
+      {
+        digest: tool.digest,
+        readOnly: isReadOnlyMcpTool(server.endpoint, server.syncReadOnly, tool.definitionJson),
+      },
+    ]),
+  )
+}
+
 function selectionMatches(
   current: AgentMcpEntries,
   expected: {
     serverRevision: number
     credentialId: string
     toolIds: readonly string[]
-    readOnly: boolean
-    toolDigests: ReadonlyMap<string, string>
+    policy: ReturnType<typeof selectionPolicy>
   },
 ): boolean {
   if (current.selected.length !== expected.toolIds.length) return false
@@ -79,11 +94,13 @@ function selectionMatches(
   for (const entry of current.selected) {
     if (!wanted.has(entry.toolId) || seen.has(entry.toolId)) return false
     seen.add(entry.toolId)
+    const tool = expected.policy.get(entry.toolId)
     if (
+      !tool ||
       entry.serverRevision !== expected.serverRevision ||
       entry.credentialId !== expected.credentialId ||
-      (entry.readOnly !== false) !== expected.readOnly ||
-      entry.digest !== expected.toolDigests.get(entry.toolId) ||
+      (entry.readOnly !== false) !== tool.readOnly ||
+      entry.digest !== tool.digest ||
       current.tools.includes(entry.modelName) === current.disabled
     ) {
       return false
@@ -161,7 +178,7 @@ export async function applyServerSyncPolicyToActiveAgents(
 
   const validTools = tools.filter((tool) => tool.rejection === null && tool.present)
   const validToolIds = new Set(validTools.map((tool) => tool.toolId))
-  const toolDigests = new Map(validTools.map((tool) => [tool.toolId, tool.digest]))
+  const policy = selectionPolicy(server, validTools)
   const savedIds = parseSyncToolIds(server.syncToolIdsJson) ?? []
   const enabledToolIds = [...new Set(savedIds.filter((id) => validToolIds.has(id)))]
   const readOnly = server.syncReadOnly
@@ -285,8 +302,7 @@ export async function applyServerSyncPolicyToActiveAgents(
       serverRevision: server.revision,
       credentialId: activeCredentialId,
       toolIds: enabledToolIds,
-      readOnly,
-      toolDigests,
+      policy,
     }
     const matchesSelected = (entries: AgentMcpEntries) =>
       selectionMatches(entries, expectedSelection)
@@ -385,10 +401,9 @@ export async function reconcileDisabledServerBeforeEnable(
   const tools = await mcpCatalogTools(call.db, server.serverId)
   const validTools = tools.filter((tool) => tool.rejection === null && tool.present)
   const validToolIds = new Set(validTools.map((tool) => tool.toolId))
-  const toolDigests = new Map(validTools.map((tool) => [tool.toolId, tool.digest]))
+  const policy = selectionPolicy(server, validTools)
   const savedIds = parseSyncToolIds(server.syncToolIdsJson) ?? []
   const enabledToolIds = [...new Set(savedIds.filter((id) => validToolIds.has(id)))]
-  const readOnly = server.syncReadOnly
   const activeCredentialId =
     enabledToolIds.length > 0
       ? await resolvePinnedCredentialId(call, server.serverId, server.syncCredentialId)
@@ -423,8 +438,7 @@ export async function reconcileDisabledServerBeforeEnable(
         serverRevision: server.revision,
         credentialId: activeCredentialId,
         toolIds: enabledToolIds,
-        readOnly,
-        toolDigests,
+        policy,
       })
     if (matchesPolicy) continue
 
@@ -650,15 +664,21 @@ export async function syncMcpServer(
   }
 }
 
-/**
- * Best-effort sync of all enabled, opted-in MCP servers onto a single active working agent during
- * creation, resume, restore, or delayed provisioning activation. Never throws.
- */
+export type ApprovedMcpServer = {
+  serverId: string
+  revision: number
+  syncVersion: number
+  catalogDigest: string | null
+}
+
+/** Best-effort fleet sync. A chat creation approval limits this pass, not later operator changes. */
 export async function syncSyncedMcpServersToAgent(
   call: ManagementCall,
   kek: string,
   agentId: string,
+  approval?: { servers: readonly ApprovedMcpServer[]; attached: string[] },
 ): Promise<boolean> {
+  const expected = new Map<string, Parameters<typeof selectionMatches>[1]>()
   let changed = false
   try {
     const servers = await listMcpCatalog(call.db)
@@ -678,6 +698,17 @@ export async function syncSyncedMcpServersToAgent(
           if (!current.enabled || !current.syncEnabled || !current.catalogDigest) {
             break
           }
+          if (
+            approval &&
+            !approval.servers.some(
+              (server) =>
+                server.serverId === current.serverId &&
+                server.revision === current.revision &&
+                server.syncVersion === current.syncVersion &&
+                server.catalogDigest === current.catalogDigest,
+            )
+          )
+            break
           const savedIds = parseSyncToolIds(current.syncToolIdsJson)
           if (savedIds === undefined) break
 
@@ -690,7 +721,7 @@ export async function syncSyncedMcpServersToAgent(
           const tools = await mcpCatalogTools(call.db, current.serverId)
           const validTools = tools.filter((tool) => tool.rejection === null && tool.present)
           const validToolIds = new Set(validTools.map((tool) => tool.toolId))
-          const toolDigests = new Map(validTools.map((tool) => [tool.toolId, tool.digest]))
+          const policy = selectionPolicy(current, validTools)
           const toolIds = [...new Set(savedIds.filter((id) => validToolIds.has(id)))]
           const readOnly = current.syncReadOnly
           const fence: McpSyncPolicyFence = {
@@ -703,6 +734,7 @@ export async function syncSyncedMcpServersToAgent(
           }
 
           if (toolIds.length === 0) {
+            if (approval) break
             if (currentEntries.selected.length > 0) {
               await unassignMcp(call, agentId, current.serverId, fence)
               changed = true
@@ -720,15 +752,18 @@ export async function syncSyncedMcpServersToAgent(
           )
           if (!credentialId) break
 
-          if (
-            selectionMatches(currentEntries, {
-              serverRevision: current.revision,
-              credentialId,
-              toolIds,
-              readOnly,
-              toolDigests,
-            })
-          ) {
+          const selection = { serverRevision: current.revision, credentialId, toolIds, policy }
+          if (approval) {
+            expected.set(current.serverId, selection)
+            // Only version one and versions atomically marked by this creation pass can be extended.
+            if (
+              agent.currentVersion !== 1 &&
+              !(await auditByOpId(call.db, creationAssignmentId(agentId, agent.currentVersion)))
+            )
+              break
+            fence.creationVersion = agent.currentVersion
+          }
+          if (selectionMatches(currentEntries, selection)) {
             if (agent.appliedVersion < agent.currentVersion) {
               const apply = await pushDesired(call, agentId).catch(() => undefined)
               if (apply && apply.appliedVersion > agent.appliedVersion) changed = true
@@ -758,6 +793,15 @@ export async function syncSyncedMcpServersToAgent(
           break
         }
       }
+    }
+    if (approval && expected.size) {
+      const final = await findWorkingAgent(call.db, agentId)
+      const applied = final && (await versionRow(call.db, agentId, final.appliedVersion))
+      if (applied)
+        for (const [id, selection] of expected) {
+          const entries = readAgentMcpEntries(applied.settingsJson, id)
+          if (!entries.disabled && selectionMatches(entries, selection)) approval.attached.push(id)
+        }
     }
   } catch {
     // Ignore global lookup failures during agent lifecycle transitions.

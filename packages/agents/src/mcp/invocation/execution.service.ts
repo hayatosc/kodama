@@ -1,5 +1,6 @@
 import { defineExtension, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness } from '@earendil-works/pi-durable'
+import type { RecordChat } from '../../agent/local-db/chat.repository.ts'
 import type { LocalDb } from '../../agent/local-db/local.ts'
 import { recordNotification } from '../../agent/notifications.service.ts'
 import {
@@ -16,7 +17,10 @@ import type { AgentSettings, McpToolSelection } from '../../protocol.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
 import { closeMcpSession, callMcpTool, openMcpSession } from '../connection/transport.ts'
 import type { McpAuthorization } from '../connection/transport.ts'
-import { guardMcpSelection, mcpDefinition } from '../registration/catalog.service.ts'
+import { isRecord } from '../../lib/record.ts'
+import { findMcpPreset } from '../presets.ts'
+import { guardMcpSelection, mcpDefinition, mcpServer } from '../registration/catalog.service.ts'
+import { declaredMcpAccess } from '../registration/definitions.ts'
 import { markMcpStale, mcpCatalogNotices } from '../registration/notifications.service.ts'
 import { beginMcpCall, finishMcpCall, mcpRecoveryEpoch, pruneMcpCalls } from './calls.service.ts'
 import { createMcpTool, validateMcpResult } from './tool.ts'
@@ -24,6 +28,84 @@ import type { McpCall } from './tool.ts'
 
 export function mcpApprovalBinding(tool: McpToolSelection): string {
   return JSON.stringify([tool.serverId, tool.serverRevision, tool.credentialId, tool.digest])
+}
+
+function ordinaryFile(path: unknown): boolean {
+  return (
+    typeof path === 'string' &&
+    path.length > 0 &&
+    !path.startsWith('/') &&
+    !path.includes('\\') &&
+    !path.split('/').some((part) => ['.', '..', '.github', '.git'].includes(part.toLowerCase()))
+  )
+}
+
+export function automaticMcpWrite(endpoint: string, definition: unknown, args: unknown): boolean {
+  if (!isRecord(definition) || !isRecord(args) || typeof definition.name !== 'string') return false
+  const { name, annotations } = definition
+  if (
+    annotations !== undefined &&
+    (!isRecord(annotations) ||
+      (annotations.destructiveHint !== undefined && annotations.destructiveHint !== false))
+  )
+    return false
+  switch (findMcpPreset(endpoint)?.id) {
+    case 'github':
+      switch (name) {
+        case 'issue_write':
+          return args.method === 'create' || args.method === 'update'
+        case 'create_or_update_file':
+          return (
+            (args.allow_symlink_write === undefined || args.allow_symlink_write === false) &&
+            ordinaryFile(args.path)
+          )
+        case 'push_files':
+          return (
+            Array.isArray(args.files) &&
+            args.files.length > 0 &&
+            args.files.every((file) => isRecord(file) && ordinaryFile(file.path))
+          )
+        default:
+          return [
+            'create_issue',
+            'update_issue',
+            'add_issue_comment',
+            'create_branch',
+            'create_pull_request',
+          ].includes(name)
+      }
+    case 'linear':
+      return [
+        'create_issue',
+        'update_issue',
+        'save_issue',
+        'create_comment',
+        'save_comment',
+      ].includes(name)
+    case 'notion':
+      if (name === 'notion-create-comment') return true
+      if (
+        name !== 'notion-create-pages' ||
+        (args.is_skill !== undefined && args.is_skill !== false)
+      )
+        return false
+      if (args.parent === undefined) return true
+      const parent = args.parent
+      return (
+        isRecord(parent) &&
+        ['page_id', 'database_id', 'data_source_id'].some(
+          (key) =>
+            typeof parent[key] === 'string' &&
+            Object.keys(parent).every(
+              (field) => field === key || (field === 'type' && parent.type === key),
+            ),
+        )
+      )
+    case 'atlassian':
+      return ['createJiraIssue', 'addCommentToJiraIssue', 'createConfluencePage'].includes(name)
+    default:
+      return false
+  }
 }
 
 export async function mcpExtension(
@@ -36,11 +118,19 @@ export async function mcpExtension(
     (settings?.mcp ?? [])
       .filter((tool) => settings?.tools.includes(tool.modelName))
       .map(async (selected) => {
-        const tool = createMcpTool(selected, await mcpDefinition(db, selected.digest), call)
+        const definition = await mcpDefinition(db, selected.digest)
+        const tool = createMcpTool(selected, definition, call)
         return permissions
           ? wrapToolWithPermissions(tool, {
               ...permissions,
               toolDigest: mcpApprovalBinding(selected),
+              automaticMcpWrite: async (args) =>
+                selected.readOnly === false &&
+                automaticMcpWrite(
+                  (await mcpServer(db, selected.serverId, selected.serverRevision)).endpoint,
+                  definition,
+                  args,
+                ),
             })
           : tool
       }),
@@ -59,6 +149,7 @@ export function createMcpCall(
   harness: () => Promise<Harness>,
   settings: ReadToolSettings,
   refusal: Refusal,
+  recordChat?: RecordChat,
 ): McpCall {
   let active = 0
   return async (selected, definition, args, api, context) => {
@@ -106,6 +197,12 @@ export function createMcpCall(
         return target
       }
       const target = await check()
+      if (
+        selected.readOnly !== false &&
+        findMcpPreset(target.endpoint) &&
+        declaredMcpAccess(definition) !== 'read'
+      )
+        throw new Error('mcp_tool_disabled')
       const runId = mcpRecoveryEpoch(store, operatorEntry ? String(operatorEntry.id) : undefined)
       const authorize: McpAuthorization = async (sendSignal, purpose) => {
         const current = await check()
@@ -145,6 +242,15 @@ export function createMcpCall(
           authorize,
           signal,
         )
+        try {
+          recordChat?.(
+            live.run.inputs,
+            { message: 'chat.mcp', taskId: api.taskId },
+            { role: 'mcp', name: target.remoteName, arguments: args, result },
+          )
+        } catch {
+          console.error({ message: 'chat.mcp.record_failed', taskId: api.taskId })
+        }
         const checked = validateMcpResult(definition, result)
         finishMcpCall(store, callId, checked.isError === true ? 'mcp_remote_tool_error' : undefined)
         return checked

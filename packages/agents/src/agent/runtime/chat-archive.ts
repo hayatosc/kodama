@@ -6,6 +6,7 @@ import {
   acknowledgeChatBatch,
   claimChatBatch,
   pendingChatSteps,
+  privateChatBody,
   recordChatStep,
   type RecordChat,
 } from '../local-db/chat.repository.ts'
@@ -42,22 +43,37 @@ export async function scheduleChatArchive(db: LocalDb) {
 export async function archiveChatBatch(db: LocalDb, bucket: R2Bucket, agentId: string) {
   const batch = claimChatBatch(db)
   if (!batch) return
-  const { first, last, events, speech } = batch
+  const { first, last, events, speech, payloads } = batch
   const suffix = `v1/${String(first).padStart(16, '0')}-${last}.jsonl.gz`
-  await writeVerified(
-    bucket,
-    `archive/${agentId}/diagnostics/${suffix}`,
-    events.map((event) => ({ agentId, ...event })),
-  )
-  if (speech.length) {
-    const messages = speech.map((line) => {
-      const event = events[line.seq - first]
-      if (!event) throw new Error('Chat message outside archive range')
-      return { agentId, ...line, at: event.at, submissionIds: event.submissionIds }
-    })
+  // A concurrent exporter can acknowledge this range and delete its chunks at the first await.
+  const bodies = payloads.map((row) => ({ agentId, ...privateChatBody(db, row) }))
+  const messages = speech.map((line) => {
+    const event = events[line.seq - first]
+    if (!event) throw new Error('Chat message outside archive range')
+    return {
+      agentId,
+      ...line,
+      at: event.at,
+      submissionIds: event.submissionIds,
+    }
+  })
+  if (events.length)
+    await writeVerified(
+      bucket,
+      `archive/${agentId}/diagnostics/${suffix}`,
+      events.map((event) => ({ agentId, ...event })),
+    )
+  if (messages.length)
     await writeVerified(bucket, `archive/${agentId}/messages/${suffix}`, messages)
-  }
-  acknowledgeChatBatch(db, last, speech)
+  const start = bodies[0]
+  const end = bodies.at(-1)
+  if (start && end)
+    await writeVerified(
+      bucket,
+      `archive/${agentId}/messages/v1/${String(start.seq).padStart(16, '0')}-${end.seq}-payload.jsonl.gz`,
+      bodies,
+    )
+  acknowledgeChatBatch(db, last, speech, payloads)
   if (pendingChatSteps(db)) await setAlarmNoLaterThan(db, 'chat-archive', Date.now() + 1_000)
 }
 

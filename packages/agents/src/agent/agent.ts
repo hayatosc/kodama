@@ -188,6 +188,11 @@ import {
   deferredCallView,
   pendingApprovalPage,
 } from './local-db/deferred.repository.ts'
+import {
+  approvalTarget,
+  decideScope,
+  endApprovalSession,
+} from './local-db/approval-grants.repository.ts'
 import { type PermissionDeps, assertExecutionPermission } from './permissions.service.ts'
 import {
   dispatchSchedules,
@@ -260,6 +265,7 @@ export class Agent extends DurableObject<AgentEnv> {
       () => this.#harness,
       () => this.#toolSettings(),
       this.#refusal,
+      this.#recordChat,
     )
     if (ctx.id.name?.startsWith(LOGIN_OBJECT_PREFIX)) {
       this.#loginHost = new LoginHost({
@@ -320,7 +326,7 @@ export class Agent extends DurableObject<AgentEnv> {
           throw new Error('Agent usage storage failed')
         },
         openaiBaseUrl(this.env),
-        this.#recordChat,
+        this.#agentId() === MEMORY_AGENT_NAME ? undefined : this.#recordChat,
       ),
       this.#refusal,
     )
@@ -820,12 +826,17 @@ export class Agent extends DurableObject<AgentEnv> {
         await conversation.abort(context)
       }
       let routed = draft
-      if (options?.sessionMode === 'new') {
+      if (actorKind === 'agent' && draft.type === 'input') {
+        routed = isolatedInput(draft)
+      } else if (options?.sessionMode === 'new') {
         if (!(await isIdle(harness))) throw busyForNewSessionError()
         if (actorKind !== 'user') {
           routed = isolatedInput(draft)
-        } else if ((await latestEntryId(harness)) !== undefined) {
-          await conversation.reset(undefined, context)
+        } else {
+          if ((await latestEntryId(harness)) !== undefined)
+            await conversation.reset(undefined, context)
+          endApprovalSession(this.ctx.storage)
+          options.onSessionReset?.()
         }
       }
       await armRecovery(this.ctx.storage)
@@ -841,7 +852,7 @@ export class Agent extends DurableObject<AgentEnv> {
       }
       const idle = actorKind ? await isIdle(harness) : true
       if (!idle && routed.type === 'input') {
-        if (scopedInput(routed.content)) throw busyForNewSessionError()
+        if (scopedInput(routed.content) && actorKind !== 'agent') throw busyForNewSessionError()
         if (routed.whenBusy === 'steer' && (await hasBackgroundInput(harness))) {
           routed = { ...routed, whenBusy: 'followUp' }
         }
@@ -916,9 +927,22 @@ export class Agent extends DurableObject<AgentEnv> {
     return (await this.onSendMessage(request, origin)).id
   }
 
+  async startSession(request: SendMessageRequest) {
+    let sessionReset = false
+    const submission = await this.onSendMessage(
+      { ...request, sessionMode: 'new' },
+      undefined,
+      () => {
+        sessionReset = true
+      },
+    )
+    return { submissionId: submission.id, sessionReset }
+  }
+
   protected async onSendMessage(
     request: SendMessageRequest,
     origin?: AgentOrigin,
+    onSessionReset?: () => void,
   ): Promise<Submission> {
     const message = parseMessage(request)
     if (origin) {
@@ -926,13 +950,14 @@ export class Agent extends DurableObject<AgentEnv> {
       if (!Number.isInteger(origin.hop) || origin.hop < 1 || origin.hop > MAX_CONTACT_HOPS)
         throw new TypeError('Invalid delegation hop')
     }
-    return this.#admitMessage(message, origin, 'public')
+    return this.#admitMessage(message, origin, 'public', onSessionReset)
   }
 
   #admitMessage(
     message: SendMessageRequest,
     origin: AgentOrigin | undefined,
     directMessage: 'public' | 'tracked',
+    onSessionReset?: () => void,
   ): Promise<Submission> {
     const requestedWhenBusy = origin ? 'followUp' : (message.whenBusy ?? 'followUp')
     const whenBusy: 'steer' | 'followUp' | 'reject' =
@@ -957,6 +982,9 @@ export class Agent extends DurableObject<AgentEnv> {
       origin ? 'agent' : 'user',
       {
         interrupt: requestedWhenBusy === 'interrupt',
+        ...(!origin && message.sessionMode
+          ? { sessionMode: message.sessionMode, onSessionReset }
+          : {}),
         directMessage,
         ...(message.expectedVersion === undefined
           ? {}
@@ -983,17 +1011,29 @@ export class Agent extends DurableObject<AgentEnv> {
 
   async deferredCalls(): Promise<DeferredCallView[]> {
     const rows = listDeferredCalls(await this.#local, devClockNowMs(this.env))
-    return rows.map(deferredCallView)
+    return rows.map((row) => this.#approvalView(deferredCallView(row)))
+  }
+
+  #approvalView(call: DeferredCallView) {
+    const grantTarget =
+      call.state === 'pending' &&
+      approvalTarget(
+        this.ctx.storage,
+        call.approvalId,
+        this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
+      )
+    return grantTarget ? { ...call, grantTarget } : call
   }
 
   async pendingApprovals(page: { cursor?: string; limit?: number } = {}) {
     const input = parseInput(ExtensionPageSchema, page)
-    return pendingApprovalPage(
+    const pageResult = pendingApprovalPage(
       await this.#local,
       devClockNowMs(this.env),
       input.cursor ?? '',
       input.limit,
     )
+    return { ...pageResult, calls: pageResult.calls.map((call) => this.#approvalView(call)) }
   }
 
   async resolveDeferredCall(
@@ -1020,6 +1060,13 @@ export class Agent extends DurableObject<AgentEnv> {
           now,
           this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
           input.agentPermissions,
+        )
+        decideScope(
+          local,
+          input,
+          this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
+          alreadyDecided,
+          now,
         )
         const finalState: ResolveDeferredCallResponse['state'] =
           row.state === 'consumed'

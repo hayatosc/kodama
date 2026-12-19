@@ -3,7 +3,7 @@ import type { AgentSettings } from '../../protocol.ts'
 export type ToolPermissions = Pick<AgentSettings, 'tools' | 'toolPolicy' | 'mcp' | 'memoryPolicy'>
 
 export function defaultToolPolicy(name: string): 'ask' | 'allow' {
-  return name === 'create_agent' ? 'ask' : 'allow'
+  return name === 'create_agent' || name === 'delete_artifact' ? 'ask' : 'allow'
 }
 
 export const workingExtensionTools = new Set([
@@ -23,6 +23,31 @@ export const workingExtensionTools = new Set([
 ])
 
 const priority = { allow: 0, auto: 1, ask: 2, deny: 3 }
+
+export const highRiskTools = new Set(['delete_artifact', 'mcp_registration', 'create_agent'])
+
+function effectivePriority(settings: AgentSettings, name: string) {
+  const policy = settings.toolPolicy?.[name] ?? defaultToolPolicy(name)
+  return policy === 'auto'
+    ? highRiskTools.has(name)
+      ? priority.ask
+      : priority.allow
+    : priority[policy]
+}
+
+export function expandsPermissions(parent: AgentSettings, child: AgentSettings): boolean {
+  return (
+    child.model.provider !== parent.model.provider ||
+    child.model.modelId !== parent.model.modelId ||
+    child.sharedSpaces.some((space) => !parent.sharedSpaces.includes(space)) ||
+    (child.memoryPolicy.remember && !parent.memoryPolicy.remember) ||
+    (child.memoryPolicy.extract && !parent.memoryPolicy.extract) ||
+    child.tools.some((name) => !parent.tools.includes(name)) ||
+    [...child.tools, ...workingExtensionTools].some(
+      (name) => effectivePriority(child, name) < effectivePriority(parent, name),
+    )
+  )
+}
 
 export function narrowToolPermissions(
   current: ToolPermissions,

@@ -181,18 +181,24 @@ describe('model contacts', () => {
     const receiver = await newAgentId()
     const slug = `peer-${receiver}`
     await updateAgentSlug(management, { agentId: receiver, slug })
-    await updateSettings(sender, { tools: ['contact_agent'], toolPolicy: { contact_agent: 'ask' } })
+    await updateSettings(sender, {
+      tools: ['contact_agent', 'current_time'],
+      toolPolicy: { contact_agent: 'ask' },
+    })
     let output = ''
     vi.mocked(fetch)
       .mockImplementationOnce(async () =>
-        toolCallResponse({
-          name: 'contact_agent',
-          arguments: { target: slug, message: 'Question' },
-        }),
+        toolCallResponse(
+          {
+            name: 'contact_agent',
+            arguments: { target: slug, message: 'Question' },
+          },
+          { name: 'current_time', arguments: {} },
+        ),
       )
       .mockImplementationOnce(async (_input, init) => {
         output = requestBody(init)
-        return textResponse('Waiting for approval.')
+        return textResponse('Checked the time.')
       })
     await env.AGENTS.getByName(sender).sendMessage(
       { requestId: 'ask', content: 'Contact the peer' },

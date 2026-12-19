@@ -131,6 +131,7 @@ export function getReservation(db: LocalDb, id: string): ScheduledTask | undefin
 }
 
 const MAX_OPEN_RESERVATIONS = 100
+export const MAX_SCHEDULE_EXECUTIONS = 100
 
 export function insertReservation(
   db: LocalDb,
@@ -237,6 +238,7 @@ export function updateReservation(
     if (row.state !== 'active' && row.state !== 'paused') {
       return { status: row.state, updated: false }
     }
+    if (raw.executions >= MAX_SCHEDULE_EXECUTIONS) throw new Error('schedule_execution_limit')
     let nextState: ScheduledTask['state'] = row.state
     if (patch.action === 'pause') nextState = 'paused'
     if (patch.action === 'resume') nextState = 'active'
@@ -321,7 +323,13 @@ export function claimOccurrence(
   return db.transactionSync(() => {
     const raw = queries.getScheduledTaskById.runSync(db.sql, { id: task.id })
     const current = raw === null ? undefined : parseScheduledTask(raw)
-    if (!current || current.state !== 'active' || current.nextDue !== task.nextDue)
+    if (
+      !raw ||
+      !current ||
+      current.state !== 'active' ||
+      current.nextDue === null ||
+      current.nextDue !== task.nextDue
+    )
       throw new Error('schedule_claim_changed')
     if (queries.getUnfinishedOccurrenceIdByTask.runSync(db.sql, { taskId: task.id }) !== null)
       throw new Error('schedule_already_running')
@@ -337,7 +345,7 @@ export function claimOccurrence(
     queries.updateAdvanceScheduledTaskCursor.runSync(db.sql, {
       id: task.id,
       cursor: at,
-      nextDue: next ?? null,
+      nextDue: raw.executions + 1 >= MAX_SCHEDULE_EXECUTIONS ? null : (next ?? null),
     })
     return result
   })

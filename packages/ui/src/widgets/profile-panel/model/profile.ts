@@ -38,6 +38,7 @@ export type AgentTool = {
   policy: ToolPolicy
   standardPolicy?: Exclude<ToolPolicy, 'deny'>
   external?: boolean
+  writeConfirmation?: 'auto' | 'ask' | 'mixed'
   locked?: boolean
 }
 

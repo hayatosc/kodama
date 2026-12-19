@@ -26,7 +26,7 @@ beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
 
-it('anchors a peer-only remember request to the peer input, not an earlier human turn', async () => {
+it('does not let a peer write memory under an earlier human turn', async () => {
   const peer = await newAgentId()
   const receiver = await newAgentId()
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
@@ -59,14 +59,11 @@ it('anchors a peer-only remember request to the peer input, not an earlier human
     .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
     .find((parsed) => parsed.kind === 'remember' && parsed.content === content)
   expect(peerInput).toBeDefined()
-  expect(job).toMatchObject({
-    kind: 'remember',
-    sourceEntries: { from: peerInput?.entryId, to: peerInput?.entryId },
-  })
+  expect(job).toBeUndefined()
   const workingCalls = fetch.mock.calls.filter(
     ([, init]) => !isMemoryAgentRequest(requestBody(init)),
   )
-  expect(JSON.stringify(workingCalls.at(-1))).toContain('accepted')
+  expect(JSON.stringify(workingCalls.at(-1))).toContain('peer_tool_restricted')
 })
 
 describe('working memory search', () => {

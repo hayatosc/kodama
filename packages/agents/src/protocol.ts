@@ -46,6 +46,7 @@ export type AgentPermissions = 'standard' | 'ask' | 'web'
 export interface ResolveDeferredCallRequest {
   approvalId: string
   decision: 'approve' | 'deny'
+  scope?: 'once' | 'session' | 'always'
   agentPermissions?: AgentPermissions
   note?: string
 }
@@ -58,6 +59,7 @@ export interface ResolveDeferredCallResponse {
 
 export interface DeferredCallView {
   approvalId: string
+  grantTarget?: string
   toolName: string
   argumentsJson: string
   reason: string
@@ -335,6 +337,7 @@ export interface SendMessageRequest {
   requestId: string
   content: string
   expectedVersion?: number
+  sessionMode?: SessionMode
   whenBusy?: 'followUp' | 'steer' | 'interrupt'
 }
 
@@ -344,6 +347,7 @@ export interface AgentOrigin {
 }
 
 export interface SendMessageResponse {
+  sessionReset?: boolean
   agentId: string
   requestId: string
   submissionId: number
@@ -388,6 +392,7 @@ export type ChatStep =
       outputTokens: number
       toolCalls: number
     }
+  | { message: 'chat.mcp'; taskId: number }
   | {
       message: 'chat.tool'
       tool: string

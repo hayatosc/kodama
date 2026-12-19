@@ -39,7 +39,7 @@ import {
   upsertMcpToolStatement,
 } from './catalog.repository.ts'
 import { mcpCatalogTools, mcpServer } from './catalog.service.ts'
-import { inspectMcpTool, mcpDigest } from './definitions.ts'
+import { inspectMcpTool, isReadOnlyMcpTool, mcpDigest } from './definitions.ts'
 import { consumeMcpIntent, mcpIntentAudit } from './intents.service.ts'
 import type { McpIntent } from './intents.service.ts'
 import {
@@ -49,7 +49,12 @@ import {
   findMcpProposal,
 } from './requests.repository.ts'
 
+export function creationAssignmentId(agentId: string, version: number) {
+  return `mcp.create-attachment:${agentId}:${version}`
+}
+
 export interface McpSyncPolicyFence {
+  creationVersion?: number
   revision: number
   syncVersion: number
   expectedCatalogVersion?: number | null
@@ -289,6 +294,11 @@ export async function assignMcp(
     throw new TypeError('mcp_selection_invalid')
   const agent = await findWorkingAgent(call.db, input.agentId)
   if (!agent || agent.status !== 'active') throw new Error('mcp_agent_unavailable')
+  if (
+    syncPolicyFence?.creationVersion !== undefined &&
+    agent.currentVersion !== syncPolicyFence.creationVersion
+  )
+    throw new Error('mcp_creation_version_changed')
   const catalog = await mcpCatalogTools(call.db, input.serverId)
   const selected = input.toolIds.map((id) => {
     const tool = catalog.find((entry) => entry.toolId === id)
@@ -301,7 +311,9 @@ export async function assignMcp(
       serverId: server.serverId,
       serverRevision: server.revision,
       credentialId: input.credentialId,
-      ...(readOnly ? {} : { readOnly: false }),
+      ...(isReadOnlyMcpTool(server.endpoint, readOnly, tool.definitionJson)
+        ? {}
+        : { readOnly: false }),
     }
   })
   if (
@@ -321,17 +333,14 @@ export async function assignMcp(
   for (const [name, policy] of Object.entries(settings.toolPolicy ?? {})) {
     if (
       !oldNames.has(name) ||
+      (policy === 'ask' && selectedNames.has(name)) ||
       (policy === 'deny' && (syncPolicyFence?.preserveDenies || selectedNames.has(name)))
     ) {
       nextToolPolicy[name] = policy
     }
   }
-  if (!readOnly) {
-    for (const tool of selected) {
-      if (nextToolPolicy[tool.modelName] !== 'deny') {
-        nextToolPolicy[tool.modelName] = 'ask'
-      }
-    }
+  for (const tool of selected) {
+    if (tool.readOnly === false) nextToolPolicy[tool.modelName] ??= 'auto'
   }
   const updated = parseSettings(call.models, {
     ...settings,
@@ -401,7 +410,10 @@ export async function assignMcp(
     deleteUnassignedMcpGrantsStatement(call.db, agent.agentId, server.serverId),
     insertCredentialGrantIgnoreStatement(call.db, input.credentialId, agent.agentId),
     auditStatement(call.db, {
-      opId: uuidv7(),
+      opId:
+        syncPolicyFence?.creationVersion === undefined
+          ? uuidv7()
+          : creationAssignmentId(agent.agentId, agent.currentVersion + 1),
       at: call.now,
       source: call.source,
       action: 'mcp.assign',

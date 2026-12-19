@@ -2,7 +2,8 @@
 import { env } from 'cloudflare:workers'
 import * as v from 'valibot'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
-import { createAgentFromChat } from '../../agent/create-agent.service.ts'
+import { checkAgentFromChat, createAgentFromChat } from '../../agent/create-agent.service.ts'
+import * as workflows from '../../control-plane/workflows/agents.service.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
@@ -25,6 +26,8 @@ import {
 import { MCP_PROTOCOL } from '../connection/transport.ts'
 import { guardMcpSelection, mcpServer } from './catalog.service.ts'
 import { manageMcp } from './operations.service.ts'
+import * as assignments from './servers.service.ts'
+import * as fleet from './sync.service.ts'
 import { syncSyncedMcpServersToAgent } from './sync.service.ts'
 
 beforeAll(seedOnce)
@@ -35,7 +38,10 @@ const StatusSchema = v.object({
   server: v.object({ catalogDigest: v.nullable(v.string()) }),
   tools: v.array(v.object({ toolId: v.string(), remoteName: v.string() })),
 })
-const ChatCreatedSchema = v.object({ agentId: v.string() })
+const ChatCreatedSchema = v.object({
+  agentId: v.string(),
+  mcp: v.object({ planned: v.number(), attached: v.array(v.string()) }),
+})
 
 const createdServerIds: string[] = []
 
@@ -78,6 +84,61 @@ function stubMcpServer(definitions: { name: string; inputSchema: { type: 'object
 }
 
 describe('durable MCP sync policy', () => {
+  it.each([true, false])(
+    'only accepts read-only hints from a preset endpoint (preset: %s)',
+    async (preset) => {
+      const inputSchema = { type: 'object' as const }
+      const definitions = [
+        { name: 'get_file_contents', inputSchema, annotations: { readOnlyHint: true } },
+        { name: 'update_file', inputSchema, annotations: { readOnlyHint: false } },
+        { name: 'unknown', inputSchema },
+        {
+          name: 'conflict',
+          inputSchema,
+          annotations: { readOnlyHint: true, destructiveHint: true },
+        },
+      ]
+      stubMcpServer(definitions)
+      const svc = agentService()
+      const agentId = await newAgentId()
+      const endpoint = preset
+        ? 'https://api.githubcopilot.com/mcp/'
+        : `https://${uuidv7()}.example.com/mcp`
+      const { serverId } = v.parse(
+        ServerIdSchema,
+        await svc.mcpManage({ operation: 'add', name: 'GitHub', endpoint }),
+      )
+      createdServerIds.push(serverId)
+      await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' })
+      await svc.mcpManage({
+        operation: 'sync',
+        serverId,
+        discover: true,
+        optIn: true,
+        readOnly: false,
+      })
+      const { tools } = v.parse(
+        StatusSchema,
+        await svc.mcpManage({ operation: 'status', serverId }),
+      )
+      expect(tools).toHaveLength(4)
+      const settings = await desiredSettings(agentId)
+      for (const tool of tools) {
+        const selection = settings.mcp?.find((entry) => entry.toolId === tool.toolId)
+        if (!selection) throw new Error('Missing fixture selection')
+        const readOnly = preset && tool.remoteName === 'get_file_contents'
+        expect(selection.readOnly !== false).toBe(readOnly)
+        expect(settings.toolPolicy?.[selection.modelName]).toBe(readOnly ? undefined : 'auto')
+      }
+      const before = await findAgentById(management, agentId)
+      await svc.mcpManage({ operation: 'sync', serverId, discover: false })
+      expect((await findAgentById(management, agentId))?.currentVersion).toBe(
+        before?.currentVersion,
+      )
+      await holdStatus(agentId, 'deleting')
+    },
+  )
+
   it('discovers, selects and applies a catalog larger than 100 tools', async () => {
     const definitions = Array.from({ length: 159 }, (_, index) => ({
       name: `list_${index}`,
@@ -323,20 +384,49 @@ describe('durable MCP sync policy', () => {
     expect(afterRestore.filter((m) => m.serverId === opted.serverId)).toHaveLength(1)
     expect(afterRestore.filter((m) => m.serverId === manual.serverId)).toHaveLength(1)
 
-    // 3. Chat-created agent receives OrgSynced immediately, NOT ChatOnly.
+    // 3. A provisioning retry can recover only the approved selection.
     const creatorSettings = defaultAgentSettings(env)
-    const chatCreated = v.parse(
+    const chatEnv = { ...env, CLI_TOKEN: '' as const }
+    const input = { displayName: 'Chat Created Agent' }
+    const taskId = `task-${uuidv7()}`
+    const plan = await checkAgentFromChat(
+      chatEnv,
+      rpcCreated.agentId,
+      creatorSettings,
+      input,
+      taskId,
+    )
+    expect(plan.elevation).toBe(true)
+    await expect(
+      createAgentFromChat(chatEnv, rpcCreated.agentId, creatorSettings, input, taskId),
+    ).rejects.toThrow('approval_required')
+    using interrupted = vi.spyOn(fleet, 'syncSyncedMcpServersToAgent').mockResolvedValueOnce(false)
+    const initial = v.parse(
       ChatCreatedSchema,
       JSON.parse(
         await createAgentFromChat(
-          { ...env, CLI_TOKEN: '' as const },
+          chatEnv,
           rpcCreated.agentId,
           creatorSettings,
-          { displayName: 'Chat Created Agent' },
-          `task-${uuidv7()}`,
+          input,
+          taskId,
+          plan.binding,
         ),
       ),
     )
+    expect(interrupted).toHaveBeenCalledOnce()
+    expect(initial.mcp).toEqual({ planned: 1, attached: [] })
+    const replay = async () =>
+      v.parse(
+        ChatCreatedSchema,
+        JSON.parse(
+          await createAgentFromChat(chatEnv, rpcCreated.agentId, creatorSettings, input, taskId),
+        ),
+      )
+    const chatCreated = await replay()
+    expect(chatCreated.agentId).toBe(initial.agentId)
+    expect(chatCreated.mcp).toEqual({ planned: 1, attached: [opted.serverId] })
+    expect(await replay()).toEqual(chatCreated)
     const chatMcp = (await desiredSettings(chatCreated.agentId)).mcp ?? []
     expect(chatMcp.filter((m) => m.serverId === opted.serverId)).toHaveLength(1)
     expect(chatMcp.filter((m) => m.serverId === manual.serverId)).toHaveLength(0)
@@ -345,6 +435,16 @@ describe('durable MCP sync policy', () => {
     const stuck = await svc.createAgent({ requestId: uuidv7(), displayName: 'Delayed Activation' })
     // Strip MCP and put back in provisioning to simulate an agent that returned before finish.
     await svc.mcpManage({ operation: 'unassign', serverId: opted.serverId, agentId: stuck.agentId })
+    const latest = await mcpServer(management, opted.serverId)
+    const stale = { servers: [{ ...latest, syncVersion: latest.syncVersion - 1 }], attached: [] }
+    await syncSyncedMcpServersToAgent(
+      { env, db: management, models: createAgentModels(), source: 'system', now: Date.now() },
+      env.CREDENTIAL_KEK_V1,
+      stuck.agentId,
+      stale,
+    )
+    expect(stale.attached).toEqual([])
+    expect((await desiredSettings(stuck.agentId)).mcp ?? []).toEqual([])
     await holdStatus(stuck.agentId, 'provisioning')
     await reconcileAgents(
       {
@@ -370,6 +470,66 @@ describe('durable MCP sync policy', () => {
     )
     const afterReconcile = (await desiredSettings(stuck.agentId)).mcp ?? []
     expect(afterReconcile.filter((m) => m.serverId === opted.serverId)).toHaveLength(1)
+  })
+
+  it('reports both approved attachments when the second push applies the first failed push', async () => {
+    stubMcpServer([{ name: 'ping', inputSchema: { type: 'object' } }])
+    const svc = agentService()
+    const servers: fleet.ApprovedMcpServer[] = []
+    for (const name of ['First', 'Second']) {
+      const { serverId } = v.parse(
+        ServerIdSchema,
+        await svc.mcpManage({
+          operation: 'add',
+          name,
+          endpoint: `https://${uuidv7()}.example.com/mcp`,
+        }),
+      )
+      createdServerIds.push(serverId)
+      await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' })
+      await svc.mcpManage({ operation: 'sync', serverId, discover: true, optIn: true })
+      servers.push(await mcpServer(management, serverId))
+    }
+    const call = {
+      env,
+      db: management,
+      models: createAgentModels(),
+      source: 'system' as const,
+      now: Date.now(),
+    }
+    const create = () =>
+      workflows.createAgent(call, { requestId: uuidv7(), displayName: 'Final snapshot' })
+    const agent = await create()
+    const partial = await create()
+    const edited = await create()
+    const sync = async (agentId: string, approved = servers) => {
+      const attached: string[] = []
+      await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, agentId, {
+        servers: approved,
+        attached,
+      })
+      return attached.sort()
+    }
+    const ids = servers.map((s) => s.serverId).sort()
+    using push = vi.spyOn(workflows, 'pushDesired').mockRejectedValueOnce(new Error('offline'))
+    expect(await sync(agent.agentId)).toEqual(ids)
+    expect(push).toHaveBeenCalledTimes(2)
+    push.mockRejectedValueOnce(new Error('offline'))
+    expect(await sync(partial.agentId, servers.slice(0, 1))).toEqual([])
+    expect(await sync(partial.agentId)).toEqual(ids)
+    await svc.mcpManage({ operation: 'unassign', serverId: ids[0], agentId: agent.agentId })
+    expect(await sync(agent.agentId)).toEqual(ids.slice(1))
+
+    const assign = assignments.assignMcp
+    using race = vi
+      .spyOn(assignments, 'assignMcp')
+      .mockImplementationOnce(async (ctx, kek, input, intent, fence) => {
+        await assign({ ...ctx, source: 'system' }, kek, { ...input, readOnly: true })
+        return assign(ctx, kek, input, intent, fence)
+      })
+    await sync(edited.agentId)
+    expect(race).toHaveBeenCalledOnce()
+    expect((await findAgentById(management, edited.agentId))?.currentVersion).toBe(2)
   })
 
   it('reports failedAgents when an enabled opted-in server has no active credential', async () => {
@@ -707,7 +867,7 @@ describe('durable MCP sync policy', () => {
       const tool = settings.mcp?.find((m) => m.serverId === server.serverId)
       if (!tool) throw new Error('Expected assignment')
       expect(tool.readOnly !== false).toBe(readOnly)
-      if (!readOnly) expect(settings.toolPolicy?.[tool.modelName]).toBe('ask')
+      if (!readOnly) expect(settings.toolPolicy?.[tool.modelName]).toBe('auto')
       await svc.updateConfig(agent.agentId, {
         requestId: uuidv7(),
         expectedVersion: version,

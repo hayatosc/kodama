@@ -314,6 +314,29 @@
           {#if registration}{@render separateSetting(registration, 'チャットからの登録')}{/if}
           {#each assignments as server (server.name)}
             {@render separateSetting(server, server.description)}
+            {#if server.enabled && server.writeConfirmation}
+              <RadioGroup.Root
+                aria-label={`${server.description}の書き込み`}
+                disabled={blocked}
+                class="flex gap-4 px-1 pb-2 text-sm"
+                bind:value={
+                  () => server.writeConfirmation ?? '',
+                  (value) => {
+                    if (value !== 'auto' && value !== 'ask') return
+                    tools = tools.map((item) =>
+                      item.name === server.name ? { ...item, writeConfirmation: value } : item,
+                    )
+                  }
+                }
+              >
+                <label class="flex min-h-9 items-center gap-2">
+                  <RadioGroup.Item value="auto" />重要な操作のみ確認
+                </label>
+                <label class="flex min-h-9 items-center gap-2">
+                  <RadioGroup.Item value="ask" />毎回確認
+                </label>
+              </RadioGroup.Root>
+            {/if}
           {/each}
         </section>
       {/if}
