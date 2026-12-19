@@ -51,19 +51,19 @@ export function parseSyncToolIds(json: string | null): string[] | undefined {
   }
 }
 
-function readAgentMcpEntries(
-  settingsJson: string,
-  serverId: string,
-): { selected: McpToolSelection[]; tools: string[] } {
+type AgentMcpEntries = { selected: McpToolSelection[]; tools: string[]; disabled: boolean }
+
+function readAgentMcpEntries(settingsJson: string, serverId: string): AgentMcpEntries {
   const settings = parseStoredSettings(JSON.parse(settingsJson))
   return {
     selected: (settings.mcp ?? []).filter((entry) => entry.serverId === serverId),
     tools: settings.tools,
+    disabled: settings.disabledMcpServerIds?.includes(serverId) ?? false,
   }
 }
 
 function selectionMatches(
-  current: { selected: McpToolSelection[]; tools: string[] },
+  current: AgentMcpEntries,
   expected: {
     serverRevision: number
     credentialId: string
@@ -83,7 +83,7 @@ function selectionMatches(
       entry.credentialId !== expected.credentialId ||
       (entry.readOnly !== false) !== expected.readOnly ||
       entry.digest !== expected.toolDigests.get(entry.toolId) ||
-      !current.tools.includes(entry.modelName)
+      current.tools.includes(entry.modelName) === current.disabled
     ) {
       return false
     }
@@ -111,7 +111,7 @@ async function isTargetVersionApplied(
   serverId: string,
   targetVersion: number,
   apply: ApplyResult | undefined,
-  matchesExpected: (entries: { selected: McpToolSelection[]; tools: string[] }) => boolean,
+  matchesExpected: (entries: AgentMcpEntries) => boolean,
 ): Promise<boolean> {
   if (!apply || apply.appliedVersion < targetVersion) return false
   if (apply.appliedVersion === targetVersion) return true
@@ -200,7 +200,7 @@ export async function applyServerSyncPolicyToActiveAgents(
     const agent = activeAgents[index]
     if (!agent) continue
 
-    let current: { selected: McpToolSelection[]; tools: string[] }
+    let current: AgentMcpEntries
     try {
       const previous = await versionRow(call.db, agent.agentId, agent.currentVersion)
       if (!previous) {
@@ -214,8 +214,7 @@ export async function applyServerSyncPolicyToActiveAgents(
     }
 
     if (enabledToolIds.length === 0) {
-      const matchesEmpty = (entries: { selected: McpToolSelection[]; tools: string[] }) =>
-        entries.selected.length === 0
+      const matchesEmpty = (entries: AgentMcpEntries) => entries.selected.length === 0
       if (current.selected.length === 0) {
         committedAgents += 1
         if (agent.appliedVersion >= agent.currentVersion) {
@@ -288,7 +287,7 @@ export async function applyServerSyncPolicyToActiveAgents(
       readOnly,
       toolDigests,
     }
-    const matchesSelected = (entries: { selected: McpToolSelection[]; tools: string[] }) =>
+    const matchesSelected = (entries: AgentMcpEntries) =>
       selectionMatches(entries, expectedSelection)
 
     if (matchesSelected(current)) {
@@ -406,7 +405,7 @@ export async function reconcileDisabledServerBeforeEnable(
   }
 
   for (const agent of workingAgents) {
-    let current: { selected: McpToolSelection[]; tools: string[] }
+    let current: AgentMcpEntries
     try {
       const previous = await versionRow(call.db, agent.agentId, agent.currentVersion)
       if (!previous) throw new Error('mcp_sync_reconcile_failed')
@@ -544,7 +543,7 @@ export async function syncMcpServer(
     enabledToolIds = persistedToolIds
   }
 
-  const readOnly = input.readOnly ?? (server.syncEnabled ? server.syncReadOnly : true)
+  const readOnly = input.readOnly ?? (server.syncEnabled && server.syncReadOnly)
 
   const credentials = await listMcpServerCredentials(call.db, server.serverId)
   let nextSyncCredentialId: string | null

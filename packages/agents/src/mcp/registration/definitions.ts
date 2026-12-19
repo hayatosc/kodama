@@ -4,6 +4,11 @@ import { array, record } from '../../tools/web/stream.ts'
 const keywords = new Set([
   'type',
   'anyOf',
+  'oneOf',
+  'not',
+  'const',
+  'format',
+  'x-mcp-header',
   'x-fastmcp-wrap-result',
   'description',
   'title',
@@ -35,6 +40,17 @@ const bounds = [
   'maxItems',
 ]
 
+function hasType(schema: Record<string, unknown>, kind: string): boolean {
+  return schema.type === kind || (Array.isArray(schema.type) && schema.type.includes(kind))
+}
+
+function objectOutput(schema: Record<string, unknown>): boolean {
+  if (schema.type !== undefined) return hasType(schema, 'object')
+  return (
+    Array.isArray(schema.oneOf) && schema.oneOf.some((branch) => hasType(record(branch), 'object'))
+  )
+}
+
 export function inspectMcpSchema(value: unknown, depth = 0): Record<string, unknown> {
   if (depth > 20) throw new Error('mcp_schema_depth')
   const schema = record(value)
@@ -45,6 +61,27 @@ export function inspectMcpSchema(value: unknown, depth = 0): Record<string, unkn
     typeof schema['x-fastmcp-wrap-result'] !== 'boolean'
   )
     throw new Error('mcp_schema_invalid')
+  if (schema['x-mcp-header'] !== undefined && typeof schema['x-mcp-header'] !== 'string')
+    throw new Error('mcp_schema_invalid')
+  if (schema.format !== undefined && schema.format !== 'date-time')
+    throw new Error('mcp_schema_unsupported')
+  if (schema.not !== undefined) {
+    // GitHub uses `not: { description: 'Any value.' }` to forbid fields in oneOf branches.
+    const excluded = record(schema.not)
+    if (
+      Object.keys(excluded).some((key) => key !== 'description') ||
+      (excluded.description !== undefined &&
+        (typeof excluded.description !== 'string' || excluded.description.length > 8192)) ||
+      Object.keys(schema).length !== 1
+    )
+      throw new Error('mcp_schema_unsupported')
+    return schema
+  }
+  if (schema.oneOf !== undefined) {
+    const branches = array(schema.oneOf)
+    if (!branches.length || branches.length > 16) throw new Error('mcp_schema_invalid')
+    for (const branch of branches) inspectMcpSchema(branch, depth + 1)
+  }
   if (schema.anyOf !== undefined) {
     // Only disjoint types: choose one branch without backtracking over untrusted arrays.
     if (
@@ -62,6 +99,21 @@ export function inspectMcpSchema(value: unknown, depth = 0): Record<string, unkn
       if (seen.has(kind)) throw new Error('mcp_schema_unsupported')
       seen.add(kind)
     }
+  } else if (Array.isArray(schema.type)) {
+    if (
+      !schema.type.length ||
+      new Set(schema.type).size !== schema.type.length ||
+      schema.type.some((kind: unknown) => typeof kind !== 'string' || !types.has(kind))
+    )
+      throw new Error('mcp_schema_invalid')
+  } else if (schema.type === undefined) {
+    if (
+      schema.oneOf === undefined &&
+      schema.enum === undefined &&
+      schema.const === undefined &&
+      schema.properties === undefined
+    )
+      throw new Error('mcp_schema_unsupported')
   } else if (typeof schema.type !== 'string' || !types.has(schema.type))
     throw new Error('mcp_schema_unsupported')
   if (
@@ -92,7 +144,8 @@ export function inspectMcpSchema(value: unknown, depth = 0): Record<string, unkn
   )
     throw new Error('mcp_schema_invalid')
   if (schema.properties !== undefined) {
-    if (schema.type !== 'object') throw new Error('mcp_schema_invalid')
+    if (schema.type !== undefined && !hasType(schema, 'object'))
+      throw new Error('mcp_schema_invalid')
     for (const child of Object.values(record(schema.properties))) inspectMcpSchema(child, depth + 1)
   }
   if (
@@ -104,7 +157,7 @@ export function inspectMcpSchema(value: unknown, depth = 0): Record<string, unkn
     throw new Error('mcp_schema_invalid')
   if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== 'boolean')
     throw new Error('mcp_schema_unsupported')
-  if (schema.type === 'array') inspectMcpSchema(schema.items, depth + 1)
+  if (hasType(schema, 'array')) inspectMcpSchema(schema.items, depth + 1)
   else if (schema.items !== undefined) throw new Error('mcp_schema_invalid')
   if (JSON.stringify(schema).length > 65_536) throw new Error('mcp_schema_limit')
   return schema
@@ -135,8 +188,25 @@ export function validateMcpValue(schema: Record<string, unknown>, value: unknown
     !array(schema.enum).some((item) => canonical(item) === canonical(value))
   )
     fail()
+  if (
+    schema.not !== undefined ||
+    (schema.const !== undefined && canonical(schema.const) !== canonical(value))
+  )
+    fail()
+  if (schema.oneOf !== undefined) {
+    let matches = 0
+    for (const branch of array(schema.oneOf)) {
+      try {
+        validateMcpValue(record(branch), value, depth + 1)
+        matches++
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== 'mcp_value_invalid') throw error
+      }
+    }
+    if (matches !== 1) fail()
+  }
+  const kind = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
   if (schema.anyOf !== undefined) {
-    const kind = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
     for (const choice of array(schema.anyOf)) {
       const branch = record(choice)
       if (branch.type === kind || (kind === 'number' && branch.type === 'integer'))
@@ -144,7 +214,10 @@ export function validateMcpValue(schema: Record<string, unknown>, value: unknown
     }
     return fail()
   }
-  switch (schema.type) {
+  const type =
+    kind === 'number' && !hasType(schema, 'number') && hasType(schema, 'integer') ? 'integer' : kind
+  if (schema.type !== undefined && !hasType(schema, type)) fail()
+  switch (type) {
     case 'object': {
       if (!isRecord(value)) return fail()
       const object = value
@@ -163,7 +236,8 @@ export function validateMcpValue(schema: Record<string, unknown>, value: unknown
       if (!Array.isArray(value)) return fail()
       if (typeof schema.minItems === 'number' && value.length < schema.minItems) fail()
       if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) fail()
-      for (const item of value) validateMcpValue(record(schema.items), item, depth + 1)
+      if (schema.items !== undefined)
+        for (const item of value) validateMcpValue(record(schema.items), item, depth + 1)
       break
     }
     case 'string': {
@@ -176,7 +250,7 @@ export function validateMcpValue(schema: Record<string, unknown>, value: unknown
     case 'number':
     case 'integer':
       if (typeof value !== 'number' || !Number.isFinite(value)) return fail()
-      if (schema.type === 'integer' && !Number.isInteger(value)) fail()
+      if (type === 'integer' && !Number.isInteger(value)) fail()
       if (typeof schema.minimum === 'number' && value < schema.minimum) fail()
       if (typeof schema.maximum === 'number' && value > schema.maximum) fail()
       if (typeof schema.exclusiveMinimum === 'number' && value <= schema.exclusiveMinimum) fail()
@@ -210,7 +284,7 @@ export async function inspectMcpTool(value: unknown) {
       throw new Error('mcp_input_not_object')
     if (
       definition.outputSchema !== undefined &&
-      inspectMcpSchema(definition.outputSchema).type !== 'object'
+      !objectOutput(inspectMcpSchema(definition.outputSchema))
     )
       throw new Error('mcp_output_not_object')
   } catch {

@@ -107,6 +107,7 @@ export interface AgentSettings extends AgentConfig {
   schemaVersion: 1
   description?: string
   labels?: string[]
+  disabledMcpServerIds?: string[]
   memoryPolicy: MemoryPolicy
   toolPolicy?: Record<string, 'allow' | 'ask' | 'auto' | 'deny'>
 }

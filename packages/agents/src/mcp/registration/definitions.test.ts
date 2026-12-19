@@ -89,6 +89,49 @@ describe('MCP definitions', () => {
     expect(() => inspectMcpSchema({ anyOf: [{ type: 'string' }, { $ref: '#' }] })).toThrow()
   })
 
+  it('validates GitHub nullable results, header annotations and exclusive object variants', async () => {
+    const inputSchema = {
+      type: 'object',
+      properties: { owner: { type: 'string', 'x-mcp-header': 'owner' } },
+    }
+    const outputSchema = {
+      type: ['null', 'object'],
+      oneOf: [
+        { type: 'null' },
+        { type: 'object', required: ['id'], properties: { id: { type: ['null', 'integer'] } } },
+        { type: 'object', required: ['status'], properties: { status: { const: 'pending' } } },
+      ],
+    }
+    expect(
+      (await inspectMcpTool({ name: 'add_issue_comment', inputSchema, outputSchema })).rejection,
+    ).toBeNull()
+    for (const value of [null, { id: 1 }, { id: null }, { status: 'pending' }])
+      validateMcpValue(outputSchema, value)
+    for (const value of [
+      {},
+      { id: '1' },
+      { id: 1.5 },
+      { status: 'wrong' },
+      { id: 1, status: 'pending' },
+    ])
+      expect(() => validateMcpValue(outputSchema, value)).toThrow('mcp_value_invalid')
+    expect(() => validateMcpValue(inputSchema, { owner: 1 })).toThrow('mcp_value_invalid')
+    expect(() => inspectMcpSchema({ type: ['integer', 'unexpected'] })).toThrow()
+    expect(() => inspectMcpSchema({ oneOf: [{ type: 'object' }, { $ref: '#' }] })).toThrow()
+  })
+
+  it('supports GitHub object variants with forbidden fields', () => {
+    const schema = inspectMcpSchema({
+      type: 'object',
+      oneOf: [
+        { properties: { status: { not: { description: 'Any value.' } } }, required: ['id'] },
+        { properties: { id: { not: {} } }, required: ['status'] },
+      ],
+    })
+    validateMcpValue(schema, { id: 1 })
+    expect(() => validateMcpValue(schema, { id: 1, status: 'pending' })).toThrow()
+  })
+
   it('bounds recursive schema depth', () => {
     let schema: Record<string, unknown> = { type: 'string' }
     for (let i = 0; i < 21; i++) schema = { type: 'array', items: schema }

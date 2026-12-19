@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf'
-  import { expect } from 'storybook/test'
+  import { expect, userEvent } from 'storybook/test'
   import {
     activity,
     agents,
@@ -106,19 +106,28 @@
     tools: [
       ...tools,
       {
-        name: 'mcp_calendar_write',
-        description: 'calendar / write',
+        name: 'mcp-server:github',
+        description: 'GitHub',
         enabled: true,
-        policy: 'ask',
+        policy: 'allow',
         external: true,
-        locked: true,
+      },
+      {
+        name: 'mcp-server:notion',
+        description: 'Notion',
+        enabled: true,
+        policy: 'allow',
+        external: true,
       },
     ],
   }}
   {template}
   play={async ({ canvas }) => {
-    await expect(canvas.getByText('割り当て済み：1 件')).toBeVisible()
-    await expect(canvas.queryByText('mcp_calendar_write')).not.toBeInTheDocument()
+    const notion = canvas.getByRole('switch', { name: 'Notion' })
+    await expect(notion).toBeChecked()
+    await userEvent.click(notion)
+    await expect(notion).not.toBeChecked()
+    await expect(canvas.getByRole('switch', { name: 'GitHub' })).toBeChecked()
     await expect(canvas.getByRole('switch', { name: 'ウェブ検索・閲覧' })).toBeChecked()
   }}
 />

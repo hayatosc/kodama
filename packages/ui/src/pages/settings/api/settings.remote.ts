@@ -345,7 +345,7 @@ export const mcpServerDetail = query(ServerId, (serverId) =>
           : []
     const readOnly = managed.server.syncEnabled
       ? managed.server.syncReadOnly
-      : (firstActive?.readOnly ?? true)
+      : (firstActive?.readOnly ?? false)
     return {
       server: managed.server,
       tools: managed.tools,

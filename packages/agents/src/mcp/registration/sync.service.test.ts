@@ -23,7 +23,7 @@ import {
   updateAgentVersions,
 } from '../../testing/test-db.repository.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
-import { mcpServer } from './catalog.service.ts'
+import { guardMcpSelection, mcpServer } from './catalog.service.ts'
 import { manageMcp } from './operations.service.ts'
 import { syncSyncedMcpServersToAgent } from './sync.service.ts'
 
@@ -100,7 +100,6 @@ describe('durable MCP sync policy', () => {
       secret: 'secret',
     })
 
-    // Initial Web connection opts into durable policy and enables active agents read-only.
     const initial = await svc.mcpManage({
       operation: 'sync',
       serverId: server.serverId,
@@ -108,7 +107,7 @@ describe('durable MCP sync policy', () => {
       optIn: true,
     })
     expect(initial).toMatchObject({
-      readOnly: true,
+      readOnly: false,
       failedAgents: 0,
     })
     const status = v.parse(
@@ -620,7 +619,7 @@ describe('durable MCP sync policy', () => {
     ).toBe(credA.credentialId)
   })
 
-  it('defaults first-time standalone optIn to readOnly even after prior manual write assignment', async () => {
+  it('enables writes with approval on first opt-in and respects agent opt-outs on resync', async () => {
     stubMcpServer([{ name: 'mutate', inputSchema: { type: 'object' } }])
     const svc = agentService()
     const agent = await svc.createAgent({ requestId: uuidv7(), displayName: 'ReadOnlyDefault' })
@@ -662,12 +661,34 @@ describe('durable MCP sync policy', () => {
       discover: true,
       optIn: true,
     })
-    expect(synced).toMatchObject({ readOnly: true })
-    expect((await mcpServer(management, server.serverId)).syncReadOnly).toBe(true)
-    expect(
-      (await desiredSettings(agent.agentId)).mcp?.find((m) => m.serverId === server.serverId)
-        ?.readOnly,
-    ).toBeUndefined()
+    expect(synced).toMatchObject({ readOnly: false })
+    const { settings, version } = await svc.getConfig(agent.agentId)
+    const tool = settings.mcp?.find((m) => m.serverId === server.serverId)
+    if (!tool) throw new Error('Expected assignment')
+    expect(tool.readOnly).toBe(false)
+    expect(settings.toolPolicy?.[tool.modelName]).toBe('ask')
+    await svc.updateConfig(agent.agentId, {
+      requestId: uuidv7(),
+      expectedVersion: version,
+      settings: {
+        ...settings,
+        disabledMcpServerIds: [server.serverId],
+        tools: settings.tools.filter((name) => name !== tool.modelName),
+      },
+    })
+    await expect(guardMcpSelection(management, agent.agentId, tool)).rejects.toThrow(
+      'mcp_tool_disabled',
+    )
+    await svc.mcpManage({ operation: 'sync', serverId: server.serverId, readOnly: true })
+    const updated = await desiredSettings(agent.agentId)
+    expect(updated.tools).not.toContain(tool.modelName)
+    const refreshed = updated.mcp?.find((m) => m.serverId === server.serverId)
+    if (!refreshed) throw new Error('Expected refreshed assignment')
+    expect(refreshed.readOnly).toBeUndefined()
+    await expect(guardMcpSelection(management, agent.agentId, refreshed)).rejects.toThrow(
+      'mcp_tool_disabled',
+    )
+    expect(updated.disabledMcpServerIds).toEqual([server.serverId])
   })
 
   it('strips disallowed prior assignments before committing enabled = 1 on re-enable', async () => {
@@ -779,6 +800,7 @@ describe('durable MCP sync policy', () => {
       serverId: server.serverId,
       discover: true,
       optIn: true,
+      readOnly: true,
     })
     const status = v.parse(
       StatusSchema,

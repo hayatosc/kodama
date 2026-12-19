@@ -18,7 +18,6 @@
     type McpServerCredential,
     type McpSetup,
   } from '#shared/lib/mcp.js'
-  import { Badge } from '#shared/ui/badge/index.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -38,7 +37,7 @@
     saveMcpInitialToken,
     syncMcpServer,
   } from '../api/settings.remote.js'
-  import { CREDENTIAL_STATUS_WORDS, formatTime } from '../model/admin.js'
+  import { CREDENTIAL_STATUS_WORDS } from '../model/admin.js'
   import { toastMcpFailure } from '../model/feedback.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpServerIcon from './McpServerIcon.svelte'
@@ -881,31 +880,10 @@
           >
         {/each}
       {:else if pending}
-        <div class="flex flex-col gap-3 rounded-lg border bg-muted/40 p-4 text-sm">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="font-semibold">認可内容の確認</h3>
-            <Badge variant={waitingForCallback ? 'running' : 'neutral'}>
-              {waitingForCallback ? 'ポップアップで認可待ち' : '開始前'}
-            </Badge>
-          </div>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
-            <dt class="text-muted-foreground">接続先リソース</dt>
-            <dd class="mono-xs break-all">{pending.consent.resource}</dd>
-            <dt class="text-muted-foreground">認可サーバー</dt>
-            <dd class="mono-xs break-all">{pending.consent.issuer}</dd>
-            <dt class="text-muted-foreground">クライアント ID</dt>
-            <dd class="mono-xs break-all">{pending.consent.clientId}</dd>
-            <dt class="text-muted-foreground">要求スコープ</dt>
-            <dd class="mono-xs break-all">{pending.consent.scope || '（指定なし）'}</dd>
-            <dt class="text-muted-foreground">コールバック先</dt>
-            <dd class="mono-xs break-all">{pending.consent.redirectUri}</dd>
-            <dt class="text-muted-foreground">有効期限</dt>
-            <dd>{formatTime(pending.expiresAt)}</dd>
-          </dl>
-
+        <div class="flex flex-col gap-3 text-sm">
           {#if waitingForCallback}
             <p class="text-xs text-muted-foreground">
-              ポップアップが開かない場合は、右側の「新しいタブで開く」から認可画面を開いてください。
+              認可を待っています。ポップアップが開かない場合は「新しいタブで開く」を選んでください。
             </p>
           {/if}
 
@@ -918,7 +896,7 @@
               class={buttonVariants()}
               onclick={handleLaunchLink}
             >
-              {waitingForCallback ? '認可ページをもう一度開く' : '認可サーバーへ進む'}
+              {waitingForCallback ? '認可ページをもう一度開く' : '認可ページを開く'}
             </a>
             {#if waitingForCallback}
               <a

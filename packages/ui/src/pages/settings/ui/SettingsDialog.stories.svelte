@@ -2177,8 +2177,7 @@
     ...at({ section: 'mcp', serverId: mcpIds.linearServer }),
     docs: {
       description: {
-        story:
-          'Clicking 再接続 immediately opens the modal dialog and fetches the verified Consent Summary before launching the external OAuth popup.',
+        story: 'Reconnecting prepares a direct link to the external OAuth page.',
       },
     },
   }}
@@ -2187,10 +2186,9 @@
     await userEvent.click(startButton)
     await waitFor(() => expect(beginMcpOAuth).toHaveBeenCalledOnce())
     const modal = within(await canvas.findByRole('dialog', { name: 'Linear に接続' }))
-    await modal.findByRole('heading', { name: '認可内容の確認' })
-    await expect(modal.getByText('https://auth.linear.app')).toBeVisible()
-    await expect(modal.getByText('https://kodama.ishayato.net/oauth/mcp-client.json')).toBeVisible()
-    const proceed = modal.getByRole('link', { name: '認可サーバーへ進む' })
+    const proceed = await modal.findByRole('link', { name: '認可ページを開く' })
+    await expect(modal.queryByText('認可内容の確認')).toBeNull()
+    await expect(modal.queryByText('https://kodama.ishayato.net/oauth/mcp-client.json')).toBeNull()
     await expect(proceed).toHaveAttribute(
       'href',
       expect.stringContaining('https://auth.linear.app/authorize'),
@@ -2212,7 +2210,7 @@
   play={async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: '再接続' }))
     const modal = within(await canvas.findByRole('dialog', { name: 'Linear に接続' }))
-    await modal.findByRole('heading', { name: '認可内容の確認' })
+    await modal.findByRole('link', { name: '認可ページを開く' })
     await userEvent.click(modal.getByRole('button', { name: 'キャンセル' }))
     await waitFor(() => expect(cancelMcpOAuth).toHaveBeenCalledOnce())
     await canvas.findByText('OAuth 認可をキャンセルしました')
@@ -2234,6 +2232,10 @@
   play={async ({ canvas }) => {
     const table = within(await canvas.findByRole('region', { name: '検閲済みのツール一覧' }))
     await expect(canvas.queryByText(/Search Linear issues/)).toBeNull()
+    await expect(table.queryByText(/^mcp_/)).toBeNull()
+    const write = canvas.getByRole('switch', { name: /書き込み操作を許可/ })
+    await expect(write).toBeChecked()
+    await userEvent.click(write)
     await expect(canvas.queryByRole('combobox')).toBeNull()
     await expect(table.getByRole('checkbox', { name: 'raw_webhook を有効にする' })).toBeDisabled()
     await userEvent.click(table.getByRole('checkbox', { name: 'get_issue を有効にする' }))

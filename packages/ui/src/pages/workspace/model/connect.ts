@@ -77,7 +77,13 @@ const MEMORY_TOOLS: readonly { name: string; description: string }[] = [
   { name: 'task_read', description: 'タスクを読む' },
 ]
 
-export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentTool[] {
+const mcpRowName = (serverId: string) => `mcp-server:${serverId}`
+
+export function toolRows(
+  catalog: AgentCatalog,
+  settings: AgentSettings,
+  servers: readonly { serverId: string; name: string }[] = [],
+): AgentTool[] {
   const policy = (name: string, fallback: ToolPolicy = 'allow'): ToolPolicy =>
     settings.toolPolicy?.[name] ?? fallback
   return [
@@ -94,14 +100,15 @@ export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentT
       policy: policy(tool.name),
       locked: true,
     })),
-    ...(settings.mcp ?? []).map((selection) => ({
-      name: selection.modelName,
-      description: `MCP · ${selection.toolId}`,
-      enabled: settings.tools.includes(selection.modelName),
-      policy: policy(selection.modelName),
-      external: true,
-      locked: true,
-    })),
+    ...servers
+      .filter(({ serverId }) => settings.mcp?.some((tool) => tool.serverId === serverId))
+      .map(({ serverId, name }) => ({
+        name: mcpRowName(serverId),
+        description: name,
+        enabled: !settings.disabledMcpServerIds?.includes(serverId),
+        policy: 'allow' as const,
+        external: true,
+      })),
   ]
 }
 
@@ -164,7 +171,9 @@ export function rebaseEdit(base: PaneEdit, draft: PaneEdit, latest: PaneEdit): P
     tools: latest.tools.map((row) => {
       const before = original.get(row.name)
       const after = edited.get(row.name)
-      if (!before || !after || before.external || after.external || row.external) return row
+      if (!before || !after) return row
+      if (row.external)
+        return before.enabled === after.enabled ? row : { ...row, enabled: after.enabled }
       return {
         ...row,
         enabled:
@@ -191,6 +200,7 @@ export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSet
   const external = new Set(settings.mcp?.map((selection) => selection.modelName))
   const editable = edit.tools.filter(
     (tool) =>
+      !tool.name.startsWith('mcp-server:') &&
       !external.has(tool.name) &&
       (!tool.locked || MEMORY_TOOLS.some(({ name }) => name === tool.name)),
   )
@@ -199,6 +209,18 @@ export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSet
   for (const tool of registered) {
     if (tool.enabled) enabled.add(tool.name)
     else enabled.delete(tool.name)
+  }
+  const disabled = new Set(settings.disabledMcpServerIds)
+  for (const { serverId, modelName } of settings.mcp ?? []) {
+    const row = edit.tools.find((tool) => tool.name === mcpRowName(serverId))
+    if (!row || row.enabled === !settings.disabledMcpServerIds?.includes(serverId)) continue
+    if (row.enabled) {
+      disabled.delete(serverId)
+      enabled.add(modelName)
+    } else {
+      disabled.add(serverId)
+      enabled.delete(modelName)
+    }
   }
   const remember = editable.find((tool) => tool.name === 'remember')
   const toolPolicy = { ...settings.toolPolicy }
@@ -210,6 +232,9 @@ export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSet
     ...settings,
     model: { ...settings.model, provider: edit.provider, modelId: edit.modelId },
     tools: [...enabled],
+    ...((disabled.size > 0 || settings.disabledMcpServerIds) && {
+      disabledMcpServerIds: [...disabled],
+    }),
     ...(remember && { memoryPolicy: { ...settings.memoryPolicy, remember: remember.enabled } }),
     ...(Object.keys(toolPolicy).length && { toolPolicy }),
   }

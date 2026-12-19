@@ -328,7 +328,7 @@ export const mcpServerRows: McpServer[] = [
     enabled: true,
     syncEnabled: true,
     syncToolIdsJson: JSON.stringify([mcpIds.searchIssuesTool]),
-    syncReadOnly: true,
+    syncReadOnly: false,
     syncCredentialId: mcpIds.linearCredential,
     syncVersion: 1,
     revision: 2,
@@ -396,7 +396,7 @@ const linearDetail: McpServerDetailData = {
     enabled: true,
     syncEnabled: true,
     syncToolIdsJson: JSON.stringify([mcpIds.searchIssuesTool]),
-    syncReadOnly: true,
+    syncReadOnly: false,
     syncCredentialId: mcpIds.linearCredential,
     syncVersion: 1,
     revision: 2,
@@ -480,13 +480,13 @@ const linearDetail: McpServerDetailData = {
       displayName: 'Kodama',
       status: 'active',
       credentialId: mcpIds.linearCredential,
-      readOnly: true,
+      readOnly: false,
       toolIds: [mcpIds.searchIssuesTool],
       modelNames: ['mcp_linear01_search01'],
     },
   ],
   enabledToolIds: [mcpIds.searchIssuesTool],
-  readOnly: true,
+  readOnly: false,
 }
 
 const githubDetail: McpServerDetailData = {

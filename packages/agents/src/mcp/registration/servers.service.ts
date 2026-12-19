@@ -337,7 +337,9 @@ export async function assignMcp(
     mcp: [...(settings.mcp ?? []).filter((tool) => tool.serverId !== server.serverId), ...selected],
     tools: [
       ...settings.tools.filter((name) => !oldNames.has(name)),
-      ...selected.map((tool) => tool.modelName),
+      ...(settings.disabledMcpServerIds?.includes(server.serverId)
+        ? []
+        : selected.map((tool) => tool.modelName)),
     ],
     toolPolicy: Object.keys(nextToolPolicy).length > 0 ? nextToolPolicy : undefined,
   })

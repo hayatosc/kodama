@@ -205,12 +205,12 @@
     }),
     ({ loaded, catalogNow, agentId, working }) => {
       if (!loaded || !catalogNow || !agentId) return
-      const versionOf = ({ config }: typeof loaded) => ({
+      const versionOf = ({ config, mcpServers }: typeof loaded) => ({
         version: config.version,
         edit: {
           provider: config.settings.model.provider,
           modelId: config.settings.model.modelId,
-          tools: working ? toolRows(catalogNow, config.settings) : [],
+          tools: working ? toolRows(catalogNow, config.settings, mcpServers) : [],
         },
       })
       const initial = versionOf(loaded)

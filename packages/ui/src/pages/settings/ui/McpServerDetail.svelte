@@ -609,7 +609,7 @@
         <div class="flex flex-col gap-1">
           <Card.Title>ツール一覧と権限</Card.Title>
           <Card.Description>
-            選択したツールと書き込み権限は、稼働中のすべてのエージェントへ自動的に同期されます。
+            選択したツールと書き込み権限は全エージェントに同期されます。エージェントごとに「できること」で連携をオフにできます。
           </Card.Description>
         </div>
         <Button
@@ -677,12 +677,7 @@
                   <Table.Cell
                     class="@max-sm:block @max-sm:min-w-0 @max-sm:flex-1 @max-sm:border-0 @max-sm:p-0"
                   >
-                    <div class="flex flex-wrap items-baseline gap-2">
-                      <span class="font-semibold">{tool.remoteName}</span>
-                      {#if tool.modelName && tool.modelName !== tool.remoteName}
-                        <span class="mono-xs text-muted-foreground">{tool.modelName}</span>
-                      {/if}
-                    </div>
+                    <span class="font-semibold wrap-anywhere">{tool.remoteName}</span>
                   </Table.Cell>
                   <Table.Cell class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0">
                     {#if tool.rejection}

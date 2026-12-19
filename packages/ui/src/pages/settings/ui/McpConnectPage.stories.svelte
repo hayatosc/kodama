@@ -81,8 +81,8 @@
   play={async ({ canvas }) => {
     await canvas.findByRole('heading', { name: 'GitHub' })
     await userEvent.click(canvas.getByRole('button', { name: 'OAuth で接続' }))
-    await canvas.findByRole('heading', { name: '認可内容の確認' })
-    await expect(canvas.getByText('https://github.com/login/oauth')).toBeVisible()
+    await canvas.findByRole('link', { name: '認可ページを開く' })
+    await expect(canvas.queryByText('https://github.com/login/oauth')).toBeNull()
   }}
 >
   {@render connectScreen()}
@@ -103,7 +103,7 @@
   }}
   play={async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'OAuth で接続' }))
-    await canvas.findByRole('heading', { name: '認可内容の確認' })
+    await canvas.findByRole('link', { name: '認可ページを開く' })
     await userEvent.click(canvas.getByText(/高度な認証設定/))
     await userEvent.click(canvas.getByText('事前登録 OAuth クライアントを保存'))
     await userEvent.selectOptions(
