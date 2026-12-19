@@ -1,7 +1,7 @@
 <script module lang="ts">
   import BadgeCheckIcon from '@lucide/svelte/icons/badge-check'
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert'
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { Badge } from './index.js'
 
   const { Story } = defineMeta({
@@ -61,8 +61,9 @@
   }}
 >
   <div class="flex flex-wrap items-center gap-2">
-    <Badge variant="outline"><BadgeCheckIcon strokeWidth={1.75} aria-hidden="true" />確認済み</Badge
-    >
+    <Badge variant="outline">
+      <BadgeCheckIcon strokeWidth={1.75} aria-hidden="true" />確認済み
+    </Badge>
     <Badge variant="destructive">
       <TriangleAlertIcon strokeWidth={1.75} aria-hidden="true" />期限切れ
     </Badge>

@@ -45,9 +45,9 @@
   <AlertDialog.Content>
     {#if reviewed}
       <AlertDialog.Header>
-        <AlertDialog.Title
-          >{providerLabel ?? reviewed.provider} の認証情報を置き換えますか？</AlertDialog.Title
-        >
+        <AlertDialog.Title>
+          {providerLabel ?? reviewed.provider} の認証情報を置き換えますか？
+        </AlertDialog.Title>
         <AlertDialog.Description>
           {formatTime(reviewed.createdAt)} に登録した
           {reviewed.kind === 'api_key' ? 'API キー' : 'サブスクリプション'}を失効させます。

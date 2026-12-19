@@ -219,9 +219,9 @@
         MCP 設定を開く
       </a>
     {/if}
-    <a href={resolve('/(workspace)')} class={buttonVariants({ variant: 'ghost' })}
-      >ワークスペースへ戻る</a
-    >
+    <a href={resolve('/(workspace)')} class={buttonVariants({ variant: 'ghost' })}>
+      ワークスペースへ戻る
+    </a>
   </nav>
 
   {#if withToaster}

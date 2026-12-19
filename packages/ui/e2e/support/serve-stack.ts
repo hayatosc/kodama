@@ -150,6 +150,7 @@ async function main(): Promise<void> {
     ...process.env,
     MINIFLARE_REGISTRY_PATH: registryPath,
     WRANGLER_REGISTRY_PATH: registryPath,
+    CLOUDFLARE_DEV_REGISTRY_PATH: registryPath,
   }
 
   if (!realKey) {
@@ -203,15 +204,36 @@ async function main(): Promise<void> {
 
     await waitFor(async () => {
       const entry = path.join(registryPath, 'kodama-agents')
-      if (!existsSync(entry)) return false
       try {
-        const parsed: unknown = JSON.parse(readFileSync(entry, 'utf8'))
+        if (existsSync(entry)) {
+          const parsed: unknown = JSON.parse(readFileSync(entry, 'utf8'))
+          if (
+            typeof parsed === 'object' &&
+            parsed !== null &&
+            'instanceId' in parsed &&
+            typeof parsed.instanceId === 'string' &&
+            (await httpResponds(AGENTS_PORT))
+          )
+            return true
+        }
+        const response = await fetch(
+          `http://127.0.0.1:${AGENTS_PORT}/cdn-cgi/local/explorer/api/local/workers`,
+          { signal: AbortSignal.timeout(2_000) },
+        )
+        if (!response.ok) return false
+        const data: unknown = await response.json()
         return (
-          typeof parsed === 'object' &&
-          parsed !== null &&
-          'instanceId' in parsed &&
-          typeof parsed.instanceId === 'string' &&
-          (await httpResponds(AGENTS_PORT))
+          typeof data === 'object' &&
+          data !== null &&
+          'result' in data &&
+          Array.isArray(data.result) &&
+          data.result.some(
+            (worker: unknown) =>
+              typeof worker === 'object' &&
+              worker !== null &&
+              'name' in worker &&
+              worker.name === 'kodama-agents',
+          )
         )
       } catch {
         return false

@@ -48,8 +48,9 @@
 
 <div class="flex flex-col gap-4">
   <div class="flex justify-end">
-    <Button variant="secondary" disabled={running} onclick={() => void run()}>今すぐチェック</Button
-    >
+    <Button variant="secondary" disabled={running} onclick={() => void run()}>
+      今すぐチェック
+    </Button>
   </div>
 
   {#if latest.error}

@@ -293,6 +293,7 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
   for (const slot of event.tools) {
     const key = toolKey(live, slot.callId)
     if (slot.status === 'done' || live.tools[key]) continue
+    if (slot.status !== 'pending' && slot.status !== 'running') continue
     const prior = previous.tools[key]
     live = {
       ...live,

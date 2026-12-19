@@ -53,12 +53,11 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   )
 
   const optimistic = $derived.by(() => {
-    const keys = echoed
+    const _keys = echoed
     const stored = outgoing.all
     const agentId = deps.getCurrentAgentId()
     return pendingEchoes(
       untrack(() => {
-        void keys
         return userItems
       }),
       stored.filter((send) => send.agentId === agentId),
@@ -66,29 +65,26 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   })
 
   const extraQueue = $derived.by(() => {
-    const signature = queueSig
-    const keys = echoed
+    const _signature = queueSig
+    const _keys = echoed
     const stored = outgoing.all
     const agentId = deps.getCurrentAgentId()
     return pendingFollowUps(
       untrack(() => {
-        void signature
         return serverQueue
       }),
       stored.filter((send) => send.agentId === agentId),
       untrack(() => {
-        void keys
         return userItems
       }),
     )
   })
 
   const composerQueue = $derived.by(() => {
-    const signature = queueSig
+    const _signature = queueSig
     const extras = extraQueue
     return shownQueue(
       untrack(() => {
-        void signature
         return serverQueue
       }),
       extras,
@@ -146,11 +142,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   }
 
   const failedNow = $derived.by(() => {
-    const keys = echoed
+    const _keys = echoed
     const agentId = deps.getCurrentAgentId()
     const mine = outgoing.all.filter((send) => send.agentId === agentId)
     const landed = untrack(() => {
-      void keys
       return landedRequestIds(userItems, mine)
     })
     return mine

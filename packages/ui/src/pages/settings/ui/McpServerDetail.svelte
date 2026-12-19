@@ -437,8 +437,9 @@
           <AlertDialog.Trigger
             variant="destructive"
             disabled={removing || savingMeta || toggling || discovering || syncingSelection}
-            >サーバーを削除</AlertDialog.Trigger
           >
+            サーバーを削除
+          </AlertDialog.Trigger>
           <AlertDialog.Content>
             <AlertDialog.Header>
               <AlertDialog.Title>「{server.name}」を削除しますか？</AlertDialog.Title>
@@ -450,8 +451,10 @@
               <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
               <AlertDialog.Action
                 variant="destructive"
-                onclick={() => void removeServer(server.revision)}>削除する</AlertDialog.Action
+                onclick={() => void removeServer(server.revision)}
               >
+                削除する
+              </AlertDialog.Action>
             </AlertDialog.Footer>
           </AlertDialog.Content>
         </AlertDialog.Root>
@@ -506,9 +509,9 @@
             </AlertDialog.Header>
             <AlertDialog.Footer>
               <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-              <AlertDialog.Action variant="destructive" onclick={() => void saveMetadata()}
-                >接続先を変更</AlertDialog.Action
-              >
+              <AlertDialog.Action variant="destructive" onclick={() => void saveMetadata()}>
+                接続先を変更
+              </AlertDialog.Action>
             </AlertDialog.Footer>
           </AlertDialog.Content>
         </AlertDialog.Root>
@@ -546,9 +549,9 @@
                     {MCP_CREDENTIAL_KIND_WORDS[credential.kind]}
                   </Table.Cell>
                   <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2">
-                    <span class="hidden text-xs font-normal text-muted-foreground @max-sm:block"
-                      >状態</span
-                    >
+                    <span class="hidden text-xs font-normal text-muted-foreground @max-sm:block">
+                      状態
+                    </span>
                     <div class="flex flex-wrap items-center gap-1.5">
                       <Badge
                         variant={credential.status === 'active'

@@ -50,14 +50,33 @@ function reyloWorkerdPlugin(): ReturnType<typeof reylo> {
     ...base,
     resolveId: {
       order: 'pre',
+      filter: { id: base.resolveId.filter.id },
       handler(source, importer) {
         const resolved = base.resolveId.handler(source, importer)
-        return resolved === null ? null : `${resolved}${REYLO_SUFFIX}`
+        if (resolved == null) return resolved
+        return typeof resolved === 'string' ? `${resolved}${REYLO_SUFFIX}` : resolved
       },
     },
-    load(id) {
-      if (!id.endsWith(REYLO_SUFFIX)) return Promise.resolve(null)
-      return base.load.call(this, id.slice(0, -REYLO_SUFFIX.length))
+    load: {
+      filter: { id: /\.sql(?:\?reylo)?$|embedded-migrations\.[jt]s(?:\?.*)?$/ },
+      handler(id) {
+        const plain = id.endsWith(REYLO_SUFFIX) ? id.slice(0, -REYLO_SUFFIX.length) : id
+        return base.load.handler.call(this, plain)
+      },
+    },
+    shouldTransformCachedModule: {
+      order: 'pre',
+      handler({ id, meta }) {
+        const plain = id.endsWith(REYLO_SUFFIX) ? id.slice(0, -REYLO_SUFFIX.length) : id
+        return base.shouldTransformCachedModule.handler.call(this, { id: plain, meta })
+      },
+    },
+    transform: {
+      filter: { id: /\.sql(?:\?reylo)?$/ },
+      handler(_code, id) {
+        const plain = id.endsWith(REYLO_SUFFIX) ? id.slice(0, -REYLO_SUFFIX.length) : id
+        return base.transform.handler.call(this, _code, plain)
+      },
     },
     configureVitest(context) {
       const key = ({ id }: { id: string }): false | undefined =>
@@ -84,7 +103,7 @@ export default defineConfig({
   plugins: [
     reyloWorkerdPlugin(),
     cloudflareTest({
-      experimental: { newConfig: true },
+      config: true,
       miniflare: {
         compatibilityDate: '2026-12-07',
         bindings: {

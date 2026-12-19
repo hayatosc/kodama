@@ -46,7 +46,7 @@ export async function openHarness(
   )
   harnessStorages.set(harness, storage)
   void harness.closed.then((end) => {
-    if (end.reason === 'failed') ctx.abort('Agent storage failed')
+    if (end.kind === 'failed') ctx.abort('Agent storage failed')
   })
   try {
     await prepare(harness)

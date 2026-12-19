@@ -261,8 +261,10 @@
                     type="button"
                     size="sm"
                     variant="secondary"
-                    onclick={() => onopen(server.serverId)}>編集</Button
+                    onclick={() => onopen(server.serverId)}
                   >
+                    編集
+                  </Button>
                   {#if summary?.authStatus !== 'connected'}
                     <Button
                       type="button"

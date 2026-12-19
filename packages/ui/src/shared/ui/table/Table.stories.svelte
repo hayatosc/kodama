@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { Badge } from '../badge/index.js'
   import * as Table from './index.js'
   import TableRoot from './Table.svelte'

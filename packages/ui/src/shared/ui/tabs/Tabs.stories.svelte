@@ -1,7 +1,7 @@
 <script module lang="ts">
   import LockIcon from '@lucide/svelte/icons/lock'
   import UserIcon from '@lucide/svelte/icons/user'
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import * as Tabs from './index.js'
   import TabsRoot from './Tabs.svelte'
 

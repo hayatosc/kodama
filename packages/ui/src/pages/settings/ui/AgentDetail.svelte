@@ -255,9 +255,9 @@
             <AlertDialog.Trigger>{MOVE_WORDS[action]}</AlertDialog.Trigger>
             <AlertDialog.Content>
               <AlertDialog.Header>
-                <AlertDialog.Title
-                  >{agent.displayName} を{MOVE_WORDS[action]}しますか？</AlertDialog.Title
-                >
+                <AlertDialog.Title>
+                  {agent.displayName} を{MOVE_WORDS[action]}しますか？
+                </AlertDialog.Title>
                 <AlertDialog.Description>
                   {MOVE_CONFIRMATION[action]}
                 </AlertDialog.Description>
@@ -266,8 +266,9 @@
                 <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
                 <AlertDialog.Action
                   onclick={() => agent && void reportMove(agent, action, onchanged)}
-                  >{MOVE_WORDS[action]}</AlertDialog.Action
                 >
+                  {MOVE_WORDS[action]}
+                </AlertDialog.Action>
               </AlertDialog.Footer>
             </AlertDialog.Content>
           </AlertDialog.Root>
@@ -275,8 +276,9 @@
           <Button
             variant="secondary"
             onclick={() => agent && void reportMove(agent, action, onchanged)}
-            >{MOVE_WORDS[action]}</Button
           >
+            {MOVE_WORDS[action]}
+          </Button>
         {/if}
       {/each}
     </div>
@@ -311,9 +313,9 @@
               <Field.Error message={slugError} />
             </Field.Root>
             <div class="sm:col-span-2">
-              <Button type="submit" variant="secondary" disabled={name.saving || !canRename}
-                >変更</Button
-              >
+              <Button type="submit" variant="secondary" disabled={name.saving || !canRename}>
+                変更
+              </Button>
             </div>
           </form>
         </Card.Content>
@@ -362,8 +364,10 @@
                 commentError !== undefined ||
                 draft.saving ||
                 draft.reloading}
-              onclick={() => void save()}>新しいバージョンとして保存</Button
+              onclick={() => void save()}
             >
+              新しいバージョンとして保存
+            </Button>
             {#if dirty || (stale && memoDirty)}
               <AlertDialog.Root bind:open={confirmReload}>
                 <AlertDialog.Trigger variant="ghost" disabled={draft.saving || draft.reloading}>
@@ -371,17 +375,18 @@
                 </AlertDialog.Trigger>
                 <AlertDialog.Content>
                   <AlertDialog.Header>
-                    <AlertDialog.Title>編集中の内容を破棄して読み込み直しますか？</AlertDialog.Title
-                    >
+                    <AlertDialog.Title>
+                      編集中の内容を破棄して読み込み直しますか？
+                    </AlertDialog.Title>
                     <AlertDialog.Description>
                       保存していないJSONの編集とメモは破棄され、最新の設定に置き換わります。破棄した内容は元に戻りません。
                     </AlertDialog.Description>
                   </AlertDialog.Header>
                   <AlertDialog.Footer>
                     <AlertDialog.Cancel>キャンセル</AlertDialog.Cancel>
-                    <AlertDialog.Action onclick={() => void reload()}
-                      >読み込み直す</AlertDialog.Action
-                    >
+                    <AlertDialog.Action onclick={() => void reload()}>
+                      読み込み直す
+                    </AlertDialog.Action>
                   </AlertDialog.Footer>
                 </AlertDialog.Content>
               </AlertDialog.Root>
@@ -408,14 +413,18 @@
               size="sm"
               variant="secondary"
               disabled={draft.saving}
-              onclick={() => void rollback(retry.toVersion)}>もう一度実行</Button
+              onclick={() => void rollback(retry.toVersion)}
             >
+              もう一度実行
+            </Button>
             <Button
               size="sm"
               variant="ghost"
               disabled={draft.saving}
-              onclick={() => (draft.rollback = undefined)}>閉じる</Button
+              onclick={() => (draft.rollback = undefined)}
             >
+              閉じる
+            </Button>
           </div>
         </Callout.Root>
       {/if}

@@ -4,7 +4,6 @@ import type { StorybookConfig } from '@storybook/sveltekit'
 const config: StorybookConfig = {
   stories: ['./**/*.mdx', '../src/**/*.stories.@(ts|svelte)'],
   addons: [
-    '@storybook/addon-svelte-csf',
     '@storybook/addon-docs',
     '@storybook/addon-a11y',
     '@storybook/addon-themes',

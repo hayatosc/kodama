@@ -1,7 +1,7 @@
 <script module lang="ts">
   import SearchIcon from '@lucide/svelte/icons/search'
   import XIcon from '@lucide/svelte/icons/x'
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import * as Field from '../field/index.js'
   import * as KeyboardKey from '../keyboard-key/index.js'
   import * as InputGroup from './index.js'
@@ -89,9 +89,9 @@
       <Field.Label>上限</Field.Label>
       <InputGroup.Root>
         <InputGroup.Input name="limit" inputmode="numeric" value="1000" />
-        <InputGroup.Addon align="inline-end"
-          ><InputGroup.Text>トークン</InputGroup.Text></InputGroup.Addon
-        >
+        <InputGroup.Addon align="inline-end">
+          <InputGroup.Text>トークン</InputGroup.Text>
+        </InputGroup.Addon>
       </InputGroup.Root>
     </Field.Root>
   </Field.Group>
@@ -110,10 +110,9 @@
       <InputGroup.Addon><SearchIcon strokeWidth={1.75} aria-hidden="true" /></InputGroup.Addon>
       <InputGroup.Input type="search" name="command" placeholder="コマンドを検索" />
       <InputGroup.Addon align="inline-end" class="pe-3">
-        <KeyboardKey.Group
-          ><KeyboardKey.Root>⌘</KeyboardKey.Root><KeyboardKey.Root>K</KeyboardKey.Root
-          ></KeyboardKey.Group
-        >
+        <KeyboardKey.Group>
+          <KeyboardKey.Root>⌘</KeyboardKey.Root><KeyboardKey.Root>K</KeyboardKey.Root>
+        </KeyboardKey.Group>
       </InputGroup.Addon>
     </InputGroup.Root>
   </Field.Root>

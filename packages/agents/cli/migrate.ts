@@ -19,8 +19,8 @@ export function localDatabases(persistencePath = `${root}/.wrangler/state/v3`): 
             modules: { 'index.js': { type: 'esm', contents: 'export default {}' } },
           },
           env: {
-            MEMORY_DB: { type: 'd1', id: 'MEMORY_DB' },
-            MANAGEMENT_DB: { type: 'd1', id: 'MANAGEMENT_DB' },
+            MEMORY_DB: { type: 'd1', id: 'MEMORY_DB-kodama-agents' },
+            MANAGEMENT_DB: { type: 'd1', id: 'MANAGEMENT_DB-kodama-agents' },
           },
         },
       },

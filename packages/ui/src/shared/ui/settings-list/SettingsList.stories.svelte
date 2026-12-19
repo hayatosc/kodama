@@ -1,6 +1,6 @@
 <script module lang="ts">
   import ArchiveIcon from '@lucide/svelte/icons/archive'
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { Combobox, type ComboboxOption } from '../combobox/index.js'
   import { Switch } from '../switch/index.js'
   import * as SettingsList from './index.js'

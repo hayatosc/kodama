@@ -842,8 +842,9 @@
               で OAuth App を作成してください。
             {/if}
             OAuth を使う場合は、次のコールバック URL を登録し、発行されたクライアント情報を入力してください。
-            <code class="mono-xs block break-all select-all">{clientMetadata.redirect_uris[0]}</code
-            >
+            <code class="mono-xs block break-all select-all">
+              {clientMetadata.redirect_uris[0]}
+            </code>
           </Callout.Description>
         </Callout.Root>
       {:else if setup?.setup === 'issuer'}
@@ -857,8 +858,10 @@
             onclick={() => {
               issuerInput = issuer
               if (activeServer) void startOAuth(activeServer.serverId)
-            }}>{issuer}</Button
+            }}
           >
+            {issuer}
+          </Button>
         {/each}
       {:else if pending}
         <div class="flex flex-col gap-3 text-sm">
@@ -868,8 +871,9 @@
               type="button"
               variant="secondary"
               onclick={() => pending && launchMcpAuthorization(pending.authorizationUrl)}
-              >連携先をもう一度開く</Button
             >
+              連携先をもう一度開く
+            </Button>
             {#if !requestId}
               <Button
                 type="button"
@@ -901,8 +905,10 @@
           <Button
             type="button"
             disabled={savingBearer}
-            onclick={() => void connectWithoutOAuth('public')}>認証なしで接続</Button
+            onclick={() => void connectWithoutOAuth('public')}
           >
+            認証なしで接続
+          </Button>
         {/if}
         <details
           open={setup?.setup === 'client' || !!startError || clientMetadata === null}
@@ -917,9 +923,9 @@
             {/if}
             {#if clientMetadata !== null}
               <details name={authGroup} class="border-t pt-3">
-                <summary class="cursor-pointer font-semibold"
-                  >スコープ・Issuer を指定して再開始</summary
-                >
+                <summary class="cursor-pointer font-semibold">
+                  スコープ・Issuer を指定して再開始
+                </summary>
                 <form
                   class="mt-3 flex flex-col gap-3"
                   onsubmit={(event) => {
@@ -974,9 +980,9 @@
                 </form>
               </details>
               <details name={authGroup} open={setup?.setup === 'client'} class="border-t pt-3">
-                <summary class="cursor-pointer font-semibold"
-                  >事前登録 OAuth クライアントを保存</summary
-                >
+                <summary class="cursor-pointer font-semibold">
+                  事前登録 OAuth クライアントを保存
+                </summary>
                 <form
                   class="mt-3 flex flex-col gap-3"
                   onsubmit={(event) => void submitPreregisteredClient(event)}

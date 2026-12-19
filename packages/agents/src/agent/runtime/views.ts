@@ -1,6 +1,10 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { ROOT_CONVERSATION_ID, watchEvents } from '@earendil-works/pi-durable'
-import type { Harness, AgentEventStream, SubmissionRecord } from '@earendil-works/pi-durable'
+import {
+  ROOT_CONVERSATION_ID,
+  type Harness,
+  type SubmissionRecord,
+} from '@earendil-works/pi-durable'
+import { watchEvents, type SnapshotEvent } from './agent-events.ts'
 import type {
   AgentSnapshot,
   SubmissionStatus,
@@ -89,8 +93,9 @@ export async function attentionOf(
   }
 }
 
-type PiSnapshot = AgentEventStream['snapshot']
-type PiModelMessage = NonNullable<PiSnapshot['entries'][number]['model']>[number]
+type PiSnapshot = SnapshotEvent
+type PiEntry = SnapshotEvent['entries'][number]
+type PiModelMessage = PiEntry['model'] extends readonly (infer M)[] | undefined ? M : never
 
 function messageText(content: Extract<PiModelMessage, { role: 'user' | 'assistant' }>['content']) {
   if (typeof content === 'string') return content

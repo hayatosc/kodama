@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { fn } from 'storybook/test'
   import { agentRows } from '#testing/settings.js'
   import AgentMenu from './AgentMenu.svelte'

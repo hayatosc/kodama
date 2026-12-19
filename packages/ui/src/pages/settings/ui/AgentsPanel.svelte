@@ -183,9 +183,9 @@
                     <AlertDialog.Trigger>{MOVE_WORDS[action]}</AlertDialog.Trigger>
                     <AlertDialog.Content>
                       <AlertDialog.Header>
-                        <AlertDialog.Title
-                          >{agent.displayName} を{MOVE_WORDS[action]}しますか？</AlertDialog.Title
-                        >
+                        <AlertDialog.Title>
+                          {agent.displayName} を{MOVE_WORDS[action]}しますか？
+                        </AlertDialog.Title>
                         <AlertDialog.Description>
                           {MOVE_CONFIRMATION[action]}
                         </AlertDialog.Description>

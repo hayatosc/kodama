@@ -152,15 +152,18 @@
                   class="h-7 rounded-full px-3 shadow-none"
                   disabled={item.sending || unavailable !== undefined}
                   onclick={() => onretry?.(item.requestId)}
-                  >{item.sending ? '再送中' : '再送'}</Button
                 >
+                  {item.sending ? '再送中' : '再送'}
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   class="h-7 rounded-full px-3"
                   disabled={item.sending}
-                  onclick={() => ondiscard?.(item.requestId)}>破棄</Button
+                  onclick={() => ondiscard?.(item.requestId)}
                 >
+                  破棄
+                </Button>
               </li>
             {/each}
           </ul>
@@ -178,22 +181,28 @@
                   size="sm"
                   class="h-7 rounded-full px-3 shadow-none"
                   disabled={unavailable !== undefined}
-                  onclick={() => onsendunsent?.(item.id)}>送る</Button
+                  onclick={() => onsendunsent?.(item.id)}
                 >
+                  送る
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   class="h-7 rounded-full px-3"
                   disabled={typed !== ''}
                   title={typed === '' ? undefined : '入力欄を空にすると戻せます'}
-                  onclick={() => onrestoreunsent?.(item.id)}>入力欄に戻す</Button
+                  onclick={() => onrestoreunsent?.(item.id)}
                 >
+                  入力欄に戻す
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   class="h-7 rounded-full px-3"
-                  onclick={() => ondropunsent?.(item.id)}>破棄</Button
+                  onclick={() => ondropunsent?.(item.id)}
                 >
+                  破棄
+                </Button>
               </li>
             {/each}
           </ul>
@@ -212,21 +221,23 @@
                 variant="secondary"
                 size="sm"
                 class={cn('h-7 rounded-full px-3 shadow-none', queue.length > 0 && 'ms-auto')}
-                onclick={addToQueue}>キューに追加</Button
+                onclick={addToQueue}
               >
+                キューに追加
+              </Button>
             {:else if canQueue}
-              <span id={hintId} class={cn(queue.length > 0 && 'ms-auto')}
-                ><KeyboardKey.Root>Tab</KeyboardKey.Root> でキューに追加</span
-              >
+              <span id={hintId} class={cn(queue.length > 0 && 'ms-auto')}>
+                <KeyboardKey.Root>Tab</KeyboardKey.Root> でキューに追加
+              </span>
             {/if}
           </div>
           {#if queue.length > 0}
             <ol class="flex flex-col gap-0.5">
               {#each queue as item (item.submissionId)}
                 <li class="flex h-8 items-center gap-2 rounded-md px-2 text-sm">
-                  <span class="shrink-0 font-mono text-xs text-muted-foreground"
-                    >{item.mode === 'steer' ? '割り込み' : followUpNumber(item)}</span
-                  >
+                  <span class="shrink-0 font-mono text-xs text-muted-foreground">
+                    {item.mode === 'steer' ? '割り込み' : followUpNumber(item)}
+                  </span>
                   <span class="min-w-0 flex-1 truncate">{item.text}</span>
                 </li>
               {/each}

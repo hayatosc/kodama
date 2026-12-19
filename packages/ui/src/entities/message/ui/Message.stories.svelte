@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import Message from './Message.svelte'
   import ToolCall from './ToolCall.svelte'
   import type { PeerSender } from '../model/message.js'

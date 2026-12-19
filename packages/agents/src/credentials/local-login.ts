@@ -1,6 +1,7 @@
 import { InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import type { AuthInteraction } from '@earendil-works/pi-ai'
 import { createAgentModels } from '../control-plane/models.ts'
+import { loginOpenAIChatGPT } from './openai-local-login.ts'
 
 export function apiKeyRegistration(provider: string, requestId: string, input: string): string {
   const secret = input.trim()
@@ -69,26 +70,28 @@ export async function loginRegistration(
   let stage = 'setup'
   try {
     const models = createAgentModels(store)
-    const credential = await models.login(
-      provider,
-      'oauth',
-      {
-        ...interaction,
-        notify(event) {
-          if (event.type === 'auth_url') stage = 'redirect_validation'
-          if (
-            event.type === 'progress' &&
-            event.message === 'Exchanging authorization code for tokens...'
+    const stagedInteraction = {
+      ...interaction,
+      notify(event: Parameters<AuthInteraction['notify']>[0]) {
+        if (event.type === 'auth_url') stage = 'redirect_validation'
+        if (
+          event.type === 'progress' &&
+          event.message === 'Exchanging authorization code for tokens...'
+        )
+          stage = 'token_exchange'
+        interaction.notify(event)
+      },
+    }
+    const credential =
+      provider === 'openai'
+        ? await loginOpenAIChatGPT(
+            { ...stagedInteraction, signal: interaction.signal ?? new AbortController().signal },
+            { getDeviceId: () => installId, agentName: 'kodama' },
           )
-            stage = 'token_exchange'
-          interaction.notify(event)
-        },
-      },
-      {
-        getDeviceId: () => installId,
-        agentName: 'kodama',
-      },
-    )
+        : await models.login(provider, 'oauth', stagedInteraction, {
+            getDeviceId: () => installId,
+            agentName: 'kodama',
+          })
     stage = 'credential_validation'
     if (credential.type !== 'oauth' || credential.access.trim().length < 8)
       throw new Error('Invalid subscription credential')

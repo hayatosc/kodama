@@ -1,16 +1,11 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { InboxDoc, ROOT_CONVERSATION_ID, watchEvents } from '@earendil-works/pi-durable'
-import type {
-  AgentEvent,
-  AgentEventStream,
-  Harness,
-  Submission,
-  SubmissionRecord,
-} from '@earendil-works/pi-durable'
+import { InboxDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import type { Harness, Submission, SubmissionRecord } from '@earendil-works/pi-durable'
+import { watchEvents, type AgentEventStream } from './agent-events.ts'
 import { encodeAgentEvent } from '../../events.ts'
 import { harnessStorage } from './harness.ts'
 import { operatorInput } from './inputs.ts'
-import type { AgentSendEvent } from '../../protocol.ts'
+import type { AgentEvent, AgentSendEvent } from '../../protocol.ts'
 
 const context = BACKGROUND_CONTEXT
 
@@ -82,7 +77,7 @@ function eventStream(
         if (ended) return
         ended = true
         wake?.()
-        if (end.reason === 'session_failed' || end.reason === 'listener_error') {
+        if (end.kind === 'failed' || end.kind === 'listener_error') {
           controller.error(new Error('Agent event subscription failed'))
         } else controller.close()
       })

@@ -5,7 +5,7 @@
   import PencilIcon from '@lucide/svelte/icons/pencil'
   import Share2Icon from '@lucide/svelte/icons/share-2'
   import TrashIcon from '@lucide/svelte/icons/trash'
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { fn } from 'storybook/test'
   import DropdownMenuContent from './DropdownMenuContent.svelte'
   import * as DropdownMenu from './index.js'

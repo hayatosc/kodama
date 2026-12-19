@@ -119,8 +119,10 @@
       class={cn(
         'min-w-0 truncate font-semibold text-foreground',
         props.state === 'error' && 'text-destructive',
-      )}>{props.name}</span
+      )}
     >
+      {props.name}
+    </span>
     {#if props.state === 'running'}
       <span class="sr-only">実行中</span>
     {:else if props.state === 'error'}
@@ -133,8 +135,10 @@
       class={cn(
         'ms-auto shrink-0 font-mono text-xs tabular-nums',
         props.state === 'error' && 'text-destructive',
-      )}>{props.state === 'pending' ? '実行待ち' : time}</span
+      )}
     >
+      {props.state === 'pending' ? '実行待ち' : time}
+    </span>
   </summary>
   <div class="mt-1 overflow-hidden rounded-lg border bg-card">
     <div class="flex items-center justify-between px-3 pt-1.5 text-xs text-muted-foreground">

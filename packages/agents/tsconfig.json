@@ -15,12 +15,6 @@
     "rootDirs": [".", ".reylo/types"],
     "types": ["@cloudflare/vitest-plugin/types", "node", "vite/client"]
   },
-  "contentMappers": [
-    {
-      "package": "reylo",
-      "extensions": [".sql", ".reylo.yaml", ".reylo.yml"]
-    }
-  ],
   "include": [
     "src/**/*.ts",
     "cli/**/*.ts",

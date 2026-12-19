@@ -23,4 +23,4 @@ SELECT
   last_refresh_failure_at AS lastRefreshFailureAt,
   last_refresh_failure_category AS lastRefreshFailureCategory
 FROM credentials
-WHERE credential_id = :credentialId;
+WHERE credential_id = :credentialId /*file='get_credential_by_id.sql'*/;

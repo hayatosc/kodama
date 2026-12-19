@@ -5,7 +5,7 @@
   import TextAlignEndIcon from '@lucide/svelte/icons/text-align-end'
   import TextAlignStartIcon from '@lucide/svelte/icons/text-align-start'
   import UnderlineIcon from '@lucide/svelte/icons/underline'
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import * as ToggleGroup from './index.js'
   import ToggleGroupRoot from './ToggleGroup.svelte'
 

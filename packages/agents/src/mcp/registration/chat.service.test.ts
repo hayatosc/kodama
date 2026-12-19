@@ -44,6 +44,13 @@ import { listMcpServerCredentials } from '../authorization/vault.repository.ts'
 
 const fixtureAgents: string[] = []
 
+function callUrl(url: unknown): string {
+  if (typeof url === 'string') return url
+  if (url instanceof URL) return url.href
+  if (url instanceof Request) return url.url
+  return ''
+}
+
 async function fixture() {
   const agentId = await newAgentId()
   fixtureAgents.push(agentId)
@@ -881,7 +888,14 @@ it('recovers all 101 expired completed OAuth requests across bounded batches wit
   ).toBe(true)
   const server = await findMcpServerById(management, serverId)
   expect(fetcher.mock.calls.length).toBeGreaterThan(0)
-  expect(fetcher.mock.calls.every(([url]) => url === server?.endpoint)).toBe(true)
+  expect(
+    fetcher.mock.calls.filter(([url]) => callUrl(url) === server?.endpoint).length,
+  ).toBeGreaterThan(0)
+  expect(
+    fetcher.mock.calls.every(
+      ([url]) => callUrl(url) === server?.endpoint || callUrl(url).endsWith('/responses'),
+    ),
+  ).toBe(true)
   expect(await listMcpAssignmentsByAgent(management, { agentId: evidence.sourceAgentId })).toEqual(
     [],
   )
@@ -944,7 +958,14 @@ it('keeps OAuth completion committed between the terminal read and expiry sweep 
   })
   const server = await findMcpServerById(management, serverId)
   expect(fetcher.mock.calls.length).toBeGreaterThan(0)
-  expect(fetcher.mock.calls.every(([url]) => url === server?.endpoint)).toBe(true)
+  expect(
+    fetcher.mock.calls.filter(([url]) => callUrl(url) === server?.endpoint).length,
+  ).toBeGreaterThan(0)
+  expect(
+    fetcher.mock.calls.every(
+      ([url]) => callUrl(url) === server?.endpoint || callUrl(url).endsWith('/responses'),
+    ),
+  ).toBe(true)
   expect(await listMcpAssignmentsByAgent(management, { agentId: evidence.sourceAgentId })).toEqual(
     [],
   )

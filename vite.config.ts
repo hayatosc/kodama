@@ -1,5 +1,40 @@
+import { readdirSync, readFileSync } from 'node:fs'
 import svelteRecommended from '@rsvelte/oxlint-plugin/recommended.json' with { type: 'json' }
 import { defineConfig } from 'vite-plus'
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+const agentEntries = readdirSync(new URL('./packages/agents/src/agent', import.meta.url)).filter(
+  (name) => name !== 'local-db',
+)
+const agentEntryPattern = [
+  ...new Set(
+    agentEntries.flatMap((name) => (name.endsWith('.ts') ? [name, name.slice(0, -3)] : [name])),
+  ),
+]
+  .sort((a, b) => b.length - a.length)
+  .map(escapeRegex)
+  .join('|')
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const manifest: unknown = JSON.parse(
+  readFileSync(new URL('./packages/agents/package.json', import.meta.url), 'utf8'),
+)
+if (!isRecord(manifest) || !isRecord(manifest['exports'])) {
+  throw new TypeError('packages/agents/package.json must define exports')
+}
+const allowedUiExports = new Set(['protocol', 'events', 'mcp-presets'])
+const restrictedAgentExports = Object.keys(manifest['exports'])
+  .filter((key) => key.startsWith('./'))
+  .map((key) => key.slice(2))
+  .filter((key) => !allowedUiExports.has(key))
+const restrictedUiAgentPattern = `^@kodama/agents(?:$|/(?:${[...restrictedAgentExports, 'src']
+  .sort((a, b) => b.length - a.length)
+  .map(escapeRegex)
+  .join('|')})(?:/|$))`
 
 const svelteRules = Object.fromEntries(
   Object.entries(svelteRecommended.rules).map(([name, severity]) => {
@@ -43,7 +78,7 @@ const testingImportPattern = {
 }
 
 const memoryBoundaryPattern = {
-  regex: '(?:^|/)(?:agent/(?!local-db/)|tools/|agent-object\\.ts$)',
+  regex: `(?:^|/)(?:agent/(?:${agentEntryPattern})(?:/|$)|tools/|agent-object\\.ts$)`,
   message: 'src/memory/ imports only agent/local-db/ from the agent layer, and never tools/.',
 }
 
@@ -59,8 +94,9 @@ const uiBaseImportPatterns = [
     message: 'Use `cn` and `variants` from `#shared/lib/utils.js` instead.',
   },
   {
-    regex: '^@kodama/agents(?!\\/protocol$)',
-    message: 'The UI reads agents data shapes only from @kodama/agents/protocol.',
+    regex: restrictedUiAgentPattern,
+    message:
+      'The UI imports only protocol types, event validators and MCP presets from @kodama/agents.',
   },
   {
     regex: '^@kodama/agents/protocol$',
@@ -376,7 +412,7 @@ export default defineConfig({
                 ...agentsSqlImportPatterns,
                 testingImportPattern,
                 {
-                  regex: '^\\.\\./(?!\\.\\./|local-db/)',
+                  regex: `^\\.\\./(?:${agentEntryPattern})(?:/|$)`,
                   message:
                     'agent/runtime/ never imports the agent or dedicated layers (only ../local-db/).',
                 },

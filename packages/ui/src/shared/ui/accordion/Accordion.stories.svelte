@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import AccordionRoot from './Accordion.svelte'
   import * as Accordion from './index.js'
 

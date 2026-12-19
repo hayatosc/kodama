@@ -11,14 +11,22 @@ const dbPath = join(reyloDir, 'typecheck.sqlite')
 const schemaHashPath = join(reyloDir, 'schema.sha256')
 const typesRoot = join(reyloDir, 'types')
 
+const mapperDiagnosticSchema = v.object({
+  messageText: v.string(),
+  start: v.optional(v.number()),
+  length: v.optional(v.number()),
+  code: v.optional(v.number()),
+})
+
 const mapperResultSchema = v.object({
   text: v.string(),
-  diagnostics: v.array(
+  diagnostics: v.optional(v.array(mapperDiagnosticSchema)),
+  diagnosticDirectives: v.optional(
     v.object({
-      messageText: v.string(),
-      start: v.optional(v.number()),
-      length: v.optional(v.number()),
-      code: v.optional(v.number()),
+      unusedExpectDirectiveDiagnostics: v.array(
+        v.object({ messageText: v.string(), code: v.optional(v.number()) }),
+      ),
+      directives: v.array(v.array(v.number())),
     }),
   ),
 })
@@ -166,8 +174,19 @@ async function prepareReylo(): Promise<void> {
       const content = readFileSync(file, 'utf8')
       const raw = await handlers.transform({ projectHandle, fileName: file, content })
       const parsed = v.parse(mapperResultSchema, raw)
-      for (const diag of parsed.diagnostics) {
+      for (const diag of parsed.diagnostics ?? []) {
         errors.push(`${relative(packageRoot, file)}: ${diag.messageText}`)
+      }
+      const directives = parsed.diagnosticDirectives
+      if (directives) {
+        for (const [start, length, , , policy, index] of directives.directives) {
+          const message = directives.unusedExpectDirectiveDiagnostics[index ?? 0]
+          if (policy === 1 && message) {
+            errors.push(
+              `${relative(packageRoot, file)}:${start ?? 0}:${length ?? 0}: ${message.messageText}`,
+            )
+          }
+        }
       }
       const target = declarationPathFor(file)
       mkdirSync(dirname(target), { recursive: true })

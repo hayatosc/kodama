@@ -47,6 +47,6 @@
   {codeId}
   language={language || 'text'}
   data-incomplete={incomplete || undefined}
-  >{#each runs as run, index (index)}<span style={run.style || undefined}>{run.content}</span
-    >{/each}</ProseCodeBlock
 >
+  {#each runs as run, index (index)}<span style={run.style || undefined}>{run.content}</span>{/each}
+</ProseCodeBlock>

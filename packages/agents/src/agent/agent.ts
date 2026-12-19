@@ -305,7 +305,7 @@ export class Agent extends DurableObject<AgentEnv> {
     const options = this.harnessOptions()
     const models = guardedModels(
       usageModels(
-        options.models,
+        typeof options.models === 'function' ? options.models() : options.models,
         local,
         () =>
           resolveUsageAttribution({

@@ -163,9 +163,9 @@
         {SOURCE_WORDS[item.source] ?? item.source} から {item.count} 件
       </p>
     {:else if item.kind === 'thinking'}
-      <Message role="thinking" typing={cue === 'typing' && item.key === live.items.at(-1)?.key}
-        >{lastLine(item.text)}</Message
-      >
+      <Message role="thinking" typing={cue === 'typing' && item.key === live.items.at(-1)?.key}>
+        {lastLine(item.text)}
+      </Message>
     {:else if item.kind === 'assistant'}
       <Message role="assistant"><Streamdown content={item.text} /></Message>
     {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
@@ -174,15 +174,15 @@
         class="max-w-message"
       >
         <CircleAlert aria-hidden="true" />
-        <Callout.Title
-          >{item.kind === 'failed'
+        <Callout.Title>
+          {item.kind === 'failed'
             ? '応答できませんでした'
-            : 'モデルの呼び出しでエラーが発生しました'}</Callout.Title
-        >
+            : 'モデルの呼び出しでエラーが発生しました'}
+        </Callout.Title>
         {#if item.detail}
-          <Callout.Description class="mono-xs line-clamp-3 break-all" title={item.detail}
-            >{item.detail}</Callout.Description
-          >
+          <Callout.Description class="mono-xs line-clamp-3 break-all" title={item.detail}>
+            {item.detail}
+          </Callout.Description>
         {/if}
       </Callout.Root>
     {:else}

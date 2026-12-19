@@ -1,7 +1,7 @@
 <script module lang="ts">
   import BoldIcon from '@lucide/svelte/icons/bold'
   import ItalicIcon from '@lucide/svelte/icons/italic'
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { Toggle } from './index.js'
 
   const { Story } = defineMeta({

@@ -16,6 +16,7 @@ import getActiveFollowupTasksCount from './get_active_followup_tasks_count.sql'
 import getAlwaysLoaded from './get_always_loaded.sql'
 import getApprovedCallNullDigest from './get_approved_call_null_digest.sql'
 import getApprovedCallWithDigest from './get_approved_call_with_digest.sql'
+import getBackgroundRetained from './get_background_retained.sql'
 import getArtifactById from './get_artifact_by_id.sql'
 import getArtifactCleanupBounds from './get_artifact_cleanup_bounds.sql'
 import getContactReceipt from './get_contact_receipt.sql'
@@ -60,6 +61,7 @@ import getUnfinishedPruneRun from './get_unfinished_prune_run.sql'
 import getUnfinishedUsageThrough from './get_unfinished_usage_through.sql'
 import getUsageBySeq from './get_usage_by_seq.sql'
 import insertAlwaysLoadedUpsert from './insert_always_loaded_upsert.sql'
+import insertBackgroundRetainedUpsert from './insert_background_retained_upsert.sql'
 import insertArtifact from './insert_artifact.sql'
 import insertContactReceipt from './insert_contact_receipt.sql'
 import insertContactRequest from './insert_contact_request.sql'
@@ -168,6 +170,7 @@ export const queries = {
   getAlwaysLoaded,
   getApprovedCallNullDigest,
   getApprovedCallWithDigest,
+  getBackgroundRetained,
   getArtifactById,
   getArtifactCleanupBounds,
   getContactReceipt,
@@ -212,6 +215,7 @@ export const queries = {
   getUnfinishedUsageThrough,
   getUsageBySeq,
   insertAlwaysLoadedUpsert,
+  insertBackgroundRetainedUpsert,
   insertArtifact,
   insertContactReceipt,
   insertContactRequest,

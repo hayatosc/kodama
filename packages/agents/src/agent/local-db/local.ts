@@ -4,6 +4,7 @@ import m0002 from '../../../sql/durable-object/migrations/0002_outbox_receipts.s
 import m0003 from '../../../sql/durable-object/migrations/0003_remember_claims.sql?raw'
 import m0004 from '../../../sql/durable-object/migrations/0004_approval_resume.sql?raw'
 import m0005 from '../../../sql/durable-object/migrations/0005_agent_permissions.sql?raw'
+import m0006 from '../../../sql/durable-object/migrations/0006_background_retained.sql?raw'
 import { splitSqlStatements } from '../../lib/reylo.ts'
 
 export type LocalDb = DurableObjectStorage
@@ -15,6 +16,7 @@ export const localMigrations = [
   { name: '0003_remember_claims.sql', sql: m0003 },
   { name: '0004_approval_resume.sql', sql: m0004 },
   { name: '0005_agent_permissions.sql', sql: m0005 },
+  { name: '0006_background_retained.sql', sql: m0006 },
 ] as const
 
 export const LOCAL_MIGRATIONS_TABLE = '_kodama_migrations'

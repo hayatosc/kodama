@@ -59,8 +59,10 @@
           'shrink-0 text-end font-mono text-xs/6 text-muted-foreground',
           compact ? 'w-11' : 'w-12',
           pad,
-        )}>{formatActivityTime(item.at, now)}</time
+        )}
       >
+        {formatActivityTime(item.at, now)}
+      </time>
       <span aria-hidden="true" class={cn(rail, pad)}>
         <span class="relative z-1 grid h-6 w-4 place-items-center bg-background">
           {#if item.active}
@@ -80,8 +82,10 @@
           class={cn(
             item.unread && 'font-semibold',
             item.outcome === 'failed' && 'text-destructive',
-          )}>{item.summary}</span
+          )}
         >
+          {item.summary}
+        </span>
         {#if item.outcome && outcomeWords[item.outcome]}
           <span class="text-muted-foreground"> · {outcomeWords[item.outcome]}</span>
         {/if}
