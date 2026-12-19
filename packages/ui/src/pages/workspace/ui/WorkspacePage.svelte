@@ -416,6 +416,7 @@
   async function decide({
     approvalId,
     decision,
+    scope,
     agentPermissions,
   }: ResolveDeferredCallRequest): Promise<void> {
     if (!currentAgentId || selected?.status !== 'active') return
@@ -426,6 +427,7 @@
         approvalId,
         decision,
         ...(agentPermissions && { agentPermissions }),
+        ...(scope && { scope }),
       })
       if (page) void readAgain(page)
       void registryReads.refresh()

@@ -1,4 +1,4 @@
-import { runInDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { createAgentModels } from '../control-plane/models.ts'
@@ -144,11 +144,14 @@ describe('tool permissions and deferred approvals', () => {
     expect(classifyToolRisk('send_outbox', { summary: 'alert' })).toBe('low')
     expect(classifyToolRisk('skill_read', { name: 'ops' })).toBe('low')
 
-    expect(classifyToolRisk('execute_code', { code: '1+1' })).toBe('high')
-    expect(classifyToolRisk('create_artifact', { filename: 'a.txt', content: 'hi' })).toBe('high')
+    expect(classifyToolRisk('execute_code', { code: '1+1' })).toBe('low')
+    expect(classifyToolRisk('create_artifact', { filename: 'a.txt', content: 'hi' })).toBe('low')
     expect(classifyToolRisk('delete_artifact', { artifactId: '1' })).toBe('high')
-    expect(classifyToolRisk('contact_agent', { target: 'peer', message: 'hi' })).toBe('high')
-    expect(classifyToolRisk('schedule_task', { intervalSeconds: 60 })).toBe('high')
+    expect(classifyToolRisk('contact_agent', { target: 'peer', message: 'hi' })).toBe('low')
+    for (const name of ['schedule_task', 'update_scheduled_task', 'cancel_scheduled_task'])
+      expect(classifyToolRisk(name, {})).toBe('low')
+    for (const name of ['create_agent', 'mcp_registration'])
+      expect(classifyToolRisk(name, {})).toBe('high')
 
     expect(classifyToolRisk('mcp_aaa_bbb', {}, true)).toBe('low')
     expect(classifyToolRisk('mcp_aaa_bbb', {}, false)).toBe('high')
@@ -807,6 +810,84 @@ describe('tool permissions and deferred approvals', () => {
     })
   })
 
+  it('prevents peers from using the receiver’s tools even with explicit allow', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, {
+      tools: ['create_artifact'],
+      toolPolicy: { create_artifact: 'allow' },
+    })
+    vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Private owner response'))
+    await exports.default.sendMessage(id, {
+      requestId: 'private',
+      content: 'Private owner request',
+    })
+    await waitForAnswer(id, 'private')
+    let result = ''
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'create_artifact',
+          arguments: { filename: 'peer.txt', content: 'note' },
+        }),
+      )
+      .mockImplementationOnce(async (_input, init) => {
+        result = requestBody(init)
+        return textResponse('Cannot write.')
+      })
+    await env.AGENTS.getByName(uuidv7()).sendTo(id, { requestId: 'peer', content: 'Write a note' })
+    await waitForAnswer(id, 'peer')
+    expect(result).toContain('peer_tool_restricted')
+    expect(result).not.toContain('Private owner')
+    using files = await exports.default.listArtifacts(id, {})
+    expect(files).toHaveLength(0)
+  })
+
+  it.each(['session', 'always'] as const)(
+    'reuses %s approval only for direct owner calls until its boundary',
+    async (scope) => {
+      const id = await newAgentId()
+      await updateSettings(id, {
+        tools: ['create_artifact'],
+        toolPolicy: { create_artifact: 'ask' },
+      })
+      const call = (filename: string) =>
+        toolCallResponse({ name: 'create_artifact', arguments: { filename, content: 'note' } })
+      vi.mocked(fetch).mockImplementationOnce(async () => call('first.txt'))
+      await exports.default.sendMessage(id, { requestId: 'first', content: 'Save first' })
+      await waitForAnswer(id, 'first')
+      const [pending] = await exports.default.deferredCalls(id)
+      if (!pending) throw new Error('Missing call')
+      expect(pending.grantTarget).toBe('create_artifact')
+      const request = { approvalId: pending.approvalId, decision: 'approve' as const, scope }
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () => call('first.txt'))
+        .mockImplementationOnce(async () => textResponse('Saved first note.'))
+      await exports.default.resolveDeferredCall(id, request)
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Saved first note.')
+      await runInDurableObject(env.AGENTS.getByName(id), async (agent) => {
+        await expect(agent.resolveDeferredCall({ ...request, scope: 'once' })).rejects.toThrow(
+          'approval_scope_conflict',
+        )
+      })
+      await evictDurableObject(env.AGENTS.getByName(id))
+      for (const name of ['second', 'third']) {
+        vi.mocked(fetch).mockImplementationOnce(async () => call(`${name}.txt`))
+        if (name === 'second' || scope === 'always')
+          vi.mocked(fetch).mockImplementationOnce(async () => textResponse(`Saved ${name}.`))
+        await exports.default.sendMessage(id, {
+          requestId: name,
+          content: `Save ${name}`,
+          sessionMode: name === 'third' ? 'new' : 'resume',
+        })
+        await waitForAnswer(id, name)
+        using files = await exports.default.listArtifacts(id, {})
+        expect(files).toHaveLength(name === 'third' && scope === 'always' ? 3 : 2)
+      }
+      expect(await exports.default.deferredCalls(id)).toHaveLength(scope === 'session' ? 2 : 1)
+    },
+  )
+
   it('auto mode runs low-risk tools automatically while deferring high-risk tools', async () => {
     const id = await newAgentId()
     await updateSettings(id, {
@@ -836,6 +917,18 @@ describe('tool permissions and deferred approvals', () => {
     const calls = await exports.default.deferredCalls(id)
     expect(calls).toHaveLength(1)
     expect(calls[0]?.toolName).toBe('delete_artifact')
+    const [deletion] = calls
+    if (!deletion) throw new Error('Missing approval')
+    await runInDurableObject(env.AGENTS.getByName(id), async (agent) => {
+      await expect(
+        agent.resolveDeferredCall({
+          approvalId: deletion.approvalId,
+          decision: 'approve',
+          scope: 'always',
+        }),
+      ).rejects.toThrow('approval_scope_unavailable')
+    })
+    expect((await exports.default.deferredCalls(id))[0]?.state).toBe('pending')
   })
 
   it.each([true, false])(

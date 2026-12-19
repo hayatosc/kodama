@@ -188,6 +188,11 @@ import {
   deferredCallView,
   pendingApprovalPage,
 } from './local-db/deferred.repository.ts'
+import {
+  approvalTarget,
+  decideScope,
+  endApprovalSession,
+} from './local-db/approval-grants.repository.ts'
 import { type PermissionDeps, assertExecutionPermission } from './permissions.service.ts'
 import {
   dispatchSchedules,
@@ -821,11 +826,14 @@ export class Agent extends DurableObject<AgentEnv> {
         await conversation.abort(context)
       }
       let routed = draft
-      if (options?.sessionMode === 'new') {
+      if (actorKind === 'agent' && draft.type === 'input') {
+        routed = isolatedInput(draft)
+      } else if (options?.sessionMode === 'new') {
         if (!(await isIdle(harness))) throw busyForNewSessionError()
         if (actorKind !== 'user') {
           routed = isolatedInput(draft)
         } else if ((await latestEntryId(harness)) !== undefined) {
+          endApprovalSession(this.ctx.storage)
           await conversation.reset(undefined, context)
         }
       }
@@ -842,7 +850,7 @@ export class Agent extends DurableObject<AgentEnv> {
       }
       const idle = actorKind ? await isIdle(harness) : true
       if (!idle && routed.type === 'input') {
-        if (scopedInput(routed.content)) throw busyForNewSessionError()
+        if (scopedInput(routed.content) && actorKind !== 'agent') throw busyForNewSessionError()
         if (routed.whenBusy === 'steer' && (await hasBackgroundInput(harness))) {
           routed = { ...routed, whenBusy: 'followUp' }
         }
@@ -958,6 +966,7 @@ export class Agent extends DurableObject<AgentEnv> {
       origin ? 'agent' : 'user',
       {
         interrupt: requestedWhenBusy === 'interrupt',
+        ...(!origin && message.sessionMode ? { sessionMode: message.sessionMode } : {}),
         directMessage,
         ...(message.expectedVersion === undefined
           ? {}
@@ -984,17 +993,29 @@ export class Agent extends DurableObject<AgentEnv> {
 
   async deferredCalls(): Promise<DeferredCallView[]> {
     const rows = listDeferredCalls(await this.#local, devClockNowMs(this.env))
-    return rows.map(deferredCallView)
+    return rows.map((row) => this.#approvalView(deferredCallView(row)))
+  }
+
+  #approvalView(call: DeferredCallView) {
+    const grantTarget =
+      call.state === 'pending' &&
+      approvalTarget(
+        this.ctx.storage,
+        call.approvalId,
+        this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
+      )
+    return grantTarget ? { ...call, grantTarget } : call
   }
 
   async pendingApprovals(page: { cursor?: string; limit?: number } = {}) {
     const input = parseInput(ExtensionPageSchema, page)
-    return pendingApprovalPage(
+    const pageResult = pendingApprovalPage(
       await this.#local,
       devClockNowMs(this.env),
       input.cursor ?? '',
       input.limit,
     )
+    return { ...pageResult, calls: pageResult.calls.map((call) => this.#approvalView(call)) }
   }
 
   async resolveDeferredCall(
@@ -1021,6 +1042,13 @@ export class Agent extends DurableObject<AgentEnv> {
           now,
           this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
           input.agentPermissions,
+        )
+        decideScope(
+          local,
+          input,
+          this.ctx.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
+          alreadyDecided,
+          now,
         )
         const finalState: ResolveDeferredCallResponse['state'] =
           row.state === 'consumed'

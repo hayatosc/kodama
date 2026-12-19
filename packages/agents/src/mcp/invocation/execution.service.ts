@@ -17,7 +17,9 @@ import type { AgentSettings, McpToolSelection } from '../../protocol.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
 import { closeMcpSession, callMcpTool, openMcpSession } from '../connection/transport.ts'
 import type { McpAuthorization } from '../connection/transport.ts'
-import { guardMcpSelection, mcpDefinition } from '../registration/catalog.service.ts'
+import { isRecord } from '../../lib/record.ts'
+import { findMcpPreset } from '../presets.ts'
+import { guardMcpSelection, mcpDefinition, mcpServer } from '../registration/catalog.service.ts'
 import { markMcpStale, mcpCatalogNotices } from '../registration/notifications.service.ts'
 import { beginMcpCall, finishMcpCall, mcpRecoveryEpoch, pruneMcpCalls } from './calls.service.ts'
 import { createMcpTool, validateMcpResult } from './tool.ts'
@@ -25,6 +27,26 @@ import type { McpCall } from './tool.ts'
 
 export function mcpApprovalBinding(tool: McpToolSelection): string {
   return JSON.stringify([tool.serverId, tool.serverRevision, tool.credentialId, tool.digest])
+}
+
+export function githubGrantTarget(endpoint: string, definition: unknown, args: unknown) {
+  if (findMcpPreset(endpoint)?.id !== 'github' || !isRecord(definition) || !isRecord(args))
+    return undefined
+  if (definition.name !== 'create_branch' && definition.name !== 'create_pull_request')
+    return undefined
+  if (isRecord(definition.annotations) && definition.annotations.destructiveHint === true)
+    return undefined
+  const { owner, repo } = args
+  if (
+    typeof owner !== 'string' ||
+    typeof repo !== 'string' ||
+    !/^[a-zA-Z0-9-]{1,39}$/.test(owner) ||
+    !/^[a-zA-Z0-9_.-]{1,100}$/.test(repo) ||
+    repo === '.' ||
+    repo === '..'
+  )
+    return undefined
+  return `${owner}/${repo}`.toLowerCase()
 }
 
 export async function mcpExtension(
@@ -37,11 +59,20 @@ export async function mcpExtension(
     (settings?.mcp ?? [])
       .filter((tool) => settings?.tools.includes(tool.modelName))
       .map(async (selected) => {
-        const tool = createMcpTool(selected, await mcpDefinition(db, selected.digest), call)
+        const definition = await mcpDefinition(db, selected.digest)
+        const tool = createMcpTool(selected, definition, call)
         return permissions
           ? wrapToolWithPermissions(tool, {
               ...permissions,
               toolDigest: mcpApprovalBinding(selected),
+              grantTarget: async (args) =>
+                selected.readOnly === false
+                  ? githubGrantTarget(
+                      (await mcpServer(db, selected.serverId, selected.serverRevision)).endpoint,
+                      definition,
+                      args,
+                    )
+                  : undefined,
             })
           : tool
       }),

@@ -236,7 +236,8 @@ export function applyEdit(settings: AgentSettings, edit: SettingsEdit): AgentSet
   const remember = editable.find((tool) => tool.name === 'remember')
   const toolPolicy = { ...settings.toolPolicy }
   for (const tool of editable) {
-    const fallback = tool.name === 'create_agent' ? 'ask' : 'allow'
+    const fallback =
+      tool.name === 'create_agent' || tool.name === 'delete_artifact' ? 'ask' : 'allow'
     if ((toolPolicy[tool.name] ?? fallback) !== tool.policy) toolPolicy[tool.name] = tool.policy
   }
   return {
