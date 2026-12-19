@@ -17,6 +17,10 @@ import {
   listReservations,
   insertReservation,
   claimOccurrence,
+  getReservation,
+  MAX_SCHEDULE_EXECUTIONS,
+  settleOccurrence,
+  updateReservation,
   rekeyOccurrence,
   markAdmissionStarted,
 } from '../local-db/scheduled-tasks.repository.ts'
@@ -88,6 +92,27 @@ async function due(id: string, recurring = false) {
     return task
   })
 }
+
+it('stops a recurring reservation at its durable lifetime limit even after edits', async () => {
+  const id = await enabled()
+  const task = await due(id, true)
+  await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
+    const db = await openLocalDb(state.storage)
+    for (let i = 0; i < MAX_SCHEDULE_EXECUTIONS; i++) {
+      const row = getReservation(db, task.id)
+      if (!row?.nextDue) throw new Error('Missing next occurrence')
+      const occurrence = claimOccurrence(db, row, row.nextDue, row.nextDue + 60_000, Date.now())
+      if (i === MAX_SCHEDULE_EXECUTIONS - 1) {
+        expect(() =>
+          updateReservation(db, task.id, { action: 'resume', nextDue: Date.now() + 60_000 }),
+        ).toThrow('schedule_execution_limit')
+      } else if (i === 50)
+        updateReservation(db, task.id, { instruction: 'Updated', rule: row.rule })
+      settleOccurrence(db, occurrence, 'done', Date.now())
+    }
+    expect(getReservation(db, task.id)).toMatchObject({ state: 'completed', nextDue: null })
+  })
+})
 
 async function wake(id: string) {
   await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {

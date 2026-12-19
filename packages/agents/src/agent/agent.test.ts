@@ -493,15 +493,13 @@ describe('always-on proactive behavior', () => {
       content: 'Alert 3: high disk IO',
     })
 
-    vi.mocked(fetch)
-      .mockImplementationOnce(async (_input, init) => {
-        expect(requestBody(init)).toContain('[Coalesced 3 queued events]')
-        return toolCallResponse({
-          name: 'create_artifact',
-          arguments: { filename: 'incident-report.txt', content: 'CPU + Mem + IO summary' },
-        })
+    vi.mocked(fetch).mockImplementationOnce(async (_input, init) => {
+      expect(requestBody(init)).toContain('[Coalesced 3 queued events]')
+      return toolCallResponse({
+        name: 'create_artifact',
+        arguments: { filename: 'incident-report.txt', content: 'CPU + Mem + IO summary' },
       })
-      .mockImplementationOnce(async () => textResponse('Deferred incident-report.txt creation.'))
+    })
 
     await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
       await setAlarm(state.storage, 'inbox', Date.now() - 1)

@@ -119,6 +119,10 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .not.toBe('')
       await expect(denyButton).toBeEnabled()
       await expect(approveButton).toBeEnabled()
+      const pendingCalls = (await fakeState()).calls
+        .slice(callsBefore)
+        .filter((call) => call.lastUserText.includes(MESSAGE))
+      expect(pendingCalls.map((call) => call.kind)).toEqual(['tool'])
       const approvalEchoesBefore =
         ((await transcript.textContent()) ?? '').split(
           'fake-answer[[Event source=approval (create_agent)]',
@@ -170,19 +174,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await openAgentsSection()
       await expect.poll(async () => probeRow.count(), { timeout: 60_000, intervals: [250] }).toBe(1)
       await expect(probeRow.getByRole('cell').nth(1)).toHaveText('稼働中')
-      await expect
-        .poll(
-          async () =>
-            (
-              (await probeRow
-                .getByRole('cell')
-                .nth(2)
-                .textContent()
-                .catch(() => '')) ?? ''
-            ).trim(),
-          { timeout: 60_000, intervals: [250] },
-        )
-        .toBe('1 / 1')
+      await expect(probeRow.getByRole('cell').nth(2)).toContainText('適用済み')
+      await probeRow.getByRole('link', { name: DISPLAY_NAME, exact: true }).click()
+      await expect(settingsDialog.getByText('適用済み 1 / 最新 1', { exact: true })).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(settingsDialog).toBeHidden()
       await expect

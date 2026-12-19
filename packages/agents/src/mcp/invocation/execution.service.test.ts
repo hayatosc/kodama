@@ -1,6 +1,8 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
+import { githubGrantTarget } from './execution.service.ts'
+import { archiveChatBatch } from '../../agent/runtime/chat-archive.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
 import { updateConfig } from '../../control-plane/workflows/agents.service.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
@@ -15,7 +17,8 @@ import {
   updateSettings,
 } from '../../testing/management.ts'
 import { textResponse, toolCallResponse } from '../../testing/model.ts'
-import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
+import { setAlarm } from '../../agent/runtime/alarms.ts'
+import { useMockModel, waitForAnswer, waitForAssistantText } from '../../testing/rpc.ts'
 import * as refresh from '../authorization/refresh.service.ts'
 import * as catalog from '../registration/catalog.service.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
@@ -29,11 +32,28 @@ import { beginMcpCall, finishMcpCall, interruptMcpCalls } from './calls.service.
 
 useMockModel()
 
+it('offers reusable writes only for GitHub branch and PR creation in one named repository', () => {
+  const github = 'https://api.githubcopilot.com/mcp/'
+  const args = { owner: 'Example', repo: 'docs' }
+  for (const name of ['create_branch', 'create_pull_request']) {
+    expect(githubGrantTarget(github, { name }, args)).toBe('example/docs')
+    expect(githubGrantTarget(github, { name }, { ...args, repo: 'other' })).toBe('example/other')
+    expect(githubGrantTarget(github, { name }, { ...args, repo: '../other' })).toBeUndefined()
+    expect(
+      githubGrantTarget(github, { name, annotations: { destructiveHint: true } }, args),
+    ).toBeUndefined()
+    expect(githubGrantTarget('https://example.org/mcp/', { name }, args)).toBeUndefined()
+  }
+  for (const name of ['merge_pull_request', 'delete_repository', 'issue_write', 'unknown'])
+    expect(githubGrantTarget(github, { name }, args)).toBeUndefined()
+})
+
 async function fixture(
   failure = false,
   requests = failure ? 2 : 1,
   callResult: unknown = { content: [{ type: 'text', text: 'External fixture data' }] },
-  schemas: { inputSchema?: object; outputSchema?: object } = {},
+  schemas: { inputSchema?: object; outputSchema?: object; annotations?: object } = {},
+  github = false,
 ) {
   const agentId = await newAgentId()
   await updateSettings(agentId, { memoryPolicy: { remember: false, extract: false } })
@@ -44,7 +64,9 @@ async function fixture(
     source: 'operator' as const,
     now: Date.now(),
   }
-  const endpoint = `https://${uuidv7()}.example.com/mcp`
+  const endpoint = github
+    ? 'https://api.githubcopilot.com/mcp/'
+    : `https://${uuidv7()}.example.com/mcp`
   const server = await registerMcpCatalog(management, 'runtime', endpoint, call.now)
   const credential = await putMcpBearer(
     management,
@@ -76,7 +98,11 @@ async function fixture(
       capabilities: { tools: {} },
     }
     if (value.method === 'tools/list')
-      result = { tools: [{ name: 'read', inputSchema: { type: 'object' }, ...schemas }] }
+      result = {
+        tools: [
+          { name: github ? 'create_branch' : 'read', inputSchema: { type: 'object' }, ...schemas },
+        ],
+      }
     if (value.method === 'tools/call') {
       remoteCalls++
       if (failure) return new Response('private upstream error', { status: 500 })
@@ -104,7 +130,7 @@ async function fixture(
     agentId,
     toolIds: [tool.toolId],
     catalogDigest: discovered.catalogDigest,
-    readOnly: true,
+    readOnly: !github,
   })
   return {
     version: assigned.version,
@@ -119,6 +145,48 @@ async function fixture(
   }
 }
 
+it('reuses GitHub branch approval for a new branch but not another repository', async () => {
+  const test = await fixture(false, 0, undefined, { annotations: { readOnlyHint: false } }, true)
+  const id = test.agentId
+  const branch = (repo: string, name: string) =>
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: test.tool.modelName,
+        arguments: { owner: 'example', repo, branch: name },
+      }),
+    )
+  const send = async (repo: string, name: string) => {
+    branch(repo, name)
+    await exports.default.sendMessage(id, { requestId: name, content: `Create ${name} in ${repo}` })
+    await waitForAnswer(id, name)
+  }
+  await send('docs', 'first')
+  const [pending] = await exports.default.deferredCalls(id)
+  if (!pending) throw new Error('Missing branch approval')
+  expect(pending.grantTarget).toBe('example/docs')
+  expect(test.remoteCalls()).toBe(0)
+  branch('docs', 'first')
+  await exports.default.resolveDeferredCall(id, {
+    approvalId: pending.approvalId,
+    decision: 'approve',
+    scope: 'always',
+  })
+  await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
+    await setAlarm(state.storage, 'inbox', Date.now() - 1)
+    await instance.alarm()
+  })
+  await waitForAssistantText(id, 'Finished')
+  expect(test.remoteCalls()).toBe(1)
+  await send('docs', 'second')
+  expect(test.remoteCalls()).toBe(2)
+  await send('other', 'third')
+  expect(test.remoteCalls()).toBe(2)
+  expect((await exports.default.deferredCalls(id))[0]).toMatchObject({
+    state: 'pending',
+    grantTarget: 'example/other',
+  })
+})
+
 it('loads only assigned pinned definitions after eviction and envelopes external output', async () => {
   const test = await fixture()
   await evictDurableObject(env.AGENTS.getByName(test.agentId))
@@ -132,6 +200,40 @@ it('loads only assigned pinned definitions after eviction and envelopes external
   expect(test.observedOutput()).toContain('untrusted_external_data')
   expect(test.observedOutput()).toContain('External fixture data')
   expect(test.observedOutput()).not.toContain('fixture-token')
+})
+
+it('archives raw MCP results separately from the model-visible resource text', async () => {
+  const result = {
+    content: [
+      { type: 'text', text: 'File metadata' },
+      {
+        type: 'resource',
+        resource: { uri: 'repo://fixture/file', text: 'File contents', mimeType: 'text/plain' },
+      },
+      { type: 'resource', resource: { uri: 'repo://fixture/image', blob: 'AQIDBA==' } },
+    ],
+  }
+  const { agentId, observedOutput } = await fixture(false, 1, result)
+  await exports.default.sendMessage(agentId, { requestId: 'read-file', content: 'Read the file' })
+  await waitForAnswer(agentId, 'read-file')
+  expect(observedOutput()).toContain('File contents')
+  expect(observedOutput()).not.toContain('AQIDBA==')
+  using diagnostics = await exports.default.diagnostics(agentId)
+  expect(JSON.stringify(diagnostics)).not.toMatch(/File contents|AQIDBA==/)
+  await runInDurableObject(env.AGENTS.getByName(agentId), async (_, { storage }) => {
+    await archiveChatBatch(storage, env.ARCHIVE, agentId)
+  })
+  const { objects } = await env.ARCHIVE.list({ prefix: `archive/${agentId}/messages/v1/` })
+  const object = await env.ARCHIVE.get(objects[0]?.key ?? '')
+  if (!object) throw new Error('Missing messages')
+  const text = await new Response(object.body.pipeThrough(new DecompressionStream('gzip'))).text()
+  expect(text).not.toMatch(/fixture-token|fixture-session/)
+  expect(
+    text
+      .trimEnd()
+      .split('\n')
+      .map((line): unknown => JSON.parse(line)),
+  ).toContainEqual(expect.objectContaining({ role: 'mcp', name: 'read', result }))
 })
 
 it.each(['POST', 'DELETE'])(
@@ -178,6 +280,51 @@ it.each(['POST', 'DELETE'])(
           : { state: 'succeeded' },
       ])
     })
+  },
+)
+
+it('reports remote tool errors as failed while keeping the result for the model', async () => {
+  const test = await fixture(false, 1, {
+    isError: true,
+    content: [{ type: 'text', text: 'No such file' }],
+  })
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'remote-error',
+    content: 'Read the file',
+  })
+  await waitForAnswer(test.agentId, 'remote-error')
+  expect(test.observedOutput()).toContain('No such file')
+  using report = await exports.default.diagnostics(test.agentId)
+  const step = report.events.find((event) => event.message === 'chat.tool')
+  expect(step).toMatchObject({ tool: 'mcp', error: 'tool_error' })
+  expect(report.submissions[0]?.failureSeqs).toContain(step?.seq)
+})
+
+it('keeps a preview when only structured output exceeds the model limit', async () => {
+  const test = await fixture(false, 1, {
+    content: [],
+    structuredContent: { value: 'preview-start' + 'a'.repeat(130_000) + 'preview-end' },
+  })
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'long-result',
+    content: 'Read data',
+  })
+  await waitForAnswer(test.agentId, 'long-result')
+  expect(test.observedOutput()).toContain('preview-start')
+  expect(test.observedOutput()).not.toContain('preview-end')
+})
+
+it.each([{ readOnlyHint: false }, { readOnlyHint: true, destructiveHint: true }])(
+  'refuses a declared mutation under a read-only selection: %j',
+  async (annotations) => {
+    const test = await fixture(false, 1, undefined, { annotations })
+    await exports.default.sendMessage(test.agentId, {
+      requestId: 'read-only',
+      content: 'Use the selected tool',
+    })
+    await waitForAnswer(test.agentId, 'read-only')
+    expect(test.remoteCalls()).toBe(0)
+    expect(test.observedOutput()).toContain('mcp_tool_disabled')
   },
 )
 

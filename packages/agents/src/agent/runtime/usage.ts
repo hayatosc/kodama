@@ -29,11 +29,9 @@ export function usageModels(
       const startedAt = Date.now()
       const trace = { usageSeq: seq, provider: model.provider, model: model.id }
       const { submissionIds, chargedAgentId: agentId } = source
-      if (submissionIds) {
-        const step = { message: 'chat.model.started', ...trace } as const
-        recordChat?.(submissionIds, step)
-        console.info({ ...step, agentId, submissionIds })
-      }
+      const started = { message: 'chat.model.started', ...trace } as const
+      recordChat?.(submissionIds ?? [], started, { role: 'context', context })
+      if (submissionIds) console.info({ ...started, agentId, submissionIds })
       const credentials = scoped((selection) => {
         try {
           selectUsageCredential(local, seq, selection)
@@ -54,7 +52,8 @@ export function usageModels(
       }
       const message = await input.result()
       finishUsage(local, seq, message)
-      if (submissionIds) {
+      if (recordChat || submissionIds) {
+        const toolCalls = message.content.filter((part) => part.type === 'toolCall')
         const step = {
           message: 'chat.model.finished',
           ...trace,
@@ -62,14 +61,14 @@ export function usageModels(
           stopReason: message.stopReason,
           inputTokens: message.usage.input,
           outputTokens: message.usage.output,
-          toolCalls: message.content.filter((part) => part.type === 'toolCall').length,
+          toolCalls: toolCalls.length,
         } as const
         const text = message.content
           .filter((part) => part.type === 'text')
           .map((part) => part.text)
           .join('\n')
-        recordChat?.(submissionIds, step, { role: 'assistant', text })
-        console.info({ ...step, agentId, submissionIds })
+        recordChat?.(submissionIds ?? [], step, { role: 'assistant', text, toolCalls })
+        if (submissionIds) console.info({ ...step, agentId, submissionIds })
       }
       output.end(message)
     })().catch(fatal)

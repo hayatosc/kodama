@@ -50,22 +50,17 @@ describe('create_agent', () => {
         extraTools: ['current_time', 'execute_code'],
       }
 
-      let deferredOutput = ''
-      vi.mocked(fetch)
-        .mockImplementationOnce(async () =>
-          toolCallResponse({ name: 'create_agent', arguments: args }),
-        )
-        .mockImplementationOnce(async (_input, init) => {
-          deferredOutput = requestBody(init)
-          return textResponse('Waiting for your approval.')
-        })
+      vi.mocked(fetch).mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'create_agent', arguments: args }),
+      )
+
       await exports.default.sendMessage(id, {
         requestId: 'req-create-agent',
         content: 'Make a research agent.',
       })
       await waitForAnswer(id, 'req-create-agent')
 
-      expect(deferredOutput).toContain('\\"status\\":\\"deferred\\"')
+      expect(fetch).toHaveBeenCalledTimes(1)
       expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
       const [pending] = await exports.default.deferredCalls(id)
       if (!pending) throw new Error('Expected a pending approval')
@@ -182,18 +177,31 @@ describe('create_agent', () => {
     },
   )
 
+  it('requires a one-shot decision before an allowed creator can expand its tools', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, { tools: ['create_agent'], toolPolicy: { create_agent: 'allow' } })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'create_agent', arguments: { displayName: 'More tools' } }),
+    )
+    await exports.default.sendMessage(id, {
+      requestId: 'expand',
+      content: 'Create a standard agent',
+    })
+    await waitForAnswer(id, 'expand')
+    const [request] = await exports.default.deferredCalls(id)
+    expect(request?.reason).toContain('expand permissions')
+    expect(request?.grantTarget).toBeUndefined()
+  })
+
   it('asks again instead of creating when the creator’s model changed after approval', async () => {
     const id = await newAgentId()
     const slug = `moved-${id.slice(-12)}`
     const args = { displayName: 'Moved', slug }
     const turn = (requestId: string) => {
-      vi.mocked(fetch)
-        .mockImplementationOnce(async () =>
-          toolCallResponse({ name: 'create_agent', arguments: args }),
-        )
-        .mockImplementationOnce(async () =>
-          textResponse(requestId === 'retry' ? 'After model change.' : 'Done.'),
-        )
+      vi.mocked(fetch).mockImplementationOnce(async () =>
+        toolCallResponse({ name: 'create_agent', arguments: args }),
+      )
+
       return requestId
     }
     await exports.default.sendMessage(id, {
@@ -211,7 +219,7 @@ describe('create_agent', () => {
     await updateSettings(id, { model: { provider: 'openai', modelId: 'gpt-6-sol' } })
     turn('retry')
     await wakeInbox(id)
-    await waitForAssistantText(id, 'After model change.')
+    await expect.poll(async () => (await exports.default.deferredCalls(id)).length).toBe(2)
 
     expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
     const calls = await exports.default.deferredCalls(id)
@@ -300,8 +308,10 @@ describe('create_agent', () => {
       displayName: 'Orphaned replay',
       model: { provider: 'google', modelId: 'gemini-2.5-flash' },
     }
+    const plan = await checkAgentFromChat(chatEnv, id, settings, input, 'task-revoked')
+    expect(plan.elevation).toBe(true)
     const created: unknown = JSON.parse(
-      await createAgentFromChat(chatEnv, id, settings, input, 'task-revoked'),
+      await createAgentFromChat(chatEnv, id, settings, input, 'task-revoked', plan.binding),
     )
     await exports.default.revokeCredential(credentialId)
 

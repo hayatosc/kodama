@@ -6,6 +6,7 @@ import {
   acknowledgeChatBatch,
   claimChatBatch,
   pendingChatSteps,
+  privateChatBody,
   recordChatStep,
   type RecordChat,
 } from '../local-db/chat.repository.ts'
@@ -53,7 +54,12 @@ export async function archiveChatBatch(db: LocalDb, bucket: R2Bucket, agentId: s
     const messages = speech.map((line) => {
       const event = events[line.seq - first]
       if (!event) throw new Error('Chat message outside archive range')
-      return { agentId, ...line, at: event.at, submissionIds: event.submissionIds }
+      return {
+        agentId,
+        ...privateChatBody(db, line),
+        at: event.at,
+        submissionIds: event.submissionIds,
+      }
     })
     await writeVerified(bucket, `archive/${agentId}/messages/${suffix}`, messages)
   }

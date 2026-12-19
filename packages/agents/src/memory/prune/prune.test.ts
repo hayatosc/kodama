@@ -3,6 +3,8 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'c
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { markContact } from '../../agent/local-db/external-data.repository.ts'
+import { pendingChatSteps } from '../../agent/local-db/chat.repository.ts'
+import { archiveChatBatch } from '../../agent/runtime/chat-archive.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
 import { createRun, prunedThrough } from '../../agent/local-db/pruning.repository.ts'
 import {
@@ -70,7 +72,12 @@ describe('pruning', () => {
     const head = await headOf(agentId)
     expect(head).toBeGreaterThan(1)
     const stub = env.AGENTS.getByName(agentId)
-    const sizeBefore = await runInDurableObject(stub, (_i, state) => state.storage.sql.databaseSize)
+    const sizeAfterExport = () =>
+      runInDurableObject(stub, async (_, { storage }) => {
+        while (pendingChatSteps(storage)) await archiveChatBatch(storage, env.ARCHIVE, agentId)
+        return storage.sql.databaseSize
+      })
+    const sizeBefore = await sizeAfterExport()
 
     expect(await stub.prune({ force: true })).toBe('pruned')
 
@@ -112,7 +119,7 @@ describe('pruning', () => {
     await say(agentId, 'after', 'Still there?')
     expect(bodies.at(-1)).toContain('Summary: the user set a codename')
     expect(bodies.at(-1)).toContain('Still there?')
-    const sizeAfter = await runInDurableObject(stub, (_i, state) => state.storage.sql.databaseSize)
+    const sizeAfter = await sizeAfterExport()
     expect(sizeAfter).toBeLessThanOrEqual(sizeBefore)
 
     const jobs = await runInDurableObject(
