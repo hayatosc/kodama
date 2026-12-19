@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { findMcpPreset } from '../presets.ts'
 import { oauthTokenExpiry } from '../../lib/oauth-token-expiry.ts'
 import {
   probeMcpAuthorization,
@@ -63,7 +64,7 @@ const metadataSchema = v.looseObject({
   code_challenge_methods_supported: stringList,
   response_types_supported: stringList,
   grant_types_supported: v.optional(stringList, ['authorization_code', 'implicit']),
-  token_endpoint_auth_methods_supported: v.optional(stringList, ['client_secret_basic']),
+  token_endpoint_auth_methods_supported: v.optional(stringList),
   authorization_response_iss_parameter_supported: v.optional(v.boolean(), false),
   client_id_metadata_document_supported: v.optional(v.boolean(), false),
 })
@@ -221,9 +222,16 @@ export async function discoverMcpOptions(
         !server.grant_types_supported.includes('authorization_code')
       )
         throw new Error('mcp_oauth_unsupported')
+      const preset = findMcpPreset(endpoint)?.oauth
+      const defaults =
+        preset?.issuer === issuer ? [...preset.defaultMethods] : ['client_secret_basic']
       return {
         resource: resource.resource,
-        metadata: server,
+        metadata: {
+          ...server,
+          token_endpoint_auth_methods_supported:
+            server.token_endpoint_auth_methods_supported ?? defaults,
+        },
         challengedScope: challengedScope ?? resource.scopes_supported?.join(' '),
       }
     }
@@ -260,9 +268,9 @@ export const mcpClientSchema = v.strictObject({
       }),
     ),
   ]),
-  registration: v.picklist(['preregistered', 'metadata', 'dynamic']),
+  registration: v.picklist(['preregistered', 'metadata', 'dynamic', 'preset']),
 })
-type McpOAuthClient = v.InferOutput<typeof mcpClientSchema>
+export type McpOAuthClient = v.InferOutput<typeof mcpClientSchema>
 
 export function mcpClientAuthentication(client: McpOAuthClient, secret?: string) {
   const headers = new Headers({

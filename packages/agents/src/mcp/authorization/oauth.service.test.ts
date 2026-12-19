@@ -1,3 +1,4 @@
+import { withEnv } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { findAuditByOpId } from '../../control-plane/audit.repository.ts'
 import { findCredentialById } from '../../credentials/vault.repository.ts'
@@ -129,7 +130,7 @@ async function setup(
   return { server, fetcher }
 }
 
-it('constructs GitHub discovery requests in workerd and reaches client registration', async () => {
+async function githubFixture(metadata: Record<string, unknown> = {}) {
   const endpoint = 'https://api.githubcopilot.com/mcp/'
   const resource = 'https://api.githubcopilot.com/.well-known/oauth-protected-resource/mcp/'
   const github = 'https://github.com/login/oauth'
@@ -158,14 +159,138 @@ it('constructs GitHub discovery requests in workerd and reaches client registrat
           code_challenge_methods_supported: ['S256'],
           response_types_supported: ['code'],
           authorization_response_iss_parameter_supported: true,
+          ...metadata,
+        })
+      if (request.url === `${github}/access_token`)
+        return Response.json({
+          access_token: 'access-fixture',
+          token_type: 'bearer',
+          refresh_token: 'refresh-fixture',
+          expires_in: 10,
         })
       throw new Error('Unexpected discovery URL')
     }),
   )
+  return { server, requests, github }
+}
+
+it('constructs GitHub discovery requests in workerd and reaches client registration', async () => {
+  const { server, requests } = await githubFixture()
   await expect(
     startMcpOAuth(management, kek, origin, server.serverId, browserNonce),
   ).rejects.toThrow('mcp_client_registration_required')
   expect(requests.map((request) => request.redirect)).toEqual(['error', 'error', 'error'])
+  await withEnv({ GITHUB_MCP_CLIENT_ID: 'test-id' }, async () => {
+    await expect(
+      manageMcpOAuth(management, kek, origin, {
+        operation: 'prepare',
+        serverId: server.serverId,
+        browserNonce,
+      }),
+    ).resolves.toMatchObject({ setup: 'client' })
+  })
+})
+
+it.each(['client_secret_basic', 'client_secret_post', 'default'])(
+  'uses the GitHub preset with %s without storing the app secret',
+  async (method) => {
+    const { server, requests, github } = await githubFixture({
+      token_endpoint_auth_methods_supported: method === 'default' ? undefined : [method],
+    })
+    const secret = crypto.randomUUID()
+    await withEnv(
+      { GITHUB_MCP_CLIENT_ID: 'test-id', GITHUB_MCP_CLIENT_SECRET: secret },
+      async () => {
+        const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+        const url = new URL(start.authorizationUrl)
+        expect(url.searchParams.get('client_id')).toBe('test-id')
+        expect(JSON.stringify(start)).not.toContain(secret)
+        expect(
+          await findMcpOAuthClient(management, server.serverId, github, start.consent.redirectUri),
+        ).toBeFalsy()
+        const completed = await completeMcpOAuth(management, kek, origin, {
+          state: url.searchParams.get('state') ?? '',
+          browserNonce,
+          code: 'code',
+          issuer: github,
+        })
+        expect(completed.status).toBe('completed')
+        const request = requests.at(-1)
+        expect(request?.url).toBe(`${github}/access_token`)
+        const body = new URLSearchParams(await request?.text())
+        if (method !== 'client_secret_basic') expect(body.get('client_secret')).toBe(secret)
+        else
+          expect(request?.headers.get('Authorization')).toBe(`Basic ${btoa(`test-id:${secret}`)}`)
+      },
+    )
+  },
+)
+
+it.each(['restore', 'replace'])(
+  'keeps a GitHub grant through missing configuration until %s',
+  async (action) => {
+    const { server, requests, github } = await githubFixture()
+    const app = { GITHUB_MCP_CLIENT_ID: 'test-id', GITHUB_MCP_CLIENT_SECRET: crypto.randomUUID() }
+    const credentialId = await withEnv(app, async () => {
+      const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+      const completed = await completeMcpOAuth(management, kek, origin, {
+        state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
+        browserNonce,
+        code: 'code',
+        issuer: github,
+      })
+      if (completed.status !== 'completed') throw new Error('Fixture authorization failed')
+      return completed.credentialId
+    })
+    if (typeof credentialId !== 'string') throw new Error('Missing credential ID')
+    const refresh = () =>
+      authorizeMcp(
+        management,
+        kek,
+        server.serverId,
+        credentialId,
+        server.endpoint,
+        AbortSignal.timeout(5000),
+      )
+    const count = requests.length
+    for (const bindings of [
+      { GITHUB_MCP_CLIENT_ID: app.GITHUB_MCP_CLIENT_ID },
+      { GITHUB_MCP_CLIENT_SECRET: app.GITHUB_MCP_CLIENT_SECRET },
+      { ...app, GITHUB_MCP_CLIENT_SECRET: ' ' },
+      { ...app, GITHUB_MCP_CLIENT_ID: ' ' },
+    ]) {
+      await expect(withEnv(bindings, refresh)).rejects.toThrow('mcp_unavailable')
+      expect(await findCredentialById(management, credentialId)).toMatchObject({
+        status: 'active',
+        leaseId: null,
+        revision: 1,
+      })
+    }
+    expect(requests).toHaveLength(count)
+    if (action === 'restore') {
+      await expect(withEnv(app, refresh)).resolves.toMatchObject({ revision: 2 })
+    } else {
+      await expect(withEnv({ ...app, GITHUB_MCP_CLIENT_ID: 'different' }, refresh)).rejects.toThrow(
+        'mcp_reauth_required',
+      )
+      expect(await findCredentialById(management, credentialId)).toMatchObject({
+        status: 'needs_reauth',
+      })
+      expect(requests).toHaveLength(count)
+    }
+  },
+)
+
+it('rejects a substituted GitHub token endpoint before preparing consent', async () => {
+  const { server } = await githubFixture({ token_endpoint: 'https://github.com/other/token' })
+  await withEnv(
+    { GITHUB_MCP_CLIENT_ID: 'test-id', GITHUB_MCP_CLIENT_SECRET: crypto.randomUUID() },
+    async () => {
+      await expect(
+        startMcpOAuth(management, kek, origin, server.serverId, browserNonce),
+      ).rejects.toThrow('mcp_client_binding_invalid')
+    },
+  )
 })
 
 async function connectedFixture() {

@@ -11,12 +11,13 @@ import { mcpEndpoint } from '../connection/transport.ts'
 import {
   commitMcpServerStateStatement,
   commitMcpSyncPolicyStatement,
-  findMcpServerByEndpoint,
   listMcpAssignmentAgentIds,
   listMcpConfigUsers,
   updateMcpServerStatement,
 } from './catalog.repository.ts'
 import {
+  catalogEndpoint,
+  findCatalogServer,
   listMcpCatalog,
   mcpCatalogTools,
   mcpServer,
@@ -203,9 +204,10 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
     }
     case 'update': {
       const server = await mcpServer(call.db, input.serverId, input.expectedRevision)
-      const endpoint = input.endpoint ?? server.endpoint
-      const moved = endpoint !== server.endpoint
-      if (moved && (await findMcpServerByEndpoint(call.db, endpoint)))
+      const requested = catalogEndpoint(input.endpoint ?? server.endpoint)
+      const moved = requested !== catalogEndpoint(server.endpoint)
+      const endpoint = moved ? requested : server.endpoint
+      if (moved && (await findCatalogServer(call.db, endpoint)))
         throw new Error('mcp_endpoint_in_use')
       if (input.enabled && (moved || !server.catalogDigest))
         throw new Error('mcp_discovery_required')

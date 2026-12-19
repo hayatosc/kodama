@@ -15,6 +15,7 @@
     adminAgents,
     agentConfig,
     audit,
+    addMcpServer,
     beginMcpOAuth,
     cancelMcpOAuth,
     consistency,
@@ -41,6 +42,8 @@
     credentialIds,
     credentialRows,
     mcpIds,
+    mcpServerRows,
+    mcpServerSummaries,
     reauthCredentialRows,
     refusal,
     scenario,
@@ -2031,7 +2034,9 @@
 <Story
   name="MCP servers"
   asChild
-  beforeEach={data()}
+  beforeEach={data({
+    mcpServers: mcpServerRows.filter((server) => server.serverId !== mcpIds.githubServer),
+  })}
   parameters={{
     ...at({ section: 'mcp' }),
     docs: {
@@ -2040,6 +2045,77 @@
           'Shared MCP server catalog: server icons (brand PNG or deterministic monogram), live connection state, tool counts, and dialog-first connect actions.',
       },
     },
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP connector registration"
+  asChild
+  beforeEach={() => {
+    addMcpServer.mockClear()
+    beginMcpOAuth.mockClear()
+    useSettings({ mcpServers: [], mcpSummaries: {} })
+  }}
+  parameters={at({ section: 'mcp' })}
+  play={async ({ canvas }) => {
+    const catalog = within(await canvas.findByRole('region', { name: 'コネクター' }))
+    await expect(catalog.getAllByRole('listitem')).toHaveLength(10)
+    for (const name of [
+      'GitHub',
+      'Linear',
+      'Notion',
+      'Vercel',
+      'Supabase',
+      'Figma',
+      'Sentry',
+      'Atlassian',
+      'Stripe',
+      'Cloudflare',
+    ]) {
+      await expect(catalog.getByText(name)).toBeVisible()
+    }
+    await userEvent.click(catalog.getByRole('button', { name: 'GitHub に接続' }))
+    await expect(addMcpServer).toHaveBeenCalledOnce()
+    await expect(addMcpServer).toHaveBeenCalledWith({
+      name: 'GitHub',
+      endpoint: 'https://api.githubcopilot.com/mcp/',
+    })
+    await waitFor(() => expect(beginMcpOAuth).toHaveBeenCalledOnce())
+    await expect(
+      canvas.queryByRole('textbox', { name: 'エンドポイント URL' }),
+    ).not.toBeInTheDocument()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP GitHub connected"
+  asChild
+  beforeEach={data({
+    mcpServers: mcpServerRows.map((server) =>
+      server.serverId === mcpIds.githubServer
+        ? {
+            ...server,
+            endpoint: 'https://api.githubcopilot.com/mcp/',
+            enabled: true,
+            inspectionError: null,
+          }
+        : server,
+    ),
+    mcpSummaries: {
+      ...mcpServerSummaries,
+      [mcpIds.githubServer]: { authStatus: 'connected', activeToolCount: 1, totalToolCount: 1 },
+    },
+  })}
+  parameters={at({ section: 'mcp' })}
+  play={async ({ canvas }) => {
+    const catalog = within(await canvas.findByRole('region', { name: 'コネクター' }))
+    const github = within(catalog.getByRole('listitem', { name: 'GitHub' }))
+    await expect(github.getByText('接続済み')).toBeVisible()
+    await expect(github.queryByRole('button')).not.toBeInTheDocument()
   }}
 >
   {@render screen()}

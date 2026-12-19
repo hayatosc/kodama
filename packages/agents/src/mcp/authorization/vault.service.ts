@@ -10,6 +10,7 @@ import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { guardMcpRevision } from '../registration/catalog.repository.ts'
 import { mcpServer } from '../registration/catalog.service.ts'
+import { presetClientSecret } from './preset-client.ts'
 import { matchesMcpResource, mcpClientSchema, mcpClientSecretSchema } from './oauth-http.ts'
 import {
   findMcpAgentGrant,
@@ -60,9 +61,16 @@ export async function mcpClientSecret(
   db: ManagementDb,
   kek: string,
   serverId: string,
-  credentialId: string | undefined,
-  client: v.InferOutput<typeof mcpClientSchema>,
+  binding: {
+    endpoint: string
+    tokenEndpoint: string
+    clientSecretId?: string
+    client: v.InferOutput<typeof mcpClientSchema>
+  },
 ): Promise<string | undefined> {
+  const { client, clientSecretId: credentialId } = binding
+  if (client.registration === 'preset')
+    return presetClientSecret(binding.endpoint, binding.tokenEndpoint, client)
   if (!credentialId) return undefined
   const stored = await mcpSecret(db, kek, serverId, credentialId)
   if (stored.row.kind !== 'mcp_client') throw new Error('mcp_auth_binding_invalid')

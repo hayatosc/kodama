@@ -1,11 +1,17 @@
 import type { InferEnv } from 'cf/config'
 import type { agentConfig } from '../cloudflare.config.ts'
 
-export type AgentEnv = InferEnv<typeof agentConfig> & {
-  OPENAI_BASE_URL?: string
-  KODAMA_CLOCK_OFFSET_MS?: string
-  KODAMA_EXTRACT_IDLE_DELAY_MS?: string
+export interface McpPresetEnv {
+  GITHUB_MCP_CLIENT_ID?: string
+  GITHUB_MCP_CLIENT_SECRET?: string
 }
+
+export type AgentEnv = InferEnv<typeof agentConfig> &
+  McpPresetEnv & {
+    OPENAI_BASE_URL?: string
+    KODAMA_CLOCK_OFFSET_MS?: string
+    KODAMA_EXTRACT_IDLE_DELAY_MS?: string
+  }
 
 export function resolveOpenaiBaseUrl(
   value: string | undefined,

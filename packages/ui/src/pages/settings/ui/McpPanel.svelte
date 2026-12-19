@@ -1,19 +1,20 @@
 <script lang="ts">
   import PlugIcon from '@lucide/svelte/icons/plug'
   import PlusIcon from '@lucide/svelte/icons/plus'
+  import { findMcpPreset, MCP_PRESETS, type McpServer } from '#shared/lib/mcp.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { toast } from '#shared/ui/toast/index.js'
-  import { mcpCatalog, updateMcpServer } from '../api/settings.remote.js'
+  import { addMcpServer, mcpCatalog, updateMcpServer } from '../api/settings.remote.js'
   import { toastMcpFailure } from '../model/feedback.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpConnectDialog from './McpConnectDialog.svelte'
   import McpServerIcon from './McpServerIcon.svelte'
+  import ProviderIcon from './ProviderIcon.svelte'
   import ReadFailed from './ReadFailed.svelte'
-  import type { McpServer } from '#shared/lib/mcp.js'
 
   let {
     onopen,
@@ -26,6 +27,7 @@
   const catalog = mcpCatalog()
 
   let togglingId: string | undefined = $state()
+  let registeringId: string | undefined = $state()
   let connectOpen = $state(false)
   let connectTarget: McpServer | undefined = $state()
 
@@ -37,6 +39,26 @@
   function openServerConnect(server: McpServer): void {
     connectTarget = server
     connectOpen = true
+  }
+
+  async function registerConnector(preset: (typeof MCP_PRESETS)[number]): Promise<void> {
+    if (registeringId) return
+    registeringId = preset.id
+    try {
+      const server = await addMcpServer({ name: preset.name, endpoint: preset.endpoint })
+      await mcpCatalogReads.refresh()
+      if (!connectOpen) openServerConnect(server)
+    } catch (error) {
+      toastMcpFailure(
+        {
+          refused: `「${preset.name}」を登録できませんでした`,
+          unknown: `「${preset.name}」を登録できたか分かりません`,
+        },
+        error,
+      )
+    } finally {
+      registeringId = undefined
+    }
   }
 
   async function toggleEnabled(server: McpServer): Promise<void> {
@@ -107,6 +129,54 @@
   {:else if catalog.current}
     {@const servers = catalog.current.servers}
     {@const summaries = catalog.current.summaries}
+    <section aria-label="コネクター" class="@container flex flex-col gap-2">
+      <h3 class="text-sm font-semibold">コネクター</h3>
+      <ul class="grid gap-2 @3xl:grid-cols-2">
+        {#each MCP_PRESETS as preset (preset.id)}
+          {@const server = servers.find((item) => findMcpPreset(item.endpoint)?.id === preset.id)}
+          {@const status = server && summaries[server.serverId]?.authStatus}
+          <li
+            aria-label={preset.name}
+            class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border p-3 @max-2xs:grid-cols-[auto_1fr]"
+          >
+            <ProviderIcon provider={preset.icon} class="bg-muted" />
+            <div class="flex flex-col gap-0.5">
+              <span class="text-sm font-semibold">{preset.name}</span>
+              <p class="text-xs text-muted-foreground">{preset.description}</p>
+            </div>
+            <div
+              class="flex flex-col items-end gap-1.5 @max-2xs:col-start-2 @max-2xs:flex-row @max-2xs:items-center"
+            >
+              {#if status === 'connected'}
+                <Badge variant="live">接続済み</Badge>
+              {:else}
+                {#if status === 'needs_reauth'}
+                  <Badge variant="destructive">要再認証</Badge>
+                {:else if server}
+                  <Badge variant="neutral">未接続</Badge>
+                {/if}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  aria-label={`${preset.name} に${status === 'needs_reauth' ? '再接続' : '接続'}`}
+                  disabled={catalog.current.clientMetadata === null || !!registeringId}
+                  onclick={() =>
+                    server ? openServerConnect(server) : void registerConnector(preset)}
+                >
+                  {registeringId === preset.id
+                    ? '登録中…'
+                    : status === 'needs_reauth'
+                      ? '再接続'
+                      : '接続'}
+                </Button>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </section>
+
     {#if servers.length === 0}
       <Empty.Root>
         <Empty.Media>

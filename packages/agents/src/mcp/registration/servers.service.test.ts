@@ -34,7 +34,22 @@ import { mcpCatalogNotices } from './notifications.service.ts'
 import { manageMcp, unassignMcp } from './operations.service.ts'
 import { assignMcp, disableMcp, discoverMcp, notifyMcpAssignments } from './servers.service.ts'
 
-async function fixture() {
+async function storedServer(endpoint: string, now: number) {
+  const serverId = uuidv7()
+  await catalog
+    .insertMcpServerStatement(management, {
+      serverId,
+      shortId: serverId.replaceAll('-', '').slice(12),
+      name: 'fixture',
+      endpoint,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run()
+  return mcpServer(management, serverId)
+}
+
+async function fixture(storedEndpoint?: string) {
   const agentId = await newAgentId()
   const call = {
     env,
@@ -43,12 +58,14 @@ async function fixture() {
     source: 'operator' as const,
     now: Date.now(),
   }
-  const server = await registerMcpCatalog(
-    management,
-    'fixture',
-    `https://${uuidv7()}.example.com/mcp`,
-    call.now,
-  )
+  const server = storedEndpoint
+    ? await storedServer(storedEndpoint, call.now)
+    : await registerMcpCatalog(
+        management,
+        'fixture',
+        `https://${uuidv7()}.example.com/mcp`,
+        call.now,
+      )
   const credential = await putMcpBearer(
     management,
     env.CREDENTIAL_KEK_V1,
@@ -116,6 +133,45 @@ async function fixture() {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it.each([
+  'https://mcp.vercel.com/',
+  'https://mcp.vercel.com',
+  'https://mcp.stripe.com/',
+  'https://mcp.stripe.com',
+  'https://api.githubcopilot.com/mcp/',
+  'https://api.githubcopilot.com/mcp',
+  'https://mcp.linear.app/mcp/',
+])('preserves the connection when renaming a preset stored as %s', async (stored) => {
+  const { call, server, credential, selection } = await fixture(stored)
+  const endpoint = stored.endsWith('/') ? stored.slice(0, -1) : `${stored}/`
+  const { serverId } = server
+  const updated = await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+    operation: 'update',
+    serverId,
+    name: 'Renamed',
+    endpoint,
+  })
+  expect(updated).toMatchObject({
+    serverId,
+    name: 'Renamed',
+    endpoint: stored,
+    enabled: true,
+    revision: server.revision,
+    catalogDigest: selection.catalogDigest,
+  })
+  await expect(
+    vaultService.mcpToken(management, env.CREDENTIAL_KEK_V1, serverId, credential.credentialId),
+  ).resolves.toMatchObject({ value: { endpoint: stored } })
+  await expect(registerMcpCatalog(management, 'Again', endpoint, call.now)).resolves.toMatchObject({
+    serverId,
+  })
+  await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+    operation: 'delete',
+    serverId,
+    expectedRevision: server.revision,
+  })
+})
 
 describe('MCP assignments', () => {
   it.each(['delete', 'move'])(

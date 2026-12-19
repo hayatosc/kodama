@@ -6,6 +6,7 @@ import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { guardMcpRevision, requireMcpTransition } from '../registration/catalog.repository.ts'
 import { mcpServer } from '../registration/catalog.service.ts'
+import { presetClient } from './preset-client.ts'
 import {
   discoverMcpOptions,
   matchesMcpResource,
@@ -172,6 +173,9 @@ export async function prepareMcpOAuth(
     throw new Error('mcp_auth_discovery_failed')
   const metadata = discovered.metadata
   const existing = await findMcpOAuthClient(db, serverId, metadata.issuer, redirectUri)
+  const preset =
+    !existing && document ? presetClient(server.endpoint, redirectUri, metadata) : undefined
+  const methods = metadata.token_endpoint_auth_methods_supported
   let client: v.InferOutput<typeof mcpClientSchema>
   let clientSecretId: string | undefined
   let clientSecretExpiresAt = existing?.secretExpiresAt ?? null
@@ -180,10 +184,12 @@ export async function prepareMcpOAuth(
       throw new Error('mcp_client_registration_required')
     client = v.parse(mcpClientSchema, json(existing.metadataJson))
     clientSecretId = existing.secretId ?? undefined
+  } else if (preset) {
+    client = preset
   } else if (
     document &&
     metadata.client_id_metadata_document_supported &&
-    metadata.token_endpoint_auth_methods_supported.includes(document.token_endpoint_auth_method)
+    methods.includes(document.token_endpoint_auth_method)
   ) {
     client = {
       issuer: metadata.issuer,
@@ -194,9 +200,7 @@ export async function prepareMcpOAuth(
     }
   } else if (metadata.registration_endpoint) {
     const method = mcpClientSchema.entries.method.options.find(
-      (method) =>
-        (!loopbackRedirectUri || method === 'none') &&
-        metadata.token_endpoint_auth_methods_supported.includes(method),
+      (method) => (!loopbackRedirectUri || method === 'none') && methods.includes(method),
     )
     if (!method) throw new Error('mcp_oauth_unsupported')
     const grantTypes = metadata.grant_types_supported.includes('refresh_token')
@@ -260,8 +264,7 @@ export async function prepareMcpOAuth(
         redirectUri,
         registration: 'dynamic',
       }
-      if (!metadata.token_endpoint_auth_methods_supported.includes(client.method))
-        throw new Error('mcp_client_binding_invalid')
+      if (!methods.includes(client.method)) throw new Error('mcp_client_binding_invalid')
       clientSecretExpiresAt = result.client_secret_expires_at
         ? result.client_secret_expires_at * 1_000
         : null
@@ -304,16 +307,14 @@ export async function prepareMcpOAuth(
       clientSecretExpiresAt = committed.secretExpiresAt
     }
   } else {
-    const method = mcpClientSchema.entries.method.options.find((value) =>
-      metadata.token_endpoint_auth_methods_supported.includes(value),
-    )
+    const method = mcpClientSchema.entries.method.options.find((value) => methods.includes(value))
     if (!method) throw new Error('mcp_oauth_unsupported')
     return { setup: 'client' as const, issuer: metadata.issuer, method, scope }
   }
   if (
     client.issuer !== metadata.issuer ||
     client.redirectUri !== redirectUri ||
-    !metadata.token_endpoint_auth_methods_supported.includes(client.method)
+    !methods.includes(client.method)
   )
     throw new Error('mcp_client_binding_invalid')
   const current = await mcpServer(db, serverId)
@@ -337,7 +338,7 @@ export async function prepareMcpOAuth(
     responseIssuerRequired: metadata.authorization_response_iss_parameter_supported,
     authorizationEndpoint: metadata.authorization_endpoint,
     tokenEndpoint: metadata.token_endpoint,
-    revocationEndpoint: metadata.revocation_endpoint,
+    revocationEndpoint: preset ? undefined : metadata.revocation_endpoint,
     scope,
     client,
     clientSecretId,
@@ -462,13 +463,7 @@ export async function completeMcpOAuth(
   try {
     const verifier = await mcpSecret(db, kek, server.serverId, transaction.verifierId)
     if (verifier.row.kind !== 'mcp_transaction') throw new Error('mcp_auth_binding_invalid')
-    const secret = await mcpClientSecret(
-      db,
-      kek,
-      server.serverId,
-      binding.clientSecretId,
-      binding.client,
-    )
+    const secret = await mcpClientSecret(db, kek, server.serverId, binding)
     const tokens = await exchangeMcpToken(
       binding.tokenEndpoint,
       binding.client,
