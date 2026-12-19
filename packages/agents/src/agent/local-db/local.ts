@@ -6,7 +6,6 @@ import m0004 from '../../../sql/durable-object/migrations/0004_approval_resume.s
 import m0005 from '../../../sql/durable-object/migrations/0005_agent_permissions.sql?raw'
 import m0006 from '../../../sql/durable-object/migrations/0006_background_retained.sql?raw'
 import m0007 from '../../../sql/durable-object/migrations/0007_schedule_budget.sql?raw'
-import { splitSqlStatements } from '../../lib/reylo.ts'
 
 export type LocalDb = DurableObjectStorage
 
@@ -39,9 +38,7 @@ export function openLocalDb(storage: DurableObjectStorage): Promise<LocalDb> {
     )
     for (const migration of localMigrations) {
       if (applied.has(migration.name)) continue
-      for (const statement of splitSqlStatements(migration.sql)) {
-        storage.sql.exec(statement)
-      }
+      storage.sql.exec(migration.sql)
       storage.sql.exec(
         `INSERT INTO "${LOCAL_MIGRATIONS_TABLE}" (name, applied_at) VALUES (?, ?)`,
         migration.name,
