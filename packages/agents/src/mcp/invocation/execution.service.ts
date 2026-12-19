@@ -222,11 +222,15 @@ export function createMcpCall(
           authorize,
           signal,
         )
-        recordChat?.(
-          live.run.inputs,
-          { message: 'chat.mcp', taskId: api.taskId },
-          { role: 'mcp', name: target.remoteName, arguments: args, result },
-        )
+        try {
+          recordChat?.(
+            live.run.inputs,
+            { message: 'chat.mcp', taskId: api.taskId },
+            { role: 'mcp', name: target.remoteName, arguments: args, result },
+          )
+        } catch {
+          console.error({ message: 'chat.mcp.record_failed', taskId: api.taskId })
+        }
         const checked = validateMcpResult(definition, result)
         finishMcpCall(store, callId, checked.isError === true ? 'mcp_remote_tool_error' : undefined)
         return checked

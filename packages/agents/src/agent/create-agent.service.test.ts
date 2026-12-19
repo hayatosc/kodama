@@ -60,7 +60,8 @@ describe('create_agent', () => {
       })
       await waitForAnswer(id, 'req-create-agent')
 
-      expect(fetch).toHaveBeenCalledTimes(1)
+      using report = await exports.default.diagnostics(id)
+      expect(report.events.filter((step) => step.message === 'chat.model.started')).toHaveLength(1)
       expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
       const [pending] = await exports.default.deferredCalls(id)
       if (!pending) throw new Error('Expected a pending approval')

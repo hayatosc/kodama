@@ -2,6 +2,7 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { automaticMcpWrite } from './execution.service.ts'
+import * as journal from '../../agent/local-db/chat.repository.ts'
 import { archiveChatBatch } from '../../agent/runtime/chat-archive.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
 import { updateConfig } from '../../control-plane/workflows/agents.service.ts'
@@ -239,6 +240,29 @@ it('loads only assigned pinned definitions after eviction and envelopes external
   expect(test.observedOutput()).toContain('untrusted_external_data')
   expect(test.observedOutput()).toContain('External fixture data')
   expect(test.observedOutput()).not.toContain('fixture-token')
+})
+
+it('preserves a successful MCP receipt and model result when private recording throws', async () => {
+  const test = await fixture()
+  const record = journal.recordChatStep
+  using recording = vi.spyOn(journal, 'recordChatStep').mockImplementation((...args) => {
+    if (args[2].message === 'chat.mcp') throw new RangeError('private fixture data')
+    record(...args)
+  })
+  using log = vi.spyOn(console, 'error')
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'record-failure',
+    content: 'Read the file',
+  })
+  await waitForAnswer(test.agentId, 'record-failure')
+  expect(recording).toHaveBeenCalled()
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ message: 'chat.mcp.record_failed' }))
+  expect(JSON.stringify(log.mock.calls)).not.toContain('private fixture data')
+  expect(test.observedOutput()).toContain('External fixture data')
+  expect(test.remoteCalls()).toBe(1)
+  await runInDurableObject(env.AGENTS.getByName(test.agentId), async (_, { storage }) => {
+    expect(listAllMcpCalls(await openLocalDb(storage))).toMatchObject([{ state: 'succeeded' }])
+  })
 })
 
 it('archives raw MCP results separately from the model-visible resource text', async () => {

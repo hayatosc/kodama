@@ -187,8 +187,6 @@ describe('tool permissions and deferred approvals', () => {
     })
     await waitForAnswer(id, 'req-create')
 
-    expect(fetch).toHaveBeenCalledTimes(1)
-
     using initialArtifacts = await exports.default.listArtifacts(id, {})
     expect(initialArtifacts).toHaveLength(0)
 
@@ -199,6 +197,7 @@ describe('tool permissions and deferred approvals', () => {
     expect(pending.state).toBe('pending')
     expect(pending.toolName).toBe('create_artifact')
     using report = await exports.default.diagnostics(id)
+    expect(report.events.filter((step) => step.message === 'chat.model.started')).toHaveLength(1)
     expect(report.submissions).toMatchObject([
       { status: 'done', pendingApprovals: 1, failureSeqs: [] },
     ])
@@ -912,7 +911,8 @@ describe('tool permissions and deferred approvals', () => {
     await waitForAnswer(id, 'req-auto')
 
     expect(timeOutput).not.toContain('\\"status\\":\\"deferred\\"')
-    expect(fetch).toHaveBeenCalledTimes(2)
+    using report = await exports.default.diagnostics(id)
+    expect(report.events.filter((step) => step.message === 'chat.model.started')).toHaveLength(2)
 
     const calls = await exports.default.deferredCalls(id)
     expect(calls).toHaveLength(1)
