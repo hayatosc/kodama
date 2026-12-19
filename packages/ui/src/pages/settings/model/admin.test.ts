@@ -108,17 +108,19 @@ describe('credentials', () => {
     expect(isCallbackAddress('code=a')).toBe(false)
   })
 
-  it('words a failed sign-in, and passes other reasons on', () => {
+  it('words a failed sign-in without exposing raw internal error codes', () => {
     expect(loginFailure('credential_login: expired')).toContain('期限が切れました')
     expect(loginFailure('credential_login: in_progress')).toContain('処理中')
     expect(loginFailure('credential_login: sign_in_again')).toContain('最初からログインし直して')
     expect(loginFailure('credential_login: network')).toContain('最初からログインし直して')
-    expect(loginFailure('credential_login: token_rejected_400_invalid_grant')).toContain(
-      '400_invalid_grant',
+    expect(loginFailure('credential_login: token_rejected_400_invalid_grant')).toBe(
+      'ChatGPT にコードが拒否されました。最初からやり直してください',
     )
-    expect(loginFailure('credential_login: something_new')).toBe('credential_login: something_new')
+    expect(loginFailure('credential_login: something_new')).toBe(
+      'ログインを完了できませんでした。最初からやり直してください',
+    )
     expect(loginFailure('credential_unavailable: operation failed')).toBe(
-      'credential_unavailable: operation failed',
+      '認証情報を利用できませんでした。',
     )
   })
 })
@@ -172,6 +174,7 @@ describe('formatting', () => {
     })
     const names = new Map([['agent-1', 'Kodama']])
     expect(usageLabel({ key: '["agent-1"]' }, names)).toBe('Kodama')
+    expect(usageLabel({ key: '["019abf00-0000-7000-8000-0000000000ff"]' }, names)).toBe('削除済み')
     expect(usageLabel({ key: '["2026-12-01",null]' }, names)).toBe('2026-12-01 / （なし）')
     expect(usageLabel({ key: 'raw' }, names)).toBe('raw')
   })
@@ -281,28 +284,38 @@ describe('auditDetail', () => {
     [{ credentialId, provider: 'openai', createdAt: 1 }],
   )
 
-  it('writes times as times and lists as lists', () => {
+  it('writes times, states, and lists in Japanese', () => {
     const at = new Date(2026, 11, 6, 23, 17).getTime()
     expect(auditDetail({ from: 'active', to: 'deleting', purgeAfter: at }, name)).toBe(
-      'from: active  to: deleting  purgeAfter: 2026-12-06 23:17',
+      '変更前: 稼働中 / 変更後: 削除待ち / 完全削除予定: 2026-12-06 23:17',
     )
-    expect(auditDetail({ agents: ['a', 'b'], version: 3 }, name)).toBe('agents: a, b  version: 3')
+    expect(auditDetail({ agents: ['a', 'b'], version: 3 }, name)).toBe(
+      'エージェント: a、b / バージョン: 3',
+    )
   })
 
-  it('shortens a key fingerprint to its end', () => {
-    expect(auditDetail({ fingerprint: 'ba56fa38402ae790b0d334a1480e4fda' }, name)).toBe(
-      'fingerprint: …480e4fda',
-    )
+  it('omits internal-only fields like fingerprint', () => {
+    expect(auditDetail({ fingerprint: 'ba56fa38402ae790b0d334a1480e4fda' }, name)).toBe('')
   })
 
   it('names known IDs and leaves out the others', () => {
+    const serverId = '019abf00-0000-7000-8000-0000000000d1'
+    const withServer = namesOf(
+      [{ agentId, displayName: 'Kodama' }],
+      [{ credentialId, provider: 'openai', createdAt: 1 }],
+      [{ serverId, name: 'Linear' }],
+      new Map([['openai', 'OpenAI']]),
+    )
     expect(
-      auditDetail({ credentialId, agents: [agentId, unknownId], serverId: unknownId }, name),
-    ).toBe('credentialId: openai 1  agents: Kodama')
-    expect(auditTarget({ action: 'agent.pause', targetId: agentId }, name)).toBe('Kodama')
-    expect(auditTarget({ action: 'mcp.discover', targetId: unknownId }, name)).toBe('MCP サーバー')
-    expect(auditTarget({ action: 'consistency.check', targetId: 'consistency' }, name)).toBe(
-      'consistency',
+      auditDetail({ credentialId, agents: [agentId, unknownId], serverId: unknownId }, withServer),
+    ).toBe('認証情報: OpenAI 1 / エージェント: Kodama')
+    expect(auditTarget({ action: 'agent.pause', targetId: agentId }, withServer)).toBe('Kodama')
+    expect(auditTarget({ action: 'mcp.discover', targetId: serverId }, withServer)).toBe('Linear')
+    expect(auditTarget({ action: 'mcp.discover', targetId: unknownId }, withServer)).toBe(
+      'MCP サーバー',
+    )
+    expect(auditTarget({ action: 'consistency.check', targetId: 'consistency' }, withServer)).toBe(
+      '整合性チェック',
     )
   })
 
@@ -424,7 +437,7 @@ describe('findingWords', () => {
       '履歴とファイルの削除を再開しました。続きは次の削除処理で進めます',
     )
     expect(findingWords(finding('stuck_purge', { purgeFrom: 'memory', failure: 'Error' }))).toBe(
-      '記憶の削除で止まっていて、再開できませんでした（Error）',
+      '記憶の削除で止まっていて、再開できませんでした',
     )
   })
 

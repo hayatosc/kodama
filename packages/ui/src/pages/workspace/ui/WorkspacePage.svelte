@@ -7,7 +7,7 @@
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
-  import { reasonOf } from '#shared/api/failure.js'
+  import { formatFailureReason } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
   import {
@@ -157,6 +157,7 @@
     },
     () => summaries,
     () => stream.recover(),
+    () => tools.current?.mcpTools,
   )
   useMount(() => () => live.dispose())
 
@@ -254,7 +255,7 @@
           },
           (error) =>
             toast('設定を保存できませんでした', {
-              description: reasonOf(error),
+              description: formatFailureReason(error),
               variant: 'destructive',
             }),
           SAVE_DELAY_MS,
@@ -305,7 +306,7 @@
       await createFirstAgent()
     } catch (error) {
       toast('エージェントを作成できませんでした', {
-        description: reasonOf(error),
+        description: formatFailureReason(error),
         variant: 'destructive',
       })
       void seedReads.refresh()
@@ -323,7 +324,7 @@
     () => currentAgentId,
     (error) =>
       toast('最新の設定を読み込めませんでした', {
-        description: reasonOf(error),
+        description: formatFailureReason(error),
         variant: 'destructive',
       }),
   )
@@ -432,7 +433,7 @@
         toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
     } catch (error) {
       toast('承認・拒否を反映できませんでした', {
-        description: reasonOf(error),
+        description: formatFailureReason(error),
         variant: 'destructive',
       })
     }

@@ -9,9 +9,11 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { readUsagePage, usage } from '../api/settings.remote.js'
+  import { credentials, providerCatalog, readUsagePage, usage } from '../api/settings.remote.js'
   import {
     USAGE_RANGE_PRESETS,
+    credentialName,
+    credentialNumbers,
     defaultUsageRange,
     formatTime,
     formatUsd,
@@ -40,7 +42,26 @@
   )
   let groupBy: 'day' | 'agent' | 'credential' | 'model' = $state('day')
   const agents = adminAgents()
-  const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
+  const keys = credentials()
+  const catalog = providerCatalog()
+  const names = $derived.by(() => {
+    const providerNames = new Map(
+      (catalog.current?.providers ?? []).map((entry) => [entry.id, entry.name] as const),
+    )
+    const credentialList = keys.current ?? []
+    const numbers = credentialNumbers(credentialList)
+    return new Map<string, string>([
+      ...providerNames,
+      ...(agents.current ?? []).map((a) => [a.agentId, a.displayName] as const),
+      ...credentialList.map(
+        (row) =>
+          [
+            row.credentialId,
+            credentialName(row, numbers.get(row.credentialId), providerNames),
+          ] as const,
+      ),
+    ])
+  })
   const query = $derived({ from, to, groupBy })
   const continuation = $derived.by(() => {
     void query

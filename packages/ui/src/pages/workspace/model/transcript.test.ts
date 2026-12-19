@@ -529,6 +529,19 @@ describe('activityOf', () => {
       event.toolStart('t1', 'web_fetch', {}),
     ])
     expect(activityOf(tool)).toBe('web_fetch を実行中')
+    const mcpTool = play([
+      event.runStart(1),
+      event.messageEnd(
+        assistantEntry(2, [
+          block.toolCall('m1', 'mcp_7247a06065503c3b0129_774192c5999b604182bb', {}),
+        ]),
+      ),
+      event.toolStart('m1', 'mcp_7247a06065503c3b0129_774192c5999b604182bb', {}),
+    ])
+    expect(activityOf(mcpTool)).toBe('MCP ツール を実行中')
+    expect(activityOf(mcpTool, undefined, () => 'Linear / list_issues')).toBe(
+      'Linear / list_issues を実行中',
+    )
     const contact = play([
       event.runStart(1),
       event.messageEnd(

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { CalendarClock, CircleAlert, Inbox, RotateCcw, Square } from '@lucide/svelte'
+  import { validate } from 'uuid'
   import { Message, Streamdown, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
@@ -96,9 +97,14 @@
     if (item.name === 'contact_agent' && typeof target === 'string') {
       const recipient = contactRecipient(result)
       const row = agents.find((agent) => agent.agentId === recipient)
-      return [row?.displayName ?? recipient ?? target, contactOutcome(result)]
-        .filter(Boolean)
-        .join(' · ')
+      const label =
+        row?.displayName ??
+        (recipient && !validate(recipient)
+          ? recipient
+          : !validate(target)
+            ? target
+            : '不明なエージェント')
+      return [label, contactOutcome(result)].filter(Boolean).join(' · ')
     }
     const line = result.trim().split('\n')[0] ?? ''
     return Array.from(line).length > 40 ? `${Array.from(line).slice(0, 39).join('')}…` : line

@@ -1,3 +1,4 @@
+import { formatToolDisplayName } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
@@ -573,6 +574,7 @@ export function lookOf(
 export function activityOf(
   live: AgentLive,
   nameOf: (target: string) => string = (target) => target,
+  toolNameOf: (name: string) => string = formatToolDisplayName,
 ): string | undefined {
   if (!live.running) return failed(live) ? '応答できませんでした' : undefined
   const tool = runningTool(live)
@@ -582,7 +584,7 @@ export function activityOf(
     const target = call.args['target']
     if (call.name === 'contact_agent' && typeof target === 'string')
       return `${nameOf(target)} の返信待ち`
-    return `${call.name} を実行中`
+    return `${toolNameOf(call.name)} を実行中`
   }
   if (live.draft?.some((block) => block?.type === 'text' && block.text))
     return '返答を作成しています'

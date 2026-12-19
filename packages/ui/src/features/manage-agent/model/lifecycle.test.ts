@@ -56,7 +56,7 @@ test.each([
   reread.resolve()
   await done
   expect(toast).toHaveBeenCalledWith(expect.stringMatching(title), {
-    description: 'lifecycle_error',
+    description: '時間をおいてもう一度お試しください。',
     variant: 'destructive',
   })
 })
@@ -112,7 +112,11 @@ test.each([
 })
 
 test.each([
-  [{ status: 400, body: { message: 'invalid_slug' } }, /変更できませんでした/, 'invalid_slug'],
+  [
+    { status: 400, body: { message: 'invalid_slug' } },
+    /変更できませんでした/,
+    'スラッグの形式が正しくありません。',
+  ],
   [new Error('network down'), /変更できたか分かりません/, 'network down'],
 ] as const)('rename failure reports the outcome', async (failure, title, description) => {
   const [agent] = agentRows
@@ -138,7 +142,7 @@ test('pause acknowledgement lost: a later resume in the detail read supersedes t
     reads.detail.current.agent = { ...agent, status: 'active', updatedAt: 11 }
   })
   expect(toast).toHaveBeenCalledWith(expect.stringContaining('現在の状態：稼働中'), {
-    description: 'lifecycle_error',
+    description: '時間をおいてもう一度お試しください。',
     variant: 'destructive',
   })
 })

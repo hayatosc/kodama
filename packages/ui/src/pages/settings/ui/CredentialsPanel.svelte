@@ -2,7 +2,7 @@
   import { ChevronRight, Search } from '@lucide/svelte'
   import { tick } from 'svelte'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
-  import { reasonOf } from '#shared/api/failure.js'
+  import { formatFailureReason } from '#shared/api/failure.js'
   import { cn } from '#shared/lib/utils.js'
   import { issueOf } from '#shared/lib/validation.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
@@ -20,7 +20,12 @@
     readCredentials,
     revokeReviewedCredential,
   } from '../api/settings.remote.js'
-  import { CREDENTIAL_STATUS_WORDS, formatTime, reauthCommand } from '../model/admin.js'
+  import {
+    CREDENTIAL_STATUS_WORDS,
+    formatTime,
+    providerName,
+    reauthCommand,
+  } from '../model/admin.js'
   import { Provider, Secret } from '../model/inputs.js'
   import { submitCredentialRegistration } from '../model/register-credential.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
@@ -76,6 +81,7 @@
   )
   const readable = $derived(list.current !== undefined && !list.error)
   const entries = $derived(catalog.current?.providers ?? [])
+  const providerNames = $derived(new Map(entries.map((entry) => [entry.id, entry.name])))
   const connectedIds = $derived(new Set(current.map((credential) => credential.provider)))
   const visible = $derived(
     entries
@@ -148,13 +154,20 @@
         () => undefined,
       )
       if (now === undefined)
-        toast('失効できたか分かりません', { description: reasonOf(error), variant: 'destructive' })
-      else if (now.status === 'revoked')
-        toast('失効させましたが、後処理の完了を確認できませんでした', {
-          description: reasonOf(error),
+        toast('失効できたか分かりません', {
+          description: formatFailureReason(error),
           variant: 'destructive',
         })
-      else toast('失効できませんでした', { description: reasonOf(error), variant: 'destructive' })
+      else if (now.status === 'revoked')
+        toast('失効させましたが、後処理の完了を確認できませんでした', {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        })
+      else
+        toast('失効できませんでした', {
+          description: formatFailureReason(error),
+          variant: 'destructive',
+        })
     } finally {
       onsettled()
       revokingNow = false
@@ -172,7 +185,9 @@
 
   {#each needsReauth as credential (credential.credentialId)}
     <Callout.Root variant="destructive">
-      <Callout.Title>{credential.provider} は再ログインが必要です</Callout.Title>
+      <Callout.Title
+        >{providerName(credential.provider, providerNames)} は再ログインが必要です</Callout.Title
+      >
       <Callout.Description>
         {#if entries.find((entry) => entry.id === credential.provider)?.oauth}
           <Button size="sm" variant="secondary" onclick={() => onopen(credential.provider)}>
@@ -344,7 +359,7 @@
                 class="w-fit text-start font-semibold underline-offset-4 hover:underline"
                 onclick={() => onopen(credential.provider)}
               >
-                {credential.provider}
+                {providerName(credential.provider, providerNames)}
               </button>
             </div>
             <div class="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
@@ -390,7 +405,7 @@
               <AlertDialog.Content>
                 <AlertDialog.Header>
                   <AlertDialog.Title
-                    >{credential.provider} の認証情報を失効させますか？</AlertDialog.Title
+                    >{providerName(credential.provider, providerNames)} の認証情報を失効させますか？</AlertDialog.Title
                   >
                   <AlertDialog.Description>
                     {formatTime(credential.createdAt)} に登録した認証情報です。
@@ -402,11 +417,11 @@
                     {:else if review.failure !== undefined}
                       影響するエージェントを確認できませんでした。
                     {:else if review.agents !== undefined && review.agents.length > 0}
-                      {credential.provider} を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：{nameList(
+                      {providerName(credential.provider, providerNames)} を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：{nameList(
                         review.agents,
                       )}。
                     {:else}
-                      {credential.provider} を使うエージェントはありません。
+                      {providerName(credential.provider, providerNames)} を使うエージェントはありません。
                     {/if}
                     暗号化されたキーは削除され、元に戻せません。
                   </AlertDialog.Description>

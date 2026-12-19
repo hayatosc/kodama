@@ -1,6 +1,6 @@
 import { untrack } from 'svelte'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
-import { reasonOf } from '#shared/api/failure.js'
+import { formatFailureReason } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
 import { toast } from '#shared/ui/toast/index.js'
@@ -211,7 +211,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       outgoing.patch(requestId, { phase: 'failed' })
       caughtUp()
       toast('送信に失敗しました', {
-        description: reasonOf(outcome.error),
+        description: formatFailureReason(outcome.error),
         variant: 'destructive',
       })
       return
@@ -261,7 +261,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {
       toast('再送に失敗しました', {
-        description: reasonOf(outcome.error),
+        description: formatFailureReason(outcome.error),
         variant: 'destructive',
       })
     } else if (outcome.status !== 'sending' && outcome.status !== 'stopped')
@@ -281,7 +281,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       await outbox.stop(agentId, cancelRun)
     } catch (error) {
       toast('停止できませんでした', {
-        description: reasonOf(error),
+        description: formatFailureReason(error),
         variant: 'destructive',
       })
     }

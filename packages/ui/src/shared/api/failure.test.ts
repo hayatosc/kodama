@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { isRefused, isServiceRefusal, reasonOf } from './failure.js'
+import { formatFailureReason, isRefused, isServiceRefusal, reasonOf } from './failure.js'
 
 describe('isServiceRefusal', () => {
   it('treats validation and coded refusals as decided', () => {
@@ -43,5 +43,24 @@ describe('reasonOf', () => {
     expect(reasonOf({ status: 400, message: 'database unavailable' })).toBe('database unavailable')
     expect(reasonOf(new Error('offline'))).toBe('offline')
     expect(reasonOf('boom')).toBe('boom')
+  })
+})
+
+describe('formatFailureReason', () => {
+  it('translates known internal error codes and hides unknown raw codes', () => {
+    expect(formatFailureReason(new Error('agent_not_found'))).toBe('エージェントが見つかりません。')
+    expect(formatFailureReason({ status: 400, body: { message: 'invalid_slug' } })).toBe(
+      'スラッグの形式が正しくありません。',
+    )
+    expect(formatFailureReason(new Error('credential_unavailable: operation failed'))).toBe(
+      '認証情報を利用できませんでした。',
+    )
+    expect(formatFailureReason(new Error('lifecycle_error'))).toBe(
+      '時間をおいてもう一度お試しください。',
+    )
+    expect(formatFailureReason(new Error('The agents Worker is not reachable'))).toBe(
+      'サービスに接続できませんでした。時間をおいてやり直してください。',
+    )
+    expect(formatFailureReason(new Error('すでに登録されています'))).toBe('すでに登録されています')
   })
 })
