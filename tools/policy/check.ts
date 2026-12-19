@@ -43,6 +43,42 @@ function scriptOf(file: string, source: string): string {
   return source.replace(/<\/script>[\s\S]*?(?=<script\b|$)/g, (block) => '\n'.repeat(lines(block)))
 }
 
+function templateOf(source: string): string {
+  return source.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, (block) =>
+    '\n'.repeat(lines(block)),
+  )
+}
+
+const UI_INTERNAL_NOISE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    /\breasonOf\s*\(/g,
+    'Do not render raw errors with reasonOf() in a template; use formatFailureReason() or mcpFailureWords().',
+  ],
+  [
+    /\{\s*[^}#@/:][^}]*\.(?:modelName|fingerprint)\b[^}]*\}/g,
+    'Do not render internal modelName or fingerprint fields directly in user-facing UI.',
+  ],
+  [
+    /\bAGENT_SERVICE\b|agents Worker|mcp-client\.json|Protected Resource Metadata/g,
+    'Do not expose internal backend or protocol details in user-facing UI.',
+  ],
+]
+
+function checkUiNoise(file: string, source: string, out: Violation[]) {
+  if (!file.startsWith(UI) || !file.endsWith('.svelte') || TEST_FILE.test(file)) return
+  const template = templateOf(source)
+  for (const [pattern, message] of UI_INTERNAL_NOISE_PATTERNS) {
+    for (const match of template.matchAll(pattern)) {
+      out.push({
+        file,
+        line: lineAt(template, match.index),
+        rule: 'ui-no-internal-noise',
+        message,
+      })
+    }
+  }
+}
+
 function lines(text: string): number {
   return text.split('\n').length - 1
 }
@@ -154,7 +190,9 @@ export function check(files: string[], read: (file: string) => string): Violatio
   for (const file of files) {
     if (file.startsWith('.github/')) checkWorkflow(file, read(file), out)
     if (file.startsWith(UI) && /\.(?:ts|svelte)$/.test(file)) {
-      checkFsdLayers(file, read(file), out)
+      const source = read(file)
+      checkFsdLayers(file, source, out)
+      checkUiNoise(file, source, out)
     }
   }
   return out
