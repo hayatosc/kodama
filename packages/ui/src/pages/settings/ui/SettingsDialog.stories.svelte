@@ -585,9 +585,9 @@
   parameters={at({ section: 'agents' })}
   play={async ({ canvas }) => {
     const research = within(await canvas.findByRole('row', { name: /^research / }))
-    await waitFor(() => expect(research.getByText('1 / 2（適用待ち）')).toBeVisible())
+    await waitFor(() => expect(research.getByText('適用待ち')).toBeVisible())
     pollChange(ids.research, { appliedVersion: 2, pending: false })
-    await research.findByText('2 / 2')
+    await research.findByText('適用済み')
     await userEvent.click(canvas.getByRole('link', { name: 'Kodama' }))
     const name = await canvas.findByRole('textbox', { name: '名前' })
     await userEvent.clear(name)
@@ -806,7 +806,7 @@
   parameters={at({ section: 'credentials' })}
   play={async ({ canvas }) => {
     const list = within(await canvas.findByRole('region', { name: '登録済みの認証情報' }))
-    const revoked = await list.findByRole('row', { name: /anthropic/ })
+    const revoked = await list.findByRole('row', { name: /Anthropic/ })
     await userEvent.click(within(revoked).getByRole('button', { name: '失効' }))
     const confirm = within(await canvas.findByRole('alertdialog')).getByRole('button', {
       name: '失効',
@@ -828,7 +828,7 @@
       old.release()
     }
     await expect(await list.findByRole('row', { name: /another/ })).toBeVisible()
-    await expect(list.queryByRole('row', { name: /anthropic/ })).toBeNull()
+    await expect(list.queryByRole('row', { name: /Anthropic/ })).toBeNull()
   }}
 >
   {@render screen()}
@@ -851,7 +851,7 @@
     await userEvent.type(key, 'storybook-only')
     const trigger = canvas.getByRole('button', { name: 'API キーで置き換える' })
     await userEvent.click(trigger)
-    const review = within(await canvas.findByRole('alertdialog', { name: /openai/ }))
+    const review = within(await canvas.findByRole('alertdialog', { name: /OpenAI/ }))
     await expect(review.getByText(/サブスクリプションを失効させます/)).toBeVisible()
     await expect(review.queryByText(/storybook-only/)).toBeNull()
     await expect(registerCredential).not.toHaveBeenCalled()
@@ -859,7 +859,7 @@
     await expect(key).toHaveValue('storybook-only')
     await expect(registerCredential).not.toHaveBeenCalled()
     await userEvent.click(trigger)
-    const original = await canvas.findByRole('alertdialog', { name: /openai/ })
+    const original = await canvas.findByRole('alertdialog', { name: /OpenAI/ })
     const changed = '019abf00-0000-7000-8000-0000000000ca'
     scenario.credentials = credentialRows.map((row) =>
       row.credentialId === credentialIds.openai
@@ -876,7 +876,7 @@
     )
     await expect(key).toHaveValue('storybook-only')
     await userEvent.click(trigger)
-    const fresh = await canvas.findByRole('alertdialog', { name: /openai/ })
+    const fresh = await canvas.findByRole('alertdialog', { name: /OpenAI/ })
     await expect(fresh).toHaveTextContent('API キーを失効させます')
     await userEvent.click(within(fresh).getByRole('button', { name: '置き換える' }))
     await canvas.findByText('認証情報を登録しました')
@@ -1062,15 +1062,15 @@
       within(canvas.getByRole('row', { name: provider })).getByRole('button', {
         name: '失効',
       })
-    const next = trigger(/openai/)
-    await userEvent.click(trigger(/anthropic/))
-    const first = await canvas.findByRole('alertdialog', { name: /anthropic/ })
+    const next = trigger(/OpenAI/)
+    await userEvent.click(trigger(/Anthropic/))
+    const first = await canvas.findByRole('alertdialog', { name: /Anthropic/ })
     const closed = new Promise((resolve) => on(first, 'close', resolve, { once: true }))
     // Dispatch both commands in the same task, before the native close event can run.
     within(first).getByRole('button', { name: 'キャンセル' }).click()
     next.click()
     await closed
-    const second = await canvas.findByRole('alertdialog', { name: /openai/ })
+    const second = await canvas.findByRole('alertdialog', { name: /OpenAI/ })
     const confirm = within(second).getByRole('button', { name: '失効' })
     await waitFor(() => expect(confirm).toBeEnabled())
     await expect(revokeReviewedCredential).not.toHaveBeenCalled()
@@ -1095,7 +1095,8 @@
   beforeEach={replacedCredential}
   parameters={at({ section: 'audit' })}
   play={async ({ canvas }) => {
-    await canvas.findByText('credential.put')
+    const table = within(await canvas.findByRole('table'))
+    await table.findByText('認証情報を登録')
     const template = credentialRows[1]
     if (!template) throw new Error('Missing credential')
     scenario.credentials = [
@@ -1116,7 +1117,7 @@
   parameters={at({ section: 'credentials' })}
   play={async ({ canvas }) => {
     const list = within(await canvas.findByRole('region', { name: '登録済みの認証情報' }))
-    const row = await list.findByRole('row', { name: /anthropic/ })
+    const row = await list.findByRole('row', { name: /Anthropic/ })
     const old = credentialRows.find((credential) => credential.provider === 'anthropic')
     if (!old) throw new Error('Missing credential')
     const replacement = { ...old, credentialId: crypto.randomUUID(), createdAt: Date.now() }
@@ -1129,7 +1130,7 @@
       { timeout: 5_000 },
     )
     await expect(revokeReviewedCredential).not.toHaveBeenCalled()
-    const fresh = await list.findByRole('row', { name: /anthropic/ })
+    const fresh = await list.findByRole('row', { name: /Anthropic/ })
     await userEvent.click(within(fresh).getByRole('button', { name: '失効' }))
     const confirm = within(await canvas.findByRole('alertdialog')).getByRole('button', {
       name: '失効',
@@ -1343,16 +1344,17 @@
   beforeEach={data()}
   parameters={at({ section: 'audit' })}
   play={async ({ canvas }) => {
-    await canvas.findByText('config.update')
+    const table = () => within(canvas.getByRole('table'))
+    await within(await canvas.findByRole('table')).findByText('設定を更新')
     await userEvent.selectOptions(canvas.getByLabelText('操作'), 'credential.put')
-    await waitFor(() => expect(canvas.queryByText('config.update')).toBeNull())
-    await canvas.findByText('credential.put')
+    await waitFor(() => expect(table().queryByText('設定を更新')).toBeNull())
+    await table().findByText('認証情報を登録')
     await userEvent.selectOptions(canvas.getByLabelText('対象'), ids.kodama)
     await waitFor(() =>
       expect(canvas.getByText('条件に一致する監査ログはありません。')).toBeVisible(),
     )
     await userEvent.click(canvas.getByRole('button', { name: '絞り込みを解除' }))
-    await canvas.findByText('config.update')
+    await within(await canvas.findByRole('table')).findByText('設定を更新')
     await expect(canvas.getByLabelText('操作')).toHaveValue('')
     await expect(canvas.getByLabelText('対象')).toHaveValue('')
   }}
@@ -1369,7 +1371,7 @@
     const auditUrl = new URL(page.url.href)
     const more = () => canvas.findByRole('button', { name: 'さらに読み込む' })
     await userEvent.click(await more())
-    await canvas.findByText('credential.put')
+    await within(await canvas.findByRole('table')).findByText('認証情報を登録')
     const dialog = canvas.getByRole('dialog')
     const closed = new Promise((resolve) => on(dialog, 'close', resolve, { once: true }))
     page.url = new URL('/', auditUrl)
@@ -1391,12 +1393,13 @@
       forward.release()
       committed.release()
     }
-    await canvas.findByText('config.update')
-    await expect(canvas.queryByText('credential.put')).toBeNull()
-    await expect(canvas.queryByText('agent.pause')).toBeNull()
+    const table = within(await canvas.findByRole('table'))
+    await table.findByText('設定を更新')
+    await expect(table.queryByText('認証情報を登録')).toBeNull()
+    await expect(table.queryByText('一時停止')).toBeNull()
     await userEvent.click(await more())
-    await canvas.findByText('agent.pause')
-    await canvas.findByText('credential.put')
+    await table.findByText('一時停止')
+    await table.findByText('認証情報を登録')
     await expect(canvas.getAllByRole('row')).toHaveLength(5)
   }}
 >
@@ -1414,12 +1417,13 @@
     await approveReplacement(canvas, 'API キーで置き換える')
     await userEvent.click(canvas.getByRole('button', { name: '監査' }))
     await userEvent.click(await canvas.findByRole('button', { name: 'さらに読み込む' }))
-    await expect(await canvas.findByText('credential.put')).toBeVisible()
+    const table = within(await canvas.findByRole('table'))
+    await expect(await table.findByText('認証情報を登録')).toBeVisible()
     await expect(canvas.getAllByRole('row')).toHaveLength(4)
     commit()
     await waitFor(() => expect(canvas.getAllByRole('row')).toHaveLength(3))
-    await expect(canvas.getAllByRole('row')[1]).toHaveTextContent('credential.put')
-    await expect(canvas.queryByText('agent.pause')).toBeNull()
+    await expect(canvas.getAllByRole('row')[1]).toHaveTextContent('認証情報を登録')
+    await expect(table.queryByText('一時停止')).toBeNull()
     await expect(credentialChanged).toHaveBeenCalledOnce()
   }}
 >
@@ -1513,14 +1517,14 @@
   beforeEach={() => consistencyRepair(false)}
   parameters={at({ section: 'agents' })}
   play={async ({ canvas }) => {
-    await canvas.findByText('1 / 2（適用待ち）')
+    await canvas.findByText('適用待ち')
     await userEvent.click(canvas.getByRole('button', { name: '整合性' }))
     await userEvent.click(await canvas.findByRole('button', { name: '今すぐチェック' }))
     await canvas.findByText('チェックしました')
     await expect(registryChanged).toHaveBeenCalledOnce()
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
     const row = await canvas.findByRole('row', { name: /research/ })
-    await expect(within(row).getByText('2 / 2')).toBeVisible()
+    await expect(within(row).getByText('適用済み')).toBeVisible()
     await userEvent.click(within(row).getByRole('link', { name: 'research' }))
     // The detail query still has 1/2 at the identical timestamp and desired version.
     await canvas.findByText('適用済み 2 / 最新 2')
@@ -1542,7 +1546,7 @@
     await expect(registryChanged).toHaveBeenCalledOnce()
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
     const row = await canvas.findByRole('row', { name: /research/ })
-    await expect(within(row).getByText('2 / 2')).toBeVisible()
+    await expect(within(row).getByText('適用済み')).toBeVisible()
     await userEvent.click(within(row).getByRole('link', { name: 'research' }))
     await canvas.findByText('適用済み 2 / 最新 2')
     await expect(runConsistency).toHaveBeenCalledOnce()
@@ -1838,7 +1842,7 @@
       'http://127.0.0.1:1455/auth/callback?code=storybook',
     )
     await userEvent.click(canvas.getByRole('button', { name: 'ログインして置き換える' }))
-    const review = await canvas.findByRole('alertdialog', { name: /openai/ })
+    const review = await canvas.findByRole('alertdialog', { name: /OpenAI/ })
     await expect(review).toHaveTextContent('サブスクリプションを失効させます')
     await expect(review).not.toHaveTextContent('code=storybook')
     await expect(finishSubscriptionLogin).not.toHaveBeenCalled()
@@ -2017,7 +2021,7 @@
     readCredentials.mockResolvedValueOnce([{ ...row, status: 'revoked' }])
     const table = within(await canvas.findByRole('region', { name: '登録済みの認証情報' }))
     await userEvent.click(
-      within(await table.findByRole('row', { name: /anthropic/ })).getByRole('button', {
+      within(await table.findByRole('row', { name: /Anthropic/ })).getByRole('button', {
         name: '失効',
       }),
     )

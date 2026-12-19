@@ -2,6 +2,7 @@
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw'
   import { watch } from '#shared/lib/effects/index.js'
   import {
+    formatMcpRejection,
     MCP_AUTH_STATE_WORDS,
     MCP_CREDENTIAL_KIND_WORDS,
     type McpServerCredential,
@@ -460,9 +461,7 @@
     <Card.Root>
       <Card.Header>
         <Card.Title>基本設定</Card.Title>
-        <Card.Description>
-          表示名と公開 HTTPS エンドポイントを編集します（リビジョン {server.revision}）。
-        </Card.Description>
+        <Card.Description>表示名と公開 HTTPS エンドポイントを編集します。</Card.Description>
       </Card.Header>
       <Card.Content>
         <form class="flex flex-col gap-4 sm:flex-row sm:items-end" onsubmit={submitMetadata}>
@@ -545,8 +544,6 @@
                 <Table.Row class="@max-sm:block @max-sm:rounded-xl @max-sm:border @max-sm:p-4">
                   <Table.Cell class="font-semibold @max-sm:block @max-sm:border-0 @max-sm:p-0">
                     {MCP_CREDENTIAL_KIND_WORDS[credential.kind]}
-                    <span class="mono-xs ms-1 text-muted-foreground">rev {credential.revision}</span
-                    >
                   </Table.Cell>
                   <Table.Cell class="@max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-2">
                     <span class="hidden text-xs font-normal text-muted-foreground @max-sm:block"
@@ -681,7 +678,7 @@
                   </Table.Cell>
                   <Table.Cell class="text-end @max-sm:block @max-sm:border-0 @max-sm:p-0">
                     {#if tool.rejection}
-                      <Badge variant="destructive">却下（{tool.rejection}）</Badge>
+                      <Badge variant="destructive">{formatMcpRejection(tool.rejection)}</Badge>
                     {:else if !tool.present}
                       <Badge variant="neutral">前回のみ</Badge>
                     {:else if isChecked}

@@ -1,4 +1,4 @@
-import { isRefused, reasonOf } from '#shared/api/failure.js'
+import { formatFailureReason, isRefused, reasonOf } from '#shared/api/failure.js'
 import { mcpFailureWords } from '#shared/lib/mcp.js'
 import { toast } from '#shared/ui/toast/index.js'
 import type { ConfigWriteResult, CredentialMetadata } from '@kodama/agents/protocol'
@@ -14,7 +14,7 @@ export function toastFailure(
   failure: unknown,
 ): Exclude<Outcome, 'done'> {
   const outcome = outcomeOf(failure)
-  toast(titles[outcome], { description: reasonOf(failure), variant: 'destructive' })
+  toast(titles[outcome], { description: formatFailureReason(failure), variant: 'destructive' })
   return outcome
 }
 

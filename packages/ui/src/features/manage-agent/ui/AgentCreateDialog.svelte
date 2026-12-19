@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import { reasonOf } from '#shared/api/failure.js'
+  import { formatFailureReason } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -70,7 +70,7 @@
         await oncreated?.(created)
       } catch (failure) {
         toast('エージェントは作成されましたが、画面を更新できませんでした', {
-          description: reasonOf(failure),
+          description: formatFailureReason(failure),
           variant: 'destructive',
         })
       }

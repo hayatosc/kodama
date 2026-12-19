@@ -829,7 +829,7 @@
           <div class="flex flex-col gap-0.5 text-sm">
             <span class="font-semibold">OAuth 認可を準備しています…</span>
             <span class="text-xs text-muted-foreground">
-              サーバーの Protected Resource Metadata を確認しています。
+              サーバーの認証方式を確認しています。
             </span>
           </div>
         </div>
@@ -1139,11 +1139,11 @@
             <Field.Root class="flex-1">
               <Field.Label>使用する認証情報</Field.Label>
               <Select.Root bind:value={selectedAttachId} disabled={attaching}>
-                {#each activeCredentials as item (item.credentialId)}
+                {#each activeCredentials as item, index (item.credentialId)}
                   <Select.Item value={item.credentialId}>
-                    {MCP_CREDENTIAL_KIND_WORDS[item.kind]}・{CREDENTIAL_STATUS_WORDS[
-                      item.status
-                    ]}（rev {item.revision}）
+                    {MCP_CREDENTIAL_KIND_WORDS[item.kind]}{activeCredentials.length > 1
+                      ? ` ${index + 1}`
+                      : ''}・{CREDENTIAL_STATUS_WORDS[item.status]}
                   </Select.Item>
                 {/each}
               </Select.Root>

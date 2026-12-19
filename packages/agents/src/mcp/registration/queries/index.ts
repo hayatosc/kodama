@@ -51,6 +51,7 @@ import listMcpNoticeRecipients from './list_mcp_notice_recipients.sql'
 import listMcpRevocationRecipients from './list_mcp_revocation_recipients.sql'
 import listMcpServers from './list_mcp_servers.sql'
 import listMcpServersByName from './list_mcp_servers_by_name.sql'
+import listMcpToolNames from './list_mcp_tool_names.sql'
 import listMcpToolsByServer from './list_mcp_tools_by_server.sql'
 import listMcpToolsPresent from './list_mcp_tools_present.sql'
 import listTerminalMcpRequests from './list_terminal_mcp_requests.sql'
@@ -126,6 +127,7 @@ export const queries = {
   listMcpRevocationRecipients,
   listMcpServers,
   listMcpServersByName,
+  listMcpToolNames,
   listMcpToolsByServer,
   listMcpToolsPresent,
   listTerminalMcpRequests,

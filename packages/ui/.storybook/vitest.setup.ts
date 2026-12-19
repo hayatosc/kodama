@@ -61,6 +61,38 @@ afterEach(() => {
   }
 })
 
+const FORBIDDEN_VISIBLE_TEXT: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bmcp_[a-f0-9]{20}_[a-f0-9]{20}\b/, 'hashed MCP tool name'],
+  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i, 'raw UUID'],
+  [/\bAGENT_SERVICE\b|agents Worker|mcp-client\.json/, 'internal backend/protocol detail'],
+]
+
+function visibleTextOf(root: Element): string {
+  const parts: string[] = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement
+    if (!parent) continue
+    if (parent.closest('script, style, pre, textarea, input, [aria-hidden="true"]')) continue
+    const details = parent.closest('details')
+    if (details && !details.open && !parent.closest('summary')) continue
+    if (!parent.checkVisibility()) continue
+    const text = node.textContent?.trim()
+    if (text) parts.push(text)
+  }
+  return parts.join('\n')
+}
+
+afterEach(() => {
+  const root = document.getElementById('storybook-root')
+  if (!root) return
+  const visible = visibleTextOf(root)
+  for (const [pattern, label] of FORBIDDEN_VISIBLE_TEXT) {
+    const match = pattern.exec(visible)
+    expect(match, `Visible UI leaked ${label}: ${match?.[0] ?? ''}`).toBeNull()
+  }
+})
+
 const settled = document.createElement('style')
 settled.textContent = `*, *::before, *::after {
   transition: none !important;

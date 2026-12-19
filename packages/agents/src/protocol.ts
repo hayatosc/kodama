@@ -458,6 +458,7 @@ export interface AgentCatalog {
     standardPolicy?: 'allow' | 'ask' | 'auto'
   }[]
   models: { provider: string; modelId: string; name: string }[]
+  mcpTools?: Record<string, { serverName: string; remoteName: string }>
 }
 
 export interface CredentialMetadata {

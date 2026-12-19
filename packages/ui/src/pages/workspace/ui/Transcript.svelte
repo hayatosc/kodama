@@ -1,9 +1,11 @@
 <script lang="ts">
   import { CalendarClock, CircleAlert, Inbox, RotateCcw, Square } from '@lucide/svelte'
+  import { validate } from 'uuid'
   import { Message, Streamdown, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
@@ -25,6 +27,7 @@
     agents,
     agentId = '',
     approvals = [],
+    mcpTools,
     optimistic = [],
     readOnly = false,
     onresolve,
@@ -34,6 +37,7 @@
     agents: readonly SidebarAgent[]
     agentId?: string
     approvals?: readonly DeferredCallView[]
+    mcpTools?: McpToolDisplayMap
     optimistic?: readonly { requestId: string; text: string; phase: 'sending' | 'failed' }[]
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void
@@ -82,20 +86,36 @@
     const row = agents.find((agent) => agent.agentId === item.senderAgentId)
     return {
       name: row?.displayName ?? '不明なエージェント',
-      hop: item.hop,
       color: row?.avatar.color ?? 'system',
       pose: 'idle',
     }
+  }
+
+  function resolveAgent(ref: string | undefined): SidebarAgent | undefined {
+    if (!ref) return undefined
+    const exact = agents.find((agent) => agent.agentId === ref)
+    if (exact) return exact
+    if (/^[0-9a-f-]{4,}$/i.test(ref)) {
+      const lower = ref.toLowerCase()
+      const matches = agents.filter((agent) => agent.agentId.toLowerCase().startsWith(lower))
+      if (matches.length === 1) return matches[0]
+    }
+    return undefined
   }
 
   function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
       const recipient = contactRecipient(result)
-      const row = agents.find((agent) => agent.agentId === recipient)
-      return [row?.displayName ?? recipient ?? target, contactOutcome(result)]
-        .filter(Boolean)
-        .join(' · ')
+      const row = resolveAgent(recipient) ?? resolveAgent(target)
+      const label =
+        row?.displayName ??
+        (recipient && !validate(recipient)
+          ? recipient
+          : !validate(target)
+            ? target
+            : '不明なエージェント')
+      return [label, contactOutcome(result)].filter(Boolean).join(' · ')
     }
     const line = result.trim().split('\n')[0] ?? ''
     return Array.from(line).length > 40 ? `${Array.from(line).slice(0, 39).join('')}…` : line
@@ -167,10 +187,11 @@
       </Callout.Root>
     {:else}
       {@const progress = live.tools[item.key]}
+      {@const toolName = formatToolDisplayName(item.name, mcpTools)}
       {#if progress?.state === 'done'}
         <ToolCall
           class="w-full max-w-message"
-          name={item.name}
+          name={toolName}
           summary={summaryOf(item, progress.result)}
           state="done"
           durationMs={progress.durationMs}
@@ -180,7 +201,7 @@
       {:else if !progress || progress.state === 'error' || !live.running}
         <ToolCall
           class="w-full max-w-message"
-          name={item.name}
+          name={toolName}
           summary={summaryOf(item, '')}
           state="error"
           durationMs={progress?.durationMs ?? 0}
@@ -190,7 +211,7 @@
       {:else}
         <ToolCall
           class="w-full max-w-message"
-          name={item.name}
+          name={toolName}
           summary={summaryOf(item, '')}
           state={progress.state}
           startedAt={progress.startedAt}
@@ -223,6 +244,7 @@
   {#each pending as call (call.approvalId)}
     <ApprovalRequest
       {call}
+      toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
       {readOnly}
       onresolve={(decision, agentPermissions) =>
         onresolve?.({

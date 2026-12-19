@@ -1,5 +1,6 @@
 import { validate } from 'uuid'
 import { HISTORY_PAGE } from '#features/manage-agent/model/agent.js'
+import { formatFailureReason } from '#shared/api/failure.js'
 import type {
   AgentSummary,
   AuditQuery,
@@ -124,10 +125,12 @@ const LOGIN_FAILURE_WORDS: Record<string, string> = {
 
 export function loginFailure(reason: string): string {
   const category = /^credential_login: (\w+)$/.exec(reason)?.[1]
-  if (category === undefined) return reason
+  if (category === undefined) return formatFailureReason(reason)
   if (category.startsWith('token_rejected_'))
-    return `ChatGPT にコードが拒否されました（${category.slice('token_rejected_'.length)}）。最初からやり直してください`
-  return LOGIN_FAILURE_WORDS[category] ?? reason
+    return 'ChatGPT にコードが拒否されました。最初からやり直してください'
+  return (
+    LOGIN_FAILURE_WORDS[category] ?? 'ログインを完了できませんでした。最初からやり直してください'
+  )
 }
 
 export function usageFreshness(
@@ -166,6 +169,7 @@ export function defaultUsageRange(now: Date): Pick<UsageQuery, 'from' | 'to'> {
 export function usageLabel(
   group: Pick<UsageGroup, 'key'>,
   names: ReadonlyMap<string, string>,
+  unresolvedLabel = '削除済み',
 ): string {
   let parts: unknown
   try {
@@ -179,7 +183,7 @@ export function usageLabel(
       part === null
         ? '（なし）'
         : typeof part === 'string'
-          ? (names.get(part) ?? part)
+          ? (names.get(part) ?? (validate(part) ? unresolvedLabel : part))
           : String(part),
     )
     .join(' / ')
@@ -216,7 +220,10 @@ const HOLD_WORDS: Record<NonNullable<ConsistencyFacts['heldBy']>, string> = {
   memory_job: '記憶の処理が実行中の',
 }
 
-export function findingWords(finding: ConsistencyFinding): string {
+export function findingWords(
+  finding: ConsistencyFinding,
+  providers?: ReadonlyMap<string, string>,
+): string {
   const facts = finding.facts
   if (facts === undefined) return finding.detail
   switch (finding.check) {
@@ -224,17 +231,16 @@ export function findingWords(finding: ConsistencyFinding): string {
       if (facts.credentialStatus === 'needs_reauth')
         return facts.provider === undefined
           ? '認証情報は再ログインが必要です'
-          : `${facts.provider} の認証情報は再ログインが必要です`
+          : `${providerName(facts.provider, providers)} の認証情報は再ログインが必要です`
       break
     case 'coverage':
       return facts.provider === undefined
         ? 'モデルのプロバイダーの認証情報がありません'
-        : `${facts.provider} の認証情報がありません`
+        : `${providerName(facts.provider, providers)} の認証情報がありません`
     case 'stuck_purge': {
       if (facts.purgeFrom === undefined) break
       const from = PURGE_STEP_WORDS[facts.purgeFrom]
-      if (facts.failure !== undefined)
-        return `${from}で止まっていて、再開できませんでした（${facts.failure}）`
+      if (facts.failure !== undefined) return `${from}で止まっていて、再開できませんでした`
       const to = facts.purgeTo
       if (to === undefined) break
       if (to === 'deleted') return `${from}から再開し、削除を終えました`
@@ -258,7 +264,7 @@ export function findingWords(finding: ConsistencyFinding): string {
       if (applied === undefined || current === undefined) break
       const behind = `適用済みはバージョン ${applied} です`
       if (facts.failure !== undefined)
-        return `バージョン ${current} を適用し直せませんでした（${facts.failure}）。${behind}`
+        return `バージョン ${current} を適用し直せませんでした。${behind}`
       if (repush === undefined) break
       if (repush.appliedVersion > applied)
         return repush.appliedVersion >= current
@@ -296,16 +302,24 @@ const TIME_KEY = /(At|After|Since)$/
 
 type NameOf = (id: string) => string | undefined
 
+export function providerName(providerId: string, providers?: ReadonlyMap<string, string>): string {
+  return providers?.get(providerId) ?? providerId
+}
+
 export function namesOf(
   agents: readonly Pick<AgentSummary, 'agentId' | 'displayName'>[],
   credentials: readonly Pick<CredentialMetadata, 'credentialId' | 'provider' | 'createdAt'>[],
+  servers: readonly { serverId: string; name: string }[] = [],
+  providers?: ReadonlyMap<string, string>,
 ): NameOf {
   const numbers = credentialNumbers(credentials)
   const names = new Map<string, string>([
     ...agents.map((agent) => [agent.agentId, agent.displayName] as const),
     ...credentials.map(
-      (row) => [row.credentialId, credentialName(row, numbers.get(row.credentialId))] as const,
+      (row) =>
+        [row.credentialId, credentialName(row, numbers.get(row.credentialId), providers)] as const,
     ),
+    ...servers.map((server) => [server.serverId, server.name] as const),
   ])
   return (id) => names.get(id)
 }
@@ -326,8 +340,13 @@ export function credentialNumbers(
   return numbers
 }
 
-export function credentialName(row: Pick<CredentialMetadata, 'provider'>, number?: number): string {
-  return number === undefined ? row.provider : `${row.provider} ${number}`
+export function credentialName(
+  row: Pick<CredentialMetadata, 'provider'>,
+  number?: number,
+  providers?: ReadonlyMap<string, string>,
+): string {
+  const label = providerName(row.provider, providers)
+  return number === undefined ? label : `${label} ${number}`
 }
 
 const TARGET_WORDS: Record<string, string> = {
@@ -397,28 +416,117 @@ export function auditQueryOf(filters: {
   }
 }
 
+const NAMED_TARGETS: Record<string, string> = {
+  consistency: '整合性チェック',
+  system: 'システム',
+}
+
 export function auditTarget(entry: { action: string; targetId: string }, name: NameOf): string {
   const known = name(entry.targetId)
   if (known !== undefined) return known
+  const namedTarget = NAMED_TARGETS[entry.targetId]
+  if (namedTarget !== undefined) return namedTarget
   if (!validate(entry.targetId)) return entry.targetId
   return TARGET_WORDS[entry.action.split('.')[0] ?? ''] ?? 'システム'
 }
 
-export function auditDetail(detail: Record<string, unknown>, name: NameOf): string {
-  const named = (value: unknown): string | undefined =>
-    typeof value === 'string' && validate(value) ? name(value) : String(value)
+const HIDDEN_AUDIT_KEYS = new Set([
+  'fingerprint',
+  'requestId',
+  'expectedVersion',
+  'expectedRevision',
+  'transactionId',
+  'catalogDigest',
+  'shortId',
+  'digest',
+  'revision',
+])
+
+const AUDIT_DETAIL_KEYS: Record<string, string> = {
+  version: 'バージョン',
+  fromVersion: '復元元バージョン',
+  comment: 'メモ',
+  displayName: '名前',
+  name: '名前',
+  slug: 'スラッグ',
+  createdBy: '作成元',
+  provider: '提供元',
+  kind: '種別',
+  from: '変更前',
+  to: '変更後',
+  purgeAfter: '完全削除予定',
+  agents: 'エージェント',
+  affectedAgents: '影響エージェント',
+  credentialId: '認証情報',
+  serverId: 'MCP サーバー',
+  endpoint: '接続先',
+  enabled: '有効',
+  readOnly: '読み取り専用',
+  toolCount: 'ツール数',
+  tools: 'ツール',
+  status: '状態',
+  reason: '理由',
+}
+
+const AUDIT_VALUE_WORDS: Record<string, string> = {
+  active: '稼働中',
+  paused: '一時停止',
+  pausing: '一時停止中',
+  archived: 'アーカイブ',
+  deleting: '削除待ち',
+  deleted: '削除済み',
+  revoked: '失効',
+  needs_reauth: '再ログインが必要',
+  api_key: 'API キー',
+  oauth: 'OAuth',
+  subscription: 'サブスクリプション',
+  mcp_oauth: 'OAuth',
+  mcp_bearer: '固定接続',
+}
+
+const AUDIT_ENUM_KEYS = new Set([
+  'kind',
+  'status',
+  'from',
+  'to',
+  'action',
+  'source',
+  'mode',
+  'authMode',
+  'transport',
+  'state',
+  'outcome',
+])
+
+export function auditDetail(
+  detail: Record<string, unknown>,
+  name: NameOf,
+  providers?: ReadonlyMap<string, string>,
+): string {
+  const named = (value: unknown, translateEnum: boolean): string | undefined => {
+    if (typeof value === 'boolean') return value ? 'はい' : 'いいえ'
+    if (typeof value === 'string') {
+      if (validate(value)) return name(value)
+      return translateEnum ? (AUDIT_VALUE_WORDS[value] ?? value) : value
+    }
+    return String(value)
+  }
   return Object.entries(detail)
     .flatMap(([key, value]) => {
-      const text = Array.isArray(value)
-        ? value.flatMap((item) => named(item) ?? []).join(', ')
-        : typeof value === 'number' && TIME_KEY.test(key)
-          ? formatTime(value)
-          : key === 'fingerprint' && typeof value === 'string'
-            ? `…${value.slice(-8)}`
-            : named(value)
-      return text === undefined || text === '' ? [] : [`${key}: ${text}`]
+      if (HIDDEN_AUDIT_KEYS.has(key) || value === undefined || value === null) return []
+      const label = AUDIT_DETAIL_KEYS[key] ?? key
+      const translateEnum = AUDIT_ENUM_KEYS.has(key)
+      const text =
+        key === 'provider' && typeof value === 'string'
+          ? providerName(value, providers)
+          : Array.isArray(value)
+            ? value.flatMap((item) => named(item, translateEnum) ?? []).join('、')
+            : typeof value === 'number' && TIME_KEY.test(key)
+              ? formatTime(value)
+              : named(value, translateEnum)
+      return text === undefined || text === '' ? [] : [`${label}: ${text}`]
     })
-    .join('  ')
+    .join(' / ')
 }
 
 export function latestOnly() {

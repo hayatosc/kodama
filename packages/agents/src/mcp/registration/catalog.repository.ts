@@ -35,6 +35,10 @@ export async function listMcpServers(db: ManagementDb) {
   return queries.listMcpServers.run(db)
 }
 
+export async function listMcpToolNames(db: ManagementDb) {
+  return queries.listMcpToolNames.run(db)
+}
+
 export async function listMcpServersByName(db: ManagementDb, name: string) {
   return queries.listMcpServersByName.run(db, { name })
 }

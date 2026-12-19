@@ -196,6 +196,7 @@
       <CredentialRegistrationForm
         class="flex flex-col gap-4"
         {current}
+        providerLabel={providerName}
         disabled={finishDisabled}
         onregister={finish}
       >

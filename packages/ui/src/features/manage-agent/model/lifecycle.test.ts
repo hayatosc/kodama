@@ -56,7 +56,7 @@ test.each([
   reread.resolve()
   await done
   expect(toast).toHaveBeenCalledWith(expect.stringMatching(title), {
-    description: 'lifecycle_error',
+    description: '時間をおいてもう一度お試しください。',
     variant: 'destructive',
   })
 })
@@ -99,7 +99,7 @@ test.each([
     { status: 400, body: { message: 'slug is taken: notes' } },
     'このスラッグはすでに使われています',
   ],
-  [new Error('network down'), 'network down'],
+  [new Error('network down'), '時間をおいてもう一度お試しください。'],
 ] as const)('create failure reports the reason', async (failure, description) => {
   create.mockRejectedValueOnce(failure)
   await expect(
@@ -112,8 +112,22 @@ test.each([
 })
 
 test.each([
-  [{ status: 400, body: { message: 'invalid_slug' } }, /変更できませんでした/, 'invalid_slug'],
-  [new Error('network down'), /変更できたか分かりません/, 'network down'],
+  [
+    { status: 400, body: { message: 'invalid_slug' } },
+    /変更できませんでした/,
+    'スラッグの形式が正しくありません。',
+  ],
+  [
+    { status: 409, body: { message: 'slug is taken: writer' } },
+    /変更できませんでした/,
+    'このスラッグはすでに使われています',
+  ],
+  [
+    { status: 404, body: { message: 'Unknown agent: 019abf00-0000-7000-8000-000000000001' } },
+    /変更できませんでした/,
+    'エージェントが見つかりません。',
+  ],
+  [new Error('network down'), /変更できたか分かりません/, '時間をおいてもう一度お試しください。'],
 ] as const)('rename failure reports the outcome', async (failure, title, description) => {
   const [agent] = agentRows
   if (!agent) throw new Error('Missing agent')
@@ -138,7 +152,7 @@ test('pause acknowledgement lost: a later resume in the detail read supersedes t
     reads.detail.current.agent = { ...agent, status: 'active', updatedAt: 11 }
   })
   expect(toast).toHaveBeenCalledWith(expect.stringContaining('現在の状態：稼働中'), {
-    description: 'lifecycle_error',
+    description: '時間をおいてもう一度お試しください。',
     variant: 'destructive',
   })
 })

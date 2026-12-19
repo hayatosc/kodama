@@ -78,14 +78,14 @@
     <Callout.Root variant="destructive">
       <Callout.Title>接続先の MCP サーバーが指定されていません</Callout.Title>
       <Callout.Description>
-        有効な <code class="mono-xs">server</code> パラメータがありません。MCP 設定画面から対象サーバーを選んで接続してください。
+        接続先のリンクが不完全です。MCP 設定画面から対象サーバーを選んで接続してください。
       </Callout.Description>
     </Callout.Root>
   {:else if hasInvalidRequest}
     <Callout.Root variant="destructive">
       <Callout.Title>接続リクエストのパラメータが不正です</Callout.Title>
       <Callout.Description>
-        <code class="mono-xs">request</code> パラメータの形式が正しくありません。元のチャットから最新のリンクを開き直すか、MCP
+        接続リンクの形式が正しくありません。元のチャットから最新のリンクを開き直すか、MCP
         設定画面から接続してください。
       </Callout.Description>
     </Callout.Root>
@@ -171,7 +171,7 @@
             <span class="text-sm text-muted-foreground">
               {MCP_CREDENTIAL_KIND_WORDS[primaryCredential.kind]}・{CREDENTIAL_STATUS_WORDS[
                 primaryCredential.status
-              ]}（rev {primaryCredential.revision}）
+              ]}
             </span>
             <Button
               type="button"

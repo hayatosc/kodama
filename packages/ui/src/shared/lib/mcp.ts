@@ -1,10 +1,10 @@
+import * as v from 'valibot'
 /**
  * Client-safe schemas, callback outcome parsing, and operator wording for MCP servers and OAuth 2.1.
  *
  * @module
  */
-
-import * as v from 'valibot'
+import { formatFailureReason } from '#shared/api/failure.js'
 export { MCP_PRESETS, findMcpPreset } from '@kodama/agents/mcp-presets'
 
 const SqlBool = v.union([
@@ -443,7 +443,7 @@ export const MCP_CALLBACK_OUTCOME_WORDS: Record<
   binding_changed: {
     title: '認可中の設定または発行元が一致しません',
     description:
-      '認可サーバーの iss パラメータ、リダイレクト URI、または MCP サーバーのリビジョンが開始時と一致しません。設定を確認してやり直してください。',
+      '認可サーバーの情報、リダイレクト先、または MCP サーバーの設定が開始時と一致しません。設定を確認してやり直してください。',
     tone: 'destructive',
   },
   consumed: {
@@ -505,7 +505,8 @@ const MCP_ERROR_WORDS: Record<string, string> = {
   mcp_reauth_required: '認証情報の有効期限切れまたは交換失敗のため、再認可が必要です。',
   mcp_auth_discovery_failed:
     'MCP サーバーまたは認可サーバーの OAuth メタデータを取得できませんでした。',
-  mcp_resource_mismatch: 'Protected Resource Metadata の resource がサーバー URL と一致しません。',
+  mcp_resource_mismatch:
+    'サーバーの認証メタデータに含まれるリソース URL がサーバー URL と一致しません。',
   mcp_issuer_selection_required:
     '認可サーバー（Issuer）を特定できません。詳細設定で Issuer URL を明示してください。',
   mcp_issuer_mismatch: '認可サーバーのメタデータの issuer が指定値と一致しません。',
@@ -522,7 +523,8 @@ const MCP_ERROR_WORDS: Record<string, string> = {
   mcp_redirect_invalid: 'リダイレクト URI が正規の UI コールバック URL と一致しません。',
   mcp_redirect_mismatch:
     '動的登録レスポンスの redirect_uris が UI コールバック URL と一致しません。',
-  mcp_auth_binding_changed: '認可開始時とサーバーのリビジョンまたはエンドポイントが変わりました。',
+  mcp_auth_binding_changed:
+    '認可開始後にサーバーの設定が変更されました。もう一度接続してください。',
   mcp_auth_binding_invalid: '保存されている OAuth バインディングまたは初期トークンが無効です。',
   mcp_auth_request_invalid: 'OAuth リクエストのパラメータが不正です。',
   mcp_auth_callback_invalid: 'コールバックの検証に失敗しました。最初からやり直してください。',
@@ -561,5 +563,24 @@ const MCP_ERROR_WORDS: Record<string, string> = {
 export function mcpFailureWords(reason: string): string {
   const code = /^(mcp_[a-z_]+)(?::|$)/.exec(reason.trim())?.[1]
   if (code && MCP_ERROR_WORDS[code]) return MCP_ERROR_WORDS[code]
-  return reason
+  return formatFailureReason(reason)
+}
+
+const MCP_MODEL_NAME = /^mcp_[a-f0-9]{20}_[a-f0-9]{20}$/u
+
+export type McpToolDisplayMap = Readonly<Record<string, { serverName: string; remoteName: string }>>
+
+export function formatToolDisplayName(name: string, mcpTools?: McpToolDisplayMap): string {
+  const mapped = mcpTools?.[name]
+  if (mapped) return `${mapped.serverName} / ${mapped.remoteName}`
+  if (MCP_MODEL_NAME.test(name)) return 'MCP ツール'
+  return name
+}
+
+const MCP_TOOL_REJECTION_WORDS: Record<string, string> = {
+  unsupported_definition: '非対応の定義',
+}
+
+export function formatMcpRejection(rejection: string): string {
+  return MCP_TOOL_REJECTION_WORDS[rejection] ?? '非対応'
 }

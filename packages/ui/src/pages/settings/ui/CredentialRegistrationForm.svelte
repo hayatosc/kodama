@@ -7,12 +7,14 @@
   let {
     class: className,
     current,
+    providerLabel,
     disabled,
     onregister,
     children,
   }: {
     class: string
     current: CredentialMetadata | undefined
+    providerLabel?: string
     disabled: boolean
     onregister: (expectedCredentialId: string | null) => Promise<void>
     children: Snippet
@@ -43,7 +45,9 @@
   <AlertDialog.Content>
     {#if reviewed}
       <AlertDialog.Header>
-        <AlertDialog.Title>{reviewed.provider} の認証情報を置き換えますか？</AlertDialog.Title>
+        <AlertDialog.Title
+          >{providerLabel ?? reviewed.provider} の認証情報を置き換えますか？</AlertDialog.Title
+        >
         <AlertDialog.Description>
           {formatTime(reviewed.createdAt)} に登録した
           {reviewed.kind === 'api_key' ? 'API キー' : 'サブスクリプション'}を失効させます。

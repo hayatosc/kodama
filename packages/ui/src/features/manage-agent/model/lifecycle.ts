@@ -1,4 +1,4 @@
-import { isRefused, reasonOf } from '#shared/api/failure.js'
+import { formatFailureReason, isRefused } from '#shared/api/failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import {
   adminAgents,
@@ -44,7 +44,7 @@ export async function reportMove(
       title = `${displayName} は削除予定です。削除処理が完了したか分かりません`
     else if (action === 'delete' && row.status !== 'deleted') title = `${label}できませんでした`
     else title = `${label}の応答に失敗しました。現在の状態：${LIFECYCLE_WORDS[row.status]}`
-    toast(title, { description: reasonOf(error), variant: 'destructive' })
+    toast(title, { description: formatFailureReason(error), variant: 'destructive' })
     return
   }
   await changed(agentId)
@@ -68,11 +68,8 @@ export async function reportCreate(input: {
     toast('エージェントを作成しました', { variant: 'success', duration: 4000 })
     return created
   } catch (failure) {
-    const message = reasonOf(failure)
     toast('エージェントを作成できませんでした', {
-      description: message.startsWith('slug is taken')
-        ? 'このスラッグはすでに使われています'
-        : message,
+      description: formatFailureReason(failure),
       variant: 'destructive',
     })
     return undefined
@@ -92,7 +89,7 @@ export async function reportRename(
       isRefused(failure)
         ? '名前とスラッグを変更できませんでした'
         : '名前とスラッグを変更できたか分かりません',
-      { description: reasonOf(failure), variant: 'destructive' },
+      { description: formatFailureReason(failure), variant: 'destructive' },
     )
     return false
   }

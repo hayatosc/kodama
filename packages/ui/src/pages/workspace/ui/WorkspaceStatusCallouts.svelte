@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Unplug } from '@lucide/svelte'
-  import { reasonOf } from '#shared/api/failure.js'
+  import { formatFailureReason } from '#shared/api/failure.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
 
@@ -39,7 +39,7 @@
   {#if approvalsError}
     <Callout.Root variant="destructive">
       <Callout.Title>承認待ちの操作を読み込めませんでした</Callout.Title>
-      <Callout.Description>{reasonOf(approvalsError)}</Callout.Description>
+      <Callout.Description>{formatFailureReason(approvalsError)}</Callout.Description>
       <div class="col-start-2 mt-2">
         <Button size="sm" variant="secondary" onclick={onreloadapprovals}>再読み込み</Button>
       </div>

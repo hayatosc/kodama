@@ -35,7 +35,7 @@
       <Empty.Media><Unplug strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントに接続できません</Empty.Title>
       <Empty.Description>
-        サービスバインディング AGENT_SERVICE と agents Worker が動作しているか確認してください。
+        しばらく待ってから再試行してください。改善しない場合は管理者に連絡してください。
       </Empty.Description>
       <Empty.Content>
         <Button size="sm" variant="secondary" onclick={onretryregistry}>再試行</Button>

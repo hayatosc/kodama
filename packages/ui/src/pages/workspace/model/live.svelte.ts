@@ -1,3 +1,4 @@
+import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
 import {
   activityOf,
   answeringRecipient,
@@ -56,6 +57,7 @@ export function createLiveWorkspace(
   onapprovals: (agentId: string) => void = () => {},
   references: () => readonly Pick<SidebarAgent, 'agentId' | 'slug'>[] = registry,
   onstalled?: () => void,
+  mcpTools?: () => McpToolDisplayMap | undefined,
 ) {
   const lives: Record<string, AgentLive> = $state({})
   const lastAt: Record<string, number> = $state({})
@@ -159,7 +161,11 @@ export function createLiveWorkspace(
       status,
       avatar: { color: row.avatar.color, ...lookOf(live, now, rest) },
       latest:
-        activityOf(live, (target) => recipient(target)?.displayName ?? target) ??
+        activityOf(
+          live,
+          (target) => recipient(target)?.displayName ?? target,
+          (name) => formatToolDisplayName(name, mcpTools?.()),
+        ) ??
         lastReply(live.items) ??
         row.latest,
       latestAt: at === undefined ? row.latestAt : new Date(at).toISOString(),
