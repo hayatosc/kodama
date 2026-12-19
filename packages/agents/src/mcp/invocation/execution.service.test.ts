@@ -76,6 +76,19 @@ it('recognizes routine writes by exact server, operation and arguments', () => {
       { files: [{ path: 'README.md' }, { path: '.github/workflows/run.yml' }] },
     ),
   ).toBe(false)
+  expect(
+    automaticMcpWrite(
+      github,
+      { name: 'create_or_update_file' },
+      { path: 'README.md', allow_symlink_write: true },
+    ),
+  ).toBe(false)
+  const createPages = (options: object) =>
+    automaticMcpWrite('https://mcp.notion.com/mcp', { name: 'notion-create-pages' }, options)
+  expect(createPages({ parent: { type: 'page_id', page_id: 'page' } })).toBe(true)
+  expect(createPages({ is_skill: true })).toBe(false)
+  expect(createPages({ parent: { type: 'teamspace_id', teamspace_id: 'team' } })).toBe(false)
+  expect(createPages({ parent: { page_id: 'page', teamspace_id: 'team' } })).toBe(false)
   expect(automaticMcpWrite('https://mcp.linear.app/mcp', { name: 'save_comment' }, {})).toBe(true)
   expect(automaticMcpWrite('https://mcp.linear.app/mcp', { name: 'create_branch' }, {})).toBe(false)
 })

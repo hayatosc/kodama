@@ -55,7 +55,10 @@ export function automaticMcpWrite(endpoint: string, definition: unknown, args: u
         case 'issue_write':
           return args.method === 'create' || args.method === 'update'
         case 'create_or_update_file':
-          return ordinaryFile(args.path)
+          return (
+            (args.allow_symlink_write === undefined || args.allow_symlink_write === false) &&
+            ordinaryFile(args.path)
+          )
         case 'push_files':
           return (
             Array.isArray(args.files) &&
@@ -80,7 +83,24 @@ export function automaticMcpWrite(endpoint: string, definition: unknown, args: u
         'save_comment',
       ].includes(name)
     case 'notion':
-      return ['notion-create-pages', 'notion-create-comment'].includes(name)
+      if (name === 'notion-create-comment') return true
+      if (
+        name !== 'notion-create-pages' ||
+        (args.is_skill !== undefined && args.is_skill !== false)
+      )
+        return false
+      if (args.parent === undefined) return true
+      const parent = args.parent
+      return (
+        isRecord(parent) &&
+        ['page_id', 'database_id', 'data_source_id'].some(
+          (key) =>
+            typeof parent[key] === 'string' &&
+            Object.keys(parent).every(
+              (field) => field === key || (field === 'type' && parent.type === key),
+            ),
+        )
+      )
     case 'atlassian':
       return ['createJiraIssue', 'addCommentToJiraIssue', 'createConfluencePage'].includes(name)
     default:
