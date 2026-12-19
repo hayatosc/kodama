@@ -46,6 +46,26 @@ async function messages(id: string) {
   return rows
 }
 
+it('retains the claimed payload when another exporter acknowledges it during R2 verification', async () => {
+  const id = await newAgentId()
+  await runInDurableObject(env.AGENTS.getByName(id), async (_, { storage }) => {
+    chatRecorder(storage, env)(
+      [],
+      { message: 'chat.mcp', taskId: 1 },
+      { role: 'mcp', name: 'read', arguments: {}, result: 'saved' },
+    )
+    const get = env.ARCHIVE.get.bind(env.ARCHIVE)
+    using verification = vi.spyOn(env.ARCHIVE, 'get').mockImplementationOnce(async (key) => {
+      await archiveChatBatch(storage, env.ARCHIVE, id)
+      expect(pendingChatSteps(storage)).toBe(0)
+      return get(key)
+    })
+    await archiveChatBatch(storage, env.ARCHIVE, id)
+    expect(verification).toHaveBeenCalledTimes(4)
+  })
+  expect(await messages(id)).toEqual([expect.objectContaining({ role: 'mcp', result: 'saved' })])
+})
+
 it('keeps speech off diagnostic surfaces and retries a failed message write without duplicating a replay', async () => {
   const id = await newAgentId()
   using log = vi.spyOn(console, 'info').mockImplementation(() => {})

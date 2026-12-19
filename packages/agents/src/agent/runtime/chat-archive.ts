@@ -45,24 +45,24 @@ export async function archiveChatBatch(db: LocalDb, bucket: R2Bucket, agentId: s
   if (!batch) return
   const { first, last, events, speech } = batch
   const suffix = `v1/${String(first).padStart(16, '0')}-${last}.jsonl.gz`
+  // A concurrent exporter can acknowledge this range and delete its chunks at the first await.
+  const messages = speech.map((line) => {
+    const event = events[line.seq - first]
+    if (!event) throw new Error('Chat message outside archive range')
+    return {
+      agentId,
+      ...privateChatBody(db, line),
+      at: event.at,
+      submissionIds: event.submissionIds,
+    }
+  })
   await writeVerified(
     bucket,
     `archive/${agentId}/diagnostics/${suffix}`,
     events.map((event) => ({ agentId, ...event })),
   )
-  if (speech.length) {
-    const messages = speech.map((line) => {
-      const event = events[line.seq - first]
-      if (!event) throw new Error('Chat message outside archive range')
-      return {
-        agentId,
-        ...privateChatBody(db, line),
-        at: event.at,
-        submissionIds: event.submissionIds,
-      }
-    })
+  if (messages.length)
     await writeVerified(bucket, `archive/${agentId}/messages/${suffix}`, messages)
-  }
   acknowledgeChatBatch(db, last, speech)
   if (pendingChatSteps(db)) await setAlarmNoLaterThan(db, 'chat-archive', Date.now() + 1_000)
 }
