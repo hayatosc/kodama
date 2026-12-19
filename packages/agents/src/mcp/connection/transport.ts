@@ -1,3 +1,4 @@
+import { MCP_TOOL_LIMIT } from '../../protocol.ts'
 import { normalizeUrl } from '../../tools/web/url.ts'
 import { isRecord } from '../../lib/record.ts'
 import { decodeUtf8, parseJson, readBody, record, sseData } from '../../tools/web/stream.ts'
@@ -358,7 +359,7 @@ export async function listMcpTools(
   const cursors = new Set<string>()
   let cursor: string | undefined
   const startBytes = session.bytes
-  for (let page = 0; page < 10; page++) {
+  for (let page = 0; page < 32; page++) {
     const result = await mcpRequest(
       session,
       'tools/list',
@@ -367,9 +368,12 @@ export async function listMcpTools(
       signal,
     )
     if (!isRecord(result) || !Array.isArray(result.tools)) throw new Error('mcp_catalog_invalid')
-    tools.push(...result.tools)
-    if (tools.length > 100 || session.bytes - startBytes > MCP_MAX_BYTES)
+    if (
+      tools.length + result.tools.length > MCP_TOOL_LIMIT ||
+      session.bytes - startBytes > MCP_MAX_BYTES
+    )
       throw new Error('mcp_catalog_limit')
+    tools.push(...result.tools)
     if (result.nextCursor === undefined) return tools
     if (
       typeof result.nextCursor !== 'string' ||

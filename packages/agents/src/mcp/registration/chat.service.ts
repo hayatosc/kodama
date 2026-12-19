@@ -13,7 +13,11 @@ import {
   registerMcpCatalog,
   resolveMcpName,
 } from './catalog.service.ts'
-import type { McpRegistrationInput } from './chat-tool.ts'
+import {
+  MCP_LAST_PROPOSAL_PAGE,
+  MCP_PROPOSAL_PAGE_SIZE,
+  type McpRegistrationInput,
+} from './chat-tool.ts'
 import { consumeMcpIntent, requireMcpAgent } from './intents.service.ts'
 import type { McpEvidence, McpIntent } from './intents.service.ts'
 import { mcpConnectLink } from './operations.service.ts'
@@ -197,7 +201,10 @@ async function proposal(
   const agentId = input.agentId ?? request.sourceAgentId
   await requireMcpAgent(call.db, agentId)
   const page = input.page ?? 0
-  if (!Number.isInteger(page) || page < 0 || page > 9) throw new Error('mcp_page_invalid')
+  if (!Number.isInteger(page) || page < 0 || page > MCP_LAST_PROPOSAL_PAGE)
+    throw new Error('mcp_page_invalid')
+  const start = page * MCP_PROPOSAL_PAGE_SIZE
+  const end = start + MCP_PROPOSAL_PAGE_SIZE
   const previous = input.proposalId ? await findMcpProposal(call.db, input.proposalId) : undefined
   if (
     input.proposalId &&
@@ -236,10 +243,10 @@ async function proposal(
     serverRevision: server.revision,
     inspectedAt: server.inspectedAt,
     page,
-    ...(tools.length > (page + 1) * 10 ? { nextPage: page + 1 } : {}),
+    ...(tools.length > end ? { nextPage: page + 1 } : {}),
     credentialId: request.credentialId,
     catalogDigest: server.catalogDigest,
-    tools: tools.slice(page * 10, (page + 1) * 10).map((tool) => ({
+    tools: tools.slice(start, end).map((tool) => ({
       toolId: tool.toolId,
       modelName: tool.modelName,
       digest: tool.digest,

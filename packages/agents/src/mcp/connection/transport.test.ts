@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { MCP_TOOL_LIMIT } from '../../protocol.ts'
 import {
   closeMcpSession,
   listMcpTools,
@@ -19,6 +20,20 @@ const reply = (id: number, result: unknown, headers = {}) =>
 afterEach(() => vi.unstubAllGlobals())
 
 describe('MCP Streamable HTTP', () => {
+  it('bounds tool counts across pages', async () => {
+    const tools = Array.from({ length: MCP_TOOL_LIMIT }, (_, index) => ({ name: `tool_${index}` }))
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(reply(1, { tools }))
+        .mockResolvedValueOnce(reply(1, { tools, nextCursor: 'more' }))
+        .mockResolvedValueOnce(reply(2, { tools: [{ name: 'extra' }] })),
+    )
+    expect(await listMcpTools(session(), authorize, signal())).toHaveLength(MCP_TOOL_LIMIT)
+    await expect(listMcpTools(session(), authorize, signal())).rejects.toThrow('mcp_catalog_limit')
+  })
+
   it('initializes, paginates, binds authorization and session to the exact endpoint, and cleans up', async () => {
     const fetcher = vi
       .fn<typeof fetch>()

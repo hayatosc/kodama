@@ -2,8 +2,12 @@ import { Type } from 'typebox'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
+import { MCP_TOOL_LIMIT } from '../../protocol.ts'
 import { isUuid } from '../../lib/uuid.ts'
 import { mcpEndpoint } from '../connection/transport.ts'
+
+export const MCP_PROPOSAL_PAGE_SIZE = 10
+export const MCP_LAST_PROPOSAL_PAGE = Math.ceil(MCP_TOOL_LIMIT / MCP_PROPOSAL_PAGE_SIZE) - 1
 
 export interface McpRegistrationInput {
   operation: 'register' | 'status' | 'connect' | 'discover' | 'assign'
@@ -44,7 +48,7 @@ export function parseMcpInstruction(text: string): McpInstruction | undefined {
     !isUuid(assign[1]) ||
     !isUuid(assign[3]) ||
     !toolIds.length ||
-    toolIds.length > 100 ||
+    toolIds.length > MCP_TOOL_LIMIT ||
     toolIds.some((id) => !isUuid(id)) ||
     new Set(toolIds).size !== toolIds.length
   )
@@ -69,9 +73,9 @@ export function createMcpRegistrationTool(call?: McpRegistrationCall) {
         endpoint: Type.Optional(Type.String({ maxLength: 2048 })),
         serverId: Type.Optional(Type.String()),
         proposalId: Type.Optional(Type.String()),
-        toolIds: Type.Optional(Type.Array(Type.String(), { maxItems: 100 })),
+        toolIds: Type.Optional(Type.Array(Type.String(), { maxItems: MCP_TOOL_LIMIT })),
         agentId: Type.Optional(Type.String()),
-        page: Type.Optional(Type.Integer({ minimum: 0, maximum: 9 })),
+        page: Type.Optional(Type.Integer({ minimum: 0, maximum: MCP_LAST_PROPOSAL_PAGE })),
       },
       { additionalProperties: false },
     ),

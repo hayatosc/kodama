@@ -74,6 +74,41 @@ function stubMcpServer(definitions: { name: string; inputSchema: { type: 'object
 }
 
 describe('durable MCP sync policy', () => {
+  it('discovers, selects and applies a catalog larger than 100 tools', async () => {
+    const definitions = Array.from({ length: 159 }, (_, index) => ({
+      name: `list_${index}`,
+      inputSchema: { type: 'object' as const },
+      outputSchema: { type: ['null', 'array'], items: { type: 'string' } },
+    }))
+    stubMcpServer(definitions)
+    const svc = agentService()
+    const agentId = await newAgentId()
+    const { serverId } = v.parse(
+      ServerIdSchema,
+      await svc.mcpManage({
+        operation: 'add',
+        name: 'Large catalog',
+        endpoint: `https://${uuidv7()}.example.com/mcp`,
+      }),
+    )
+    createdServerIds.push(serverId)
+    await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' })
+    await svc.mcpManage({ operation: 'discover', serverId })
+    const { tools } = v.parse(StatusSchema, await svc.mcpManage({ operation: 'status', serverId }))
+    expect(tools).toHaveLength(159)
+    const synced = await svc.mcpManage({
+      operation: 'sync',
+      serverId,
+      discover: false,
+      toolIds: tools.map(({ toolId }) => toolId),
+    })
+    expect(synced).toMatchObject({ failedAgents: 0, pendingAgents: 0 })
+    const settings = await desiredSettings(agentId)
+    const selected = settings.mcp?.filter((entry) => entry.serverId === serverId)
+    expect(selected).toHaveLength(159)
+    expect(selected?.every((entry) => settings.tools.includes(entry.modelName))).toBe(true)
+  })
+
   it('opts in on initial sync, preserves explicit disable, and persists explicit empty selection', async () => {
     stubMcpServer([
       { name: 'read_docs', inputSchema: { type: 'object' } },

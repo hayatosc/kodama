@@ -17,12 +17,16 @@ export type McpCall = (
 export function validateMcpResult(definition: unknown, value: unknown) {
   if (!isRecord(value)) throw new Error('mcp_result_invalid')
   const response = value
+  const schema = record(definition).outputSchema
+  const validateOutput = schema !== undefined && response.isError !== true
   if (
     !Array.isArray(response.content) ||
     (response.structuredContent !== undefined &&
-      (response.structuredContent === null ||
-        typeof response.structuredContent !== 'object' ||
-        Array.isArray(response.structuredContent))) ||
+      !isRecord(response.structuredContent) &&
+      !(
+        validateOutput &&
+        (response.structuredContent === null || Array.isArray(response.structuredContent))
+      )) ||
     (response.isError !== undefined && typeof response.isError !== 'boolean')
   )
     throw new Error('mcp_result_invalid')
@@ -34,8 +38,7 @@ export function validateMcpResult(definition: unknown, value: unknown) {
     )
       throw new Error('mcp_result_invalid')
   }
-  const schema = record(definition).outputSchema
-  if (schema !== undefined && response.isError !== true) {
+  if (validateOutput) {
     if (response.structuredContent === undefined) throw new Error('mcp_result_invalid')
     validateMcpValue(inspectMcpSchema(schema), response.structuredContent)
   }

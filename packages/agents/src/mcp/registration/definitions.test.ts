@@ -48,7 +48,8 @@ describe('MCP definitions', () => {
     { type: 'object', $ref: '#/$defs/local' },
     { type: 'object', $schema: 'unknown' },
     { type: 'object', patternProperties: {} },
-    { type: 'object', additionalProperties: { type: 'string' } },
+    { type: 'object', additionalProperties: { $ref: 'https://example.com/schema' } },
+    { type: 'object', $defs: { cycle: { $ref: '#/$defs/cycle' } }, $ref: '#/$defs/cycle' },
     { type: 'array' },
     { type: 'string', minLength: -1 },
     { type: 'object', required: ['id', 'id'] },
@@ -61,7 +62,7 @@ describe('MCP definitions', () => {
   it.each([
     { type: 'object', $ref: '#' },
     { type: 'string' },
-    { type: 'array', items: { type: 'string' } },
+    { type: 'array', items: { type: 'invalid' } },
   ])('retains unsupported output schemas without admitting them: %j', async (outputSchema) => {
     const result = await inspectMcpTool({ ...definition, outputSchema })
     expect(result.rejection).toBe('unsupported_definition')
@@ -84,8 +85,9 @@ describe('MCP definitions', () => {
     for (const value of [false, [1], {}])
       expect(() => validateMcpValue(inputSchema, { repoName: value })).toThrow('mcp_value_invalid')
     expect(() => validateMcpValue(outputSchema, { result: 1 })).toThrow('mcp_value_invalid')
-    expect(() => inspectMcpSchema({ anyOf: [{ type: 'number' }, { type: 'integer' }] })).toThrow()
-    expect(() => inspectMcpSchema({ ...repoName, minLength: 1 })).toThrow()
+    const overlapping = inspectMcpSchema({ anyOf: [{ type: 'number' }, { type: 'integer' }] })
+    validateMcpValue(overlapping, 1)
+    expect(() => validateMcpValue(inspectMcpSchema({ ...repoName, minLength: 1 }), '')).toThrow()
     expect(() => inspectMcpSchema({ anyOf: [{ type: 'string' }, { $ref: '#' }] })).toThrow()
   })
 
@@ -130,6 +132,39 @@ describe('MCP definitions', () => {
     })
     validateMcpValue(schema, { id: 1 })
     expect(() => validateMcpValue(schema, { id: 1, status: 'pending' })).toThrow()
+  })
+
+  it('validates local definitions, typed maps and arbitrary JSON fields without dereferencing URLs', async () => {
+    const outputSchema = {
+      type: 'object',
+      $defs: {
+        entry: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'integer' }, value: { description: 'Any JSON value' } },
+        },
+      },
+      additionalProperties: { $ref: '#/$defs/entry' },
+    }
+    expect((await inspectMcpTool({ ...definition, outputSchema })).rejection).toBeNull()
+    validateMcpValue(outputSchema, { dynamic: { id: 1, value: [1, null, { nested: true }] } })
+    expect(() => validateMcpValue(outputSchema, { dynamic: { id: '1' } })).toThrow(
+      'mcp_value_invalid',
+    )
+    expect(() => validateMcpValue(outputSchema, { dynamic: {} })).toThrow('mcp_value_invalid')
+  })
+
+  it('bounds expansion of acyclic references', () => {
+    const $defs: Record<string, unknown> = { leaf: { type: 'string' } }
+    let name = 'leaf'
+    for (let index = 0; index < 12; index++) {
+      const branch = { $ref: `#/$defs/${name}` }
+      name = `level${index}`
+      $defs[name] = { anyOf: [branch, branch] }
+    }
+    expect(() => inspectMcpSchema({ $defs, $ref: `#/$defs/${name}` })).toThrow(
+      /mcp_schema_(depth|limit)/u,
+    )
   })
 
   it('bounds recursive schema depth', () => {

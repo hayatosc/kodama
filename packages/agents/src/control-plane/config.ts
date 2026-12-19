@@ -5,6 +5,7 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 import type { Models } from '@earendil-works/pi-ai'
 import type { AgentEnv } from '../env.ts'
+import { MCP_TOOL_LIMIT } from '../protocol.ts'
 import type { AgentConfig, AgentPermissions, AgentSettings, MemoryPolicy } from '../protocol.ts'
 import { UUID_PATTERN } from '../lib/uuid.ts'
 import { agentTools, isRegisteredTool, resolveTools } from '../tools/index.ts'
@@ -104,7 +105,7 @@ function storedSettingsSchema() {
                 readOnly: v.optional(v.boolean()),
               }),
             ),
-            v.maxLength(100),
+            v.maxLength(MCP_TOOL_LIMIT),
           ),
         ),
         schemaVersion: v.literal(SETTINGS_SCHEMA_VERSION, 'schemaVersion must be 1'),
