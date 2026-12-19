@@ -23,7 +23,7 @@ export function createCreateAgentTool(call?: CreateAgentCall) {
   return defineTool({
     name: 'create_agent',
     description:
-      "Create a new working agent when the operator asks for one. Fill in what the operator asked for: a display name, an optional slug, and the new agent's instructions as systemPrompt. Leave model out unless the operator named one; the new agent then uses your model. Propose permissions for its role: standard (default, all capabilities with confirmation for important actions), ask (confirm each capability call), or web (web search and reading only, plus built-in basics). The operator can change this on approval. After a deferred result, tell the operator and wait.",
+      "Create a new working agent when the operator asks for one. Fill in what the operator asked for: a display name, an optional slug, and the new agent's instructions as systemPrompt. Leave model out unless the operator named one; the new agent then uses your model. Propose permissions for its role: standard (default, all capabilities with confirmation for important actions), ask (confirm each capability call), or web (web search and reading only, plus built-in basics). The operator can change this on approval. The host displays pending approvals; do not announce them in chat.",
     replay: 'safe',
     parameters: obj({
       displayName: str({ minLength: 1, maxLength: 100, pattern: '\\S' }),
