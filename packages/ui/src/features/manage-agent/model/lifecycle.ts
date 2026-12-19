@@ -1,4 +1,4 @@
-import { formatFailureReason, isRefused, reasonOf } from '#shared/api/failure.js'
+import { formatFailureReason, isRefused } from '#shared/api/failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import {
   adminAgents,
@@ -68,11 +68,8 @@ export async function reportCreate(input: {
     toast('エージェントを作成しました', { variant: 'success', duration: 4000 })
     return created
   } catch (failure) {
-    const message = reasonOf(failure)
     toast('エージェントを作成できませんでした', {
-      description: message.startsWith('slug is taken')
-        ? 'このスラッグはすでに使われています'
-        : formatFailureReason(failure),
+      description: formatFailureReason(failure),
       variant: 'destructive',
     })
     return undefined

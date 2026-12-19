@@ -6,7 +6,6 @@
 
   const research: PeerSender = {
     name: 'research',
-    hop: 1,
     color: 'violet',
     pose: 'live',
   }

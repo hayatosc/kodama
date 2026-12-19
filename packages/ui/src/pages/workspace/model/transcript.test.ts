@@ -187,7 +187,6 @@ describe('applyEvent', () => {
         key: 'e1',
         entryId: 1,
         senderAgentId: 'kodama-id',
-        hop: 1,
         text: '論文側をお願い',
       },
       { kind: 'scheduled', key: 'e2', entryId: 2, nominalAt: 5000 },

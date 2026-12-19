@@ -19,7 +19,16 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
 }
 
 const INTERNAL_CODE_PATTERN = /^[a-z][a-z0-9_.-]*(?::\s*.*)?$/
+const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+const JAPANESE_CHAR_PATTERN = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u
 const FALLBACK_FAILURE_MESSAGE = '時間をおいてもう一度お試しください。'
+
+const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^slug is taken(?::|$)/i, 'このスラッグはすでに使われています'],
+  [/^Unknown agent(?::|$)/i, 'エージェントが見つかりません。'],
+  [/^Unknown credential(?::|$)/i, '認証情報が見つかりません。'],
+  [/^Unknown server(?::|$)/i, 'MCP サーバーが見つかりません。'],
+]
 
 export function reasonOf(failure: unknown): string {
   const body =
@@ -31,6 +40,9 @@ export function reasonOf(failure: unknown): string {
 export function formatFailureReason(failure: unknown): string {
   const raw = reasonOf(failure).trim()
   if (raw === '') return FALLBACK_FAILURE_MESSAGE
+  for (const [pattern, message] of PROSE_FAILURE_RULES) {
+    if (pattern.test(raw)) return message
+  }
   const code = /^([a-z][a-z0-9_]*)(?::|$)/.exec(raw)?.[1]
   if (code && FAILURE_CODE_WORDS[code]) return FAILURE_CODE_WORDS[code]
   if (/agents Worker/i.test(raw)) {
@@ -39,7 +51,13 @@ export function formatFailureReason(failure: unknown): string {
   if (/^(?:Failed to fetch|Load failed|NetworkError)/i.test(raw)) {
     return FAILURE_CODE_WORDS['offline'] ?? FALLBACK_FAILURE_MESSAGE
   }
-  if (INTERNAL_CODE_PATTERN.test(raw)) return FALLBACK_FAILURE_MESSAGE
+  if (
+    INTERNAL_CODE_PATTERN.test(raw) ||
+    UUID_PATTERN.test(raw) ||
+    !JAPANESE_CHAR_PATTERN.test(raw)
+  ) {
+    return FALLBACK_FAILURE_MESSAGE
+  }
   return raw
 }
 

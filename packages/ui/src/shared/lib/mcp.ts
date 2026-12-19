@@ -1,10 +1,10 @@
+import * as v from 'valibot'
 /**
  * Client-safe schemas, callback outcome parsing, and operator wording for MCP servers and OAuth 2.1.
  *
  * @module
  */
-
-import * as v from 'valibot'
+import { formatFailureReason } from '#shared/api/failure.js'
 export { MCP_PRESETS, findMcpPreset } from '@kodama/agents/mcp-presets'
 
 const SqlBool = v.union([
@@ -563,7 +563,7 @@ const MCP_ERROR_WORDS: Record<string, string> = {
 export function mcpFailureWords(reason: string): string {
   const code = /^(mcp_[a-z_]+)(?::|$)/.exec(reason.trim())?.[1]
   if (code && MCP_ERROR_WORDS[code]) return MCP_ERROR_WORDS[code]
-  return reason
+  return formatFailureReason(reason)
 }
 
 const MCP_MODEL_NAME = /^mcp_[a-f0-9]{20}_[a-f0-9]{20}$/u

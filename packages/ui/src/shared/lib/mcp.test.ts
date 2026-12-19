@@ -187,13 +187,15 @@ describe('parseMcpSyncToolIds and MCP_SYNC_OUTCOME_WORDS', () => {
 })
 
 describe('mcpFailureWords', () => {
-  it('translates coded mcp_* failures and keeps unknown strings verbatim', () => {
+  it('translates coded mcp_* failures and hides unmapped internal errors', () => {
     expect(mcpFailureWords('mcp_discovery_required')).toContain('検閲')
     expect(mcpFailureWords('mcp_ui_origin_invalid')).toContain('OAuth')
     expect(mcpFailureWords('mcp_tool_selection_stale')).toContain('再取得')
     expect(mcpFailureWords('mcp_sync_reconcile_failed')).toContain('整理')
     expect(mcpFailureWords(`mcp_reauth_required:${ID}`)).toContain('再認可')
-    expect(mcpFailureWords('unexpected error')).toBe('unexpected error')
+    expect(mcpFailureWords('mcp_future_error')).toBe('時間をおいてもう一度お試しください。')
+    expect(mcpFailureWords('unexpected error')).toBe('時間をおいてもう一度お試しください。')
+    expect(mcpFailureWords('サーバー設定を確認してください')).toBe('サーバー設定を確認してください')
   })
 })
 

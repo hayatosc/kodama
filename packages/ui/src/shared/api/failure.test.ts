@@ -61,6 +61,18 @@ describe('formatFailureReason', () => {
     expect(formatFailureReason(new Error('The agents Worker is not reachable'))).toBe(
       'サービスに接続できませんでした。時間をおいてやり直してください。',
     )
+    expect(formatFailureReason(new Error('slug is taken: writer'))).toBe(
+      'このスラッグはすでに使われています',
+    )
+    expect(
+      formatFailureReason(new Error('Unknown agent: 019abf00-0000-7000-8000-000000000001')),
+    ).toBe('エージェントが見つかりません。')
+    expect(formatFailureReason(new Error('D1_ERROR: database is locked'))).toBe(
+      '時間をおいてもう一度お試しください。',
+    )
+    expect(
+      formatFailureReason(new Error('対象 019abf00-0000-7000-8000-000000000001 に失敗しました')),
+    ).toBe('時間をおいてもう一度お試しください。')
     expect(formatFailureReason(new Error('すでに登録されています'))).toBe('すでに登録されています')
   })
 })

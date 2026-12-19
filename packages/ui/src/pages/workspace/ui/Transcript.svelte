@@ -86,7 +86,6 @@
     const row = agents.find((agent) => agent.agentId === item.senderAgentId)
     return {
       name: row?.displayName ?? '不明なエージェント',
-      hop: item.hop,
       color: row?.avatar.color ?? 'system',
       pose: 'idle',
     }

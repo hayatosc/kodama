@@ -13,7 +13,7 @@ type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
 
 export type TurnItem =
   | { kind: 'user'; key: string; text: string }
-  | { kind: 'peer'; key: string; senderAgentId: string; hop: number; text: string }
+  | { kind: 'peer'; key: string; senderAgentId: string; text: string }
   | { kind: 'scheduled'; key: string; nominalAt: number }
   | { kind: 'event'; key: string; source: string; count: number }
   | { kind: 'thinking'; key: string; text: string }
@@ -106,7 +106,6 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
           kind: 'peer',
           key,
           senderAgentId: dataString(entry, 'senderAgentId'),
-          hop: dataNumber(entry, 'hop'),
           text: textOf(message?.['content']),
         },
       ]
