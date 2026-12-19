@@ -165,6 +165,7 @@ export async function createAgent(
   createdBy?: string,
   beforeCreate?: () => void,
   creatorVersion?: number,
+  approvedMcp?: string[],
 ): Promise<AgentSummary> {
   const opId = seed ? 'agent.create:installation:seed' : `agent.create:${request.requestId}`
   const earlier = await auditByOpId(call.db, opId)
@@ -213,6 +214,7 @@ export async function createAgent(
           displayName: request.displayName,
           slug: request.slug,
           ...(createdBy === undefined ? {} : { createdBy }),
+          ...(approvedMcp?.length ? { approvedMcp } : {}),
         },
       }),
     ])

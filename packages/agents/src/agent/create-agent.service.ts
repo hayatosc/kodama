@@ -43,6 +43,7 @@ type ChatAgentPlan =
     }
   | {
       committed: true
+      synced: ApprovedMcpServer[]
       requestId: string
       displayName: string
     }
@@ -58,8 +59,25 @@ async function planAgentFromChat(
   const input = parseInput(InputSchema, value)
   const db = managementDb(env.MANAGEMENT_DB)
   const requestId = `chat-${(await sha256Hex(`${creatorId}:${taskId}`)).slice(0, 48)}`
-  if ((await auditByOpId(db, `agent.create:${requestId}`)) !== undefined)
-    return { committed: true, requestId, displayName: input.displayName }
+  const audit = await auditByOpId(db, `agent.create:${requestId}`)
+  if (audit) {
+    const { approvedMcp = [] } = v.parse(
+      v.object({ approvedMcp: v.optional(v.array(v.string())) }),
+      JSON.parse(audit.detailJson),
+    )
+    const synced = approvedMcp.map((item) =>
+      v.parse(
+        v.object({
+          serverId: v.string(),
+          revision: v.number(),
+          syncVersion: v.number(),
+          catalogDigest: v.string(),
+        }),
+        JSON.parse(item),
+      ),
+    )
+    return { committed: true, requestId, displayName: input.displayName, synced }
+  }
   const model = input.model ?? creator.model
   if ((await findProviderCredential(db, model.provider))?.status !== 'active')
     throw new Error(
@@ -77,7 +95,8 @@ async function planAgentFromChat(
     throw new TypeError('Unknown extra tool')
   const permissions = approvedPermissions ?? input.permissions ?? 'standard'
   const settings = choices[permissions]
-  const synced = (await listMcpCatalog(db))
+  const catalog = await listMcpCatalog(db).catch(() => undefined)
+  const synced = (catalog ?? [])
     .filter((server) => server.enabled && server.syncEnabled && server.catalogDigest !== null)
     .map(({ serverId, revision, syncVersion, catalogDigest }) => ({
       serverId,
@@ -95,7 +114,7 @@ async function planAgentFromChat(
     settings,
     synced,
     elevation: synced.length > 0 || expandsPermissions(creator, settings),
-    binding: await sha256Hex(stableArgsJson({ choices, synced })),
+    binding: await sha256Hex(stableArgsJson({ choices, synced: catalog ? synced : null })),
     committed: false,
     summary: `New agent: model ${model.provider}/${model.modelId}, permissions ${permissions}.${synced.length ? ` Includes ${synced.length} synced MCP connection(s).` : ''}`,
   }
@@ -167,17 +186,14 @@ export async function createAgentFromChat(
     creatorId,
     beforeCreate,
     current?.version,
+    approved !== undefined ? plan.synced.map((server) => JSON.stringify(server)) : undefined,
   )
   const attached: string[] = []
-  if (
-    !plan.committed &&
-    approved !== undefined &&
-    plan.synced.length &&
-    created.status === 'active'
-  ) {
+  if (plan.synced.length && created.status === 'active') {
     await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, created.agentId, {
       servers: plan.synced,
       attached,
+      inspectOnly: plan.committed && created.desiredVersion > 1,
     })
   }
   return JSON.stringify({
@@ -185,8 +201,6 @@ export async function createAgentFromChat(
     displayName: created.displayName,
     ...(created.slug === undefined ? {} : { slug: created.slug }),
     status: created.status,
-    ...(!plan.committed && plan.synced.length
-      ? { mcp: { planned: plan.synced.length, attached } }
-      : {}),
+    ...(plan.synced.length ? { mcp: { planned: plan.synced.length, attached } } : {}),
   })
 }

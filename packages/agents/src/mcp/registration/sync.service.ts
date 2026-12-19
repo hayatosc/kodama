@@ -676,8 +676,9 @@ export async function syncSyncedMcpServersToAgent(
   call: ManagementCall,
   kek: string,
   agentId: string,
-  approval?: { servers: readonly ApprovedMcpServer[]; attached: string[] },
+  approval?: { servers: readonly ApprovedMcpServer[]; attached: string[]; inspectOnly?: boolean },
 ): Promise<boolean> {
+  const expected = new Map<string, Parameters<typeof selectionMatches>[1]>()
   let changed = false
   try {
     const servers = await listMcpCatalog(call.db)
@@ -733,6 +734,7 @@ export async function syncSyncedMcpServersToAgent(
           }
 
           if (toolIds.length === 0) {
+            if (approval) break
             if (currentEntries.selected.length > 0) {
               await unassignMcp(call, agentId, current.serverId, fence)
               changed = true
@@ -750,24 +752,18 @@ export async function syncSyncedMcpServersToAgent(
           )
           if (!credentialId) break
 
-          if (
-            selectionMatches(currentEntries, {
-              serverRevision: current.revision,
-              credentialId,
-              toolIds,
-              policy,
-            })
-          ) {
+          const selection = { serverRevision: current.revision, credentialId, toolIds, policy }
+          if (approval) expected.set(current.serverId, selection)
+          if (approval?.inspectOnly) break
+          if (selectionMatches(currentEntries, selection)) {
             if (agent.appliedVersion < agent.currentVersion) {
               const apply = await pushDesired(call, agentId).catch(() => undefined)
               if (apply && apply.appliedVersion > agent.appliedVersion) changed = true
-              if (apply?.appliedVersion === agent.currentVersion)
-                approval?.attached.push(current.serverId)
-            } else approval?.attached.push(current.serverId)
+            }
             break
           }
 
-          const assigned = await assignMcp(
+          await assignMcp(
             call,
             kek,
             {
@@ -781,8 +777,6 @@ export async function syncSyncedMcpServersToAgent(
             undefined,
             fence,
           )
-          if (assigned.apply?.appliedVersion === assigned.version)
-            approval?.attached.push(current.serverId)
           changed = true
           break
         } catch (error) {
@@ -791,6 +785,15 @@ export async function syncSyncedMcpServersToAgent(
           break
         }
       }
+    }
+    if (approval && expected.size) {
+      const final = await findWorkingAgent(call.db, agentId)
+      const applied = final && (await versionRow(call.db, agentId, final.appliedVersion))
+      if (applied)
+        for (const [id, selection] of expected) {
+          const entries = readAgentMcpEntries(applied.settingsJson, id)
+          if (!entries.disabled && selectionMatches(entries, selection)) approval.attached.push(id)
+        }
     }
   } catch {
     // Ignore global lookup failures during agent lifecycle transitions.

@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers'
 import * as v from 'valibot'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { checkAgentFromChat, createAgentFromChat } from '../../agent/create-agent.service.ts'
+import * as workflows from '../../control-plane/workflows/agents.service.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
@@ -25,6 +26,7 @@ import {
 import { MCP_PROTOCOL } from '../connection/transport.ts'
 import { guardMcpSelection, mcpServer } from './catalog.service.ts'
 import { manageMcp } from './operations.service.ts'
+import * as fleet from './sync.service.ts'
 import { syncSyncedMcpServersToAgent } from './sync.service.ts'
 
 beforeAll(seedOnce)
@@ -381,7 +383,7 @@ describe('durable MCP sync policy', () => {
     expect(afterRestore.filter((m) => m.serverId === opted.serverId)).toHaveLength(1)
     expect(afterRestore.filter((m) => m.serverId === manual.serverId)).toHaveLength(1)
 
-    // 3. Chat-created agent receives OrgSynced immediately, NOT ChatOnly.
+    // 3. A provisioning retry can recover only the approved selection.
     const creatorSettings = defaultAgentSettings(env)
     const chatEnv = { ...env, CLI_TOKEN: '' as const }
     const input = { displayName: 'Chat Created Agent' }
@@ -397,7 +399,8 @@ describe('durable MCP sync policy', () => {
     await expect(
       createAgentFromChat(chatEnv, rpcCreated.agentId, creatorSettings, input, taskId),
     ).rejects.toThrow('approval_required')
-    const chatCreated = v.parse(
+    using interrupted = vi.spyOn(fleet, 'syncSyncedMcpServersToAgent').mockResolvedValueOnce(false)
+    const initial = v.parse(
       ChatCreatedSchema,
       JSON.parse(
         await createAgentFromChat(
@@ -410,7 +413,19 @@ describe('durable MCP sync policy', () => {
         ),
       ),
     )
+    expect(interrupted).toHaveBeenCalledOnce()
+    expect(initial.mcp).toEqual({ planned: 1, attached: [] })
+    const replay = async () =>
+      v.parse(
+        ChatCreatedSchema,
+        JSON.parse(
+          await createAgentFromChat(chatEnv, rpcCreated.agentId, creatorSettings, input, taskId),
+        ),
+      )
+    const chatCreated = await replay()
+    expect(chatCreated.agentId).toBe(initial.agentId)
     expect(chatCreated.mcp).toEqual({ planned: 1, attached: [opted.serverId] })
+    expect(await replay()).toEqual(chatCreated)
     const chatMcp = (await desiredSettings(chatCreated.agentId)).mcp ?? []
     expect(chatMcp.filter((m) => m.serverId === opted.serverId)).toHaveLength(1)
     expect(chatMcp.filter((m) => m.serverId === manual.serverId)).toHaveLength(0)
@@ -454,6 +469,44 @@ describe('durable MCP sync policy', () => {
     )
     const afterReconcile = (await desiredSettings(stuck.agentId)).mcp ?? []
     expect(afterReconcile.filter((m) => m.serverId === opted.serverId)).toHaveLength(1)
+  })
+
+  it('reports both approved attachments when the second push applies the first failed push', async () => {
+    stubMcpServer([{ name: 'ping', inputSchema: { type: 'object' } }])
+    const svc = agentService()
+    const servers = []
+    for (const name of ['First', 'Second']) {
+      const { serverId } = v.parse(
+        ServerIdSchema,
+        await svc.mcpManage({
+          operation: 'add',
+          name,
+          endpoint: `https://${uuidv7()}.example.com/mcp`,
+        }),
+      )
+      createdServerIds.push(serverId)
+      await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' })
+      await svc.mcpManage({ operation: 'sync', serverId, discover: true, optIn: true })
+      servers.push(await mcpServer(management, serverId))
+    }
+    const agent = await svc.createAgent({ requestId: uuidv7(), displayName: 'Final snapshot' })
+    for (const { serverId } of servers)
+      await svc.mcpManage({ operation: 'unassign', serverId, agentId: agent.agentId })
+    using push = vi.spyOn(workflows, 'pushDesired').mockRejectedValueOnce(new Error('offline'))
+    const call = {
+      env,
+      db: management,
+      models: createAgentModels(),
+      source: 'system' as const,
+      now: Date.now(),
+    }
+    const attached: string[] = []
+    await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, agent.agentId, {
+      servers,
+      attached,
+    })
+    expect(push).toHaveBeenCalledTimes(2)
+    expect(attached.sort()).toEqual(servers.map((server) => server.serverId).sort())
   })
 
   it('reports failedAgents when an enabled opted-in server has no active credential', async () => {
