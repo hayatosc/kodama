@@ -8,16 +8,16 @@ import { mcpUiOrigin } from '../authorization/oauth-http.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
 import { putMcpBearer } from '../authorization/vault.service.ts'
 import { mcpEndpoint } from '../connection/transport.ts'
-import { findMcpPreset } from '../presets.ts'
 import {
   commitMcpServerStateStatement,
   commitMcpSyncPolicyStatement,
-  findMcpServerByEndpoint,
   listMcpAssignmentAgentIds,
   listMcpConfigUsers,
   updateMcpServerStatement,
 } from './catalog.repository.ts'
 import {
+  catalogEndpoint,
+  findCatalogServer,
   listMcpCatalog,
   mcpCatalogTools,
   mcpServer,
@@ -40,11 +40,7 @@ export { unassignMcp }
 
 const id = v.pipe(v.string(), v.uuid())
 const name = v.pipe(v.string(), v.minLength(1), v.maxLength(128))
-const endpoint = v.pipe(
-  v.string(),
-  v.transform(mcpEndpoint),
-  v.transform((url) => findMcpPreset(url)?.endpoint ?? url),
-)
+const endpoint = v.pipe(v.string(), v.transform(mcpEndpoint))
 const revision = v.pipe(v.number(), v.integer(), v.minValue(1))
 const expectedRevision = v.optional(revision)
 const requestSchema = v.variant('operation', [
@@ -208,9 +204,10 @@ export async function manageMcp(call: ManagementCall, kek: string, origin: strin
     }
     case 'update': {
       const server = await mcpServer(call.db, input.serverId, input.expectedRevision)
-      const endpoint = input.endpoint ?? server.endpoint
-      const moved = endpoint !== server.endpoint
-      if (moved && (await findMcpServerByEndpoint(call.db, endpoint)))
+      const requested = catalogEndpoint(input.endpoint ?? server.endpoint)
+      const moved = requested !== catalogEndpoint(server.endpoint)
+      const endpoint = moved ? requested : server.endpoint
+      if (moved && (await findCatalogServer(call.db, endpoint)))
         throw new Error('mcp_endpoint_in_use')
       if (input.enabled && (moved || !server.catalogDigest))
         throw new Error('mcp_discovery_required')

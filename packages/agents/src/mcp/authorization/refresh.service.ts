@@ -41,7 +41,7 @@ async function waitForRefresh(signal: AbortSignal) {
 function transientFailure(error: unknown): boolean {
   return (
     error instanceof Error &&
-    !error.message.startsWith('mcp_') &&
+    (error.message === 'mcp_unavailable' || !error.message.startsWith('mcp_')) &&
     !(error instanceof SyntaxError) &&
     !(error instanceof v.ValiError) &&
     !(error instanceof DOMException)

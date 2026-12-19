@@ -8,7 +8,10 @@ import { manageMcp } from './registration/operations.service.ts'
 it('reserves Worker OAuth configuration for GitHub', () => {
   expect(MCP_PRESETS).toHaveLength(10)
   for (const preset of MCP_PRESETS) {
-    expect(findMcpPreset(preset.endpoint)).toBe(preset)
+    const bare = preset.endpoint.replace(/\/$/u, '')
+    expect(findMcpPreset(bare)).toBe(preset)
+    expect(findMcpPreset(`${bare}/`)).toBe(preset)
+    expect(findMcpPreset(`${bare}//`)).toBeUndefined()
     expect(Boolean(preset.oauth)).toBe(preset.id === 'github')
   }
 })
@@ -27,10 +30,10 @@ it.each(['vercel', 'stripe'])(
     const add = (url: string) =>
       manageMcp(call, env.CREDENTIAL_KEK_V1, '', { operation: 'add', name: id, endpoint: url })
     for (const url of [endpoint, `${endpoint}/`]) {
-      expect(findMcpPreset(url)).toMatchObject({ id, endpoint })
+      expect(findMcpPreset(url)).toMatchObject({ id, endpoint: `${endpoint}/` })
     }
     const server = await add(`${endpoint}/`)
-    expect(server).toMatchObject({ endpoint })
+    expect(server).toMatchObject({ endpoint: `${endpoint}/` })
     await expect(add(endpoint)).resolves.toEqual(server)
     expect(findMcpPreset(`${endpoint}/other`)).toBeUndefined()
   },

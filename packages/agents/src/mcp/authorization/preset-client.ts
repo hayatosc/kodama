@@ -9,7 +9,7 @@ function configuredApp(endpoint: string) {
   const bindings: Cloudflare.Env & McpPresetEnv = env
   const clientId = bindings[oauth.clientIdEnv]?.trim()
   const secret = bindings[oauth.clientSecretEnv]?.trim()
-  return clientId && secret ? { oauth, clientId, secret } : undefined
+  return { oauth, clientId, secret }
 }
 
 export function presetClient(
@@ -23,7 +23,7 @@ export function presetClient(
   },
 ): McpOAuthClient | undefined {
   const app = configuredApp(endpoint)
-  if (!app) return undefined
+  if (!app?.clientId || !app.secret) return undefined
   const { oauth, clientId } = app
   if (
     metadata.issuer !== oauth.issuer ||
@@ -46,10 +46,11 @@ export function presetClientSecret(
   const app = configuredApp(endpoint)
   if (
     !app ||
-    app.clientId !== client.clientId ||
+    (app.clientId && app.clientId !== client.clientId) ||
     app.oauth.issuer !== client.issuer ||
     app.oauth.tokenEndpoint !== destination
   )
     throw new Error('mcp_client_binding_invalid')
+  if (!app.clientId || !app.secret) throw new Error('mcp_unavailable')
   return app.secret
 }

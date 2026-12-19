@@ -51,7 +51,7 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     name: 'Vercel',
     description: 'デプロイ状況やログを確認します。',
     icon: 'vercel',
-    endpoint: 'https://mcp.vercel.com',
+    endpoint: 'https://mcp.vercel.com/',
   },
   {
     id: 'supabase',
@@ -86,7 +86,7 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     name: 'Stripe',
     description: '顧客や決済、請求書を管理します。',
     icon: 'stripe',
-    endpoint: 'https://mcp.stripe.com',
+    endpoint: 'https://mcp.stripe.com/',
   },
   {
     id: 'cloudflare',
@@ -97,10 +97,19 @@ export const MCP_PRESETS: readonly McpPreset[] = [
   },
 ]
 
-const presetsByUrl = new Map(MCP_PRESETS.map((preset) => [new URL(preset.endpoint).href, preset]))
+export function alternatePresetEndpoint(preset: McpPreset): string {
+  const { endpoint } = preset
+  return endpoint.endsWith('/') ? endpoint.slice(0, -1) : `${endpoint}/`
+}
+
+const presetsByUrl = new Map<string, McpPreset>()
+for (const preset of MCP_PRESETS) {
+  presetsByUrl.set(preset.endpoint, preset)
+  presetsByUrl.set(alternatePresetEndpoint(preset), preset)
+}
 
 export function findMcpPreset(endpoint: string): McpPreset | undefined {
   const url = URL.parse(endpoint)
   if (!url) return undefined
-  return presetsByUrl.get(url.href) ?? presetsByUrl.get(`${url.href}/`)
+  return presetsByUrl.get(url.href)
 }

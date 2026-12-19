@@ -6,6 +6,7 @@ import { versionRow } from '../../control-plane/versions.service.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import type { McpToolSelection } from '../../protocol.ts'
+import { alternatePresetEndpoint, findMcpPreset } from '../presets.ts'
 import {
   findMcpAssignment,
   findMcpDefinition,
@@ -44,21 +45,34 @@ export async function resolveMcpName(db: ManagementDb, name: string) {
   return rows.length === 1 ? rows[0] : undefined
 }
 
+export function catalogEndpoint(endpoint: string): string {
+  return findMcpPreset(endpoint)?.endpoint ?? endpoint
+}
+
+export async function findCatalogServer(db: ManagementDb, canonicalEndpoint: string) {
+  const server = await findMcpServerByEndpoint(db, canonicalEndpoint)
+  if (server) return server
+  const preset = findMcpPreset(canonicalEndpoint)
+  if (preset) return findMcpServerByEndpoint(db, alternatePresetEndpoint(preset))
+  return undefined
+}
+
 export async function registerMcpCatalog(
   db: ManagementDb,
   name: string,
-  endpoint: string,
+  suppliedEndpoint: string,
   now: number,
   intent?: McpIntent & { requestId: string },
 ) {
-  const previous = await findMcpServerByEndpoint(db, endpoint)
   if (
     intent &&
     (intent.instruction.operation !== 'register' ||
       intent.instruction.name !== name ||
-      (intent.instruction.endpoint && intent.instruction.endpoint !== endpoint))
+      (intent.instruction.endpoint && intent.instruction.endpoint !== suppliedEndpoint))
   )
     throw new Error('mcp_intent_mismatch')
+  const endpoint = catalogEndpoint(suppliedEndpoint)
+  const previous = await findCatalogServer(db, endpoint)
   const serverId = previous?.serverId ?? uuidv7(now)
   const request = intent
     ? insertMcpRequestStatement(db, {

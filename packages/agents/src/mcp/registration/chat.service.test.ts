@@ -31,6 +31,7 @@ import {
 } from './chat.service.ts'
 import { parseMcpInstruction } from './chat-tool.ts'
 import { rememberMcpIntent } from './intents.service.ts'
+import { manageMcp } from './operations.service.ts'
 import {
   findMcpRequestById,
   failInvalidMcpAttachment,
@@ -92,6 +93,30 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   for (const agentId of fixtureAgents.splice(0)) await stopAgentObject(agentId)
+})
+
+it.each(['settings', 'chat'])('reuses the GitHub server registered first via %s', async (first) => {
+  const { call, evidence } = await fixture()
+  const endpoint = 'https://api.githubcopilot.com/mcp'
+  const instruction = { operation: 'register', name: 'GitHub', endpoint } as const
+  const settings = () =>
+    manageMcp(call, env.CREDENTIAL_KEK_V1, '', { operation: 'add', name: 'GitHub', endpoint })
+  const initial = first === 'settings' ? await settings() : undefined
+  const intent = await rememberMcpIntent(management, evidence, instruction)
+  await chatMcp(call, env.CREDENTIAL_KEK_V1, '', evidence, instruction, intent)
+  const [request] = await listMcpRequestsBySourceAgent(management, {
+    sourceAgentId: evidence.sourceAgentId,
+  })
+  if (!request?.serverId) throw new Error('Missing request')
+  expect(initial ?? (await settings())).toMatchObject({
+    serverId: request.serverId,
+    endpoint: `${endpoint}/`,
+  })
+  await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+    operation: 'delete',
+    serverId: request.serverId,
+    expectedRevision: 1,
+  })
 })
 
 it('asks for an unknown endpoint without searching or guessing, and consumes that intent once', async () => {

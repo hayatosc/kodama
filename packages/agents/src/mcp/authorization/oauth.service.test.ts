@@ -162,7 +162,12 @@ async function githubFixture(metadata: Record<string, unknown> = {}) {
           ...metadata,
         })
       if (request.url === `${github}/access_token`)
-        return Response.json({ access_token: 'access-fixture', token_type: 'bearer' })
+        return Response.json({
+          access_token: 'access-fixture',
+          token_type: 'bearer',
+          refresh_token: 'refresh-fixture',
+          expires_in: 10,
+        })
       throw new Error('Unexpected discovery URL')
     }),
   )
@@ -218,6 +223,61 @@ it.each(['client_secret_basic', 'client_secret_post', 'default'])(
           expect(request?.headers.get('Authorization')).toBe(`Basic ${btoa(`test-id:${secret}`)}`)
       },
     )
+  },
+)
+
+it.each(['restore', 'replace'])(
+  'keeps a GitHub grant through missing configuration until %s',
+  async (action) => {
+    const { server, requests, github } = await githubFixture()
+    const app = { GITHUB_MCP_CLIENT_ID: 'test-id', GITHUB_MCP_CLIENT_SECRET: crypto.randomUUID() }
+    const credentialId = await withEnv(app, async () => {
+      const start = await startMcpOAuth(management, kek, origin, server.serverId, browserNonce)
+      const completed = await completeMcpOAuth(management, kek, origin, {
+        state: new URL(start.authorizationUrl).searchParams.get('state') ?? '',
+        browserNonce,
+        code: 'code',
+        issuer: github,
+      })
+      if (completed.status !== 'completed') throw new Error('Fixture authorization failed')
+      return completed.credentialId
+    })
+    if (typeof credentialId !== 'string') throw new Error('Missing credential ID')
+    const refresh = () =>
+      authorizeMcp(
+        management,
+        kek,
+        server.serverId,
+        credentialId,
+        server.endpoint,
+        AbortSignal.timeout(5000),
+      )
+    const count = requests.length
+    for (const bindings of [
+      { GITHUB_MCP_CLIENT_ID: app.GITHUB_MCP_CLIENT_ID },
+      { GITHUB_MCP_CLIENT_SECRET: app.GITHUB_MCP_CLIENT_SECRET },
+      { ...app, GITHUB_MCP_CLIENT_SECRET: ' ' },
+      { ...app, GITHUB_MCP_CLIENT_ID: ' ' },
+    ]) {
+      await expect(withEnv(bindings, refresh)).rejects.toThrow('mcp_unavailable')
+      expect(await findCredentialById(management, credentialId)).toMatchObject({
+        status: 'active',
+        leaseId: null,
+        revision: 1,
+      })
+    }
+    expect(requests).toHaveLength(count)
+    if (action === 'restore') {
+      await expect(withEnv(app, refresh)).resolves.toMatchObject({ revision: 2 })
+    } else {
+      await expect(withEnv({ ...app, GITHUB_MCP_CLIENT_ID: 'different' }, refresh)).rejects.toThrow(
+        'mcp_reauth_required',
+      )
+      expect(await findCredentialById(management, credentialId)).toMatchObject({
+        status: 'needs_reauth',
+      })
+      expect(requests).toHaveLength(count)
+    }
   },
 )
 
