@@ -98,7 +98,6 @@
     <ProviderIcon {provider} />
     <div class="min-w-0 flex-1">
       <h2 class="type-lg leading-snug font-semibold text-pretty">{entry?.name ?? provider}</h2>
-      <p class="mono-xs truncate text-muted-foreground">{provider}</p>
     </div>
     <div class="flex flex-wrap items-center gap-1.5">
       {#if providerCredential}
@@ -122,7 +121,7 @@
 
   {#if providerCredential?.status === 'needs_reauth'}
     <Callout.Root variant="destructive">
-      <Callout.Title>{provider} は再ログインが必要です</Callout.Title>
+      <Callout.Title>{entry?.name ?? provider} は再ログインが必要です</Callout.Title>
       <Callout.Description>
         {#if entry?.oauth}
           下のログインからもう一度サインインしてください。
@@ -158,6 +157,7 @@
       <CredentialRegistrationForm
         class="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end"
         current={providerCredential}
+        providerLabel={entry?.name ?? provider}
         disabled={registerDisabled}
         onregister={register}
       >

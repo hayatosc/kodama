@@ -94,7 +94,7 @@
       docs: {
         description: {
           component:
-            'One agent’s conversation drawn from its `subscribe` events: the operator’s messages (`kodama.operator-message`), other agents’ requests with their sender and hop (`kodama.agent-message`), the runs a reservation started (`kodama.scheduled-message`), thoughts, tool calls from `tool_execution_start` to their result, and replies, or the provider’s error when a reply failed; then calls waiting for approval (`deferredCalls`) and the reply being written. Replies and peer requests are Markdown, rendered by Streamdown as they stream.',
+            'One agent’s conversation drawn from its `subscribe` events: the operator’s messages (`kodama.operator-message`), other agents’ requests with their sender (`kodama.agent-message`), the runs a reservation started (`kodama.scheduled-message`), thoughts, tool calls from `tool_execution_start` to their result, and replies, or the provider’s error when a reply failed; then calls waiting for approval (`deferredCalls`) and the reply being written. Replies and peer requests are Markdown, rendered by Streamdown as they stream.',
         },
       },
     },

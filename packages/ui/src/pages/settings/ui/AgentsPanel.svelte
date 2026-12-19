@@ -163,11 +163,12 @@
             {/if}
           </Table.Cell>
           <Table.Cell
-            class="text-end whitespace-nowrap tabular-nums @max-sm:col-span-2 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:text-muted-foreground"
+            class="text-end whitespace-nowrap @max-sm:col-span-2 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start"
           >
-            <span class="hidden @max-sm:inline">設定 </span>{agent.appliedVersion} / {agent.desiredVersion}{agent.pending
-              ? '（適用待ち）'
-              : ''}
+            <span class="hidden text-muted-foreground @max-sm:inline">設定 </span>
+            <Badge variant={agent.pending ? 'running' : 'neutral'}>
+              {agent.pending ? '適用待ち' : '適用済み'}
+            </Badge>
           </Table.Cell>
           <Table.Cell
             class="whitespace-nowrap text-muted-foreground tabular-nums @max-sm:col-span-2 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start"

@@ -5,7 +5,7 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { consistency, runConsistency } from '../api/settings.remote.js'
+  import { consistency, providerCatalog, runConsistency } from '../api/settings.remote.js'
   import { CHECKS, CHECK_WORDS, findingWords, formatTime, namesOf } from '../model/admin.js'
   import { report } from '../model/feedback.js'
   import { consistencyReads } from '../model/settings-reads.js'
@@ -15,6 +15,10 @@
 
   const latest = consistency()
   const agents = adminAgents()
+  const catalog = providerCatalog()
+  const providerNames = $derived(
+    new Map((catalog.current?.providers ?? []).map((entry) => [entry.id, entry.name])),
+  )
   const name = $derived(namesOf(agents.current ?? [], []))
   let running = $state(false)
 
@@ -114,7 +118,7 @@
                 class="min-w-64 @max-sm:block @max-sm:min-w-0 @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
               >
                 <span class="hidden text-xs text-muted-foreground @max-sm:block">内容</span>
-                {findingWords(finding)}
+                {findingWords(finding, providerNames)}
               </Table.Cell>
               <Table.Cell
                 class="whitespace-nowrap @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"

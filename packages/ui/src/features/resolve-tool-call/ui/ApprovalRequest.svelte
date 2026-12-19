@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ShieldQuestionMark } from '@lucide/svelte'
+  import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -19,11 +20,13 @@
 
   let {
     call,
+    toolLabel,
     readOnly = false,
     onresolve,
     class: className,
   }: {
     call: DeferredCallView
+    toolLabel?: string
     readOnly?: boolean
     onresolve: (
       decision: ResolveDeferredCallRequest['decision'],
@@ -46,7 +49,11 @@
 >
   <h3 id={`${id}-title`} class="flex items-center gap-2 text-sm font-normal">
     <ShieldQuestionMark class="text-running" strokeWidth={1.75} aria-hidden="true" />
-    <span><span class="mono-sm font-semibold">{call.toolName}</span> の実行に承認が必要です</span>
+    <span
+      ><span class="mono-sm font-semibold">{toolLabel ?? formatToolDisplayName(call.toolName)}</span
+      >
+      の実行に承認が必要です</span
+    >
   </h3>
   <p class="text-sm text-muted-foreground">{call.reason}</p>
   <pre

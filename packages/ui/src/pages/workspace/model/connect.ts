@@ -96,7 +96,7 @@ export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentT
     })),
     ...(settings.mcp ?? []).map((selection) => ({
       name: selection.modelName,
-      description: `MCP · ${selection.toolId}`,
+      description: '',
       enabled: settings.tools.includes(selection.modelName),
       policy: policy(selection.modelName),
       external: true,

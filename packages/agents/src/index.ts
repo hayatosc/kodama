@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
 import type { ArtifactMetadata, ArtifactUpload } from './contracts.ts'
+import { listMcpToolNames } from './mcp/registration/catalog.repository.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
 import {
@@ -307,8 +308,13 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
    * credential, for settings editors.
    */
   async catalog(): Promise<AgentCatalog> {
+    const db = this.#call().db
+    const [credentials, mcpToolRows] = await Promise.all([
+      listProviderCredentials(db),
+      listMcpToolNames(db),
+    ])
     const usable = new Set(
-      (await listProviderCredentials(this.#call().db))
+      credentials
         .filter((credential) => credential.status === 'active')
         .map((credential) => credential.provider),
     )
@@ -323,6 +329,12 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
         .getModels()
         .filter((model) => usable.has(model.provider))
         .map((model) => ({ provider: model.provider, modelId: model.id, name: model.name })),
+      mcpTools: Object.fromEntries(
+        mcpToolRows.map((row) => [
+          row.modelName,
+          { serverName: row.serverName, remoteName: row.remoteName },
+        ]),
+      ),
     }
   }
 

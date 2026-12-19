@@ -81,4 +81,31 @@ describe('check', () => {
       'local-migrations-listed',
     ])
   })
+
+  it('rejects raw errors and internal identifiers rendered in UI templates', () => {
+    expect(
+      rules({
+        'packages/ui/src/pages/a/Bad.svelte': [
+          '<script lang="ts">',
+          '  const ok = reasonOf(error)',
+          '</script>',
+          '<p>{reasonOf(error)}</p>',
+          '<code>{tool.modelName}</code>',
+          '<p>Check AGENT_SERVICE and mcp-client.json</p>',
+        ].join('\n'),
+        'packages/ui/src/pages/a/Good.svelte': [
+          '<script lang="ts">',
+          '  const label = formatFailureReason(error)',
+          '</script>',
+          '<p>{label}</p>',
+        ].join('\n'),
+        'packages/ui/src/pages/a/Good.stories.svelte': '<p>mcp-client.json</p>',
+      }),
+    ).toEqual([
+      'packages/ui/src/pages/a/Bad.svelte:4 ui-no-internal-noise',
+      'packages/ui/src/pages/a/Bad.svelte:5 ui-no-internal-noise',
+      'packages/ui/src/pages/a/Bad.svelte:6 ui-no-internal-noise',
+      'packages/ui/src/pages/a/Bad.svelte:6 ui-no-internal-noise',
+    ])
+  })
 })

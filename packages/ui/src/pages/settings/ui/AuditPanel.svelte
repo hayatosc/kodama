@@ -9,7 +9,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { audit, credentials } from '../api/settings.remote.js'
+  import { audit, credentials, mcpCatalog, providerCatalog } from '../api/settings.remote.js'
   import {
     AUDIT_ACTION_OPTIONS,
     auditAction,
@@ -89,7 +89,14 @@
 
   const agents = adminAgents()
   const keys = credentials()
-  const name = $derived(namesOf(agents.current ?? [], keys.current ?? []))
+  const mcp = mcpCatalog()
+  const catalog = providerCatalog()
+  const providerNames = $derived(
+    new Map((catalog.current?.providers ?? []).map((entry) => [entry.id, entry.name])),
+  )
+  const name = $derived(
+    namesOf(agents.current ?? [], keys.current ?? [], mcp.current?.servers ?? [], providerNames),
+  )
   const numbers = $derived(credentialNumbers(keys.current ?? []))
   const targetOptions = $derived([
     ...(agents.current ?? []).map((agent) => ({
@@ -98,7 +105,11 @@
     })),
     ...(keys.current ?? []).map((row) => ({
       value: row.credentialId,
-      label: credentialName(row, numbers.get(row.credentialId)),
+      label: credentialName(row, numbers.get(row.credentialId), providerNames),
+    })),
+    ...(mcp.current?.servers ?? []).map((server) => ({
+      value: server.serverId,
+      label: server.name,
     })),
   ])
   const pages = $derived(
@@ -254,11 +265,7 @@
               class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
               ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
                 >操作</span
-              ><span class="flex flex-col gap-0.5"
-                ><span>{actionWord}</span>{#if actionWord !== entry.action}<span
-                    class="mono-xs text-muted-foreground">{entry.action}</span
-                  >{/if}</span
-              ></Table.Cell
+              ><span>{actionWord}</span></Table.Cell
             >
             <Table.Cell
               class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
@@ -273,10 +280,10 @@
               ><span>{entry.source === 'operator' ? '手動' : 'システム'}</span></Table.Cell
             >
             <Table.Cell
-              class="mono-xs min-w-64 break-all text-muted-foreground @max-sm:flex @max-sm:min-w-0 @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:font-sans @max-sm:whitespace-normal"
+              class="min-w-64 text-xs wrap-break-word text-muted-foreground @max-sm:flex @max-sm:min-w-0 @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
               ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
                 >内容</span
-              ><span class="mono-xs">{auditDetail(entry.detail, name)}</span></Table.Cell
+              ><span>{auditDetail(entry.detail, name, providerNames)}</span></Table.Cell
             >
           </Table.Row>
         {/each}

@@ -9,9 +9,11 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { readUsagePage, usage } from '../api/settings.remote.js'
+  import { credentials, providerCatalog, readUsagePage, usage } from '../api/settings.remote.js'
   import {
     USAGE_RANGE_PRESETS,
+    credentialName,
+    credentialNumbers,
     defaultUsageRange,
     formatTime,
     formatUsd,
@@ -38,10 +40,36 @@
   const activePreset = $derived(
     presets.find((preset) => preset.from === from && preset.to === to)?.id,
   )
-  let groupBy: 'day' | 'agent' | 'credential' | 'model' = $state('day')
+  let groupBy = $state<'day' | 'agent' | 'credential' | 'model'>('day')
   const agents = adminAgents()
-  const names = $derived(new Map((agents.current ?? []).map((a) => [a.agentId, a.displayName])))
+  const keys = credentials()
+  const catalog = providerCatalog()
+  const names = $derived.by(() => {
+    const providerNames = new Map(
+      (catalog.current?.providers ?? []).map((entry) => [entry.id, entry.name] as const),
+    )
+    const credentialList = keys.current ?? []
+    const numbers = credentialNumbers(credentialList)
+    return new Map<string, string>([
+      ...providerNames,
+      ...(agents.current ?? []).map((a) => [a.agentId, a.displayName] as const),
+      ...credentialList.map(
+        (row) =>
+          [
+            row.credentialId,
+            credentialName(row, numbers.get(row.credentialId), providerNames),
+          ] as const,
+      ),
+    ])
+  })
   const query = $derived({ from, to, groupBy })
+  const catalogReady = $derived(
+    query.groupBy === 'agent'
+      ? agents.current !== undefined && !agents.error
+      : query.groupBy === 'credential'
+        ? keys.current !== undefined && !keys.error
+        : true,
+  )
   const continuation = $derived.by(() => {
     void query
     void visible
@@ -188,7 +216,7 @@
             >
               <Table.Cell
                 class="whitespace-nowrap @max-sm:col-span-2 @max-sm:border-0 @max-sm:p-0 @max-sm:font-semibold @max-sm:whitespace-normal"
-                >{usageLabel(group, names)}</Table.Cell
+                >{usageLabel(group, names, catalogReady ? '削除済み' : '不明')}</Table.Cell
               >
               <Table.Cell
                 class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
