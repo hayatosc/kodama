@@ -40,13 +40,9 @@
   const creating = $derived(call.toolName === 'create_agent')
   let scope = $state<NonNullable<ResolveDeferredCallRequest['scope']>>('once')
   const scopes = [
-    { value: 'once', label: '今回だけ', detail: '表示された内容で1回実行します。' },
-    { value: 'session', label: 'この会話中', detail: '新しい会話を始めるまで、最長24時間。' },
-    {
-      value: 'always',
-      label: '今後も許可',
-      detail: '会話が変わっても、エージェントの設定を変更するまで。',
-    },
+    { value: 'once', label: '今回だけ' },
+    { value: 'session', label: 'この会話中' },
+    { value: 'always', label: '今後も許可' },
   ] as const
   let selectedPermissions = $state<AgentPermissions>()
   const permissions = $derived(selectedPermissions ?? proposedPermissions(call.argumentsJson))
@@ -101,20 +97,15 @@
       <h4 class="text-sm font-semibold" id={`${id}-scope`}>許可する範囲</h4>
       <RadioGroup.Root aria-labelledby={`${id}-scope`} disabled={readOnly} bind:value={scope}>
         {#each scopes as choice (choice.value)}
-          <label class="flex items-start gap-2 py-1 text-sm">
-            <RadioGroup.Item class="mt-0.5" value={choice.value} />
-            <span
-              >{choice.label}<span class="block text-xs text-muted-foreground">{choice.detail}</span
-              ></span
-            >
+          <label class="flex items-center gap-2 py-1 text-sm">
+            <RadioGroup.Item value={choice.value} />
+            {choice.label}
           </label>
         {/each}
       </RadioGroup.Root>
-      {#if scope !== 'once'}
+      {#if scope !== 'once' && call.grantTarget !== call.toolName}
         <p role="status" class="text-xs wrap-anywhere text-muted-foreground">
-          {call.grantTarget === call.toolName
-            ? 'このツール'
-            : `${call.grantTarget} でのこの操作`}は、入力内容が変わっても確認せずに実行します。
+          対象：{call.grantTarget}
         </p>
       {/if}
     {/if}
