@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  formatMcpRejection,
+  formatToolDisplayName,
   isSafeMcpIconDataUrl,
   MCP_SYNC_OUTCOME_WORDS,
   McpOAuthBroadcastSchema,
@@ -192,5 +194,34 @@ describe('mcpFailureWords', () => {
     expect(mcpFailureWords('mcp_sync_reconcile_failed')).toContain('整理')
     expect(mcpFailureWords(`mcp_reauth_required:${ID}`)).toContain('再認可')
     expect(mcpFailureWords('unexpected error')).toBe('unexpected error')
+  })
+})
+
+describe('formatToolDisplayName', () => {
+  const hashName = 'mcp_7247a06065503c3b0129_774192c5999b604182bb'
+
+  it('resolves known MCP model names to server and remote tool names', () => {
+    expect(
+      formatToolDisplayName(hashName, {
+        [hashName]: { serverName: 'Linear', remoteName: 'search_issues' },
+      }),
+    ).toBe('Linear / search_issues')
+  })
+
+  it('hides unknown hashed MCP model names behind a generic label', () => {
+    expect(formatToolDisplayName(hashName)).toBe('MCP ツール')
+    expect(formatToolDisplayName(hashName, {})).toBe('MCP ツール')
+  })
+
+  it('returns built-in tool names unchanged', () => {
+    expect(formatToolDisplayName('web_search')).toBe('web_search')
+    expect(formatToolDisplayName('mcp_registration')).toBe('mcp_registration')
+  })
+})
+
+describe('formatMcpRejection', () => {
+  it('maps known rejection codes and hides unknown raw codes', () => {
+    expect(formatMcpRejection('unsupported_definition')).toBe('非対応の定義')
+    expect(formatMcpRejection('some_internal_code')).toBe('非対応')
   })
 })

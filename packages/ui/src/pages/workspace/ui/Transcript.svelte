@@ -4,6 +4,7 @@
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
@@ -25,6 +26,7 @@
     agents,
     agentId = '',
     approvals = [],
+    mcpTools,
     optimistic = [],
     readOnly = false,
     onresolve,
@@ -34,6 +36,7 @@
     agents: readonly SidebarAgent[]
     agentId?: string
     approvals?: readonly DeferredCallView[]
+    mcpTools?: McpToolDisplayMap
     optimistic?: readonly { requestId: string; text: string; phase: 'sending' | 'failed' }[]
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void
@@ -167,10 +170,11 @@
       </Callout.Root>
     {:else}
       {@const progress = live.tools[item.key]}
+      {@const toolName = formatToolDisplayName(item.name, mcpTools)}
       {#if progress?.state === 'done'}
         <ToolCall
           class="w-full max-w-message"
-          name={item.name}
+          name={toolName}
           summary={summaryOf(item, progress.result)}
           state="done"
           durationMs={progress.durationMs}
@@ -180,7 +184,7 @@
       {:else if !progress || progress.state === 'error' || !live.running}
         <ToolCall
           class="w-full max-w-message"
-          name={item.name}
+          name={toolName}
           summary={summaryOf(item, '')}
           state="error"
           durationMs={progress?.durationMs ?? 0}
@@ -190,7 +194,7 @@
       {:else}
         <ToolCall
           class="w-full max-w-message"
-          name={item.name}
+          name={toolName}
           summary={summaryOf(item, '')}
           state={progress.state}
           startedAt={progress.startedAt}
@@ -223,6 +227,7 @@
   {#each pending as call (call.approvalId)}
     <ApprovalRequest
       {call}
+      toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
       {readOnly}
       onresolve={(decision, agentPermissions) =>
         onresolve?.({

@@ -38,7 +38,7 @@
     saveMcpInitialToken,
     syncMcpServer,
   } from '../api/settings.remote.js'
-  import { CREDENTIAL_STATUS_WORDS, formatTime } from '../model/admin.js'
+  import { CREDENTIAL_STATUS_WORDS } from '../model/admin.js'
   import { toastMcpFailure } from '../model/feedback.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpServerIcon from './McpServerIcon.svelte'
@@ -849,7 +849,7 @@
           <div class="flex flex-col gap-0.5 text-sm">
             <span class="font-semibold">OAuth 認可を準備しています…</span>
             <span class="text-xs text-muted-foreground">
-              サーバーの Protected Resource Metadata を確認しています。
+              サーバーの認証方式を確認しています。
             </span>
           </div>
         </div>
@@ -889,18 +889,16 @@
             </Badge>
           </div>
           <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
-            <dt class="text-muted-foreground">接続先リソース</dt>
-            <dd class="mono-xs break-all">{pending.consent.resource}</dd>
             <dt class="text-muted-foreground">認可サーバー</dt>
             <dd class="mono-xs break-all">{pending.consent.issuer}</dd>
-            <dt class="text-muted-foreground">クライアント ID</dt>
-            <dd class="mono-xs break-all">{pending.consent.clientId}</dd>
-            <dt class="text-muted-foreground">要求スコープ</dt>
-            <dd class="mono-xs break-all">{pending.consent.scope || '（指定なし）'}</dd>
-            <dt class="text-muted-foreground">コールバック先</dt>
-            <dd class="mono-xs break-all">{pending.consent.redirectUri}</dd>
-            <dt class="text-muted-foreground">有効期限</dt>
-            <dd>{formatTime(pending.expiresAt)}</dd>
+            {#if pending.consent.resource !== activeServer.endpoint}
+              <dt class="text-muted-foreground">接続先リソース</dt>
+              <dd class="mono-xs break-all">{pending.consent.resource}</dd>
+            {/if}
+            {#if pending.consent.scope}
+              <dt class="text-muted-foreground">要求スコープ</dt>
+              <dd class="mono-xs break-all">{pending.consent.scope}</dd>
+            {/if}
           </dl>
 
           {#if waitingForCallback}
@@ -1208,9 +1206,7 @@
               <Select.Root bind:value={selectedAttachId} disabled={attaching}>
                 {#each activeCredentials as item (item.credentialId)}
                   <Select.Item value={item.credentialId}>
-                    {MCP_CREDENTIAL_KIND_WORDS[item.kind]}・{CREDENTIAL_STATUS_WORDS[
-                      item.status
-                    ]}（rev {item.revision}）
+                    {MCP_CREDENTIAL_KIND_WORDS[item.kind]}・{CREDENTIAL_STATUS_WORDS[item.status]}
                   </Select.Item>
                 {/each}
               </Select.Root>

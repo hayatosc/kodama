@@ -266,7 +266,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await openDetailsTab()
       const kodamaActivityBaseline = await activityTexts()
       const kodamaPeerTextsBefore = await peerTexts()
-      const kodamaPeerBefore = await peerCountContaining('· hop 1')
+      const kodamaPeerBefore = await peerCountContaining('ProbeRev110')
       const kodamaPeerEchoBubblesBefore = await assistantBubbleCountContaining(PEER_ECHO_PREFIX)
       const kodamaTokenPillsBefore = await userPillCount(page, TOKEN)
 
@@ -395,7 +395,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await expect(page.getByRole('main', { name: 'Kodama との会話' })).toBeVisible()
       await expect(kodamaComposer).toBeEnabled()
       await expect
-        .poll(async () => (await peerCountContaining('· hop 1')) - kodamaPeerBefore, {
+        .poll(async () => (await peerCountContaining('ProbeRev110')) - kodamaPeerBefore, {
           timeout: 60_000,
           intervals: [250],
         })
@@ -408,13 +408,11 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
         )
         .toBe(1)
       await waitIdle(page)
-      await expect(transcript.getByText('· hop 1').first()).toBeVisible()
       const freshPeers = (await peerTexts()).filter(
-        (text) => text.includes('· hop 1') && !kodamaPeerTextsBefore.includes(text),
+        (text) => text.includes('ProbeRev110') && !kodamaPeerTextsBefore.includes(text),
       )
       expect(freshPeers).toHaveLength(1)
       expect(freshPeers[0]).toContain('ProbeRev110')
-      expect(freshPeers[0]).toContain('· hop 1')
       expect(countInTranscript(freshPeers[0] ?? '', 'Please reply REVERSETOKEN')).toBe(1)
       expect(await userPillCount(page, TOKEN)).toBe(kodamaTokenPillsBefore)
       await page.reload()
@@ -424,7 +422,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
         timeout: 30_000,
       })
       await expect
-        .poll(async () => (await peerCountContaining('· hop 1')) - kodamaPeerBefore, {
+        .poll(async () => (await peerCountContaining('ProbeRev110')) - kodamaPeerBefore, {
           timeout: 60_000,
           intervals: [250],
         })

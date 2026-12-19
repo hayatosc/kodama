@@ -243,7 +243,6 @@
           <ProviderIcon provider={entry.id} />
           <div class="min-w-0 flex-1">
             <h3 class="leading-snug font-semibold text-pretty">{entry.name}</h3>
-            <p class="truncate text-xs text-muted-foreground">{entry.id}</p>
           </div>
           {#if connected}
             <Badge variant={connected.status === 'active' ? 'live' : 'destructive'}>

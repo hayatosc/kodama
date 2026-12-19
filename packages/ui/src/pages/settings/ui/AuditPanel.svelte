@@ -254,11 +254,7 @@
               class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
               ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
                 >操作</span
-              ><span class="flex flex-col gap-0.5"
-                ><span>{actionWord}</span>{#if actionWord !== entry.action}<span
-                    class="mono-xs text-muted-foreground">{entry.action}</span
-                  >{/if}</span
-              ></Table.Cell
+              ><span>{actionWord}</span></Table.Cell
             >
             <Table.Cell
               class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"

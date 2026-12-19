@@ -1,6 +1,7 @@
 import { isAgentEvent } from '@kodama/agents/events'
 import { on } from 'svelte/events'
 import { agentColor, isReadable, runStateOf, type AgentPose } from '#entities/agent/index.js'
+import { formatToolDisplayName } from '#shared/lib/mcp.js'
 import type { ComboboxOption } from '#shared/ui/combobox/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
 import type { AgentTool, ToolPolicy } from '#widgets/profile-panel/index.js'
@@ -96,7 +97,7 @@ export function toolRows(catalog: AgentCatalog, settings: AgentSettings): AgentT
     })),
     ...(settings.mcp ?? []).map((selection) => ({
       name: selection.modelName,
-      description: `MCP · ${selection.toolId}`,
+      description: formatToolDisplayName(selection.modelName, catalog.mcpTools),
       enabled: settings.tools.includes(selection.modelName),
       policy: policy(selection.modelName),
       external: true,

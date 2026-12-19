@@ -575,6 +575,7 @@
         agentId={currentAgentId}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
+        mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={(request) => void decide(request)}
         onretry={(text) => void composerState.send(text, 'steer')}
