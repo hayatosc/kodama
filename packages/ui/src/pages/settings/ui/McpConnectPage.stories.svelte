@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { expect, userEvent, waitFor } from 'storybook/test'
   import { Toaster } from '#shared/ui/toast/index.js'
   import {
@@ -39,16 +39,7 @@
     attachMcpCredential.mockClear()
   }}
   parameters={{
-    sveltekit_experimental: {
-      state: {
-        page: {
-          url: new URL(
-            `/auth/mcp/connect?server=${mcpIds.linearServer}&request=${mcpIds.chatRequest}`,
-            location.href,
-          ),
-        },
-      },
-    },
+    kodamaPath: `/auth/mcp/connect?server=${mcpIds.linearServer}&request=${mcpIds.chatRequest}`,
   }}
   play={async ({ canvas }) => {
     await canvas.findByRole('heading', { name: 'Linear' })
@@ -74,15 +65,7 @@
     beginMcpOAuth.mockClear()
     launchMcpAuthorization.mockClear()
   }}
-  parameters={{
-    sveltekit_experimental: {
-      state: {
-        page: {
-          url: new URL(`/auth/mcp/connect?server=${mcpIds.githubServer}`, location.href),
-        },
-      },
-    },
-  }}
+  parameters={{ kodamaPath: `/auth/mcp/connect?server=${mcpIds.githubServer}` }}
   play={async ({ canvas }) => {
     await canvas.findByRole('heading', { name: 'GitHub' })
     await userEvent.click(canvas.getByRole('button', { name: 'OAuth で接続' }))
@@ -101,15 +84,7 @@
   name="Advanced OAuth credentials"
   asChild
   beforeEach={() => useSettings({})}
-  parameters={{
-    sveltekit_experimental: {
-      state: {
-        page: {
-          url: new URL(`/auth/mcp/connect?server=${mcpIds.githubServer}`, location.href),
-        },
-      },
-    },
-  }}
+  parameters={{ kodamaPath: `/auth/mcp/connect?server=${mcpIds.githubServer}` }}
   play={async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'OAuth で接続' }))
     await canvas.findByText('連携先での認可を待っています。')
@@ -129,15 +104,7 @@
   name="Origin not configured"
   asChild
   beforeEach={() => useSettings({ mcpClientMetadata: null })}
-  parameters={{
-    sveltekit_experimental: {
-      state: {
-        page: {
-          url: new URL(`/auth/mcp/connect?server=${mcpIds.githubServer}`, location.href),
-        },
-      },
-    },
-  }}
+  parameters={{ kodamaPath: `/auth/mcp/connect?server=${mcpIds.githubServer}` }}
 >
   {@render connectScreen()}
 </Story>

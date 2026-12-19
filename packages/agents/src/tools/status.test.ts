@@ -24,7 +24,7 @@ async function inspect(id: string, calls: ToolCall[]) {
   expect(report.events.filter((e) => e.message === 'chat.tool').map((e) => e.tool)).toEqual(
     calls.map((call) => call.name),
   )
-  return bodies.at(-1) ?? ''
+  return bodies.findLast((body) => body.includes('"model"')) ?? ''
 }
 
 it('reports the actual build and recent usage, excluding disabled tools and private settings', async () => {

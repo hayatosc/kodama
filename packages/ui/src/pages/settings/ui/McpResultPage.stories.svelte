@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import McpResultPage from './McpResultPage.svelte'
 
   const { Story } = defineMeta({
@@ -20,57 +20,22 @@
 <Story
   name="Completed with discovery"
   parameters={{
-    sveltekit_experimental: {
-      state: {
-        page: {
-          url: new URL(
-            '/auth/mcp/result?outcome=completed&discovery=discovered&tx=019abf00-0000-7000-8000-000000000090&sync=synced',
-            location.href,
-          ),
-        },
-      },
-    },
+    kodamaPath:
+      '/auth/mcp/result?outcome=completed&discovery=discovered&tx=019abf00-0000-7000-8000-000000000090&sync=synced',
   }}
 />
 
 <Story
   name="Partial sync"
   parameters={{
-    sveltekit_experimental: {
-      state: {
-        page: {
-          url: new URL(
-            '/auth/mcp/result?outcome=completed&discovery=discovered&tx=019abf00-0000-7000-8000-000000000090&sync=partial',
-            location.href,
-          ),
-        },
-      },
-    },
+    kodamaPath:
+      '/auth/mcp/result?outcome=completed&discovery=discovered&tx=019abf00-0000-7000-8000-000000000090&sync=partial',
   }}
 />
 
-<Story
-  name="Denied"
-  parameters={{
-    sveltekit_experimental: {
-      state: {
-        page: {
-          url: new URL('/auth/mcp/result?outcome=denied', location.href),
-        },
-      },
-    },
-  }}
-/>
+<Story name="Denied" parameters={{ kodamaPath: '/auth/mcp/result?outcome=denied' }} />
 
 <Story
   name="Reauth required"
-  parameters={{
-    sveltekit_experimental: {
-      state: {
-        page: {
-          url: new URL('/auth/mcp/result?outcome=reauth_required', location.href),
-        },
-      },
-    },
-  }}
+  parameters={{ kodamaPath: '/auth/mcp/result?outcome=reauth_required' }}
 />

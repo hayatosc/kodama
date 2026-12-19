@@ -3,7 +3,7 @@
   import InfoIcon from '@lucide/svelte/icons/info'
   import LoaderIcon from '@lucide/svelte/icons/loader'
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert'
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import CalloutRoot from './Callout.svelte'
   import * as Callout from './index.js'
 
@@ -43,9 +43,9 @@
     <Callout.Root {...args} class="w-96 max-w-full">
       <InfoIcon strokeWidth={1.75} aria-hidden="true" />
       <Callout.Title>メンテナンスのお知らせ</Callout.Title>
-      <Callout.Description
-        >11 月 15 日 2:00〜4:00 は、エージェントが返信できません</Callout.Description
-      >
+      <Callout.Description>
+        11 月 15 日 2:00〜4:00 は、エージェントが返信できません
+      </Callout.Description>
     </Callout.Root>
   {/snippet}
 </Story>

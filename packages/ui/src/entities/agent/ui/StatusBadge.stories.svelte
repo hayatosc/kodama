@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { RUN_STATES } from '../model/status.js'
   import StatusBadge from './StatusBadge.svelte'
 
@@ -43,9 +43,9 @@
     </div>
     <div class="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
       {#each RUN_STATES as status (status)}
-        <span class="inline-flex items-center gap-1.5"
-          ><StatusBadge {status} dotOnly /><span aria-hidden="true">{status}</span></span
-        >
+        <span class="inline-flex items-center gap-1.5">
+          <StatusBadge {status} dotOnly /><span aria-hidden="true">{status}</span>
+        </span>
       {/each}
     </div>
   </div>

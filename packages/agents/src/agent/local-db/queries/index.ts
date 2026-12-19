@@ -1,4 +1,5 @@
 import deleteArtifact from './delete_artifact.sql'
+import deleteBackgroundRetainedBefore from './delete_background_retained_before.sql'
 import deleteExpiredUsage from './delete_expired_usage.sql'
 import deleteMemoryJobsByIds from './delete_memory_jobs_by_ids.sql'
 import deleteOrphanPiRecordIdsDocuments from './delete_orphan_pi_record_ids_documents.sql'
@@ -16,6 +17,7 @@ import getActiveFollowupTasksCount from './get_active_followup_tasks_count.sql'
 import getAlwaysLoaded from './get_always_loaded.sql'
 import getApprovedCallNullDigest from './get_approved_call_null_digest.sql'
 import getApprovedCallWithDigest from './get_approved_call_with_digest.sql'
+import getBackgroundRetained from './get_background_retained.sql'
 import getArtifactById from './get_artifact_by_id.sql'
 import getArtifactCleanupBounds from './get_artifact_cleanup_bounds.sql'
 import getContactReceipt from './get_contact_receipt.sql'
@@ -60,6 +62,7 @@ import getUnfinishedPruneRun from './get_unfinished_prune_run.sql'
 import getUnfinishedUsageThrough from './get_unfinished_usage_through.sql'
 import getUsageBySeq from './get_usage_by_seq.sql'
 import insertAlwaysLoadedUpsert from './insert_always_loaded_upsert.sql'
+import insertBackgroundRetainedUpsert from './insert_background_retained_upsert.sql'
 import insertArtifact from './insert_artifact.sql'
 import insertContactReceipt from './insert_contact_receipt.sql'
 import insertContactRequest from './insert_contact_request.sql'
@@ -77,6 +80,7 @@ import insertRememberTurnUpsert from './insert_remember_turn_upsert.sql'
 import insertScheduledOccurrence from './insert_scheduled_occurrence.sql'
 import insertScheduledTask from './insert_scheduled_task.sql'
 import insertUsage from './insert_usage.sql'
+import listBackgroundRetained from './list_background_retained.sql'
 import listActionableContacts from './list_actionable_contacts.sql'
 import listArtifactCleanupRows from './list_artifact_cleanup_rows.sql'
 import listContactRequests from './list_contact_requests.sql'
@@ -151,6 +155,7 @@ import updateUsageCredential from './update_usage_credential.sql'
 
 export const queries = {
   deleteArtifact,
+  deleteBackgroundRetainedBefore,
   deleteExpiredUsage,
   deleteMemoryJobsByIds,
   deleteOrphanPiRecordIdsDocuments,
@@ -168,6 +173,7 @@ export const queries = {
   getAlwaysLoaded,
   getApprovedCallNullDigest,
   getApprovedCallWithDigest,
+  getBackgroundRetained,
   getArtifactById,
   getArtifactCleanupBounds,
   getContactReceipt,
@@ -212,6 +218,7 @@ export const queries = {
   getUnfinishedUsageThrough,
   getUsageBySeq,
   insertAlwaysLoadedUpsert,
+  insertBackgroundRetainedUpsert,
   insertArtifact,
   insertContactReceipt,
   insertContactRequest,
@@ -229,6 +236,7 @@ export const queries = {
   insertScheduledOccurrence,
   insertScheduledTask,
   insertUsage,
+  listBackgroundRetained,
   listActionableContacts,
   listArtifactCleanupRows,
   listContactRequests,

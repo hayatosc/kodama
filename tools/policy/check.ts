@@ -158,8 +158,8 @@ export function checkConfig(files: string[], read: (file: string) => string): Vi
       message: `Only CREDENTIAL_KEK_V1 is a Worker secret (found: ${secrets.join(', ')}); provider keys live in the credential vault.`,
     })
   }
-  const ui = 'packages/ui/wrangler.jsonc'
-  if (/d1_databases/.test(read(ui))) {
+  const ui = 'packages/ui/cloudflare.config.ts'
+  if (/bindings\.d1\s*\(/.test(read(ui))) {
     out.push({
       file: ui,
       line: 1,

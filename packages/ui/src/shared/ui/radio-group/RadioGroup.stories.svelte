@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import * as Field from '../field/index.js'
   import * as RadioGroup from './index.js'
   import RadioGroupRoot from './RadioGroup.svelte'

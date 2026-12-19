@@ -217,22 +217,23 @@
           {:else if main.unread > 0}
             <Badge
               class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
-              ><span class="sr-only">未読 </span>{formatUnread(main.unread)}<span class="sr-only"
-                >件</span
-              ></Badge
             >
+              <span class="sr-only">未読 </span>{formatUnread(main.unread)}<span class="sr-only">
+                件
+              </span>
+            </Badge>
           {:else}
-            <time datetime={main.latestAt} class="shrink-0 text-xs text-muted-foreground"
-              >{formatRelativeTime(main.latestAt, now)}</time
-            >
+            <time datetime={main.latestAt} class="shrink-0 text-xs text-muted-foreground">
+              {formatRelativeTime(main.latestAt, now)}
+            </time>
           {/if}
         </span>
-        <span class="block truncate text-sm text-muted-foreground"
-          ><span class={statusTextVariants({ status: main.status }) || undefined}
-            >{STATUS_WORDS[main.status]}</span
-          >
-          {#if main.latest}· {main.latest}{/if}</span
-        >
+        <span class="block truncate text-sm text-muted-foreground">
+          <span class={statusTextVariants({ status: main.status }) || undefined}>
+            {STATUS_WORDS[main.status]}
+          </span>
+          {#if main.latest}· {main.latest}{/if}
+        </span>
       </span>
     {/snippet}
 
@@ -294,19 +295,22 @@
               {:else if agent.unread > 0}
                 <Badge
                   class="min-w-5 justify-center self-center rounded-full bg-live px-1.5 text-primary-foreground"
-                  ><span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span
-                    class="sr-only">件</span
-                  ></Badge
                 >
+                  <span class="sr-only">未読 </span>{formatUnread(agent.unread)}<span
+                    class="sr-only"
+                  >
+                    件
+                  </span>
+                </Badge>
               {:else}
-                <time datetime={agent.latestAt} class="shrink-0 text-xs text-muted-foreground"
-                  >{formatRelativeTime(agent.latestAt, now)}</time
-                >
+                <time datetime={agent.latestAt} class="shrink-0 text-xs text-muted-foreground">
+                  {formatRelativeTime(agent.latestAt, now)}
+                </time>
               {/if}
             </span>
-            <span class="block truncate text-sm text-muted-foreground"
-              ><span class="sr-only">{STATUS_WORDS[agent.status]}: </span>{agent.latest}</span
-            >
+            <span class="block truncate text-sm text-muted-foreground">
+              <span class="sr-only">{STATUS_WORDS[agent.status]}: </span>{agent.latest}
+            </span>
           </span>
         {/snippet}
 
@@ -372,8 +376,10 @@
           'grid size-8 shrink-0 place-items-center rounded-full bg-accent',
           'text-xs font-semibold text-muted-foreground',
         )}
-        aria-hidden="true">{account.name.slice(0, 1).toUpperCase()}</span
+        aria-hidden="true"
       >
+        {account.name.slice(0, 1).toUpperCase()}
+      </span>
       <span class="min-w-0 flex-1 truncate font-semibold">{account.name}</span>
       <Button variant="ghost" size="icon" aria-label="設定" onclick={() => onsettings?.()}>
         <Settings aria-hidden="true" strokeWidth={1.75} />

@@ -220,9 +220,9 @@
             {current.displayName}
           </h1>
           <p class="truncate text-xs text-muted-foreground">
-            <span class={statusTextVariants({ status: current.status }) || undefined}
-              >{STATUS_WORDS[current.status]}</span
-            >
+            <span class={statusTextVariants({ status: current.status }) || undefined}>
+              {STATUS_WORDS[current.status]}
+            </span>
             {#if current.latest}· {current.latest}{/if}
           </p>
         </div>

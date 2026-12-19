@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { Button } from '../button/index.js'
   import * as KeyboardKey from './index.js'
   import KeyboardKeyRoot from './KeyboardKey.svelte'
@@ -55,10 +55,9 @@
   }}
 >
   <p class="text-sm">
-    <KeyboardKey.Group
-      ><KeyboardKey.Root>⌘</KeyboardKey.Root><KeyboardKey.Root>K</KeyboardKey.Root
-      ></KeyboardKey.Group
-    > でコマンドパレットを開きます。
+    <KeyboardKey.Group>
+      <KeyboardKey.Root>⌘</KeyboardKey.Root><KeyboardKey.Root>K</KeyboardKey.Root>
+    </KeyboardKey.Group> でコマンドパレットを開きます。
   </p>
 </Story>
 
@@ -98,9 +97,8 @@
   }}
 >
   <Button variant="secondary">
-    保存<KeyboardKey.Group
-      ><KeyboardKey.Root>⌘</KeyboardKey.Root><KeyboardKey.Root>S</KeyboardKey.Root
-      ></KeyboardKey.Group
-    >
+    保存<KeyboardKey.Group>
+      <KeyboardKey.Root>⌘</KeyboardKey.Root><KeyboardKey.Root>S</KeyboardKey.Root>
+    </KeyboardKey.Group>
   </Button>
 </Story>

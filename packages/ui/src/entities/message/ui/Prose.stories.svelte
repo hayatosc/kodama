@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import Prose from './Prose.svelte'
   import ProseCodeBlock from './ProseCodeBlock.svelte'
   import ProseTable from './ProseTable.svelte'
@@ -37,8 +37,10 @@
       <h3>アラームの基本</h3>
       <p>
         Durable Objects には <strong>1 オブジェクトにつき 1 つ</strong>のアラームを設定できます。<a
-          href="https://developers.cloudflare.com/durable-objects/api/alarms/">公式ドキュメント</a
-        >に詳しい説明があります。
+          href="https://developers.cloudflare.com/durable-objects/api/alarms/"
+        >
+          公式ドキュメント
+        </a>に詳しい説明があります。
       </p>
       <ul>
         <li><code>setAlarm()</code> で次の時刻を上書きする</li>
@@ -50,10 +52,11 @@
         <li>ハンドラで続きを処理する</li>
       </ol>
       <h4>設定の例</h4>
-      <ProseCodeBlock language="ts"
-        ><span class="text-live">await</span> ctx.storage.<span class="text-live">setAlarm</span
-        >(Date.now() + <span class="text-destructive">60_000</span>)</ProseCodeBlock
-      >
+      <ProseCodeBlock language="ts">
+        <span class="text-live">await</span> ctx.storage.<span class="text-live">
+          setAlarm
+        </span>(Date.now() + <span class="text-destructive">60_000</span>)
+      </ProseCodeBlock>
       <blockquote>アラームは少なくとも 1 回実行されます。ちょうど 1 回ではありません。</blockquote>
       <ProseTable>
         <thead>

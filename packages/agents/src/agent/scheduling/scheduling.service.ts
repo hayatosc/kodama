@@ -362,7 +362,7 @@ export async function dispatchSchedules(
         const draft = scheduledDraft(task, occurrence)
         const input =
           task.category === 'followup' && task.sessionMode === 'resume'
-            ? await resumeInput(harness, draft, task.sourceEntry)
+            ? await resumeInput(harness, draft, task.sourceEntry, local)
             : draft
         await admit(input, {
           sessionMode: task.sessionMode,

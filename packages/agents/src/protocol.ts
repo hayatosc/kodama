@@ -1,6 +1,16 @@
-import type { SubmissionRecord } from '@earendil-works/pi-durable'
-import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
-import type { AgentEvent } from '@earendil-works/pi-durable'
+import type { JsonValue } from '@earendil-works/chord/json'
+import type { AssistantMessage, Message, ModelThinkingLevel, Usage } from '@earendil-works/pi-ai'
+import type {
+  CompactionReason,
+  EntryId,
+  EntryRecord,
+  JsonObject,
+  NestedToolSlot,
+  SubmissionId,
+  SubmissionRecord,
+  TaskId,
+  UsageState,
+} from '@earendil-works/pi-durable'
 
 export interface AttentionItem {
   source: 'execution' | 'contact' | 'approval'
@@ -72,11 +82,126 @@ export type {
   NotificationRead,
 } from './contracts.ts'
 
+export type AgentToolSlot = {
+  callId: string
+  name: string
+  status: 'pending' | 'running' | 'done'
+  output?: string
+  details?: JsonValue
+  diagnostics?: readonly { severity: 'info' | 'warn' | 'error'; message: string }[]
+  entry?: EntryId
+  taskId?: TaskId
+  unoffered?: true
+}
+export type AgentNestedToolSlot = NestedToolSlot
+
+export type AgentMessageChange =
+  | {
+      type: 'text_start' | 'thinking_start' | 'toolcall_start'
+      contentIndex: number
+      block: AssistantMessage['content'][number]
+    }
+  | { type: 'text_delta' | 'thinking_delta'; contentIndex: number; delta: string }
+  | {
+      type: 'toolcall_delta'
+      contentIndex: number
+      path: readonly (string | number)[]
+      delta: string
+    }
+  | { type: 'block'; contentIndex: number; block: AssistantMessage['content'][number] }
+  | { type: 'message'; message: AssistantMessage }
+
+export type AgentCompactionStatus = {
+  taskId: TaskId
+  reason: CompactionReason
+  blocking: boolean
+  attempt?: number
+}
+
+export type AgentCompactionFailure = {
+  taskId: TaskId
+  reason: CompactionReason
+  error: string
+}
+
+export type SnapshotEvent = {
+  type: 'snapshot'
+  entries: readonly EntryRecord[]
+  run?: { inputs: readonly SubmissionId[] }
+  generation?: {
+    attempt: number
+    message?: AssistantMessage
+    retry?: { at: number; error: string }
+    deferred?: { pollAt: number }
+  }
+  tools: readonly AgentToolSlot[]
+  nestedTools: readonly AgentNestedToolSlot[]
+  compactions: readonly AgentCompactionStatus[]
+  compactionFailure?: AgentCompactionFailure
+  inbox: readonly { id: SubmissionId; mode: 'steer' | 'followUp' | 'write' }[]
+  agent: JsonObject
+  usage: UsageState
+}
+
+export type ToolEventCall = {
+  toolCallId: string
+  toolName: string
+  taskId?: TaskId
+  parentToolCallId?: string
+  parentTaskId?: TaskId
+}
+
+export type AgentEvent =
+  | SnapshotEvent
+  | { type: 'run_start'; inputs: readonly SubmissionId[] }
+  | { type: 'run_end'; inputs: readonly SubmissionId[] }
+  | { type: 'turn_start' }
+  | { type: 'turn_end' }
+  | { type: 'message_start'; message: Message }
+  | { type: 'message_update'; usage: Usage; changes: readonly AgentMessageChange[] }
+  | { type: 'message_end'; entry: EntryRecord }
+  | ({ type: 'tool_execution_start'; args: JsonObject } & ToolEventCall)
+  | ({
+      type: 'tool_execution_update'
+      output?: { trimStart?: number; append?: string } | { set: string }
+      details?: JsonValue
+      diagnostics?: readonly { severity: 'info' | 'warn' | 'error'; message: string }[]
+    } & ToolEventCall)
+  | ({
+      type: 'tool_execution_end'
+      entry?: EntryRecord
+      result?: JsonObject
+    } & ToolEventCall)
+  | {
+      type: 'inbox_update'
+      items: readonly { id: SubmissionId; mode: 'steer' | 'followUp' | 'write' }[]
+    }
+  | { type: 'submission'; record: SubmissionRecord }
+  | { type: 'auto_retry_start'; attempt: number; at: number; errorMessage: string }
+  | { type: 'auto_retry_end'; attempt: number }
+  | { type: 'deferred_poll'; pollAt: number }
+  | { type: 'entry_appended'; entry: EntryRecord }
+  | { type: 'agent_changed'; agent: JsonObject }
+  | { type: 'usage_changed'; usage: UsageState }
+  | { type: 'task_failed'; taskId: TaskId; kind: string; message: string }
+  | {
+      type: 'compaction_start'
+      taskId: TaskId
+      reason: CompactionReason
+      blocking: boolean
+    }
+  | {
+      type: 'compaction_end'
+      taskId: TaskId
+      reason: CompactionReason
+      error?: string
+    }
+
 export type AgentSendEvent =
   | AgentEvent
-  | { type: 'accepted'; requestId: string; submissionId: number }
+  | { type: 'accepted'; requestId: string; submissionId: SubmissionId }
 
-export type { AgentEvent } from '@earendil-works/pi-durable'
+export type { EntryId } from '@earendil-works/pi-durable'
 
 export const MCP_TOOL_LIMIT = 256
 

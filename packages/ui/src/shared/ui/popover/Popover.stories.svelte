@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import * as Popover from './index.js'
   import PopoverContent from './PopoverContent.svelte'
 
@@ -26,9 +26,9 @@
   {#snippet template(args)}
     <Popover.Root>
       <Popover.Trigger>詳細</Popover.Trigger>
-      <Popover.Content {...args} class="p-3 text-sm"
-        >最終更新は 11 月 10 日 14:32 です</Popover.Content
-      >
+      <Popover.Content {...args} class="p-3 text-sm">
+        最終更新は 11 月 10 日 14:32 です
+      </Popover.Content>
     </Popover.Root>
   {/snippet}
 </Story>

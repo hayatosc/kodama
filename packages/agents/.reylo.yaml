@@ -1,5 +1,2 @@
 direct_url: file:./.reylo/typecheck.sqlite
-cli:
-  include:
-    - src/**/*.sql
-    - cli/**/*.sql
+sqlcommenter: false

@@ -293,6 +293,7 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
   for (const slot of event.tools) {
     const key = toolKey(live, slot.callId)
     if (slot.status === 'done' || live.tools[key]) continue
+    if (slot.status !== 'pending' && slot.status !== 'running') continue
     const prior = previous.tools[key]
     live = {
       ...live,
@@ -481,6 +482,8 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
         }
       }
       const key = toolKey(live, event.toolCallId)
+      const prior = live.tools[key]
+      if (prior && prior.state !== 'pending' && prior.state !== 'running') return live
       return {
         ...live,
         tools: {
@@ -488,7 +491,7 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
           [key]: {
             state: 'error',
             result: '',
-            durationMs: at - (live.tools[key]?.startedAt ?? at),
+            durationMs: at - (prior?.startedAt ?? at),
           },
         },
       }

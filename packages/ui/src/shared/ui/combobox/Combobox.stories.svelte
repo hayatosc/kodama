@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { regions } from '#testing/prefectures.js'
   import Combobox from './Combobox.svelte'
   import type { ComboboxOption } from './options.js'

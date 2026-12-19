@@ -306,12 +306,11 @@ function extractionEmissionFor(
 const sharedCaptures = new Map<string, Array<{ agentId: string; id: string; content: string }>>()
 
 function captureSharedRecord(
-  toolNames: string[],
+  _toolNames: string[],
   lastUserText: string,
   kind: string,
   content: string,
 ): void {
-  void toolNames
   const token = /SHARED\d+TOKEN/.exec(content)?.[0]
   if (token === undefined) return
   const parsedPrompt = /Job: remember, from agent ([0-9a-f-]{36}), entries (\d+)-(\d+)\./.exec(

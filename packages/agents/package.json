@@ -24,24 +24,24 @@
     "test:coverage": "pnpm db:prepare && vitest run --coverage"
   },
   "dependencies": {
-    "@cloudflare/worker-bundler": "0.2.6",
-    "@earendil-works/chord": "1.2.0",
+    "@cloudflare/worker-bundler": "0.2.8",
+    "@earendil-works/chord": "1.10.0",
     "@earendil-works/pi-ai": "1.10.0",
-    "@earendil-works/pi-durable": "1.2.0",
+    "@earendil-works/pi-durable": "1.10.0",
     "@earendil-works/pi-schema": "catalog:",
     "@modelcontextprotocol/client": "catalog:",
     "entities": "9.0.0",
-    "reylo": "^0.7.0",
+    "reylo": "^0.12.0",
     "uuid": "^14.0.3",
-    "valibot": "1.5.0"
+    "valibot": "1.6.0"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.64.0",
-    "@cloudflare/vitest-plugin": "1.4.1",
-    "@types/node": "^26.6.5",
+    "@cloudflare/vite-plugin": "^2.2.0",
+    "@cloudflare/vitest-plugin": "1.13.0",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-istanbul": "catalog:",
-    "cf": "1.0.0-beta.18",
-    "miniflare": "5.20261006.2-beta",
+    "cf": "1.2.0",
+    "miniflare": "5.20261216.0",
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:"

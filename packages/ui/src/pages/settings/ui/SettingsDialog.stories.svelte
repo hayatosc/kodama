@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { page } from '$app/state'
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
@@ -436,17 +436,7 @@
   } as const
 
   function at(route: SettingsRoute) {
-    return {
-      sveltekit_experimental: {
-        state: { page: { url: new URL(`/${settingsHash(route)}`, location.href) } },
-        navigation: {
-          goto: (url: string, options?: { state?: App.PageState }) => {
-            page.url = new URL(url, location.href)
-            page.state = options?.state ?? {}
-          },
-        },
-      },
-    }
+    return { kodamaPath: `/${settingsHash(route)}` }
   }
 
   function data(change: Partial<SettingsScenario> = {}) {

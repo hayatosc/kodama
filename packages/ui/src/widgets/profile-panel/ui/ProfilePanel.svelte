@@ -133,13 +133,13 @@
     {#if saveConflict}
       <Callout.Root>
         <Callout.Title>設定が別の場所で更新されました</Callout.Title>
-        <Callout.Description
-          >自動保存を止めています。編集中の内容は残っています。</Callout.Description
-        >
+        <Callout.Description>
+          自動保存を止めています。編集中の内容は残っています。
+        </Callout.Description>
         <div class="col-start-2 mt-2 flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" onclick={() => onresolveconflict?.(false)}
-            >最新の設定に戻す</Button
-          >
+          <Button size="sm" variant="secondary" onclick={() => onresolveconflict?.(false)}>
+            最新の設定に戻す
+          </Button>
           <Button size="sm" onclick={() => onresolveconflict?.(true)}>自分の編集で上書き</Button>
         </div>
       </Callout.Root>
@@ -241,12 +241,12 @@
               <li class="flex flex-col gap-0.5 px-2.5 py-2">
                 <span class="type-xs flex items-center gap-2 text-muted-foreground">
                   <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
-                  <span
-                    >{MEMORY_ORIGIN_WORDS[memory.origin]} ·
-                    <time datetime={new Date(memory.createdAt).toISOString()}
-                      >{formatMemoryDate(memory.createdAt)}</time
-                    ></span
-                  >
+                  <span>
+                    {MEMORY_ORIGIN_WORDS[memory.origin]} ·
+                    <time datetime={new Date(memory.createdAt).toISOString()}>
+                      {formatMemoryDate(memory.createdAt)}
+                    </time>
+                  </span>
                 </span>
                 <span class="text-sm">{memory.content}</span>
               </li>
@@ -299,9 +299,9 @@
             }
           >
             {#each CONFIRMATIONS as choice (choice.value)}
-              <label class="flex min-h-9 items-center gap-2 text-sm"
-                ><RadioGroup.Item value={choice.value} />{choice.label}</label
-              >
+              <label class="flex min-h-9 items-center gap-2 text-sm">
+                <RadioGroup.Item value={choice.value} />{choice.label}
+              </label>
             {/each}
           </RadioGroup.Root>
         </section>

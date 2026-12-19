@@ -62,7 +62,7 @@ export async function routeApproval(
   const sources = steeredApprovals(entries)?.inputs ?? entries
   const owner = sources?.length === 1 ? sources[0] : undefined
   if (!owner || !operatorInput(owner) || decision.inputEntries !== JSON.stringify([owner.id]))
-    return resumeInput(harness, draft, source)
+    return resumeInput(harness, draft, source, local)
   return {
     ...draft,
     whenBusy: 'steer',

@@ -4,7 +4,7 @@
   import PlusIcon from '@lucide/svelte/icons/plus'
   import SearchIcon from '@lucide/svelte/icons/search'
   import SettingsIcon from '@lucide/svelte/icons/settings'
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { fn } from 'storybook/test'
   import { Button } from './index.js'
 
@@ -91,8 +91,9 @@
 >
   <div class="flex flex-wrap items-center gap-3">
     <Button><PlusIcon strokeWidth={1.75} aria-hidden="true" />新規作成</Button>
-    <Button variant="secondary">次へ<ArrowRightIcon strokeWidth={1.75} aria-hidden="true" /></Button
-    >
+    <Button variant="secondary">
+      次へ<ArrowRightIcon strokeWidth={1.75} aria-hidden="true" />
+    </Button>
   </div>
 </Story>
 

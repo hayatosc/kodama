@@ -67,9 +67,9 @@
           {@render nodes(node.children, incomplete)}
         </ProseTable>
       {:else if node.tagName === 'a' && node.properties['href'] === INCOMPLETE_LINK}
-        <span data-slot="prose-link" data-incomplete
-          >{@render nodes(node.children, incomplete)}</span
-        >
+        <span data-slot="prose-link" data-incomplete>
+          {@render nodes(node.children, incomplete)}
+        </span>
       {:else if node.tagName === 'a'}
         <a {...attributesOf(node.properties)} rel="noreferrer">
           {@render nodes(node.children, incomplete)}

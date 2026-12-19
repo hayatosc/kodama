@@ -257,34 +257,39 @@
           >
             <Table.Cell
               class="whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-              ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                >日時</span
-              ><span>{formatTime(entry.at)}</span></Table.Cell
             >
+              <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                日時
+              </span><span>{formatTime(entry.at)}</span>
+            </Table.Cell>
             <Table.Cell
               class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-              ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                >操作</span
-              ><span>{actionWord}</span></Table.Cell
             >
+              <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                操作
+              </span><span>{actionWord}</span>
+            </Table.Cell>
             <Table.Cell
               class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-              ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                >対象</span
-              ><span>{auditTarget(entry, name)}</span></Table.Cell
             >
+              <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                対象
+              </span><span>{auditTarget(entry, name)}</span>
+            </Table.Cell>
             <Table.Cell
               class="whitespace-nowrap @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-              ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                >変更元</span
-              ><span>{entry.source === 'operator' ? '手動' : 'システム'}</span></Table.Cell
             >
+              <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                変更元
+              </span><span>{entry.source === 'operator' ? '手動' : 'システム'}</span>
+            </Table.Cell>
             <Table.Cell
               class="min-w-64 text-xs wrap-break-word text-muted-foreground @max-sm:flex @max-sm:min-w-0 @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:whitespace-normal"
-              ><span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                >内容</span
-              ><span>{auditDetail(entry.detail, name, providerNames)}</span></Table.Cell
             >
+              <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                内容
+              </span><span>{auditDetail(entry.detail, name, providerNames)}</span>
+            </Table.Cell>
           </Table.Row>
         {/each}
       {/each}
@@ -302,8 +307,10 @@
       <Button
         variant="secondary"
         disabled={firstReads.pending(filter) || first.loading}
-        onclick={() => (cursors = [...cursors, next])}>さらに読み込む</Button
+        onclick={() => (cursors = [...cursors, next])}
       >
+        さらに読み込む
+      </Button>
     </div>
   {:else if last?.current && pages.every((page) => (page.current?.entries.length ?? 0) === 0)}
     <div class="flex flex-col items-start gap-2">

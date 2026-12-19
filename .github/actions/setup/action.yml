@@ -98,7 +98,7 @@ runs:
         DEPENDENCIES: ${{ inputs.dependencies }}
       run: |
         if [ "$DEPENDENCIES" = quint ]; then
-          pnpm install --frozen-lockfile --offline --ignore-scripts --filter .
+          pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --filter .
         else
           pnpm install --frozen-lockfile
         fi

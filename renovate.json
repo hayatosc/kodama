@@ -7,10 +7,6 @@
   "rangeStrategy": "pin",
   "packageRules": [
     {
-      "matchPackageNames": ["*"],
-      "enabled": false
-    },
-    {
       "matchPackageNames": ["@earendil-works/pi-ai"],
       "enabled": true,
       "groupName": "Pi model catalog"

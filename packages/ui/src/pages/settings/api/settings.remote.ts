@@ -279,13 +279,10 @@ export const mcpCatalog = query(() =>
         await rpc.mcpAuth({ operation: 'metadata' }),
       )
     } catch (failure) {
-      if (
-        !(
-          failure instanceof Error &&
-          (failure.message === 'mcp_ui_origin_invalid' ||
-            failure.message === 'mcp_endpoint_invalid')
-        )
-      ) {
+      if (!(
+        failure instanceof Error &&
+        (failure.message === 'mcp_ui_origin_invalid' || failure.message === 'mcp_endpoint_invalid')
+      )) {
         throw failure
       }
     }

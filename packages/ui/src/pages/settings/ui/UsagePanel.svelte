@@ -179,9 +179,9 @@
   {#if !validRange}
     <Callout.Root variant="destructive">
       <Callout.Title>期間が正しくありません</Callout.Title>
-      <Callout.Description
-        >期間は 1〜366 日の範囲で、終了日を開始日より後にしてください。</Callout.Description
-      >
+      <Callout.Description>
+        期間は 1〜366 日の範囲で、終了日を開始日より後にしてください。
+      </Callout.Description>
     </Callout.Root>
   {:else if stale}
     <Callout.Root>
@@ -216,28 +216,29 @@
             >
               <Table.Cell
                 class="whitespace-nowrap @max-sm:col-span-2 @max-sm:border-0 @max-sm:p-0 @max-sm:font-semibold @max-sm:whitespace-normal"
-                >{usageLabel(group, names, catalogReady ? '削除済み' : '不明')}</Table.Cell
               >
-              <Table.Cell
-                class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
-              >
-                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                  >呼び出し</span
-                ><span>{count.format(group.attempts)}</span>
+                {usageLabel(group, names, catalogReady ? '削除済み' : '不明')}
               </Table.Cell>
               <Table.Cell
                 class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
               >
-                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                  >失敗</span
-                ><span>{count.format(group.failed)}</span>
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                  呼び出し
+                </span><span>{count.format(group.attempts)}</span>
               </Table.Cell>
               <Table.Cell
                 class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
               >
-                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                  >トークン</span
-                ><span>
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                  失敗
+                </span><span>{count.format(group.failed)}</span>
+              </Table.Cell>
+              <Table.Cell
+                class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
+              >
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                  トークン
+                </span><span>
                   {usageAmount(
                     group,
                     (totals) => totals.totalTokens,
@@ -248,27 +249,27 @@
               <Table.Cell
                 class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
               >
-                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                  >従量課金</span
-                ><span>
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                  従量課金
+                </span><span>
                   {usageAmount(group, (totals) => totals.payAsYouGoCatalogCostUsd, formatUsd)}
                 </span>
               </Table.Cell>
               <Table.Cell
                 class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
               >
-                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                  >サブスクリプション換算</span
-                ><span>
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                  サブスクリプション換算
+                </span><span>
                   {usageAmount(group, (totals) => totals.subscriptionApiEquivalentUsd, formatUsd)}
                 </span>
               </Table.Cell>
               <Table.Cell
                 class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"
               >
-                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground"
-                  >不明</span
-                ><span>{count.format(group.unknown)}</span>
+                <span class="hidden @max-sm:block @max-sm:text-xs @max-sm:text-muted-foreground">
+                  不明
+                </span><span>{count.format(group.unknown)}</span>
               </Table.Cell>
             </Table.Row>
           {/each}
@@ -296,8 +297,10 @@
           <Button
             variant="secondary"
             disabled={firstReads.pending(query) || first.loading || continuation.loading}
-            onclick={() => void readMore(next)}>さらに読み込む</Button
+            onclick={() => void readMore(next)}
           >
+            さらに読み込む
+          </Button>
         </div>
       {/if}
     {:else if last && pages.every((page) => (page?.groups.length ?? 0) === 0)}

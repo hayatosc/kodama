@@ -51,7 +51,12 @@ test.describe.serial('installationから最初のメッセージまで', () => {
     const composer = page.getByLabel(/にメッセージ/)
     await composer.fill(MESSAGE)
     await page.getByRole('button', { name: '送信' }).click()
-    await expect(page.getByText(MESSAGE)).toBeVisible()
+    await expect(
+      page
+        .getByRole('region', { name: '会話履歴' })
+        .locator('[data-role="user"]')
+        .getByText(MESSAGE),
+    ).toBeVisible()
     await waitIdle(page)
     await expect(page.getByText(/OpenAI API error/)).toHaveCount(0)
     await expect(

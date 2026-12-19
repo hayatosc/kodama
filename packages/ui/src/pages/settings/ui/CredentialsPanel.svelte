@@ -185,9 +185,9 @@
 
   {#each needsReauth as credential (credential.credentialId)}
     <Callout.Root variant="destructive">
-      <Callout.Title
-        >{providerName(credential.provider, providerNames)} は再ログインが必要です</Callout.Title
-      >
+      <Callout.Title>
+        {providerName(credential.provider, providerNames)} は再ログインが必要です
+      </Callout.Title>
       <Callout.Description>
         {#if entries.find((entry) => entry.id === credential.provider)?.oauth}
           <Button size="sm" variant="secondary" onclick={() => onopen(credential.provider)}>
@@ -269,9 +269,9 @@
         </div>
         <div class="flex flex-wrap gap-1.5">
           {#if entry.oauth}
-            <Badge variant="outline"
-              >{entry.oauth.subscription ? 'サブスクリプション' : 'OAuth'}</Badge
-            >
+            <Badge variant="outline">
+              {entry.oauth.subscription ? 'サブスクリプション' : 'OAuth'}
+            </Badge>
           {/if}
           {#if entry.apiKey}
             <Badge variant="outline">API キー</Badge>
@@ -405,9 +405,9 @@
               <AlertDialog.Trigger>失効</AlertDialog.Trigger>
               <AlertDialog.Content>
                 <AlertDialog.Header>
-                  <AlertDialog.Title
-                    >{providerName(credential.provider, providerNames)} の認証情報を失効させますか？</AlertDialog.Title
-                  >
+                  <AlertDialog.Title>
+                    {providerName(credential.provider, providerNames)} の認証情報を失効させますか？
+                  </AlertDialog.Title>
                   <AlertDialog.Description>
                     {formatTime(credential.createdAt)} に登録した認証情報です。
                     {#if review.changed}

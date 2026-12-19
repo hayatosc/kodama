@@ -187,9 +187,9 @@
 -->
 <Card.Root bind:ref={card}>
   <Card.Header>
-    <Card.Title
-      >{provider === 'openai' ? 'ChatGPT でログイン' : `${providerName} でログイン`}</Card.Title
-    >
+    <Card.Title>
+      {provider === 'openai' ? 'ChatGPT でログイン' : `${providerName} でログイン`}
+    </Card.Title>
   </Card.Header>
   <Card.Content>
     {#if session.pending?.provider === provider}
@@ -259,15 +259,15 @@
             {/if}
             <li>
               <Field.Root invalid={callbackError !== undefined}>
-                <Field.Label
-                  >{provider === 'openai'
+                <Field.Label>
+                  {provider === 'openai'
                     ? 'リダイレクト URL'
                     : session.pending.prompt?.type === 'text'
                       ? provider === 'github-copilot'
                         ? 'Enterprise ドメイン'
                         : '入力'
-                      : 'コード'}</Field.Label
-                >
+                      : 'コード'}
+                </Field.Label>
                 <Input
                   name="callbackUrl"
                   type={provider === 'openai' ? 'url' : 'text'}

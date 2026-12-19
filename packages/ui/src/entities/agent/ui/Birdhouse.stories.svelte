@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { defineMeta } from '@storybook/addon-svelte-csf'
+  import { defineMeta } from '@storybook/sveltekit'
   import { WORKING_COLORS, type AgentColor } from '../model/avatar.js'
   import Birdhouse from './Birdhouse.svelte'
 

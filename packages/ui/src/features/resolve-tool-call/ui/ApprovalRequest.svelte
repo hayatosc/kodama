@@ -49,11 +49,10 @@
 >
   <h3 id={`${id}-title`} class="flex items-center gap-2 text-sm font-normal">
     <ShieldQuestionMark class="text-running" strokeWidth={1.75} aria-hidden="true" />
-    <span
-      ><span class="mono-sm font-semibold">{toolLabel ?? formatToolDisplayName(call.toolName)}</span
-      >
-      の実行に承認が必要です</span
-    >
+    <span>
+      <span class="mono-sm font-semibold">{toolLabel ?? formatToolDisplayName(call.toolName)}</span>
+      の実行に承認が必要です
+    </span>
   </h3>
   <p class="text-sm text-muted-foreground">{call.reason}</p>
   <pre
@@ -78,10 +77,9 @@
         {#each PERMISSIONS as choice (choice.value)}
           <label class="flex items-start gap-2 py-1 text-sm">
             <RadioGroup.Item class="mt-0.5" value={choice.value} />
-            <span
-              >{choice.label}<span class="block text-xs text-muted-foreground">{choice.detail}</span
-              ></span
-            >
+            <span>
+              {choice.label}<span class="block text-xs text-muted-foreground">{choice.detail}</span>
+            </span>
           </label>
         {/each}
       </RadioGroup.Root>
@@ -92,19 +90,21 @@
       </p>
     {/if}
     <div class="flex flex-wrap items-center justify-end gap-2">
-      <span class="me-auto text-xs text-muted-foreground"
-        >期限 <time datetime={new Date(call.expiresAt).toISOString()}
-          >{formatDeadline(call.expiresAt)}</time
-        ></span
-      >
-      <Button variant="secondary" size="sm" disabled={readOnly} onclick={() => onresolve('deny')}
-        >拒否</Button
-      >
+      <span class="me-auto text-xs text-muted-foreground">
+        期限 <time datetime={new Date(call.expiresAt).toISOString()}>
+          {formatDeadline(call.expiresAt)}
+        </time>
+      </span>
+      <Button variant="secondary" size="sm" disabled={readOnly} onclick={() => onresolve('deny')}>
+        拒否
+      </Button>
       <Button
         size="sm"
         disabled={readOnly}
-        onclick={() => onresolve('approve', creating ? permissions : undefined)}>承認</Button
+        onclick={() => onresolve('approve', creating ? permissions : undefined)}
       >
+        承認
+      </Button>
     </div>
   {:else}
     <p class="text-xs text-muted-foreground" role="status">

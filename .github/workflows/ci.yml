@@ -30,7 +30,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           policy-cache: reuse
-          # Same key as the test shards and the Quint jobs.
+          # Same key as the UI, test shards, and Quint jobs.
           policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       - name: Typecheck compatibility (tsc)
         run: pnpm typecheck:compat
@@ -43,9 +43,41 @@ jobs:
       - name: Build agents
         working-directory: packages/agents
         run: pnpm build
+
+  ui:
+    name: Test UI
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          policy-cache: reuse
+          # Same key as the static job and the Quint jobs.
+          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       - name: Test UI
         working-directory: packages/ui
         run: pnpm test
+
+  storybook:
+    name: Storybook checks
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          policy-cache: reuse
+          # Same key as the static job and the Quint jobs.
+          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       # The browser archive is the small part of this step. On run 48349260374,
       # `playwright install --with-deps` spent 16:28:54–16:31:23 in apt, upgrading
       # libraries the runner image already had, and 16:31:24–16:31:33 downloading
@@ -86,7 +118,7 @@ jobs:
           # Same key as the static job and the Quint jobs.
           policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       # The e2e suites drive a real Chromium. Story tests do not compare
-      # screenshots, so the browser archive is shared with the static job.
+      # screenshots, so both jobs share the browser archive.
       - name: Resolve the Playwright version
         id: playwright
         working-directory: packages/ui
@@ -149,14 +181,14 @@ jobs:
           retention-days: 7
 
   test:
-    name: Test (${{ matrix.shard }}/4)
+    name: Test (${{ matrix.shard }}/6)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -169,7 +201,7 @@ jobs:
           policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       - name: Test
         working-directory: packages/agents
-        run: pnpm test --shard=${{ matrix.shard }}/4
+        run: pnpm test --shard=${{ matrix.shard }}/6
 
   # Each spec is its own job, so adding a spec does not lengthen the Quint wait.
   # Push and the nightly schedule run every spec. A pull request runs the specs
@@ -297,13 +329,15 @@ jobs:
   check:
     name: Check and build
     if: always() && github.event_name != 'schedule'
-    needs: [static, browser-e2e, test, quint-plan, quint-cache, quint-setup, quint]
+    needs: [static, ui, storybook, browser-e2e, test, quint-plan, quint-cache, quint-setup, quint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every job to pass
         env:
           STATIC: ${{ needs.static.result }}
+          UI: ${{ needs.ui.result }}
+          STORYBOOK: ${{ needs.storybook.result }}
           BROWSER: ${{ needs.browser-e2e.result }}
           TEST: ${{ needs.test.result }}
           PLAN: ${{ needs.quint-plan.result }}
@@ -313,8 +347,8 @@ jobs:
           QUINT: ${{ needs.quint.result }}
           QUINT_EMPTY: ${{ needs.quint-plan.outputs.empty }}
         run: |
-          if [ "$STATIC" != success ] || [ "$BROWSER" != success ] || [ "$TEST" != success ] || [ "$PLAN" != success ]; then
-            echo "static=$STATIC browser=$BROWSER test=$TEST plan=$PLAN cache=$CACHE setup=$SETUP quint=$QUINT"
+          if [ "$STATIC" != success ] || [ "$UI" != success ] || [ "$STORYBOOK" != success ] || [ "$BROWSER" != success ] || [ "$TEST" != success ] || [ "$PLAN" != success ]; then
+            echo "static=$STATIC ui=$UI storybook=$STORYBOOK browser=$BROWSER test=$TEST plan=$PLAN cache=$CACHE setup=$SETUP quint=$QUINT"
             exit 1
           fi
           if [ "$QUINT_EMPTY" = true ]; then
