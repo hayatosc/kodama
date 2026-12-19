@@ -17,7 +17,7 @@ import {
   listAllDeferredCalls,
   listAllEventInbox,
 } from '../testing/test-db.repository.ts'
-import { Type } from 'typebox'
+import { obj, str } from '@earendil-works/pi-schema'
 import { defineExtension, defineTool, Harness } from '@earendil-works/pi-durable'
 import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/cloudflare'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -1010,7 +1010,7 @@ describe('tool permissions and deferred approvals', () => {
         {
           name: 'create_artifact',
           description: 'Create artifact',
-          parameters: Type.Object({ filename: Type.String() }),
+          parameters: obj({ filename: str() }, { open: true }),
           execute: async () => {
             executed++
             return { output: [{ type: 'text', text: 'ok' }] }
@@ -1026,7 +1026,7 @@ describe('tool permissions and deferred approvals', () => {
         {
           name: 'create_artifact',
           description: 'Create artifact',
-          parameters: Type.Object({ filename: Type.String() }),
+          parameters: obj({ filename: str() }, { open: true }),
           execute: async () => {
             executed++
             return { output: [{ type: 'text', text: 'ok' }] }
@@ -1050,7 +1050,7 @@ describe('tool permissions and deferred approvals', () => {
           defineTool({
             name: 'perm_probe',
             description: 'Invoke permission wrapper with a real ToolExecutionApi',
-            parameters: Type.Object({}),
+            parameters: obj({}, { open: true }),
             execute: async (_args, api, context) => {
               const first = await wrapped.execute({ filename: 'first.txt' }, api, context)
               const second = await wrapped.execute({ filename: 'second.txt' }, api, context)
@@ -1129,7 +1129,7 @@ describe('tool permissions and deferred approvals', () => {
       const tool = {
         name: 'create_agent',
         description: 'Create an agent',
-        parameters: Type.Object({ displayName: Type.String() }),
+        parameters: obj({ displayName: str() }, { open: true }),
         execute: async () => {
           executed++
           return { output: [{ type: 'text' as const, text: '{"agentId":"created"}' }] }
@@ -1157,7 +1157,7 @@ describe('tool permissions and deferred approvals', () => {
           defineTool({
             name: 'perm_probe',
             description: 'Invoke permission wrapper with a real ToolExecutionApi',
-            parameters: Type.Object({}),
+            parameters: obj({}, { open: true }),
             execute: async (_args, api, context) => {
               const again = await replayed.execute({ displayName: 'Helper' }, api, context)
               const other = await fresh.execute({ displayName: 'Helper' }, api, context)
@@ -1236,7 +1236,7 @@ describe('tool permissions and deferred approvals', () => {
           defineTool({
             name: 'probe_outbox',
             description: 'Exercise outbox replay',
-            parameters: Type.Object({}),
+            parameters: obj({}, { open: true }),
             execute: async (_, api, ctx) => {
               const attempt = async (summary: string) => {
                 const { output } = await wrapped.execute({ summary }, api, ctx)
@@ -1337,7 +1337,7 @@ describe('tool permissions and deferred approvals', () => {
           {
             name,
             description: 'Mutation',
-            parameters: Type.Object({}),
+            parameters: obj({}, { open: true }),
             execute: async () => {
               calls++
               return { output: [{ type: 'text' as const, text: '{"executed":true}' }] }
@@ -1360,7 +1360,7 @@ describe('tool permissions and deferred approvals', () => {
             defineTool({
               name: 'replay_probe',
               description: 'Replay a durable tool task',
-              parameters: Type.Object({}),
+              parameters: obj({}, { open: true }),
               execute: async (_, api, context) => {
                 if (!seeded) {
                   seeded = true

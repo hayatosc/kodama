@@ -1,4 +1,4 @@
-import { Type } from 'typebox'
+import { int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { Harness, ToolRegistration } from '@earendil-works/pi-durable'
 import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
@@ -28,7 +28,7 @@ export function memorySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
     name: 'memory_search',
     description:
       'Search your long-term memory and the shared memory for facts, instructions, events, and tasks saved earlier.',
-    parameters: Type.Object({ query: Type.String({ minLength: 1, maxLength: 500 }) }),
+    parameters: obj({ query: str({ minLength: 1, maxLength: 500 }) }, { open: true }),
     replay: 'safe',
     execute: async ({ query }) => {
       const spaces = await deps.sharedSpaces()
@@ -55,7 +55,7 @@ export function memoryInspectionTools(deps: WorkingMemoryDeps): ToolRegistration
       description:
         'List up to ten high-priority active memories visible to this agent. Use memory_search for a specific topic.',
       replay: 'safe',
-      parameters: Type.Object({}),
+      parameters: obj({}, { open: true }),
       execute: async () => {
         const scopes = readableScopes(deps.agentId(), await deps.sharedSpaces())
         deps.checkToolCall?.()
@@ -86,7 +86,7 @@ export function memoryInspectionTools(deps: WorkingMemoryDeps): ToolRegistration
       description:
         'List currently visible skill names and descriptions. Use skill_read for the procedure.',
       replay: 'safe',
-      parameters: Type.Object({}),
+      parameters: obj({}, { open: true }),
       execute: async () => {
         const skills = await visibleSkills(memoryDb(deps.env.MEMORY_DB), deps.agentId())
         return { output: [{ type: 'text', text: JSON.stringify({ skills }) }] }
@@ -97,7 +97,7 @@ export function memoryInspectionTools(deps: WorkingMemoryDeps): ToolRegistration
       description:
         'Check this agent’s asynchronous remember job by jobId. Only a settled persisted outcome confirms a write. Do not poll in a tight loop.',
       replay: 'safe',
-      parameters: Type.Object({ jobId: Type.String({ pattern: '^[a-f0-9]{64}$' }) }),
+      parameters: obj({ jobId: str({ pattern: '^[a-f0-9]{64}$' }) }, { open: true }),
       execute: async ({ jobId }) => {
         const job = await deps.env.AGENTS.getByName(MEMORY_AGENT_NAME).jobStatus(
           jobId,
@@ -131,20 +131,23 @@ export function historySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
     name: 'history_search',
     description:
       'Search the archived part of this conversation, older than what you can see, for the exact words used. Results are newest first.',
-    parameters: Type.Object({
-      query: Type.String({ minLength: 1, maxLength: 500 }),
-      before: Type.Optional(
-        Type.Integer({ minimum: 0, description: 'Only search history older than this time (ms)' }),
-      ),
-      cursor: Type.Optional(
-        Type.String({
-          minLength: 1,
-          maxLength: 500,
-          description:
-            'Continuation from the previous search with the same query; preserves its time bound',
-        }),
-      ),
-    }),
+    parameters: obj(
+      {
+        query: str({ minLength: 1, maxLength: 500 }),
+        before: opt(
+          int({ minimum: 0, description: 'Only search history older than this time (ms)' }),
+        ),
+        cursor: opt(
+          str({
+            minLength: 1,
+            maxLength: 500,
+            description:
+              'Continuation from the previous search with the same query; preserves its time bound',
+          }),
+        ),
+      },
+      { open: true },
+    ),
     replay: 'safe',
     execute: async ({ query, before, cursor }) => {
       const result = await searchHistory(
@@ -167,9 +170,12 @@ export function rememberTool(
     name: 'remember',
     description:
       'Keep durable facts, standing instructions, decisions with reasons, corrections, or lessons learned in long-term memory. Use task_write for active multi-step task progress; never store guesses, secrets, or one-off requests.',
-    parameters: Type.Object({
-      content: Type.String({ minLength: 1, maxLength: 2_000 }),
-    }),
+    parameters: obj(
+      {
+        content: str({ minLength: 1, maxLength: 2_000 }),
+      },
+      { open: true },
+    ),
     replay: 'safe',
     execute: async ({ content }, api, context) => {
       const status = await requestRemember(deps, String(api.taskId), content, async () => {
@@ -202,7 +208,7 @@ export function skillReadTool(deps: WorkingMemoryDeps): ToolRegistration {
   return defineTool({
     name: 'skill_read',
     description: 'Read one of the skills listed in your skills section, by name.',
-    parameters: Type.Object({ name: Type.String({ minLength: 1, maxLength: 64 }) }),
+    parameters: obj({ name: str({ minLength: 1, maxLength: 64 }) }, { open: true }),
     replay: 'safe',
     execute: async ({ name }) => {
       const body = isSkillName(name)
@@ -257,30 +263,29 @@ export function taskWriteTool(
     name: 'task_write',
     description:
       'Create or update a durable task progress checkpoint (notes, checklist, blockers, completion) so work survives session resets.',
-    parameters: Type.Object({
-      slug: Type.String({
-        minLength: 1,
-        maxLength: 64,
-        description: 'Lowercase slug (a-z, 0-9, hyphens) identifying the task',
-      }),
-      title: Type.String({ minLength: 1, maxLength: 128 }),
-      status: Type.Union([
-        Type.Literal('in_progress'),
-        Type.Literal('blocked'),
-        Type.Literal('completed'),
-      ]),
-      summary: Type.String({
-        minLength: 1,
-        maxLength: 280,
-        description: 'One-line current state shown in the always-loaded task index',
-      }),
-      body: Type.String({
-        minLength: 1,
-        maxLength: 16_000,
-        description: 'Full progress notes, next steps, and blockers',
-      }),
-      revision: Type.Optional(Type.Integer({ minimum: 1 })),
-    }),
+    parameters: obj(
+      {
+        slug: str({
+          minLength: 1,
+          maxLength: 64,
+          description: 'Lowercase slug (a-z, 0-9, hyphens) identifying the task',
+        }),
+        title: str({ minLength: 1, maxLength: 128 }),
+        status: oneOf(['in_progress', 'blocked', 'completed']),
+        summary: str({
+          minLength: 1,
+          maxLength: 280,
+          description: 'One-line current state shown in the always-loaded task index',
+        }),
+        body: str({
+          minLength: 1,
+          maxLength: 16_000,
+          description: 'Full progress notes, next steps, and blockers',
+        }),
+        revision: opt(int({ minimum: 1 })),
+      },
+      { open: true },
+    ),
     replay: 'safe',
     execute: async ({ slug, title, status, summary, body, revision }, api, context) => {
       const db = memoryDb(deps.env.MEMORY_DB)
@@ -318,9 +323,12 @@ export function taskReadTool(deps: WorkingMemoryDeps): ToolRegistration {
     name: 'task_read',
     description:
       'Read full notes of one task checkpoint by slug, or omit slug to list active and completed tasks.',
-    parameters: Type.Object({
-      slug: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-    }),
+    parameters: obj(
+      {
+        slug: opt(str({ minLength: 1, maxLength: 64 })),
+      },
+      { open: true },
+    ),
     replay: 'safe',
     execute: async ({ slug }) => {
       const db = memoryDb(deps.env.MEMORY_DB)

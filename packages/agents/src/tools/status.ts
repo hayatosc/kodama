@@ -1,5 +1,5 @@
 import { defineTool, type ToolRegistration } from '@earendil-works/pi-durable'
-import { Type } from 'typebox'
+import { obj, opt, str } from '@earendil-works/pi-schema'
 import { recentChatSteps } from '../agent/local-db/chat.repository.ts'
 import { getDeferredCall, pendingApprovalPage } from '../agent/local-db/deferred.repository.ts'
 import { runtimeVersion } from '../agent/runtime/chat-archive.ts'
@@ -36,7 +36,7 @@ export function statusTools(env: AgentEnv, deps: PermissionDeps): ToolRegistrati
       description:
         'Inspect the running Worker build, applied configuration version, enabled tools and limits for this agent. Enabled tools can still require approval.',
       replay: 'safe',
-      parameters: Type.Object({}),
+      parameters: obj({}, { open: true }),
       execute: async () => {
         const db = await deps.local()
         const settings = await deps.settings()
@@ -53,7 +53,7 @@ export function statusTools(env: AgentEnv, deps: PermissionDeps): ToolRegistrati
       description:
         'Summarize reported input and output tokens for this agent’s model calls in the recent execution journal. Not billing, account quota or lifetime usage.',
       replay: 'safe',
-      parameters: Type.Object({}),
+      parameters: obj({}, { open: true }),
       execute: async () => {
         const events = recentChatSteps(await deps.local())
         const calls = events.filter((event) => event.message === 'chat.model.finished')
@@ -70,9 +70,12 @@ export function statusTools(env: AgentEnv, deps: PermissionDeps): ToolRegistrati
       description:
         'List this agent’s pending operator approvals without arguments or notes. Pass nextCursor as cursor for the next page.',
       replay: 'safe',
-      parameters: Type.Object({
-        cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
-      }),
+      parameters: obj(
+        {
+          cursor: opt(str({ minLength: 1, maxLength: 100 })),
+        },
+        { open: true },
+      ),
       execute: async ({ cursor }) => {
         const page = pendingApprovalPage(await deps.local(), now(), cursor ?? '', 20)
         return result({ calls: page.calls.map(summary), nextCursor: page.nextCursor })
@@ -83,7 +86,7 @@ export function statusTools(env: AgentEnv, deps: PermissionDeps): ToolRegistrati
       description:
         'Read a retained approval decision for this agent. Approved means permission to retry; consumed means permission was used, not proof of success. Check the affected resource separately.',
       replay: 'safe',
-      parameters: Type.Object({ approvalId: Type.String({ minLength: 1, maxLength: 100 }) }),
+      parameters: obj({ approvalId: str({ minLength: 1, maxLength: 100 }) }, { open: true }),
       execute: async ({ approvalId }) => {
         const row = getDeferredCall(await deps.local(), approvalId, now())
         return result(row ? summary(row) : { state: 'not_found' })

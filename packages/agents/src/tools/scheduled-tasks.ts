@@ -1,4 +1,4 @@
-import { Type } from 'typebox'
+import { int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
@@ -29,24 +29,33 @@ export type ScheduleTools = (
   context: Context,
 ) => Promise<string>
 
-const bounds = { start_at: Type.Optional(Type.String()), end_at: Type.Optional(Type.String()) }
-const scheduleParameter = Type.Union([
-  Type.Object({
-    kind: Type.Literal('once'),
-    run_at: Type.Optional(Type.String()),
-    delay_seconds: Type.Optional(Type.Integer({ minimum: 60, maximum: 31536000 })),
-  }),
-  Type.Object({
-    kind: Type.Literal('interval'),
-    every_seconds: Type.Integer({ minimum: 60, maximum: 31536000 }),
-    ...bounds,
-  }),
-  Type.Object({
-    kind: Type.Literal('cron'),
-    expression: Type.String({ maxLength: 256 }),
-    timezone: Type.String({ maxLength: 100 }),
-    ...bounds,
-  }),
+const bounds = { start_at: opt(str()), end_at: opt(str()) }
+const scheduleParameter = union([
+  obj(
+    {
+      kind: lit('once'),
+      run_at: opt(str()),
+      delay_seconds: opt(int({ minimum: 60, maximum: 31536000 })),
+    },
+    { open: true },
+  ),
+  obj(
+    {
+      kind: lit('interval'),
+      every_seconds: int({ minimum: 60, maximum: 31536000 }),
+      ...bounds,
+    },
+    { open: true },
+  ),
+  obj(
+    {
+      kind: lit('cron'),
+      expression: str({ maxLength: 256 }),
+      timezone: str({ maxLength: 100 }),
+      ...bounds,
+    },
+    { open: true },
+  ),
 ])
 
 export function createScheduleTools(execute?: ScheduleTools) {
@@ -60,11 +69,14 @@ export function createScheduleTools(execute?: ScheduleTools) {
       description:
         'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. An owner-only run may create any schedule. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called.',
       replay: 'safe',
-      parameters: Type.Object({
-        instruction: Type.String({ minLength: 1, maxLength: 16000 }),
-        schedule: scheduleParameter,
-        session_mode: Type.Optional(Type.Union([Type.Literal('new'), Type.Literal('resume')])),
-      }),
+      parameters: obj(
+        {
+          instruction: str({ minLength: 1, maxLength: 16000 }),
+          schedule: scheduleParameter,
+          session_mode: opt(oneOf(['new', 'resume'])),
+        },
+        { open: true },
+      ),
       execute: (args, api, context) => run({ operation: 'create', ...args }, api, context),
     }),
     defineTool({
@@ -72,18 +84,13 @@ export function createScheduleTools(execute?: ScheduleTools) {
       description:
         "List this agent's reservations, next nominal times and retained execution receipts. submitted means accepted, not successful. Pass nextCursor to continue.",
       replay: 'safe',
-      parameters: Type.Object({
-        filter: Type.Optional(
-          Type.Union([
-            Type.Literal('active'),
-            Type.Literal('paused'),
-            Type.Literal('completed'),
-            Type.Literal('cancelled'),
-            Type.Literal('failed'),
-          ]),
-        ),
-        cursor: Type.Optional(Type.String({ maxLength: 100 })),
-      }),
+      parameters: obj(
+        {
+          filter: opt(oneOf(['active', 'paused', 'completed', 'cancelled', 'failed'])),
+          cursor: opt(str({ maxLength: 100 })),
+        },
+        { open: true },
+      ),
       execute: (args, api, context) => run({ operation: 'list', ...args }, api, context),
     }),
     defineTool({
@@ -91,15 +98,16 @@ export function createScheduleTools(execute?: ScheduleTools) {
       description:
         "Pause, resume, or revise the instruction, schedule, or session_mode of this agent's reservation. An owner-only run may update any reservation. A scheduled-only run may update only one-time follow-ups and cannot make them recurring.",
       replay: 'unsafe',
-      parameters: Type.Object({
-        task_id: Type.String({ minLength: 1, maxLength: 100 }),
-        action: Type.Optional(
-          Type.Union([Type.Literal('pause'), Type.Literal('resume'), Type.Literal('edit')]),
-        ),
-        instruction: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
-        schedule: Type.Optional(scheduleParameter),
-        session_mode: Type.Optional(Type.Union([Type.Literal('new'), Type.Literal('resume')])),
-      }),
+      parameters: obj(
+        {
+          task_id: str({ minLength: 1, maxLength: 100 }),
+          action: opt(oneOf(['pause', 'resume', 'edit'])),
+          instruction: opt(str({ minLength: 1, maxLength: 16000 })),
+          schedule: opt(scheduleParameter),
+          session_mode: opt(oneOf(['new', 'resume'])),
+        },
+        { open: true },
+      ),
       execute: (args, api, context) => run({ operation: 'update', ...args }, api, context),
     }),
     defineTool({
@@ -107,7 +115,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       description:
         "Stop future executions of this agent's reservation. A claimed or admitted current execution may still finish; this never cancels the conversation. An owner-only run may cancel any reservation. A scheduled-only run may cancel only one-time follow-ups.",
       replay: 'safe',
-      parameters: Type.Object({ task_id: Type.String({ minLength: 1, maxLength: 100 }) }),
+      parameters: obj({ task_id: str({ minLength: 1, maxLength: 100 }) }, { open: true }),
       execute: (args, api, context) => run({ operation: 'cancel', ...args }, api, context),
     }),
   ]

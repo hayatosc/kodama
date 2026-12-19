@@ -1,4 +1,4 @@
-import { Type } from 'typebox'
+import { int, obj, opt } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolRegistration } from '@earendil-works/pi-durable'
 import { text, writingTool } from './common.ts'
@@ -9,10 +9,13 @@ export function extractionTools(deps: MemoryJobDeps): ToolRegistration[] {
   const readEntries = defineTool({
     name: 'read_entries',
     description: 'Read the source agent entries of an extract job, oldest first.',
-    parameters: Type.Object({
-      after: Type.Optional(Type.Integer({ minimum: 0, description: 'Read entries after this ID' })),
-      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
-    }),
+    parameters: obj(
+      {
+        after: opt(int({ minimum: 0, description: 'Read entries after this ID' })),
+        limit: opt(int({ minimum: 1, maximum: 200 })),
+      },
+      { open: true },
+    ),
     replay: 'safe',
     execute: async ({ after, limit }) => {
       const page = await readExtractionEntries(deps, after, limit)
@@ -39,7 +42,7 @@ export function extractionTools(deps: MemoryJobDeps): ToolRegistration[] {
   const finishExtraction = writingTool(deps, {
     name: 'finish_extraction',
     description: 'Record that the extract job has covered entries through lastEntryId.',
-    parameters: Type.Object({ lastEntryId: Type.Integer({ minimum: 0 }) }),
+    parameters: obj({ lastEntryId: int({ minimum: 0 }) }, { open: true }),
     operation: (args, job) => {
       if (job.kind !== 'extract') throw new Error('finish_extraction needs an extract job')
       return {

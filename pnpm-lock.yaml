@@ -242,9 +242,6 @@ importers:
       reylo:
         specifier: ^0.7.0
         version: 0.7.0
-      typebox:
-        specifier: 1.3.27
-        version: 1.3.27
       uuid:
         specifier: ^14.0.3
         version: 14.0.3

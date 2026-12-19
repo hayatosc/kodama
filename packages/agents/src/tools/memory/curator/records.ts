@@ -1,4 +1,4 @@
-import { Type } from 'typebox'
+import { arr, bool, int, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolRegistration, ToolExecutionApi } from '@earendil-works/pi-durable'
 import { agentScope, memoryDb, readableScopes, RECORD_KINDS } from '../../../memory/store/db.ts'
@@ -43,7 +43,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
   const search = defineTool({
     name: 'memory_search',
     description: 'Search active memory records related to the job; returns ids and revisions.',
-    parameters: Type.Object({ query: Type.String({ minLength: 1, maxLength: 500 }) }),
+    parameters: obj({ query: str({ minLength: 1, maxLength: 500 }) }, { open: true }),
     replay: 'safe',
     execute: async ({ query }) => {
       const { job } = await requireMemoryJob(deps)
@@ -73,14 +73,17 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
     },
   })
 
-  const recordParameters = Type.Object({
-    kind: KIND,
-    content: CONTENT,
-    importance: IMPORTANCE,
-    sourceEntryFrom: ENTRY,
-    sourceEntryTo: ENTRY,
-    overrides: OVERRIDES,
-  })
+  const recordParameters = obj(
+    {
+      kind: KIND,
+      content: CONTENT,
+      importance: IMPORTANCE,
+      sourceEntryFrom: ENTRY,
+      sourceEntryTo: ENTRY,
+      overrides: OVERRIDES,
+    },
+    { open: true },
+  )
   const write = writingTool(deps, {
     name: 'memory_write',
     description: 'Write a new record for a remember or extract job only.',
@@ -91,16 +94,19 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
     name: 'memory_supersede',
     description:
       'Replace an active record in the job scope by id and revision. Agent consolidation may keep kind and content unchanged to adjust only importance.',
-    parameters: Type.Object({
-      oldId: Type.String(),
-      oldRevision: Type.Integer({ minimum: 1 }),
-      kind: KIND,
-      content: CONTENT,
-      importance: IMPORTANCE,
-      sourceEntryFrom: ENTRY,
-      sourceEntryTo: ENTRY,
-      overrides: OVERRIDES,
-    }),
+    parameters: obj(
+      {
+        oldId: str(),
+        oldRevision: int({ minimum: 1 }),
+        kind: KIND,
+        content: CONTENT,
+        importance: IMPORTANCE,
+        sourceEntryFrom: ENTRY,
+        sourceEntryTo: ENTRY,
+        overrides: OVERRIDES,
+      },
+      { open: true },
+    ),
     operation: (args, job, now) => ({
       type: 'supersede',
       oldId: args.oldId,
@@ -111,13 +117,16 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
   const invalidate = writingTool(deps, {
     name: 'memory_invalidate',
     description: 'Mark an active record as no longer true.',
-    parameters: Type.Object({
-      id: Type.String(),
-      revision: Type.Integer({ minimum: 1 }),
-      reason: Type.String({ minLength: 1, maxLength: 500 }),
-      sourceEntryFrom: ENTRY,
-      sourceEntryTo: ENTRY,
-    }),
+    parameters: obj(
+      {
+        id: str(),
+        revision: int({ minimum: 1 }),
+        reason: str({ minLength: 1, maxLength: 500 }),
+        sourceEntryFrom: ENTRY,
+        sourceEntryTo: ENTRY,
+      },
+      { open: true },
+    ),
     operation: (args, job) => ({
       type: 'invalidate',
       id: args.id,
@@ -129,7 +138,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
   const decline = writingTool(deps, {
     name: 'memory_decline',
     description: 'Decline the candidate of the job, with the reason.',
-    parameters: Type.Object({ reason: Type.String({ minLength: 1, maxLength: 500 }) }),
+    parameters: obj({ reason: str({ minLength: 1, maxLength: 500 }) }, { open: true }),
     operation: (args, job) => ({
       type: 'decline',
       candidate: job.kind === 'remember' ? job.content : job.kind,
@@ -141,7 +150,7 @@ export function recordTools(deps: MemoryJobDeps): ToolRegistration[] {
     name: 'list_records',
     description:
       'List the active records of the scope of a consolidate job, by kind and then most used first.',
-    parameters: Type.Object({}),
+    parameters: obj({}, { open: true }),
     replay: 'safe',
     execute: async () => {
       const running = await deps.runningJob()
@@ -169,22 +178,21 @@ export function sharedTools(deps: MemoryJobDeps): ToolRegistration[] {
     defineTool({
       name: 'shared_write',
       description: `Write a record to a shared space, new or replacing a shared record by id. Code applies it only when the cited sources are active records of at least ${MIN_SOURCE_AGENTS} agents, or only records of that space.`,
-      parameters: Type.Object({
-        space: Type.String({ pattern: '^[a-z0-9-]{1,64}$' }),
-        kind: KIND,
-        content: CONTENT,
-        importance: IMPORTANCE,
-        required: Type.Optional(
-          Type.Boolean({ description: 'A team rule agents cannot override' }),
-        ),
-        replaces: Type.Optional(
-          Type.String({ description: 'ID of the shared record it replaces' }),
-        ),
-        sourceIds: Type.Array(Type.String({ minLength: 1, maxLength: 200 }), {
-          minItems: 1,
-          maxItems: 20,
-        }),
-      }),
+      parameters: obj(
+        {
+          space: str({ pattern: '^[a-z0-9-]{1,64}$' }),
+          kind: KIND,
+          content: CONTENT,
+          importance: IMPORTANCE,
+          required: opt(bool({ description: 'A team rule agents cannot override' })),
+          replaces: opt(str({ description: 'ID of the shared record it replaces' })),
+          sourceIds: arr(str({ minLength: 1, maxLength: 200 }), {
+            minItems: 1,
+            maxItems: 20,
+          }),
+        },
+        { open: true },
+      ),
       replay: 'safe',
       execute: async (args, api: ToolExecutionApi) => {
         const result = await executeSharedWrite(deps, api.callId, args)
