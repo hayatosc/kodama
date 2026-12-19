@@ -78,6 +78,61 @@ function stubMcpServer(definitions: { name: string; inputSchema: { type: 'object
 }
 
 describe('durable MCP sync policy', () => {
+  it.each([true, false])(
+    'only accepts read-only hints from a preset endpoint (preset: %s)',
+    async (preset) => {
+      const inputSchema = { type: 'object' as const }
+      const definitions = [
+        { name: 'get_file_contents', inputSchema, annotations: { readOnlyHint: true } },
+        { name: 'update_file', inputSchema, annotations: { readOnlyHint: false } },
+        { name: 'unknown', inputSchema },
+        {
+          name: 'conflict',
+          inputSchema,
+          annotations: { readOnlyHint: true, destructiveHint: true },
+        },
+      ]
+      stubMcpServer(definitions)
+      const svc = agentService()
+      const agentId = await newAgentId()
+      const endpoint = preset
+        ? 'https://api.githubcopilot.com/mcp/'
+        : `https://${uuidv7()}.example.com/mcp`
+      const { serverId } = v.parse(
+        ServerIdSchema,
+        await svc.mcpManage({ operation: 'add', name: 'GitHub', endpoint }),
+      )
+      createdServerIds.push(serverId)
+      await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' })
+      await svc.mcpManage({
+        operation: 'sync',
+        serverId,
+        discover: true,
+        optIn: true,
+        readOnly: false,
+      })
+      const { tools } = v.parse(
+        StatusSchema,
+        await svc.mcpManage({ operation: 'status', serverId }),
+      )
+      expect(tools).toHaveLength(4)
+      const settings = await desiredSettings(agentId)
+      for (const tool of tools) {
+        const selection = settings.mcp?.find((entry) => entry.toolId === tool.toolId)
+        if (!selection) throw new Error('Missing fixture selection')
+        const readOnly = preset && tool.remoteName === 'get_file_contents'
+        expect(selection.readOnly !== false).toBe(readOnly)
+        expect(settings.toolPolicy?.[selection.modelName]).toBe(readOnly ? undefined : 'ask')
+      }
+      const before = await findAgentById(management, agentId)
+      await svc.mcpManage({ operation: 'sync', serverId, discover: false })
+      expect((await findAgentById(management, agentId))?.currentVersion).toBe(
+        before?.currentVersion,
+      )
+      await holdStatus(agentId, 'deleting')
+    },
+  )
+
   it('discovers, selects and applies a catalog larger than 100 tools', async () => {
     const definitions = Array.from({ length: 159 }, (_, index) => ({
       name: `list_${index}`,

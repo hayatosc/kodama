@@ -39,7 +39,7 @@ import {
   upsertMcpToolStatement,
 } from './catalog.repository.ts'
 import { mcpCatalogTools, mcpServer } from './catalog.service.ts'
-import { inspectMcpTool, mcpDigest } from './definitions.ts'
+import { inspectMcpTool, isReadOnlyMcpTool, mcpDigest } from './definitions.ts'
 import { consumeMcpIntent, mcpIntentAudit } from './intents.service.ts'
 import type { McpIntent } from './intents.service.ts'
 import {
@@ -301,7 +301,9 @@ export async function assignMcp(
       serverId: server.serverId,
       serverRevision: server.revision,
       credentialId: input.credentialId,
-      ...(readOnly ? {} : { readOnly: false }),
+      ...(isReadOnlyMcpTool(server.endpoint, readOnly, tool.definitionJson)
+        ? {}
+        : { readOnly: false }),
     }
   })
   if (
@@ -326,11 +328,9 @@ export async function assignMcp(
       nextToolPolicy[name] = policy
     }
   }
-  if (!readOnly) {
-    for (const tool of selected) {
-      if (nextToolPolicy[tool.modelName] !== 'deny') {
-        nextToolPolicy[tool.modelName] = 'ask'
-      }
+  for (const tool of selected) {
+    if (tool.readOnly === false && nextToolPolicy[tool.modelName] !== 'deny') {
+      nextToolPolicy[tool.modelName] = 'ask'
     }
   }
   const updated = parseSettings(call.models, {

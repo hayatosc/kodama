@@ -2,6 +2,27 @@ import { compile } from '@earendil-works/pi-schema'
 import { formats } from '@earendil-works/pi-schema/formats'
 import { isRecord } from '../../lib/record.ts'
 import { array, record } from '../../tools/web/stream.ts'
+import { findMcpPreset } from '../presets.ts'
+
+export function declaredMcpAccess(definition: unknown): 'read' | 'write' | 'unknown' {
+  if (!isRecord(definition) || !isRecord(definition.annotations)) return 'unknown'
+  const { readOnlyHint, destructiveHint } = definition.annotations
+  if (readOnlyHint === false || destructiveHint === true) return 'write'
+  return readOnlyHint === true && (destructiveHint === undefined || destructiveHint === false)
+    ? 'read'
+    : 'unknown'
+}
+
+export function isReadOnlyMcpTool(
+  endpoint: string,
+  readOnly: boolean,
+  definitionJson: string,
+): boolean {
+  if (readOnly) return true
+  // Only a known preset endpoint can attest to a read-only operation in write-enabled mode.
+  if (!findMcpPreset(endpoint)) return false
+  return declaredMcpAccess(JSON.parse(definitionJson)) === 'read'
+}
 
 const numericBounds = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum']
 const sizeBounds = ['minLength', 'maxLength', 'minItems', 'maxItems']
