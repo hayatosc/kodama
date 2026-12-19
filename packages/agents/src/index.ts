@@ -584,7 +584,17 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   async sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse> {
-    const submissionId = await (await this.#agent(agentId, 'chat')).sendMessage(message)
+    const agent = await this.#agent(agentId, 'chat')
+    if (message.sessionMode === 'new') {
+      using result = await agent.startSession(message)
+      return {
+        agentId,
+        requestId: message.requestId,
+        submissionId: result.submissionId,
+        sessionReset: result.sessionReset,
+      }
+    }
+    const submissionId = await agent.sendMessage(message)
     return { agentId, requestId: message.requestId, submissionId }
   }
 

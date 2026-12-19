@@ -832,9 +832,11 @@ export class Agent extends DurableObject<AgentEnv> {
         if (!(await isIdle(harness))) throw busyForNewSessionError()
         if (actorKind !== 'user') {
           routed = isolatedInput(draft)
-        } else if ((await latestEntryId(harness)) !== undefined) {
+        } else {
+          if ((await latestEntryId(harness)) !== undefined)
+            await conversation.reset(undefined, context)
           endApprovalSession(this.ctx.storage)
-          await conversation.reset(undefined, context)
+          options.onSessionReset?.()
         }
       }
       await armRecovery(this.ctx.storage)
@@ -925,9 +927,22 @@ export class Agent extends DurableObject<AgentEnv> {
     return (await this.onSendMessage(request, origin)).id
   }
 
+  async startSession(request: SendMessageRequest) {
+    let sessionReset = false
+    const submission = await this.onSendMessage(
+      { ...request, sessionMode: 'new' },
+      undefined,
+      () => {
+        sessionReset = true
+      },
+    )
+    return { submissionId: submission.id, sessionReset }
+  }
+
   protected async onSendMessage(
     request: SendMessageRequest,
     origin?: AgentOrigin,
+    onSessionReset?: () => void,
   ): Promise<Submission> {
     const message = parseMessage(request)
     if (origin) {
@@ -935,13 +950,14 @@ export class Agent extends DurableObject<AgentEnv> {
       if (!Number.isInteger(origin.hop) || origin.hop < 1 || origin.hop > MAX_CONTACT_HOPS)
         throw new TypeError('Invalid delegation hop')
     }
-    return this.#admitMessage(message, origin, 'public')
+    return this.#admitMessage(message, origin, 'public', onSessionReset)
   }
 
   #admitMessage(
     message: SendMessageRequest,
     origin: AgentOrigin | undefined,
     directMessage: 'public' | 'tracked',
+    onSessionReset?: () => void,
   ): Promise<Submission> {
     const requestedWhenBusy = origin ? 'followUp' : (message.whenBusy ?? 'followUp')
     const whenBusy: 'steer' | 'followUp' | 'reject' =
@@ -966,7 +982,9 @@ export class Agent extends DurableObject<AgentEnv> {
       origin ? 'agent' : 'user',
       {
         interrupt: requestedWhenBusy === 'interrupt',
-        ...(!origin && message.sessionMode ? { sessionMode: message.sessionMode } : {}),
+        ...(!origin && message.sessionMode
+          ? { sessionMode: message.sessionMode, onSessionReset }
+          : {}),
         directMessage,
         ...(message.expectedVersion === undefined
           ? {}

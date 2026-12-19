@@ -874,11 +874,12 @@ describe('tool permissions and deferred approvals', () => {
         vi.mocked(fetch).mockImplementationOnce(async () => call(`${name}.txt`))
         if (name === 'second' || scope === 'always')
           vi.mocked(fetch).mockImplementationOnce(async () => textResponse(`Saved ${name}.`))
-        await exports.default.sendMessage(id, {
+        using receipt = await exports.default.sendMessage(id, {
           requestId: name,
           content: `Save ${name}`,
           sessionMode: name === 'third' ? 'new' : 'resume',
         })
+        expect(receipt.sessionReset).toBe(name === 'third' ? true : undefined)
         await waitForAnswer(id, name)
         using files = await exports.default.listArtifacts(id, {})
         expect(files).toHaveLength(name === 'third' && scope === 'always' ? 3 : 2)

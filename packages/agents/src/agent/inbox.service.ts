@@ -35,6 +35,7 @@ export interface AdmitOptions {
   expectedVersion?: number
   interrupt?: boolean
   sessionMode?: 'resume' | 'new'
+  onSessionReset?: () => void
   directMessage?: 'public' | 'tracked'
 }
 

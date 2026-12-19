@@ -347,6 +347,7 @@ export interface AgentOrigin {
 }
 
 export interface SendMessageResponse {
+  sessionReset?: boolean
   agentId: string
   requestId: string
   submissionId: number
