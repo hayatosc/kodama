@@ -164,6 +164,7 @@ export async function createAgent(
   seed = false,
   createdBy?: string,
   beforeCreate?: () => void,
+  creatorVersion?: number,
 ): Promise<AgentSummary> {
   const opId = seed ? 'agent.create:installation:seed' : `agent.create:${request.requestId}`
   const earlier = await auditByOpId(call.db, opId)
@@ -180,7 +181,7 @@ export async function createAgent(
   beforeCreate?.()
   try {
     await runBatch(call.db, [
-      ...providerWriteFence(call.db, settings.model.provider, createdBy),
+      ...providerWriteFence(call.db, settings.model.provider, createdBy, creatorVersion),
       insertAgentStatement(call.db, {
         agentId,
         objectName: agentId,

@@ -230,6 +230,21 @@ describe('create_agent', () => {
     expect(pending[0]?.reason).toContain('model openai/gpt-6-sol')
   })
 
+  it('rechecks the creator’s current permissions before unapproved provisioning', async () => {
+    const id = await newAgentId()
+    const { settings } = await exports.default.getConfig(id)
+    await updateSettings(id, { tools: ['create_agent'], toolPolicy: { create_agent: 'allow' } })
+    await expect(
+      createAgentFromChat(
+        { ...env, CLI_TOKEN: '' },
+        id,
+        settings,
+        { displayName: 'Stale' },
+        'stale-creator',
+      ),
+    ).rejects.toThrow('approval_required')
+  })
+
   it('refuses to create from settings other than the approved ones', async () => {
     const id = await newAgentId()
     const { settings } = await exports.default.getConfig(id)

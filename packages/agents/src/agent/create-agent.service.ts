@@ -4,13 +4,16 @@ import { defaultAgentSettings, parseSettings } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
 import { findAgentBySlug } from '../control-plane/registry.repository.ts'
-import { createAgent } from '../control-plane/workflows/agents.service.ts'
+import { createAgent, getConfig } from '../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import { findProviderCredential } from '../credentials/vault.repository.ts'
 import type { AgentEnv } from '../env.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import { listMcpCatalog } from '../mcp/registration/catalog.service.ts'
-import { syncSyncedMcpServersToAgent } from '../mcp/registration/sync.service.ts'
+import {
+  syncSyncedMcpServersToAgent,
+  type ApprovedMcpServer,
+} from '../mcp/registration/sync.service.ts'
 import type { AgentPermissions, AgentSettings } from '../protocol.ts'
 import type { CreateAgentInput } from '../tools/create-agent.ts'
 import { DisplayNameSchema, parseInput, SlugSchema } from '../validation.ts'
@@ -32,6 +35,7 @@ type ChatAgentPlan =
       displayName: string
       slug?: string
       settings: AgentSettings
+      synced: ApprovedMcpServer[]
       summary: string
       elevation: boolean
       binding: string
@@ -89,6 +93,7 @@ async function planAgentFromChat(
     displayName: input.displayName,
     ...(input.slug === undefined ? {} : { slug: input.slug }),
     settings,
+    synced,
     elevation: synced.length > 0 || expandsPermissions(creator, settings),
     binding: await sha256Hex(stableArgsJson({ choices, synced })),
     committed: false,
@@ -139,6 +144,16 @@ export async function createAgentFromChat(
     source: 'system',
     now: Date.now(),
   }
+  const current =
+    !plan.committed && approved === undefined ? await getConfig(call, creatorId) : undefined
+  if (
+    current &&
+    !plan.committed &&
+    (!current.settings.tools.includes('create_agent') ||
+      current.settings.toolPolicy?.create_agent !== 'allow' ||
+      expandsPermissions(current.settings, plan.settings))
+  )
+    throw new Error('approval_required')
   const created = await createAgent(
     call,
     {
@@ -151,14 +166,27 @@ export async function createAgentFromChat(
     false,
     creatorId,
     beforeCreate,
+    current?.version,
   )
-  if (approved !== undefined && created.status === 'active') {
-    await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, created.agentId)
+  const attached: string[] = []
+  if (
+    !plan.committed &&
+    approved !== undefined &&
+    plan.synced.length &&
+    created.status === 'active'
+  ) {
+    await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, created.agentId, {
+      servers: plan.synced,
+      attached,
+    })
   }
   return JSON.stringify({
     agentId: created.agentId,
     displayName: created.displayName,
     ...(created.slug === undefined ? {} : { slug: created.slug }),
     status: created.status,
+    ...(!plan.committed && plan.synced.length
+      ? { mcp: { planned: plan.synced.length, attached } }
+      : {}),
   })
 }

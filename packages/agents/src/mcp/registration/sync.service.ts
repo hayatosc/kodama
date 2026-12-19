@@ -664,14 +664,19 @@ export async function syncMcpServer(
   }
 }
 
-/**
- * Best-effort sync of all enabled, opted-in MCP servers onto a single active working agent during
- * creation, resume, restore, or delayed provisioning activation. Never throws.
- */
+export type ApprovedMcpServer = {
+  serverId: string
+  revision: number
+  syncVersion: number
+  catalogDigest: string | null
+}
+
+/** Best-effort fleet sync. A chat creation approval limits this pass, not later operator changes. */
 export async function syncSyncedMcpServersToAgent(
   call: ManagementCall,
   kek: string,
   agentId: string,
+  approval?: { servers: readonly ApprovedMcpServer[]; attached: string[] },
 ): Promise<boolean> {
   let changed = false
   try {
@@ -692,6 +697,17 @@ export async function syncSyncedMcpServersToAgent(
           if (!current.enabled || !current.syncEnabled || !current.catalogDigest) {
             break
           }
+          if (
+            approval &&
+            !approval.servers.some(
+              (server) =>
+                server.serverId === current.serverId &&
+                server.revision === current.revision &&
+                server.syncVersion === current.syncVersion &&
+                server.catalogDigest === current.catalogDigest,
+            )
+          )
+            break
           const savedIds = parseSyncToolIds(current.syncToolIdsJson)
           if (savedIds === undefined) break
 
@@ -745,11 +761,13 @@ export async function syncSyncedMcpServersToAgent(
             if (agent.appliedVersion < agent.currentVersion) {
               const apply = await pushDesired(call, agentId).catch(() => undefined)
               if (apply && apply.appliedVersion > agent.appliedVersion) changed = true
-            }
+              if (apply?.appliedVersion === agent.currentVersion)
+                approval?.attached.push(current.serverId)
+            } else approval?.attached.push(current.serverId)
             break
           }
 
-          await assignMcp(
+          const assigned = await assignMcp(
             call,
             kek,
             {
@@ -763,6 +781,8 @@ export async function syncSyncedMcpServersToAgent(
             undefined,
             fence,
           )
+          if (assigned.apply?.appliedVersion === assigned.version)
+            approval?.attached.push(current.serverId)
           changed = true
           break
         } catch (error) {

@@ -35,7 +35,10 @@ const StatusSchema = v.object({
   server: v.object({ catalogDigest: v.nullable(v.string()) }),
   tools: v.array(v.object({ toolId: v.string(), remoteName: v.string() })),
 })
-const ChatCreatedSchema = v.object({ agentId: v.string() })
+const ChatCreatedSchema = v.object({
+  agentId: v.string(),
+  mcp: v.object({ planned: v.number(), attached: v.array(v.string()) }),
+})
 
 const createdServerIds: string[] = []
 
@@ -407,6 +410,7 @@ describe('durable MCP sync policy', () => {
         ),
       ),
     )
+    expect(chatCreated.mcp).toEqual({ planned: 1, attached: [opted.serverId] })
     const chatMcp = (await desiredSettings(chatCreated.agentId)).mcp ?? []
     expect(chatMcp.filter((m) => m.serverId === opted.serverId)).toHaveLength(1)
     expect(chatMcp.filter((m) => m.serverId === manual.serverId)).toHaveLength(0)
@@ -415,6 +419,16 @@ describe('durable MCP sync policy', () => {
     const stuck = await svc.createAgent({ requestId: uuidv7(), displayName: 'Delayed Activation' })
     // Strip MCP and put back in provisioning to simulate an agent that returned before finish.
     await svc.mcpManage({ operation: 'unassign', serverId: opted.serverId, agentId: stuck.agentId })
+    const latest = await mcpServer(management, opted.serverId)
+    const stale = { servers: [{ ...latest, syncVersion: latest.syncVersion - 1 }], attached: [] }
+    await syncSyncedMcpServersToAgent(
+      { env, db: management, models: createAgentModels(), source: 'system', now: Date.now() },
+      env.CREDENTIAL_KEK_V1,
+      stuck.agentId,
+      stale,
+    )
+    expect(stale.attached).toEqual([])
+    expect((await desiredSettings(stuck.agentId)).mcp ?? []).toEqual([])
     await holdStatus(stuck.agentId, 'provisioning')
     await reconcileAgents(
       {

@@ -192,13 +192,19 @@ export function commitMcpFenceAgentAssignmentStatement(
   return prepareQuery(db, queries.insertCommitMcpFenceAgentAssignment, params)
 }
 
-export function providerWriteFence(db: ManagementDb, provider: string, creator?: string) {
+export function providerWriteFence(
+  db: ManagementDb,
+  provider: string,
+  creator?: string,
+  creatorVersion?: number,
+) {
   const operationId = crypto.randomUUID()
   return [
     prepareQuery(db, queries.insertProviderWriteFence, {
       operationId,
       provider,
       creator: creator ?? null,
+      creatorVersion: creatorVersion ?? null,
     }),
     prepareQuery(db, queries.deleteAgentWriteFence, { operationId }),
   ]
