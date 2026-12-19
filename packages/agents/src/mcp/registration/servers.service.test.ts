@@ -615,7 +615,7 @@ describe('MCP assignments', () => {
       readOnly: false,
     })
     const writable = await desiredSettings(agentId)
-    expect(writable.toolPolicy?.[tool.modelName]).toBe('ask')
+    expect(writable.toolPolicy?.[tool.modelName]).toBe('auto')
     const previous = writable.mcp?.[0]
     if (!previous) throw new Error('Missing write-capable selection')
     await assignMcp(call, env.CREDENTIAL_KEK_V1, selection)

@@ -323,15 +323,14 @@ export async function assignMcp(
   for (const [name, policy] of Object.entries(settings.toolPolicy ?? {})) {
     if (
       !oldNames.has(name) ||
+      (policy === 'ask' && selectedNames.has(name)) ||
       (policy === 'deny' && (syncPolicyFence?.preserveDenies || selectedNames.has(name)))
     ) {
       nextToolPolicy[name] = policy
     }
   }
   for (const tool of selected) {
-    if (tool.readOnly === false && nextToolPolicy[tool.modelName] !== 'deny') {
-      nextToolPolicy[tool.modelName] = 'ask'
-    }
+    if (tool.readOnly === false) nextToolPolicy[tool.modelName] ??= 'auto'
   }
   const updated = parseSettings(call.models, {
     ...settings,

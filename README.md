@@ -43,7 +43,7 @@ pnpm test:e2e                          # Playwright browser E2E tests
 
 - `auto` lets agents work in their sandbox, create artifacts, contact peers and manage their own schedules. Artifact deletion and agent creation still ask by default. Chat MCP registration and assignment require exact operator commands.
 - For eligible calls, choose once (the default), this conversation (up to 24 hours), or future conversations. A grant starts only when the exact approved call consumes its approval. It applies to direct operator runs for that agent and configuration version. Change the settings to revoke it; `sessionMode: 'new'` on an owner message also ends conversation grants.
-- Only GitHub `create_branch` and `create_pull_request` on the official endpoint support reusable MCP writes. Each grant covers one repository and tool, pinned to the server revision, credential and definition. It does not authorize merges, deletions, custom servers, or other repositories.
+- Write-enabled MCP assignments default to `auto`. Recognized issue, comment, branch, file and pull request writes on official endpoints run without a prompt. Merges, deletion, access changes, `.github` edits, destructive hints and unrecognized writes require a one-time decision. `ask` always prompts for MCP and survives resync. Existing `ask` entries, including those set by earlier versions, must be changed to `auto` to opt in.
 - Peer requests run in isolated context with only time, agent discovery and bounded contact delegation. Scheduled work cannot create recurring schedules. A reservation stops after 100 claimed executions, including failures. Pausing, editing or resuming does not reset the counter. Existing reservations start with the number of retained occurrences.
 
 ## Chat diagnostics

@@ -108,6 +108,7 @@
       {
         name: 'mcp-server:github',
         description: 'GitHub',
+        writeConfirmation: 'auto',
         enabled: true,
         policy: 'allow',
         external: true,

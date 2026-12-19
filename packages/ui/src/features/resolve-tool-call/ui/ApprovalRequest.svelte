@@ -61,7 +61,11 @@
       の実行に承認が必要です
     </span>
   </h3>
-  {#if !call.grantTarget}<p class="text-sm text-muted-foreground">{call.reason}</p>{/if}
+  {#if !call.grantTarget && !call.toolName.startsWith('mcp_')}<p
+      class="text-sm text-muted-foreground"
+    >
+      {call.reason}
+    </p>{/if}
   <pre
     {@attach focusableWhileScrolling}
     class="mono-sm m-0 max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap">{formatArguments(
@@ -101,11 +105,6 @@
           </label>
         {/each}
       </RadioGroup.Root>
-      {#if scope !== 'once' && call.grantTarget !== call.toolName}
-        <p role="status" class="text-xs wrap-anywhere text-muted-foreground">
-          対象：{call.grantTarget}
-        </p>
-      {/if}
     {/if}
     {#if readOnly}
       <p class="text-sm text-muted-foreground">

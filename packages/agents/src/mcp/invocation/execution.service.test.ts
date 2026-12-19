@@ -1,7 +1,7 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
-import { githubGrantTarget } from './execution.service.ts'
+import { automaticMcpWrite } from './execution.service.ts'
 import { archiveChatBatch } from '../../agent/runtime/chat-archive.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
 import { updateConfig } from '../../control-plane/workflows/agents.service.ts'
@@ -18,7 +18,7 @@ import {
 } from '../../testing/management.ts'
 import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
-import { useMockModel, waitForAnswer, waitForAssistantText } from '../../testing/rpc.ts'
+import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import * as refresh from '../authorization/refresh.service.ts'
 import * as catalog from '../registration/catalog.service.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
@@ -32,20 +32,51 @@ import { beginMcpCall, finishMcpCall, interruptMcpCalls } from './calls.service.
 
 useMockModel()
 
-it('offers reusable writes only for GitHub branch and PR creation in one named repository', () => {
+it('recognizes routine writes by exact server, operation and arguments', () => {
   const github = 'https://api.githubcopilot.com/mcp/'
   const args = { owner: 'Example', repo: 'docs' }
-  for (const name of ['create_branch', 'create_pull_request']) {
-    expect(githubGrantTarget(github, { name }, args)).toBe('example/docs')
-    expect(githubGrantTarget(github, { name }, { ...args, repo: 'other' })).toBe('example/other')
-    expect(githubGrantTarget(github, { name }, { ...args, repo: '../other' })).toBeUndefined()
+  for (const name of ['create_branch', 'create_pull_request', 'add_issue_comment']) {
+    expect(automaticMcpWrite(github, { name }, args)).toBe(true)
+    expect(automaticMcpWrite(github, { name, annotations: { destructiveHint: true } }, args)).toBe(
+      false,
+    )
     expect(
-      githubGrantTarget(github, { name, annotations: { destructiveHint: true } }, args),
-    ).toBeUndefined()
-    expect(githubGrantTarget('https://example.org/mcp/', { name }, args)).toBeUndefined()
+      automaticMcpWrite(
+        'https://example.org/mcp/',
+        { name, annotations: { destructiveHint: false } },
+        args,
+      ),
+    ).toBe(false)
   }
-  for (const name of ['merge_pull_request', 'delete_repository', 'issue_write', 'unknown'])
-    expect(githubGrantTarget(github, { name }, args)).toBeUndefined()
+  for (const name of [
+    'merge_pull_request',
+    'delete_repository',
+    'add_collaborator',
+    'update_secret',
+    'unknown',
+  ])
+    expect(automaticMcpWrite(github, { name, annotations: { destructiveHint: false } }, args)).toBe(
+      false,
+    )
+  for (const method of ['create', 'update', 'delete', undefined])
+    expect(automaticMcpWrite(github, { name: 'issue_write' }, { method })).toBe(
+      method === 'create' || method === 'update',
+    )
+  expect(automaticMcpWrite(github, { name: 'create_or_update_file' }, { path: 'src/app.ts' })).toBe(
+    true,
+  )
+  expect(
+    automaticMcpWrite(github, { name: 'push_files' }, { files: [{ path: 'README.md' }] }),
+  ).toBe(true)
+  expect(
+    automaticMcpWrite(
+      github,
+      { name: 'push_files' },
+      { files: [{ path: 'README.md' }, { path: '.github/workflows/run.yml' }] },
+    ),
+  ).toBe(false)
+  expect(automaticMcpWrite('https://mcp.linear.app/mcp', { name: 'save_comment' }, {})).toBe(true)
+  expect(automaticMcpWrite('https://mcp.linear.app/mcp', { name: 'create_branch' }, {})).toBe(false)
 })
 
 async function fixture(
@@ -145,7 +176,7 @@ async function fixture(
   }
 }
 
-it('reuses GitHub branch approval for a new branch but not another repository', async () => {
+it('executes routine GitHub writes automatically but honors explicit ask on every call after reassignment', async () => {
   const test = await fixture(false, 0, undefined, { annotations: { readOnlyHint: false } }, true)
   const id = test.agentId
   const branch = (repo: string, name: string) =>
@@ -161,29 +192,37 @@ it('reuses GitHub branch approval for a new branch but not another repository', 
     await waitForAnswer(id, name)
   }
   await send('docs', 'first')
+  expect(test.remoteCalls()).toBe(1)
+  expect(await exports.default.deferredCalls(id)).toEqual([])
+  await updateSettings(id, { toolPolicy: { [test.tool.modelName]: 'ask' } })
+  await assignMcp(test.call, env.CREDENTIAL_KEK_V1, {
+    agentId: id,
+    serverId: test.server.serverId,
+    credentialId: test.credential.credentialId,
+    catalogDigest: test.discovered.catalogDigest,
+    toolIds: [test.tool.toolId],
+    readOnly: false,
+  })
+  await send('docs', 'second')
   const [pending] = await exports.default.deferredCalls(id)
   if (!pending) throw new Error('Missing branch approval')
-  expect(pending.grantTarget).toBe('example/docs')
-  expect(test.remoteCalls()).toBe(0)
-  branch('docs', 'first')
+  expect(pending.grantTarget).toBeUndefined()
+  expect(test.remoteCalls()).toBe(1)
+  branch('docs', 'second')
   await exports.default.resolveDeferredCall(id, {
     approvalId: pending.approvalId,
     decision: 'approve',
-    scope: 'always',
+    scope: 'once',
   })
   await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
     await setAlarm(state.storage, 'inbox', Date.now() - 1)
     await instance.alarm()
   })
-  await waitForAssistantText(id, 'Finished')
-  expect(test.remoteCalls()).toBe(1)
-  await send('docs', 'second')
-  expect(test.remoteCalls()).toBe(2)
-  await send('other', 'third')
+  await expect.poll(test.remoteCalls).toBe(2)
+  await send('docs', 'third')
   expect(test.remoteCalls()).toBe(2)
   expect((await exports.default.deferredCalls(id))[0]).toMatchObject({
     state: 'pending',
-    grantTarget: 'example/other',
   })
 })
 
@@ -327,6 +366,25 @@ it.each([{ readOnlyHint: false }, { readOnlyHint: true, destructiveHint: true }]
     expect(test.observedOutput()).toContain('mcp_tool_disabled')
   },
 )
+
+it('does not treat missing annotations as read permission on a read-only GitHub connection', async () => {
+  const test = await fixture(false, 1, undefined, {}, true)
+  await assignMcp(test.call, env.CREDENTIAL_KEK_V1, {
+    agentId: test.agentId,
+    serverId: test.server.serverId,
+    credentialId: test.credential.credentialId,
+    catalogDigest: test.discovered.catalogDigest,
+    toolIds: [test.tool.toolId],
+    readOnly: true,
+  })
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'read-only-github',
+    content: 'Use the selected tool',
+  })
+  await waitForAnswer(test.agentId, 'read-only-github')
+  expect(test.remoteCalls()).toBe(0)
+  expect(test.observedOutput()).toContain('mcp_tool_disabled')
+})
 
 it('rejects missing model arguments before opening an MCP call', async () => {
   const test = await fixture(false, 1, undefined, {

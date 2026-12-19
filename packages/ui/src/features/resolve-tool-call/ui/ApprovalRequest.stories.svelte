@@ -45,17 +45,14 @@
 <Story
   name="GitHub"
   args={{
-    toolLabel: 'GitHub · プルリクエストを作成',
+    toolLabel: 'GitHub · プルリクエストをマージ',
     call: {
       ...pendingApproval,
-      toolName: 'create_pull_request',
-      grantTarget: 'example/docs',
+      toolName: 'mcp_github_merge_pull_request',
       argumentsJson: JSON.stringify({
         owner: 'example',
         repo: 'docs',
-        head: 'docs/setup',
-        base: 'main',
-        title: 'Update setup guide',
+        pullNumber: 42,
       }),
     },
   }}

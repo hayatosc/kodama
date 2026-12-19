@@ -181,6 +181,7 @@ export const saveSettings = command(
           enabled: v.boolean(),
           policy: ToolPolicySchema,
           locked: v.optional(v.boolean()),
+          writeConfirmation: v.optional(v.picklist(['auto', 'ask', 'mixed'])),
         }),
       ),
       v.maxLength(256),

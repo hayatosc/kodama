@@ -122,7 +122,7 @@ describe('durable MCP sync policy', () => {
         if (!selection) throw new Error('Missing fixture selection')
         const readOnly = preset && tool.remoteName === 'get_file_contents'
         expect(selection.readOnly !== false).toBe(readOnly)
-        expect(settings.toolPolicy?.[selection.modelName]).toBe(readOnly ? undefined : 'ask')
+        expect(settings.toolPolicy?.[selection.modelName]).toBe(readOnly ? undefined : 'auto')
       }
       const before = await findAgentById(management, agentId)
       await svc.mcpManage({ operation: 'sync', serverId, discover: false })
@@ -777,7 +777,7 @@ describe('durable MCP sync policy', () => {
       const tool = settings.mcp?.find((m) => m.serverId === server.serverId)
       if (!tool) throw new Error('Expected assignment')
       expect(tool.readOnly !== false).toBe(readOnly)
-      if (!readOnly) expect(settings.toolPolicy?.[tool.modelName]).toBe('ask')
+      if (!readOnly) expect(settings.toolPolicy?.[tool.modelName]).toBe('auto')
       await svc.updateConfig(agent.agentId, {
         requestId: uuidv7(),
         expectedVersion: version,

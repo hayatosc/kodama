@@ -39,7 +39,7 @@ export interface PermissionDeps {
   archivedEntry?: MutationResume['archivedEntry']
   configVersion?: () => number
   toolDigest?: string
-  grantTarget?: (args: unknown) => Promise<string | undefined>
+  automaticMcpWrite?: (args: unknown) => Promise<boolean>
   precheck?: (
     toolName: string,
     args: unknown,
@@ -137,20 +137,23 @@ export function classifyToolRisk(
   return 'high'
 }
 
-function needsApproval(settings: AgentSettings | undefined, name: string): boolean {
+function needsApproval(
+  settings: AgentSettings | undefined,
+  name: string,
+  automaticMcpWrite = false,
+): boolean {
   const policy = settings?.toolPolicy?.[name] ?? defaultToolPolicy(name)
-  if (policy !== 'auto') return policy === 'ask'
+  if (policy === 'ask') return true
   const selected = settings?.mcp?.find((tool) => tool.modelName === name)
-  return (
-    classifyToolRisk(name, undefined, selected !== undefined && selected.readOnly !== false) ===
-    'high'
-  )
+  if (selected) return selected.readOnly === false && !automaticMcpWrite
+  return policy === 'auto' && classifyToolRisk(name, undefined) === 'high'
 }
 
 const execution = new AsyncLocalStorage<{
   trace: { taskId: number; submissionIds: readonly SubmissionId[] }
   name: string
   approved: boolean
+  automaticMcpWrite: boolean
   agentPermissions?: AgentPermissions
 }>()
 
@@ -172,7 +175,10 @@ export function assertExecutionPermission(
   if (!name) return
   const reason = toolRefusal(settings, name, 'working')
   if (reason) throw new Error(reason)
-  if (needsApproval(settings, name) && !(call?.name === name && call.approved))
+  if (
+    needsApproval(settings, name, call?.name === name && call.automaticMcpWrite) &&
+    !(call?.name === name && call.approved)
+  )
     throw new Error('approval_required')
 }
 
@@ -187,11 +193,13 @@ export function wrapToolWithPermissions(
       const policy = applied?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)
       const refusal = toolRefusal(applied, tool.name, 'working')
       if (refusal) throw new Error(refusal)
+      let automaticMcpWrite = false
       const run = (approved: boolean, agentPermissions?: AgentPermissions) =>
         execution.run(
           {
             name: tool.name,
             approved,
+            automaticMcpWrite,
             trace: { taskId: api.taskId, submissionIds: provenance?.submissionIds ?? [] },
             ...(agentPermissions && { agentPermissions }),
           },
@@ -230,7 +238,10 @@ export function wrapToolWithPermissions(
       const inputs = steered?.inputs ?? provenance?.entries
       const notice = approvalNotice(provenance?.entries)
       const resumed = notice && getDeferredCall(await deps.local(), notice.approvalId, Date.now())
-      const automatic = resumed?.toolName !== tool.name && !needsApproval(applied, tool.name)
+      if (policy !== 'ask' && deps.automaticMcpWrite)
+        automaticMcpWrite = await deps.automaticMcpWrite(args)
+      const automatic =
+        resumed?.toolName !== tool.name && !needsApproval(applied, tool.name, automaticMcpWrite)
       if (automatic && tool.name !== 'create_agent') return run(false)
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
       if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
@@ -271,11 +282,10 @@ export function wrapToolWithPermissions(
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
       const continuation = resumed?.state === 'consumed' ? resumed.approvalId : undefined
-      let target: string | undefined
-      if (owner || continuation) {
-        if (deps.toolDigest) target = await deps.grantTarget?.(args)
-        else if (LOW_RISK_TOOLS.has(tool.name) && !scoped) target = tool.name
-      }
+      const target =
+        (owner || continuation) && !deps.toolDigest && LOW_RISK_TOOLS.has(tool.name) && !scoped
+          ? tool.name
+          : undefined
       const grantKey =
         target && (await sha256Hex(JSON.stringify([tool.name, digest, target, policy])))
       const version = deps.configVersion?.()
