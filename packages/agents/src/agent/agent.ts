@@ -260,6 +260,7 @@ export class Agent extends DurableObject<AgentEnv> {
       () => this.#harness,
       () => this.#toolSettings(),
       this.#refusal,
+      this.#recordChat,
     )
     if (ctx.id.name?.startsWith(LOGIN_OBJECT_PREFIX)) {
       this.#loginHost = new LoginHost({
@@ -320,7 +321,7 @@ export class Agent extends DurableObject<AgentEnv> {
           throw new Error('Agent usage storage failed')
         },
         openaiBaseUrl(this.env),
-        this.#recordChat,
+        this.#agentId() === MEMORY_AGENT_NAME ? undefined : this.#recordChat,
       ),
       this.#refusal,
     )
