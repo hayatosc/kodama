@@ -10,6 +10,8 @@ import { listAllUsage } from '../../testing/test-db.repository.ts'
 import { managementDb } from '../../control-plane/db.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { openLocalDb } from '../local-db/local.ts'
+import { recentChatSteps } from '../local-db/chat.repository.ts'
+import { chatRecorder } from './chat-archive.ts'
 import { usageModels } from './usage.ts'
 
 afterEach(() => vi.restoreAllMocks())
@@ -149,6 +151,8 @@ it('counts completeSimple once and separate outer retries separately, preserving
       () => {
         throw new Error('Unexpected storage failure')
       },
+      undefined,
+      chatRecorder(local, env),
     )
     const model = models.getModel('openai', 'gpt-4o-mini')
     if (!model) throw new Error('Missing test model')
@@ -166,6 +170,9 @@ it('counts completeSimple once and separate outer retries separately, preserving
     const rows = listAllUsage(local.sql)
     expect(rows).toHaveLength(2)
     expect(rows.map((row) => row.input)).toEqual([20, 20])
+    expect(
+      recentChatSteps(local).filter((step) => step.message === 'chat.model.started'),
+    ).toMatchObject([{ submissionIds: [] }, { submissionIds: [] }])
     expect(rows.every((row) => row.credentialId && row.totalCost !== null)).toBe(true)
   })
 })

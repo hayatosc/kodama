@@ -1,5 +1,6 @@
 import { defineExtension, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness } from '@earendil-works/pi-durable'
+import type { RecordChat } from '../../agent/local-db/chat.repository.ts'
 import type { LocalDb } from '../../agent/local-db/local.ts'
 import { recordNotification } from '../../agent/notifications.service.ts'
 import {
@@ -59,6 +60,7 @@ export function createMcpCall(
   harness: () => Promise<Harness>,
   settings: ReadToolSettings,
   refusal: Refusal,
+  recordChat?: RecordChat,
 ): McpCall {
   let active = 0
   return async (selected, definition, args, api, context) => {
@@ -144,6 +146,11 @@ export function createMcpCall(
           { name: target.remoteName, arguments: args },
           authorize,
           signal,
+        )
+        recordChat?.(
+          live.run.inputs,
+          { message: 'chat.mcp', taskId: api.taskId },
+          { role: 'mcp', name: target.remoteName, arguments: args, result },
         )
         const checked = validateMcpResult(definition, result)
         finishMcpCall(store, callId, checked.isError === true ? 'mcp_remote_tool_error' : undefined)

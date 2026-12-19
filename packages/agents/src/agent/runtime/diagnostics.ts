@@ -51,18 +51,22 @@ export function chatDiagnosticsExtension(recordChat: RecordChat, harness: () => 
             const result = entry?.model?.[0]
             if (!entry || result?.role !== 'toolResult') continue
             const code = entry.data.diagnostics.find((item) => item.severity === 'error')?.code
-            recordChat(live.run.inputs, {
-              message: 'chat.tool',
-              tool: toolLabel(result.toolName),
-              entryId: entry.id,
-              taskId: live.tools?.find((slot) => slot.entry === entry.id)?.taskId,
-              durationMs: result.durationMs,
-              error: result.isError
-                ? code && toolErrors.has(code)
-                  ? code
-                  : 'tool_error'
-                : undefined,
-            })
+            recordChat(
+              live.run.inputs,
+              {
+                message: 'chat.tool',
+                tool: toolLabel(result.toolName),
+                entryId: entry.id,
+                taskId: live.tools?.find((slot) => slot.entry === entry.id)?.taskId,
+                durationMs: result.durationMs,
+                error: result.isError
+                  ? code && toolErrors.has(code)
+                    ? code
+                    : 'tool_error'
+                  : undefined,
+              },
+              { role: 'tool', result },
+            )
           }
         },
       }),

@@ -1,6 +1,7 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
+import { archiveChatBatch } from '../../agent/runtime/chat-archive.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
 import { updateConfig } from '../../control-plane/workflows/agents.service.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
@@ -33,7 +34,7 @@ async function fixture(
   failure = false,
   requests = failure ? 2 : 1,
   callResult: unknown = { content: [{ type: 'text', text: 'External fixture data' }] },
-  schemas: { inputSchema?: object; outputSchema?: object } = {},
+  schemas: { inputSchema?: object; outputSchema?: object; annotations?: object } = {},
 ) {
   const agentId = await newAgentId()
   await updateSettings(agentId, { memoryPolicy: { remember: false, extract: false } })
@@ -134,6 +135,40 @@ it('loads only assigned pinned definitions after eviction and envelopes external
   expect(test.observedOutput()).not.toContain('fixture-token')
 })
 
+it('archives raw MCP results separately from the model-visible resource text', async () => {
+  const result = {
+    content: [
+      { type: 'text', text: 'File metadata' },
+      {
+        type: 'resource',
+        resource: { uri: 'repo://fixture/file', text: 'File contents', mimeType: 'text/plain' },
+      },
+      { type: 'resource', resource: { uri: 'repo://fixture/image', blob: 'AQIDBA==' } },
+    ],
+  }
+  const { agentId, observedOutput } = await fixture(false, 1, result)
+  await exports.default.sendMessage(agentId, { requestId: 'read-file', content: 'Read the file' })
+  await waitForAnswer(agentId, 'read-file')
+  expect(observedOutput()).toContain('File contents')
+  expect(observedOutput()).not.toContain('AQIDBA==')
+  using diagnostics = await exports.default.diagnostics(agentId)
+  expect(JSON.stringify(diagnostics)).not.toMatch(/File contents|AQIDBA==/)
+  await runInDurableObject(env.AGENTS.getByName(agentId), async (_, { storage }) => {
+    await archiveChatBatch(storage, env.ARCHIVE, agentId)
+  })
+  const { objects } = await env.ARCHIVE.list({ prefix: `archive/${agentId}/messages/v1/` })
+  const object = await env.ARCHIVE.get(objects[0]?.key ?? '')
+  if (!object) throw new Error('Missing messages')
+  const text = await new Response(object.body.pipeThrough(new DecompressionStream('gzip'))).text()
+  expect(text).not.toMatch(/fixture-token|fixture-session/)
+  expect(
+    text
+      .trimEnd()
+      .split('\n')
+      .map((line): unknown => JSON.parse(line)),
+  ).toContainEqual(expect.objectContaining({ role: 'mcp', name: 'read', result }))
+})
+
 it.each(['POST', 'DELETE'])(
   'does not dispatch a bearer expiring during the final %s selection guard',
   async (method) => {
@@ -178,6 +213,51 @@ it.each(['POST', 'DELETE'])(
           : { state: 'succeeded' },
       ])
     })
+  },
+)
+
+it('reports remote tool errors as failed while keeping the result for the model', async () => {
+  const test = await fixture(false, 1, {
+    isError: true,
+    content: [{ type: 'text', text: 'No such file' }],
+  })
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'remote-error',
+    content: 'Read the file',
+  })
+  await waitForAnswer(test.agentId, 'remote-error')
+  expect(test.observedOutput()).toContain('No such file')
+  using report = await exports.default.diagnostics(test.agentId)
+  const step = report.events.find((event) => event.message === 'chat.tool')
+  expect(step).toMatchObject({ tool: 'mcp', error: 'tool_error' })
+  expect(report.submissions[0]?.failureSeqs).toContain(step?.seq)
+})
+
+it('keeps a preview when only structured output exceeds the model limit', async () => {
+  const test = await fixture(false, 1, {
+    content: [],
+    structuredContent: { value: 'preview-start' + 'a'.repeat(130_000) + 'preview-end' },
+  })
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'long-result',
+    content: 'Read data',
+  })
+  await waitForAnswer(test.agentId, 'long-result')
+  expect(test.observedOutput()).toContain('preview-start')
+  expect(test.observedOutput()).not.toContain('preview-end')
+})
+
+it.each([{ readOnlyHint: false }, { readOnlyHint: true, destructiveHint: true }])(
+  'refuses a declared mutation under a read-only selection: %j',
+  async (annotations) => {
+    const test = await fixture(false, 1, undefined, { annotations })
+    await exports.default.sendMessage(test.agentId, {
+      requestId: 'read-only',
+      content: 'Use the selected tool',
+    })
+    await waitForAnswer(test.agentId, 'read-only')
+    expect(test.remoteCalls()).toBe(0)
+    expect(test.observedOutput()).toContain('mcp_tool_disabled')
   },
 )
 

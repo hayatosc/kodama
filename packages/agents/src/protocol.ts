@@ -263,6 +263,7 @@ export type ChatStep =
       outputTokens: number
       toolCalls: number
     }
+  | { message: 'chat.mcp'; taskId: number }
   | {
       message: 'chat.tool'
       tool: string
