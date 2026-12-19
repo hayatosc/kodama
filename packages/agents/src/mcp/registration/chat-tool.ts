@@ -1,20 +1,25 @@
-import { Type } from 'typebox'
+import { arr, int, obj, oneOf, opt, str, type Static } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
+import { MCP_TOOL_LIMIT } from '../../protocol.ts'
 import { isUuid } from '../../lib/uuid.ts'
 import { mcpEndpoint } from '../connection/transport.ts'
 
-export interface McpRegistrationInput {
-  operation: 'register' | 'status' | 'connect' | 'discover' | 'assign'
-  name?: string
-  endpoint?: string
-  serverId?: string
-  proposalId?: string
-  toolIds?: string[]
-  agentId?: string
-  page?: number
-}
+export const MCP_PROPOSAL_PAGE_SIZE = 10
+export const MCP_LAST_PROPOSAL_PAGE = Math.ceil(MCP_TOOL_LIMIT / MCP_PROPOSAL_PAGE_SIZE) - 1
+
+const parameters = obj({
+  operation: oneOf(['register', 'status', 'connect', 'discover', 'assign']),
+  name: opt(str({ maxLength: 128 })),
+  endpoint: opt(str({ maxLength: 2048 })),
+  serverId: opt(str()),
+  proposalId: opt(str()),
+  toolIds: opt(arr(str(), { maxItems: MCP_TOOL_LIMIT })),
+  agentId: opt(str()),
+  page: opt(int({ minimum: 0, maximum: MCP_LAST_PROPOSAL_PAGE })),
+})
+export type McpRegistrationInput = Static<typeof parameters>
 export type McpRegistrationCall = (
   input: McpRegistrationInput,
   api: ToolExecutionApi,
@@ -44,7 +49,7 @@ export function parseMcpInstruction(text: string): McpInstruction | undefined {
     !isUuid(assign[1]) ||
     !isUuid(assign[3]) ||
     !toolIds.length ||
-    toolIds.length > 100 ||
+    toolIds.length > MCP_TOOL_LIMIT ||
     toolIds.some((id) => !isUuid(id)) ||
     new Set(toolIds).size !== toolIds.length
   )
@@ -58,43 +63,10 @@ export function createMcpRegistrationTool(call?: McpRegistrationCall) {
     replay: 'unsafe',
     description:
       'Manage MCP only on explicit authenticated direct-operator instruction. Ask for `/mcp register NAME HTTPS_ENDPOINT` (or an existing unique NAME). Never search or guess endpoints. Show the host selection proposal and require `/mcp assign PROPOSAL_ID TOOL_ID,TOOL_ID AGENT_UUID`; this confirms selected tools for read-only use. An OK or OAuth consent is not assignment. Never ask for tokens in chat.',
-    parameters: Type.Object(
-      {
-        operation: Type.Union(
-          ['register', 'status', 'connect', 'discover', 'assign'].map((operation) =>
-            Type.Literal(operation),
-          ),
-        ),
-        name: Type.Optional(Type.String({ maxLength: 128 })),
-        endpoint: Type.Optional(Type.String({ maxLength: 2048 })),
-        serverId: Type.Optional(Type.String()),
-        proposalId: Type.Optional(Type.String()),
-        toolIds: Type.Optional(Type.Array(Type.String(), { maxItems: 100 })),
-        agentId: Type.Optional(Type.String()),
-        page: Type.Optional(Type.Integer({ minimum: 0, maximum: 9 })),
-      },
-      { additionalProperties: false },
-    ),
+    parameters,
     execute: async (input, api, context) => {
       if (!call) throw new Error('mcp_registration_unavailable')
-      if (
-        input.operation !== 'register' &&
-        input.operation !== 'status' &&
-        input.operation !== 'connect' &&
-        input.operation !== 'discover' &&
-        input.operation !== 'assign'
-      )
-        throw new Error('mcp_operation_invalid')
-      return {
-        output: [
-          {
-            type: 'text',
-            text: JSON.stringify(
-              await call({ ...input, operation: input.operation }, api, context),
-            ),
-          },
-        ],
-      }
+      return { output: [{ type: 'text', text: JSON.stringify(await call(input, api, context)) }] }
     },
   })
 }

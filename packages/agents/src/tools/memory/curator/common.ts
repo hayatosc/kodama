@@ -1,4 +1,4 @@
-import { Type, type Static, type TSchema } from 'typebox'
+import { int, num, oneOf, opt, str, type Schema, type Static } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import type { MemoryJobDeps } from '../../../memory/extraction/context.ts'
@@ -8,24 +8,17 @@ import type { MemoryRecord } from '../../../memory/store/db.ts'
 import type { Operation } from '../../../memory/store/records.service.ts'
 import type { OperationResult } from '../../../memory/store/statements.repository.ts'
 
-export const KIND = Type.Union([
-  Type.Literal('fact'),
-  Type.Literal('instruction'),
-  Type.Literal('event'),
-  Type.Literal('task'),
-])
-export const CONTENT = Type.String({ minLength: 1, maxLength: 2_000 })
-export const IMPORTANCE = Type.Optional(Type.Number({ minimum: 0, maximum: 1 }))
-export const OVERRIDES = Type.Optional(
-  Type.String({
+export const KIND = oneOf(['fact', 'instruction', 'event', 'task'])
+export const CONTENT = str({ minLength: 1, maxLength: 2_000 })
+export const IMPORTANCE = opt(num({ minimum: 0, maximum: 1 }))
+export const OVERRIDES = opt(
+  str({
     minLength: 1,
     description:
       'ID of a shared default with required=false that this record replaces for this agent only',
   }),
 )
-export const ENTRY = Type.Optional(
-  Type.Integer({ minimum: 0, description: 'Entry ID; extraction cites its entries' }),
-)
+export const ENTRY = opt(int({ minimum: 0, description: 'Entry ID; extraction cites its entries' }))
 
 export function text(value: string) {
   return { output: [{ type: 'text' as const, text: value }] }
@@ -58,7 +51,7 @@ export function describe(result: OperationResult & { replayed: boolean }): strin
   }
 }
 
-export function writingTool<P extends TSchema>(
+export function writingTool<P extends Schema>(
   deps: MemoryJobDeps,
   definition: {
     name: string

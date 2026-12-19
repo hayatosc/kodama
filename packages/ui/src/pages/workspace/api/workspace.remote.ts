@@ -2,6 +2,7 @@ import { command, getRequestEvent, query } from '$app/server'
 import * as v from 'valibot'
 import { isReadable } from '#entities/agent/index.js'
 import { MessageContent } from '#shared/config/message-limit.js'
+import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import { applyEdit } from '../model/connect.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
@@ -66,9 +67,14 @@ export const agentVersions = query(AgentId, async (agentId) => {
   return { desiredVersion, appliedVersion }
 })
 
-export const agentDetails = query(AgentId, async (agentId) => ({
-  config: await service().getConfig(agentId),
-}))
+export const agentDetails = query(AgentId, async (agentId) => {
+  const rpc = service()
+  const config = await rpc.getConfig(agentId)
+  const servers = config.settings.mcp?.length
+    ? v.parse(v.array(McpServerSchema), await rpc.mcpManage({ operation: 'list' }))
+    : []
+  return { config, mcpServers: servers.map(({ serverId, name }) => ({ serverId, name })) }
+})
 
 export const agentOperations = query(AgentId, async (agentId) => {
   const rpc = service()

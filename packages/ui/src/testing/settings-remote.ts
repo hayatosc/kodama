@@ -334,15 +334,17 @@ export const mcpServerDetail = fn((serverId: string) =>
 
 export const addMcpServer = fn((request: { name: string; endpoint: string }) => {
   const serverId = crypto.randomUUID()
-  return answer({
+  const server = {
     serverId,
     shortId: serverId.slice(-8),
     name: request.name,
     endpoint: request.endpoint,
     enabled: false,
     syncEnabled: false,
+    syncCredentialId: null,
+    syncVersion: 0,
     syncToolIdsJson: null,
-    syncReadOnly: true,
+    syncReadOnly: false,
     revision: 1,
     catalogDigest: null,
     catalogVersion: 0,
@@ -352,7 +354,9 @@ export const addMcpServer = fn((request: { name: string; endpoint: string }) => 
     iconDataUrl: null,
     createdAt: now.getTime(),
     updatedAt: now.getTime(),
-  })
+  }
+  scenario.mcpServers = [...scenario.mcpServers, server]
+  return answer(server)
 })
 
 export const deleteMcpServer = fn(({ serverId }: { serverId: string }) =>
@@ -400,6 +404,8 @@ export const saveMcpInitialToken = fn(
   (_request: { serverId: string; issuer: string; registrationEndpoint: string; secret: string }) =>
     answer({ credentialId: crypto.randomUUID() }),
 )
+
+export const launchMcpAuthorization = fn<(url: string) => void>()
 
 export const beginMcpOAuth = fn(
   (request: {

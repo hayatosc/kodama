@@ -39,10 +39,14 @@ import {
   Secret,
   SettingsJson,
 } from '../model/inputs.js'
-import type { UsageQuery } from '@kodama/agents/protocol'
+import type { MCP_TOOL_LIMIT, UsageQuery } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
 const ServerId = v.pipe(v.string(), v.uuid())
+const McpToolIds = v.pipe(
+  v.array(v.pipe(v.string(), v.uuid())),
+  v.maxLength(256 satisfies typeof MCP_TOOL_LIMIT),
+)
 const ServerBinding = {
   serverId: ServerId,
   expectedRevision: v.pipe(v.number(), v.integer(), v.minValue(1)),
@@ -310,12 +314,18 @@ export const mcpServerDetail = query(ServerId, (serverId) =>
       })),
     )
     const assignments: McpAgentAssignmentSummary[] = []
+    let savedReadOnly = false
     for (const entry of configs) {
-      if (entry.status !== 'fulfilled') continue
+      if (entry.status !== 'fulfilled') {
+        savedReadOnly = true
+        continue
+      }
       const enabledTools = new Set(entry.value.config.settings.tools)
-      const selected = (entry.value.config.settings.mcp ?? []).filter(
-        (selection) => selection.serverId === serverId && enabledTools.has(selection.modelName),
+      const saved = (entry.value.config.settings.mcp ?? []).filter(
+        (selection) => selection.serverId === serverId,
       )
+      savedReadOnly ||= saved.some((selection) => selection.readOnly !== false)
+      const selected = saved.filter((selection) => enabledTools.has(selection.modelName))
       const first = selected[0]
       if (!first) continue
       assignments.push({
@@ -343,9 +353,7 @@ export const mcpServerDetail = query(ServerId, (serverId) =>
         : firstActive
           ? firstActive.toolIds.filter((id) => validToolIds.has(id))
           : []
-    const readOnly = managed.server.syncEnabled
-      ? managed.server.syncReadOnly
-      : (firstActive?.readOnly ?? true)
+    const readOnly = managed.server.syncEnabled ? managed.server.syncReadOnly : savedReadOnly
     return {
       server: managed.server,
       tools: managed.tools,
@@ -579,7 +587,7 @@ export const assignMcpTools = command(
     serverId: ServerId,
     credentialId: CredentialId,
     agentId: AgentId,
-    toolIds: v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.minLength(1), v.maxLength(100)),
+    toolIds: v.pipe(McpToolIds, v.minLength(1)),
     catalogDigest: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u)),
     readOnly: v.boolean(),
   }),
@@ -629,7 +637,7 @@ export const syncMcpServer = command(
     credentialId: v.optional(CredentialId),
     transactionId: v.optional(v.pipe(v.string(), v.uuid())),
     discover: v.optional(v.boolean()),
-    toolIds: v.optional(v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.maxLength(100))),
+    toolIds: v.optional(McpToolIds),
     readOnly: v.optional(v.boolean()),
     optIn: v.optional(v.boolean()),
   }),

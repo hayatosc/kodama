@@ -23,7 +23,7 @@ import {
   updateAgentVersions,
 } from '../../testing/test-db.repository.ts'
 import { MCP_PROTOCOL } from '../connection/transport.ts'
-import { mcpServer } from './catalog.service.ts'
+import { guardMcpSelection, mcpServer } from './catalog.service.ts'
 import { manageMcp } from './operations.service.ts'
 import { syncSyncedMcpServersToAgent } from './sync.service.ts'
 
@@ -65,7 +65,11 @@ function stubMcpServer(definitions: { name: string; inputSchema: { type: 'object
       id: body.id,
       result:
         body.method === 'initialize'
-          ? { protocolVersion: MCP_PROTOCOL, capabilities: { tools: {} } }
+          ? {
+              protocolVersion: MCP_PROTOCOL,
+              serverInfo: { name: 'fixture', version: '1' },
+              capabilities: { tools: {} },
+            }
           : { tools: definitions },
     })
   })
@@ -74,6 +78,41 @@ function stubMcpServer(definitions: { name: string; inputSchema: { type: 'object
 }
 
 describe('durable MCP sync policy', () => {
+  it('discovers, selects and applies a catalog larger than 100 tools', async () => {
+    const definitions = Array.from({ length: 159 }, (_, index) => ({
+      name: `list_${index}`,
+      inputSchema: { type: 'object' as const },
+      outputSchema: { type: ['null', 'array'], items: { type: 'string' } },
+    }))
+    stubMcpServer(definitions)
+    const svc = agentService()
+    const agentId = await newAgentId()
+    const { serverId } = v.parse(
+      ServerIdSchema,
+      await svc.mcpManage({
+        operation: 'add',
+        name: 'Large catalog',
+        endpoint: `https://${uuidv7()}.example.com/mcp`,
+      }),
+    )
+    createdServerIds.push(serverId)
+    await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' })
+    await svc.mcpManage({ operation: 'discover', serverId })
+    const { tools } = v.parse(StatusSchema, await svc.mcpManage({ operation: 'status', serverId }))
+    expect(tools).toHaveLength(159)
+    const synced = await svc.mcpManage({
+      operation: 'sync',
+      serverId,
+      discover: false,
+      toolIds: tools.map(({ toolId }) => toolId),
+    })
+    expect(synced).toMatchObject({ failedAgents: 0, pendingAgents: 0 })
+    const settings = await desiredSettings(agentId)
+    const selected = settings.mcp?.filter((entry) => entry.serverId === serverId)
+    expect(selected).toHaveLength(159)
+    expect(selected?.every((entry) => settings.tools.includes(entry.modelName))).toBe(true)
+  })
+
   it('opts in on initial sync, preserves explicit disable, and persists explicit empty selection', async () => {
     stubMcpServer([
       { name: 'read_docs', inputSchema: { type: 'object' } },
@@ -100,7 +139,6 @@ describe('durable MCP sync policy', () => {
       secret: 'secret',
     })
 
-    // Initial Web connection opts into durable policy and enables active agents read-only.
     const initial = await svc.mcpManage({
       operation: 'sync',
       serverId: server.serverId,
@@ -108,7 +146,7 @@ describe('durable MCP sync policy', () => {
       optIn: true,
     })
     expect(initial).toMatchObject({
-      readOnly: true,
+      readOnly: false,
       failedAgents: 0,
     })
     const status = v.parse(
@@ -620,55 +658,80 @@ describe('durable MCP sync policy', () => {
     ).toBe(credA.credentialId)
   })
 
-  it('defaults first-time standalone optIn to readOnly even after prior manual write assignment', async () => {
-    stubMcpServer([{ name: 'mutate', inputSchema: { type: 'object' } }])
-    const svc = agentService()
-    const agent = await svc.createAgent({ requestId: uuidv7(), displayName: 'ReadOnlyDefault' })
+  it.each([true, false])(
+    'preserves a manual readOnly=%s policy on first opt-in and respects agent opt-outs on resync',
+    async (readOnly) => {
+      stubMcpServer([{ name: 'mutate', inputSchema: { type: 'object' } }])
+      const svc = agentService()
+      const agent = await svc.createAgent({ requestId: uuidv7(), displayName: 'ReadOnlyDefault' })
 
-    const server = v.parse(
-      ServerIdSchema,
+      const server = v.parse(
+        ServerIdSchema,
+        await svc.mcpManage({
+          operation: 'add',
+          name: 'ManualWriteThenOptIn',
+          endpoint: `https://${uuidv7()}.example.com/mcp`,
+        }),
+      )
+      createdServerIds.push(server.serverId)
+      const cred = v.parse(
+        CredentialIdSchema,
+        await svc.mcpManage({ operation: 'bearer', serverId: server.serverId, secret: 'sec' }),
+      )
+      await svc.mcpManage({ operation: 'discover', serverId: server.serverId })
+      const status = v.parse(
+        StatusSchema,
+        await svc.mcpManage({ operation: 'status', serverId: server.serverId }),
+      )
+      const toolId = status.tools[0]?.toolId
+      if (!toolId || !status.server.catalogDigest) throw new Error('Expected tool and digest')
+
       await svc.mcpManage({
-        operation: 'add',
-        name: 'ManualWriteThenOptIn',
-        endpoint: `https://${uuidv7()}.example.com/mcp`,
-      }),
-    )
-    createdServerIds.push(server.serverId)
-    const cred = v.parse(
-      CredentialIdSchema,
-      await svc.mcpManage({ operation: 'bearer', serverId: server.serverId, secret: 'sec' }),
-    )
-    await svc.mcpManage({ operation: 'discover', serverId: server.serverId })
-    const status = v.parse(
-      StatusSchema,
-      await svc.mcpManage({ operation: 'status', serverId: server.serverId }),
-    )
-    const toolId = status.tools[0]?.toolId
-    if (!toolId || !status.server.catalogDigest) throw new Error('Expected tool and digest')
+        operation: 'assign',
+        serverId: server.serverId,
+        credentialId: cred.credentialId,
+        agentId: agent.agentId,
+        toolIds: [toolId],
+        catalogDigest: status.server.catalogDigest,
+        readOnly,
+      })
 
-    await svc.mcpManage({
-      operation: 'assign',
-      serverId: server.serverId,
-      credentialId: cred.credentialId,
-      agentId: agent.agentId,
-      toolIds: [toolId],
-      catalogDigest: status.server.catalogDigest,
-      readOnly: false,
-    })
-
-    const synced = await svc.mcpManage({
-      operation: 'sync',
-      serverId: server.serverId,
-      discover: true,
-      optIn: true,
-    })
-    expect(synced).toMatchObject({ readOnly: true })
-    expect((await mcpServer(management, server.serverId)).syncReadOnly).toBe(true)
-    expect(
-      (await desiredSettings(agent.agentId)).mcp?.find((m) => m.serverId === server.serverId)
-        ?.readOnly,
-    ).toBeUndefined()
-  })
+      const synced = await svc.mcpManage({
+        operation: 'sync',
+        serverId: server.serverId,
+        discover: true,
+        optIn: true,
+      })
+      expect(synced).toMatchObject({ readOnly })
+      const { settings, version } = await svc.getConfig(agent.agentId)
+      const tool = settings.mcp?.find((m) => m.serverId === server.serverId)
+      if (!tool) throw new Error('Expected assignment')
+      expect(tool.readOnly !== false).toBe(readOnly)
+      if (!readOnly) expect(settings.toolPolicy?.[tool.modelName]).toBe('ask')
+      await svc.updateConfig(agent.agentId, {
+        requestId: uuidv7(),
+        expectedVersion: version,
+        settings: {
+          ...settings,
+          disabledMcpServerIds: [server.serverId],
+          tools: settings.tools.filter((name) => name !== tool.modelName),
+        },
+      })
+      await expect(guardMcpSelection(management, agent.agentId, tool)).rejects.toThrow(
+        'mcp_tool_disabled',
+      )
+      await svc.mcpManage({ operation: 'sync', serverId: server.serverId, readOnly: true })
+      const updated = await desiredSettings(agent.agentId)
+      expect(updated.tools).not.toContain(tool.modelName)
+      const refreshed = updated.mcp?.find((m) => m.serverId === server.serverId)
+      if (!refreshed) throw new Error('Expected refreshed assignment')
+      expect(refreshed.readOnly).toBeUndefined()
+      await expect(guardMcpSelection(management, agent.agentId, refreshed)).rejects.toThrow(
+        'mcp_tool_disabled',
+      )
+      expect(updated.disabledMcpServerIds).toEqual([server.serverId])
+    },
+  )
 
   it('strips disallowed prior assignments before committing enabled = 1 on re-enable', async () => {
     stubMcpServer([{ name: 'admin', inputSchema: { type: 'object' } }])
@@ -779,6 +842,7 @@ describe('durable MCP sync policy', () => {
       serverId: server.serverId,
       discover: true,
       optIn: true,
+      readOnly: true,
     })
     const status = v.parse(
       StatusSchema,

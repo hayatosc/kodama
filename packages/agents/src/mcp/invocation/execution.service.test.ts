@@ -33,6 +33,7 @@ async function fixture(
   failure = false,
   requests = failure ? 2 : 1,
   callResult: unknown = { content: [{ type: 'text', text: 'External fixture data' }] },
+  schemas: { inputSchema?: object; outputSchema?: object } = {},
 ) {
   const agentId = await newAgentId()
   await updateSettings(agentId, { memoryPolicy: { remember: false, extract: false } })
@@ -69,9 +70,13 @@ async function fixture(
       throw new Error('Unexpected request')
     if (value.method === 'notifications/initialized') return new Response(null, { status: 202 })
     if (!('id' in value)) throw new Error('Missing ID')
-    let result: unknown = { protocolVersion: MCP_PROTOCOL, capabilities: { tools: {} } }
+    let result: unknown = {
+      protocolVersion: MCP_PROTOCOL,
+      serverInfo: { name: 'fixture', version: '1' },
+      capabilities: { tools: {} },
+    }
     if (value.method === 'tools/list')
-      result = { tools: [{ name: 'read', inputSchema: { type: 'object' } }] }
+      result = { tools: [{ name: 'read', inputSchema: { type: 'object' }, ...schemas }] }
     if (value.method === 'tools/call') {
       remoteCalls++
       if (failure) return new Response('private upstream error', { status: 500 })
@@ -175,6 +180,45 @@ it.each(['POST', 'DELETE'])(
     })
   },
 )
+
+it('rejects missing model arguments before opening an MCP call', async () => {
+  const test = await fixture(false, 1, undefined, {
+    inputSchema: { type: 'object', required: ['owner'], properties: { owner: { type: 'string' } } },
+  })
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'mcp-invalid-input',
+    content: 'Read the selected source',
+  })
+  await waitForAnswer(test.agentId, 'mcp-invalid-input')
+  expect(test.remoteCalls()).toBe(0)
+  expect(test.observedOutput()).toContain('owner')
+  await runInDurableObject(env.AGENTS.getByName(test.agentId), async (_agent, state) => {
+    expect(listAllMcpCalls(await openLocalDb(state.storage))).toEqual([])
+  })
+})
+
+it('rejects a mismatched array before marking the call successful', async () => {
+  const test = await fixture(
+    false,
+    1,
+    { content: [], structuredContent: ['invalid-item'] },
+    {
+      outputSchema: { type: 'array', items: { type: 'integer' } },
+    },
+  )
+  await exports.default.sendMessage(test.agentId, {
+    requestId: 'mcp-invalid-array',
+    content: 'Read the selected source',
+  })
+  await waitForAnswer(test.agentId, 'mcp-invalid-array')
+  expect(test.remoteCalls()).toBe(1)
+  expect(test.observedOutput()).not.toContain('invalid-item')
+  await runInDurableObject(env.AGENTS.getByName(test.agentId), async (_agent, state) => {
+    expect(listAllMcpCalls(await openLocalDb(state.storage))).toMatchObject([
+      { state: 'failed', failure: 'mcp_value_invalid' },
+    ])
+  })
+})
 
 it('journals malformed structured content as failed without presenting the remote value', async () => {
   const test = await fixture(false, 1, { content: [], structuredContent: 'invalid-fixture-value' })

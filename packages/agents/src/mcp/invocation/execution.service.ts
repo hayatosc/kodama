@@ -4,6 +4,7 @@ import type { LocalDb } from '../../agent/local-db/local.ts'
 import { recordNotification } from '../../agent/notifications.service.ts'
 import {
   assertExecutionPermission,
+  consumeMutationApproval,
   wrapToolWithPermissions,
 } from '../../agent/permissions.service.ts'
 import type { PermissionDeps } from '../../agent/permissions.service.ts'
@@ -13,7 +14,7 @@ import type { ReadToolSettings, Refusal } from '../../agent/runtime/restrictions
 import type { ManagementDb } from '../../control-plane/db.ts'
 import type { AgentSettings, McpToolSelection } from '../../protocol.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
-import { closeMcpSession, mcpRequest, openMcpSession } from '../connection/transport.ts'
+import { closeMcpSession, callMcpTool, openMcpSession } from '../connection/transport.ts'
 import type { McpAuthorization } from '../connection/transport.ts'
 import { guardMcpSelection, mcpDefinition } from '../registration/catalog.service.ts'
 import { markMcpStale, mcpCatalogNotices } from '../registration/notifications.service.ts'
@@ -60,7 +61,7 @@ export function createMcpCall(
   refusal: Refusal,
 ): McpCall {
   let active = 0
-  return async (selected, args, api, context) => {
+  return async (selected, definition, args, api, context) => {
     const store = await local
     if (active >= 2) throw new Error('mcp_concurrency_limit')
     active++
@@ -133,20 +134,20 @@ export function createMcpCall(
         }
       }
       pruneMcpCalls(store, runId)
+      consumeMutationApproval(api)
       beginMcpCall(store, callId, runId, selected.toolId)
       started = true
       const session = await openMcpSession(target.endpoint, authorize, signal)
       try {
-        const result = await mcpRequest(
+        const result = await callMcpTool(
           session,
-          'tools/call',
           { name: target.remoteName, arguments: args },
           authorize,
           signal,
         )
-        const checked = validateMcpResult(await mcpDefinition(db, selected.digest), result)
+        const checked = validateMcpResult(definition, result)
         finishMcpCall(store, callId, checked.isError === true ? 'mcp_remote_tool_error' : undefined)
-        return result
+        return checked
       } finally {
         if (session.stale) await notify(true)
         await closeMcpSession(session, authorize)

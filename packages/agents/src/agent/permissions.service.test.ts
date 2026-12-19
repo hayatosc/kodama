@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { createAgentModels } from '../control-plane/models.ts'
 import { MCP_PROTOCOL } from '../mcp/connection/transport.ts'
 import { putMcpBearer } from '../mcp/authorization/vault.service.ts'
+import * as catalog from '../mcp/registration/catalog.service.ts'
 import { registerMcpCatalog } from '../mcp/registration/catalog.service.ts'
 import { manageMcp } from '../mcp/registration/operations.service.ts'
 import { discoverMcp } from '../mcp/registration/servers.service.ts'
@@ -17,7 +18,7 @@ import {
   listAllDeferredCalls,
   listAllEventInbox,
 } from '../testing/test-db.repository.ts'
-import { Type } from 'typebox'
+import { obj, str } from '@earendil-works/pi-schema'
 import { defineExtension, defineTool, Harness } from '@earendil-works/pi-durable'
 import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/cloudflare'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -845,146 +846,166 @@ describe('tool permissions and deferred approvals', () => {
     expect(calls[0]?.toolName).toBe('delete_artifact')
   })
 
-  it('gates write-capable MCP assignments (readOnly: false) until approved, even under auto policy', async () => {
-    const id = await newAgentId()
-    await updateSettings(id, { memoryPolicy: { remember: false, extract: false } })
+  it.each([true, false])(
+    'gates MCP writes even under auto policy and consumes approval only after selection checks (disabled: %s)',
+    async (disabled) => {
+      const id = await newAgentId()
+      await updateSettings(id, { memoryPolicy: { remember: false, extract: false } })
 
-    const endpoint = `https://${uuidv7()}.example.com/mcp`
-    const server = await registerMcpCatalog(management, 'writer', endpoint, Date.now())
-    const credential = await putMcpBearer(management, env.CREDENTIAL_KEK_V1, server.serverId, 'tok')
-    const call = {
-      env,
-      db: management,
-      models: createAgentModels(),
-      source: 'operator' as const,
-      now: Date.now(),
-    }
-
-    let remoteExecutions = 0
-    vi.mocked(fetch).mockImplementation(async (url, options) => {
-      const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
-      if (address !== endpoint) return textResponse('unused')
-      if (options?.method === 'DELETE') return new Response(null, { status: 204 })
-      const body: unknown = JSON.parse(typeof options?.body === 'string' ? options.body : '{}')
-      if (!body || typeof body !== 'object' || !('method' in body))
-        throw new Error('Unexpected MCP')
-      if (body.method === 'notifications/initialized') return new Response(null, { status: 202 })
-      if (!('id' in body)) throw new Error('Missing JSON-RPC id')
-      let result: unknown = { protocolVersion: MCP_PROTOCOL, capabilities: { tools: {} } }
-      if (body.method === 'tools/list') {
-        result = {
-          tools: [
-            {
-              name: 'create_issue',
-              inputSchema: { type: 'object', properties: { title: { type: 'string' } } },
-            },
-          ],
-        }
-      }
-      if (body.method === 'tools/call') {
-        remoteExecutions++
-        result = { content: [{ type: 'text', text: 'Issue #42 created' }] }
-      }
-      return Response.json(
-        { jsonrpc: '2.0', id: body.id, result },
-        { headers: { 'Mcp-Session-Id': 'mcp-write-sess' } },
+      const endpoint = `https://${uuidv7()}.example.com/mcp`
+      const server = await registerMcpCatalog(management, 'writer', endpoint, Date.now())
+      const credential = await putMcpBearer(
+        management,
+        env.CREDENTIAL_KEK_V1,
+        server.serverId,
+        'tok',
       )
-    })
-
-    const discovered = await discoverMcp(
-      call,
-      env.CREDENTIAL_KEK_V1,
-      server.serverId,
-      credential.credentialId,
-    )
-    const mcpTool = discovered.tools[0]
-    if (!mcpTool) throw new Error('Missing MCP tool')
-
-    await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
-      operation: 'assign',
-      serverId: server.serverId,
-      credentialId: credential.credentialId,
-      agentId: id,
-      toolIds: [mcpTool.toolId],
-      catalogDigest: discovered.catalogDigest,
-      readOnly: false,
-    })
-
-    const savedMock = vi.mocked(fetch).getMockImplementation()
-    vi.mocked(fetch).mockImplementation(async (url, options) => {
-      const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
-      if (address === endpoint && savedMock) return savedMock(url, options)
-      return textResponse('fallback')
-    })
-
-    let firstRoundToolCount = 0
-    vi.mocked(fetch).mockImplementation(async (url, options) => {
-      const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
-      if (address === endpoint && savedMock) return savedMock(url, options)
-      firstRoundToolCount++
-      if (firstRoundToolCount === 1) {
-        return toolCallResponse({ name: mcpTool.modelName, arguments: { title: 'Fix outage' } })
+      const call = {
+        env,
+        db: management,
+        models: createAgentModels(),
+        source: 'operator' as const,
+        now: Date.now(),
       }
-      return textResponse('Awaiting MCP write approval.')
-    })
 
-    await exports.default.sendMessage(id, {
-      requestId: 'mcp-write-1',
-      content: 'Open an issue titled Fix outage.',
-    })
-    await waitForAnswer(id, 'mcp-write-1')
-    expect(remoteExecutions).toBe(0)
+      let remoteExecutions = 0
+      vi.mocked(fetch).mockImplementation(async (url, options) => {
+        const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+        if (address !== endpoint) return textResponse('unused')
+        if (options?.method === 'DELETE') return new Response(null, { status: 204 })
+        const body: unknown = JSON.parse(typeof options?.body === 'string' ? options.body : '{}')
+        if (!body || typeof body !== 'object' || !('method' in body))
+          throw new Error('Unexpected MCP')
+        if (body.method === 'notifications/initialized') return new Response(null, { status: 202 })
+        if (!('id' in body)) throw new Error('Missing JSON-RPC id')
+        let result: unknown = {
+          protocolVersion: MCP_PROTOCOL,
+          serverInfo: { name: 'fixture', version: '1' },
+          capabilities: { tools: {} },
+        }
+        if (body.method === 'tools/list') {
+          result = {
+            tools: [
+              {
+                name: 'create_issue',
+                inputSchema: { type: 'object', properties: { title: { type: 'string' } } },
+              },
+            ],
+          }
+        }
+        if (body.method === 'tools/call') {
+          remoteExecutions++
+          result = { content: [{ type: 'text', text: 'Issue #42 created' }] }
+        }
+        return Response.json(
+          { jsonrpc: '2.0', id: body.id, result },
+          { headers: { 'Mcp-Session-Id': 'mcp-write-sess' } },
+        )
+      })
 
-    await updateSettings(id, {
-      toolPolicy: { [mcpTool.modelName]: 'auto' },
-    })
+      const discovered = await discoverMcp(
+        call,
+        env.CREDENTIAL_KEK_V1,
+        server.serverId,
+        credential.credentialId,
+      )
+      const mcpTool = discovered.tools[0]
+      if (!mcpTool) throw new Error('Missing MCP tool')
 
-    let autoAttemptCalls = 0
-    vi.mocked(fetch).mockImplementation(async (url, options) => {
-      const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
-      if (address === endpoint && savedMock) return savedMock(url, options)
-      autoAttemptCalls++
-      if (autoAttemptCalls === 1) {
-        return toolCallResponse({ name: mcpTool.modelName, arguments: { title: 'Second issue' } })
-      }
-      return textResponse('Still deferred under auto mode.')
-    })
-    await exports.default.sendMessage(id, {
-      requestId: 'mcp-write-auto',
-      content: 'Open Second issue.',
-    })
-    await waitForAnswer(id, 'mcp-write-auto')
-    expect(remoteExecutions).toBe(0)
-    expect(await exports.default.deferredCalls(id)).toHaveLength(2)
+      await manageMcp(call, env.CREDENTIAL_KEK_V1, '', {
+        operation: 'assign',
+        serverId: server.serverId,
+        credentialId: credential.credentialId,
+        agentId: id,
+        toolIds: [mcpTool.toolId],
+        catalogDigest: discovered.catalogDigest,
+        readOnly: false,
+      })
 
-    const deferred = (await exports.default.deferredCalls(id)).find((item) =>
-      item.argumentsJson.includes('Fix outage'),
-    )
-    if (!deferred) throw new Error('Expected MCP approval')
+      const savedMock = vi.mocked(fetch).getMockImplementation()
+      vi.mocked(fetch).mockImplementation(async (url, options) => {
+        const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+        if (address === endpoint && savedMock) return savedMock(url, options)
+        return textResponse('fallback')
+      })
 
-    await exports.default.resolveDeferredCall(id, {
-      approvalId: deferred.approvalId,
-      decision: 'approve',
-    })
+      let firstRoundToolCount = 0
+      vi.mocked(fetch).mockImplementation(async (url, options) => {
+        const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+        if (address === endpoint && savedMock) return savedMock(url, options)
+        firstRoundToolCount++
+        if (firstRoundToolCount === 1) {
+          return toolCallResponse({ name: mcpTool.modelName, arguments: { title: 'Fix outage' } })
+        }
+        return textResponse('Awaiting MCP write approval.')
+      })
 
-    let secondRoundModelCalls = 0
-    let observedMcpOutput = ''
-    vi.mocked(fetch).mockImplementation(async (url, options) => {
-      const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
-      if (address === endpoint && savedMock) return savedMock(url, options)
-      secondRoundModelCalls++
-      if (secondRoundModelCalls === 1) {
-        return toolCallResponse({ name: mcpTool.modelName, arguments: { title: 'Fix outage' } })
-      }
-      observedMcpOutput = requestBody(options)
-      return textResponse('Issue created via MCP.')
-    })
+      await exports.default.sendMessage(id, {
+        requestId: 'mcp-write-1',
+        content: 'Open an issue titled Fix outage.',
+      })
+      await waitForAnswer(id, 'mcp-write-1')
+      expect(remoteExecutions).toBe(0)
 
-    await wakeInbox(id)
-    await waitForAssistantText(id, 'Issue created via MCP.')
-    expect(remoteExecutions).toBe(1)
-    expect(observedMcpOutput).toContain('Issue #42 created')
-  })
+      await updateSettings(id, {
+        toolPolicy: { [mcpTool.modelName]: 'auto' },
+      })
+
+      let autoAttemptCalls = 0
+      vi.mocked(fetch).mockImplementation(async (url, options) => {
+        const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+        if (address === endpoint && savedMock) return savedMock(url, options)
+        autoAttemptCalls++
+        if (autoAttemptCalls === 1) {
+          return toolCallResponse({ name: mcpTool.modelName, arguments: { title: 'Second issue' } })
+        }
+        return textResponse('Still deferred under auto mode.')
+      })
+      await exports.default.sendMessage(id, {
+        requestId: 'mcp-write-auto',
+        content: 'Open Second issue.',
+      })
+      await waitForAnswer(id, 'mcp-write-auto')
+      expect(remoteExecutions).toBe(0)
+      expect(await exports.default.deferredCalls(id)).toHaveLength(2)
+
+      const deferred = (await exports.default.deferredCalls(id)).find((item) =>
+        item.argumentsJson.includes('Fix outage'),
+      )
+      if (!deferred) throw new Error('Expected MCP approval')
+
+      using guard = vi.spyOn(catalog, 'guardMcpSelection')
+      if (disabled) guard.mockRejectedValue(new Error('mcp_tool_disabled'))
+      await exports.default.resolveDeferredCall(id, {
+        approvalId: deferred.approvalId,
+        decision: 'approve',
+      })
+
+      let secondRoundModelCalls = 0
+      let observedMcpOutput = ''
+      vi.mocked(fetch).mockImplementation(async (url, options) => {
+        const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+        if (address === endpoint && savedMock) return savedMock(url, options)
+        secondRoundModelCalls++
+        if (secondRoundModelCalls === 1) {
+          return toolCallResponse({ name: mcpTool.modelName, arguments: { title: 'Fix outage' } })
+        }
+        observedMcpOutput = requestBody(options)
+        return textResponse('Issue created via MCP.')
+      })
+
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Issue created via MCP.')
+      expect(remoteExecutions).toBe(disabled ? 0 : 1)
+      expect(observedMcpOutput).toContain(disabled ? 'mcp_tool_disabled' : 'Issue #42 created')
+      await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+        const local = await openLocalDb(state.storage)
+        expect(getDeferredCall(local, deferred.approvalId, Date.now())?.state).toBe(
+          disabled ? 'approved' : 'consumed',
+        )
+      })
+    },
+  )
 
   it('separates deferred approvals by arguments for the same sourceTask and reads consumption expiry inside serialize', async () => {
     const agentId = await newAgentId()
@@ -1006,7 +1027,7 @@ describe('tool permissions and deferred approvals', () => {
         {
           name: 'create_artifact',
           description: 'Create artifact',
-          parameters: Type.Object({ filename: Type.String() }),
+          parameters: obj({ filename: str() }, { open: true }),
           execute: async () => {
             executed++
             return { output: [{ type: 'text', text: 'ok' }] }
@@ -1022,7 +1043,7 @@ describe('tool permissions and deferred approvals', () => {
         {
           name: 'create_artifact',
           description: 'Create artifact',
-          parameters: Type.Object({ filename: Type.String() }),
+          parameters: obj({ filename: str() }, { open: true }),
           execute: async () => {
             executed++
             return { output: [{ type: 'text', text: 'ok' }] }
@@ -1046,7 +1067,7 @@ describe('tool permissions and deferred approvals', () => {
           defineTool({
             name: 'perm_probe',
             description: 'Invoke permission wrapper with a real ToolExecutionApi',
-            parameters: Type.Object({}),
+            parameters: obj({}, { open: true }),
             execute: async (_args, api, context) => {
               const first = await wrapped.execute({ filename: 'first.txt' }, api, context)
               const second = await wrapped.execute({ filename: 'second.txt' }, api, context)
@@ -1125,7 +1146,7 @@ describe('tool permissions and deferred approvals', () => {
       const tool = {
         name: 'create_agent',
         description: 'Create an agent',
-        parameters: Type.Object({ displayName: Type.String() }),
+        parameters: obj({ displayName: str() }, { open: true }),
         execute: async () => {
           executed++
           return { output: [{ type: 'text' as const, text: '{"agentId":"created"}' }] }
@@ -1153,7 +1174,7 @@ describe('tool permissions and deferred approvals', () => {
           defineTool({
             name: 'perm_probe',
             description: 'Invoke permission wrapper with a real ToolExecutionApi',
-            parameters: Type.Object({}),
+            parameters: obj({}, { open: true }),
             execute: async (_args, api, context) => {
               const again = await replayed.execute({ displayName: 'Helper' }, api, context)
               const other = await fresh.execute({ displayName: 'Helper' }, api, context)
@@ -1232,7 +1253,7 @@ describe('tool permissions and deferred approvals', () => {
           defineTool({
             name: 'probe_outbox',
             description: 'Exercise outbox replay',
-            parameters: Type.Object({}),
+            parameters: obj({}, { open: true }),
             execute: async (_, api, ctx) => {
               const attempt = async (summary: string) => {
                 const { output } = await wrapped.execute({ summary }, api, ctx)
@@ -1333,7 +1354,7 @@ describe('tool permissions and deferred approvals', () => {
           {
             name,
             description: 'Mutation',
-            parameters: Type.Object({}),
+            parameters: obj({}, { open: true }),
             execute: async () => {
               calls++
               return { output: [{ type: 'text' as const, text: '{"executed":true}' }] }
@@ -1356,7 +1377,7 @@ describe('tool permissions and deferred approvals', () => {
             defineTool({
               name: 'replay_probe',
               description: 'Replay a durable tool task',
-              parameters: Type.Object({}),
+              parameters: obj({}, { open: true }),
               execute: async (_, api, context) => {
                 if (!seeded) {
                   seeded = true
@@ -1478,7 +1499,11 @@ describe('tool permissions and deferred approvals', () => {
         throw new Error('Unexpected MCP')
       if (body.method === 'notifications/initialized') return new Response(null, { status: 202 })
       if (!('id' in body)) throw new Error('Missing JSON-RPC id')
-      let result: unknown = { protocolVersion: MCP_PROTOCOL, capabilities: { tools: {} } }
+      let result: unknown = {
+        protocolVersion: MCP_PROTOCOL,
+        serverInfo: { name: 'fixture', version: '1' },
+        capabilities: { tools: {} },
+      }
       if (body.method === 'tools/list') {
         result = {
           tools: [

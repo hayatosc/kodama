@@ -4,6 +4,7 @@ import type { ManagementCall } from '../../control-plane/workflows/agents.servic
 import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { MCP_TOOL_LIMIT } from '../../protocol.ts'
 import { mcpUiOrigin } from '../authorization/oauth-http.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
 import { putMcpBearer } from '../authorization/vault.service.ts'
@@ -67,7 +68,7 @@ const requestSchema = v.variant('operation', [
     serverId: id,
     credentialId: id,
     agentId: id,
-    toolIds: v.pipe(v.array(id), v.minLength(1), v.maxLength(100)),
+    toolIds: v.pipe(v.array(id), v.minLength(1), v.maxLength(MCP_TOOL_LIMIT)),
     catalogDigest: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u)),
     readOnly: v.optional(v.boolean(), true),
   }),
@@ -78,7 +79,7 @@ const requestSchema = v.variant('operation', [
     credentialId: v.optional(id),
     transactionId: v.optional(id),
     discover: v.optional(v.boolean()),
-    toolIds: v.optional(v.pipe(v.array(id), v.maxLength(100))),
+    toolIds: v.optional(v.pipe(v.array(id), v.maxLength(MCP_TOOL_LIMIT))),
     readOnly: v.optional(v.boolean()),
     optIn: v.optional(v.boolean()),
   }),

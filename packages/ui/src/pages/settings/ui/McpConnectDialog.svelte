@@ -18,8 +18,7 @@
     type McpServerCredential,
     type McpSetup,
   } from '#shared/lib/mcp.js'
-  import { Badge } from '#shared/ui/badge/index.js'
-  import { Button, buttonVariants } from '#shared/ui/button/index.js'
+  import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -40,6 +39,7 @@
   } from '../api/settings.remote.js'
   import { CREDENTIAL_STATUS_WORDS } from '../model/admin.js'
   import { toastMcpFailure } from '../model/feedback.js'
+  import { launchMcpAuthorization } from '../model/mcp-authorization.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpServerIcon from './McpServerIcon.svelte'
 
@@ -73,7 +73,6 @@
   let starting = $state(false)
   let canceling = $state(false)
   let syncing = $state(false)
-  let waitingForCallback = $state(false)
   let syncRetryNeeded = $state(false)
   let syncRetryCredentialId: string | undefined = $state()
   let syncRetryTransactionId: string | undefined = $state()
@@ -133,7 +132,6 @@
     starting = false
     canceling = false
     syncing = false
-    waitingForCallback = false
     syncRetryNeeded = false
     syncRetryCredentialId = undefined
     syncRetryTransactionId = undefined
@@ -177,7 +175,6 @@
         const leftoverPending = pending
         if (leftoverPending) {
           pending = undefined
-          waitingForCallback = false
           void cancelMcpOAuth({
             authorizationUrl: leftoverPending.authorizationUrl,
             issuer: leftoverPending.consent.issuer,
@@ -218,7 +215,6 @@
         if (pending?.transactionId !== currentPending.transactionId) return
         oauthAttempt += 1
         pending = undefined
-        waitingForCallback = false
         startError = '認可セッションの有効期限が切れました。もう一度 OAuth 接続を開始してください。'
       }, delay)
       return () => clearTimeout(timer)
@@ -238,7 +234,6 @@
     oauthAttempt += 1
     const attempt = oauthAttempt
     pending = undefined
-    waitingForCallback = false
     starting = true
     startError = undefined
     syncRetryNeeded = false
@@ -272,7 +267,7 @@
         return
       }
       pending = started
-      waitingForCallback = false
+      launchMcpAuthorization(started.authorizationUrl)
     } catch (error) {
       if (!isCurrentSession(session, targetServerId, attempt)) return
       startError = mcpFailureWords(reasonOf(error))
@@ -321,20 +316,6 @@
     } finally {
       if (session === dialogSession) creating = false
     }
-  }
-
-  function handleLaunchLink(event: MouseEvent): void {
-    if (!pending) return
-    const width = 560
-    const height = 720
-    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2))
-    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2))
-    const features = `popup=yes,width=${width},height=${height},left=${left},top=${top}`
-    // `noopener,noreferrer` makes window.open return null even on success, so popup blocking
-    // cannot be probed reliably; we keep an explicit same-flow new-tab link while waiting.
-    event.preventDefault()
-    window.open(pending.authorizationUrl, 'kodama_mcp_oauth', `${features},noopener,noreferrer`)
-    waitingForCallback = true
   }
 
   async function finalizeServerSync(
@@ -432,7 +413,6 @@
     const attempt = oauthAttempt
 
     pending = undefined
-    waitingForCallback = false
 
     if (message.outcome === 'completed') {
       await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
@@ -881,55 +861,16 @@
           >
         {/each}
       {:else if pending}
-        <div class="flex flex-col gap-3 rounded-lg border bg-muted/40 p-4 text-sm">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="font-semibold">認可内容の確認</h3>
-            <Badge variant={waitingForCallback ? 'running' : 'neutral'}>
-              {waitingForCallback ? 'ポップアップで認可待ち' : '開始前'}
-            </Badge>
-          </div>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
-            <dt class="text-muted-foreground">認可サーバー</dt>
-            <dd class="mono-xs break-all">{pending.consent.issuer}</dd>
-            {#if pending.consent.resource !== activeServer.endpoint}
-              <dt class="text-muted-foreground">接続先リソース</dt>
-              <dd class="mono-xs break-all">{pending.consent.resource}</dd>
-            {/if}
-            {#if pending.consent.scope}
-              <dt class="text-muted-foreground">要求スコープ</dt>
-              <dd class="mono-xs break-all">{pending.consent.scope}</dd>
-            {/if}
-          </dl>
-
-          {#if waitingForCallback}
-            <p class="text-xs text-muted-foreground">
-              ポップアップが開かない場合は、右側の「新しいタブで開く」から認可画面を開いてください。
-            </p>
-          {/if}
-
+        <div class="flex flex-col gap-3 text-sm">
+          <p role="status" class="text-muted-foreground">連携先での認可を待っています。</p>
           <div class="flex flex-wrap items-center gap-2 pt-1">
-            <!-- eslint-disable svelte/no-navigation-without-resolve -->
-            <a
-              href={pending.authorizationUrl}
-              target="_blank"
-              rel="external noopener noreferrer"
-              class={buttonVariants()}
-              onclick={handleLaunchLink}
+            <Button
+              type="button"
+              variant="secondary"
+              onclick={() => pending && launchMcpAuthorization(pending.authorizationUrl)}
+              >連携先をもう一度開く</Button
             >
-              {waitingForCallback ? '認可ページをもう一度開く' : '認可サーバーへ進む'}
-            </a>
-            {#if waitingForCallback}
-              <a
-                href={pending.authorizationUrl}
-                target="_blank"
-                rel="external noopener noreferrer"
-                class={buttonVariants({ variant: 'secondary' })}
-              >
-                新しいタブで開く
-              </a>
-            {/if}
-            <!-- eslint-enable svelte/no-navigation-without-resolve -->
-            {#if waitingForCallback && !requestId}
+            {#if !requestId}
               <Button
                 type="button"
                 variant="secondary"

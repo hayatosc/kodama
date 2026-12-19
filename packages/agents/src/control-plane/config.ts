@@ -5,6 +5,7 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 import type { Models } from '@earendil-works/pi-ai'
 import type { AgentEnv } from '../env.ts'
+import { MCP_TOOL_LIMIT } from '../protocol.ts'
 import type { AgentConfig, AgentPermissions, AgentSettings, MemoryPolicy } from '../protocol.ts'
 import { UUID_PATTERN } from '../lib/uuid.ts'
 import { agentTools, isRegisteredTool, resolveTools } from '../tools/index.ts'
@@ -90,6 +91,7 @@ function storedSettingsSchema() {
   return v.pipe(
     v.strictObject(
       {
+        disabledMcpServerIds: v.optional(v.array(credentialId)),
         mcp: v.optional(
           v.pipe(
             v.array(
@@ -103,7 +105,7 @@ function storedSettingsSchema() {
                 readOnly: v.optional(v.boolean()),
               }),
             ),
-            v.maxLength(100),
+            v.maxLength(MCP_TOOL_LIMIT),
           ),
         ),
         schemaVersion: v.literal(SETTINGS_SCHEMA_VERSION, 'schemaVersion must be 1'),
@@ -165,6 +167,11 @@ function storedSettingsSchema() {
     v.check((settings) => {
       const names = settings.mcp?.map((tool) => tool.modelName) ?? []
       return (
+        !settings.mcp?.some(
+          (entry) =>
+            settings.disabledMcpServerIds?.includes(entry.serverId) &&
+            settings.tools.includes(entry.modelName),
+        ) &&
         new Set(names).size === names.length &&
         new Set(settings.mcp?.map((tool) => tool.toolId)).size === (settings.mcp?.length ?? 0) &&
         settings.tools.every((name) => isRegisteredTool(name) || names.includes(name))

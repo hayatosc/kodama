@@ -19,6 +19,7 @@ import {
   sidebarRows,
   streamKeyOf,
   streamOpenDuration,
+  refreshMcpLabels,
   toolRows,
 } from './connect.js'
 import type { AgentCatalog, AgentSettings, AgentSummary } from '@kodama/agents/protocol'
@@ -197,7 +198,7 @@ describe('settings', () => {
     expect(applyEdit(withMcp, { ...edit, tools: off }).tools).toEqual(['mcp_linear_search'])
   })
 
-  it('displays assigned MCP selections without changing their membership or policy on save', () => {
+  it('toggles each MCP server without exposing model names or changing approval policies', () => {
     const selected = {
       serverId: 's',
       serverRevision: 1,
@@ -208,29 +209,48 @@ describe('settings', () => {
     }
     const base = {
       ...settings,
-      mcp: [selected, { ...selected, toolId: 'off', modelName: 'mcp_off' }],
-      tools: [...settings.tools, 'mcp_search'],
+      mcp: [
+        selected,
+        { ...selected, toolId: 'write', modelName: 'mcp_write' },
+        { ...selected, serverId: 'b', toolId: 'other', modelName: 'mcp_other' },
+      ],
+      tools: [...settings.tools, 'mcp_search', 'mcp_write', 'mcp_other'],
       toolPolicy: { ...settings.toolPolicy, mcp_search: 'ask' as const },
     }
-    const rows = toolRows(catalog, base)
-    expect(rows.slice(-2)).toMatchObject([
-      { name: 'mcp_search', enabled: true, policy: 'ask', external: true, locked: true },
-      { name: 'mcp_off', enabled: false, policy: 'allow', external: true, locked: true },
+    const servers = [
+      { serverId: 's', name: 'GitHub' },
+      { serverId: 'b', name: 'Notion' },
+    ]
+    const rows = toolRows(catalog, base, servers)
+    const draft = rows.map((row) =>
+      row.description === 'GitHub' ? { ...row, enabled: false } : row,
+    )
+    const renamed = refreshMcpLabels(draft, [{ serverId: 's', name: 'Renamed' }])
+    expect(renamed.filter((row) => row.external)).toMatchObject([
+      { description: 'Renamed', enabled: false },
+      { description: 'Notion', enabled: true },
+    ])
+    expect(rows.filter((row) => row.external)).toMatchObject([
+      { description: 'GitHub', enabled: true },
+      { description: 'Notion', enabled: true },
     ])
     const next = applyEdit(
       base,
       editOf(
         base,
-        rows.map((tool) =>
-          tool.external ? { ...tool, enabled: !tool.enabled, locked: false, policy: 'deny' } : tool,
-        ),
+        rows.map((row) => (row.description === 'GitHub' ? { ...row, enabled: false } : row)),
       ),
     )
     expect(next.mcp).toEqual(base.mcp)
-    expect(next.tools).toContain('mcp_search')
-    expect(next.tools).not.toContain('mcp_off')
-    expect(next.toolPolicy?.['mcp_search']).toBe('ask')
-    expect(next.toolPolicy?.['mcp_off']).toBeUndefined()
+    expect(next.tools).toEqual([...settings.tools, 'mcp_other'])
+    expect(next.disabledMcpServerIds).toEqual(['s'])
+    expect(next.toolPolicy).toEqual(base.toolPolicy)
+    expect(
+      toolRows(catalog, next, servers).find((row) => row.description === 'GitHub')?.enabled,
+    ).toBe(false)
+    const restored = applyEdit(next, editOf(next, rows))
+    expect(restored.tools.toSorted()).toEqual(base.tools.toSorted())
+    expect(restored.toolPolicy).toEqual(base.toolPolicy)
   })
 
   it('keeps a model draft on newly assigned rows and does not restore a removed MCP policy', () => {
@@ -253,14 +273,20 @@ describe('settings', () => {
       mcp: [{ ...selection, modelName: 'new' }],
       toolPolicy: { new: 'deny' as const, web_fetch: 'deny' as const },
     }
-    const draft = { provider: 'xai', modelId: 'grok-4.3', tools: toolRows(catalog, original) }
-    const rebased = rebaseEdit({ ...original.model, tools: toolRows(catalog, original) }, draft, {
+    const servers = [{ serverId: 's', name: 'GitHub' }]
+    const rows = toolRows(catalog, original, servers)
+    const draft = {
+      provider: 'xai',
+      modelId: 'grok-4.3',
+      tools: rows.map((row) => (row.external ? { ...row, enabled: false } : row)),
+    }
+    const rebased = rebaseEdit({ ...original.model, tools: rows }, draft, {
       ...latest.model,
-      tools: toolRows(catalog, latest),
+      tools: toolRows(catalog, latest, servers),
     })
     expect(applyEdit(latest, rebased).toolPolicy?.['web_fetch']).toBe('deny')
     expect(rebased.tools.filter((row) => row.external)).toMatchObject([
-      { name: 'new', enabled: false, policy: 'deny' },
+      { description: 'GitHub', enabled: false },
     ])
     expect(applyEdit(latest, rebased).model).toMatchObject({ provider: 'xai', modelId: 'grok-4.3' })
     expect(applyEdit(latest, rebased).toolPolicy).not.toHaveProperty('old')

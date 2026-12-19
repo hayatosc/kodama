@@ -1,4 +1,4 @@
-import { Type } from 'typebox'
+import { arr, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
@@ -22,14 +22,15 @@ export function createOutboxTool(send?: OutboxSend) {
     description:
       'Send an explicit alert or deliverable summary to the operator inbox. Only call when there is something actionable or requested to report; otherwise finish the run silently without calling this tool. Consecutive normal alerts within 60 seconds are paced and coalesced; use urgency: "immediate" only for time-critical alerts.',
     replay: 'safe',
-    parameters: Type.Object({
-      summary: Type.String({ minLength: 1, maxLength: 2048 }),
-      details: Type.Optional(Type.String({ minLength: 1, maxLength: 16384 })),
-      artifactIds: Type.Optional(
-        Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 16 }),
-      ),
-      urgency: Type.Optional(Type.Union([Type.Literal('normal'), Type.Literal('immediate')])),
-    }),
+    parameters: obj(
+      {
+        summary: str({ minLength: 1, maxLength: 2048 }),
+        details: opt(str({ minLength: 1, maxLength: 16384 })),
+        artifactIds: opt(arr(str({ minLength: 1, maxLength: 128 }), { maxItems: 16 })),
+        urgency: opt(oneOf(['normal', 'immediate'])),
+      },
+      { open: true },
+    ),
     execute: async (args, api, context) => {
       if (!send) throw new Error('Outbox is unavailable in this runtime')
       return { output: [{ type: 'text' as const, text: await send(args, api, context) }] }

@@ -78,6 +78,8 @@ export type AgentSendEvent =
 
 export type { AgentEvent } from '@earendil-works/pi-durable'
 
+export const MCP_TOOL_LIMIT = 256
+
 export interface McpToolSelection {
   serverId: string
   serverRevision: number
@@ -107,6 +109,7 @@ export interface AgentSettings extends AgentConfig {
   schemaVersion: 1
   description?: string
   labels?: string[]
+  disabledMcpServerIds?: string[]
   memoryPolicy: MemoryPolicy
   toolPolicy?: Record<string, 'allow' | 'ask' | 'auto' | 'deny'>
 }

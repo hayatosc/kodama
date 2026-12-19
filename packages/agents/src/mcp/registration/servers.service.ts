@@ -6,6 +6,7 @@ import type { ManagementCall } from '../../control-plane/workflows/agents.servic
 import { insertCredentialGrantIgnoreStatement } from '../../credentials/grants.repository.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
+import { MCP_TOOL_LIMIT } from '../../protocol.ts'
 import type { ApplyResult } from '../../protocol.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
 import { mcpToken } from '../authorization/vault.service.ts'
@@ -282,7 +283,7 @@ export async function assignMcp(
   if (
     typeof readOnly !== 'boolean' ||
     input.toolIds.length === 0 ||
-    input.toolIds.length > 100 ||
+    input.toolIds.length > MCP_TOOL_LIMIT ||
     new Set(input.toolIds).size !== input.toolIds.length
   )
     throw new TypeError('mcp_selection_invalid')
@@ -337,7 +338,9 @@ export async function assignMcp(
     mcp: [...(settings.mcp ?? []).filter((tool) => tool.serverId !== server.serverId), ...selected],
     tools: [
       ...settings.tools.filter((name) => !oldNames.has(name)),
-      ...selected.map((tool) => tool.modelName),
+      ...(settings.disabledMcpServerIds?.includes(server.serverId)
+        ? []
+        : selected.map((tool) => tool.modelName)),
     ],
     toolPolicy: Object.keys(nextToolPolicy).length > 0 ? nextToolPolicy : undefined,
   })

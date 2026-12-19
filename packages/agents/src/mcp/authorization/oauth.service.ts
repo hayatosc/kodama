@@ -1,3 +1,4 @@
+import { prepareAuthorizationCodeRequest, startAuthorization } from '@modelcontextprotocol/client'
 import * as v from 'valibot'
 import { auditStatement } from '../../control-plane/audit.service.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
@@ -321,7 +322,22 @@ export async function prepareMcpOAuth(
   if (current.revision !== server.revision) throw new Error('mcp_auth_binding_changed')
   const transactionId = uuidv7(now)
   const state = randomSecret()
-  const verifier = randomSecret()
+  const { authorizationUrl: authorization, codeVerifier: verifier } = await startAuthorization(
+    metadata.issuer,
+    {
+      metadata,
+      clientInformation: { client_id: client.clientId },
+      redirectUrl: redirectUri,
+      skipOfflineAccessConsentPrompt: true,
+      scope,
+      state,
+      resource: discovered.resource,
+    },
+  )
+  if (!scope) {
+    if (requestedScope === undefined) authorization.searchParams.delete('scope')
+    else authorization.searchParams.set('scope', '')
+  }
   const envelope = await mcpSecretInsert(
     db,
     kek,
@@ -371,19 +387,6 @@ export async function prepareMcpOAuth(
       detail: { transactionId, revision: server.revision },
     }),
   ])
-  const authorization = new URL(metadata.authorization_endpoint)
-  const parameters = {
-    response_type: 'code',
-    client_id: client.clientId,
-    redirect_uri: redirectUri,
-    resource: discovered.resource,
-    scope,
-    state,
-    code_challenge: await digest(verifier),
-    code_challenge_method: 'S256',
-  }
-  for (const [key, value] of Object.entries(parameters)) authorization.searchParams.set(key, value)
-  if (!scope && requestedScope === undefined) authorization.searchParams.delete('scope')
   return {
     transactionId,
     authorizationUrl: authorization.href,
@@ -469,11 +472,10 @@ export async function completeMcpOAuth(
       binding.client,
       secret,
       {
-        grant_type: 'authorization_code',
-        code: input.code,
-        redirect_uri: binding.client.redirectUri,
+        ...Object.fromEntries(
+          prepareAuthorizationCodeRequest(input.code, verifier.secret, binding.client.redirectUri),
+        ),
         resource: binding.resource,
-        code_verifier: verifier.secret,
       },
       AbortSignal.timeout(10_000),
       transaction.expiresAt,

@@ -94,9 +94,7 @@
   const policy = $derived(confirmation(tools))
   const remember = $derived(tools.find((item) => item.name === 'remember'))
   const registration = $derived(tools.find((item) => item.name === 'mcp_registration'))
-  const assignments = $derived(
-    tools.filter((item) => item.external && item.enabled && item.policy !== 'deny'),
-  )
+  const assignments = $derived(tools.filter((item) => item.external))
 </script>
 
 <svelte:element
@@ -314,9 +312,9 @@
         <section class="border-t pt-3" aria-labelledby={`${id}-mcp`}>
           <h3 class="px-1 text-xs text-muted-foreground" id={`${id}-mcp`}>外部連携（MCP）</h3>
           {#if registration}{@render separateSetting(registration, 'チャットからの登録')}{/if}
-          {#if assignments.length}<p class="px-1 text-xs text-muted-foreground">
-              割り当て済み：{assignments.length} 件
-            </p>{/if}
+          {#each assignments as server (server.name)}
+            {@render separateSetting(server, server.description)}
+          {/each}
         </section>
       {/if}
     </Tabs.Content>
@@ -325,7 +323,7 @@
 
 {#snippet separateSetting(tool: AgentTool, label: string)}
   <div class="flex min-h-11 items-center justify-between gap-2 px-1 text-sm">
-    {label}
+    <span class="min-w-0 wrap-anywhere">{label}</span>
     <Switch
       aria-label={label}
       disabled={blocked}

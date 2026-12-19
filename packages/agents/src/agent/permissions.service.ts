@@ -6,7 +6,7 @@ import type { Context } from '@earendil-works/chord/context'
 import type { currentRunProvenance } from './runtime/inputs.ts'
 import { approvalNotice, steeredApprovals, type MutationResume } from './approval-resume.ts'
 import type { JsonValue } from '@earendil-works/chord'
-import type { TSchema } from 'typebox'
+import type { Schema } from '@earendil-works/pi-schema'
 import type { RecordChat } from './local-db/chat.repository.ts'
 import type { SubmissionId, ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
@@ -179,7 +179,7 @@ export function assertExecutionPermission(
     throw new Error('approval_required')
 }
 
-export function wrapToolWithPermissions<TParameters extends TSchema, TDetails extends JsonValue>(
+export function wrapToolWithPermissions<TParameters extends Schema, TDetails extends JsonValue>(
   tool: ToolRegistration<TParameters, TDetails>,
   deps: PermissionDeps,
 ): ToolRegistration<TParameters, TDetails> {
@@ -303,8 +303,9 @@ export function wrapToolWithPermissions<TParameters extends TSchema, TDetails ex
                 inputEntries,
                 archivedEntry: deps.archivedEntry,
               })
-            mutationApprovals.set(api, consume)
-          } else consume()
+          }
+          if (scoped || deps.toolDigest) mutationApprovals.set(api, consume)
+          else consume()
           return { kind: 'approved' as const, agentPermissions: match.agentPermissions }
         }
         const row = createDeferredCall(
