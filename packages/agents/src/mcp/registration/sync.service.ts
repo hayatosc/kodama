@@ -6,7 +6,7 @@
  * @module
  */
 import * as v from 'valibot'
-import { auditStatement } from '../../control-plane/audit.service.ts'
+import { auditByOpId, auditStatement } from '../../control-plane/audit.service.ts'
 import { parseStoredSettings } from '../../control-plane/config.ts'
 import { listRegistryAgents } from '../../control-plane/registry.repository.ts'
 import { findSettingJson, upsertSetting } from '../../control-plane/settings.repository.ts'
@@ -28,7 +28,7 @@ import {
 } from './catalog.repository.ts'
 import { listMcpCatalog, mcpCatalogTools, mcpServer } from './catalog.service.ts'
 import { isReadOnlyMcpTool } from './definitions.ts'
-import { assignMcp, discoverMcp, unassignMcp } from './servers.service.ts'
+import { assignMcp, creationAssignmentId, discoverMcp, unassignMcp } from './servers.service.ts'
 import type { McpSyncPolicyFence } from './servers.service.ts'
 
 const syncToolIdsSchema = v.array(v.pipe(v.string(), v.uuid()))
@@ -676,7 +676,7 @@ export async function syncSyncedMcpServersToAgent(
   call: ManagementCall,
   kek: string,
   agentId: string,
-  approval?: { servers: readonly ApprovedMcpServer[]; attached: string[]; inspectOnly?: boolean },
+  approval?: { servers: readonly ApprovedMcpServer[]; attached: string[] },
 ): Promise<boolean> {
   const expected = new Map<string, Parameters<typeof selectionMatches>[1]>()
   let changed = false
@@ -753,8 +753,16 @@ export async function syncSyncedMcpServersToAgent(
           if (!credentialId) break
 
           const selection = { serverRevision: current.revision, credentialId, toolIds, policy }
-          if (approval) expected.set(current.serverId, selection)
-          if (approval?.inspectOnly) break
+          if (approval) {
+            expected.set(current.serverId, selection)
+            // Only version one and versions atomically marked by this creation pass can be extended.
+            if (
+              agent.currentVersion !== 1 &&
+              !(await auditByOpId(call.db, creationAssignmentId(agentId, agent.currentVersion)))
+            )
+              break
+            fence.creationVersion = agent.currentVersion
+          }
           if (selectionMatches(currentEntries, selection)) {
             if (agent.appliedVersion < agent.currentVersion) {
               const apply = await pushDesired(call, agentId).catch(() => undefined)

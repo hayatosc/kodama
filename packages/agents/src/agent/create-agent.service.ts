@@ -193,7 +193,6 @@ export async function createAgentFromChat(
     await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, created.agentId, {
       servers: plan.synced,
       attached,
-      inspectOnly: plan.committed && created.desiredVersion > 1,
     })
   }
   return JSON.stringify({

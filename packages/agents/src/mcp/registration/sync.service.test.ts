@@ -26,6 +26,7 @@ import {
 import { MCP_PROTOCOL } from '../connection/transport.ts'
 import { guardMcpSelection, mcpServer } from './catalog.service.ts'
 import { manageMcp } from './operations.service.ts'
+import * as assignments from './servers.service.ts'
 import * as fleet from './sync.service.ts'
 import { syncSyncedMcpServersToAgent } from './sync.service.ts'
 
@@ -474,7 +475,7 @@ describe('durable MCP sync policy', () => {
   it('reports both approved attachments when the second push applies the first failed push', async () => {
     stubMcpServer([{ name: 'ping', inputSchema: { type: 'object' } }])
     const svc = agentService()
-    const servers = []
+    const servers: fleet.ApprovedMcpServer[] = []
     for (const name of ['First', 'Second']) {
       const { serverId } = v.parse(
         ServerIdSchema,
@@ -489,10 +490,6 @@ describe('durable MCP sync policy', () => {
       await svc.mcpManage({ operation: 'sync', serverId, discover: true, optIn: true })
       servers.push(await mcpServer(management, serverId))
     }
-    const agent = await svc.createAgent({ requestId: uuidv7(), displayName: 'Final snapshot' })
-    for (const { serverId } of servers)
-      await svc.mcpManage({ operation: 'unassign', serverId, agentId: agent.agentId })
-    using push = vi.spyOn(workflows, 'pushDesired').mockRejectedValueOnce(new Error('offline'))
     const call = {
       env,
       db: management,
@@ -500,13 +497,39 @@ describe('durable MCP sync policy', () => {
       source: 'system' as const,
       now: Date.now(),
     }
-    const attached: string[] = []
-    await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, agent.agentId, {
-      servers,
-      attached,
-    })
+    const create = () =>
+      workflows.createAgent(call, { requestId: uuidv7(), displayName: 'Final snapshot' })
+    const agent = await create()
+    const partial = await create()
+    const edited = await create()
+    const sync = async (agentId: string, approved = servers) => {
+      const attached: string[] = []
+      await syncSyncedMcpServersToAgent(call, env.CREDENTIAL_KEK_V1, agentId, {
+        servers: approved,
+        attached,
+      })
+      return attached.sort()
+    }
+    const ids = servers.map((s) => s.serverId).sort()
+    using push = vi.spyOn(workflows, 'pushDesired').mockRejectedValueOnce(new Error('offline'))
+    expect(await sync(agent.agentId)).toEqual(ids)
     expect(push).toHaveBeenCalledTimes(2)
-    expect(attached.sort()).toEqual(servers.map((server) => server.serverId).sort())
+    push.mockRejectedValueOnce(new Error('offline'))
+    expect(await sync(partial.agentId, servers.slice(0, 1))).toEqual([])
+    expect(await sync(partial.agentId)).toEqual(ids)
+    await svc.mcpManage({ operation: 'unassign', serverId: ids[0], agentId: agent.agentId })
+    expect(await sync(agent.agentId)).toEqual(ids.slice(1))
+
+    const assign = assignments.assignMcp
+    using race = vi
+      .spyOn(assignments, 'assignMcp')
+      .mockImplementationOnce(async (ctx, kek, input, intent, fence) => {
+        await assign({ ...ctx, source: 'system' }, kek, { ...input, readOnly: true })
+        return assign(ctx, kek, input, intent, fence)
+      })
+    await sync(edited.agentId)
+    expect(race).toHaveBeenCalledOnce()
+    expect((await findAgentById(management, edited.agentId))?.currentVersion).toBe(2)
   })
 
   it('reports failedAgents when an enabled opted-in server has no active credential', async () => {
