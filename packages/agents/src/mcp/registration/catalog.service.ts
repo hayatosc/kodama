@@ -161,7 +161,7 @@ export async function guardMcpSelection(
     pinned.serverRevision !== selected.serverRevision ||
     pinned.credentialId !== selected.credentialId ||
     pinned.digest !== selected.digest ||
-    (pinned.readOnly === false && selected.readOnly !== false) ||
+    (pinned.readOnly === false) !== (selected.readOnly === false) ||
     !desiredSettings.tools.includes(selected.modelName) ||
     desiredSettings.toolPolicy?.[selected.modelName] === 'deny'
   )
