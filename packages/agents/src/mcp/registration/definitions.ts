@@ -1,4 +1,4 @@
-import { Check } from 'typebox/schema'
+import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/client/validators/cf-worker'
 import { isRecord } from '../../lib/record.ts'
 import { array, record } from '../../tools/web/stream.ts'
 
@@ -154,8 +154,10 @@ export async function mcpDigest(value: unknown): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+const validator = new CfWorkerJsonSchemaValidator()
+
 export function validateMcpValue(schema: Record<string, unknown>, value: unknown): void {
-  if (!Check(schema, value)) throw new Error('mcp_value_invalid')
+  if (!validator.getValidator(schema)(value).valid) throw new Error('mcp_value_invalid')
 }
 
 export async function inspectMcpTool(value: unknown) {

@@ -164,6 +164,9 @@ settings:
 
 catalogs:
   default:
+    '@earendil-works/pi-schema':
+      specifier: 1.10.0
+      version: 1.10.0
     '@modelcontextprotocol/client':
       specifier: 2.6.0
       version: 2.6.0
@@ -227,6 +230,9 @@ importers:
       '@earendil-works/pi-durable':
         specifier: 1.2.0
         version: 1.2.0(patch_hash=02a86851bda14bb75407c1bc155ba45767461662717c122ebd4f67fade67e2df)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@7.29.1)(ws@8.22.0)(zod@4.6.5)
+      '@earendil-works/pi-schema':
+        specifier: 'catalog:'
+        version: 1.10.0
       '@modelcontextprotocol/client':
         specifier: 'catalog:'
         version: 2.6.0

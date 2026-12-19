@@ -60,7 +60,7 @@ export function createMcpCall(
   refusal: Refusal,
 ): McpCall {
   let active = 0
-  return async (selected, args, api, context) => {
+  return async (selected, definition, args, api, context) => {
     const store = await local
     if (active >= 2) throw new Error('mcp_concurrency_limit')
     active++
@@ -143,9 +143,9 @@ export function createMcpCall(
           authorize,
           signal,
         )
-        const checked = validateMcpResult(await mcpDefinition(db, selected.digest), result)
+        const checked = validateMcpResult(definition, result)
         finishMcpCall(store, callId, checked.isError === true ? 'mcp_remote_tool_error' : undefined)
-        return result
+        return checked
       } finally {
         if (session.stale) await notify(true)
         await closeMcpSession(session, authorize)
