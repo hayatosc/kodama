@@ -348,6 +348,7 @@ export function wrapToolWithPermissions<TParameters extends Schema, TDetails ext
       }
       await deps.onDeferred?.()
       return {
+        control: { terminate: true },
         output: [
           {
             type: 'text',
@@ -358,7 +359,7 @@ export function wrapToolWithPermissions<TParameters extends Schema, TDetails ext
               toolName: tool.name,
               reason,
               message:
-                'Tool execution deferred for non-blocking operator approval. Continue unrelated work. Do not retry unless a host approval event requests the exact call; it can arrive after a tool batch in this turn.',
+                'The host shows the approval request. Do not announce it or retry unless a host approval event requests the exact call. Continue unrelated work only.',
             }),
           },
         ],
