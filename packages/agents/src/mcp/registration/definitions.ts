@@ -1,4 +1,5 @@
-import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/client/validators/cf-worker'
+import { compile } from '@earendil-works/pi-schema'
+import { formats } from '@earendil-works/pi-schema/formats'
 import { isRecord } from '../../lib/record.ts'
 import { array, record } from '../../tools/web/stream.ts'
 
@@ -33,11 +34,16 @@ function hasType(schema: Record<string, unknown>, kind: string): boolean {
   return schema.type === kind || (Array.isArray(schema.type) && schema.type.includes(kind))
 }
 
-function structuredOutput(schema: Record<string, unknown>): boolean {
+function structuredOutput(schema: Record<string, unknown>, definitions = schema.$defs): boolean {
   if (schema.type !== undefined) return hasType(schema, 'object') || hasType(schema, 'array')
+  if (typeof schema.$ref === 'string') {
+    const name = schema.$ref.slice('#/$defs/'.length)
+    if (structuredOutput(record(record(definitions)[name]), definitions)) return true
+  }
   return [schema.oneOf, schema.anyOf].some(
     (branches) =>
-      Array.isArray(branches) && branches.some((branch) => structuredOutput(record(branch))),
+      Array.isArray(branches) &&
+      branches.some((branch) => structuredOutput(record(branch), definitions)),
   )
 }
 
@@ -154,10 +160,8 @@ export async function mcpDigest(value: unknown): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-const validator = new CfWorkerJsonSchemaValidator()
-
 export function validateMcpValue(schema: Record<string, unknown>, value: unknown): void {
-  if (!validator.getValidator(schema)(value).valid) throw new Error('mcp_value_invalid')
+  if (!compile(schema, { formats }).check(value)) throw new Error('mcp_value_invalid')
 }
 
 export async function inspectMcpTool(value: unknown) {

@@ -4,6 +4,7 @@ import type { LocalDb } from '../../agent/local-db/local.ts'
 import { recordNotification } from '../../agent/notifications.service.ts'
 import {
   assertExecutionPermission,
+  consumeMutationApproval,
   wrapToolWithPermissions,
 } from '../../agent/permissions.service.ts'
 import type { PermissionDeps } from '../../agent/permissions.service.ts'
@@ -133,6 +134,7 @@ export function createMcpCall(
         }
       }
       pruneMcpCalls(store, runId)
+      consumeMutationApproval(api)
       beginMcpCall(store, callId, runId, selected.toolId)
       started = true
       const session = await openMcpSession(target.endpoint, authorize, signal)

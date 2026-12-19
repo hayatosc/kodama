@@ -864,6 +864,12 @@
         <div class="flex flex-col gap-3 text-sm">
           <p role="status" class="text-muted-foreground">連携先での認可を待っています。</p>
           <div class="flex flex-wrap items-center gap-2 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              onclick={() => pending && launchMcpAuthorization(pending.authorizationUrl)}
+              >連携先をもう一度開く</Button
+            >
             {#if !requestId}
               <Button
                 type="button"

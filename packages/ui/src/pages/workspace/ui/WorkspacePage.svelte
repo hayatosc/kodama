@@ -45,6 +45,7 @@
     sendRefusal,
     sidebarRows,
     streamKeyOf,
+    refreshMcpLabels,
     toolRows,
   } from '../model/connect.js'
   import { createAgentEventStream } from '../model/event-stream.svelte.js'
@@ -556,7 +557,7 @@
       }
     }
     bind:tools={
-      () => editing?.draft.tools ?? [],
+      () => refreshMcpLabels(editing?.draft.tools ?? [], details?.current?.mcpServers),
       (next) => {
         if (editing) change({ ...editing.draft, tools: next })
       }

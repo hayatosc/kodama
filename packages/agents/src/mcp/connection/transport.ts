@@ -94,6 +94,7 @@ interface Exchange {
   signal: AbortSignal
   authorize: McpAuthorization
   sent: boolean
+  requestId?: number | string
   bytes: number
   cancel?: () => Promise<void>
   failure?: Error
@@ -150,11 +151,16 @@ async function sendBound(
     throw new Error('mcp_request_limit')
   const headers = new Headers(init.headers)
   const notification = initializing && exchange.sent
-  if (
-    notification &&
-    !v.is(v.object({ method: v.literal('notifications/initialized') }), JSON.parse(body))
-  )
-    throw new Error('mcp_server_request_unsupported')
+  const outgoing: unknown = JSON.parse(body)
+  if (notification) {
+    if (!v.is(v.object({ method: v.literal('notifications/initialized') }), outgoing))
+      throw new Error('mcp_server_request_unsupported')
+    binding.protocol = headers.get('MCP-Protocol-Version') ?? MCP_PROTOCOL
+  } else {
+    if (!v.is(v.object({ id: v.union([v.number(), v.string()]) }), outgoing))
+      throw new Error('mcp_request_invalid')
+    exchange.requestId = outgoing.id
+  }
   exchange.sent = true
   if (!headers.has('MCP-Protocol-Version')) headers.set('MCP-Protocol-Version', MCP_PROTOCOL)
   signal.throwIfAborted()
@@ -189,7 +195,7 @@ async function sendBound(
   if (received !== null && headers.get('MCP-Protocol-Version') !== MODERN_PROTOCOL) {
     if (
       !validMcpSessionId(received) ||
-      (binding.sessionId !== undefined && binding.sessionId !== received)
+      ((!initializing || notification) && binding.sessionId !== received)
     ) {
       await response.body?.cancel().catch(() => undefined)
       throw new Error('mcp_result_invalid')
@@ -245,6 +251,8 @@ function createSession(endpoint: string, modern: boolean) {
   })
   transport.onmessage = (message) => {
     if (isJSONRPCRequest(message)) failed.abort(new Error('mcp_server_request_unsupported'))
+    else if ('id' in message && message.id !== active?.requestId)
+      failed.abort(new Error('mcp_result_invalid'))
   }
   client.onerror = () => failed.abort(new Error('mcp_result_invalid'))
   client.setNotificationHandler('notifications/tools/list_changed', () => {

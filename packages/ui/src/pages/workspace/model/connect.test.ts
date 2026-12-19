@@ -19,6 +19,7 @@ import {
   sidebarRows,
   streamKeyOf,
   streamOpenDuration,
+  refreshMcpLabels,
   toolRows,
 } from './connect.js'
 import type { AgentCatalog, AgentSettings, AgentSummary } from '@kodama/agents/protocol'
@@ -221,6 +222,14 @@ describe('settings', () => {
       { serverId: 'b', name: 'Notion' },
     ]
     const rows = toolRows(catalog, base, servers)
+    const draft = rows.map((row) =>
+      row.description === 'GitHub' ? { ...row, enabled: false } : row,
+    )
+    const renamed = refreshMcpLabels(draft, [{ serverId: 's', name: 'Renamed' }])
+    expect(renamed.filter((row) => row.external)).toMatchObject([
+      { description: 'Renamed', enabled: false },
+      { description: 'Notion', enabled: true },
+    ])
     expect(rows.filter((row) => row.external)).toMatchObject([
       { description: 'GitHub', enabled: true },
       { description: 'Notion', enabled: true },

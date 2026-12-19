@@ -303,8 +303,9 @@ export function wrapToolWithPermissions<TParameters extends Schema, TDetails ext
                 inputEntries,
                 archivedEntry: deps.archivedEntry,
               })
-            mutationApprovals.set(api, consume)
-          } else consume()
+          }
+          if (scoped || deps.toolDigest) mutationApprovals.set(api, consume)
+          else consume()
           return { kind: 'approved' as const, agentPermissions: match.agentPermissions }
         }
         const row = createDeferredCall(

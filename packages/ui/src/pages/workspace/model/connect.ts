@@ -79,6 +79,17 @@ const MEMORY_TOOLS: readonly { name: string; description: string }[] = [
 
 const mcpRowName = (serverId: string) => `mcp-server:${serverId}`
 
+export function refreshMcpLabels(
+  rows: AgentTool[],
+  servers: readonly { serverId: string; name: string }[] = [],
+): AgentTool[] {
+  const names = new Map(servers.map(({ serverId, name }) => [mcpRowName(serverId), name]))
+  return rows.map((row) => {
+    const description = row.external && names.get(row.name)
+    return description && description !== row.description ? { ...row, description } : row
+  })
+}
+
 export function toolRows(
   catalog: AgentCatalog,
   settings: AgentSettings,

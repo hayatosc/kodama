@@ -328,6 +328,7 @@ export async function prepareMcpOAuth(
       metadata,
       clientInformation: { client_id: client.clientId },
       redirectUrl: redirectUri,
+      skipOfflineAccessConsentPrompt: true,
       scope,
       state,
       resource: discovered.resource,

@@ -33,6 +33,22 @@ describe('validateMcpResult', () => {
     )
   })
 
+  it('checks strings and explicit null against declared alternatives, without accepting absent results', () => {
+    const definition = {
+      outputSchema: {
+        anyOf: [{ type: 'object' }, { type: 'string', minLength: 1 }, { type: 'null' }],
+      },
+    }
+    for (const structuredContent of ['ok', null])
+      expect(
+        validateMcpResult(definition, { content: [], structuredContent }).structuredContent,
+      ).toBe(structuredContent)
+    expect(() => validateMcpResult(definition, { content: [], structuredContent: '' })).toThrow(
+      'mcp_value_invalid',
+    )
+    expect(() => validateMcpResult(definition, { content: [] })).toThrow('mcp_result_invalid')
+  })
+
   it('accepts nullable arrays only when the declared output schema validates every item', () => {
     const schema = { outputSchema: { type: ['array', 'null'], items: { type: 'integer' } } }
     for (const structuredContent of [null, [], [1, 2]]) {

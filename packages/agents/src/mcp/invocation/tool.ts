@@ -27,7 +27,7 @@ export function validateMcpResult({ outputSchema }: Record<string, unknown>, val
     text.push(block.text)
   }
   if (outputSchema !== undefined && !isError) {
-    if (typeof structuredContent !== 'object') throw new Error('mcp_result_invalid')
+    if (structuredContent === undefined) throw new Error('mcp_result_invalid')
     validateMcpValue(inspectMcpSchema(outputSchema), structuredContent)
   } else if (structuredContent !== undefined && !isRecord(structuredContent)) {
     throw new Error('mcp_result_invalid')

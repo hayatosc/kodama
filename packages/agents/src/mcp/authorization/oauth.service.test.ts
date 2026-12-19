@@ -591,6 +591,25 @@ describe('MCP OAuth transactions', () => {
     expect(tokenCalls(fetcher.mock.calls).map(([url]) => url)).toEqual([`${otherIssuer}token`])
   })
 
+  it.each(['?prompt=login', ''])(
+    'preserves provider prompt with offline access: %s',
+    async (query) => {
+      const { server } = await setup(query)
+      const started = await startMcpOAuth(
+        management,
+        kek,
+        origin,
+        server.serverId,
+        browserNonce,
+        undefined,
+        'read offline_access',
+      )
+      const params = new URL(started.authorizationUrl).searchParams
+      expect(params.getAll('prompt')).toEqual(query ? ['login'] : [])
+      expect(params.get('scope')).toBe('read offline_access')
+    },
+  )
+
   it('retains endpoint routing queries through authorization, exchange and revocation', async () => {
     const query = '?tenant=a%2Fb&route=one&route=two&state=untrusted'
     const { server, fetcher } = await setup(query)

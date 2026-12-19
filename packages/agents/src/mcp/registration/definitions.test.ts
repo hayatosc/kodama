@@ -154,16 +154,49 @@ describe('MCP definitions', () => {
     expect(() => validateMcpValue(outputSchema, { dynamic: {} })).toThrow('mcp_value_invalid')
   })
 
+  it('admits structured local references and nested alternatives but not scalar-only references', async () => {
+    const $defs = {
+      list: { type: 'array', items: { type: 'integer' } },
+      scalar: { type: 'string' },
+    }
+    const ref = { $ref: '#/$defs/list' }
+    for (const outputSchema of [
+      { $defs, ...ref },
+      { $defs, anyOf: [ref, { type: 'null' }] },
+    ]) {
+      expect((await inspectMcpTool({ ...definition, outputSchema })).rejection).toBeNull()
+      validateMcpValue(outputSchema, [1])
+      expect(() => validateMcpValue(outputSchema, ['1'])).toThrow('mcp_value_invalid')
+    }
+    expect(
+      (await inspectMcpTool({ ...definition, outputSchema: { $defs, $ref: '#/$defs/scalar' } }))
+        .rejection,
+    ).toBe('unsupported_definition')
+  })
+
+  it('checks JSON own properties and date-time formats without coercion', () => {
+    const schema = {
+      type: 'object',
+      properties: { toString: { type: 'string' }, when: { type: 'string', format: 'date-time' } },
+    }
+    validateMcpValue(schema, {})
+    validateMcpValue(schema, { toString: 'provided', when: '2026-12-19T10:00:00Z' })
+    expect(() => validateMcpValue({ ...schema, required: ['toString'] }, {})).toThrow(
+      'mcp_value_invalid',
+    )
+    expect(() => validateMcpValue(schema, { when: 'invalid' })).toThrow('mcp_value_invalid')
+  })
+
   it('bounds expansion of acyclic references', () => {
     const $defs: Record<string, unknown> = { leaf: { type: 'string' } }
     let name = 'leaf'
-    for (let index = 0; index < 12; index++) {
+    for (let index = 0; index < 4; index++) {
       const branch = { $ref: `#/$defs/${name}` }
       name = `level${index}`
-      $defs[name] = { anyOf: [branch, branch] }
+      $defs[name] = { anyOf: Array.from({ length: 8 }, () => branch) }
     }
     expect(() => inspectMcpSchema({ $defs, $ref: `#/$defs/${name}` })).toThrow(
-      /mcp_schema_(depth|limit)/u,
+      /^mcp_schema_limit$/u,
     )
   })
 

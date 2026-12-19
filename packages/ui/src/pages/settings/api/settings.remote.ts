@@ -314,12 +314,18 @@ export const mcpServerDetail = query(ServerId, (serverId) =>
       })),
     )
     const assignments: McpAgentAssignmentSummary[] = []
+    let savedReadOnly = false
     for (const entry of configs) {
-      if (entry.status !== 'fulfilled') continue
+      if (entry.status !== 'fulfilled') {
+        savedReadOnly = true
+        continue
+      }
       const enabledTools = new Set(entry.value.config.settings.tools)
-      const selected = (entry.value.config.settings.mcp ?? []).filter(
-        (selection) => selection.serverId === serverId && enabledTools.has(selection.modelName),
+      const saved = (entry.value.config.settings.mcp ?? []).filter(
+        (selection) => selection.serverId === serverId,
       )
+      savedReadOnly ||= saved.some((selection) => selection.readOnly !== false)
+      const selected = saved.filter((selection) => enabledTools.has(selection.modelName))
       const first = selected[0]
       if (!first) continue
       assignments.push({
@@ -347,9 +353,7 @@ export const mcpServerDetail = query(ServerId, (serverId) =>
         : firstActive
           ? firstActive.toolIds.filter((id) => validToolIds.has(id))
           : []
-    const readOnly = managed.server.syncEnabled
-      ? managed.server.syncReadOnly
-      : (firstActive?.readOnly ?? false)
+    const readOnly = managed.server.syncEnabled ? managed.server.syncReadOnly : savedReadOnly
     return {
       server: managed.server,
       tools: managed.tools,

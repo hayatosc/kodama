@@ -22,6 +22,7 @@ import { listMcpServerCredentials } from '../authorization/vault.repository.ts'
 import {
   commitMcpSyncPolicyStatement,
   findWorkingAgent,
+  listMcpConfigUsers,
   requireMcpTransition,
   updateMcpServerSyncPolicyStatement,
 } from './catalog.repository.ts'
@@ -543,7 +544,11 @@ export async function syncMcpServer(
     enabledToolIds = persistedToolIds
   }
 
-  const readOnly = input.readOnly ?? (server.syncEnabled && server.syncReadOnly)
+  const readOnly =
+    input.readOnly ??
+    (server.syncEnabled
+      ? server.syncReadOnly
+      : (await listMcpConfigUsers(call.db, server.serverId)).some((user) => user.readOnly === 1))
 
   const credentials = await listMcpServerCredentials(call.db, server.serverId)
   let nextSyncCredentialId: string | null

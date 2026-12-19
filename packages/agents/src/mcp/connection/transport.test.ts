@@ -314,6 +314,8 @@ describe('MCP Streamable HTTP', () => {
   })
 
   it.each([
+    { jsonrpc: '2.0', id: '1', result: {} },
+    { jsonrpc: '2.0', id: '01', result: {} },
     { jsonrpc: '2.0', id: 9, result: {} },
     { jsonrpc: '2.0', id: 1, error: { message: 'secret remote error' } },
     { jsonrpc: '2.0', id: 1, method: 'sampling/createMessage', params: {} },
@@ -404,6 +406,42 @@ describe('MCP Streamable HTTP', () => {
       expect(new Headers(cleanup?.headers).get('MCP-Session-Id')).toBe('fixture-session')
     },
   )
+
+  it('rejects a session first introduced by the initialized notification', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        reply(0, { protocolVersion: MCP_PROTOCOL, serverInfo, capabilities: { tools: {} } }),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, { status: 202, headers: { 'Mcp-Session-Id': 'late' } }),
+      )
+    vi.stubGlobal('fetch', fetcher)
+    await expect(openMcpSession(endpoint, authorize, signal())).rejects.toThrow(
+      'mcp_result_invalid',
+    )
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('cleans up a failed initialized notification using its negotiated revision', async () => {
+    const protocolVersion = '2025-06-18'
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        reply(
+          0,
+          { protocolVersion, serverInfo, capabilities: { tools: {} } },
+          { 'Mcp-Session-Id': 'allocated' },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetcher)
+    await expect(openMcpSession(endpoint, authorize, signal())).rejects.toThrow('mcp_unavailable')
+    const cleanup = fetcher.mock.calls[2]?.[1]
+    expect(cleanup?.method).toBe('DELETE')
+    expect(new Headers(cleanup?.headers).get('MCP-Protocol-Version')).toBe(protocolVersion)
+  })
 
   it('rejects unsupported revisions before sending initialized', async () => {
     const fetcher = vi
