@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vite-plus/test'
 import { holdStatus, newAgentId, updateSettings } from '../../testing/management.ts'
 import { textResponse, toolCallResponse } from '../../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
-import { pendingChatSteps, recentChatSteps } from '../local-db/chat.repository.ts'
+import { claimChatBatch, pendingChatSteps, recentChatSteps } from '../local-db/chat.repository.ts'
 import { alarmAt, setAlarm } from './alarms.ts'
 import { archiveChatBatch, chatRecorder } from './chat-archive.ts'
 
@@ -45,6 +45,25 @@ async function messages(id: string) {
   }
   return rows
 }
+
+it('recovers private bodies after a legacy exporter advances the event cursor', async () => {
+  const id = await newAgentId()
+  await runInDurableObject(env.AGENTS.getByName(id), async (_, { storage }) => {
+    chatRecorder(storage, env)(
+      [],
+      { message: 'chat.mcp', taskId: 1 },
+      { role: 'mcp', name: 'read', arguments: {}, result: 'preserved' },
+    )
+    const batch = claimChatBatch(storage)
+    expect(batch?.speech).toEqual([])
+    storage.kv.put('kodama:chat-cursor', { last: 1, archived: 1 })
+    storage.kv.delete('kodama:chat-step:0000000000000001')
+    expect(pendingChatSteps(storage)).toBe(1)
+    await archiveChatBatch(storage, env.ARCHIVE, id)
+    expect(pendingChatSteps(storage)).toBe(0)
+  })
+  expect(await messages(id)).toEqual([expect.objectContaining({ seq: 1, result: 'preserved' })])
+})
 
 it('retains the claimed payload when another exporter acknowledges it during R2 verification', async () => {
   const id = await newAgentId()
