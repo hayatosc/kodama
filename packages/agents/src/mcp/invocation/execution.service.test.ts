@@ -69,7 +69,11 @@ async function fixture(
       throw new Error('Unexpected request')
     if (value.method === 'notifications/initialized') return new Response(null, { status: 202 })
     if (!('id' in value)) throw new Error('Missing ID')
-    let result: unknown = { protocolVersion: MCP_PROTOCOL, capabilities: { tools: {} } }
+    let result: unknown = {
+      protocolVersion: MCP_PROTOCOL,
+      serverInfo: { name: 'fixture', version: '1' },
+      capabilities: { tools: {} },
+    }
     if (value.method === 'tools/list')
       result = { tools: [{ name: 'read', inputSchema: { type: 'object' } }] }
     if (value.method === 'tools/call') {

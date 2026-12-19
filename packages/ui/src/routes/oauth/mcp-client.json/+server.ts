@@ -11,7 +11,7 @@ import { McpClientDocumentSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
 import type { RequestHandler } from './$types'
 
-export const GET: RequestHandler = async () => {
+export const GET = (async () => {
   try {
     const raw = await agentService().mcpAuth({ operation: 'metadata' })
     const document = v.parse(McpClientDocumentSchema, raw)
@@ -41,4 +41,4 @@ export const GET: RequestHandler = async () => {
     }
     throw failure
   }
-}
+}) satisfies RequestHandler

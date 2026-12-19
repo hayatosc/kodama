@@ -1,4 +1,5 @@
 import { withEnv } from 'cloudflare:workers'
+import * as v from 'valibot'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { findAuditByOpId } from '../../control-plane/audit.repository.ts'
 import { findCredentialById } from '../../credentials/vault.repository.ts'
@@ -14,7 +15,12 @@ import {
   updateMcpServerRevision,
 } from '../../testing/test-db.repository.ts'
 import type { McpAuthorization } from '../connection/transport.ts'
-import { closeMcpSession, MCP_PROTOCOL, mcpRequest } from '../connection/transport.ts'
+import {
+  closeMcpSession,
+  MCP_PROTOCOL,
+  openMcpSession,
+  callMcpTool,
+} from '../connection/transport.ts'
 import { registerMcpCatalog } from '../registration/catalog.service.ts'
 import { mcpLoopbackRedirect } from './oauth-http.ts'
 import * as oauthRepository from './oauth.repository.ts'
@@ -1374,9 +1380,8 @@ describe('MCP OAuth transactions', () => {
       )
       const authorize = (signal: AbortSignal) =>
         authorizeMcp(management, kek, server.serverId, credentialId, server.endpoint, signal)
-      const session = { endpoint: server.endpoint, nextId: 1, bytes: 0, stale: false }
       const signal = new AbortController().signal
-      await expect(mcpRequest(session, 'tools/list', {}, authorize, signal)).rejects.toThrow(
+      await expect(openMcpSession(server.endpoint, authorize, signal)).rejects.toThrow(
         'mcp_unavailable',
       )
       expect(fetcher.mock.calls.map(([url]) => url)).toEqual([`${issuer}token`])
@@ -1609,6 +1614,25 @@ describe('MCP OAuth transactions', () => {
             cleanupToken = new Headers(options.headers).get('Authorization') ?? ''
             return new Response(null, { status: 204 })
           }
+          const request = v.parse(
+            v.object({ method: v.string(), id: v.optional(v.number()) }),
+            typeof options?.body === 'string' ? JSON.parse(options.body) : undefined,
+          )
+          if (request.method === 'initialize')
+            return Response.json(
+              {
+                jsonrpc: '2.0',
+                id: request.id,
+                result: {
+                  protocolVersion: MCP_PROTOCOL,
+                  capabilities: { tools: {} },
+                  serverInfo: { name: 'fixture', version: '1' },
+                },
+              },
+              { headers: { 'Mcp-Session-Id': 'fixture' } },
+            )
+          if (request.method === 'notifications/initialized')
+            return new Response(null, { status: 202 })
           remoteCalls++
           expect(new Headers(options?.headers).get('Authorization')).toBe('Bearer access-fixture')
           sent.resolve()
@@ -1646,14 +1670,8 @@ describe('MCP OAuth transactions', () => {
             revision,
           ),
       })
-      const session = {
-        endpoint: server.endpoint,
-        sessionId: 'fixture',
-        nextId: 1,
-        bytes: 0,
-        stale: false,
-      }
-      const pending = mcpRequest(session, 'tools/call', {}, authorize, AbortSignal.timeout(5_000))
+      const session = await openMcpSession(server.endpoint, authorize, AbortSignal.timeout(5_000))
+      const pending = callMcpTool(session, { name: 'read' }, authorize, AbortSignal.timeout(5_000))
       const rejected = expect(pending).rejects.toThrow(
         status === 401 ? 'mcp_auth_required' : 'mcp_scope_required',
       )

@@ -1,21 +1,18 @@
+import {
+  Client,
+  type CallToolRequestParams,
+  StreamableHTTPClientTransport,
+  ProtocolError,
+  isJSONRPCRequest,
+} from '@modelcontextprotocol/client'
+import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/client/validators/cf-worker'
+import * as v from 'valibot'
 import { MCP_TOOL_LIMIT } from '../../protocol.ts'
 import { normalizeUrl } from '../../tools/web/url.ts'
-import { isRecord } from '../../lib/record.ts'
-import { decodeUtf8, parseJson, readBody, record, sseData } from '../../tools/web/stream.ts'
 
 export const MCP_PROTOCOL = '2025-11-25'
-export const MCP_INITIALIZE_PARAMS = {
-  protocolVersion: MCP_PROTOCOL,
-  capabilities: {},
-  clientInfo: { name: 'kodama', version: '1' },
-} as const
-
-export const MCP_REQUEST_HEADERS = {
-  'Content-Type': 'application/json',
-  Accept: 'application/json, text/event-stream',
-  'MCP-Protocol-Version': MCP_PROTOCOL,
-} as const
-
+const MODERN_PROTOCOL = '2026-07-28'
+const clientInfo = { name: 'kodama', version: '1' }
 export const MCP_MAX_BYTES = 1_048_576
 
 export function mcpEndpoint(input: string): string {
@@ -23,14 +20,6 @@ export function mcpEndpoint(input: string): string {
   if (url.protocol !== 'https:' || url.search || new URL(input).hash)
     throw new TypeError('mcp_endpoint_invalid')
   return url.href
-}
-
-const MODERN_PROTOCOL = '2026-07-28'
-const legacyVersions = new Set([MCP_PROTOCOL, '2025-06-18', '2025-03-26'])
-const modernMetadata = {
-  'io.modelcontextprotocol/protocolVersion': MODERN_PROTOCOL,
-  'io.modelcontextprotocol/clientInfo': MCP_INITIALIZE_PARAMS.clientInfo,
-  'io.modelcontextprotocol/clientCapabilities': MCP_INITIALIZE_PARAMS.capabilities,
 }
 
 function initializeRejected(status: number) {
@@ -43,18 +32,25 @@ export async function probeMcpAuthorization(endpoint: string, signal: AbortSigna
       method: 'POST',
       redirect: 'error',
       signal,
-      headers: modern
-        ? {
-            ...MCP_REQUEST_HEADERS,
-            'MCP-Protocol-Version': MODERN_PROTOCOL,
-            'Mcp-Method': 'server/discover',
-          }
-        : MCP_REQUEST_HEADERS,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'MCP-Protocol-Version': modern ? MODERN_PROTOCOL : MCP_PROTOCOL,
+        ...(modern ? { 'Mcp-Method': 'server/discover' } : {}),
+      },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 1,
         method: modern ? 'server/discover' : 'initialize',
-        params: modern ? { _meta: modernMetadata } : MCP_INITIALIZE_PARAMS,
+        params: modern
+          ? {
+              _meta: {
+                'io.modelcontextprotocol/protocolVersion': MODERN_PROTOCOL,
+                'io.modelcontextprotocol/clientInfo': clientInfo,
+                'io.modelcontextprotocol/clientCapabilities': {},
+              },
+            }
+          : { protocolVersion: MCP_PROTOCOL, capabilities: {}, clientInfo },
       }),
     })
   const response = await probe(false)
@@ -64,18 +60,13 @@ export async function probeMcpAuthorization(endpoint: string, signal: AbortSigna
   return probe(true)
 }
 
-interface McpSession {
+interface Binding {
   endpoint: string
-  protocol?: string
   sessionId?: string
-  serverIcons?: readonly unknown[]
-  nextId: number
-  stale: boolean
-  bytes: number
+  protocol?: string
 }
 
 export type McpAuthorizationPurpose = 'request' | 'cleanup'
-
 export type McpAuthorization = (
   signal: AbortSignal,
   purpose: McpAuthorizationPurpose,
@@ -99,129 +90,86 @@ export function validMcpSessionId(value: string | null): value is string {
   return value !== null && /^[\x21-\x7e]{1,256}$/u.test(value)
 }
 
-export async function openMcpSession(
-  endpoint: string,
-  authorize: McpAuthorization,
-  signal: AbortSignal,
-): Promise<McpSession> {
-  const session: McpSession = { endpoint: mcpEndpoint(endpoint), nextId: 1, stale: false, bytes: 0 }
-  const initialization = AbortSignal.any([signal, AbortSignal.timeout(5_000)])
-  try {
-    let result: unknown
-    try {
-      result = await mcpRequest(
-        session,
-        'initialize',
-        MCP_INITIALIZE_PARAMS,
-        authorize,
-        initialization,
-      )
-    } catch (error) {
-      // Only negotiation may try another protocol. Never replay a tool request.
-      if (
-        session.sessionId ||
-        !(error instanceof Error) ||
-        !['mcp_initialize_rejected', 'mcp_remote_error'].includes(error.message)
-      )
-        throw error
-      session.protocol = MODERN_PROTOCOL
-      const discovery = await mcpRequest(session, 'server/discover', {}, authorize, initialization)
-      if (
-        !isRecord(discovery) ||
-        !Array.isArray(discovery.supportedVersions) ||
-        !discovery.supportedVersions.includes(MODERN_PROTOCOL) ||
-        !isRecord(discovery.capabilities) ||
-        !discovery.capabilities.tools
-      )
-        throw new Error('mcp_protocol_unsupported')
-      const info =
-        isRecord(discovery._meta) && discovery._meta['io.modelcontextprotocol/serverInfo']
-      if (isRecord(info) && Array.isArray(info.icons)) session.serverIcons = info.icons
-      return session
-    }
-    if (
-      !isRecord(result) ||
-      typeof result.protocolVersion !== 'string' ||
-      !legacyVersions.has(result.protocolVersion) ||
-      !isRecord(result.capabilities) ||
-      !result.capabilities.tools
-    )
-      throw new Error('mcp_protocol_unsupported')
-    session.protocol = result.protocolVersion
-    if (isRecord(result.serverInfo) && Array.isArray(result.serverInfo.icons)) {
-      session.serverIcons = result.serverInfo.icons
-    }
-    // Server instructions are deliberately not adopted as instructions or permissions.
-    await mcpRequest(
-      session,
-      'notifications/initialized',
-      undefined,
-      authorize,
-      initialization,
-      true,
-    )
-    return session
-  } catch (error) {
-    await closeMcpSession(session, authorize)
-    throw error
-  }
+interface Exchange {
+  signal: AbortSignal
+  authorize: McpAuthorization
+  sent: boolean
+  bytes: number
+  cancel?: () => Promise<void>
+  failure?: Error
 }
 
-export async function mcpRequest(
-  session: McpSession,
-  method: string,
-  params: unknown,
-  authorize: McpAuthorization,
-  signal: AbortSignal,
-  notification = false,
-): Promise<unknown> {
-  signal.throwIfAborted()
-  const id = notification ? undefined : session.nextId++
-  let body: string
-  try {
-    const payload =
-      session.protocol === MODERN_PROTOCOL
-        ? {
-            ...(isRecord(params) ? params : {}),
-            _meta: modernMetadata,
-          }
-        : params
-    body = JSON.stringify({ jsonrpc: '2.0', id, method, params: payload })
-  } catch {
-    throw new Error('mcp_request_invalid')
-  }
-  if (body.length > MCP_MAX_BYTES || new TextEncoder().encode(body).byteLength > MCP_MAX_BYTES)
+function boundedResponse(response: Response, exchange: Exchange) {
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('mcp_result_invalid')
+  const cancel = () => reader.cancel().catch(() => undefined)
+  exchange.cancel = cancel
+  const events =
+    response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ===
+    'text/event-stream'
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
+  const encoder = new TextEncoder()
+  let afterCr = false
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const chunk = await reader.read()
+      if (chunk.done) {
+        decoder.decode()
+        return controller.close()
+      }
+      exchange.bytes += chunk.value.byteLength
+      if (exchange.bytes > MCP_MAX_BYTES) {
+        await cancel()
+        throw new Error('mcp_result_invalid')
+      }
+      let text = decoder.decode(chunk.value, { stream: true })
+      if (!text) return controller.enqueue(new Uint8Array())
+      // SSE treats a trailing CR as a line break even when the stream stays open.
+      if (events) {
+        if (afterCr && text.startsWith('\n')) text = text.slice(1)
+        afterCr = text.endsWith('\r')
+        text = text.replace(/\r\n?/gu, '\n')
+      }
+      controller.enqueue(encoder.encode(text))
+    },
+    cancel,
+  })
+  return new Response(body, { headers: response.headers, status: response.status })
+}
+
+async function sendBound(
+  binding: Binding,
+  exchange: Exchange,
+  init: RequestInit,
+  initializing: boolean,
+) {
+  const { signal, authorize } = exchange
+  const body = init.body
+  if (typeof body !== 'string') throw new Error('mcp_request_invalid')
+  if (body.length > MCP_MAX_BYTES || new TextEncoder().encode(body).length > MCP_MAX_BYTES)
     throw new Error('mcp_request_limit')
+  const headers = new Headers(init.headers)
+  const notification = initializing && exchange.sent
+  if (
+    notification &&
+    !v.is(v.object({ method: v.literal('notifications/initialized') }), JSON.parse(body))
+  )
+    throw new Error('mcp_server_request_unsupported')
+  exchange.sent = true
+  if (!headers.has('MCP-Protocol-Version')) headers.set('MCP-Protocol-Version', MCP_PROTOCOL)
+  signal.throwIfAborted()
   const token = await authorize(signal, 'request')
   signal.throwIfAborted()
-  const headers = new Headers(MCP_REQUEST_HEADERS)
-  if (session.protocol) headers.set('MCP-Protocol-Version', session.protocol)
-  if (session.protocol === MODERN_PROTOCOL) {
-    headers.set('Mcp-Method', method)
-    if (method === 'tools/call' && isRecord(params) && typeof params.name === 'string') {
-      const name = params.name
-      headers.set(
-        'Mcp-Name',
-        /^[\x21-\x7e]+$/u.test(name) && !name.startsWith('=?base64?')
-          ? name
-          : `=?base64?${btoa(String.fromCharCode(...new TextEncoder().encode(name)))}?=`,
-      )
-    }
-  }
-  if (session.sessionId !== undefined) headers.set('MCP-Session-Id', session.sessionId)
   setMcpBearer(headers, token)
-  let response: Response
-  try {
-    response = await fetch(session.endpoint, {
-      method: 'POST',
-      headers,
-      redirect: 'error',
-      signal,
-      body,
-    })
-  } catch {
+  const response = await fetch(binding.endpoint, {
+    method: 'POST',
+    headers,
+    redirect: 'error',
+    signal,
+    body,
+  }).catch(() => {
     throw new Error(signal.aborted ? 'mcp_interrupted' : 'mcp_outcome_unknown')
-  }
+  })
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined)
     if (response.status === 401 || response.status === 403) {
@@ -229,127 +177,162 @@ export async function mcpRequest(
       await token?.onAuthenticationFailure?.(failure, token.revision)
       throw new Error(failure)
     }
-    if (method === 'initialize' && initializeRejected(response.status))
+    if (initializing && !notification && initializeRejected(response.status))
       throw new Error('mcp_initialize_rejected')
-    if (response.status === 404 && session.sessionId) {
-      delete session.sessionId
+    if (response.status === 404 && binding.sessionId) {
+      delete binding.sessionId
       throw new Error('mcp_session_expired')
     }
     throw new Error('mcp_unavailable')
   }
-  const receivedSession = response.headers.get('MCP-Session-Id')
-  if (receivedSession !== null && session.protocol !== MODERN_PROTOCOL) {
+  const received = response.headers.get('MCP-Session-Id')
+  if (received !== null && headers.get('MCP-Protocol-Version') !== MODERN_PROTOCOL) {
     if (
-      !validMcpSessionId(receivedSession) ||
-      (session.sessionId !== undefined && session.sessionId !== receivedSession)
+      !validMcpSessionId(received) ||
+      (binding.sessionId !== undefined && binding.sessionId !== received)
     ) {
       await response.body?.cancel().catch(() => undefined)
       throw new Error('mcp_result_invalid')
     }
-    session.sessionId = receivedSession
+    binding.sessionId = received
   }
-  if (notification && (response.status === 202 || response.status === 204)) {
+  if (notification || response.status === 202) {
     await response.body?.cancel().catch(() => undefined)
-    return undefined
-  }
-  try {
-    const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
-    if (type !== 'application/json' && type !== 'text/event-stream') {
-      await response.body?.cancel().catch(() => undefined)
+    if (!notification || (response.status !== 202 && response.status !== 204))
       throw new Error('mcp_result_invalid')
-    }
-    let matched = false
-    let result: unknown
-    const consume = (value: unknown): boolean => {
-      const message = record(value)
-      if (message.jsonrpc !== '2.0') throw new Error('mcp_result_invalid')
-      if (message.method !== undefined) {
-        if (message.id !== undefined) throw new Error('mcp_server_request_unsupported')
-        if (message.method === 'notifications/tools/list_changed') session.stale = true
-        return false
+    return new Response(null, { status: 204 })
+  }
+  return boundedResponse(response, exchange)
+}
+
+function createSession(endpoint: string, modern: boolean) {
+  const binding: Binding = { endpoint }
+  const client = new Client(clientInfo, {
+    versionNegotiation: { mode: modern ? { pin: MODERN_PROTOCOL } : 'legacy' },
+    supportedProtocolVersions: modern
+      ? [MODERN_PROTOCOL]
+      : [MCP_PROTOCOL, '2025-06-18', '2025-03-26'],
+    jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
+    inputRequired: { autoFulfill: false },
+  })
+  let active: Exchange | undefined
+  let stale = false
+  const failed = new AbortController()
+  const transport = new StreamableHTTPClientTransport(new URL(endpoint), {
+    reconnectionOptions: {
+      maxRetries: 0,
+      initialReconnectionDelay: 0,
+      maxReconnectionDelay: 0,
+      reconnectionDelayGrowFactor: 1,
+    },
+    fetch: async (url, init) => {
+      const exchange = active
+      if (
+        !exchange ||
+        String(url) !== endpoint ||
+        init?.method !== 'POST' ||
+        (exchange.sent && binding.protocol) ||
+        exchange.signal.aborted
+      )
+        throw new Error('mcp_request_invalid')
+      try {
+        return await sendBound(binding, exchange, init, !binding.protocol)
+      } catch (error) {
+        exchange.failure ??= error instanceof Error ? error : new Error('mcp_unavailable')
+        throw exchange.failure
       }
-      if (notification || message.id !== id || matched) throw new Error('mcp_result_invalid')
-      matched = true
-      if (message.error !== undefined) throw new Error('mcp_remote_error')
-      if (!Object.hasOwn(message, 'result')) throw new Error('mcp_result_invalid')
-      result = message.result
-      return true
+    },
+  })
+  transport.onmessage = (message) => {
+    if (isJSONRPCRequest(message)) failed.abort(new Error('mcp_server_request_unsupported'))
+  }
+  client.onerror = () => failed.abort(new Error('mcp_result_invalid'))
+  client.setNotificationHandler('notifications/tools/list_changed', () => {
+    stale = true
+  })
+  async function run<T>(
+    authorize: McpAuthorization,
+    parent: AbortSignal,
+    operation: (signal: AbortSignal) => Promise<T>,
+    invalid: string,
+  ) {
+    if (active) throw new Error('mcp_concurrency_limit')
+    const signal = AbortSignal.any([parent, failed.signal])
+    const exchange: Exchange = { signal, authorize, bytes: 0, sent: false }
+    active = exchange
+    try {
+      const result = await operation(signal)
+      signal.throwIfAborted()
+      return { result, bytes: exchange.bytes }
+    } catch (error) {
+      if (exchange.failure) throw exchange.failure
+      if (parent.aborted) throw new Error('mcp_interrupted')
+      if (error instanceof ProtocolError) throw new Error('mcp_remote_error')
+      if (
+        failed.signal.reason instanceof Error &&
+        failed.signal.reason.message === 'mcp_server_request_unsupported'
+      )
+        throw failed.signal.reason
+      throw new Error(invalid)
+    } finally {
+      active = undefined
+      await exchange.cancel?.()
     }
-    if (type === 'text/event-stream') {
-      await readMcpEvents(response, signal, consume, (bytes) => {
-        session.bytes += bytes
-      })
-    } else {
-      const bytes = await readBody(response, MCP_MAX_BYTES, signal)
-      session.bytes += bytes.byteLength
-      consume(parseJson(decodeUtf8(bytes)))
-    }
-    if (!notification && !matched) throw new Error('mcp_result_invalid')
-    return result
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      ['mcp_remote_error', 'mcp_server_request_unsupported'].includes(error.message)
-    )
-      throw error
-    throw new Error(signal.aborted ? 'mcp_interrupted' : 'mcp_result_invalid')
+  }
+  return {
+    binding,
+    client,
+    transport,
+    run,
+    get stale() {
+      return stale
+    },
+    get serverIcons() {
+      return client.getServerVersion()?.icons
+    },
   }
 }
 
-async function readMcpEvents(
-  response: Response,
+type McpSession = ReturnType<typeof createSession>
+
+export async function openMcpSession(
+  endpoint: string,
+  authorize: McpAuthorization,
   signal: AbortSignal,
-  consume: (value: unknown) => boolean,
-  observe: (bytes: number) => void,
-): Promise<void> {
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error('mcp_result_invalid')
-  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
-  let bytes = 0
-  let pending = ''
-  let event = ''
-  let afterCr = false
-  const abort = () => {
-    void reader.cancel().catch(() => undefined)
-  }
-  signal.addEventListener('abort', abort, { once: true })
-  try {
-    while (true) {
-      signal.throwIfAborted()
-      const chunk = await reader.read()
-      signal.throwIfAborted()
-      if (chunk.done) {
-        decoder.decode()
-        throw new Error('mcp_result_invalid')
-      }
-      bytes += chunk.value.byteLength
-      observe(chunk.value.byteLength)
-      if (bytes > MCP_MAX_BYTES) throw new Error('mcp_result_invalid')
-      pending += decoder.decode(chunk.value, { stream: true })
-      while (true) {
-        if (!pending) break
-        if (afterCr && pending.startsWith('\n')) pending = pending.slice(1)
-        afterCr = false
-        const end = pending.search(/[\r\n]/u)
-        if (end < 0) break
-        const line = pending.slice(0, end)
-        afterCr = pending[end] === '\r'
-        pending = pending.slice(end + 1)
-        if (line !== '') event += `${line}\n`
-        else {
-          for (const data of event === '' ? [] : sseData(`${event}\n`))
-            if (data !== '' && consume(parseJson(data))) return
-          event = ''
-        }
-      }
+): Promise<McpSession> {
+  const initialization = AbortSignal.any([signal, AbortSignal.timeout(5_000)])
+  async function connect(modern: boolean): Promise<McpSession> {
+    const session = createSession(mcpEndpoint(endpoint), modern)
+    const { client, transport, binding } = session
+    try {
+      await session.run(
+        authorize,
+        initialization,
+        (signal) => client.connect(transport, { signal, timeout: 5000 }),
+        'mcp_protocol_unsupported',
+      )
+      const protocol = client.getNegotiatedProtocolVersion()
+      if (!protocol || !client.getServerCapabilities()?.tools)
+        throw new Error('mcp_protocol_unsupported')
+      binding.protocol = protocol
+      return session
+    } catch (error) {
+      await closeMcpSession(session, authorize)
+      if (
+        !modern &&
+        !binding.sessionId &&
+        error instanceof Error &&
+        ['mcp_initialize_rejected', 'mcp_remote_error'].includes(error.message)
+      )
+        return connect(true)
+      throw error
     }
-  } finally {
-    signal.removeEventListener('abort', abort)
-    await reader.cancel().catch(() => undefined)
-    reader.releaseLock()
   }
+  return connect(false)
 }
 
+// GitHub publishes array output schemas and structured results beyond the SDK's object-only tool types.
+const pageSchema = v.object({ tools: v.array(v.unknown()), nextCursor: v.optional(v.string()) })
 export async function listMcpTools(
   session: McpSession,
   authorize: McpAuthorization,
@@ -358,52 +341,66 @@ export async function listMcpTools(
   const tools: unknown[] = []
   const cursors = new Set<string>()
   let cursor: string | undefined
-  const startBytes = session.bytes
+  let total = 0
   for (let page = 0; page < 32; page++) {
-    const result = await mcpRequest(
-      session,
-      'tools/list',
-      cursor ? { cursor } : {},
+    const { result, bytes } = await session.run(
       authorize,
       signal,
+      (signal) =>
+        session.client.request(
+          { method: 'tools/list', params: cursor ? { cursor } : {} },
+          pageSchema,
+          { signal },
+        ),
+      'mcp_catalog_invalid',
     )
-    if (!isRecord(result) || !Array.isArray(result.tools)) throw new Error('mcp_catalog_invalid')
-    if (
-      tools.length + result.tools.length > MCP_TOOL_LIMIT ||
-      session.bytes - startBytes > MCP_MAX_BYTES
-    )
+    total += bytes
+    if (tools.length + result.tools.length > MCP_TOOL_LIMIT || total > MCP_MAX_BYTES)
       throw new Error('mcp_catalog_limit')
     tools.push(...result.tools)
-    if (result.nextCursor === undefined) return tools
-    if (
-      typeof result.nextCursor !== 'string' ||
-      !result.nextCursor ||
-      cursors.has(result.nextCursor)
-    )
-      throw new Error('mcp_catalog_invalid')
     cursor = result.nextCursor
+    if (cursor === undefined) return tools
+    if (!cursor || cursors.has(cursor)) throw new Error('mcp_catalog_invalid')
     cursors.add(cursor)
   }
   throw new Error('mcp_catalog_limit')
 }
 
+export async function callMcpTool(
+  session: McpSession,
+  params: CallToolRequestParams,
+  authorize: McpAuthorization,
+  signal: AbortSignal,
+) {
+  const { result } = await session.run(
+    authorize,
+    signal,
+    (signal) =>
+      session.client.request({ method: 'tools/call', params }, v.looseObject({}), { signal }),
+    'mcp_result_invalid',
+  )
+  return result
+}
+
 export async function closeMcpSession(
-  session: Pick<McpSession, 'endpoint' | 'sessionId' | 'protocol'>,
+  session: McpSession | Binding,
   authorize: McpAuthorization,
   parentSignal?: AbortSignal,
 ): Promise<void> {
-  if (!session.sessionId) return
+  const binding = 'binding' in session ? session.binding : session
+  if ('client' in session) await session.client.close().catch(() => undefined)
+  if (!binding.sessionId) return
   try {
     const timeout = AbortSignal.timeout(1_000)
     const signal = parentSignal ? AbortSignal.any([parentSignal, timeout]) : timeout
     const token = await authorize(signal, 'cleanup')
     signal.throwIfAborted()
     const headers = new Headers({
-      'MCP-Session-Id': session.sessionId,
-      'MCP-Protocol-Version': session.protocol ?? MCP_PROTOCOL,
+      'MCP-Session-Id': binding.sessionId,
+      'MCP-Protocol-Version': binding.protocol ?? MCP_PROTOCOL,
     })
     setMcpBearer(headers, token)
-    const response = await fetch(session.endpoint, {
+    const response = await fetch(binding.endpoint, {
       method: 'DELETE',
       headers,
       signal,

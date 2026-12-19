@@ -65,7 +65,11 @@ function stubMcpServer(definitions: { name: string; inputSchema: { type: 'object
       id: body.id,
       result:
         body.method === 'initialize'
-          ? { protocolVersion: MCP_PROTOCOL, capabilities: { tools: {} } }
+          ? {
+              protocolVersion: MCP_PROTOCOL,
+              serverInfo: { name: 'fixture', version: '1' },
+              capabilities: { tools: {} },
+            }
           : { tools: definitions },
     })
   })

@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
-import type { GET } from './+server.js'
 
 const { mcpAuth } = vi.hoisted(() => ({
   mcpAuth: vi.fn(),
@@ -20,67 +19,12 @@ const VALID_METADATA = {
   token_endpoint_auth_method: 'none',
 }
 
-function createEvent(): Parameters<typeof GET>[0] {
-  const cookies: Parameters<typeof GET>[0]['cookies'] = {
-    get: () => undefined,
-    getAll: () => [],
-    set: () => {},
-    delete: () => {},
-    parse: (str) => {
-      const pair = str.split(';', 1)[0] ?? ''
-      const eq = pair.indexOf('=')
-      return eq >= 0
-        ? { name: pair.slice(0, eq).trim(), value: pair.slice(eq + 1) }
-        : { name: pair.trim(), value: undefined }
-    },
-    serialize: () => '',
-  }
-  return {
-    cookies,
-    fetch: globalThis.fetch,
-    getClientAddress: () => '127.0.0.1',
-    locals: { operator: { email: 'operator@example.com' } },
-    params: {},
-    platform: {},
-    request: new Request('https://kodama.example.com/oauth/mcp-client.json'),
-    route: { id: '/oauth/mcp-client.json' },
-    setHeaders: () => {},
-    url: new URL('https://kodama.example.com/oauth/mcp-client.json'),
-    isDataRequest: false,
-    isSubRequest: false,
-    isRemoteRequest: false,
-    tracing: {
-      enabled: false,
-      root: {
-        name: 'root',
-        startTime: [0, 0],
-        endTime: null,
-        attributes: {},
-        setAttribute: () => {},
-        setAttributes: () => {},
-        end: () => {},
-        recordException: () => {},
-      },
-      current: {
-        name: 'current',
-        startTime: [0, 0],
-        endTime: null,
-        attributes: {},
-        setAttribute: () => {},
-        setAttributes: () => {},
-        end: () => {},
-        recordException: () => {},
-      },
-    },
-  }
-}
-
 describe('GET /oauth/mcp-client.json', () => {
   it('returns validated client metadata JSON with no-store cache headers', async () => {
     mcpAuth.mockReset()
     mcpAuth.mockResolvedValue(VALID_METADATA)
 
-    const response = await handler(createEvent())
+    const response = await handler()
     expect(mcpAuth).toHaveBeenCalledWith({ operation: 'metadata' })
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
@@ -93,7 +37,7 @@ describe('GET /oauth/mcp-client.json', () => {
       mcpAuth.mockReset()
       mcpAuth.mockRejectedValue(new Error(code))
 
-      const response = await handler(createEvent())
+      const response = await handler()
       expect(response.status).toBe(404)
       expect(response.headers.get('cache-control')).toBe('no-store')
       expect(await response.json()).toEqual({ error: 'mcp_ui_origin_unconfigured' })
@@ -104,6 +48,6 @@ describe('GET /oauth/mcp-client.json', () => {
     mcpAuth.mockReset()
     mcpAuth.mockRejectedValue(new Error('rpc_transport_down'))
 
-    await expect(handler(createEvent())).rejects.toThrow('rpc_transport_down')
+    await expect(handler()).rejects.toThrow('rpc_transport_down')
   })
 })

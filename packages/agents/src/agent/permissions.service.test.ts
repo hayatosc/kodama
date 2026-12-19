@@ -870,7 +870,11 @@ describe('tool permissions and deferred approvals', () => {
         throw new Error('Unexpected MCP')
       if (body.method === 'notifications/initialized') return new Response(null, { status: 202 })
       if (!('id' in body)) throw new Error('Missing JSON-RPC id')
-      let result: unknown = { protocolVersion: MCP_PROTOCOL, capabilities: { tools: {} } }
+      let result: unknown = {
+        protocolVersion: MCP_PROTOCOL,
+        serverInfo: { name: 'fixture', version: '1' },
+        capabilities: { tools: {} },
+      }
       if (body.method === 'tools/list') {
         result = {
           tools: [
@@ -1478,7 +1482,11 @@ describe('tool permissions and deferred approvals', () => {
         throw new Error('Unexpected MCP')
       if (body.method === 'notifications/initialized') return new Response(null, { status: 202 })
       if (!('id' in body)) throw new Error('Missing JSON-RPC id')
-      let result: unknown = { protocolVersion: MCP_PROTOCOL, capabilities: { tools: {} } }
+      let result: unknown = {
+        protocolVersion: MCP_PROTOCOL,
+        serverInfo: { name: 'fixture', version: '1' },
+        capabilities: { tools: {} },
+      }
       if (body.method === 'tools/list') {
         result = {
           tools: [

@@ -13,7 +13,7 @@ import type { ReadToolSettings, Refusal } from '../../agent/runtime/restrictions
 import type { ManagementDb } from '../../control-plane/db.ts'
 import type { AgentSettings, McpToolSelection } from '../../protocol.ts'
 import { authorizeMcp, markMcpAuthenticationFailure } from '../authorization/refresh.service.ts'
-import { closeMcpSession, mcpRequest, openMcpSession } from '../connection/transport.ts'
+import { closeMcpSession, callMcpTool, openMcpSession } from '../connection/transport.ts'
 import type { McpAuthorization } from '../connection/transport.ts'
 import { guardMcpSelection, mcpDefinition } from '../registration/catalog.service.ts'
 import { markMcpStale, mcpCatalogNotices } from '../registration/notifications.service.ts'
@@ -137,9 +137,8 @@ export function createMcpCall(
       started = true
       const session = await openMcpSession(target.endpoint, authorize, signal)
       try {
-        const result = await mcpRequest(
+        const result = await callMcpTool(
           session,
-          'tools/call',
           { name: target.remoteName, arguments: args },
           authorize,
           signal,

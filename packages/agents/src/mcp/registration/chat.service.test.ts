@@ -73,7 +73,11 @@ async function fixture() {
       id: value.id,
       result:
         value.method === 'initialize'
-          ? { protocolVersion: MCP_PROTOCOL, capabilities: { tools: {} } }
+          ? {
+              protocolVersion: MCP_PROTOCOL,
+              serverInfo: { name: 'fixture', version: '1' },
+              capabilities: { tools: {} },
+            }
           : {
               tools: [
                 {
