@@ -204,7 +204,8 @@ export function rebaseEdit(base: PaneEdit, draft: PaneEdit, latest: PaneEdit): P
           ...row,
           enabled: before.enabled === after.enabled ? row.enabled : after.enabled,
           writeConfirmation:
-            row.writeConfirmation === before.writeConfirmation
+            row.writeConfirmation !== undefined &&
+            before.writeConfirmation !== after.writeConfirmation
               ? after.writeConfirmation
               : row.writeConfirmation,
         }

@@ -253,6 +253,27 @@ describe('settings', () => {
     expect(restored.toolPolicy).toEqual(base.toolPolicy)
   })
 
+  it('overwrites concurrent MCP confirmation edits only while writes are still eligible', () => {
+    const pane = (writeConfirmation: 'mixed' | 'ask' | 'auto' | undefined) => ({
+      ...settings.model,
+      tools: [
+        {
+          name: 'mcp:s',
+          description: 'GitHub',
+          enabled: true,
+          external: true,
+          policy: 'allow' as const,
+          writeConfirmation,
+        },
+      ],
+    })
+    const base = pane('mixed')
+    const draft = pane('ask')
+    expect(rebaseEdit(base, draft, pane('auto'))).toEqual(draft)
+    expect(rebaseEdit(base, base, pane('auto'))).toEqual(pane('auto'))
+    expect(rebaseEdit(base, draft, pane(undefined))).toEqual(pane(undefined))
+  })
+
   it('switches legacy asks to auto only for writable, non-denied tools on the selected server', () => {
     const selected = {
       serverId: 's',
