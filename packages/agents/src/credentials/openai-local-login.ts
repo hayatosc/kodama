@@ -24,7 +24,32 @@ export interface OpenAILocalLoginOptions {
   getDeviceId?: () => string | undefined
 }
 
-type AuthorizationResult = { error: string } | { code: string; clientId: string }
+type CallbackFailure =
+  | 'invalid_parameters'
+  | 'missing_state'
+  | 'state_mismatch'
+  | 'missing_code'
+  | 'missing_client_id'
+
+type AuthorizationResult =
+  | { kind: 'failure'; failure: CallbackFailure }
+  | { kind: 'denied'; error: string }
+  | { kind: 'code'; code: string; clientId: string }
+
+function callbackFailureMessage(failure: CallbackFailure) {
+  switch (failure) {
+    case 'invalid_parameters':
+      return 'Invalid OAuth callback parameters'
+    case 'missing_state':
+      return 'Missing OAuth state'
+    case 'state_mismatch':
+      return 'OAuth state mismatch'
+    case 'missing_code':
+      return 'Missing authorization code'
+    case 'missing_client_id':
+      return 'OpenAI OAuth registration callback did not contain an issued client ID'
+  }
+}
 
 function randomValue() {
   return randomBytes(32).toString('base64url')
@@ -63,19 +88,18 @@ function authorizationResultFromCallback(url: URL, expectedState: string): Autho
     ['state', 'code', 'client_id', 'error'].some((name) => params.getAll(name).length > 1) ||
     (params.has('error') && (params.has('code') || !params.get('error')))
   ) {
-    throw new Error('Invalid OAuth callback parameters')
+    return { kind: 'failure', failure: 'invalid_parameters' }
   }
   const state = params.get('state')
-  if (!state) throw new Error('Missing OAuth state')
-  if (state !== expectedState) throw new Error('OAuth state mismatch')
+  if (!state) return { kind: 'failure', failure: 'missing_state' }
+  if (state !== expectedState) return { kind: 'failure', failure: 'state_mismatch' }
   const error = params.get('error')
-  if (error) return { error }
+  if (error) return { kind: 'denied', error }
   const code = params.get('code')
-  if (!code) throw new Error('Missing authorization code')
+  if (!code) return { kind: 'failure', failure: 'missing_code' }
   const clientId = params.get('client_id')?.trim()
-  if (!clientId)
-    throw new Error('OpenAI OAuth registration callback did not contain an issued client ID')
-  return { code, clientId }
+  if (!clientId) return { kind: 'failure', failure: 'missing_client_id' }
+  return { kind: 'code', code, clientId }
 }
 
 function authorizationResultFromManualInput(
@@ -93,8 +117,9 @@ function authorizationResultFromManualInput(
     throw new Error(`The pasted callback URL must start with ${REDIRECT_URI}`)
   }
   const result = authorizationResultFromCallback(url, expectedState)
-  if ('error' in result) throw new Error(`ChatGPT authorization failed: ${result.error}`)
-  return result
+  if (result.kind === 'failure') throw new Error(callbackFailureMessage(result.failure))
+  if (result.kind === 'denied') throw new Error(`ChatGPT authorization failed: ${result.error}`)
+  return { code: result.code, clientId: result.clientId }
 }
 
 function sendHtml(response: ServerResponse, status: number, body: string, after?: () => void) {
@@ -120,28 +145,20 @@ function startCallbackServer(expectedState: string) {
             sendHtml(response, 404, errorPage('Callback route not found.'))
             return
           }
-          let authorizationResult: AuthorizationResult
-          try {
-            authorizationResult = authorizationResultFromCallback(url, expectedState)
-          } catch (error) {
-            const message = error instanceof Error ? error.message : 'Invalid callback'
-            sendHtml(response, 400, errorPage(message))
+          const authorizationResult = authorizationResultFromCallback(url, expectedState)
+          if (authorizationResult.kind === 'failure') {
+            sendHtml(response, 400, errorPage(callbackFailureMessage(authorizationResult.failure)))
             return
           }
-          if ('error' in authorizationResult) {
-            sendHtml(
-              response,
-              400,
-              errorPage('ChatGPT was not connected.', `Error: ${authorizationResult.error}`),
-              () => {
-                rejectResult?.(
-                  new Error(`ChatGPT authorization failed: ${authorizationResult.error}`),
-                )
-              },
-            )
+          if (authorizationResult.kind === 'denied') {
+            const error = `ChatGPT authorization failed: ${authorizationResult.error}`
+            sendHtml(response, 400, errorPage('ChatGPT was not connected.'), () => {
+              rejectResult?.(new Error(error))
+            })
             return
           }
-          sendHtml(response, 200, successPage(), () => resolveResult?.(authorizationResult))
+          const { code, clientId } = authorizationResult
+          sendHtml(response, 200, successPage(), () => resolveResult?.({ code, clientId }))
         } catch {
           sendHtml(response, 500, errorPage('Internal error while processing the callback.'))
         }

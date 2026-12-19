@@ -1,4 +1,5 @@
 import deleteArtifact from './delete_artifact.sql'
+import deleteBackgroundRetainedBefore from './delete_background_retained_before.sql'
 import deleteExpiredUsage from './delete_expired_usage.sql'
 import deleteMemoryJobsByIds from './delete_memory_jobs_by_ids.sql'
 import deleteOrphanPiRecordIdsDocuments from './delete_orphan_pi_record_ids_documents.sql'
@@ -79,6 +80,7 @@ import insertRememberTurnUpsert from './insert_remember_turn_upsert.sql'
 import insertScheduledOccurrence from './insert_scheduled_occurrence.sql'
 import insertScheduledTask from './insert_scheduled_task.sql'
 import insertUsage from './insert_usage.sql'
+import listBackgroundRetained from './list_background_retained.sql'
 import listActionableContacts from './list_actionable_contacts.sql'
 import listArtifactCleanupRows from './list_artifact_cleanup_rows.sql'
 import listContactRequests from './list_contact_requests.sql'
@@ -153,6 +155,7 @@ import updateUsageCredential from './update_usage_credential.sql'
 
 export const queries = {
   deleteArtifact,
+  deleteBackgroundRetainedBefore,
   deleteExpiredUsage,
   deleteMemoryJobsByIds,
   deleteOrphanPiRecordIdsDocuments,
@@ -233,6 +236,7 @@ export const queries = {
   insertScheduledOccurrence,
   insertScheduledTask,
   insertUsage,
+  listBackgroundRetained,
   listActionableContacts,
   listArtifactCleanupRows,
   listContactRequests,

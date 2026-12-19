@@ -2,11 +2,14 @@ import type { Message } from '@earendil-works/pi-ai'
 import { BACKGROUND_CONTEXT, type Context } from '@earendil-works/chord/context'
 import {
   AgentDoc,
+  CompactionEntry,
   CompactionTask,
   DEFAULT_COMPACTION_POLICY,
   defineExtension,
   GenerationTask,
   hook,
+  ROOT_CONVERSATION_ID,
+  type Cursor,
   type HookApi,
 } from '@earendil-works/pi-durable'
 import type {
@@ -21,12 +24,15 @@ import type { LocalDb } from '../local-db/local.ts'
 import { continuationSources } from '../local-db/continuations.repository.ts'
 import {
   backgroundRetained,
+  backgroundScopeForSource,
+  deleteBackgroundRetainedBefore,
   saveBackgroundRetained,
   type BackgroundRetained,
 } from '../local-db/background-retained.repository.ts'
 
 const SUMMARY_PREFIX =
   'The conversation history before this point was compacted into the following summary:\n\n<summary>\n'
+const SUMMARY_SUFFIX = '\n</summary>'
 const TOOL_RESULT_MAX_CHARS = 2000
 const SUMMARIZATION_SYSTEM_PROMPT = `You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.
 
@@ -112,6 +118,7 @@ export async function resumeInput(
   harness: Harness,
   draft: SubmissionDraft,
   source: number,
+  local?: LocalDb,
 ): Promise<SubmissionDraft> {
   if (!isEntryId(source)) throw new Error('Invalid continuation source entry')
   const parent = await harness.commit((tx) => tx.entry(source), BACKGROUND_CONTEXT)
@@ -120,6 +127,11 @@ export async function resumeInput(
     return scope === undefined ? draft : isolatedInput(draft, scope)
   }
   // A pruned parent must never turn a background continuation into an owner request.
+  const retainedScope =
+    local === undefined
+      ? undefined
+      : backgroundScopeForSource(local, String(ROOT_CONVERSATION_ID), source)
+  if (retainedScope !== undefined) return isolatedInput(draft, retainedScope)
   const root = await harness.root(BACKGROUND_CONTEXT)
   const view = await root.context(BACKGROUND_CONTEXT)
   return isolatedInput(
@@ -341,6 +353,28 @@ async function summarizeWithoutBackground(
   return text
 }
 
+async function latestCompaction(
+  api: HookApi,
+  context: Context,
+): Promise<{ head: number; summary: string | undefined } | undefined> {
+  let cursor: Cursor | undefined
+  for (;;) {
+    const page = await api.entries({ order: 'descending' }, 256, cursor, context)
+    for (const entry of page.items) {
+      if (entry.kind !== CompactionEntry.kind || entry.head === undefined) continue
+      const message = entry.model?.[0]
+      const text = message?.role === 'user' ? messageText(message) : ''
+      const summary =
+        text.startsWith(SUMMARY_PREFIX) && text.endsWith(SUMMARY_SUFFIX)
+          ? text.slice(SUMMARY_PREFIX.length, -SUMMARY_SUFFIX.length)
+          : undefined
+      return { head: Number(entry.head), summary }
+    }
+    if (page.next === undefined) return undefined
+    cursor = page.next
+  }
+}
+
 export function backgroundContextExtension(
   harness: () => Promise<Harness>,
   local: () => Promise<LocalDb>,
@@ -349,10 +383,19 @@ export function backgroundContextExtension(
     name: 'kodama-background-context',
     hooks: [
       hook(GenerationTask, {
-        beforeRequest: async ({ messages }, api, _context) => {
+        beforeRequest: async ({ messages }, api, context) => {
           const active = activeScope(messages)
           if (active === undefined) return { messages: requestContext(messages, active) }
-          const retained = backgroundRetained(await local(), String(api.conversationId))
+          const db = await local()
+          const conversationId = String(api.conversationId)
+          const compaction = await latestCompaction(api, context)
+          if (compaction === undefined) return { messages: requestContext(messages, active) }
+          deleteBackgroundRetainedBefore(db, conversationId, compaction.head)
+          const stored = backgroundRetained(db, conversationId, compaction.head)
+          const retained =
+            stored !== undefined && stored.summary === compaction.summary ? stored : undefined
+          if (stored !== undefined && retained === undefined)
+            deleteBackgroundRetainedBefore(db, conversationId, compaction.head + 1)
           return {
             messages: requestContext(
               retained === undefined ? messages : injectRetained(messages, retained),
@@ -385,7 +428,7 @@ export function backgroundContextExtension(
           saveBackgroundRetained(
             db,
             String(api.conversationId),
-            { head: compaction.firstKept, ...retained },
+            { head: Number(compaction.firstKept), summary, ...retained },
             Date.now(),
           )
           return { kind: 'summary' as const, summary }

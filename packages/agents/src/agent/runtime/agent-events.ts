@@ -3,7 +3,7 @@ import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
 import {
   NestedCallDoc,
-  ROOT_CONVERSATION_ID,
+  type CommitChange,
   type CommitPublication,
   type ConversationId,
   type ConversationView,
@@ -13,6 +13,7 @@ import {
   type TaskId,
   type JsonObject,
   type ToolSlot,
+  type WatchCall,
   type WatchEnd,
 } from '@earendil-works/pi-durable'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
@@ -25,6 +26,12 @@ import type {
   SnapshotEvent,
 } from '../../protocol.ts'
 export type { SnapshotEvent } from '../../protocol.ts'
+
+declare module '@earendil-works/pi-durable' {
+  interface Session {
+    followCommits(listener: (publication: CommitPublication, context: Context) => void): () => void
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -154,20 +161,42 @@ function snapshotOf(view: ConversationView): SnapshotEvent {
   }
 }
 
+const MOUNTED_DOCUMENT_KINDS = new Set([
+  'pi.agent',
+  'pi.live',
+  'pi.inbox',
+  'pi.provider',
+  'pi.usage',
+])
+
+function changesView(conversationId: ConversationId, changes: readonly CommitChange[]) {
+  return changes.some((change) => {
+    if (change.type === 'entry' && change.value.conversationId === conversationId) return true
+    return (
+      change.type === 'document' &&
+      (change.kind === 'change' || change.kind === 'retire') &&
+      change.conversationId === conversationId &&
+      change.record.key === undefined &&
+      MOUNTED_DOCUMENT_KINDS.has(change.record.kind)
+    )
+  })
+}
+
 export async function watchEvents(
   harness: Harness,
   conversationId: ConversationId,
   context: Context,
 ): Promise<AgentEventStream> {
-  const conversation =
-    conversationId === ROOT_CONVERSATION_ID
-      ? await harness.root(context)
-      : await harness.conversation(conversationId, context)
-  if (!conversation) throw new Error('Conversation not found')
-  const watch = await conversation.watch(context)
   const held = new Set<TaskId>()
-  let current = watch.value
-  const snapshot = snapshotOf(current)
+  for (const task of (await harness.inspect(context)).tasks) {
+    if (task.record.kind === 'pi.generation' && task.record.state.status === 'completing')
+      held.add(task.record.id)
+  }
+  const nestedResults = new Map<TaskId, JsonObject>()
+  let current: ConversationView | undefined
+  const queuedViews: WatchCall<ConversationView>[] = []
+  const queuedPublications: { publication: CommitPublication; context: Context }[] = []
+  let ready = false
   let terminal: WatchEnd | undefined
   let detach = () => {}
   let finishClosed: (end: WatchEnd) => void = () => {}
@@ -182,14 +211,12 @@ export async function watchEvents(
     if (terminal) return
     terminal = { kind: 'stopped' }
     detach()
-    void watch.stop()
     finishClosed(terminal)
   }
   const finish = (end: WatchEnd) => {
     if (terminal) return
     terminal = end
     detach()
-    void watch.stop()
     finishClosed(end)
   }
   const pump = async () => {
@@ -217,42 +244,66 @@ export async function watchEvents(
     queue.push({ events, context: eventContext })
     void pump()
   }
-
-  const commits = harness.observeCommits({
-    advance(publication, commitContext) {
-      const events = translate(conversationId, current, current, [], publication, held)
-      emit(events, commitContext)
-    },
-    end(end) {
-      if (end.kind === 'failed') finish({ kind: 'failed', error: end.error })
-      else finish({ kind: 'ended' })
-    },
-  })
-  detach = () => commits.detach()
-
-  watch.start(async (call, eventContext) => {
-    if (call.kind === 'failed') return
+  const handlePublication = (publication: CommitPublication, eventContext: Context) => {
+    if (current === undefined || terminal) return
+    const needsView = changesView(conversationId, publication.changes)
+    const view = needsView ? queuedViews.shift() : undefined
     const before = current
-    current = call.value
-    const viewEvents = translate(conversationId, before, current, call.ops, undefined, held)
-    const beforeRun = parts(before).live.run
-    const nowRun = parts(current).live.run
-    if (
-      nowRun !== undefined &&
-      nowRun.taskId !== undefined &&
-      nowRun.taskId !== beforeRun?.taskId
-    ) {
-      viewEvents.push({ type: 'turn_start' })
-    }
-    emit(viewEvents, eventContext)
-  })
+    if (view?.kind === 'value') current = view.value
+    const after = current
+    emit(
+      translate(
+        conversationId,
+        before,
+        after,
+        view?.kind === 'value' ? view.ops : [],
+        publication,
+        held,
+        nestedResults,
+      ),
+      eventContext,
+    )
+  }
 
-  void watch.closed.then((end) => {
-    if (terminal) return
-    if (end.kind === 'failed') finish({ kind: 'failed', error: end.error })
-    else if (end.kind === 'listener_error') finish(end)
-    else finish({ kind: 'ended' })
+  const detachFollow = harness.followCommits((publication, commitContext) => {
+    if (!ready) {
+      queuedPublications.push({ publication, context: commitContext })
+      return
+    }
+    handlePublication(publication, commitContext)
   })
+  let observation: Awaited<ReturnType<Harness['observeConversation']>>
+  try {
+    observation = await harness.observeConversation(
+      conversationId,
+      {
+        advance(call) {
+          if (call.kind !== 'value') return
+          if (!ready) queuedViews.push(call)
+          else queuedViews.push(call)
+        },
+        end(end) {
+          if (end.kind === 'failed') finish({ kind: 'failed', error: end.error })
+          else if (end.kind === 'listener_error') finish(end)
+          else finish({ kind: 'ended' })
+        },
+      },
+      context,
+    )
+  } catch (error) {
+    detachFollow()
+    throw error
+  }
+  detach = () => {
+    observation.detach()
+    detachFollow()
+  }
+  current = observation.value
+  const snapshot = snapshotOf(current)
+  ready = true
+  queuedViews.length = 0
+  queuedPublications.length = 0
+  if (terminal) detach()
 
   return {
     snapshot,
@@ -300,11 +351,11 @@ function translate(
   viewOps: readonly (readonly unknown[])[],
   publication: CommitPublication | undefined,
   held: Set<TaskId>,
+  nestedResults: Map<TaskId, JsonObject>,
 ): AgentEvent[] {
   const entries: EntryRecord[] = []
   const tasks = new Map<TaskId, TaskChange>()
   const submissions: Extract<AgentEvent, { type: 'submission' }>['record'][] = []
-  const nestedResults = new Map<TaskId, JsonObject>()
   for (const change of publication?.changes ?? []) {
     if (
       change.type === 'document' &&
@@ -326,8 +377,6 @@ function translate(
       submissions.push(change.value)
     }
   }
-  if (viewOps.length === 0 && entries.length === 0 && tasks.size === 0 && submissions.length === 0)
-    return []
   submissions.sort((a, b) => a.id - b.id)
   const was = parts(before)
   const now = parts(after)
@@ -505,6 +554,13 @@ function translate(
     }
   }
   if (run !== undefined && runChanged) events.push({ type: 'run_start', inputs: run.inputs })
+  if (
+    run?.taskId !== undefined &&
+    run.taskId !== runBefore?.taskId &&
+    tasks.get(run.taskId)?.kind === 'pi.generation'
+  ) {
+    events.push({ type: 'turn_start' })
+  }
   return events
 }
 

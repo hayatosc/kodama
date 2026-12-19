@@ -176,7 +176,6 @@ export async function sendEvents(
       }
       if (event.type === 'run_start') active = event.inputs.some((id) => id === submissionId)
       const include = active && event.type !== 'inbox_update' && event.type !== 'agent_changed'
-      if (event.type === 'run_end') active = false
       return { events: include ? [event] : [] }
     })
   } catch (error) {

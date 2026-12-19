@@ -1,10 +1,10 @@
 INSERT INTO kodama_background_retained (
-  conversation_id, head, before_json, after_json, updated_at
+  conversation_id, head, summary, before_json, after_json, updated_at
 ) VALUES (
-  :conversationId, :head, :beforeJson, :afterJson, :updatedAt
+  :conversationId, :head, :summary, :beforeJson, :afterJson, :updatedAt
 )
-ON CONFLICT (conversation_id) DO UPDATE SET
-  head = excluded.head,
+ON CONFLICT (conversation_id, head) DO UPDATE SET
+  summary = excluded.summary,
   before_json = excluded.before_json,
   after_json = excluded.after_json,
   updated_at = excluded.updated_at;
