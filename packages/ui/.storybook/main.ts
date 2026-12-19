@@ -22,6 +22,7 @@ const config: StorybookConfig = {
           resolve: {
             alias: {
               '../api/settings.remote.js': standIn('settings-remote.ts'),
+              '../model/mcp-authorization.js': standIn('settings-remote.ts'),
               '../api/agent-management.remote.js': standIn('settings-remote.ts'),
               '#features/manage-agent/api/agent-management.remote.js':
                 standIn('settings-remote.ts'),

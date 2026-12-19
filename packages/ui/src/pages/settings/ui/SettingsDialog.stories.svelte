@@ -17,6 +17,7 @@
     audit,
     addMcpServer,
     beginMcpOAuth,
+    launchMcpAuthorization,
     cancelMcpOAuth,
     consistency,
     credentials,
@@ -2056,6 +2057,7 @@
   beforeEach={() => {
     addMcpServer.mockClear()
     beginMcpOAuth.mockClear()
+    launchMcpAuthorization.mockClear()
     useSettings({ mcpServers: [], mcpSummaries: {} })
   }}
   parameters={at({ section: 'mcp' })}
@@ -2083,6 +2085,11 @@
       endpoint: 'https://api.githubcopilot.com/mcp/',
     })
     await waitFor(() => expect(beginMcpOAuth).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(launchMcpAuthorization.mock.calls).toEqual([
+        [expect.stringMatching(/^https:\/\/github\.com\/login\/oauth\/authorize\?/u)],
+      ]),
+    )
     await expect(
       canvas.queryByRole('textbox', { name: 'エンドポイント URL' }),
     ).not.toBeInTheDocument()
@@ -2169,6 +2176,7 @@
   beforeEach={() => {
     useSettings({})
     beginMcpOAuth.mockClear()
+    launchMcpAuthorization.mockClear()
     cancelMcpOAuth.mockClear()
     mcpCatalog.mockClear()
     mcpServerDetail.mockClear()
@@ -2177,7 +2185,7 @@
     ...at({ section: 'mcp', serverId: mcpIds.linearServer }),
     docs: {
       description: {
-        story: 'Reconnecting prepares a direct link to the external OAuth page.',
+        story: 'Reconnecting opens the provider immediately, without an intermediate action.',
       },
     },
   }}
@@ -2186,13 +2194,15 @@
     await userEvent.click(startButton)
     await waitFor(() => expect(beginMcpOAuth).toHaveBeenCalledOnce())
     const modal = within(await canvas.findByRole('dialog', { name: 'Linear に接続' }))
-    const proceed = await modal.findByRole('link', { name: '認可ページを開く' })
+    await waitFor(() =>
+      expect(launchMcpAuthorization.mock.calls).toEqual([
+        [expect.stringMatching(/^https:\/\/auth\.linear\.app\/authorize\?/u)],
+      ]),
+    )
+    await expect(modal.queryByRole('link', { name: '認可ページを開く' })).toBeNull()
     await expect(modal.queryByText('認可内容の確認')).toBeNull()
     await expect(modal.queryByText('https://kodama.ishayato.net/oauth/mcp-client.json')).toBeNull()
-    await expect(proceed).toHaveAttribute(
-      'href',
-      expect.stringContaining('https://auth.linear.app/authorize'),
-    )
+    await modal.findByText('連携先での認可を待っています。')
   }}
 >
   {@render screen()}
@@ -2210,7 +2220,7 @@
   play={async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: '再接続' }))
     const modal = within(await canvas.findByRole('dialog', { name: 'Linear に接続' }))
-    await modal.findByRole('link', { name: '認可ページを開く' })
+    await modal.findByText('連携先での認可を待っています。')
     await userEvent.click(modal.getByRole('button', { name: 'キャンセル' }))
     await waitFor(() => expect(cancelMcpOAuth).toHaveBeenCalledOnce())
     await canvas.findByText('OAuth 認可をキャンセルしました')

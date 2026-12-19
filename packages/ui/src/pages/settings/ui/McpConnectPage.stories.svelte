@@ -2,7 +2,11 @@
   import { defineMeta } from '@storybook/addon-svelte-csf'
   import { expect, userEvent, waitFor } from 'storybook/test'
   import { Toaster } from '#shared/ui/toast/index.js'
-  import { attachMcpCredential, beginMcpOAuth } from '#testing/settings-remote.js'
+  import {
+    attachMcpCredential,
+    beginMcpOAuth,
+    launchMcpAuthorization,
+  } from '#testing/settings-remote.js'
   import { mcpIds, useSettings } from '#testing/settings.js'
   import McpConnectPage from './McpConnectPage.svelte'
 
@@ -68,6 +72,7 @@
   beforeEach={() => {
     useSettings({})
     beginMcpOAuth.mockClear()
+    launchMcpAuthorization.mockClear()
   }}
   parameters={{
     sveltekit_experimental: {
@@ -81,7 +86,11 @@
   play={async ({ canvas }) => {
     await canvas.findByRole('heading', { name: 'GitHub' })
     await userEvent.click(canvas.getByRole('button', { name: 'OAuth で接続' }))
-    await canvas.findByRole('link', { name: '認可ページを開く' })
+    await waitFor(() =>
+      expect(launchMcpAuthorization.mock.calls).toEqual([
+        [expect.stringMatching(/^https:\/\/github\.com\/login\/oauth\/authorize\?/u)],
+      ]),
+    )
     await expect(canvas.queryByText('https://github.com/login/oauth')).toBeNull()
   }}
 >
@@ -103,7 +112,7 @@
   }}
   play={async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'OAuth で接続' }))
-    await canvas.findByRole('link', { name: '認可ページを開く' })
+    await canvas.findByText('連携先での認可を待っています。')
     await userEvent.click(canvas.getByText(/高度な認証設定/))
     await userEvent.click(canvas.getByText('事前登録 OAuth クライアントを保存'))
     await userEvent.selectOptions(
