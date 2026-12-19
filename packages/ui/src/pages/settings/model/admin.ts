@@ -169,6 +169,7 @@ export function defaultUsageRange(now: Date): Pick<UsageQuery, 'from' | 'to'> {
 export function usageLabel(
   group: Pick<UsageGroup, 'key'>,
   names: ReadonlyMap<string, string>,
+  unresolvedLabel = '削除済み',
 ): string {
   let parts: unknown
   try {
@@ -182,7 +183,7 @@ export function usageLabel(
       part === null
         ? '（なし）'
         : typeof part === 'string'
-          ? (names.get(part) ?? (validate(part) ? '削除済み' : part))
+          ? (names.get(part) ?? (validate(part) ? unresolvedLabel : part))
           : String(part),
     )
     .join(' / ')
@@ -483,16 +484,30 @@ const AUDIT_VALUE_WORDS: Record<string, string> = {
   mcp_bearer: '固定接続',
 }
 
+const AUDIT_ENUM_KEYS = new Set([
+  'kind',
+  'status',
+  'from',
+  'to',
+  'action',
+  'source',
+  'mode',
+  'authMode',
+  'transport',
+  'state',
+  'outcome',
+])
+
 export function auditDetail(
   detail: Record<string, unknown>,
   name: NameOf,
   providers?: ReadonlyMap<string, string>,
 ): string {
-  const named = (value: unknown): string | undefined => {
+  const named = (value: unknown, translateEnum: boolean): string | undefined => {
     if (typeof value === 'boolean') return value ? 'はい' : 'いいえ'
     if (typeof value === 'string') {
       if (validate(value)) return name(value)
-      return AUDIT_VALUE_WORDS[value] ?? value
+      return translateEnum ? (AUDIT_VALUE_WORDS[value] ?? value) : value
     }
     return String(value)
   }
@@ -500,14 +515,15 @@ export function auditDetail(
     .flatMap(([key, value]) => {
       if (HIDDEN_AUDIT_KEYS.has(key) || value === undefined || value === null) return []
       const label = AUDIT_DETAIL_KEYS[key] ?? key
+      const translateEnum = AUDIT_ENUM_KEYS.has(key)
       const text =
         key === 'provider' && typeof value === 'string'
           ? providerName(value, providers)
           : Array.isArray(value)
-            ? value.flatMap((item) => named(item) ?? []).join('、')
+            ? value.flatMap((item) => named(item, translateEnum) ?? []).join('、')
             : typeof value === 'number' && TIME_KEY.test(key)
               ? formatTime(value)
-              : named(value)
+              : named(value, translateEnum)
       return text === undefined || text === '' ? [] : [`${label}: ${text}`]
     })
     .join(' / ')

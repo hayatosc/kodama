@@ -1204,9 +1204,11 @@
             <Field.Root class="flex-1">
               <Field.Label>使用する認証情報</Field.Label>
               <Select.Root bind:value={selectedAttachId} disabled={attaching}>
-                {#each activeCredentials as item (item.credentialId)}
+                {#each activeCredentials as item, index (item.credentialId)}
                   <Select.Item value={item.credentialId}>
-                    {MCP_CREDENTIAL_KIND_WORDS[item.kind]}・{CREDENTIAL_STATUS_WORDS[item.status]}
+                    {MCP_CREDENTIAL_KIND_WORDS[item.kind]}{activeCredentials.length > 1
+                      ? ` ${index + 1}`
+                      : ''}・{CREDENTIAL_STATUS_WORDS[item.status]}
                   </Select.Item>
                 {/each}
               </Select.Root>

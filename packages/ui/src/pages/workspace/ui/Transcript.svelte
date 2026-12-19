@@ -91,11 +91,23 @@
     }
   }
 
+  function resolveAgent(ref: string | undefined): SidebarAgent | undefined {
+    if (!ref) return undefined
+    const exact = agents.find((agent) => agent.agentId === ref)
+    if (exact) return exact
+    if (/^[0-9a-f-]{4,}$/i.test(ref)) {
+      const lower = ref.toLowerCase()
+      const matches = agents.filter((agent) => agent.agentId.toLowerCase().startsWith(lower))
+      if (matches.length === 1) return matches[0]
+    }
+    return undefined
+  }
+
   function summaryOf(item: Extract<TurnItem, { kind: 'tool' }>, result: string): string {
     const target = 'target' in item.args ? item.args['target'] : undefined
     if (item.name === 'contact_agent' && typeof target === 'string') {
       const recipient = contactRecipient(result)
-      const row = agents.find((agent) => agent.agentId === recipient)
+      const row = resolveAgent(recipient) ?? resolveAgent(target)
       const label =
         row?.displayName ??
         (recipient && !validate(recipient)

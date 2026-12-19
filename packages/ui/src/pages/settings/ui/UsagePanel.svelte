@@ -40,7 +40,7 @@
   const activePreset = $derived(
     presets.find((preset) => preset.from === from && preset.to === to)?.id,
   )
-  let groupBy: 'day' | 'agent' | 'credential' | 'model' = $state('day')
+  let groupBy = $state<'day' | 'agent' | 'credential' | 'model'>('day')
   const agents = adminAgents()
   const keys = credentials()
   const catalog = providerCatalog()
@@ -63,6 +63,13 @@
     ])
   })
   const query = $derived({ from, to, groupBy })
+  const catalogReady = $derived(
+    query.groupBy === 'agent'
+      ? agents.current !== undefined && !agents.error
+      : query.groupBy === 'credential'
+        ? keys.current !== undefined && !keys.error
+        : true,
+  )
   const continuation = $derived.by(() => {
     void query
     void visible
@@ -209,7 +216,7 @@
             >
               <Table.Cell
                 class="whitespace-nowrap @max-sm:col-span-2 @max-sm:border-0 @max-sm:p-0 @max-sm:font-semibold @max-sm:whitespace-normal"
-                >{usageLabel(group, names)}</Table.Cell
+                >{usageLabel(group, names, catalogReady ? '削除済み' : '不明')}</Table.Cell
               >
               <Table.Cell
                 class="text-end whitespace-nowrap tabular-nums @max-sm:flex @max-sm:flex-col @max-sm:gap-0.5 @max-sm:border-0 @max-sm:p-0 @max-sm:text-start @max-sm:whitespace-normal"

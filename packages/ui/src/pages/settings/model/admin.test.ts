@@ -175,6 +175,9 @@ describe('formatting', () => {
     const names = new Map([['agent-1', 'Kodama']])
     expect(usageLabel({ key: '["agent-1"]' }, names)).toBe('Kodama')
     expect(usageLabel({ key: '["019abf00-0000-7000-8000-0000000000ff"]' }, names)).toBe('削除済み')
+    expect(usageLabel({ key: '["019abf00-0000-7000-8000-0000000000ff"]' }, names, '不明')).toBe(
+      '不明',
+    )
     expect(usageLabel({ key: '["2026-12-01",null]' }, names)).toBe('2026-12-01 / （なし）')
     expect(usageLabel({ key: 'raw' }, names)).toBe('raw')
   })
@@ -464,5 +467,16 @@ describe('findingWords', () => {
     expect(findingWords(finding('orphan_memory', undefined, 'memory of a deleted agent'))).toBe(
       'memory of a deleted agent',
     )
+  })
+})
+
+describe('auditDetail enum translation', () => {
+  it('translates enum fields while preserving free-text fields like displayName', () => {
+    expect(
+      auditDetail(
+        { displayName: 'active', slug: 'paused', comment: 'revoked', status: 'active' },
+        (id) => id,
+      ),
+    ).toBe('名前: active / スラッグ: paused / メモ: revoked / 状態: 稼働中')
   })
 })
