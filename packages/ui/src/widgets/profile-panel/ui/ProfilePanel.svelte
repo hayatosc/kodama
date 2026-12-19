@@ -329,12 +329,12 @@
                   }
                 }
               >
-                <label class="flex min-h-9 items-center gap-2"
-                  ><RadioGroup.Item value="auto" />重要な操作のみ確認</label
-                >
-                <label class="flex min-h-9 items-center gap-2"
-                  ><RadioGroup.Item value="ask" />毎回確認</label
-                >
+                <label class="flex min-h-9 items-center gap-2">
+                  <RadioGroup.Item value="auto" />重要な操作のみ確認
+                </label>
+                <label class="flex min-h-9 items-center gap-2">
+                  <RadioGroup.Item value="ask" />毎回確認
+                </label>
               </RadioGroup.Root>
             {/if}
           {/each}
