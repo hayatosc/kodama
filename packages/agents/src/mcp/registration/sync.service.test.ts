@@ -2,7 +2,7 @@
 import { env } from 'cloudflare:workers'
 import * as v from 'valibot'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
-import { createAgentFromChat } from '../../agent/create-agent.service.ts'
+import { checkAgentFromChat, createAgentFromChat } from '../../agent/create-agent.service.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
@@ -380,15 +380,30 @@ describe('durable MCP sync policy', () => {
 
     // 3. Chat-created agent receives OrgSynced immediately, NOT ChatOnly.
     const creatorSettings = defaultAgentSettings(env)
+    const chatEnv = { ...env, CLI_TOKEN: '' as const }
+    const input = { displayName: 'Chat Created Agent' }
+    const taskId = `task-${uuidv7()}`
+    const plan = await checkAgentFromChat(
+      chatEnv,
+      rpcCreated.agentId,
+      creatorSettings,
+      input,
+      taskId,
+    )
+    expect(plan.elevation).toBe(true)
+    await expect(
+      createAgentFromChat(chatEnv, rpcCreated.agentId, creatorSettings, input, taskId),
+    ).rejects.toThrow('approval_required')
     const chatCreated = v.parse(
       ChatCreatedSchema,
       JSON.parse(
         await createAgentFromChat(
-          { ...env, CLI_TOKEN: '' as const },
+          chatEnv,
           rpcCreated.agentId,
           creatorSettings,
-          { displayName: 'Chat Created Agent' },
-          `task-${uuidv7()}`,
+          input,
+          taskId,
+          plan.binding,
         ),
       ),
     )

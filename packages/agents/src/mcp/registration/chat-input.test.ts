@@ -99,11 +99,20 @@ it('refuses register and assign unless exactly one operator input names that ope
   expect(await listMcpRequestsBySourceAgent(management, { sourceAgentId: agentId })).toEqual([])
 })
 
-it('reads status from a still-running call without an operator instruction', async () => {
+it('keeps registration status private from peer agents', async () => {
   const agentId = await enabled()
   const followUp = scriptToolCall({ operation: 'status' })
-  const peerId = uuidv7()
-  await env.AGENTS.getByName(uuidv7()).sendTo(agentId, { requestId: peerId, content: 'Status?' })
-  await waitForAnswer(agentId, peerId)
+  const requestId = uuidv7()
+  await env.AGENTS.getByName(uuidv7()).sendTo(agentId, { requestId, content: 'Status?' })
+  await waitForAnswer(agentId, requestId)
+  expect(followUp.join('')).toContain('peer_tool_restricted')
+})
+
+it('reads status from a still-running call without a registration command', async () => {
+  const agentId = await enabled()
+  const followUp = scriptToolCall({ operation: 'status' })
+  const requestId = uuidv7()
+  await exports.default.sendMessage(agentId, { requestId, content: 'Status?' })
+  await waitForAnswer(agentId, requestId)
   expect(followUp.join('')).toContain('registration_required')
 })

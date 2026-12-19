@@ -24,7 +24,7 @@
     title: 'Kodama/ApprovalRequest',
     component: ApprovalRequest,
     tags: ['autodocs'],
-    args: { call: pendingApproval, onresolve: noop },
+    args: { call: { ...pendingApproval, grantTarget: pendingApproval.toolName }, onresolve: noop },
     parameters: {
       docs: {
         description: {
@@ -41,6 +41,25 @@
 </script>
 
 <Story name="Default" />
+
+<Story
+  name="GitHub"
+  args={{
+    toolLabel: 'GitHub · プルリクエストを作成',
+    call: {
+      ...pendingApproval,
+      toolName: 'create_pull_request',
+      grantTarget: 'example/docs',
+      argumentsJson: JSON.stringify({
+        owner: 'example',
+        repo: 'docs',
+        head: 'docs/setup',
+        base: 'main',
+        title: 'Update setup guide',
+      }),
+    },
+  }}
+/>
 
 <Story
   name="Resolved"

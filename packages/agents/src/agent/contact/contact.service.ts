@@ -232,10 +232,12 @@ async function legacyInput(
     proof.entry ?? (proof.entryId === undefined ? undefined : await archivedEntry?.(proof.entryId))
   if (!entry) return 'unknown'
   const msg = 'model' in entry ? entry.model?.[0] : undefined
+  const content = proof.text ?? (msg?.role === 'user' ? msg.content : undefined)
+  const block = typeof content !== 'string' && content?.length === 1 ? content[0] : undefined
   return {
     entry,
     status: proof.status,
-    text: proof.text ?? (msg?.role === 'user' ? msg.content : undefined),
+    text: block?.type === 'text' ? block.text : content,
   }
 }
 

@@ -177,6 +177,22 @@ describe('create_agent', () => {
     },
   )
 
+  it('requires a one-shot decision before an allowed creator can expand its tools', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, { tools: ['create_agent'], toolPolicy: { create_agent: 'allow' } })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'create_agent', arguments: { displayName: 'More tools' } }),
+    )
+    await exports.default.sendMessage(id, {
+      requestId: 'expand',
+      content: 'Create a standard agent',
+    })
+    await waitForAnswer(id, 'expand')
+    const [request] = await exports.default.deferredCalls(id)
+    expect(request?.reason).toContain('expand permissions')
+    expect(request?.grantTarget).toBeUndefined()
+  })
+
   it('asks again instead of creating when the creator’s model changed after approval', async () => {
     const id = await newAgentId()
     const slug = `moved-${id.slice(-12)}`
@@ -292,8 +308,10 @@ describe('create_agent', () => {
       displayName: 'Orphaned replay',
       model: { provider: 'google', modelId: 'gemini-2.5-flash' },
     }
+    const plan = await checkAgentFromChat(chatEnv, id, settings, input, 'task-revoked')
+    expect(plan.elevation).toBe(true)
     const created: unknown = JSON.parse(
-      await createAgentFromChat(chatEnv, id, settings, input, 'task-revoked'),
+      await createAgentFromChat(chatEnv, id, settings, input, 'task-revoked', plan.binding),
     )
     await exports.default.revokeCredential(credentialId)
 

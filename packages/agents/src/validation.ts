@@ -233,6 +233,7 @@ const SendMessageRequestSchema = v.object(
   {
     requestId: RequestIdSchema,
     expectedVersion: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+    sessionMode: v.optional(v.picklist(['resume', 'new'])),
     content: v.pipe(
       v.string(contentMessage),
       v.check((content) => content.trim().length > 0, contentMessage),
@@ -269,6 +270,7 @@ const IngestEventSchema = v.strictObject({
 const ResolveDeferredCallSchema = v.strictObject({
   approvalId: v.pipe(v.string(), v.regex(UUID_PATTERN, 'approvalId must be a lowercase UUID v7')),
   decision: v.picklist(['approve', 'deny']),
+  scope: v.optional(v.picklist(['once', 'session', 'always'])),
   agentPermissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
   note: v.optional(v.pipe(v.string(), v.maxLength(1_000))),
 }) satisfies v.GenericSchema<unknown, ResolveDeferredCallRequest>
