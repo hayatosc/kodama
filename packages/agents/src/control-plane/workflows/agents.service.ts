@@ -259,9 +259,10 @@ export async function renameAgent(
   call: ManagementCall,
   agentId: string,
   change: RenameAgentRequest,
+  expectedDisplayName?: string,
 ): Promise<AgentSummary> {
   assertNotRemoved(await agentRow(call.db, agentId))
-  const [fence, release] = agentWriteFence(call.db, agentId)
+  const [fence, release] = agentWriteFence(call.db, agentId, expectedDisplayName)
   try {
     await runBatch(call.db, [
       fence,
@@ -287,7 +288,12 @@ export async function renameAgent(
     if (isConstraintError(error) && /agents\.slug/.test(errorText(error))) {
       throw new TypeError(`slug is taken: ${change.slug}`)
     }
-    if (isConstraintError(error)) assertNotRemoved(await agentRow(call.db, agentId))
+    if (isConstraintError(error)) {
+      const current = await agentRow(call.db, agentId)
+      assertNotRemoved(current)
+      if (expectedDisplayName !== undefined && current.displayName !== expectedDisplayName)
+        return getAgent(call, agentId)
+    }
     throw error
   }
   return getAgent(call, agentId)

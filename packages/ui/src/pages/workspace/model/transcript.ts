@@ -2,7 +2,7 @@ import { formatToolDisplayName } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
-import type { AgentEvent } from '@kodama/agents/protocol'
+import type { AgentEvent, DeferredCallView } from '@kodama/agents/protocol'
 
 type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
 type SnapshotEvent = Extract<AgentEvent, { type: 'snapshot' }>
@@ -15,7 +15,7 @@ export type TurnItem =
   | { kind: 'user'; key: string; text: string; requestId?: string }
   | { kind: 'peer'; key: string; senderAgentId: string; text: string }
   | { kind: 'scheduled'; key: string; nominalAt: number }
-  | { kind: 'event'; key: string; source: string; count: number }
+  | { kind: 'event'; key: string; source: string; count: number; decisions?: ApprovalDecision[] }
   | { kind: 'thinking'; key: string; text: string }
   | { kind: 'assistant'; key: string; text: string }
   | { kind: 'attempt-error'; key: string; detail: string }
@@ -100,6 +100,23 @@ function dataString(entry: EntryRecord, key: string): string {
   return typeof value === 'string' ? value : ''
 }
 
+export type ApprovalDecision = Pick<DeferredCallView, 'approvalId' | 'state'>
+
+function eventDecisions(data: unknown): ApprovalDecision[] {
+  if (!isRecord(data) || data.source !== 'approval' || !Array.isArray(data.decisions)) return []
+  return data.decisions.flatMap((item: unknown): ApprovalDecision[] => {
+    if (
+      !isRecord(item) ||
+      typeof item.approvalId !== 'string' ||
+      (item.decision !== 'approve' && item.decision !== 'deny')
+    )
+      return []
+    return [
+      { approvalId: item.approvalId, state: item.decision === 'approve' ? 'approved' : 'denied' },
+    ]
+  })
+}
+
 function itemsOf(entry: EntryRecord): TurnItem[] {
   const key = `e${entry.id}`
   const message = firstMessage(entry)
@@ -129,6 +146,9 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
           key,
           source: dataString(entry, 'source'),
           count: dataNumber(entry, 'count'),
+          ...(dataString(entry, 'source') === 'approval' && {
+            decisions: eventDecisions(entry.data),
+          }),
         },
       ]
     case 'pi.assistant': {
@@ -368,6 +388,51 @@ function resultObject(text: string): Record<string, unknown> | undefined {
   } catch {
     return undefined
   }
+}
+
+export function approvalSlots(
+  live: AgentLive,
+  approvals: readonly DeferredCallView[],
+  decisions: readonly ApprovalDecision[],
+) {
+  const states = new Map<string, ApprovalDecision['state']>()
+  for (const item of live.items) {
+    if (item.kind === 'event')
+      for (const decision of item.decisions ?? []) states.set(decision.approvalId, decision.state)
+  }
+  for (const decision of decisions) states.set(decision.approvalId, decision.state)
+  const pending = new Map(
+    approvals
+      .filter((call) => call.state === 'pending' && !states.has(call.approvalId))
+      .map((call) => [call.approvalId, call]),
+  )
+  const slots = new Map<string, DeferredCallView | string>()
+  for (const item of live.items) {
+    if (item.kind !== 'tool') continue
+    const text = live.tools[item.key]?.result
+    if (!text?.includes('"approvalId"')) continue
+    const result = resultObject(text)
+    if (
+      result?.status !== 'deferred' ||
+      result.toolName !== item.name ||
+      typeof result.approvalId !== 'string'
+    )
+      continue
+    const id = result.approvalId
+    const call = pending.get(id)
+    if (call?.toolName === item.name) {
+      slots.set(item.key, call)
+      pending.delete(id)
+    } else {
+      const state = states.get(id)
+      if (state)
+        slots.set(
+          item.key,
+          state === 'denied' ? '拒否しました' : state === 'expired' ? '期限切れ' : '承認しました',
+        )
+    }
+  }
+  return { slots, remaining: [...pending.values()] }
 }
 
 export function toolResultText(name: string, text: string): string {

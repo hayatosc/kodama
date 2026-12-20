@@ -55,6 +55,7 @@ function parseInboxEventRow(row: {
 }
 
 interface InboxPayload {
+  inputs?: string
   content: string
   label?: string
 }
@@ -79,6 +80,9 @@ function parseInboxPayload(payloadJson: string): InboxPayload {
     ) {
       return {
         content: parsed.content,
+        ...('inputs' in parsed && typeof parsed.inputs === 'string'
+          ? { inputs: parsed.inputs }
+          : {}),
         ...('label' in parsed && typeof parsed.label === 'string' ? { label: parsed.label } : {}),
       }
     }
@@ -88,19 +92,18 @@ function parseInboxPayload(payloadJson: string): InboxPayload {
 
 export function enqueueInboxEventInTx(
   tx: LocalDb,
-  input: {
+  input: InboxPayload & {
     requestId: string
     source: InboxEventSource
     sessionMode: SessionMode
     whenBusy: 'followUp' | 'steer' | 'interrupt'
-    content: string
-    label?: string
   },
   now: number,
 ): { row: InboxEventRow; deduplicated: boolean } {
   const existing = queries.getInboxByRequestId.runSync(tx.sql, { requestId: input.requestId })
   if (existing !== null) return { row: parseInboxEventRow(existing), deduplicated: true }
   const payload: InboxPayload = {
+    ...(input.inputs && { inputs: input.inputs }),
     content: input.content,
     ...(input.label === undefined ? {} : { label: input.label }),
   }
@@ -114,6 +117,8 @@ export function enqueueInboxEventInTx(
     nextRetryAt: now,
     createdAt: now,
   })
+  if (input.source === 'approval' && input.inputs)
+    queries.alignApprovalInbox.runSync(tx.sql, { inputs: input.inputs, now })
   return { row: parseInboxEventRow(inserted), deduplicated: false }
 }
 
@@ -198,7 +203,20 @@ export function coalesceInboxBatch(
   const first = rows[0]
   if (!first) return undefined
   const batch: InboxEventRow[] = [first]
-  if (first.source === 'approval') return buildCoalescedBatch(batch)
+  if (first.source === 'approval') {
+    const { inputs } = parseInboxPayload(first.payloadJson)
+    if (inputs) {
+      for (const row of rows.slice(1)) {
+        if (
+          row.source === 'approval' &&
+          row.sessionMode === first.sessionMode &&
+          parseInboxPayload(row.payloadJson).inputs === inputs
+        )
+          batch.push(row)
+      }
+    }
+    return buildCoalescedBatch(batch)
+  }
   for (const row of rows.slice(1)) {
     if (row.sessionMode !== first.sessionMode || row.source !== first.source) break
     batch.push(row)
@@ -273,6 +291,11 @@ export function retryInboxBatch(db: LocalDb, rows: readonly InboxEventRow[], now
           id: row.id,
         })
       }
+    }
+    const first = rows[0]
+    if (first?.source === 'approval') {
+      const { inputs } = parseInboxPayload(first.payloadJson)
+      if (inputs) queries.alignApprovalInbox.runSync(db.sql, { inputs, now })
     }
   })
 }

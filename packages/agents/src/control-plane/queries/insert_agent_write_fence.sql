@@ -5,5 +5,6 @@ VALUES (
     SELECT 1
     FROM agents
     WHERE agent_id = :agentId AND status NOT IN ('deleting', 'deleted')
+      AND display_name = COALESCE(:expectedDisplayName::nullable(text), display_name)
   )
 );

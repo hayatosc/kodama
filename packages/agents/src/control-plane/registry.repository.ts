@@ -213,10 +213,11 @@ export function providerWriteFence(
 export function agentWriteFence(
   db: ManagementDb,
   agentId: string,
+  expectedDisplayName: string | null = null,
 ): readonly [open: D1PreparedStatement, close: D1PreparedStatement] {
   const operationId = crypto.randomUUID()
   return [
-    prepareQuery(db, queries.insertAgentWriteFence, { operationId, agentId }),
+    prepareQuery(db, queries.insertAgentWriteFence, { operationId, agentId, expectedDisplayName }),
     prepareQuery(db, queries.deleteAgentWriteFence, { operationId }),
   ] as const
 }

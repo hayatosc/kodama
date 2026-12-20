@@ -8,6 +8,7 @@ import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
 import { revokeCredential } from '../../credentials/management.service.ts'
+import { reconcileStoredSettings } from './reconcile.service.ts'
 import { credentialCall, registerTestCredentials } from '../../testing/credentials.ts'
 import { agentService, management, seedOnce } from '../../testing/management.ts'
 import { activeContents, memoryAgent } from '../../testing/memory.ts'
@@ -27,7 +28,13 @@ import {
   listPiEntryRecords,
 } from '../../testing/test-db.repository.ts'
 import { findAgentById, findAgentBySlug } from '../registry.repository.ts'
-import { FIRST_AGENT_PROMPT, FIRST_AGENT_SLUG, seed, seedProviders } from './seed.service.ts'
+import {
+  FIRST_AGENT_PROMPT,
+  FIRST_AGENT_SLUG,
+  reconcileMemoryPreset,
+  seed,
+  seedProviders,
+} from './seed.service.ts'
 
 beforeAll(seedOnce)
 
@@ -315,7 +322,7 @@ describe('seed', () => {
         .bind(`agent.config:${MEMORY_AGENT_ID}:seed:memory-agent-preset`),
     ])
 
-    await agentService().seed()
+    await reconcileStoredSettings(credentialCall())
     const backfilledAgent = await agentService().getAgent(MEMORY_AGENT_ID)
     const backfilledConfig = await agentService().getConfig(MEMORY_AGENT_ID)
     expect(backfilledAgent.displayName).toBe('メモ鳥')
@@ -348,7 +355,7 @@ describe('seed', () => {
         .bind(`agent.config:${MEMORY_AGENT_ID}:seed:memory-agent-preset`),
     ])
 
-    await agentService().seed()
+    await reconcileMemoryPreset(credentialCall(), 'Memory agent')
     const preservedAgent = await agentService().getAgent(MEMORY_AGENT_ID)
     const preservedConfig = await agentService().getConfig(MEMORY_AGENT_ID)
     expect(preservedAgent.displayName).toBe('Custom Memory')

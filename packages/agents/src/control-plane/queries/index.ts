@@ -45,6 +45,7 @@ import listAgentsForReconcileWrap from './list_agents_for_reconcile_wrap.sql'
 import listAgentsUnstopped from './list_agents_unstopped.sql'
 import listAgentsWrap from './list_agents_wrap.sql'
 import listAudit from './list_audit.sql'
+import listInheritedReadAsks from './list_inherited_read_asks.sql'
 import listConfigVersions from './list_config_versions.sql'
 import listConsistencyCoverage from './list_consistency_coverage.sql'
 import listConsistencyCredentialStatus from './list_consistency_credential_status.sql'
@@ -122,6 +123,7 @@ export const queries = {
   listAgentsUnstopped,
   listAgentsWrap,
   listAudit,
+  listInheritedReadAsks,
   listConfigVersions,
   listConsistencyCoverage,
   listConsistencyCredentialStatus,

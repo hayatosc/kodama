@@ -59,7 +59,11 @@ export interface AgentServiceRpc {
   pendingApprovals(
     agentId: string,
     page?: { cursor?: string; limit?: number },
-  ): Promise<{ calls: DeferredCallView[]; nextCursor?: string }>
+  ): Promise<{
+    calls: DeferredCallView[]
+    decisions: Pick<DeferredCallView, 'approvalId' | 'state'>[]
+    nextCursor?: string
+  }>
   resolveDeferredCall(
     agentId: string,
     request: ResolveDeferredCallRequest,

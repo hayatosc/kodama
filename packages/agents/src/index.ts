@@ -64,7 +64,10 @@ import type {
   ProviderCatalog,
   ProviderSearchSetting,
 } from './protocol.ts'
-import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
+import {
+  reconcileAgents,
+  reconcileStoredSettings,
+} from './control-plane/workflows/reconcile.service.ts'
 import { aggregateUsage } from './control-plane/workflows/usage-sync.service.ts'
 import { readUsage } from './control-plane/usage.service.ts'
 import { UsageQuerySchema, AuditQuerySchema } from './validation.ts'
@@ -122,6 +125,11 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   override async scheduled(controller: ScheduledController): Promise<void> {
+    try {
+      await reconcileStoredSettings({ ...this.#systemCall(), now: controller.scheduledTime })
+    } catch (error) {
+      console.error('Stored settings migration failed', safeFailure(error))
+    }
     try {
       const result = await reconcileAgents(
         {
@@ -252,7 +260,11 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const input = parseInput(ExtensionPageSchema, page)
     const agent = await this.#agent(agentId, 'read')
     using result = await agent.pendingApprovals(input)
-    return { calls: result.calls, ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}) }
+    return {
+      calls: result.calls,
+      decisions: result.decisions,
+      ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+    }
   }
 
   async resolveDeferredCall(

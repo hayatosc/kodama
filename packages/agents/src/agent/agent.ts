@@ -1107,7 +1107,7 @@ export class Agent extends DurableObject<AgentEnv> {
         const resumeContent =
           input.decision === 'approve'
             ? `[Operator approved deferred tool call ${row.approvalId} (${row.toolName}).${noteText} Call ${row.toolName} now with the exact approved arguments: ${row.argumentsJson}]`
-            : `[Operator denied deferred tool call ${row.approvalId} (${row.toolName}).${noteText} Do NOT invoke ${row.toolName}; acknowledge the decision and proceed accordingly.]`
+            : `[Operator denied deferred tool call ${row.approvalId} (${row.toolName}).${noteText} Do NOT invoke ${row.toolName} for this denied call. Other approvals apply only to their exact arguments. Acknowledge the decision and proceed accordingly.]`
         const { row: inboxRow } = enqueueInboxEventInTx(
           local,
           {
@@ -1116,6 +1116,7 @@ export class Agent extends DurableObject<AgentEnv> {
             sessionMode: 'resume',
             whenBusy: 'followUp',
             content: resumeContent,
+            ...(existing.inputEntries && { inputs: existing.inputEntries }),
             label: row.toolName,
           },
           now,

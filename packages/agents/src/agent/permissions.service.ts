@@ -245,8 +245,14 @@ export function wrapToolWithPermissions(
       const steered = steeredApprovals(provenance?.entries)
       const inputs = steered?.inputs ?? provenance?.entries
       const notice = approvalNotice(provenance?.entries)
-      const resumed =
-        notice && getDeferredCall(await deps.local(), notice.approvalId, deps.now?.() ?? Date.now())
+      const localDb = notice && (await deps.local())
+      const decisions =
+        notice && localDb
+          ? (notice.ids ?? [notice.approvalId]).map((id) =>
+              getDeferredCall(localDb, id, deps.now?.() ?? Date.now()),
+            )
+          : []
+      const resumed = decisions.find((row) => row?.toolName === tool.name) ?? decisions[0]
       if (policy !== 'ask' && deps.automaticMcpWrite)
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
@@ -311,20 +317,38 @@ export function wrapToolWithPermissions(
         const now = deps.now?.() ?? Date.now()
         // Identical calls can be pending on different turns. A steered retry
         // must not spend another turn's approval or inherit its permission preset.
+        const sameCall = (row: NonNullable<ReturnType<typeof getDeferredCall>>) =>
+          row.toolName === tool.name &&
+          row.argumentsJson === argumentsJson &&
+          row.toolDigest === digest
         const exact = (row: ReturnType<typeof getDeferredCall>) =>
           row?.state === 'approved' &&
           row.expiresAt > now &&
-          row.toolName === tool.name &&
-          row.argumentsJson === argumentsJson &&
-          row.toolDigest === digest &&
+          sameCall(row) &&
           (row.decisionVersion === null || row.decisionVersion === deps.configVersion?.())
+        let settled: 'denied' | 'consumed' | undefined
         const lookup = () => {
-          if (notice) return getDeferredCall(local, notice.approvalId, now)
+          if (notice) {
+            if (notice.ids) {
+              for (const id of notice.ids) {
+                const row = getDeferredCall(local, id, now)
+                if (!row?.inputEntries || row.inputEntries !== decisions[0]?.inputEntries) continue
+                if (exact(row)) return row
+                if (sameCall(row) && (row.state === 'denied' || row.state === 'consumed'))
+                  settled = row.state
+              }
+              if (!resumed?.inputEntries || resumed.inputEntries !== decisions[0]?.inputEntries)
+                return undefined
+            }
+            return getDeferredCall(local, resumed?.approvalId ?? notice.approvalId, now)
+          }
           if (steered) {
             for (const decision of steered.notices) {
               const row = getDeferredCall(local, decision.approvalId, now)
-              if (row && exact(row) && row.inputEntries === JSON.stringify([decision.ownerEntryId]))
-                return row
+              if (!row || row.inputEntries !== JSON.stringify([decision.ownerEntryId])) continue
+              if (exact(row)) return row
+              if (sameCall(row) && (row.state === 'denied' || row.state === 'consumed'))
+                settled = row.state
             }
             return undefined
           }
@@ -333,6 +357,7 @@ export function wrapToolWithPermissions(
           return candidate && getDeferredCall(local, candidate.approvalId, now)
         }
         const match = lookup()
+        if (settled && !exact(match)) return { kind: 'settled' as const, state: settled }
         // A follow-up schedule change needs its own approval, but its provenance is
         // the original request, not the system event that resumed the first change.
         const scheduleFollowUp =
@@ -408,6 +433,19 @@ export function wrapToolWithPermissions(
         )
         return { kind: 'deferred' as const, row }
       })
+      if (outcome.kind === 'settled') {
+        return {
+          output: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                status: outcome.state,
+                message: 'This call was already decided. Do not retry it.',
+              }),
+            },
+          ],
+        }
+      }
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)
         return run(true, outcome.agentPermissions, outcome.consume)

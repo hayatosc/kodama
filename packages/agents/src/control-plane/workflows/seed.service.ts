@@ -159,26 +159,7 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
       }
     }
   } else if (existingMemory) {
-    const currentMemory = await getConfig(call, existingMemory.agentId)
-    if (currentMemory.settings.preset === undefined) {
-      const systemCall: ManagementCall = { ...call, source: 'system' }
-      // Rename before writing the preset marker so a transient failure retries both on the next
-      // seed() without ever overwriting a later operator rename once preset is recorded.
-      if (existingMemory.displayName === LEGACY_MEMORY_AGENT_DISPLAY_NAME) {
-        await renameAgent(systemCall, existingMemory.agentId, {
-          displayName: memoryAgentPreset.displayName,
-        })
-      }
-      await migrateConfigMetadata(systemCall, existingMemory.agentId, {
-        requestId: `seed:memory-agent-preset:v${currentMemory.version}`,
-        expectedVersion: currentMemory.version,
-        settings: {
-          ...currentMemory.settings,
-          preset: { id: memoryAgentPreset.id, version: memoryAgentPreset.version },
-        },
-        comment: 'Backfill memory-agent preset',
-      })
-    }
+    await reconcileMemoryPreset(call, existingMemory.displayName)
   }
   await createAgent(
     call,
@@ -192,4 +173,30 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
   )
   await pushDesired(call, MEMORY_AGENT_ID)
   return { installId, memoryAgentId: MEMORY_AGENT_ID }
+}
+
+export async function reconcileMemoryPreset(call: ManagementCall, displayName: string) {
+  const currentMemory = await getConfig(call, MEMORY_AGENT_ID)
+  if (currentMemory.settings.preset === undefined) {
+    const systemCall: ManagementCall = { ...call, source: 'system' }
+    if (displayName === LEGACY_MEMORY_AGENT_DISPLAY_NAME) {
+      await renameAgent(
+        systemCall,
+        MEMORY_AGENT_ID,
+        {
+          displayName: memoryAgentPreset.displayName,
+        },
+        displayName,
+      )
+    }
+    await migrateConfigMetadata(systemCall, MEMORY_AGENT_ID, {
+      requestId: `seed:memory-agent-preset:v${currentMemory.version}`,
+      expectedVersion: currentMemory.version,
+      settings: {
+        ...currentMemory.settings,
+        preset: { id: memoryAgentPreset.id, version: memoryAgentPreset.version },
+      },
+      comment: 'Backfill memory-agent preset',
+    })
+  }
 }

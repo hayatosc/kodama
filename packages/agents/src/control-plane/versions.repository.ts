@@ -1,3 +1,4 @@
+import { isReadOnlyMcpTool } from '../mcp/registration/definitions.ts'
 import { prepareQuery } from '../lib/reylo.ts'
 import { parseVersionRow } from './db.ts'
 import type { ManagementDb, VersionRow } from './db.ts'
@@ -27,6 +28,15 @@ export async function findConfigVersion(
 ): Promise<VersionRow | undefined> {
   const row = await queries.getConfigVersion.run(db, { agentId, version })
   return row === null ? undefined : parseVersionRow(row)
+}
+
+export async function inheritedReadAsks(db: ManagementDb, agentId: string, version: number) {
+  const rows = await queries.listInheritedReadAsks.run(db, { agentId, version })
+  return new Set(
+    rows
+      .filter((row) => isReadOnlyMcpTool(row.endpoint, false, row.definitionJson))
+      .map((row) => row.modelName),
+  )
 }
 
 export async function listConfigVersionRows(
