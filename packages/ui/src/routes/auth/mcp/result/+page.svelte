@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { McpResultPage } from '#pages/settings/index.js'
+  import McpResultPage from '#pages/settings/ui/McpResultPage.svelte'
 </script>
 
 <svelte:head>

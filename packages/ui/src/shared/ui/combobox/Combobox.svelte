@@ -33,6 +33,7 @@
   const valueId = `${id}-value`
 
   let open = $state(false)
+  let query = $state('')
 
   const field = getFieldState()
   const attributes = $derived(fieldControlAttributes(field, {}))
@@ -90,9 +91,20 @@
     </span>
     <ChevronDownIcon class="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
   </Popover.Trigger>
-  <Popover.Content class="w-64 p-0" align={variant === 'field' ? 'start' : 'end'}>
+  <Popover.Content
+    class="w-64 p-0"
+    align={variant === 'field' ? 'start' : 'end'}
+    ontoggle={(event) => {
+      if (event.newState === 'closed') query = ''
+    }}
+  >
     <Command.Root>
-      <Command.Input placeholder="検索" aria-label={`${label}を検索`} data-autofocus />
+      <Command.Input
+        bind:value={query}
+        placeholder="検索"
+        aria-label={`${label}を検索`}
+        data-autofocus
+      />
       <Command.List>
         <Command.Empty>一致するものがありません</Command.Empty>
         {#each groups as group, index (group.name)}

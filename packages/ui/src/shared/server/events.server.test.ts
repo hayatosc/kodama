@@ -47,9 +47,52 @@ describe('sseFrames', () => {
       frames.push(frame)
     expect(frames).toEqual([{ event: 'message', data: 'a\nb' }])
   })
+
+  it('dispatches a CR-terminated frame and discards the unfinished one', async () => {
+    const stream = streamOf('event: sample\rdata: one\rdata\rdata: three\r\rdata: unfinished\r')
+    expect(await Array.fromAsync(sseFrames(stream))).toEqual([
+      { event: 'sample', data: 'one\n\nthree' },
+    ])
+    expect(stream.locked).toBe(false)
+    expect(await Array.fromAsync(sseFrames(streamOf('data: final\r\r')))).toEqual([
+      { event: 'message', data: 'final' },
+    ])
+  })
+
+  it('cancels before reading when the subscriber already disconnected', async () => {
+    const upstream = openStream('data: stale\n\n')
+    const frames = sseFrames(upstream.stream, AbortSignal.abort())
+    try {
+      expect((await frames.next()).done).toBe(true)
+      expect(upstream.cancelled()).toBe(true)
+      expect(upstream.stream.locked).toBe(false)
+    } finally {
+      await frames.return(undefined)
+    }
+  })
+
+  it('discards frames left in a chunk after cancellation', async () => {
+    const abort = new AbortController()
+    const upstream = openStream('data: first\n\ndata: stale\n\n')
+    const frames = sseFrames(upstream.stream, abort.signal)
+    expect((await frames.next()).value).toEqual({ event: 'message', data: 'first' })
+    abort.abort()
+    expect((await frames.next()).done).toBe(true)
+    expect(upstream.stream.locked).toBe(false)
+  })
 })
 
 describe('mergeAgentEvents', () => {
+  it('preserves multiline JSON as one browser event', async () => {
+    const merged = mergeAgentEvents([
+      { agentId: 'a', open: async () => streamOf('data: {"type":\ndata: "turn_end"}\n\n') },
+    ])
+    const frames = await Array.fromAsync(sseFrames(merged))
+    expect(frames.map((frame) => JSON.parse(frame.data))).toEqual([
+      { agentId: 'a', event: { type: 'turn_end' } },
+    ])
+  })
+
   it('tags each upstream event with its agent and closes when an upstream ends', async () => {
     const lasting = openStream('event: snapshot\ndata: {"type":"snapshot"}\n\n')
     const merged = mergeAgentEvents(

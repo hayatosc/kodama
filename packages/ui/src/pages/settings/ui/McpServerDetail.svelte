@@ -1,5 +1,5 @@
 <script lang="ts">
-  import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw'
+  import { RefreshCw } from '@lucide/svelte'
   import { watch } from '#shared/lib/effects/index.js'
   import {
     formatMcpRejection,
@@ -619,7 +619,7 @@
           disabled={discovering || syncingSelection}
           onclick={() => void runDiscoverAndSync()}
         >
-          <RefreshCwIcon class="size-3.5" aria-hidden="true" />
+          <RefreshCw class="size-3.5" aria-hidden="true" />
           {discovering ? '取得中…' : 'ツールとアイコンを再取得'}
         </Button>
       </Card.Header>
