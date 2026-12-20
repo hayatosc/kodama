@@ -1216,15 +1216,17 @@ describe('durable contact recovery', () => {
     } finally {
       held.resolve()
       await alarm
+      vi.mocked(globalThis.setTimeout).mockRestore()
     }
     await expect
-      .poll(async () =>
-        runInDurableObject(
+      .poll(async () => {
+        await contactAlarm(sender)
+        return runInDurableObject(
           env.AGENTS.getByName(sender),
           async (_, state) =>
             listAllContactRequests((await openLocalDb(state.storage)).sql)[0]?.retryAt,
-        ),
-      )
+        )
+      })
       .toBe(0)
   })
 
