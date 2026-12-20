@@ -1,12 +1,13 @@
 import * as v from 'valibot'
+import { utf8ByteLength } from '@earendil-works/chord/output'
 import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
 import {
   NestedCallDoc,
-  type CommitChange,
   type CommitPublication,
   type ConversationId,
   type ConversationView,
+  type Cursor,
   type EntryRecord,
   type Harness,
   type SubmissionId,
@@ -17,6 +18,7 @@ import {
   type WatchEnd,
 } from '@earendil-works/pi-durable'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
+import { isRecord } from '../../lib/record.ts'
 import type {
   AgentCompactionStatus,
   AgentEvent,
@@ -27,14 +29,12 @@ import type {
 } from '../../protocol.ts'
 export type { SnapshotEvent } from '../../protocol.ts'
 
+type Publication = Pick<CommitPublication, 'changes'>
+
 declare module '@earendil-works/pi-durable' {
   interface Session {
-    followCommits(listener: (publication: CommitPublication, context: Context) => void): () => void
+    followCommits(listener: (publication: Publication, context: Context) => void): () => void
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isAssistantBlock(value: unknown): value is AssistantMessage['content'][number] {
@@ -161,161 +161,142 @@ function snapshotOf(view: ConversationView): SnapshotEvent {
   }
 }
 
-const MOUNTED_DOCUMENT_KINDS = new Set([
-  'pi.agent',
-  'pi.live',
-  'pi.inbox',
-  'pi.provider',
-  'pi.usage',
-])
+type Revision = Extract<WatchCall<ConversationView>, { kind: 'value' }>
+type Update = { publication: Publication; context: Context; view?: Revision }
 
-function changesView(conversationId: ConversationId, changes: readonly CommitChange[]) {
-  return changes.some((change) => {
-    if (change.type === 'entry' && change.value.conversationId === conversationId) return true
-    return (
-      change.type === 'document' &&
-      (change.kind === 'change' || change.kind === 'retire') &&
-      change.conversationId === conversationId &&
-      change.record.key === undefined &&
-      MOUNTED_DOCUMENT_KINDS.has(change.record.kind)
-    )
-  })
-}
+const MAX_QUEUED_COMMITS = 256
+const MAX_QUEUED_BYTES = 4 * 1024 * 1024
 
 export async function watchEvents(
   harness: Harness,
   conversationId: ConversationId,
   context: Context,
 ): Promise<AgentEventStream> {
-  const held = new Set<TaskId>()
-  for (const task of (await harness.inspect(context)).tasks) {
-    if (task.record.kind === 'pi.generation' && task.record.state.status === 'completing')
-      held.add(task.record.id)
-  }
+  const held = await harness.commit(async (tx) => {
+    const generations = new Set<TaskId>()
+    let cursor: Cursor | undefined
+    do {
+      const page = await tx.scanTasks({ status: 'completing' }, 64, cursor)
+      for (const task of page.items) {
+        if (task.kind === 'pi.generation' && task.conversationId === conversationId)
+          generations.add(task.id)
+      }
+      cursor = page.next
+    } while (cursor)
+    return generations
+  }, context)
   const nestedResults = new Map<TaskId, JsonObject>()
   let current: ConversationView | undefined
-  const queuedViews: WatchCall<ConversationView>[] = []
-  const queuedPublications: { publication: CommitPublication; context: Context }[] = []
-  let ready = false
-  let terminal: WatchEnd | undefined
-  let detach = () => {}
-  let finishClosed: (end: WatchEnd) => void = () => {}
-  const closed = new Promise<WatchEnd>((resolve) => {
-    finishClosed = resolve
-  })
+  let revision: Revision | undefined
+  const early: Update[] = []
+  let ended = false
+  let detachView: (() => void) | undefined
+  const closed = Promise.withResolvers<WatchEnd>()
   let listener: ((events: readonly AgentEvent[], context: Context) => Promise<void>) | undefined
-  const queue: { events: readonly AgentEvent[]; context: Context }[] = []
+  const queue: { events: readonly AgentEvent[]; context: Context; bytes: number }[] = []
+  let queuedBytes = 0
   let pumping = false
 
-  const stopWatch = () => {
-    if (terminal) return
-    terminal = { kind: 'stopped' }
-    detach()
-    finishClosed(terminal)
-  }
   const finish = (end: WatchEnd) => {
-    if (terminal) return
-    terminal = end
-    detach()
-    finishClosed(end)
+    if (ended) return
+    ended = true
+    detachView?.()
+    detachFollow()
+    early.length = 0
+    queue.length = 0
+    queuedBytes = 0
+    held.clear()
+    nestedResults.clear()
+    closed.resolve(end)
   }
+  const failed = (error: unknown) =>
+    finish({
+      kind: 'listener_error',
+      error: error instanceof Error ? error : new Error(String(error)),
+    })
+  const overflow = () => failed(new Error('Event subscriber fell behind'))
   const pump = async () => {
     if (pumping || listener === undefined) return
     pumping = true
     try {
-      while (!terminal && queue.length > 0) {
+      while (!ended && queue.length > 0) {
         const item = queue.shift()
         if (!item) break
-        try {
-          await listener(item.events, item.context)
-        } catch (error) {
-          finish({
-            kind: 'listener_error',
-            error: error instanceof Error ? error : new Error(String(error)),
-          })
-        }
+        queuedBytes -= item.bytes
+        await listener(item.events, item.context)
       }
+    } catch (error) {
+      failed(error)
     } finally {
       pumping = false
     }
   }
-  const emit = (events: readonly AgentEvent[], eventContext: Context) => {
-    if (terminal || events.length === 0) return
-    queue.push({ events, context: eventContext })
-    void pump()
-  }
-  const handlePublication = (publication: CommitPublication, eventContext: Context) => {
-    if (current === undefined || terminal) return
-    const needsView = changesView(conversationId, publication.changes)
-    const view = needsView ? queuedViews.shift() : undefined
+  const publish = (update: Update) => {
+    if (ended || !current) return
     const before = current
-    if (view?.kind === 'value') current = view.value
-    const after = current
-    emit(
-      translate(
+    current = update.view?.value ?? current
+    try {
+      const events = translate(
         conversationId,
         before,
-        after,
-        view?.kind === 'value' ? view.ops : [],
-        publication,
+        current,
+        update.view?.ops ?? [],
+        update.publication,
         held,
         nestedResults,
-      ),
-      eventContext,
-    )
+      )
+      if (!events.length) return
+      const bytes = pumping || !listener ? utf8ByteLength(JSON.stringify(events)) : 0
+      queuedBytes += bytes
+      if (queue.length >= MAX_QUEUED_COMMITS || queuedBytes > MAX_QUEUED_BYTES) return overflow()
+      queue.push({ events, context: update.context, bytes })
+      void pump()
+    } catch (error) {
+      failed(error)
+    }
   }
 
+  // Pi advances the mounted view synchronously before later commit listeners.
+  // Advancements can start before observeConversation returns its initial value.
   const detachFollow = harness.followCommits((publication, commitContext) => {
-    if (!ready) {
-      queuedPublications.push({ publication, context: commitContext })
-      return
-    }
-    handlePublication(publication, commitContext)
+    const update = { publication, context: commitContext, view: revision }
+    revision = undefined
+    if (current) publish(update)
+    else if (early.length >= MAX_QUEUED_COMMITS) overflow()
+    else if (update.view || early.length) early.push(update)
   })
-  let observation: Awaited<ReturnType<Harness['observeConversation']>>
   try {
-    observation = await harness.observeConversation(
+    const observation = await harness.observeConversation(
       conversationId,
       {
         advance(call) {
-          if (call.kind !== 'value') return
-          if (!ready) queuedViews.push(call)
-          else queuedViews.push(call)
+          if (call.kind === 'value') revision = call
         },
-        end(end) {
-          if (end.kind === 'failed') finish({ kind: 'failed', error: end.error })
-          else if (end.kind === 'listener_error') finish(end)
-          else finish({ kind: 'ended' })
-        },
+        end: finish,
       },
       context,
     )
+    if (ended) observation.detach()
+    else detachView = () => observation.detach()
+    current = observation.value
+    const snapshot = snapshotOf(current)
+    for (const update of early) publish(update)
+    early.length = 0
+    return {
+      snapshot,
+      start(nextListener) {
+        listener = nextListener
+        void pump()
+      },
+      stop() {
+        finish({ kind: 'stopped' })
+        return closed.promise
+      },
+      closed: closed.promise,
+    }
   } catch (error) {
-    detachFollow()
+    failed(error)
     throw error
-  }
-  detach = () => {
-    observation.detach()
-    detachFollow()
-  }
-  current = observation.value
-  const snapshot = snapshotOf(current)
-  ready = true
-  queuedViews.length = 0
-  queuedPublications.length = 0
-  if (terminal) detach()
-
-  return {
-    snapshot,
-    start(nextListener) {
-      listener = nextListener
-      void pump()
-    },
-    async stop() {
-      stopWatch()
-      return terminal ?? { kind: 'stopped' }
-    },
-    closed,
   }
 }
 
@@ -349,14 +330,14 @@ function translate(
   before: ConversationView,
   after: ConversationView,
   viewOps: readonly (readonly unknown[])[],
-  publication: CommitPublication | undefined,
+  publication: Publication,
   held: Set<TaskId>,
   nestedResults: Map<TaskId, JsonObject>,
 ): AgentEvent[] {
   const entries: EntryRecord[] = []
   const tasks = new Map<TaskId, TaskChange>()
   const submissions: Extract<AgentEvent, { type: 'submission' }>['record'][] = []
-  for (const change of publication?.changes ?? []) {
+  for (const change of publication.changes) {
     if (
       change.type === 'document' &&
       change.kind === 'change' &&
@@ -474,6 +455,7 @@ function translate(
 
   const endNested = (slot: NestedSlot) => {
     const result = nestedResults.get(slot.taskId)
+    nestedResults.delete(slot.taskId)
     events.push({
       type: 'tool_execution_end',
       ...callOf(slot),
@@ -698,6 +680,12 @@ function startsWith(path: readonly unknown[], prefix: readonly unknown[]) {
   return prefix.every((segment, index) => path[index] === segment)
 }
 
-export function snapshotOfView(view: ConversationView): SnapshotEvent {
-  return snapshotOf(view)
+export async function readSnapshot(harness: Harness, context: Context): Promise<SnapshotEvent> {
+  const conversation = await harness.root(context)
+  const watch = await conversation.watch(context)
+  try {
+    return snapshotOf(watch.value)
+  } finally {
+    await watch.stop()
+  }
 }

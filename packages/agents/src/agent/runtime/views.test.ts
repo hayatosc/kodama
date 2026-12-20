@@ -9,9 +9,21 @@ import {
   reserveContact,
   settleContact,
 } from '../local-db/contacts.repository.ts'
-import { attentionOf } from './views.ts'
+import { attentionOf, snapshotOf } from './views.ts'
 
 afterEach(() => vi.restoreAllMocks())
+
+it('reads snapshots and attention without scanning the task graph or following commits', async () => {
+  await withHarness({}, async (harness, state) => {
+    const db = await openLocalDb(state.storage)
+    const inspect = vi.spyOn(harness, 'inspect')
+    const follow = vi.spyOn(harness, 'followCommits')
+    expect(await snapshotOf(harness)).toEqual({ messages: [], busy: false })
+    expect(await attentionOf(harness, db)).toEqual([])
+    expect(inspect).not.toHaveBeenCalled()
+    expect(follow).not.toHaveBeenCalled()
+  })
+})
 
 it('reports an actual model retry wait and exposes only the existing cancel action', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(
@@ -67,7 +79,7 @@ it('reports pending contacts behind 100 terminal acknowledgement retries without
       )
     }
     const pending = reserveContact(db, { ...input, sourceTask: 'pending' }, 300)
-    const retries = actionableContacts(db)
+    const retries = actionableContacts(db, 300, 100)
     expect(retries).toHaveLength(100)
     expect(retries.every((row) => row.state === 'settled' && row.retryAt === 200)).toBe(true)
     expect(await attentionOf(harness, db)).toEqual([
@@ -93,7 +105,7 @@ it('reports pending contacts behind 100 terminal acknowledgement retries without
       },
     ])
     expect(contactRequest(db, pending.id)).toEqual(submitted)
-    expect(actionableContacts(db)).toEqual(retries)
+    expect(actionableContacts(db, 300, 100)).toEqual(retries)
   })
 })
 
