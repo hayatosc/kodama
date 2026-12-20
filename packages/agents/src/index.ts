@@ -125,10 +125,9 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   override async scheduled(controller: ScheduledController): Promise<void> {
-    try {
+    if (controller.cron === '*/10 * * * *') {
       await reconcileStoredSettings({ ...this.#systemCall(), now: controller.scheduledTime })
-    } catch (error) {
-      console.error('Stored settings migration failed', safeFailure(error))
+      return
     }
     try {
       const result = await reconcileAgents(

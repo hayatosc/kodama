@@ -151,11 +151,20 @@ export function createMcpCall(
   refusal: Refusal,
   recordChat?: RecordChat,
 ): McpCall {
-  let active = 0
+  const active = new Map<string, Promise<void>>()
   return async (selected, definition, args, api, context) => {
     const store = await local
-    if (active >= 2) throw new Error('mcp_concurrency_limit')
-    active++
+    // Only reads can wait for a sibling: a queued mutation could repeat a write after it commits.
+    if (selected.readOnly === false && active.size >= 2) throw new Error('mcp_concurrency_limit')
+    if (selected.readOnly === false && active.has(selected.toolId))
+      throw new Error('mcp_retry_requires_new_operator_input')
+    while (active.has(selected.toolId) || active.size >= 2) {
+      context.abortSignal?.throwIfAborted()
+      await (active.get(selected.toolId) ?? Promise.race(active.values()))
+    }
+    context.abortSignal?.throwIfAborted()
+    const slot = Promise.withResolvers<void>()
+    active.set(selected.toolId, slot.promise)
     let started = false
     const callId = String(api.taskId)
     const notify = async (stale: boolean) => {
@@ -274,7 +283,8 @@ export function createMcpCall(
       await notify(false)
       throw new Error(failure)
     } finally {
-      active--
+      active.delete(selected.toolId)
+      slot.resolve()
     }
   }
 }

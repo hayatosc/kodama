@@ -9,6 +9,7 @@ import { updateConfig } from '../../control-plane/workflows/agents.service.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { deleteCredentialGrantStatement } from '../../credentials/grants.repository.ts'
 import { findCredentialById } from '../../credentials/vault.repository.ts'
+import { isRecord } from '../../lib/record.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { COMPACT_AFTER_TURN_7, compactedAgent, mockModel } from '../../testing/conversation.ts'
 import {
@@ -99,6 +100,7 @@ async function fixture(
   callResult: unknown = { content: [{ type: 'text', text: 'External fixture data' }] },
   schemas: { inputSchema?: object; outputSchema?: object; annotations?: object } = {},
   github = false,
+  paths: string[] = [],
 ) {
   const agentId = await newAgentId()
   await updateSettings(agentId, { memoryPolicy: { remember: false, extract: false } })
@@ -122,12 +124,18 @@ async function fixture(
   let modelName = ''
   let modelCalls = 0
   let remoteCalls = 0
+  const remotePaths: string[] = []
   let observedOutput = ''
   vi.mocked(fetch).mockImplementation(async (url, options) => {
     const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
     if (address !== endpoint) {
       modelCalls++
-      if (modelCalls <= requests) return toolCallResponse({ name: modelName, arguments: {} })
+      if (modelCalls <= requests) {
+        const [first, ...rest] = paths.map((path) => ({ name: modelName, arguments: { path } }))
+        return first
+          ? toolCallResponse(first, ...rest)
+          : toolCallResponse({ name: modelName, arguments: {} })
+      }
       observedOutput = typeof options?.body === 'string' ? options.body : ''
       return textResponse('Finished')
     }
@@ -150,6 +158,13 @@ async function fixture(
       }
     if (value.method === 'tools/call') {
       remoteCalls++
+      if (
+        'params' in value &&
+        isRecord(value.params) &&
+        isRecord(value.params.arguments) &&
+        typeof value.params.arguments.path === 'string'
+      )
+        remotePaths.push(value.params.arguments.path)
       if (failure) return new Response('private upstream error', { status: 500 })
       result = callResult
     }
@@ -186,6 +201,7 @@ async function fixture(
     tool,
     discovered,
     remoteCalls: () => remoteCalls,
+    remotePaths,
     observedOutput: () => observedOutput,
   }
 }
@@ -708,6 +724,74 @@ it('rejects revoked credentials even while the old selected tool remains install
   })
   await waitForAnswer(test.agentId, 'mcp-revoked')
   expect(test.remoteCalls()).toBe(0)
+})
+
+it.each(['auto', 'ask'] as const)(
+  'dispatches three distinct reads of the same tool in one model response (%s)',
+  async (policy) => {
+    const test = await fixture(
+      false,
+      policy === 'ask' ? 2 : 1,
+      undefined,
+      {
+        inputSchema: {
+          type: 'object',
+          properties: { path: { type: 'string' } },
+          required: ['path'],
+        },
+        annotations: { readOnlyHint: true },
+      },
+      false,
+      ['a.txt', 'b.txt', 'c.txt'],
+    )
+    const id = test.agentId
+    if (policy === 'ask') await updateSettings(id, { toolPolicy: { [test.tool.modelName]: 'ask' } })
+    await exports.default.sendMessage(id, {
+      requestId: 'parallel-reads',
+      content: 'Read the three files',
+    })
+    await waitForAnswer(id, 'parallel-reads')
+    if (policy === 'ask') {
+      const pending = await exports.default.deferredCalls(id)
+      expect(pending).toHaveLength(3)
+      expect(test.remoteCalls()).toBe(0)
+      for (const { approvalId } of pending)
+        await exports.default.resolveDeferredCall(id, { approvalId, decision: 'approve' })
+      await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
+        await setAlarm(state.storage, 'inbox', Date.now() - 1)
+        await instance.alarm()
+      })
+      await expect.poll(test.observedOutput).toContain('External fixture data')
+      expect((await exports.default.deferredCalls(id)).map((row) => row.state)).toEqual([
+        'consumed',
+        'consumed',
+        'consumed',
+      ])
+    }
+    expect(test.remotePaths.toSorted()).toEqual(['a.txt', 'b.txt', 'c.txt'])
+    expect(test.observedOutput()).not.toContain('mcp_retry_requires_new_operator_input')
+    expect(test.observedOutput()).not.toContain('mcp_concurrency_limit')
+  },
+)
+
+it('does not dispatch a queued sibling after a failed read', async () => {
+  const test = await fixture(
+    true,
+    1,
+    undefined,
+    {
+      inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+      annotations: { readOnlyHint: true },
+    },
+    false,
+    ['a.txt', 'b.txt'],
+  )
+  await runInDurableObject(env.AGENTS.getByName(test.agentId), (agent) =>
+    agent.sendMessage({ requestId: 'failed-read', content: 'Read both files' }),
+  )
+  await waitForAnswer(test.agentId, 'failed-read')
+  expect(test.remoteCalls()).toBe(1)
+  expect(test.observedOutput()).toContain('mcp_retry_requires_new_operator_input')
 })
 
 it('permits acknowledged repeated reads in one operator epoch and preserves them on reconciliation', async () => {
