@@ -217,4 +217,71 @@ describe('agent presets', () => {
     expect(reopened?.state).toBe('active')
     expect(reopened?.nextDue).toEqual(expect.any(Number))
   })
+
+  it('keeps preset schedules paused without schedule_task and activates them once enabled', async () => {
+    await newAgentId()
+    const created = await exports.default.createAgent({
+      requestId: 'create-no-schedule',
+      displayName: 'No Schedule Agent',
+      slug: 'no-schedule',
+      settings: {
+        schemaVersion: 1,
+        model: { provider: 'openai', modelId: 'gpt-6-luna' },
+        thinkingLevel: 'medium',
+        systemPrompt: 'Base prompt',
+        tools: ['current_time', 'send_outbox'],
+        sharedSpaces: [],
+        memoryPolicy: { extract: true, remember: true },
+        toolPolicy: {},
+      },
+    })
+
+    const applied = await exports.default.applyAgentPreset(created.agentId, {
+      requestId: 'apply-architect-no-schedule',
+      presetId: 'agent-architect',
+      timezone: 'Asia/Tokyo',
+    })
+    expect(applied.schedulesSeeded).toBe(2)
+
+    const beforeEnable = await exports.default.scheduledTasks(created.agentId, { state: 'open' })
+    expect(beforeEnable.tasks).toHaveLength(2)
+    expect(beforeEnable.tasks.every((task) => task.state === 'paused')).toBe(true)
+    expect(beforeEnable.tasks.every((task) => task.nextDue === undefined)).toBe(true)
+
+    const currentConfig = await exports.default.getConfig(created.agentId)
+    await exports.default.updateConfig(created.agentId, {
+      requestId: 'enable-schedule-task',
+      expectedVersion: currentConfig.version,
+      settings: {
+        ...currentConfig.settings,
+        tools: [...currentConfig.settings.tools, 'schedule_task'],
+      },
+    })
+
+    const afterEnable = await exports.default.scheduledTasks(created.agentId, { state: 'open' })
+    expect(afterEnable.tasks).toHaveLength(2)
+    expect(afterEnable.tasks.every((task) => task.state === 'active')).toBe(true)
+    expect(afterEnable.tasks.every((task) => typeof task.nextDue === 'number')).toBe(true)
+
+    // Manually pausing one task must be preserved across later config updates and preset re-apply.
+    const manualTarget = afterEnable.tasks[0]
+    expect(manualTarget).toBeDefined()
+    if (!manualTarget) return
+    const stub = env.AGENTS.getByName(created.agentId)
+    await stub.manageScheduledTask({
+      sourceKey: 'test:manual-pause',
+      operation: 'pause',
+      taskId: manualTarget.taskId,
+    })
+
+    await exports.default.applyAgentPreset(created.agentId, {
+      requestId: 'reapply-architect-after-manual-pause',
+      presetId: 'agent-architect',
+      timezone: 'Asia/Tokyo',
+    })
+    const afterReapply = await exports.default.scheduledTasks(created.agentId, { state: 'open' })
+    expect(afterReapply.tasks.find((task) => task.taskId === manualTarget.taskId)?.state).toBe(
+      'paused',
+    )
+  })
 })

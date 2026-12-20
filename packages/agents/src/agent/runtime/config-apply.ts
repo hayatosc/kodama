@@ -30,6 +30,7 @@ export interface ApplyDeps {
     settings: AgentSettings,
   ) => Promise<{ install: () => void; rollback: () => void } | void>
   invalidateApprovals?: (settings: AgentSettings) => Promise<void>
+  onApplied?: (settings: AgentSettings) => Promise<void>
   report: (agentId: string, version: number) => Promise<void>
 }
 
@@ -129,6 +130,7 @@ async function applyAll(deps: ApplyDeps, { agentId, version, settings }: PushedC
     prepared?.rollback()
     throw error
   }
+  await deps.onApplied?.(settings)
 }
 
 interface PullDeps {

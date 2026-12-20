@@ -205,11 +205,11 @@ import {
   rearmScheduling,
   reconcileSchedules,
   manageScheduledTaskDirect,
+  activateDeferredSeededTasks,
   seedScheduledTasks,
   type DirectScheduleManageInput,
   type SeedScheduledTaskInput,
   type SeedScheduledTasksOptions,
-  type SeedScheduledTasksResult,
 } from './scheduling/scheduling.service.ts'
 import {
   deferOccurrence,
@@ -422,6 +422,14 @@ export class Agent extends DurableObject<AgentEnv> {
             .map((tool) => [tool.modelName, mcpApprovalBinding(tool)]),
         )
         invalidateMcpDeferredCalls(await this.#local, activeMcp, devClockNowMs(this.env))
+      },
+      onApplied: async (settings) => {
+        if (
+          settings.tools.includes('schedule_task') &&
+          settings.toolPolicy?.schedule_task !== 'deny'
+        ) {
+          await activateDeferredSeededTasks(await this.#local, this.ctx.storage)
+        }
       },
       report: async (agentId, version) => {
         await reportApplied(managementDb(this.env.MANAGEMENT_DB), agentId, version)
@@ -1315,7 +1323,7 @@ export class Agent extends DurableObject<AgentEnv> {
   async seedScheduledTasks(
     tasks: readonly SeedScheduledTaskInput[],
     options?: SeedScheduledTasksOptions,
-  ): Promise<SeedScheduledTasksResult> {
+  ): Promise<{ seeded: number; skipped: number }> {
     this.#refuseAfterPurge()
     return this.#serial(() =>
       this.#local.then((local) =>

@@ -134,14 +134,18 @@ async function syncPresetSkills(
   return written
 }
 
+function hasScheduleCapability(settings: AgentSettings): boolean {
+  return settings.tools.includes('schedule_task') && settings.toolPolicy?.schedule_task !== 'deny'
+}
+
 async function syncPresetSchedules(
   env: AgentEnv,
   objectName: string,
   preset: AgentPreset,
   timezone: string,
   deferActivation = false,
-): Promise<{ seeded: number; deferredTaskIds: string[] }> {
-  if (preset.schedules.length === 0) return { seeded: 0, deferredTaskIds: [] }
+): Promise<number> {
+  if (preset.schedules.length === 0) return 0
   const tasks = preset.schedules.map((item) => ({
     key: `preset:${preset.id}:${item.key}`,
     schedule:
@@ -155,7 +159,7 @@ async function syncPresetSchedules(
     tasks,
     deferActivation ? { deferActivation: true } : undefined,
   )
-  return { seeded: result.seeded, deferredTaskIds: result.deferredTaskIds ?? [] }
+  return result.seeded
 }
 
 export async function createAgentFromPreset(
@@ -181,7 +185,8 @@ export async function createAgentFromPreset(
   })
   const row = await agentRow(call.db, created.agentId)
   await syncPresetSkills(env, created.agentId, preset, call.now, request.requestId)
-  await syncPresetSchedules(env, row.objectName, preset, timezone)
+  const scheduleReady = row.appliedVersion === row.currentVersion && hasScheduleCapability(settings)
+  await syncPresetSchedules(env, row.objectName, preset, timezone, !scheduleReady)
   return created
 }
 
@@ -204,19 +209,19 @@ export async function applyAgentPreset(
   const current = await getConfig(call, agentId)
   const nextSettings = buildPresetSettings(call, env, preset, current.settings)
   // Sync idempotent skills and schedules before committing the config version so a transient
-  // sync failure never leaves a half-applied preset version behind. Keep seeded schedules paused
-  // until the target has schedule_task applied so an early tick cannot fail with schedule_disabled.
-  const scheduleReady =
-    row.appliedVersion === row.currentVersion &&
-    current.settings.tools.includes('schedule_task') &&
-    current.settings.toolPolicy?.schedule_task !== 'deny'
+  // sync failure never leaves a half-applied preset version behind. Defer schedule activation
+  // whenever schedule_task is not already applied or will remain unavailable; the DO resumes
+  // deferred preset schedules once a schedule-capable config is actually applied.
+  const currentScheduleReady =
+    row.appliedVersion === row.currentVersion && hasScheduleCapability(current.settings)
+  const nextScheduleReady = hasScheduleCapability(nextSettings)
   const skillsWritten = await syncPresetSkills(env, agentId, preset, call.now, request.requestId)
-  const { seeded: schedulesSeeded, deferredTaskIds } = await syncPresetSchedules(
+  const schedulesSeeded = await syncPresetSchedules(
     env,
     row.objectName,
     preset,
     timezone,
-    !scheduleReady,
+    !currentScheduleReady || !nextScheduleReady,
   )
   const config = await updateConfig(call, agentId, {
     requestId: request.requestId,
@@ -224,16 +229,6 @@ export async function applyAgentPreset(
     expectedVersion: current.version,
     comment: `Apply preset ${preset.id}@v${preset.version}`,
   })
-  if (deferredTaskIds.length > 0 && config.apply.state === 'applied') {
-    const stub = env.AGENTS.getByName(row.objectName)
-    for (const taskId of deferredTaskIds) {
-      await stub.manageScheduledTask({
-        sourceKey: `preset:${preset.id}:activate`,
-        operation: 'resume',
-        taskId,
-      })
-    }
-  }
   const refreshed = await agentRow(call.db, agentId)
   return {
     agent: {

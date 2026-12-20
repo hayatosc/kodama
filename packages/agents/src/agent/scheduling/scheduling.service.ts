@@ -143,7 +143,9 @@ export async function mutateSchedule(
           throw new Error('schedule_owner_required: only follow-up timers can be cancelled here')
         }
       }
-      return cancelReservation(local, call.task_id, consumeApproval, String(api.taskId))
+      const cancelled = cancelReservation(local, call.task_id, consumeApproval, String(api.taskId))
+      clearDeferredPresetSchedule(local, call.task_id)
+      return cancelled
     }
     if (call.operation === 'update') {
       const input = v.parse(UpdateSchema, call)
@@ -190,6 +192,9 @@ export async function mutateSchedule(
         },
         consumeApproval,
       )
+      if (input.action === 'pause' || input.action === 'resume') {
+        clearDeferredPresetSchedule(local, input.task_id)
+      }
       return result.status === 'updated'
         ? { ...result, task: scheduleReceipt(result.task) }
         : result
@@ -435,10 +440,52 @@ export interface SeedScheduledTasksOptions {
   deferActivation?: boolean
 }
 
-export interface SeedScheduledTasksResult {
-  seeded: number
-  skipped: number
-  deferredTaskIds?: string[]
+const DEFERRED_PRESET_SCHEDULES_KEY = 'kodama:deferred-preset-schedules'
+
+function readDeferredPresetSchedules(local: LocalDb): Set<string> {
+  return new Set(local.kv.get<string[]>(DEFERRED_PRESET_SCHEDULES_KEY) ?? [])
+}
+
+function writeDeferredPresetSchedules(local: LocalDb, ids: ReadonlySet<string>): void {
+  if (ids.size === 0) local.kv.delete(DEFERRED_PRESET_SCHEDULES_KEY)
+  else local.kv.put(DEFERRED_PRESET_SCHEDULES_KEY, [...ids])
+}
+
+function clearDeferredPresetSchedule(local: LocalDb, taskId: string): void {
+  const deferred = readDeferredPresetSchedules(local)
+  if (deferred.delete(taskId)) writeDeferredPresetSchedules(local, deferred)
+}
+
+export async function activateDeferredSeededTasks(
+  local: LocalDb,
+  storage: DurableObjectStorage,
+  now = Date.now(),
+): Promise<number> {
+  const deferred = readDeferredPresetSchedules(local)
+  if (deferred.size === 0) return 0
+  let activated = 0
+  for (const taskId of deferred) {
+    const target = getReservation(local, taskId)
+    if (!target || target.state !== 'paused') {
+      deferred.delete(taskId)
+      continue
+    }
+    const anchor = Math.max(now, target.cursor ?? target.rule.start - 1)
+    const nextDue = nextAfter(target.rule, anchor)
+    if (nextDue === undefined) {
+      deferred.delete(taskId)
+      continue
+    }
+    updateReservation(local, taskId, { action: 'resume', nextDue })
+    deferred.delete(taskId)
+    activated += 1
+  }
+  writeDeferredPresetSchedules(local, deferred)
+  if (activated > 0) {
+    await armScheduling(storage)
+    await rearmScheduling(local, storage)
+  }
+  return activated
 }
 
 export async function seedScheduledTasks(
@@ -447,11 +494,11 @@ export async function seedScheduledTasks(
   tasks: readonly SeedScheduledTaskInput[],
   now = Date.now(),
   options?: SeedScheduledTasksOptions,
-): Promise<SeedScheduledTasksResult> {
+): Promise<{ seeded: number; skipped: number }> {
   let seeded = 0
   let skipped = 0
-  const deferredTaskIds: string[] = []
   const deferActivation = options?.deferActivation ?? false
+  const deferred = readDeferredPresetSchedules(local)
   try {
     for (const item of tasks) {
       const schedule = v.parse(ScheduleSchema, item.schedule)
@@ -475,11 +522,14 @@ export async function seedScheduledTasks(
           },
           sessionMode,
           deferActivation,
+          isDeferred: (taskId) => deferred.has(taskId),
         },
         now,
       )
       local.kv.put(`kodama:preset-schedule:${item.key}`, result.task.id)
-      if (result.deferred) deferredTaskIds.push(result.task.id)
+      if (result.deferred) deferred.add(result.task.id)
+      else deferred.delete(result.task.id)
+      writeDeferredPresetSchedules(local, deferred)
       if (result.seeded) seeded += 1
       else skipped += 1
     }
@@ -489,11 +539,7 @@ export async function seedScheduledTasks(
       await rearmScheduling(local, storage)
     }
   }
-  return {
-    seeded,
-    skipped,
-    ...(deferredTaskIds.length > 0 ? { deferredTaskIds } : {}),
-  }
+  return { seeded, skipped }
 }
 
 export interface DirectScheduleManageInput {
@@ -514,6 +560,7 @@ export async function manageScheduledTaskDirect(
   if (input.operation === 'cancel') {
     if (!input.taskId) throw new TypeError('manage_agent_schedule cancel requires taskId')
     const result = cancelReservation(local, input.taskId, undefined, input.sourceKey)
+    clearDeferredPresetSchedule(local, input.taskId)
     await rearmScheduling(local, storage)
     return { status: result.status, taskId: input.taskId }
   }
@@ -579,6 +626,9 @@ export async function manageScheduledTaskDirect(
     ...(nextDue === undefined ? {} : { nextDue }),
     ...(input.sessionMode === undefined ? {} : { sessionMode: input.sessionMode }),
   })
+  if (input.operation === 'pause' || input.operation === 'resume') {
+    clearDeferredPresetSchedule(local, input.taskId)
+  }
   await armScheduling(storage)
   await rearmScheduling(local, storage)
   return { status: updated.status, taskId: input.taskId }
