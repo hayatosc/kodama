@@ -113,6 +113,7 @@
   async function startRename(): Promise<void> {
     if (!onrename) return
     renameSession += 1
+    renameSaving = false
     renameDraft = agentDisplayName
     renaming = true
     await tick()
@@ -123,6 +124,7 @@
   function cancelRename(): void {
     renameSession += 1
     renaming = false
+    renameSaving = false
   }
 
   async function submitRename(event: SubmitEvent): Promise<void> {

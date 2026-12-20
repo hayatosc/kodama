@@ -15,7 +15,13 @@ import { insertAgentStatement, providerWriteFence } from '../registry.repository
 import { findAgentBySlug } from '../registry.repository.ts'
 import { agentRowByObjectName } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
-import { createAgent, getConfig, pushDesired, renameAgent, updateConfig } from './agents.service.ts'
+import {
+  createAgent,
+  getConfig,
+  migrateConfigMetadata,
+  pushDesired,
+  renameAgent,
+} from './agents.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 
 export const FIRST_AGENT_SLUG = 'assistant'
@@ -163,8 +169,8 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
           displayName: memoryAgentPreset.displayName,
         })
       }
-      await updateConfig(systemCall, existingMemory.agentId, {
-        requestId: 'seed:memory-agent-preset',
+      await migrateConfigMetadata(systemCall, existingMemory.agentId, {
+        requestId: `seed:memory-agent-preset:v${currentMemory.version}`,
         expectedVersion: currentMemory.version,
         settings: {
           ...currentMemory.settings,

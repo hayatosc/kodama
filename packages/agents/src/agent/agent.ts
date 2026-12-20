@@ -208,6 +208,8 @@ import {
   seedScheduledTasks,
   type DirectScheduleManageInput,
   type SeedScheduledTaskInput,
+  type SeedScheduledTasksOptions,
+  type SeedScheduledTasksResult,
 } from './scheduling/scheduling.service.ts'
 import {
   deferOccurrence,
@@ -1312,10 +1314,13 @@ export class Agent extends DurableObject<AgentEnv> {
 
   async seedScheduledTasks(
     tasks: readonly SeedScheduledTaskInput[],
-  ): Promise<{ seeded: number; skipped: number }> {
+    options?: SeedScheduledTasksOptions,
+  ): Promise<SeedScheduledTasksResult> {
     this.#refuseAfterPurge()
     return this.#serial(() =>
-      this.#local.then((local) => seedScheduledTasks(local, this.ctx.storage, tasks)),
+      this.#local.then((local) =>
+        seedScheduledTasks(local, this.ctx.storage, tasks, undefined, options),
+      ),
     )
   }
 

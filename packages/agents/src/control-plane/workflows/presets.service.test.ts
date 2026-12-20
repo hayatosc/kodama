@@ -215,6 +215,6 @@ describe('agent presets', () => {
       (task) => task.instruction === 'v2 check',
     )
     expect(reopened?.state).toBe('active')
-    expect(reopened?.nextDue).not.toBeNull()
+    expect(reopened?.nextDue).toEqual(expect.any(Number))
   })
 })

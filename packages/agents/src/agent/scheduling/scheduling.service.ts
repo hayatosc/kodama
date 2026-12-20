@@ -431,14 +431,27 @@ export interface SeedScheduledTaskInput {
   sessionMode?: 'new' | 'resume'
 }
 
+export interface SeedScheduledTasksOptions {
+  deferActivation?: boolean
+}
+
+export interface SeedScheduledTasksResult {
+  seeded: number
+  skipped: number
+  deferredTaskIds?: string[]
+}
+
 export async function seedScheduledTasks(
   local: LocalDb,
   storage: DurableObjectStorage,
   tasks: readonly SeedScheduledTaskInput[],
   now = Date.now(),
-): Promise<{ seeded: number; skipped: number }> {
+  options?: SeedScheduledTasksOptions,
+): Promise<SeedScheduledTasksResult> {
   let seeded = 0
   let skipped = 0
+  const deferredTaskIds: string[] = []
+  const deferActivation = options?.deferActivation ?? false
   try {
     for (const item of tasks) {
       const schedule = v.parse(ScheduleSchema, item.schedule)
@@ -448,32 +461,39 @@ export async function seedScheduledTasks(
         instruction: item.instruction,
         session_mode: sessionMode,
       })
-      const rule = normalizeSchedule(schedule, now)
-      const first = nextAfter(rule, rule.start - 1)
-      if (first === undefined) throw new TypeError('schedule_empty')
       const result = upsertSeededReservation(
         local,
         {
           sourceTask: item.key,
           arguments: args,
           instruction: item.instruction,
-          rule,
-          nextDue: first,
+          resolveSchedule: () => {
+            const rule = normalizeSchedule(schedule, now)
+            const first = nextAfter(rule, rule.start - 1)
+            if (first === undefined) throw new TypeError('schedule_empty')
+            return { rule, nextDue: first }
+          },
           sessionMode,
+          deferActivation,
         },
         now,
       )
       local.kv.put(`kodama:preset-schedule:${item.key}`, result.task.id)
+      if (result.deferred) deferredTaskIds.push(result.task.id)
       if (result.seeded) seeded += 1
       else skipped += 1
     }
   } finally {
-    if (seeded > 0 || skipped > 0) {
+    if (!deferActivation && (seeded > 0 || skipped > 0)) {
       await armScheduling(storage)
       await rearmScheduling(local, storage)
     }
   }
-  return { seeded, skipped }
+  return {
+    seeded,
+    skipped,
+    ...(deferredTaskIds.length > 0 ? { deferredTaskIds } : {}),
+  }
 }
 
 export interface DirectScheduleManageInput {

@@ -314,6 +314,7 @@ async function writeVersion(
     settings: unknown
     comment?: string
     rollbackOf?: number
+    validateModel?: boolean
   },
 ): Promise<ConfigWriteResult> {
   const applyIfDesired = async (
@@ -357,7 +358,10 @@ async function writeVersion(
     if (replay !== undefined) return replay
     throw versionConflict(agentId, write.expected)
   }
-  const settings = parseSettings(call.models, write.settings)
+  const settings =
+    write.validateModel === false
+      ? parseStoredSettings(write.settings)
+      : parseSettings(call.models, write.settings)
   if (
     row.kind === 'dedicated' &&
     Object.values(settings.toolPolicy ?? {}).some((policy) => policy === 'ask' || policy === 'auto')
@@ -421,6 +425,20 @@ export function updateConfig(
     opId: `agent.config:${agentId}:${request.requestId}`,
     expected: request.expectedVersion,
     settings: request.settings,
+    ...(request.comment === undefined ? {} : { comment: request.comment }),
+  })
+}
+
+export function migrateConfigMetadata(
+  call: ManagementCall,
+  agentId: string,
+  request: Omit<UpdateConfigRequest, 'settings'> & { settings: unknown },
+): Promise<ConfigWriteResult> {
+  return writeVersion(call, agentId, {
+    opId: `agent.config:${agentId}:${request.requestId}`,
+    expected: request.expectedVersion,
+    settings: request.settings,
+    validateModel: false,
     ...(request.comment === undefined ? {} : { comment: request.comment }),
   })
 }
