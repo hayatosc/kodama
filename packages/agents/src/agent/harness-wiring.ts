@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { CredentialStore } from '@earendil-works/pi-ai'
-import { defineExtension } from '@earendil-works/pi-durable'
+import { defineExtension, section } from '@earendil-works/pi-durable'
 import type {
   Extension,
   Harness,
@@ -134,6 +134,21 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       deps.mcpExtension,
       backgroundContextExtension(deps.harness, deps.local),
       chatDiagnosticsExtension(deps.recordChat, deps.harness),
+      defineExtension({
+        name: 'kodama-identity',
+        sections: [
+          section('identity', async () => {
+            const row = await agentRowByObjectName(
+              managementDb(deps.env.MANAGEMENT_DB),
+              deps.agentId(),
+            )
+            if (!row) return undefined
+            return row.slug
+              ? `Your current name is "${row.displayName}" (slug: ${row.slug}).`
+              : `Your current name is "${row.displayName}".`
+          }),
+        ],
+      }),
       defineExtension({
         name: 'kodama-status',
         tools: wrapToolsWithPermissions(statusTools(deps.env, deps.permissions), deps.permissions),

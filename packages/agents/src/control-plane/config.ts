@@ -299,7 +299,7 @@ export async function readSharedSpaces(
   return stored.success ? stored.output : [...defaults]
 }
 
-const DEFAULT_SYSTEM_PROMPT = 'You are Kodama, a helpful and concise assistant.'
+const DEFAULT_SYSTEM_PROMPT = 'You are a helpful and concise assistant.'
 
 export interface ConfigStore {
   harness: Harness

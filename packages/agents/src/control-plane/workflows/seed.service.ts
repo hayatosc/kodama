@@ -20,7 +20,7 @@ import type { ManagementCall } from './agents.service.ts'
 
 export const FIRST_AGENT_SLUG = 'assistant'
 
-export const FIRST_AGENT_PROMPT = `You are Kodama, a general-purpose assistant.
+export const FIRST_AGENT_PROMPT = `You are a general-purpose assistant.
 
 How you help:
 - Answer questions, explain things, write and review text and code, plan work, and think problems through with the person you are talking to.
