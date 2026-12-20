@@ -1,8 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { EllipsisVertical, Plus, Search, Settings, X } from '@lucide/svelte'
+  import { EllipsisVertical, Search, Settings, X } from '@lucide/svelte'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
-  import { AgentCreateDialog, AgentMenu } from '#features/manage-agent/index.js'
+  import { AgentCreateMenu, AgentMenu } from '#features/manage-agent/index.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -49,7 +49,6 @@
   let menu: { agentId: string; x: number; y: number } | null = $state(null)
   let pressedOpen: string | undefined
   let query = $state('')
-  let createOpen = $state(false)
 
   function canManage(agentId: string): boolean {
     if (!summaries || !onchanged) return false
@@ -192,15 +191,7 @@
         </button>
       {/if}
     </div>
-    <Button
-      variant="secondary"
-      size="icon"
-      class="shrink-0 rounded-lg"
-      aria-label="新しいエージェントを作成"
-      onclick={() => (createOpen = true)}
-    >
-      <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
-    </Button>
+    <AgentCreateMenu variant="icon" oncreated={created} />
   </div>
 
   {#if shownMain}
@@ -402,5 +393,4 @@
       triggerId={menu ? `agent-menu-trigger-${menu.agentId}` : undefined}
     />
   {/if}
-  <AgentCreateDialog bind:open={createOpen} oncreated={created} />
 </nav>

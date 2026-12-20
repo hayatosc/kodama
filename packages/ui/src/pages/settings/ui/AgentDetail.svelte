@@ -304,8 +304,15 @@
     </div>
 
     {#if config && agent.status !== 'deleting' && agent.status !== 'deleted'}
-      {#if agent.kind === 'working' && presets.length > 0}
-        {@const appliedPreset = config.settings.preset}
+      {@const appliedPreset = config.settings.preset}
+      {@const currentPreset = appliedPreset
+        ? presets.find((item) => item.id === appliedPreset.id)
+        : undefined}
+      {#if agent.kind === 'working' && currentPreset}
+        {@const preset = currentPreset}
+        {@const hasUpdate = (appliedPreset?.version ?? 0) < preset.version}
+        {@const look = presetLook(preset.id)}
+        {@const excited = hoveredPresetId === preset.id || applyingPreset === preset.id}
         <Card.Root>
           <Card.Header>
             <Card.Title class="flex items-center gap-2">
@@ -313,93 +320,85 @@
               プリセット
             </Card.Title>
             <Card.Description>
-              既存のエージェントにプリセットの指示文・スキル・定期実行を適用または最新に更新できます。モデルと履歴は維持され、いつでも設定履歴から戻せます。
+              このプリセットの最新の指示文・スキル・定期実行を反映できます。モデルと履歴は維持され、いつでも設定履歴から戻せます。
             </Card.Description>
           </Card.Header>
           <Card.Content>
             <ul class="flex flex-col gap-2.5">
-              {#each presets as preset (preset.id)}
-                {@const isCurrent = appliedPreset?.id === preset.id}
-                {@const hasUpdate = isCurrent && (appliedPreset?.version ?? 0) < preset.version}
-                {@const look = presetLook(preset.id)}
-                {@const excited = hoveredPresetId === preset.id || applyingPreset === preset.id}
-                <li
-                  class="flex flex-col gap-3 rounded-2xl border p-3.5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-sm"
-                  onmouseenter={() => (hoveredPresetId = preset.id)}
-                  onmouseleave={() => {
-                    if (hoveredPresetId === preset.id) hoveredPresetId = undefined
-                  }}
-                  onfocusin={() => (hoveredPresetId = preset.id)}
-                  onfocusout={() => {
-                    if (hoveredPresetId === preset.id) hoveredPresetId = undefined
-                  }}
-                >
-                  <div class="flex items-start gap-3">
-                    <AgentAvatar
-                      color={look.color}
-                      pose={excited ? look.hoverPose : look.idlePose}
-                      prop={excited ? null : look.prop}
-                      size={40}
-                      badge={false}
-                    />
-                    <div class="flex min-w-0 flex-1 flex-col gap-1">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <span class="text-sm font-semibold">{preset.displayName}</span>
-                        <Badge variant="neutral">{preset.tagline}</Badge>
-                        {#if hasUpdate}
-                          <Badge variant="live">更新あり</Badge>
-                        {:else if isCurrent}
-                          <Badge variant="neutral">適用済み</Badge>
-                        {/if}
-                      </div>
-                      <p class="text-xs/relaxed text-muted-foreground">{preset.summary}</p>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={hasUpdate ? 'primary' : 'secondary'}
-                      class="shrink-0 rounded-full px-3"
-                      disabled={applyingPreset !== undefined}
-                      onclick={() => void applyPreset(preset.id)}
-                    >
-                      {#if applyingPreset === preset.id}
-                        適用中
-                      {:else if hasUpdate}
-                        最新に更新
-                      {:else if isCurrent}
-                        再同期
+              <li
+                class="flex flex-col gap-3 rounded-2xl border p-3.5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-sm"
+                onmouseenter={() => (hoveredPresetId = preset.id)}
+                onmouseleave={() => {
+                  if (hoveredPresetId === preset.id) hoveredPresetId = undefined
+                }}
+                onfocusin={() => (hoveredPresetId = preset.id)}
+                onfocusout={() => {
+                  if (hoveredPresetId === preset.id) hoveredPresetId = undefined
+                }}
+              >
+                <div class="flex items-start gap-3">
+                  <AgentAvatar
+                    color={look.color}
+                    pose={excited ? look.hoverPose : look.idlePose}
+                    prop={excited ? null : look.prop}
+                    size={40}
+                    badge={false}
+                  />
+                  <div class="flex min-w-0 flex-1 flex-col gap-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="text-sm font-semibold">{preset.displayName}</span>
+                      <Badge variant="neutral">{preset.tagline}</Badge>
+                      {#if hasUpdate}
+                        <Badge variant="live">更新あり</Badge>
                       {:else}
-                        適用
+                        <Badge variant="neutral">最新</Badge>
                       {/if}
-                    </Button>
+                    </div>
+                    <p class="text-xs/relaxed text-muted-foreground">{preset.summary}</p>
                   </div>
-                  {#if preset.highlights.length > 0}
-                    <ul class="flex flex-wrap gap-1.5">
-                      {#each preset.highlights as highlight (highlight)}
-                        <li
-                          class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-foreground/80"
-                        >
-                          {highlight}
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                  {#if preset.scheduleSummaries.length > 0}
-                    <ul class="flex flex-col gap-1 border-t pt-2">
-                      {#each preset.scheduleSummaries as scheduleSummary (scheduleSummary)}
-                        <li class="flex items-start gap-1.5 text-xs text-muted-foreground">
-                          <Clock
-                            class="mt-0.5 size-3 shrink-0"
-                            aria-hidden="true"
-                            strokeWidth={1.75}
-                          />
-                          <span>{scheduleSummary}</span>
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                </li>
-              {/each}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={hasUpdate ? 'primary' : 'secondary'}
+                    class="shrink-0 rounded-full px-3"
+                    disabled={applyingPreset !== undefined}
+                    onclick={() => void applyPreset(preset.id)}
+                  >
+                    {#if applyingPreset === preset.id}
+                      適用中
+                    {:else if hasUpdate}
+                      最新に更新
+                    {:else}
+                      再同期
+                    {/if}
+                  </Button>
+                </div>
+                {#if preset.highlights.length > 0}
+                  <ul class="flex flex-wrap gap-1.5">
+                    {#each preset.highlights as highlight (highlight)}
+                      <li
+                        class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-foreground/80"
+                      >
+                        {highlight}
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+                {#if preset.scheduleSummaries.length > 0}
+                  <ul class="flex flex-col gap-1 border-t pt-2">
+                    {#each preset.scheduleSummaries as scheduleSummary (scheduleSummary)}
+                      <li class="flex items-start gap-1.5 text-xs text-muted-foreground">
+                        <Clock
+                          class="mt-0.5 size-3 shrink-0"
+                          aria-hidden="true"
+                          strokeWidth={1.75}
+                        />
+                        <span>{scheduleSummary}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </li>
             </ul>
           </Card.Content>
         </Card.Root>

@@ -1313,6 +1313,7 @@
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント検索をクリア' }))
     await canvas.findByText('Kodama')
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェント' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'マニュアルで作成' }))
     const dialog = await canvas.findByRole('dialog', { name: '新しいエージェントを作成' })
     await expect(within(dialog).getByRole('button', { name: '作成' })).toBeDisabled()
     await userEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))

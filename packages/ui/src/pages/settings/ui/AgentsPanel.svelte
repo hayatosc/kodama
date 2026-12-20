@@ -1,9 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import { Plus, Search, X } from '@lucide/svelte'
+  import { Search, X } from '@lucide/svelte'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
-  import { AgentCreateDialog, reportMove } from '#features/manage-agent/index.js'
+  import { AgentCreateMenu, reportMove } from '#features/manage-agent/index.js'
   import { settingsHash } from '#shared/config/settings-route.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -33,7 +33,6 @@
   const agents = adminAgents()
   const rows = $derived(agents.error ? [] : (agents.current ?? []))
   let query = $state('')
-  let createOpen = $state(false)
   const needle = $derived(query.trim().toLocaleLowerCase())
   const visibleRows = $derived(
     needle === ''
@@ -95,10 +94,7 @@
         </button>
       {/if}
     </div>
-    <Button type="button" variant="secondary" onclick={() => (createOpen = true)}>
-      <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
-      新しいエージェント
-    </Button>
+    <AgentCreateMenu variant="button" oncreated={created} />
   </div>
 
   <Table.Root label="エージェント一覧" class="@max-sm:block">
@@ -217,4 +213,3 @@
     </Table.Body>
   </Table.Root>
 </div>
-<AgentCreateDialog bind:open={createOpen} oncreated={created} />
