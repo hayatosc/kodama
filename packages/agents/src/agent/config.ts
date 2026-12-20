@@ -13,6 +13,7 @@ import type { ArtifactCall } from '../tools/artifacts.ts'
 import type { ContactAgent } from '../tools/contact.ts'
 import type { OutboxSend } from '../tools/outbox.ts'
 import type { CreateAgentCall } from '../tools/create-agent.ts'
+import type { FleetToolHandler } from '../tools/fleet.ts'
 import type { ScheduleTools } from '../tools/scheduled-tasks.ts'
 import { harnessSettings } from './runtime/harness.ts'
 import { guardedModels } from './runtime/restrictions.ts'
@@ -35,6 +36,7 @@ export function createAgentOptions(
   outbox?: OutboxSend,
   permissions?: PermissionDeps,
   createAgent?: CreateAgentCall,
+  fleet?: FleetToolHandler,
 ): HarnessOptions {
   const rawTools = createAgentTools(
     contact,
@@ -45,6 +47,7 @@ export function createAgentOptions(
     mcpRegistration,
     outbox,
     createAgent,
+    fleet,
   )
   const extension = defineExtension({
     name: 'kodama',

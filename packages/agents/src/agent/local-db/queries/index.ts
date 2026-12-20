@@ -141,6 +141,7 @@ import updateRekeyScheduledOccurrence from './update_rekey_scheduled_occurrence.
 import updateReopenMemoryJob from './update_reopen_memory_job.sql'
 import updateReserveInboxBatch from './update_reserve_inbox_batch.sql'
 import updateRetryContact from './update_retry_contact.sql'
+import updateReseedScheduledTask from './update_reseed_scheduled_task.sql'
 import updateRetryInboxEvent from './update_retry_inbox_event.sql'
 import updateRetryMemoryJob from './update_retry_memory_job.sql'
 import updateRetryOccurrence from './update_retry_occurrence.sql'
@@ -298,6 +299,7 @@ export const queries = {
   updateReopenMemoryJob,
   updateReserveInboxBatch,
   updateRetryContact,
+  updateReseedScheduledTask,
   updateRetryInboxEvent,
   updateRetryMemoryJob,
   updateRetryOccurrence,

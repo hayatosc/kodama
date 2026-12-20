@@ -14,7 +14,7 @@
       docs: {
         description: {
           component:
-            'The agent list in the left pane, 280px wide, built from the registry rows `AgentService.listAgents` returns. The registry has no main agent: the one the operator picks in the UI (`mainAgentId`) sits in the slot at the top with a 56px avatar, its state, and what it is doing now; without one, it is a plain row. The other working agents follow with a 36px avatar, the latest event, and at the right their unread notifications or how long ago it was; pinned agents come first, then running ones, then the most recent. Dedicated agents, such as the memory agent, sit under 「システム」 with gray avatars. Rows show the display name and choose the agent by its ID; the one on screen is marked as current. Search and create are at the top, the account at the bottom.',
+            'The agent list in the left pane, 280px wide, built from the registry rows `AgentService.listAgents` returns. The registry has no main agent: the one the operator picks in the UI (`mainAgentId`) sits in the slot at the top with a 56px avatar, its state, and what it is doing now; without one, it is a plain row. The other working agents follow with a 36px avatar, the latest event, and at the right their unread notifications or how long ago it was; pinned agents come first, then running ones, then the most recent. Dedicated preset agents appear in the same list with gray avatars. Rows show the display name and choose the agent by its ID; the one on screen is marked as current. Search and create sit inline beside the section heading, the account at the bottom.',
         },
       },
     },
@@ -32,6 +32,32 @@
 <Story name="Default" asChild>
   <div class="h-dvh">
     <Sidebar {agents} {mainAgentId} currentAgentId={current} {account} {onselect} {now} />
+  </div>
+</Story>
+
+<Story
+  name="Unified agent list without system section"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByRole('heading', { name: 'エージェント' })).toBeVisible()
+    expect(canvas.queryByRole('heading', { name: 'システム' })).toBeNull()
+    await expect(canvas.getByRole('button', { name: /メモ鳥.*会話から覚える/ })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'メモ鳥 の操作' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Kodama の操作' })).toBeVisible()
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar
+      {agents}
+      {mainAgentId}
+      currentAgentId={current}
+      {account}
+      summaries={agentRows}
+      {onchanged}
+      {onselect}
+      {now}
+    />
   </div>
 </Story>
 
@@ -80,7 +106,8 @@
     const canvas = within(canvasElement)
     onchanged.mockClear()
     onselect.mockClear()
-    const search = canvas.getByRole('searchbox', { name: 'エージェントを検索' })
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェントを検索' }))
+    const search = await canvas.findByRole('searchbox', { name: 'エージェントを検索' })
     await userEvent.type(search, 'research')
     await waitFor(() => expect(canvas.queryAllByText('research').length).toBeGreaterThan(0))
     expect(canvas.queryByText('Kodama')).toBeNull()
@@ -92,6 +119,7 @@
     await userEvent.click(canvas.getByRole('button', { name: '検索をクリア' }))
     await waitFor(() => expect(canvas.queryAllByText('Kodama').length).toBeGreaterThan(0))
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'マニュアルで作成' }))
     const dialog = await canvas.findByRole('dialog')
     await expect(within(dialog).getByRole('button', { name: '作成' })).toBeDisabled()
     await userEvent.type(within(dialog).getByLabelText('名前'), 'Notes')
@@ -117,17 +145,68 @@
 </Story>
 
 <Story
-  name="Without a main agent"
+  name="Adopt preset from sidebar"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const body = within(document.body)
+    onchanged.mockClear()
+    onselect.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
+    await userEvent.click(await body.findByRole('button', { name: 'プリセットから作成' }))
+    await expect(body.getByRole('heading', { name: 'プリセットから作成' })).toBeVisible()
+    await userEvent.click(body.getByRole('button', { name: 'お迎えする' }))
+    await waitFor(() => expect(onchanged).toHaveBeenCalledOnce())
+    await waitFor(() => expect(onselect).toHaveBeenCalledOnce())
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar
+      {agents}
+      {mainAgentId}
+      currentAgentId={current}
+      {account}
+      summaries={agentRows}
+      {onchanged}
+      {onselect}
+      {now}
+    />
+  </div>
+</Story>
+
+<Story
+  name="Escape closes inline search"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェントを検索' }))
+    const search = await canvas.findByRole('searchbox', { name: 'エージェントを検索' })
+    await userEvent.type(search, 'メモ鳥')
+    await waitFor(() => expect(canvas.queryByText('Kodama')).toBeNull())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(canvas.queryByRole('searchbox', { name: 'エージェントを検索' })).toBeNull(),
+    )
+    await expect(canvas.getByRole('button', { name: /^メイン Kodama/ })).toBeVisible()
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar {agents} {mainAgentId} currentAgentId={current} {account} {onselect} {now} />
+  </div>
+</Story>
+
+<Story
+  name="Mobile"
   asChild
   parameters={{
     docs: {
       description: {
-        story: 'Until the operator picks one, every working agent is a plain row.',
+        story: 'On a phone, the list fills the screen under a large Kodama heading.',
       },
     },
   }}
 >
-  <div class="h-dvh">
-    <Sidebar {agents} {account} {now} />
+  <div class="h-dvh w-96">
+    <Sidebar {agents} {mainAgentId} currentAgentId={current} {account} {onselect} mobile {now} />
   </div>
 </Story>

@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor } from 'storybook/test'
   import {
     activity,
     agents,
@@ -16,6 +16,9 @@
 
   const [main] = agents
   const agent = main && profileOf(main)
+  const dedicatedRow = agents.find((item) => item.kind === 'dedicated')
+  const dedicatedAgent = dedicatedRow && profileOf(dedicatedRow)
+  const renamed = fn(async () => true)
 
   const { Story } = defineMeta({
     title: 'Kodama/ProfilePanel',
@@ -42,7 +45,7 @@
       docs: {
         description: {
           component:
-            'An agent’s profile in the right pane, 320px wide: a 72px avatar with its name and status badge, then three tabs. **詳細** holds its reservations (`scheduledTasks`: the active and paused ones, with their rule in words) and next run, its provider and model (`AgentConfig.model`, searchable selects without an outline), and a compact activity feed of its notifications. **記憶** holds a search and its own memories (`memories`), each with its kind (事実, 指示, 出来事, タスク), how it was written, and its date; they are read-only, since no RPC edits them. **できること** groups capabilities and confirmation settings, separately from external connections.',
+            'An agent’s profile in the right pane, 320px wide: a 72px avatar with its name (and optional inline rename) and status badge, then three tabs. **詳細** holds its reservations (`scheduledTasks`: the active and paused ones, with their rule in words) and next run, its provider and model (`AgentConfig.model`, searchable selects without an outline — enabled for dedicated agents too), and a compact activity feed of its notifications. **記憶** holds a search and its own memories (`memories`), each with its kind (事実, 指示, 出来事, タスク), how it was written, and its date; they are read-only, since no RPC edits them. **できること** groups capabilities and confirmation settings, separately from external connections.',
         },
       },
     },
@@ -80,6 +83,69 @@
         story: 'The できること tab preserves custom settings until the operator changes them.',
       },
     },
+  }}
+/>
+
+<Story
+  name="Dedicated agent model unlocked"
+  args={{
+    agent: dedicatedAgent,
+    operationsState: 'unsupported',
+    tasks: [],
+    activity: [],
+    memories: [],
+    tools: [],
+  }}
+  {template}
+  play={async ({ canvas }) => {
+    await expect(
+      canvas.getByText('このエージェントの予約・アクティビティ・記憶は表示できません。'),
+    ).toBeVisible()
+    await expect(canvas.getByRole('button', { name: /^プロバイダー / })).toBeEnabled()
+    await expect(canvas.getByRole('button', { name: /^モデル / })).toBeEnabled()
+  }}
+/>
+
+<Story
+  name="Inline rename"
+  args={{ onrename: renamed }}
+  beforeEach={() => {
+    renamed.mockClear()
+  }}
+  {template}
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Kodama の名前を変更' }))
+    const input = await canvas.findByRole('textbox', { name: 'エージェント名' })
+    await expect(input).toHaveValue('Kodama')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(canvas.queryByRole('textbox', { name: 'エージェント名' })).toBeNull(),
+    )
+    expect(renamed).not.toHaveBeenCalled()
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Kodama の名前を変更' }))
+    const edit = await canvas.findByRole('textbox', { name: 'エージェント名' })
+    await userEvent.clear(edit)
+    await userEvent.type(edit, 'ぴよ太')
+    await userEvent.click(canvas.getByRole('button', { name: '名前を保存' }))
+    await waitFor(() => expect(renamed).toHaveBeenCalledWith('ぴよ太'))
+  }}
+/>
+
+<Story
+  name="Mobile sheet inline rename"
+  args={{ sheet: true, onrename: renamed }}
+  beforeEach={() => {
+    renamed.mockClear()
+  }}
+  {template}
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Kodama の名前を変更' }))
+    const edit = await canvas.findByRole('textbox', { name: 'エージェント名' })
+    await userEvent.clear(edit)
+    await userEvent.type(edit, 'ぴよ太')
+    await userEvent.click(canvas.getByRole('button', { name: '名前を保存' }))
+    await waitFor(() => expect(renamed).toHaveBeenCalledWith('ぴよ太'))
   }}
 />
 

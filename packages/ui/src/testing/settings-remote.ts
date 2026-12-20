@@ -12,6 +12,7 @@ import {
 import { now } from './workspace.js'
 import type { McpOAuthStart } from '#shared/lib/mcp.js'
 import type {
+  AgentPresetSummary,
   AgentSummary,
   AuditQuery,
   ConfigWriteResult,
@@ -50,7 +51,36 @@ function agentOf(agentId: string): AgentSummary {
   return found
 }
 
+const MOCK_PRESETS: AgentPresetSummary[] = [
+  {
+    id: 'agent-architect',
+    version: 1,
+    kind: 'working',
+    displayName: 'たまご博士',
+    defaultSlug: 'tamago',
+    tagline: '巣箱のドクター',
+    summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
+    highlights: ['対話で新エージェント作成', '平日の履歴パトロール', '週次の定期実行チェック'],
+    scheduleSummaries: [
+      '平日 8:44 にみんなの会話を見回って、改善のヒントがあるときだけそっと提案',
+      '毎週月曜 8:49 に定期実行のムダや残回数をチェック、直すものがあるときだけお知らせ',
+    ],
+  },
+  {
+    id: 'memory-agent',
+    version: 1,
+    kind: 'dedicated',
+    displayName: 'メモ鳥',
+    tagline: '記憶の番人',
+    summary: 'すべての小鳥の会話から大切な事実・手順・スキルを自動で抽出して整理します。',
+    highlights: ['会話から自動で記憶を抽出', '重複を整理してスキル化', 'ワークスペースに常駐'],
+    scheduleSummaries: [],
+  },
+]
+
 export const adminAgents = fn(() => read('adminAgents', () => scenario.agents))
+
+export const agentPresets = fn(() => read('agentPresets', () => MOCK_PRESETS))
 
 export const agentConfig = fn((agentId: string) =>
   read('agentConfig', () => {
@@ -82,6 +112,59 @@ export const createAgent = fn(
     }
     scenario.agents = [...scenario.agents, created]
     return answer(created)
+  },
+)
+
+export const createAgentFromPreset = fn(
+  ({
+    presetId,
+    displayName,
+    slug,
+  }: {
+    presetId: string
+    displayName?: string
+    slug?: string
+    timezone?: string
+  }): Promise<AgentSummary> => {
+    const preset = MOCK_PRESETS.find((item) => item.id === presetId) ?? MOCK_PRESETS[0]
+    const template = scenario.agents[0]
+    if (!template || !preset) throw new Error('No mock agent template')
+    const created: AgentSummary = {
+      ...template,
+      agentId: crypto.randomUUID(),
+      displayName: displayName ?? preset.displayName,
+      slug: slug ?? preset.defaultSlug,
+      status: 'active',
+      desiredVersion: 1,
+      appliedVersion: 1,
+      pending: false,
+      createdAt: now.getTime(),
+      updatedAt: now.getTime(),
+    }
+    scenario.agents = [...scenario.agents, created]
+    return answer(created)
+  },
+)
+
+export const applyAgentPreset = fn(
+  ({ agentId, presetId }: { agentId: string; presetId: string; timezone?: string }) => {
+    const agent = agentOf(agentId)
+    const nextVersion = agent.desiredVersion + 1
+    const updated: AgentSummary = {
+      ...agent,
+      desiredVersion: nextVersion,
+      appliedVersion: nextVersion,
+      updatedAt: now.getTime(),
+    }
+    return answer({
+      agent: updated,
+      config: {
+        version: nextVersion,
+        apply: { state: 'applied' as const, appliedVersion: nextVersion },
+      },
+      skillsWritten: 3,
+      schedulesSeeded: presetId ? 2 : 0,
+    })
   },
 )
 

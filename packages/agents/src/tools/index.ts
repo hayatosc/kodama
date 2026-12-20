@@ -9,6 +9,8 @@ import { createContactAgentTool, createContactReadTools } from './contact.ts'
 import type { ContactAgent } from './contact.ts'
 import { createCreateAgentTool } from './create-agent.ts'
 import type { CreateAgentCall } from './create-agent.ts'
+import { createFleetTools } from './fleet.ts'
+import type { FleetToolHandler } from './fleet.ts'
 import { createWebSearchTool } from './web/search.ts'
 import type { WebCall } from './web/search.ts'
 import { createWebFetchTool } from './web/fetch.ts'
@@ -29,6 +31,7 @@ export function createAgentTools(
   mcpRegistration?: McpRegistrationCall,
   outbox?: OutboxSend,
   createAgent?: CreateAgentCall,
+  fleet?: FleetToolHandler,
 ): ToolRegistration[] {
   return [
     currentTimeTool,
@@ -42,6 +45,7 @@ export function createAgentTools(
     ...createScheduleTools(schedule),
     createOutboxTool(outbox),
     createCreateAgentTool(createAgent),
+    ...createFleetTools(fleet),
   ]
 }
 

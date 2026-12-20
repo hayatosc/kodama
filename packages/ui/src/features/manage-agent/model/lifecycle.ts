@@ -3,12 +3,14 @@ import { toast } from '#shared/ui/toast/index.js'
 import {
   adminAgents,
   agentConfig,
+  applyAgentPreset,
   createAgent,
+  createAgentFromPreset,
   moveAgent,
   renameAgent,
 } from '../api/agent-management.remote.js'
 import { LIFECYCLE_WORDS, MOVE_WORDS, newestAgent, type LifecycleMove } from './agent.js'
-import type { AgentSummary } from '@kodama/agents/protocol'
+import type { AgentSummary, ApplyAgentPresetResult } from '@kodama/agents/protocol'
 
 const destination: Record<LifecycleMove, AgentSummary['status']> = {
   pause: 'paused',
@@ -16,6 +18,14 @@ const destination: Record<LifecycleMove, AgentSummary['status']> = {
   archive: 'archived',
   restore: 'active',
   delete: 'deleting',
+}
+
+export function browserTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
 }
 
 export async function reportMove(
@@ -69,6 +79,53 @@ export async function reportCreate(input: {
     return created
   } catch (failure) {
     toast('エージェントを作成できませんでした', {
+      description: formatFailureReason(failure),
+      variant: 'destructive',
+    })
+    return undefined
+  }
+}
+
+export async function reportCreateFromPreset(input: {
+  requestId: string
+  presetId: string
+  displayName?: string
+  slug?: string
+  timezone?: string
+}): Promise<AgentSummary | undefined> {
+  try {
+    const created = await createAgentFromPreset({
+      ...input,
+      timezone: input.timezone ?? browserTimezone(),
+    })
+    toast(`${created.displayName} を追加しました`, { variant: 'success', duration: 4000 })
+    return created
+  } catch (failure) {
+    toast('プリセットからエージェントを追加できませんでした', {
+      description: formatFailureReason(failure),
+      variant: 'destructive',
+    })
+    return undefined
+  }
+}
+
+export async function reportApplyPreset(
+  agentId: string,
+  input: { requestId: string; presetId: string; timezone?: string },
+  changed: (id: string) => Promise<void>,
+): Promise<ApplyAgentPresetResult | undefined> {
+  try {
+    const result = await applyAgentPreset({
+      agentId,
+      ...input,
+      timezone: input.timezone ?? browserTimezone(),
+    })
+    await changed(agentId)
+    toast('プリセットを適用しました', { variant: 'success', duration: 4000 })
+    return result
+  } catch (failure) {
+    await changed(agentId)
+    toast('プリセットを適用できませんでした', {
       description: formatFailureReason(failure),
       variant: 'destructive',
     })

@@ -294,4 +294,65 @@ describe('seed', () => {
     expect((await memoryAgent().getConfig()).model).toEqual(model)
     expect((await firstAgent()).agentId).toBe(first.agentId)
   })
+
+  it('backfills preset metadata and legacy display name for pre-existing memory agents while preserving operator edits', async () => {
+    await agentService().seed()
+    const current = await agentService().getConfig(MEMORY_AGENT_ID)
+    const { preset: _dropped, ...legacySettings } = current.settings
+
+    // Case 1: untouched pre-PR memory agent ('Memory agent', no preset)
+    await runBatch(management, [
+      management
+        .prepare("UPDATE agents SET display_name = 'Memory agent' WHERE agent_id = ?")
+        .bind(MEMORY_AGENT_ID),
+      management
+        .prepare(
+          'UPDATE agent_config_versions SET settings_json = ? WHERE agent_id = ? AND version = ?',
+        )
+        .bind(JSON.stringify(legacySettings), MEMORY_AGENT_ID, current.version),
+      management
+        .prepare('DELETE FROM audit_log WHERE op_id = ?')
+        .bind(`agent.config:${MEMORY_AGENT_ID}:seed:memory-agent-preset`),
+    ])
+
+    await agentService().seed()
+    const backfilledAgent = await agentService().getAgent(MEMORY_AGENT_ID)
+    const backfilledConfig = await agentService().getConfig(MEMORY_AGENT_ID)
+    expect(backfilledAgent.displayName).toBe('メモ鳥')
+    expect(backfilledConfig.settings.preset).toEqual({ id: 'memory-agent', version: 1 })
+    expect(backfilledAgent.appliedVersion).toBe(backfilledAgent.desiredVersion)
+
+    // Re-running seed after backfill is a no-op
+    const versionsAfterBackfill = await listAllConfigVersions(management)
+    await agentService().seed()
+    expect(await listAllConfigVersions(management)).toEqual(versionsAfterBackfill)
+
+    // Case 2: operator-customized pre-PR memory agent (custom name & model, no preset)
+    const customModel = { provider: 'xai', modelId: 'grok-4.3' }
+    const latest = await agentService().getConfig(MEMORY_AGENT_ID)
+    const { preset: _droppedAgain, ...customLegacySettings } = {
+      ...latest.settings,
+      model: customModel,
+    }
+    await runBatch(management, [
+      management
+        .prepare("UPDATE agents SET display_name = 'Custom Memory' WHERE agent_id = ?")
+        .bind(MEMORY_AGENT_ID),
+      management
+        .prepare(
+          'UPDATE agent_config_versions SET settings_json = ? WHERE agent_id = ? AND version = ?',
+        )
+        .bind(JSON.stringify(customLegacySettings), MEMORY_AGENT_ID, latest.version),
+      management
+        .prepare('DELETE FROM audit_log WHERE op_id = ?')
+        .bind(`agent.config:${MEMORY_AGENT_ID}:seed:memory-agent-preset`),
+    ])
+
+    await agentService().seed()
+    const preservedAgent = await agentService().getAgent(MEMORY_AGENT_ID)
+    const preservedConfig = await agentService().getConfig(MEMORY_AGENT_ID)
+    expect(preservedAgent.displayName).toBe('Custom Memory')
+    expect(preservedConfig.settings.model).toEqual(customModel)
+    expect(preservedConfig.settings.preset).toEqual({ id: 'memory-agent', version: 1 })
+  })
 })

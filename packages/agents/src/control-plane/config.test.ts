@@ -122,6 +122,33 @@ describe('agent configuration', () => {
     expect(requestBody(1)).toContain('remember')
   })
 
+  it('injects the agent current display name at runtime and reflects renames on the next turn', async () => {
+    const created = await exports.default.createAgent({
+      requestId: uuidv7(),
+      displayName: 'Alpha Bird',
+      slug: 'alpha-bird',
+    })
+    await exports.default.sendMessage(created.agentId, { requestId: 'name-before', content: 'Hi' })
+    await waitForAnswer(created.agentId, 'name-before')
+    expect(requestBody(0)).toContain(
+      String.raw`Your current name is \"Alpha Bird\" (slug: alpha-bird).`,
+    )
+
+    await expect
+      .poll(async () => (await exports.default.snapshot(created.agentId)).snapshot.busy)
+      .toBe(false)
+    await exports.default.renameAgent(created.agentId, { displayName: 'ぴよ太' })
+    await exports.default.sendMessage(created.agentId, {
+      requestId: 'name-after',
+      content: 'Hi again',
+    })
+    await waitForAnswer(created.agentId, 'name-after')
+    expect(requestBody(1)).toContain(String.raw`Updated system prompt section \"identity\":`)
+    expect(requestBody(1)).toContain(
+      String.raw`Your current name is \"ぴよ太\" (slug: alpha-bird).`,
+    )
+  })
+
   it('rejects invalid settings without writing a version or changing the agent', async () => {
     const agentId = await newAgentId()
     using before = await env.AGENTS.getByName(agentId).getConfig()

@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { CredentialStore } from '@earendil-works/pi-ai'
-import { defineExtension } from '@earendil-works/pi-durable'
+import { defineExtension, section } from '@earendil-works/pi-durable'
 import type {
   Extension,
   Harness,
@@ -32,6 +32,7 @@ import {
 } from './artifacts.service.ts'
 import { createAgentOptions } from './config.ts'
 import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
+import { checkFleetMutation, executeFleetTool, isFleetMutationTool } from './fleet.service.ts'
 import type { LocalDb } from './local-db/local.ts'
 import type { UsageAttribution } from './local-db/usage.repository.ts'
 import { createWorkingMemoryExtension } from './memory-extension.ts'
@@ -93,6 +94,9 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
         const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
         return { binding: target.agentId, detail: `Contact agent ${target.agentId}` }
       }
+      if (isFleetMutationTool(toolName)) {
+        return checkFleetMutation(deps.env, deps.agentId(), toolName, args, String(api.taskId))
+      }
       if (toolName !== 'create_agent') return undefined
       const applied = await deps.toolSettings()
       if (!applied) return undefined
@@ -131,6 +135,21 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       deps.mcpExtension,
       backgroundContextExtension(deps.harness, deps.local),
       chatDiagnosticsExtension(deps.recordChat, deps.harness),
+      defineExtension({
+        name: 'kodama-identity',
+        sections: [
+          section('identity', async () => {
+            const row = await agentRowByObjectName(
+              managementDb(deps.env.MANAGEMENT_DB),
+              deps.agentId(),
+            )
+            if (!row) return undefined
+            return row.slug
+              ? `Your current name is "${row.displayName}" (slug: ${row.slug}).`
+              : `Your current name is "${row.displayName}".`
+          }),
+        ],
+      }),
       defineExtension({
         name: 'kodama-status',
         tools: wrapToolsWithPermissions(statusTools(deps.env, deps.permissions), deps.permissions),
@@ -268,6 +287,20 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         approvedBinding(api),
         deps.assertToolAllowed,
         approvedAgentPermissions(),
+      )
+    },
+    async (call, api) => {
+      assertAllowed(deps.refusal)
+      const settings = await deps.toolSettings()
+      if (!settings?.tools.includes(call.tool) || settings.toolPolicy?.[call.tool] === 'deny')
+        throw new Error(`${call.tool}_disabled`)
+      return executeFleetTool(
+        deps.env,
+        deps.agentId(),
+        call,
+        String(api.taskId),
+        approvedBinding(api),
+        deps.assertToolAllowed,
       )
     },
   )

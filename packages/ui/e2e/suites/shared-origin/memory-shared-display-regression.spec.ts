@@ -66,7 +66,7 @@ test.describe
       .getByRole('link')
       .filter({ hasText: DISPLAY_NAME })
       .filter({ hasNotText: 'メイン' })
-    const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Memory agent' })
+    const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'メモ鳥' })
     const kodamaMainButton = page.locator('a[data-agent-id]').filter({ hasText: 'メイン' }).first()
     const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
     const cardHeading = card.getByRole('heading', { name: HEADING })

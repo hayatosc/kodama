@@ -188,6 +188,120 @@ export function insertReservation(
   })
 }
 
+export function upsertSeededReservation(
+  db: LocalDb,
+  input: {
+    sourceTask: string
+    arguments: string
+    instruction: string
+    resolveSchedule: () => { rule: ScheduleSpec; nextDue: number }
+    sessionMode: 'resume' | 'new'
+    deferActivation?: boolean
+    isDeferred?: (taskId: string) => boolean
+  },
+  now: number,
+): { seeded: boolean; task: ScheduledTask; deferred: boolean } {
+  return db.transactionSync(() => {
+    const existing = queries.getScheduledTaskBySourceTask.runSync(db.sql, {
+      sourceTask: input.sourceTask,
+    })
+    if (existing === null) {
+      const open = queries.getOpenScheduledTasksCount.runSync(db.sql).value
+      if (open >= MAX_OPEN_RESERVATIONS) {
+        throw new Error(
+          `schedule_quota: maximum ${MAX_OPEN_RESERVATIONS} active or unsettled reservations`,
+        )
+      }
+      const { rule, nextDue } = input.resolveSchedule()
+      const ruleJson = JSON.stringify(rule)
+      const inserted = parseScheduledTask(
+        queries.insertScheduledTask.runSync(db.sql, {
+          id: uuidv7(),
+          sourceTask: input.sourceTask,
+          sourceEntry: 0,
+          arguments: input.arguments,
+          instruction: input.instruction,
+          ruleJson,
+          category: 'schedule',
+          followupHop: 0,
+          sessionMode: input.sessionMode,
+          nextDue,
+          createdAt: now,
+        }),
+      )
+      if (!input.deferActivation) {
+        return { seeded: true, task: inserted, deferred: false }
+      }
+      const paused = queries.updateReseedScheduledTask.runSync(db.sql, {
+        id: inserted.id,
+        arguments: input.arguments,
+        instruction: input.instruction,
+        ruleJson,
+        sessionMode: input.sessionMode,
+        state: 'paused',
+        nextDue: null,
+        executions: 0,
+      })
+      if (paused === null) throw new Error(`Scheduled task ${inserted.id} missing during seed`)
+      return { seeded: true, task: parseScheduledTask(paused), deferred: true }
+    }
+    const parsed = parseScheduledTask(existing)
+    const isOpen = parsed.state === 'active' || parsed.state === 'paused'
+    const exhausted = existing.executions >= MAX_SCHEDULE_EXECUTIONS
+    const wasDeferred = Boolean(input.isDeferred?.(parsed.id))
+    if (isOpen && !exhausted && parsed.arguments === input.arguments) {
+      if (wasDeferred && !input.deferActivation && parsed.state === 'paused') {
+        const { rule, nextDue } = input.resolveSchedule()
+        const activated = queries.updateReseedScheduledTask.runSync(db.sql, {
+          id: parsed.id,
+          arguments: input.arguments,
+          instruction: input.instruction,
+          ruleJson: JSON.stringify(rule),
+          sessionMode: input.sessionMode,
+          state: 'active',
+          nextDue,
+          executions: existing.executions,
+        })
+        if (activated === null) {
+          throw new Error(`Scheduled task ${parsed.id} missing during activation`)
+        }
+        return { seeded: true, task: parseScheduledTask(activated), deferred: false }
+      }
+      return {
+        seeded: false,
+        task: parsed,
+        deferred: wasDeferred && parsed.state === 'paused',
+      }
+    }
+    if (!isOpen) {
+      const open = queries.getOpenScheduledTasksCount.runSync(db.sql).value
+      if (open >= MAX_OPEN_RESERVATIONS) {
+        throw new Error(
+          `schedule_quota: maximum ${MAX_OPEN_RESERVATIONS} active or unsettled reservations`,
+        )
+      }
+    }
+    const { rule, nextDue } = input.resolveSchedule()
+    const targetState: ScheduledTask['state'] =
+      isOpen && !exhausted && !wasDeferred ? parsed.state : 'active'
+    const deferred = Boolean(input.deferActivation) && targetState === 'active'
+    const nextState: ScheduledTask['state'] = deferred ? 'paused' : targetState
+    const nextExecutions = isOpen && !exhausted ? existing.executions : 0
+    const updated = queries.updateReseedScheduledTask.runSync(db.sql, {
+      id: parsed.id,
+      arguments: input.arguments,
+      instruction: input.instruction,
+      ruleJson: JSON.stringify(rule),
+      sessionMode: input.sessionMode,
+      state: nextState,
+      nextDue: nextState === 'active' ? nextDue : null,
+      executions: nextExecutions,
+    })
+    if (updated === null) throw new Error(`Scheduled task ${parsed.id} missing during reseed`)
+    return { seeded: true, task: parseScheduledTask(updated), deferred }
+  })
+}
+
 export function cancellationReplay(db: LocalDb, sourceTask: string, id: string) {
   const row = db.kv.get<{ id: string; inFlight?: string }>(`kodama:cancelled-by:${sourceTask}`)
   if (!row) return undefined
@@ -296,7 +410,14 @@ export function listReservations(
   return {
     tasks: page.map((row) => {
       const { id: taskId, rule: schedule, ...task } = taskFields(row)
-      return { taskId, schedule, ...task, latest: latest.get(taskId) }
+      return {
+        taskId,
+        schedule,
+        ...task,
+        executions: row.executions,
+        maxExecutions: MAX_SCHEDULE_EXECUTIONS,
+        latest: latest.get(taskId),
+      }
     }),
     nextCursor: rows.length > limit ? page.at(-1)?.id : undefined,
   }

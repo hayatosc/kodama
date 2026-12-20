@@ -252,7 +252,12 @@ export function wrapToolWithPermissions(
       signal?.throwIfAborted()
       const automatic =
         resumed?.toolName !== tool.name && !needsApproval(applied, tool.name, automaticMcpWrite)
-      if (automatic && tool.name !== 'create_agent') return run(false)
+      const mandatoryApproval =
+        tool.name === 'create_agent' ||
+        tool.name === 'update_agent_config' ||
+        tool.name === 'write_agent_skill' ||
+        tool.name === 'manage_agent_schedule'
+      if (automatic && !mandatoryApproval) return run(false)
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
       if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
         return {

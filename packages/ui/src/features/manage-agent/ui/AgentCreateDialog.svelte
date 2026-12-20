@@ -23,7 +23,7 @@
   let draftName = $state('')
   let draftSlug = $state('')
   let session = $state(0)
-  let pending = $state<{ requestId: string } | undefined>()
+  let pending = $state<string | undefined>()
   let attempt: { key: string; requestId: string } | undefined
   const saving = $derived(pending !== undefined)
 
@@ -56,15 +56,14 @@
     const key = JSON.stringify([name, slug])
     const requestId = (attempt?.key === key ? attempt : undefined)?.requestId ?? crypto.randomUUID()
     attempt = { key, requestId }
-    pending = { requestId }
+    pending = requestId
     try {
       const created = await reportCreate({
         requestId,
         displayName: name,
         ...(slug === '' ? {} : { slug }),
       })
-      if (!created) return
-      if (session !== current) return
+      if (!created || session !== current) return
       open = false
       try {
         await oncreated?.(created)
@@ -75,7 +74,7 @@
         })
       }
     } finally {
-      if (pending?.requestId === requestId) pending = undefined
+      if (pending === requestId) pending = undefined
     }
   }
 </script>
@@ -84,10 +83,9 @@
   <Dialog.Content closeLabel="新しいエージェントを閉じる">
     <Dialog.Header>
       <Dialog.Title>新しいエージェントを作成</Dialog.Title>
-      <Dialog.Description>
-        名前を付けて新しいエージェントを作成します。作成後、モデルやツールを設定できます。
-      </Dialog.Description>
+      <Dialog.Description>名前を付けて新しいエージェントを作成します。</Dialog.Description>
     </Dialog.Header>
+
     <form class="flex flex-col gap-4" onsubmit={submit}>
       <Field.Root invalid={displayNameError !== undefined}>
         <Field.Label>名前</Field.Label>

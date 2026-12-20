@@ -1,8 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { EllipsisVertical, Plus, Search, Settings, X } from '@lucide/svelte'
+  import { EllipsisVertical, Search, Settings, X } from '@lucide/svelte'
+  import { tick } from 'svelte'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
-  import { AgentCreateDialog, AgentMenu } from '#features/manage-agent/index.js'
+  import { AgentCreateMenu, AgentMenu } from '#features/manage-agent/index.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -49,11 +50,31 @@
   let menu: { agentId: string; x: number; y: number } | null = $state(null)
   let pressedOpen: string | undefined
   let query = $state('')
-  let createOpen = $state(false)
+  let searchOpen = $state(false)
+  let searchInput: HTMLInputElement | null = $state(null)
+  let searchToggle: HTMLButtonElement | null = $state(null)
+
+  async function toggleSearch(): Promise<void> {
+    if (searchOpen) {
+      query = ''
+      searchOpen = false
+      return
+    }
+    searchOpen = true
+    await tick()
+    searchInput?.focus()
+  }
+
+  async function closeSearch(): Promise<void> {
+    query = ''
+    searchOpen = false
+    await tick()
+    searchToggle?.focus()
+  }
 
   function canManage(agentId: string): boolean {
     if (!summaries || !onchanged) return false
-    return summaries.some((agent) => agent.agentId === agentId && agent.kind === 'working')
+    return summaries.some((agent) => agent.agentId === agentId)
   }
 
   function openContext(event: MouseEvent, agentId: string): void {
@@ -92,10 +113,7 @@
   const main = $derived(
     agents.find((agent) => agent.kind === 'working' && agent.agentId === mainAgentId),
   )
-  const workingAgents = $derived(
-    sortAgents(agents.filter((agent) => agent.kind === 'working' && agent !== main)),
-  )
-  const systemAgents = $derived(sortAgents(agents.filter((agent) => agent.kind === 'dedicated')))
+  const otherAgents = $derived(sortAgents(agents.filter((agent) => agent !== main)))
   const needle = $derived(query.trim().toLocaleLowerCase())
   const matches = (agent: SidebarAgent): boolean =>
     needle === '' ||
@@ -103,11 +121,8 @@
       value.toLocaleLowerCase().includes(needle),
     )
   const shownMain = $derived(main && matches(main) ? main : undefined)
-  const shownWorking = $derived(workingAgents.filter(matches))
-  const shownSystem = $derived(systemAgents.filter(matches))
-  const noMatches = $derived(
-    needle !== '' && !shownMain && shownWorking.length === 0 && shownSystem.length === 0,
-  )
+  const shownOther = $derived(otherAgents.filter(matches))
+  const noMatches = $derived(needle !== '' && !shownMain && shownOther.length === 0)
 
   async function created(agent: AgentSummary): Promise<void> {
     await onchanged?.(agent.agentId)
@@ -163,45 +178,6 @@
       {/if}
     </div>
   {/if}
-
-  <div class="flex items-center gap-1.5 px-1 pt-1 pb-2">
-    <div class="relative min-w-0 flex-1">
-      <Search
-        class="pointer-events-none absolute inset-s-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        aria-hidden="true"
-        strokeWidth={1.75}
-      />
-      <Input
-        type="search"
-        class="bg-background px-8"
-        placeholder="エージェントを検索"
-        aria-label="エージェントを検索"
-        bind:value={query}
-        onkeydown={(event) => {
-          if (event.key === 'Escape') query = ''
-        }}
-      />
-      {#if query}
-        <button
-          type="button"
-          class="absolute inset-e-1 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:size-10"
-          aria-label="検索をクリア"
-          onclick={() => (query = '')}
-        >
-          <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-        </button>
-      {/if}
-    </div>
-    <Button
-      variant="secondary"
-      size="icon"
-      class="shrink-0 rounded-lg"
-      aria-label="新しいエージェントを作成"
-      onclick={() => (createOpen = true)}
-    >
-      <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
-    </Button>
-  </div>
 
   {#if shownMain}
     {@const main = shownMain}
@@ -280,13 +256,16 @@
     </div>
   {/if}
 
-  {#snippet section(heading: string, list: readonly SidebarAgent[], dedicated: boolean)}
-    <h2 class="px-3 pt-3 pb-1 text-xs font-normal text-muted-foreground">{heading}</h2>
+  {#snippet agentList(list: readonly SidebarAgent[])}
     <ul class="flex flex-col gap-1">
       {#each list as agent (agent.agentId)}
         {@const manageable = canManage(agent.agentId)}
         {#snippet agentBody()}
-          <AgentAvatar {...agent.avatar} size={mobile ? 40 : 36} badge={!dedicated} />
+          <AgentAvatar
+            {...agent.avatar}
+            size={mobile ? 40 : 36}
+            badge={agent.kind !== 'dedicated'}
+          />
           <span class="min-w-0 flex-1">
             <span class="flex items-baseline gap-2">
               <span class="min-w-0 flex-1 truncate font-semibold">{agent.displayName}</span>
@@ -357,16 +336,58 @@
     </ul>
   {/snippet}
 
+  <div class="flex items-center gap-0.5 ps-3 pe-1 pt-3 pb-1">
+    <h2 class="flex-1 text-xs font-normal text-muted-foreground">エージェント</h2>
+    <Button
+      bind:ref={searchToggle}
+      variant="ghost"
+      size="icon-sm"
+      class="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+      aria-label="エージェントを検索"
+      aria-expanded={searchOpen}
+      onclick={() => void toggleSearch()}
+    >
+      <Search class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+    </Button>
+    <AgentCreateMenu variant="ghost-icon" oncreated={created} />
+  </div>
+
+  {#if searchOpen}
+    <div class="relative px-1 pb-2">
+      <Search
+        class="pointer-events-none absolute inset-s-3.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+        aria-hidden="true"
+        strokeWidth={1.75}
+      />
+      <Input
+        bind:ref={searchInput}
+        type="search"
+        class="h-8 bg-background px-8 text-sm"
+        placeholder="エージェントを検索"
+        aria-label="エージェントを検索"
+        bind:value={query}
+        onkeydown={(event) => {
+          if (event.key === 'Escape') void closeSearch()
+        }}
+      />
+      <button
+        type="button"
+        class="absolute inset-e-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:size-9"
+        aria-label="検索をクリア"
+        onclick={() => void closeSearch()}
+      >
+        <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+      </button>
+    </div>
+  {/if}
+
   {#if noMatches}
     <p role="status" class="px-3 py-4 text-center text-sm text-muted-foreground">
       一致するエージェントはありません。
     </p>
   {/if}
-  {#if shownWorking.length > 0}
-    {@render section('エージェント', shownWorking, false)}
-  {/if}
-  {#if shownSystem.length > 0}
-    {@render section('システム', shownSystem, true)}
+  {#if shownOther.length > 0}
+    {@render agentList(shownOther)}
   {/if}
 
   {#if !mobile}
@@ -402,5 +423,4 @@
       triggerId={menu ? `agent-menu-trigger-${menu.agentId}` : undefined}
     />
   {/if}
-  <AgentCreateDialog bind:open={createOpen} oncreated={created} />
 </nav>

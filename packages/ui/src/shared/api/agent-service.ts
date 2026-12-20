@@ -8,6 +8,10 @@ import type {
   ConfigVersion,
   ConfigWriteResult,
   ConsistencyReport,
+  AgentPresetSummary,
+  ApplyAgentPresetRequest,
+  ApplyAgentPresetResult,
+  CreateAgentFromPresetRequest,
   CreateAgentRequest,
   CredentialCoverage,
   CredentialMetadata,
@@ -63,7 +67,13 @@ export interface AgentServiceRpc {
 
   seed(): Promise<SeedResult>
   seedProviders(): Promise<string[]>
+  listAgentPresets(): Promise<AgentPresetSummary[]>
   createAgent(request: CreateAgentRequest): Promise<AgentSummary>
+  createAgentFromPreset(request: CreateAgentFromPresetRequest): Promise<AgentSummary>
+  applyAgentPreset(
+    agentId: string,
+    request: ApplyAgentPresetRequest,
+  ): Promise<ApplyAgentPresetResult>
   renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary>
   configHistory(
     agentId: string,

@@ -11,7 +11,8 @@ SELECT
   t.followup_hop AS followupHop,
   t.session_mode AS sessionMode,
   t.state,
-  t.next_due AS nextDue
+  t.next_due AS nextDue,
+  t.executions
 FROM kodama_scheduled_tasks AS t
 CROSS JOIN input
 WHERE (

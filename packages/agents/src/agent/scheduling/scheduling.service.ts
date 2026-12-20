@@ -26,6 +26,7 @@ import {
   retryOccurrence,
   settleOccurrence,
   updateReservation,
+  upsertSeededReservation,
 } from '../local-db/scheduled-tasks.repository.ts'
 import type { ScheduledOccurrence, ScheduledTask } from '../local-db/scheduled-tasks.repository.ts'
 import { latestAtOrBefore, nextAfter, normalizeSchedule, ScheduleSchema } from './schedule-spec.ts'
@@ -142,7 +143,9 @@ export async function mutateSchedule(
           throw new Error('schedule_owner_required: only follow-up timers can be cancelled here')
         }
       }
-      return cancelReservation(local, call.task_id, consumeApproval, String(api.taskId))
+      const cancelled = cancelReservation(local, call.task_id, consumeApproval, String(api.taskId))
+      clearDeferredPresetSchedule(local, call.task_id)
+      return cancelled
     }
     if (call.operation === 'update') {
       const input = v.parse(UpdateSchema, call)
@@ -189,6 +192,9 @@ export async function mutateSchedule(
         },
         consumeApproval,
       )
+      if (input.action === 'pause' || input.action === 'resume') {
+        clearDeferredPresetSchedule(local, input.task_id)
+      }
       return result.status === 'updated'
         ? { ...result, task: scheduleReceipt(result.task) }
         : result
@@ -421,4 +427,209 @@ export async function dispatchSchedules(
     retainScheduledReceipts(local, Date.now())
     await rearmScheduling(local, storage)
   })
+}
+
+export interface SeedScheduledTaskInput {
+  key: string
+  schedule: v.InferOutput<typeof ScheduleSchema>
+  instruction: string
+  sessionMode?: 'new' | 'resume'
+}
+
+export interface SeedScheduledTasksOptions {
+  deferActivation?: boolean
+}
+
+const DEFERRED_PRESET_SCHEDULES_KEY = 'kodama:deferred-preset-schedules'
+
+function readDeferredPresetSchedules(local: LocalDb): Set<string> {
+  return new Set(local.kv.get<string[]>(DEFERRED_PRESET_SCHEDULES_KEY) ?? [])
+}
+
+function writeDeferredPresetSchedules(local: LocalDb, ids: ReadonlySet<string>): void {
+  if (ids.size === 0) local.kv.delete(DEFERRED_PRESET_SCHEDULES_KEY)
+  else local.kv.put(DEFERRED_PRESET_SCHEDULES_KEY, [...ids])
+}
+
+function clearDeferredPresetSchedule(local: LocalDb, taskId: string): void {
+  const deferred = readDeferredPresetSchedules(local)
+  if (deferred.delete(taskId)) writeDeferredPresetSchedules(local, deferred)
+}
+
+export async function activateDeferredSeededTasks(
+  local: LocalDb,
+  storage: DurableObjectStorage,
+  now = Date.now(),
+): Promise<number> {
+  const deferred = readDeferredPresetSchedules(local)
+  if (deferred.size === 0) return 0
+  let activated = 0
+  for (const taskId of deferred) {
+    const target = getReservation(local, taskId)
+    if (!target || target.state !== 'paused') {
+      deferred.delete(taskId)
+      continue
+    }
+    const anchor = Math.max(now, target.cursor ?? target.rule.start - 1)
+    const nextDue = nextAfter(target.rule, anchor)
+    if (nextDue === undefined) {
+      deferred.delete(taskId)
+      continue
+    }
+    updateReservation(local, taskId, { action: 'resume', nextDue })
+    deferred.delete(taskId)
+    activated += 1
+  }
+  writeDeferredPresetSchedules(local, deferred)
+  if (activated > 0) {
+    await armScheduling(storage)
+    await rearmScheduling(local, storage)
+  }
+  return activated
+}
+
+export async function seedScheduledTasks(
+  local: LocalDb,
+  storage: DurableObjectStorage,
+  tasks: readonly SeedScheduledTaskInput[],
+  now = Date.now(),
+  options?: SeedScheduledTasksOptions,
+): Promise<{ seeded: number; skipped: number }> {
+  let seeded = 0
+  let skipped = 0
+  const deferActivation = options?.deferActivation ?? false
+  const deferred = readDeferredPresetSchedules(local)
+  try {
+    for (const item of tasks) {
+      const schedule = v.parse(ScheduleSchema, item.schedule)
+      const sessionMode = item.sessionMode ?? 'new'
+      const args = JSON.stringify({
+        schedule,
+        instruction: item.instruction,
+        session_mode: sessionMode,
+      })
+      const result = upsertSeededReservation(
+        local,
+        {
+          sourceTask: item.key,
+          arguments: args,
+          instruction: item.instruction,
+          resolveSchedule: () => {
+            const rule = normalizeSchedule(schedule, now)
+            const first = nextAfter(rule, rule.start - 1)
+            if (first === undefined) throw new TypeError('schedule_empty')
+            return { rule, nextDue: first }
+          },
+          sessionMode,
+          deferActivation,
+          isDeferred: (taskId) => deferred.has(taskId),
+        },
+        now,
+      )
+      local.kv.put(`kodama:preset-schedule:${item.key}`, result.task.id)
+      if (result.deferred) deferred.add(result.task.id)
+      else deferred.delete(result.task.id)
+      writeDeferredPresetSchedules(local, deferred)
+      if (result.seeded) seeded += 1
+      else skipped += 1
+    }
+  } finally {
+    if (!deferActivation && (seeded > 0 || skipped > 0)) {
+      await armScheduling(storage)
+      await rearmScheduling(local, storage)
+    }
+  }
+  return { seeded, skipped }
+}
+
+export interface DirectScheduleManageInput {
+  sourceKey: string
+  operation: 'create' | 'pause' | 'resume' | 'edit' | 'cancel'
+  taskId?: string
+  schedule?: v.InferOutput<typeof ScheduleSchema>
+  instruction?: string
+  sessionMode?: 'new' | 'resume'
+}
+
+export async function manageScheduledTaskDirect(
+  local: LocalDb,
+  storage: DurableObjectStorage,
+  input: DirectScheduleManageInput,
+  now = Date.now(),
+): Promise<{ status: string; taskId?: string }> {
+  if (input.operation === 'cancel') {
+    if (!input.taskId) throw new TypeError('manage_agent_schedule cancel requires taskId')
+    const result = cancelReservation(local, input.taskId, undefined, input.sourceKey)
+    clearDeferredPresetSchedule(local, input.taskId)
+    await rearmScheduling(local, storage)
+    return { status: result.status, taskId: input.taskId }
+  }
+  if (input.operation === 'create') {
+    if (!input.schedule || !input.instruction) {
+      throw new TypeError('manage_agent_schedule create requires schedule and instruction')
+    }
+    const schedule = v.parse(ScheduleSchema, input.schedule)
+    const args = JSON.stringify({
+      schedule,
+      instruction: input.instruction,
+      session_mode: input.sessionMode ?? 'new',
+    })
+    const replay = reservationReplay(local, input.sourceKey, args)
+    if (replay) {
+      await armScheduling(storage)
+      await rearmScheduling(local, storage)
+      return { status: replay.state, taskId: replay.id }
+    }
+    const rule = normalizeSchedule(schedule, now)
+    const first = nextAfter(rule, rule.start - 1)
+    if (first === undefined) throw new TypeError('schedule_empty')
+    const inserted = insertReservation(
+      local,
+      {
+        sourceTask: input.sourceKey,
+        sourceEntry: 0,
+        arguments: args,
+        instruction: input.instruction,
+        rule,
+        nextDue: first,
+        category: 'schedule',
+        followupHop: 0,
+        sessionMode: input.sessionMode ?? 'new',
+      },
+      now,
+    )
+    await armScheduling(storage)
+    await rearmScheduling(local, storage)
+    return { status: inserted.state, taskId: inserted.id }
+  }
+  if (!input.taskId) throw new TypeError(`manage_agent_schedule ${input.operation} requires taskId`)
+  const target = getReservation(local, input.taskId)
+  if (!target) return { status: 'not_found' }
+  const rule = input.schedule
+    ? normalizeSchedule(v.parse(ScheduleSchema, input.schedule), now)
+    : undefined
+  let nextDue: number | null | undefined = undefined
+  if (rule) {
+    const first = nextAfter(rule, rule.start - 1)
+    if (first === undefined) throw new TypeError('schedule_empty')
+    nextDue = first
+  } else if (input.operation === 'resume') {
+    const anchor = Math.max(now, target.cursor ?? target.rule.start - 1)
+    const resumed = nextAfter(target.rule, anchor)
+    if (resumed === undefined) throw new TypeError('schedule_empty')
+    nextDue = resumed
+  }
+  const updated = updateReservation(local, input.taskId, {
+    action: input.operation,
+    ...(input.instruction === undefined ? {} : { instruction: input.instruction }),
+    ...(rule === undefined ? {} : { rule }),
+    ...(nextDue === undefined ? {} : { nextDue }),
+    ...(input.sessionMode === undefined ? {} : { sessionMode: input.sessionMode }),
+  })
+  if (input.operation === 'pause' || input.operation === 'resume') {
+    clearDeferredPresetSchedule(local, input.taskId)
+  }
+  await armScheduling(storage)
+  await rearmScheduling(local, storage)
+  return { status: updated.status, taskId: input.taskId }
 }

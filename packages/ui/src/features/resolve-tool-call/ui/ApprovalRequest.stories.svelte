@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
+  import { expect, fn, userEvent } from 'storybook/test'
   import { pendingApproval } from '#testing/workspace.js'
   import ApprovalRequest from './ApprovalRequest.svelte'
 
@@ -40,7 +41,18 @@
   let state = $state(pendingApproval.state)
 </script>
 
-<Story name="Default" />
+<Story
+  name="Default"
+  args={{
+    call: { ...pendingApproval, grantTarget: pendingApproval.toolName },
+    onresolve: fn(),
+  }}
+  play={async ({ canvas, args }) => {
+    await userEvent.click(canvas.getByRole('radio', { name: 'この会話中' }))
+    await userEvent.click(canvas.getByRole('button', { name: '承認' }))
+    await expect(args.onresolve).toHaveBeenCalledWith('approve', undefined, 'session')
+  }}
+/>
 
 <Story
   name="GitHub"
@@ -55,6 +67,12 @@
         pullNumber: 42,
       }),
     },
+    onresolve: fn(),
+  }}
+  play={async ({ canvas, args }) => {
+    await expect(canvas.getByText('GitHub · プルリクエストをマージ')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '拒否' }))
+    await expect(args.onresolve).toHaveBeenCalledWith('deny')
   }}
 />
 
@@ -68,6 +86,11 @@
       },
     },
   }}
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '承認' }))
+    await expect(canvas.getByRole('status')).toHaveTextContent('承認しました')
+    await expect(canvas.queryByRole('button', { name: '承認' })).toBeNull()
+  }}
 >
   <ApprovalRequest
     call={{ ...pendingApproval, state }}
@@ -77,7 +100,7 @@
 
 <Story
   name="Create agent"
-  args={{ call: createAgentCall }}
+  args={{ call: createAgentCall, onresolve: fn() }}
   parameters={{
     docs: {
       description: {
@@ -85,4 +108,49 @@
       },
     },
   }}
+  play={async ({ canvas, args }) => {
+    await expect(canvas.getByRole('radio', { name: /ウェブのみ/ })).toBeChecked()
+    await userEvent.click(canvas.getByRole('radio', { name: /標準/ }))
+    await userEvent.click(canvas.getByRole('button', { name: '承認' }))
+    await expect(args.onresolve).toHaveBeenCalledWith('approve', 'standard', undefined)
+  }}
 />
+
+<Story
+  name="Read only"
+  args={{
+    call: { ...pendingApproval, grantTarget: pendingApproval.toolName },
+    readOnly: true,
+    onresolve: fn(),
+  }}
+  play={async ({ canvas }) => {
+    await expect(
+      canvas.getByText('承認・拒否するにはエージェントを再開してください。'),
+    ).toBeVisible()
+    await expect(canvas.getByRole('button', { name: '承認' })).toBeDisabled()
+    await expect(canvas.getByRole('button', { name: '拒否' })).toBeDisabled()
+  }}
+/>
+
+<Story
+  name="Expired and noted"
+  asChild
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('期限が切れました')).toBeVisible()
+    await expect(canvas.getByText('拒否しました · 本番環境のため不可')).toBeVisible()
+  }}
+>
+  <div class="flex flex-col gap-3">
+    <ApprovalRequest call={{ ...pendingApproval, state: 'expired' }} onresolve={noop} />
+    <ApprovalRequest
+      toolLabel="GitHub · リリースを作成"
+      call={{
+        ...pendingApproval,
+        approvalId: 'approval-denied',
+        state: 'denied',
+        operatorNote: '本番環境のため不可',
+      }}
+      onresolve={noop}
+    />
+  </div>
+</Story>

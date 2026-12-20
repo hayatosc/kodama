@@ -204,6 +204,12 @@ import {
   dispatchSchedules,
   rearmScheduling,
   reconcileSchedules,
+  manageScheduledTaskDirect,
+  activateDeferredSeededTasks,
+  seedScheduledTasks,
+  type DirectScheduleManageInput,
+  type SeedScheduledTaskInput,
+  type SeedScheduledTasksOptions,
 } from './scheduling/scheduling.service.ts'
 import {
   deferOccurrence,
@@ -416,6 +422,14 @@ export class Agent extends DurableObject<AgentEnv> {
             .map((tool) => [tool.modelName, mcpApprovalBinding(tool)]),
         )
         invalidateMcpDeferredCalls(await this.#local, activeMcp, devClockNowMs(this.env))
+      },
+      onApplied: async (settings) => {
+        if (
+          settings.tools.includes('schedule_task') &&
+          settings.toolPolicy?.schedule_task !== 'deny'
+        ) {
+          await activateDeferredSeededTasks(await this.#local, this.ctx.storage)
+        }
       },
       report: async (agentId, version) => {
         await reportApplied(managementDb(this.env.MANAGEMENT_DB), agentId, version)
@@ -1289,6 +1303,8 @@ export class Agent extends DurableObject<AgentEnv> {
         sessionMode: task.sessionMode,
         state: task.state,
         ...(task.nextDue === null ? {} : { nextDue: task.nextDue }),
+        executions: task.executions,
+        maxExecutions: task.maxExecutions,
         ...(task.latest === undefined
           ? {}
           : {
@@ -1302,6 +1318,36 @@ export class Agent extends DurableObject<AgentEnv> {
       })),
       ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
     }
+  }
+
+  async seedScheduledTasks(
+    tasks: readonly SeedScheduledTaskInput[],
+    options?: SeedScheduledTasksOptions,
+  ): Promise<{ seeded: number; skipped: number }> {
+    this.#refuseAfterPurge()
+    return this.#serial(() =>
+      this.#local.then((local) =>
+        seedScheduledTasks(local, this.ctx.storage, tasks, undefined, options),
+      ),
+    )
+  }
+
+  async manageScheduledTask(
+    input: DirectScheduleManageInput,
+  ): Promise<{ status: string; taskId?: string }> {
+    this.#refuseAfterPurge()
+    return this.#serial(() =>
+      this.#local.then((local) => manageScheduledTaskDirect(local, this.ctx.storage, input)),
+    )
+  }
+
+  async recentEntries(limit: number): Promise<EntryPage> {
+    this.#refuseAfterPurge()
+    const bounded = Math.min(Math.max(Math.trunc(limit), 1), 100)
+    const latest = await latestEntryId(await this.#harness)
+    if (latest === undefined) return { entries: [], through: 0, end: true }
+    const after = Math.max(0, latest - bounded)
+    return this.onReadEntries({ after, limit: bounded })
   }
 
   async notifications(query: NotificationQuery = {}): Promise<NotificationPage> {

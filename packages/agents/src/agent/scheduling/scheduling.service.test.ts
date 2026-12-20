@@ -1419,6 +1419,8 @@ describe('scheduledTasks', () => {
           category: 'schedule',
           sessionMode: 'new',
           state: 'active',
+          executions: 0,
+          maxExecutions: 100,
           nextDue: task.nextDue,
         },
       ],
