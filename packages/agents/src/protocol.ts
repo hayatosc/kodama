@@ -300,8 +300,9 @@ export interface CreateAgentRequest {
 export interface AgentPresetSummary {
   id: string
   version: number
+  kind: 'working' | 'dedicated'
   displayName: string
-  defaultSlug: string
+  defaultSlug?: string
   tagline: string
   summary: string
   highlights: readonly string[]

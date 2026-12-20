@@ -19,6 +19,12 @@ const PRESET_LOOKS: Readonly<Record<string, PresetLook>> = {
     hoverPose: 'happy',
     prop: 'lens',
   },
+  'memory-agent': {
+    color: 'system',
+    idlePose: 'write',
+    hoverPose: 'happy',
+    prop: 'pen',
+  },
 }
 
 export function presetLook(presetId: string): PresetLook {

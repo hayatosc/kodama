@@ -18,14 +18,15 @@ export interface AgentPresetSkill {
 export interface AgentPreset {
   id: string
   version: number
+  kind: 'working' | 'dedicated'
   displayName: string
-  defaultSlug: string
+  defaultSlug?: string
   tagline: string
   summary: string
   highlights: readonly string[]
   description: string
   labels: readonly string[]
-  permissions: AgentPermissions
+  permissions?: AgentPermissions
   extraTools?: readonly string[]
   toolPolicyOverrides?: Readonly<Record<string, 'allow' | 'ask' | 'auto' | 'deny'>>
   thinkingLevel?: ModelThinkingLevel

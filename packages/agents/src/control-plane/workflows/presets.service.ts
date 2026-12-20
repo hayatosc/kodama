@@ -44,7 +44,20 @@ function buildPresetSettings(
   preset: AgentPreset,
   base?: AgentSettings,
 ): AgentSettings {
-  const defaults = base ?? defaultAgentSettings(env, preset.permissions)
+  if (preset.kind === 'dedicated') {
+    if (!base)
+      throw new TypeError('Dedicated presets require an existing dedicated agent configuration')
+    return parseSettings(call.models, {
+      ...base,
+      systemPrompt: preset.systemPrompt,
+      thinkingLevel: preset.thinkingLevel ?? base.thinkingLevel,
+      tools: [],
+      sharedSpaces: [],
+      memoryPolicy: { extract: false, remember: false },
+      preset: { id: preset.id, version: preset.version },
+    })
+  }
+  const defaults = base ?? defaultAgentSettings(env, preset.permissions ?? 'standard')
   const mergedTools = [...new Set([...defaults.tools, ...(preset.extraTools ?? [])])]
   const mergedToolPolicy = {
     ...defaults.toolPolicy,
@@ -133,8 +146,13 @@ export async function createAgentFromPreset(
 ): Promise<AgentSummary> {
   const preset = findAgentPreset(request.presetId)
   if (!preset) throw new TypeError(`Unknown agent preset: ${request.presetId}`)
+  if (preset.kind !== 'working') {
+    throw new TypeError(
+      `Dedicated preset ${preset.id} is provisioned automatically by the workspace`,
+    )
+  }
   const timezone = resolveTimezone(request.timezone)
-  const slug = await resolveAvailableSlug(call, request.slug, preset.defaultSlug)
+  const slug = await resolveAvailableSlug(call, request.slug, preset.defaultSlug ?? preset.id)
   const settings = buildPresetSettings(call, env, preset)
   const created = await createAgent(call, {
     requestId: request.requestId,
@@ -157,7 +175,9 @@ export async function applyAgentPreset(
   const preset = findAgentPreset(request.presetId)
   if (!preset) throw new TypeError(`Unknown agent preset: ${request.presetId}`)
   const row = await agentRow(call.db, agentId)
-  if (row.kind !== 'working') throw new TypeError('Presets can only be applied to working agents')
+  if (row.kind !== preset.kind) {
+    throw new TypeError(`Preset ${preset.id} requires a ${preset.kind} agent`)
+  }
   if (row.status === 'deleting' || row.status === 'deleted') {
     throw new TypeError('Cannot apply preset to a deleted agent')
   }

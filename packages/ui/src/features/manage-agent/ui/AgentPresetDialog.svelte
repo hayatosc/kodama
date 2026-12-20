@@ -40,7 +40,7 @@
   )
 
   async function addPreset(preset: AgentPresetSummary): Promise<void> {
-    if (saving) return
+    if (saving || preset.kind !== 'working') return
     const current = session
     const key = preset.id
     const requestId = (attempt?.key === key ? attempt : undefined)?.requestId ?? crypto.randomUUID()
@@ -134,14 +134,20 @@
               {/if}
             </div>
 
-            <Button
-              type="button"
-              class="shrink-0 rounded-full px-4 max-sm:col-span-2 max-sm:justify-self-end"
-              disabled={saving}
-              onclick={() => void addPreset(preset)}
-            >
-              {pending?.presetId === preset.id ? 'お迎え中' : 'お迎えする'}
-            </Button>
+            {#if preset.kind === 'dedicated'}
+              <Badge variant="live" class="shrink-0 max-sm:col-span-2 max-sm:justify-self-end">
+                常駐中
+              </Badge>
+            {:else}
+              <Button
+                type="button"
+                class="shrink-0 rounded-full px-4 max-sm:col-span-2 max-sm:justify-self-end"
+                disabled={saving}
+                onclick={() => void addPreset(preset)}
+              >
+                {pending?.presetId === preset.id ? 'お迎え中' : 'お迎えする'}
+              </Button>
+            {/if}
           </li>
         {/each}
       </ul>

@@ -1,10 +1,13 @@
 import type { AgentPresetSummary } from '../../protocol.ts'
 import { agentArchitectPreset } from './agent-architect.ts'
+import { memoryAgentPreset } from './memory-agent.ts'
 import type { AgentPreset } from './types.ts'
 
+export { agentArchitectPreset } from './agent-architect.ts'
+export { memoryAgentPreset } from './memory-agent.ts'
 export type { AgentPreset, AgentPresetSchedule, AgentPresetSkill } from './types.ts'
 
-export const AGENT_PRESETS: readonly AgentPreset[] = [agentArchitectPreset]
+export const AGENT_PRESETS: readonly AgentPreset[] = [agentArchitectPreset, memoryAgentPreset]
 
 const presetsById = new Map<string, AgentPreset>(AGENT_PRESETS.map((preset) => [preset.id, preset]))
 
@@ -16,8 +19,9 @@ export function listAgentPresets(): AgentPresetSummary[] {
   return AGENT_PRESETS.map((preset) => ({
     id: preset.id,
     version: preset.version,
+    kind: preset.kind,
     displayName: preset.displayName,
-    defaultSlug: preset.defaultSlug,
+    ...(preset.defaultSlug === undefined ? {} : { defaultSlug: preset.defaultSlug }),
     tagline: preset.tagline,
     summary: preset.summary,
     highlights: preset.highlights,

@@ -80,6 +80,7 @@ const ROUTINE_HEALTHCHECK_SKILL = `Use this playbook during the standing routine
 export const agentArchitectPreset: AgentPreset = {
   id: 'agent-architect',
   version: 1,
+  kind: 'working',
   displayName: 'たまご博士',
   defaultSlug: 'tamago',
   tagline: '巣箱のドクター',

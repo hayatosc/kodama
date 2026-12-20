@@ -1,4 +1,5 @@
 import { memoryAgentSettings } from '../../agent/dedicated/memory/config.ts'
+import { memoryAgentPreset } from '../presets/memory-agent.ts'
 import type { MemoryModelEnv } from '../../agent/dedicated/memory/config.ts'
 import { listProviderCredentials } from '../../credentials/vault.repository.ts'
 import { requireProviderCredential } from '../../credentials/validation.ts'
@@ -117,7 +118,7 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
           agentId: MEMORY_AGENT_ID,
           objectName: MEMORY_AGENT_NAME,
           kind: 'dedicated',
-          displayName: 'Memory agent',
+          displayName: memoryAgentPreset.displayName,
           slug: null,
           status: 'active',
           currentVersion: 1,

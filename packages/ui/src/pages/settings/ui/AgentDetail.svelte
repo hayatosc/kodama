@@ -308,7 +308,7 @@
       {@const currentPreset = appliedPreset
         ? presets.find((item) => item.id === appliedPreset.id)
         : undefined}
-      {#if agent.kind === 'working' && currentPreset}
+      {#if currentPreset}
         {@const preset = currentPreset}
         {@const hasUpdate = (appliedPreset?.version ?? 0) < preset.version}
         {@const look = presetLook(preset.id)}

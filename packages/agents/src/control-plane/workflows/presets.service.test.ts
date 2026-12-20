@@ -1,4 +1,5 @@
 import { env, exports } from 'cloudflare:workers'
+import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
 import { describe, expect, it } from 'vite-plus/test'
 import { memoryDb } from '../../memory/store/db.ts'
 import { visibleSkills } from '../../memory/store/skills.service.ts'
@@ -8,12 +9,39 @@ import { useMockModel } from '../../testing/rpc.ts'
 useMockModel()
 
 describe('agent presets', () => {
-  it('lists built-in presets including agent-architect', async () => {
+  it('lists built-in presets including agent-architect and memory-agent', async () => {
     const presets = await exports.default.listAgentPresets()
     const architect = presets.find((item) => item.id === 'agent-architect')
-    expect(architect).toBeDefined()
+    const memory = presets.find((item) => item.id === 'memory-agent')
+    expect(architect?.kind).toBe('working')
     expect(architect?.version).toBeGreaterThanOrEqual(1)
     expect(architect?.scheduleSummaries.length).toBeGreaterThanOrEqual(2)
+    expect(memory?.kind).toBe('dedicated')
+    expect(memory?.version).toBeGreaterThanOrEqual(1)
+  })
+
+  it('seeds memory-agent with preset metadata, blocks duplicate creation, and allows dedicated preset sync', async () => {
+    await newAgentId()
+    const memoryConfig = await exports.default.getConfig(MEMORY_AGENT_ID)
+    expect(memoryConfig.settings.preset).toEqual({ id: 'memory-agent', version: 1 })
+
+    await expect(
+      Promise.resolve(
+        exports.default.createAgentFromPreset({
+          requestId: crypto.randomUUID(),
+          presetId: 'memory-agent',
+        }),
+      ),
+    ).rejects.toThrow(/Dedicated preset/)
+
+    const synced = await exports.default.applyAgentPreset(MEMORY_AGENT_ID, {
+      requestId: crypto.randomUUID(),
+      presetId: 'memory-agent',
+    })
+    expect(synced.config.version).toBeGreaterThan(memoryConfig.version)
+    const syncedConfig = await exports.default.getConfig(MEMORY_AGENT_ID)
+    expect(syncedConfig.settings.preset).toEqual({ id: 'memory-agent', version: 1 })
+    expect(syncedConfig.settings.model).toEqual(memoryConfig.settings.model)
   })
 
   it('creates an agent from preset with fleet tools, skills, schedules, and slug deduplication', async () => {

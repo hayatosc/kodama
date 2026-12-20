@@ -12,6 +12,7 @@ import {
 import { now } from './workspace.js'
 import type { McpOAuthStart } from '#shared/lib/mcp.js'
 import type {
+  AgentPresetSummary,
   AgentSummary,
   AuditQuery,
   ConfigWriteResult,
@@ -50,10 +51,11 @@ function agentOf(agentId: string): AgentSummary {
   return found
 }
 
-const MOCK_PRESETS = [
+const MOCK_PRESETS: AgentPresetSummary[] = [
   {
     id: 'agent-architect',
     version: 1,
+    kind: 'working',
     displayName: 'たまご博士',
     defaultSlug: 'tamago',
     tagline: '巣箱のドクター',
@@ -63,6 +65,16 @@ const MOCK_PRESETS = [
       '平日 8:44 にみんなの会話を見回って、改善のヒントがあるときだけそっと提案',
       '毎週月曜 8:49 に定期実行のムダや残回数をチェック、直すものがあるときだけお知らせ',
     ],
+  },
+  {
+    id: 'memory-agent',
+    version: 1,
+    kind: 'dedicated',
+    displayName: 'Memory agent',
+    tagline: '記憶の番人',
+    summary: 'すべての小鳥の会話から大切な事実・手順・スキルを自動で抽出して整理します。',
+    highlights: ['会話から自動で記憶を抽出', '重複を整理してスキル化', 'ワークスペースに常駐'],
+    scheduleSummaries: [],
   },
 ]
 
