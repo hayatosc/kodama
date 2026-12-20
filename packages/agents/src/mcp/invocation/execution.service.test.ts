@@ -19,7 +19,7 @@ import {
 } from '../../testing/management.ts'
 import { textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
-import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
+import { useMockModel, waitForAnswer, waitForAssistantText } from '../../testing/rpc.ts'
 import * as refresh from '../authorization/refresh.service.ts'
 import * as catalog from '../registration/catalog.service.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
@@ -331,6 +331,61 @@ it.each(['text', 'structured'] as const)(
     expect(result).toContain('finish')
     expect(result).not.toContain('�')
     expect(new TextEncoder().encode(result).byteLength).toBeLessThanOrEqual(128_000)
+  },
+)
+
+it.each([
+  { stage: 'initialize', remoteFailure: false },
+  { stage: 'tools/call', remoteFailure: false },
+  { stage: 'tools/call', remoteFailure: true },
+])(
+  'preserves a one-shot approval when the MCP bearer expires before $stage and consumes it at dispatch (remote failure: $remoteFailure)',
+  async ({ stage, remoteFailure }) => {
+    const test = await fixture(remoteFailure, 1)
+    const id = test.agentId
+    const name = test.tool.modelName
+    await updateSettings(id, { toolPolicy: { [name]: 'ask' } })
+    await exports.default.sendMessage(id, { requestId: 'read', content: 'Read the file.' })
+    await waitForAnswer(id, 'read')
+    const [pending] = await exports.default.deferredCalls(id)
+    if (!pending) throw new Error('Missing read approval')
+    const authorize = refresh.authorizeMcp
+    let requests = 0
+    using authorization = vi.spyOn(refresh, 'authorizeMcp').mockImplementation(async (...args) => {
+      const token = await authorize(...args)
+      if (args[6] === 'request' && ++requests === (stage === 'initialize' ? 1 : 3))
+        return { ...token, expiresAt: Date.now() - 1 }
+      return token
+    })
+    const call = async () => toolCallResponse({ name, arguments: {} })
+    vi.mocked(fetch).mockImplementationOnce(call)
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+      scope: 'once',
+    })
+    await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
+      await setAlarm(state.storage, 'inbox', Date.now() - 1)
+      await instance.alarm()
+    })
+    await waitForAssistantText(id, 'Finished')
+    expect(authorization).toHaveBeenCalled()
+    expect(test.observedOutput()).toContain('mcp_unavailable')
+    expect(test.remoteCalls()).toBe(0)
+    expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'approved' }])
+    vi.mocked(fetch).mockImplementationOnce(call)
+    await exports.default.sendMessage(id, { requestId: 'retry-read', content: 'Retry the read.' })
+    await waitForAnswer(id, 'retry-read')
+    expect(test.remoteCalls()).toBe(1)
+    expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'consumed' }])
+    vi.mocked(fetch).mockImplementationOnce(call)
+    await exports.default.sendMessage(id, { requestId: 'again-read', content: 'Read again.' })
+    await waitForAnswer(id, 'again-read')
+    expect(test.remoteCalls()).toBe(1)
+    expect((await exports.default.deferredCalls(id)).map((row) => row.state).sort()).toEqual([
+      'consumed',
+      'pending',
+    ])
   },
 )
 

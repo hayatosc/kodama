@@ -217,7 +217,9 @@ export function createMcpCall(
           purpose,
           agentId,
         )
-        await check()
+        const verified = await check()
+        if (verified.endpoint !== target.endpoint || verified.remoteName !== target.remoteName)
+          throw new Error('mcp_auth_binding_changed')
         return {
           ...token,
           onAuthenticationFailure: (failure: string, revision: number) =>
@@ -231,7 +233,6 @@ export function createMcpCall(
         }
       }
       pruneMcpCalls(store, runId)
-      consumeMutationApproval(api)
       beginMcpCall(store, callId, runId, selected.toolId)
       started = true
       const session = await openMcpSession(target.endpoint, authorize, signal)
@@ -241,6 +242,10 @@ export function createMcpCall(
           { name: target.remoteName, arguments: args },
           authorize,
           signal,
+          () => {
+            assertAllowed(refusal)
+            consumeMutationApproval(api)
+          },
         )
         try {
           recordChat?.(

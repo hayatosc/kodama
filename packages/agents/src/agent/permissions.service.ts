@@ -360,7 +360,7 @@ export function wrapToolWithPermissions(
                 archivedEntry: deps.archivedEntry,
               })
           }
-          const consumeOnMutation = scoped || !!deps.toolDigest
+          const consumeOnMutation = scoped || !!deps.toolDigest || tool.name === 'execute_code'
           if (consumeOnMutation) mutationApprovals.set(api, consume)
           return {
             kind: 'approved' as const,

@@ -1,5 +1,6 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
+import * as bundler from '@cloudflare/worker-bundler'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { createAgentModels } from '../control-plane/models.ts'
 import { MCP_PROTOCOL } from '../mcp/connection/transport.ts'
@@ -10,7 +11,13 @@ import { manageMcp } from '../mcp/registration/operations.service.ts'
 import { discoverMcp } from '../mcp/registration/servers.service.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../testing/management.ts'
-import { isSummaryRequest, requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
+import {
+  isSummaryRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+  toolOutputs,
+} from '../testing/model.ts'
 import { compactedAgent, COMPACT_AFTER_TURN_7, headOf, mockModel } from '../testing/conversation.ts'
 import { readEvents, useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
 import {
@@ -104,6 +111,60 @@ async function permissionProbe(
 }
 
 describe('tool permissions and deferred approvals', () => {
+  it.each(['return 9345', 'throw new Error("program_failed")'])(
+    'keeps a one-shot approval through compilation failure and consumes it on dispatch (%s)',
+    async (statement) => {
+      const id = await newAgentId()
+      await updateSettings(id, {
+        tools: ['execute_code'],
+        toolPolicy: { execute_code: 'ask' },
+        memoryPolicy: { remember: false, extract: false },
+      })
+      const call = async () =>
+        toolCallResponse({
+          name: 'execute_code',
+          arguments: { code: `export default () => { ${statement} }` },
+        })
+      vi.mocked(fetch).mockImplementationOnce(call)
+      await exports.default.sendMessage(id, { requestId: 'code', content: 'Run the program.' })
+      await waitForAnswer(id, 'code')
+      const [pending] = await exports.default.deferredCalls(id)
+      if (!pending) throw new Error('Missing code approval')
+      using compile = vi
+        .spyOn(bundler, 'createWorker')
+        .mockRejectedValueOnce(new Error('compile_failed'))
+      vi.mocked(fetch)
+        .mockImplementationOnce(call)
+        .mockImplementationOnce(async () => textResponse('Compilation failed.'))
+      await exports.default.resolveDeferredCall(id, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+        scope: 'once',
+      })
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Compilation failed.')
+      expect(compile).toHaveBeenCalledOnce()
+      expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'approved' }])
+      vi.mocked(fetch).mockImplementationOnce(call)
+      await exports.default.sendMessage(id, {
+        requestId: 'retry-code',
+        content: 'Retry the program.',
+      })
+      await waitForAnswer(id, 'retry-code')
+      expect(compile).toHaveBeenCalledTimes(2)
+      const result = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
+      expect(result).toContain(statement.startsWith('return') ? '9345' : 'program_failed')
+      expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'consumed' }])
+      vi.mocked(fetch).mockImplementationOnce(call)
+      await exports.default.sendMessage(id, { requestId: 'again-code', content: 'Run once more.' })
+      await waitForAnswer(id, 'again-code')
+      expect((await exports.default.deferredCalls(id)).map((row) => row.state).sort()).toEqual([
+        'consumed',
+        'pending',
+      ])
+    },
+  )
+
   it.each(['allowed', 'pending', 'approved'] as const)(
     'cancels a call in the %s state at the permission gate without changing approvals or starting work',
     async (phase) => {

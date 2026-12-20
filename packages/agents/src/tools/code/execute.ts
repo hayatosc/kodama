@@ -5,7 +5,7 @@ import {
   withAbortSignal,
 } from '@earendil-works/chord/context'
 import { arr, map, obj, opt, str, unknown } from '@earendil-works/pi-schema'
-import { defineTool } from '@earendil-works/pi-durable'
+import { defineTool, type ToolExecutionApi } from '@earendil-works/pi-durable'
 import { createWorker } from '@cloudflare/worker-bundler'
 import { utf8ByteLength } from '@earendil-works/chord/output'
 import { sha256Hex } from '../../lib/hash.ts'
@@ -33,6 +33,7 @@ interface CodeFileStore {
 type CodeOutput = (chunk: Uint8Array) => void
 export type CodeCall = (
   input: CodeInput,
+  api: ToolExecutionApi,
   context: Context,
   output: CodeOutput,
 ) => Promise<string | undefined>
@@ -58,7 +59,7 @@ export function createCodeTool(call?: CodeCall) {
     replay: 'unsafe',
     execute: async (input, api, context) => {
       if (!call) throw new Error('code_unavailable')
-      const receipt = await call(input, context, (chunk) => api.output(chunk))
+      const receipt = await call(input, api, context, (chunk) => api.output(chunk))
       return receipt === undefined ? {} : { output: [{ type: 'text', text: receipt }] }
     },
   })
@@ -81,6 +82,7 @@ export function createCodeExecutor(loader: CodeLoader, agentId: string, files?: 
     beforeRun: () => Promise<void>,
     signal: AbortSignal | undefined,
     output: CodeOutput,
+    beforeDispatch?: () => void,
   ): Promise<string | undefined> => {
     const context = signal ? withAbortSignal(signal, BACKGROUND_CONTEXT) : BACKGROUND_CONTEXT
     const admit = async () => {
@@ -107,15 +109,16 @@ export function createCodeExecutor(loader: CodeLoader, agentId: string, files?: 
       : JSON.stringify(source.input ?? null)
     if (fileMode) await admit()
     const id = fileMode ? `${compiled.id}:${crypto.randomUUID()}` : compiled.id
-    const worker = loader.get(id, () => compiled.code)
-    const request = worker.getEntrypoint().fetch(
-      new Request('https://code.invalid', {
-        method: 'POST',
-        ...(fileMode ? {} : { headers: { 'content-type': 'application/json' } }),
-        body,
-        signal,
-      }),
-    )
+    const worker = loader.get(id, () => compiled.code).getEntrypoint()
+    const input = new Request('https://code.invalid', {
+      method: 'POST',
+      ...(fileMode ? {} : { headers: { 'content-type': 'application/json' } }),
+      body,
+      signal,
+    })
+    signal?.throwIfAborted()
+    beforeDispatch?.()
+    const request = worker.fetch(input)
     const response = await awaitWithContext(request, context).catch((error: unknown) => {
       if (signal?.aborted) void request.then((late) => late.body?.cancel()).catch(() => undefined)
       throw error

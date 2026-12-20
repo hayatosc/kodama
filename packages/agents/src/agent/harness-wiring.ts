@@ -187,7 +187,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         await rearmScheduling(local, deps.storage)
         return JSON.stringify(result)
       }),
-    (input, context, output) =>
+    (input, api, context, output) =>
       deps.executeCode(
         input,
         () =>
@@ -202,6 +202,10 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           }),
         context.abortSignal,
         output,
+        () => {
+          deps.assertToolAllowed()
+          consumeMutationApproval(api)
+        },
       ),
     async (call) => {
       await deps.harness()
