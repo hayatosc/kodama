@@ -65,7 +65,7 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content closeLabel="プリセットから作成を閉じる" class="sm:max-w-lg">
+  <Dialog.Content closeLabel="プリセットから作成を閉じる" class="w-3xl">
     <Dialog.Header>
       <Dialog.Title>プリセットから作成</Dialog.Title>
       <Dialog.Description>気になる小鳥をワンクリックでお迎えできます。</Dialog.Description>
@@ -79,7 +79,7 @@
           {@const look = presetLook(preset.id)}
           {@const excited = hoveredPresetId === preset.id || pending?.presetId === preset.id}
           <li
-            class="flex flex-col gap-3 rounded-2xl border bg-card p-4 shadow-sm transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-lg"
+            class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-5 rounded-2xl border bg-card p-5 shadow-sm transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-lg max-sm:grid-cols-[auto_minmax(0,1fr)]"
             onmouseenter={() => (hoveredPresetId = preset.id)}
             onmouseleave={() => {
               if (hoveredPresetId === preset.id) hoveredPresetId = undefined
@@ -89,54 +89,59 @@
               if (hoveredPresetId === preset.id) hoveredPresetId = undefined
             }}
           >
-            <div class="flex items-center gap-3.5">
-              <AgentAvatar
-                color={look.color}
-                pose={excited ? look.hoverPose : look.idlePose}
-                prop={excited ? null : look.prop}
-                size={56}
-                badge={false}
-              />
-              <div class="flex min-w-0 flex-1 flex-col gap-1">
-                <span class="text-base font-semibold tracking-tight">{preset.displayName}</span>
-                <div>
+            <AgentAvatar
+              color={look.color}
+              pose={excited ? look.hoverPose : look.idlePose}
+              prop={excited ? null : look.prop}
+              size={72}
+              badge={false}
+            />
+
+            <div class="flex min-w-0 flex-col gap-2.5">
+              <div class="flex flex-col gap-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="type-lg font-semibold tracking-tight">{preset.displayName}</span>
                   <Badge variant="neutral">{preset.tagline}</Badge>
                 </div>
+                <p class="text-sm/relaxed text-muted-foreground">{preset.summary}</p>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                class="shrink-0 rounded-full px-3.5"
-                disabled={saving}
-                onclick={() => void addPreset(preset)}
-              >
-                {pending?.presetId === preset.id ? 'お迎え中' : 'お迎えする'}
-              </Button>
+
+              {#if preset.highlights.length > 0}
+                <ul class="flex flex-wrap gap-1.5">
+                  {#each preset.highlights as highlight (highlight)}
+                    <li
+                      class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-foreground/80"
+                    >
+                      {highlight}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+
+              {#if preset.scheduleSummaries.length > 0}
+                <ul class="flex flex-col gap-1 border-t pt-2.5">
+                  {#each preset.scheduleSummaries as scheduleSummary (scheduleSummary)}
+                    <li class="flex items-start gap-1.5 text-xs text-muted-foreground">
+                      <Clock
+                        class="mt-0.5 size-3.5 shrink-0"
+                        aria-hidden="true"
+                        strokeWidth={1.75}
+                      />
+                      <span>{scheduleSummary}</span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
             </div>
-            <p class="text-xs/relaxed text-muted-foreground">{preset.summary}</p>
 
-            {#if preset.highlights.length > 0}
-              <ul class="flex flex-wrap gap-1.5">
-                {#each preset.highlights as highlight (highlight)}
-                  <li
-                    class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-foreground/80"
-                  >
-                    {highlight}
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-
-            {#if preset.scheduleSummaries.length > 0}
-              <ul class="flex flex-col gap-1 border-t pt-2.5">
-                {#each preset.scheduleSummaries as scheduleSummary (scheduleSummary)}
-                  <li class="flex items-start gap-1.5 text-xs text-muted-foreground">
-                    <Clock class="mt-0.5 size-3 shrink-0" aria-hidden="true" strokeWidth={1.75} />
-                    <span>{scheduleSummary}</span>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
+            <Button
+              type="button"
+              class="shrink-0 rounded-full px-4 max-sm:col-span-2 max-sm:justify-self-end"
+              disabled={saving}
+              onclick={() => void addPreset(preset)}
+            >
+              {pending?.presetId === preset.id ? 'お迎え中' : 'お迎えする'}
+            </Button>
           </li>
         {/each}
       </ul>
