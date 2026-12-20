@@ -13,6 +13,7 @@ import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { searchHistory } from '../memory/archive/history.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import { readSkill, visibleSkills, writeSkill } from '../memory/store/skills.service.ts'
+import { appliedResult } from '../memory/store/statements.repository.ts'
 import type { AgentSettings } from '../protocol.ts'
 import {
   FLEET_MUTATION_TOOL_NAMES,
@@ -164,12 +165,20 @@ export async function readAgentTranscriptForFleet(
   }
   const limit = Math.min(Math.max(input.limit ?? DEFAULT_RECENT_LIMIT, 1), MAX_RECENT_LIMIT)
   const page = await env.AGENTS.getByName(row.objectName).recentEntries(limit)
+  const truncationSuffix = '\n...[truncated]'
   let used = 0
   const entries: { id: number; role: string; text: string }[] = []
   for (let i = page.entries.length - 1; i >= 0; i--) {
     const entry = page.entries[i]
     if (!entry) continue
-    if (used + entry.text.length > TRANSCRIPT_CHAR_BUDGET && entries.length > 0) break
+    const remaining = TRANSCRIPT_CHAR_BUDGET - used
+    if (entry.text.length > remaining) {
+      if (entries.length === 0) {
+        const sliceLen = Math.max(0, remaining - truncationSuffix.length)
+        entries.push({ ...entry, text: `${entry.text.slice(0, sliceLen)}${truncationSuffix}` })
+      }
+      break
+    }
     used += entry.text.length
     entries.push(entry)
   }
@@ -239,7 +248,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
   const requestId = `fleet-cfg-${(await sha256Hex(`${callerId}:${taskId}`)).slice(0, 44)}`
   const existingAudit = await auditByOpId(
     managementDb(env.MANAGEMENT_DB),
-    `config.update:${requestId}`,
+    `agent.config:${row.agentId}:${requestId}`,
   )
   if (existingAudit) {
     return { committed: true as const, requestId, row }
@@ -275,7 +284,22 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
 async function planWriteSkill(env: FleetEnv, callerId: string, value: unknown, taskId: string) {
   const input = parseInput(WriteSkillToolSchema, value)
   const row = await resolveWorkingTarget(env, input.target)
-  const current = await readSkill(memoryDb(env.MEMORY_DB), row.agentId, input.name)
+  if (row.agentId === callerId) {
+    throw new TypeError('write_agent_skill cannot modify the calling agent itself')
+  }
+  const opId = `fleet-skill-${(await sha256Hex(`${callerId}:${taskId}`)).slice(0, 44)}`
+  const db = memoryDb(env.MEMORY_DB)
+  const existingOutcome = await appliedResult(db, opId)
+  if (existingOutcome !== undefined) {
+    return {
+      committed: true as const,
+      row,
+      input,
+      opId,
+      outcome: { ...existingOutcome, replayed: true },
+    }
+  }
+  const current = await readSkill(db, row.agentId, input.name)
   if (input.expectedRevision !== undefined && current?.revision !== input.expectedRevision) {
     throw new TypeError(
       `skill_conflict: expected revision ${input.expectedRevision}, found ${current?.revision ?? 'none'}`,
@@ -286,7 +310,6 @@ async function planWriteSkill(env: FleetEnv, callerId: string, value: unknown, t
       `skill_conflict: skill ${input.name} already exists at revision ${current.revision}; pass expectedRevision to update it`,
     )
   }
-  const opId = `fleet-skill-${(await sha256Hex(`${callerId}:${taskId}`)).slice(0, 44)}`
   const binding = await sha256Hex(
     stableArgsJson({
       op: 'write_agent_skill',
@@ -299,6 +322,7 @@ async function planWriteSkill(env: FleetEnv, callerId: string, value: unknown, t
   )
   const verb = current === undefined ? '追加' : '更新'
   return {
+    committed: false as const,
     row,
     input,
     opId,
@@ -364,6 +388,9 @@ export async function checkFleetMutation(
   }
   if (toolName === 'write_agent_skill') {
     const plan = await planWriteSkill(env, callerId, args, taskId)
+    if (plan.committed) {
+      return { detail: 'This skill update was already applied.', binding: '', committed: true }
+    }
     return { detail: plan.detail, binding: plan.binding, committed: false, elevation: true }
   }
   if (toolName === 'manage_agent_schedule') {
@@ -387,13 +414,12 @@ export async function executeFleetTool(
   if (call.tool === 'read_agent_transcript') {
     return readAgentTranscriptForFleet(env, call.input)
   }
-  if (approved === undefined) throw new Error('approval_required')
-
   if (call.tool === 'update_agent_config') {
     const plan = await planUpdateConfig(env, callerId, call.input, taskId)
     if (plan.committed) {
       return JSON.stringify({ agentId: plan.row.agentId, status: 'already_applied' })
     }
+    if (approved === undefined) throw new Error('approval_required')
     if (approved !== plan.binding) {
       throw new TypeError(
         'fleet_mutation_changed: target agent config changed after approval; inspect_agent and propose again',
@@ -416,6 +442,15 @@ export async function executeFleetTool(
 
   if (call.tool === 'write_agent_skill') {
     const plan = await planWriteSkill(env, callerId, call.input, taskId)
+    if (plan.committed) {
+      return JSON.stringify({
+        agentId: plan.row.agentId,
+        displayName: plan.row.displayName,
+        skill: plan.input.name,
+        outcome: plan.outcome,
+      })
+    }
+    if (approved === undefined) throw new Error('approval_required')
     if (approved !== plan.binding) {
       throw new TypeError(
         'fleet_mutation_changed: target agent skill changed after approval; inspect_agent and propose again',
@@ -444,6 +479,7 @@ export async function executeFleetTool(
     })
   }
 
+  if (approved === undefined) throw new Error('approval_required')
   const plan = await planManageSchedule(env, callerId, call.input, taskId)
   if (approved !== plan.binding) {
     throw new TypeError(

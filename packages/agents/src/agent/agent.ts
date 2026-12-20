@@ -1293,6 +1293,8 @@ export class Agent extends DurableObject<AgentEnv> {
         sessionMode: task.sessionMode,
         state: task.state,
         ...(task.nextDue === null ? {} : { nextDue: task.nextDue }),
+        executions: task.executions,
+        maxExecutions: task.maxExecutions,
         ...(task.latest === undefined
           ? {}
           : {

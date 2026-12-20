@@ -50,7 +50,7 @@ function buildPresetSettings(
     return parseSettings(call.models, {
       ...base,
       systemPrompt: preset.systemPrompt,
-      thinkingLevel: preset.thinkingLevel ?? base.thinkingLevel,
+      thinkingLevel: base.thinkingLevel,
       tools: [],
       sharedSpaces: [],
       memoryPolicy: { extract: false, remember: false },
@@ -87,34 +87,49 @@ async function syncPresetSkills(
   const db = memoryDb(env.MEMORY_DB)
   let written = 0
   for (const skill of preset.skills) {
-    const existing = await readSkill(db, agentId, skill.name)
-    if (
-      existing !== undefined &&
-      existing.status === 'active' &&
-      existing.description === skill.description.trim() &&
-      existing.body === skill.body.trim()
-    ) {
-      continue
+    let synced = false
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const existing = await readSkill(db, agentId, skill.name)
+      if (
+        existing !== undefined &&
+        existing.status === 'active' &&
+        existing.description === skill.description.trim() &&
+        existing.body === skill.body.trim()
+      ) {
+        synced = true
+        break
+      }
+      const opSuffix = attempt === 0 ? requestKey : `${requestKey}:r${attempt}`
+      const outcome = await writeSkill(
+        db,
+        {
+          opId: `preset:${agentId}:${preset.id}:v${preset.version}:${skill.name}:${opSuffix}`,
+          jobId: `preset:${requestKey}`,
+          runId: `preset:${requestKey}`,
+          actor: 'system:preset',
+          now,
+        },
+        {
+          agentId,
+          name: skill.name,
+          description: skill.description,
+          body: skill.body,
+          evidence: `Seeded by agent preset ${preset.id}@v${preset.version}`,
+          ...(existing === undefined ? {} : { revision: existing.revision }),
+        },
+      )
+      if (outcome.status === 'applied') {
+        written += 1
+        synced = true
+        break
+      }
+      if (outcome.status !== 'conflict') {
+        throw new Error(`Failed to sync preset skill ${skill.name}: ${outcome.status}`)
+      }
     }
-    const outcome = await writeSkill(
-      db,
-      {
-        opId: `preset:${agentId}:${preset.id}:v${preset.version}:${skill.name}:${requestKey}`,
-        jobId: `preset:${requestKey}`,
-        runId: `preset:${requestKey}`,
-        actor: 'system:preset',
-        now,
-      },
-      {
-        agentId,
-        name: skill.name,
-        description: skill.description,
-        body: skill.body,
-        evidence: `Seeded by agent preset ${preset.id}@v${preset.version}`,
-        ...(existing === undefined ? {} : { revision: existing.revision }),
-      },
-    )
-    if (outcome.status === 'applied') written += 1
+    if (!synced) {
+      throw new Error(`Failed to sync preset skill ${skill.name}: revision conflict`)
+    }
   }
   return written
 }

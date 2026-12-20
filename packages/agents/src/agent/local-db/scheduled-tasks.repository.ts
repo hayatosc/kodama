@@ -367,7 +367,14 @@ export function listReservations(
   return {
     tasks: page.map((row) => {
       const { id: taskId, rule: schedule, ...task } = taskFields(row)
-      return { taskId, schedule, ...task, latest: latest.get(taskId) }
+      return {
+        taskId,
+        schedule,
+        ...task,
+        executions: row.executions,
+        maxExecutions: MAX_SCHEDULE_EXECUTIONS,
+        latest: latest.get(taskId),
+      }
     }),
     nextCursor: rows.length > limit ? page.at(-1)?.id : undefined,
   }

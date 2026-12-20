@@ -21,7 +21,7 @@
   } = $props()
 
   const presetQuery = agentPresets()
-  const presets = $derived(presetQuery.error ? [] : (presetQuery.current ?? []))
+  const presets = $derived(presetQuery.current ?? [])
 
   let session = $state(0)
   let hoveredPresetId = $state<string | undefined>()
@@ -71,7 +71,20 @@
       <Dialog.Description>気になる小鳥をワンクリックでお迎えできます。</Dialog.Description>
     </Dialog.Header>
 
-    {#if presets.length === 0}
+    {#if presetQuery.error}
+      <div
+        class="flex flex-col items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"
+      >
+        <p class="text-destructive">
+          プリセット一覧を読み込めませんでした: {formatFailureReason(presetQuery.error)}
+        </p>
+        <Button variant="secondary" size="sm" onclick={() => void presetQuery.refresh()}>
+          再試行
+        </Button>
+      </div>
+    {:else if presetQuery.loading && presets.length === 0}
+      <p class="text-sm text-muted-foreground">読み込み中…</p>
+    {:else if presets.length === 0}
       <p class="text-sm text-muted-foreground">利用できるプリセットはありません。</p>
     {:else}
       <ul class="flex flex-col gap-3">

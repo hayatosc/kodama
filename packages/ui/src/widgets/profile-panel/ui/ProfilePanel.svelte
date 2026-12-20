@@ -3,6 +3,7 @@
   import { tick } from 'svelte'
   import { ActivityFeed, type ActivityItem } from '#entities/activity/index.js'
   import { AgentAvatar, StatusBadge } from '#entities/agent/index.js'
+  import { DISPLAY_NAME_MAX_LENGTH } from '#features/manage-agent/index.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -95,10 +96,15 @@
   let renameDraft = $state('')
   let renameSaving = $state(false)
   let renameInput: HTMLInputElement | null = $state(null)
+  let renameSession = 0
+
+  const agentDisplayName = $derived(agent.displayName)
+  const agentIdentityKey = $derived(`${agent.slug ?? ''}\u0000${agent.displayName}`)
 
   watch(
-    () => agent.displayName,
+    () => agentIdentityKey,
     () => {
+      renameSession += 1
       renaming = false
       renameSaving = false
     },
@@ -106,7 +112,8 @@
 
   async function startRename(): Promise<void> {
     if (!onrename) return
-    renameDraft = agent.displayName
+    renameSession += 1
+    renameDraft = agentDisplayName
     renaming = true
     await tick()
     renameInput?.focus()
@@ -114,6 +121,7 @@
   }
 
   function cancelRename(): void {
+    renameSession += 1
     renaming = false
   }
 
@@ -121,16 +129,17 @@
     event.preventDefault()
     if (!onrename || renameSaving) return
     const trimmed = renameDraft.trim()
-    if (!trimmed || trimmed === agent.displayName) {
+    if (!trimmed || trimmed === agentDisplayName) {
       renaming = false
       return
     }
+    const currentSession = renameSession
     renameSaving = true
     try {
       const ok = await onrename(trimmed)
-      if (ok) renaming = false
+      if (ok && renameSession === currentSession) renaming = false
     } finally {
-      renameSaving = false
+      if (renameSession === currentSession) renameSaving = false
     }
   }
 
@@ -167,7 +176,7 @@
           bind:value={renameDraft}
           aria-label="エージェント名"
           class="h-8 min-w-0 flex-1 text-sm"
-          maxlength={64}
+          maxlength={DISPLAY_NAME_MAX_LENGTH}
           readonly={renameSaving}
           onkeydown={(event) => {
             if (event.key === 'Escape') cancelRename()

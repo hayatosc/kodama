@@ -543,6 +543,8 @@ export interface ScheduledTaskView {
   sessionMode: SessionMode
   state: ScheduledTaskState
   nextDue?: number
+  executions?: number
+  maxExecutions?: number
   latest?: ScheduledRunView
 }
 

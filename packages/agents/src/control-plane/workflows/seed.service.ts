@@ -156,6 +156,13 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
     const currentMemory = await getConfig(call, existingMemory.agentId)
     if (currentMemory.settings.preset === undefined) {
       const systemCall: ManagementCall = { ...call, source: 'system' }
+      // Rename before writing the preset marker so a transient failure retries both on the next
+      // seed() without ever overwriting a later operator rename once preset is recorded.
+      if (existingMemory.displayName === LEGACY_MEMORY_AGENT_DISPLAY_NAME) {
+        await renameAgent(systemCall, existingMemory.agentId, {
+          displayName: memoryAgentPreset.displayName,
+        })
+      }
       await updateConfig(systemCall, existingMemory.agentId, {
         requestId: 'seed:memory-agent-preset',
         expectedVersion: currentMemory.version,
@@ -165,11 +172,6 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
         },
         comment: 'Backfill memory-agent preset',
       })
-      if (existingMemory.displayName === LEGACY_MEMORY_AGENT_DISPLAY_NAME) {
-        await renameAgent(systemCall, existingMemory.agentId, {
-          displayName: memoryAgentPreset.displayName,
-        })
-      }
     }
   }
   await createAgent(

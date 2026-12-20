@@ -52,6 +52,7 @@
   let query = $state('')
   let searchOpen = $state(false)
   let searchInput: HTMLInputElement | null = $state(null)
+  let searchToggle: HTMLButtonElement | null = $state(null)
 
   async function toggleSearch(): Promise<void> {
     if (searchOpen) {
@@ -64,9 +65,11 @@
     searchInput?.focus()
   }
 
-  function closeSearch(): void {
+  async function closeSearch(): Promise<void> {
     query = ''
     searchOpen = false
+    await tick()
+    searchToggle?.focus()
   }
 
   function canManage(agentId: string): boolean {
@@ -336,6 +339,7 @@
   <div class="flex items-center gap-0.5 ps-3 pe-1 pt-3 pb-1">
     <h2 class="flex-1 text-xs font-normal text-muted-foreground">エージェント</h2>
     <Button
+      bind:ref={searchToggle}
       variant="ghost"
       size="icon-sm"
       class="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
@@ -363,14 +367,14 @@
         aria-label="エージェントを検索"
         bind:value={query}
         onkeydown={(event) => {
-          if (event.key === 'Escape') closeSearch()
+          if (event.key === 'Escape') void closeSearch()
         }}
       />
       <button
         type="button"
         class="absolute inset-e-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 pointer-coarse:size-9"
         aria-label="検索をクリア"
-        onclick={closeSearch}
+        onclick={() => void closeSearch()}
       >
         <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
       </button>

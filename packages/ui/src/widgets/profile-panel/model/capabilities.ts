@@ -58,7 +58,15 @@ export function capabilityRows(tools: AgentTool[]) {
 
 type Confirmation = (typeof CONFIRMATIONS)[number]['value']
 
+const MANDATORY_APPROVAL_TOOLS = new Set([
+  'create_agent',
+  'update_agent_config',
+  'write_agent_skill',
+  'manage_agent_schedule',
+])
+
 function policyFor(tool: AgentTool, choice: Confirmation): ToolPolicy {
+  if (choice === 'allow' && MANDATORY_APPROVAL_TOOLS.has(tool.name)) return 'ask'
   return choice === 'standard' ? (tool.standardPolicy ?? 'auto') : choice
 }
 

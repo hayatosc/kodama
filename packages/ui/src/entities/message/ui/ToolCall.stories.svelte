@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent } from 'storybook/test'
+  import { expect, userEvent, within } from 'storybook/test'
   import ToolCall from './ToolCall.svelte'
 
   const fetchedPage = `# Alarms
@@ -74,10 +74,13 @@ Each Durable Object can have one alarm set at a time.`
       },
     },
   }}
-  play={async ({ canvas }) => {
-    const showAll = await canvas.findByRole('button', { name: 'すべて表示' })
+  play={async ({ canvasElement }) => {
+    const details = canvasElement.querySelectorAll('details')[1]
+    if (!details) throw new Error('Expected second tool call details')
+    const scoped = within(details)
+    const showAll = await scoped.findByRole('button', { name: 'すべて表示' })
     await userEvent.click(showAll)
-    await expect(canvas.getByRole('button', { name: '折りたたむ' })).toBeVisible()
+    await expect(scoped.getByRole('button', { name: '折りたたむ' })).toBeVisible()
   }}
 >
   <div class="mx-auto flex max-w-message flex-col gap-3">

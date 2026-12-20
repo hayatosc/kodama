@@ -439,36 +439,39 @@ export async function seedScheduledTasks(
 ): Promise<{ seeded: number; skipped: number }> {
   let seeded = 0
   let skipped = 0
-  for (const item of tasks) {
-    const schedule = v.parse(ScheduleSchema, item.schedule)
-    const sessionMode = item.sessionMode ?? 'new'
-    const args = JSON.stringify({
-      schedule,
-      instruction: item.instruction,
-      session_mode: sessionMode,
-    })
-    const rule = normalizeSchedule(schedule, now)
-    const first = nextAfter(rule, rule.start - 1)
-    if (first === undefined) throw new TypeError('schedule_empty')
-    const result = upsertSeededReservation(
-      local,
-      {
-        sourceTask: item.key,
-        arguments: args,
+  try {
+    for (const item of tasks) {
+      const schedule = v.parse(ScheduleSchema, item.schedule)
+      const sessionMode = item.sessionMode ?? 'new'
+      const args = JSON.stringify({
+        schedule,
         instruction: item.instruction,
-        rule,
-        nextDue: first,
-        sessionMode,
-      },
-      now,
-    )
-    local.kv.put(`kodama:preset-schedule:${item.key}`, result.task.id)
-    if (result.seeded) seeded += 1
-    else skipped += 1
-  }
-  if (seeded > 0) {
-    await armScheduling(storage)
-    await rearmScheduling(local, storage)
+        session_mode: sessionMode,
+      })
+      const rule = normalizeSchedule(schedule, now)
+      const first = nextAfter(rule, rule.start - 1)
+      if (first === undefined) throw new TypeError('schedule_empty')
+      const result = upsertSeededReservation(
+        local,
+        {
+          sourceTask: item.key,
+          arguments: args,
+          instruction: item.instruction,
+          rule,
+          nextDue: first,
+          sessionMode,
+        },
+        now,
+      )
+      local.kv.put(`kodama:preset-schedule:${item.key}`, result.task.id)
+      if (result.seeded) seeded += 1
+      else skipped += 1
+    }
+  } finally {
+    if (seeded > 0 || skipped > 0) {
+      await armScheduling(storage)
+      await rearmScheduling(local, storage)
+    }
   }
   return { seeded, skipped }
 }
@@ -505,7 +508,11 @@ export async function manageScheduledTaskDirect(
       session_mode: input.sessionMode ?? 'new',
     })
     const replay = reservationReplay(local, input.sourceKey, args)
-    if (replay) return { status: replay.state, taskId: replay.id }
+    if (replay) {
+      await armScheduling(storage)
+      await rearmScheduling(local, storage)
+      return { status: replay.state, taskId: replay.id }
+    }
     const rule = normalizeSchedule(schedule, now)
     const first = nextAfter(rule, rule.start - 1)
     if (first === undefined) throw new TypeError('schedule_empty')
