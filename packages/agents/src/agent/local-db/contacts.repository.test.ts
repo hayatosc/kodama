@@ -1,6 +1,6 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { EXTENSION_RETENTION_MS, MAX_CONTACT_RESULT_BYTES } from '../../contracts.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
@@ -15,6 +15,7 @@ import { consumeApprovedCall, getDeferredCall } from './deferred.repository.ts'
 import {
   acceptContact,
   acknowledgeReceipt,
+  actionableContacts,
   contactReceipt,
   contactReplay,
   contactRequest,
@@ -22,6 +23,8 @@ import {
   deferContact,
   finishContactAcknowledgement,
   listContacts,
+  nextContactWake,
+  pendingContacts,
   reserveContact,
   reserveReceipt,
   retainContacts,
@@ -41,6 +44,55 @@ const input = () => ({
 const answer = () => boundedContactResult('succeeded', 'A retained answer')
 
 describe('sender contact store', () => {
+  it('finds the earliest retry or expiry in a single query, including at the retention boundary', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const db = await openLocalDb(state.storage)
+      const now = Date.now()
+      expect(nextContactWake(db)).toBeUndefined()
+      const receipt = reserveReceipt(db, uuidv7(), 'incoming', now)
+      updateReceipt(db, receipt, 10, answer(), now)
+      acknowledgeReceipt(db, receipt, now + 20)
+      const sent = reserveContact(db, input(), now)
+      settleContact(db, sent.id, answer(), now + 10)
+      using exec = vi.spyOn(db.sql, 'exec')
+      expect(nextContactWake(db)).toBe(now + 10)
+      expect(exec).toHaveBeenCalledOnce()
+      finishContactAcknowledgement(db, sent.id)
+      const expiry = now + 10 + EXTENSION_RETENTION_MS
+      retainContacts(db, expiry - 1)
+      expect(nextContactWake(db)).toBe(expiry)
+      retainContacts(db, expiry)
+      expect(nextContactWake(db)).toBe(expiry + 10)
+      retainContacts(db, expiry + 10)
+      expect(nextContactWake(db)).toBeUndefined()
+    })
+  })
+
+  it('reads only the due batch and keeps contact payloads out of alarm and attention rows', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const db = await openLocalDb(state.storage)
+      const now = Date.now()
+      for (let i = 0; i < 12; i++) {
+        const row = reserveContact(db, input(), now)
+        settleContact(
+          db,
+          row.id,
+          boundedContactResult('succeeded', 'reply'.repeat(10_000)),
+          now + i,
+        )
+      }
+      const pending = reserveContact(db, input(), now + 20)
+      const due = actionableContacts(db, now + 12, 10)
+      expect(due).toHaveLength(10)
+      expect(due.map((item) => item.retryAt)).toEqual(Array.from({ length: 10 }, (_, i) => now + i))
+      expect(actionableContacts(db, now + 1, 10)).toHaveLength(2)
+      expect(JSON.stringify(due)).not.toMatch(/question|reply/u)
+      expect(pendingContacts(db)).toEqual([
+        { id: pending.id, state: 'dispatching', createdAt: now + 20 },
+      ])
+    })
+  })
+
   it('keeps stable replay identity, refuses changed arguments and never confuses admission with completion', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
       const db = await openLocalDb(state.storage)
@@ -56,6 +108,25 @@ describe('sender contact store', () => {
       })
       expect(listAllNotifications(db.sql)).toEqual([])
       expect(listContacts(db).contacts).toHaveLength(1)
+    })
+  })
+
+  it('lists the same statuses as individual contacts without sending their replies or arguments', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+      const db = await openLocalDb(state.storage)
+      const now = Date.now()
+      for (const outcome of ['succeeded', 'failed', 'cancelled', 'unanswered'] as const) {
+        const row = reserveContact(db, input(), now)
+        settleContact(db, row.id, boundedContactResult(outcome, 'reply'.repeat(10_000)), now, false)
+      }
+      const { contacts } = listContacts(db)
+      expect(contacts).toHaveLength(4)
+      for (const summary of contacts) {
+        const row = contactRequest(db, summary.contactId)
+        if (!row) throw new Error('Missing contact')
+        expect(summary).toEqual(contactView(row, false))
+      }
+      expect(JSON.stringify(contacts)).not.toMatch(/question|reply/u)
     })
   })
 
@@ -112,6 +183,16 @@ describe('sender contact store', () => {
       const expiredAt = 2000 + EXTENSION_RETENTION_MS
       retainContacts(db, expiredAt)
       expect(contactRequest(db, terminal.id)?.result).toEqual(answer())
+      const unacknowledged = contactRequest(db, terminal.id) ?? terminal
+      expect(contactView(unacknowledged, true, expiredAt - 1)).toMatchObject({
+        status: 'answered',
+        expired: false,
+      })
+      expect(contactView(unacknowledged, true, expiredAt)).toMatchObject({
+        status: 'expired',
+        expired: true,
+      })
+      expect(contactView(unacknowledged, true, expiredAt)).not.toHaveProperty('result')
       expect(contactRequest(db, pending.id)?.settledAt).toBeNull()
       finishContactAcknowledgement(db, terminal.id)
       retainContacts(db, expiredAt)

@@ -1,7 +1,7 @@
 import { uuidv7 } from '../../../lib/uuid.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
-import { db, runScriptedJob } from '../../../testing/memory.ts'
-import { readSkill } from '../../../memory/store/skills.service.ts'
+import { context, db, runScriptedJob } from '../../../testing/memory.ts'
+import { readSkill, writeSkill } from '../../../memory/store/skills.service.ts'
 import { seedOnce } from '../../../testing/management.ts'
 
 beforeAll(seedOnce)
@@ -16,6 +16,49 @@ const deploy = {
 }
 
 describe('skill tools', () => {
+  it('pages large skill catalogs and continues reading the procedure without losing evidence', async () => {
+    const agentId = uuidv7()
+    const description = '説'.repeat(1024)
+    const body = '実行\n'.repeat(2400) + '完了'
+    for (let i = 0; i < 18; i++)
+      await writeSkill(db, context(), {
+        agentId,
+        name: `guide-${String(i).padStart(2, '0')}`,
+        description,
+        body,
+        evidence: 'confirmed',
+      })
+    const content = 'revision=1\nevidence: confirmed\n\n' + body
+    const { outputs } = await runScriptedJob(
+      { kind: 'consolidate', scope: `agent:${agentId}`, day: '2026-10-01' },
+      [
+        { name: 'list_skills', arguments: {} },
+        { name: 'list_skills', arguments: { cursor: 'guide-15' } },
+        { name: 'read_skill', arguments: { name: 'guide-16' } },
+        { name: 'read_skill', arguments: { name: 'guide-16', offset: content.length - 2 } },
+      ],
+    )
+    expect(outputs[0]).toMatch(/\[Continue with cursor=guide-15\]$/u)
+    expect(outputs[1]).toBe(
+      ['guide-16', 'guide-17']
+        .map((name) => `- ${name} status=active revision=1: ${description}`)
+        .join('\n'),
+    )
+    expect(outputs[2]).toContain('revision=1\nevidence: confirmed')
+    expect(outputs[2]).toMatch(/\[Continue with offset=\d+\]$/u)
+    expect(outputs[3]).toBe('完了')
+  })
+
+  it('keeps skill writes scoped to the job agent even with extra model arguments', async () => {
+    const agentId = uuidv7()
+    const other = uuidv7()
+    await runScriptedJob({ kind: 'consolidate', scope: `agent:${agentId}`, day: '2026-10-01' }, [
+      { name: 'skill_write', arguments: { ...deploy, agentId: other } },
+    ])
+    expect(await readSkill(db, other, deploy.name)).toBeUndefined()
+    expect(await readSkill(db, agentId, deploy.name)).toMatchObject(deploy)
+  })
+
   it('lists, writes, reads, archives, and restores the skills of the job agent', async () => {
     const agentId = uuidv7()
     const { outputs } = await runScriptedJob(

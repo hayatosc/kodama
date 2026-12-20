@@ -27,6 +27,45 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
     await page.close()
   })
 
+  test('settings can close while the first panel loads and recover from a failed download', async () => {
+    const release = Promise.withResolvers<void>()
+    const panel = (url: URL) => url.pathname.endsWith('/AgentsPanel.svelte')
+    const settings = page.getByRole('button', { name: '設定', exact: true })
+    const menu = page.getByRole('navigation', { name: '設定の項目' })
+    let requested = false
+    let hold = false
+    await page.route(
+      panel,
+      async (route) => {
+        requested = true
+        if (!hold) return route.continue()
+        await release.promise
+        await route.abort('failed')
+      },
+      { times: 1 },
+    )
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await waitTranscriptLoaded(page)
+      await expect(settings).toBeVisible()
+      expect(requested).toBe(false)
+      hold = true
+      await settings.click()
+      await expect(menu).toBeVisible()
+      await expect.poll(() => requested).toBe(true)
+      await page.keyboard.press('Escape')
+      await expect(menu).toBeHidden()
+    } finally {
+      release.resolve()
+    }
+    await settings.click()
+    await expect(page.getByText('設定画面を読み込めませんでした')).toBeVisible()
+    await page.getByRole('button', { name: '再読み込み', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'エージェント一覧' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+  })
+
   test('Hash deep-links: section direct open and agent-detail direct open', async () => {
     const settingsButton = page.getByRole('button', { name: '設定', exact: true })
     const settingsDialog = page

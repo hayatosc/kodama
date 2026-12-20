@@ -4,6 +4,18 @@ import { fetchPage } from './fetch.ts'
 afterEach(() => vi.restoreAllMocks())
 
 describe('fetchPage', () => {
+  it('keeps complete links but excludes a URL cut off by the character limit', async () => {
+    const url = 'https://example.org/'
+    const text = url + ' 🌲'.repeat(480) + ' ' + url + 'chapter'
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(text, { headers: { 'content-type': 'text/plain' } }),
+    )
+    const page = await fetchPage(url, Array.from(text).length - 3)
+    expect(page.truncated).toBe(true)
+    expect(page.text.endsWith('chap')).toBe(true)
+    expect(page.links).toEqual([url])
+  })
+
   it('uses only GET and extracts article without hidden or executable content', async () => {
     const request = vi
       .spyOn(globalThis, 'fetch')

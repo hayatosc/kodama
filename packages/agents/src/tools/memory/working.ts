@@ -22,6 +22,8 @@ import { memoryDb, readableScopes, RECORD_KINDS } from '../../memory/store/db.ts
 import { searchMemory } from '../../memory/store/search.service.ts'
 import { requestRemember } from '../../memory/working/remember.service.ts'
 import type { WorkingMemoryDeps } from '../../memory/working/deps.ts'
+import { LARGE_TOOL_OUTPUT_BYTES, toolList } from '../../lib/tool-output.ts'
+import { skillCursor, skillOffset, skillPage, skillText } from './skill-pages.ts'
 
 export function memorySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
   return defineTool({
@@ -52,6 +54,7 @@ export function memoryInspectionTools(deps: WorkingMemoryDeps): ToolRegistration
   return [
     defineTool({
       name: 'memory_list',
+      outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
         'List up to ten high-priority active memories visible to this agent. Use memory_search for a specific topic.',
       replay: 'safe',
@@ -84,12 +87,15 @@ export function memoryInspectionTools(deps: WorkingMemoryDeps): ToolRegistration
     defineTool({
       name: 'list_skills',
       description:
-        'List currently visible skill names and descriptions. Use skill_read for the procedure.',
+        'List currently visible skill names and descriptions. Pass nextCursor as cursor to continue. Use skill_read for the procedure.',
       replay: 'safe',
-      parameters: obj({}, { open: true }),
-      execute: async () => {
+      parameters: obj({ cursor: skillCursor }, { open: true }),
+      execute: async ({ cursor }) => {
         const skills = await visibleSkills(memoryDb(deps.env.MEMORY_DB), deps.agentId())
-        return { output: [{ type: 'text', text: JSON.stringify({ skills }) }] }
+        const page = skillPage(
+          cursor ? skills.filter(({ name }) => name.localeCompare(cursor) > 0) : skills,
+        )
+        return { output: [{ type: 'text', text: JSON.stringify(page) }] }
       },
     }),
     defineTool({
@@ -207,10 +213,14 @@ export function rememberTool(
 export function skillReadTool(deps: WorkingMemoryDeps): ToolRegistration {
   return defineTool({
     name: 'skill_read',
-    description: 'Read one of the skills listed in your skills section, by name.',
-    parameters: obj({ name: str({ minLength: 1, maxLength: 64 }) }, { open: true }),
+    description:
+      'Read a listed skill by name. Follow continuation offsets until the procedure is complete.',
+    parameters: obj(
+      { name: str({ minLength: 1, maxLength: 64 }), offset: skillOffset },
+      { open: true },
+    ),
     replay: 'safe',
-    execute: async ({ name }) => {
+    execute: async ({ name, offset }) => {
       const body = isSkillName(name)
         ? await useSkill(
             memoryDb(deps.env.MEMORY_DB),
@@ -220,7 +230,7 @@ export function skillReadTool(deps: WorkingMemoryDeps): ToolRegistration {
           )
         : undefined
       if (body === undefined) throw new Error(`No skill named ${name}`)
-      return { output: [{ type: 'text', text: body }] }
+      return { output: [{ type: 'text', text: skillText(body, offset) }] }
     },
   })
 }
@@ -321,16 +331,18 @@ export function taskWriteTool(
 export function taskReadTool(deps: WorkingMemoryDeps): ToolRegistration {
   return defineTool({
     name: 'task_read',
+    outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
     description:
-      'Read full notes of one task checkpoint by slug, or omit slug to list active and completed tasks.',
+      'Read full notes of one task checkpoint by slug, or omit slug to list active and completed tasks. Follow the cursor to continue the list.',
     parameters: obj(
       {
         slug: opt(str({ minLength: 1, maxLength: 64 })),
+        cursor: opt(str({ pattern: '^[0-9]{1,16}:[a-z0-9-]{1,64}$' })),
       },
       { open: true },
     ),
     replay: 'safe',
-    execute: async ({ slug }) => {
+    execute: async ({ slug, cursor }) => {
       const db = memoryDb(deps.env.MEMORY_DB)
       if (slug !== undefined) {
         const row = isTaskSlug(slug) ? await readTaskProgress(db, deps.agentId(), slug) : undefined
@@ -352,17 +364,20 @@ export function taskReadTool(deps: WorkingMemoryDeps): ToolRegistration {
           ],
         }
       }
-      const rows = await listTaskProgress(db, deps.agentId())
-      const text =
-        rows.length === 0
-          ? 'No task checkpoints.'
-          : rows
-              .map(
-                (row) =>
-                  `- [${row.status}] ${row.slug} (rev ${row.revision}): ${row.title} — ${row.summary}`,
-              )
-              .join('\n')
-      return { output: [{ type: 'text', text }] }
+      const limit = 50
+      const [at, last] = cursor?.split(':') ?? []
+      const before = last ? { updatedAt: Number(at), slug: last } : undefined
+      if (before && !Number.isSafeInteger(before.updatedAt))
+        throw new TypeError('Invalid task cursor')
+      const rows = await listTaskProgress(db, deps.agentId(), { limit: limit + 1, before })
+      const listing = toolList(
+        rows,
+        limit,
+        (row) =>
+          `- [${row.status}] ${row.slug} (rev ${row.revision}): ${row.title} — ${row.summary}`,
+        (row) => `${row.updatedAt}:${row.slug}`,
+      )
+      return { output: [{ type: 'text', text: listing || 'No task checkpoints.' }] }
     },
   })
 }

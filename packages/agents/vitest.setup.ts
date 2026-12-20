@@ -1,4 +1,4 @@
-import { applyD1Migrations, runInDurableObject } from 'cloudflare:test'
+import { applyD1Migrations, reset, runInDurableObject } from 'cloudflare:test'
 import type { D1Migration } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterAll, vi } from 'vite-plus/test'
@@ -52,6 +52,7 @@ async function clearMemoryAgent(attempts = 3): Promise<void> {
   await stopAgentObject(MEMORY_AGENT_NAME)
 }
 
+await reset()
 await applyD1Migrations(env.MEMORY_DB, env.TEST_MIGRATIONS)
 await applyD1Migrations(env.MANAGEMENT_DB, env.TEST_MANAGEMENT_MIGRATIONS)
 await clearTables(env.MEMORY_DB)

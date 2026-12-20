@@ -31,26 +31,6 @@ export interface NotificationRow {
   readAt: number | null
 }
 
-interface JoinedNotificationRow {
-  seq: number
-  source: string
-  sourceId: string
-  outcome: string
-  summary: string
-  details: string | null
-  artifactIdsJson: string
-  deliveryState: string
-  deliverAfter: number | null
-  createdAt: number
-  expiresAt: number
-  readAt: number | null
-  scheduleId: string | null
-  scheduleSettledAt: number | null
-  contactId: string | null
-  contactResultJson: string | null
-  contactExpiresAt: number | null
-}
-
 export function parseNotificationRow(row: {
   seq: number
   source: string
@@ -197,13 +177,21 @@ export function nextNotificationExpiry(db: LocalDb): number | undefined {
 export function listNotificationRows(
   db: LocalDb,
   input: { before: number | null; unreadOnly: boolean; now: number; limit: number },
-): JoinedNotificationRow[] {
+) {
   return queries.listNotifications.runSync(db.sql, {
     before: input.before,
     unreadOnly: input.unreadOnly ? 1 : 0,
     now: input.now,
     limit: input.limit,
   })
+}
+
+export function unreadNotificationCount(db: LocalDb, now: number): number {
+  return queries.getUnreadNotificationCount.runSync(db.sql, { now }).value
+}
+
+export function markAllNotificationsRead(db: LocalDb, now: number): void {
+  queries.updateMarkAllNotificationsRead.runSync(db.sql, { now })
 }
 
 export function markNotificationRead(db: LocalDb, seq: number, now: number): boolean {

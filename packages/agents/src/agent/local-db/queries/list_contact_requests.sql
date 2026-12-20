@@ -3,18 +3,11 @@ WITH input AS (
 )
 SELECT
   c.id,
-  c.source_task AS sourceTask,
-  c.source_entry AS sourceEntry,
-  c.arguments,
   c.target_agent_id AS targetAgentId,
   c.request_id AS requestId,
-  c.content,
-  c.hop,
   c.state,
   c.submission_id AS submissionId,
-  c.retry_at AS retryAt,
-  c.attempts,
-  c.result AS resultJson,
+  CAST(json_extract(c.result, '$.outcome') AS TEXT) AS outcome,
   c.created_at AS createdAt,
   c.settled_at AS settledAt,
   c.expires_at AS expiresAt

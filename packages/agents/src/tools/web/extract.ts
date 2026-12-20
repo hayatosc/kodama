@@ -1,5 +1,5 @@
 import { decodeHTML, decodeHTMLAttribute } from 'entities'
-import { limitText } from './url.ts'
+import { boundedText, limitText } from './url.ts'
 
 const encodings = new Set([
   'utf-8',
@@ -116,8 +116,7 @@ export async function extractHtml(html: string, maximum: number, signal: AbortSi
   if (html.length > 0 && body.length === 0) throw new Error('empty_extraction')
   return {
     title: limitText(collected.title.trim(), 300),
-    text: limitText(body, maximum),
-    truncated: Array.from(body).length > maximum,
+    ...boundedText(body, maximum),
     hrefs,
   }
 }

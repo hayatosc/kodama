@@ -621,6 +621,33 @@ describe('pendingEchoes', () => {
       pendingEchoes([...items, { kind: 'user', key: 'e3', text: 'hello' }], [first, second]),
     ).toEqual([])
   })
+
+  test('matches live and restored sends by request when identical text arrives out of order', () => {
+    const first = echo('hello', [], 'a')
+    const second = echo('hello', [], 'b')
+    const entry = { ...userEntry(1, 'hello'), data: { requestId: 'b' } }
+    const items = play([event.messageEnd(entry)]).items
+    expect(pendingEchoes(items, [first, second])).toEqual([first])
+    const pending = settleSends([first, second], 'agent', items, [])
+    expect(pending).toEqual([first])
+    const restored = play([event.snapshot([entry])]).items
+    expect(reconcileRestored(pending, 'agent', restored, [])).toEqual([
+      { ...first, phase: 'failed' },
+    ])
+    expect(pendingFollowUps([], [{ ...first, whenBusy: 'followUp' }], restored)).toHaveLength(1)
+  })
+
+  test('does not spend an older entry twice across queue refreshes without request IDs', () => {
+    const sends = [echo('same', [], 'a'), echo('same', [], 'b')]
+    const items = [{ kind: 'user', key: 'e1', text: 'same' }]
+    const pending = settleSends(sends, 'agent', items, [])
+    expect(pending.map((send) => send.requestId)).toEqual(['b'])
+    expect(pendingEchoes(items, pending)).toEqual(pending)
+    expect(settleSends(pending, 'agent', items, [])).toEqual(pending)
+    expect(
+      settleSends(pending, 'agent', [...items, { kind: 'user', key: 'e2', text: 'same' }], []),
+    ).toEqual([])
+  })
 })
 
 describe('follow-up lifecycle', () => {

@@ -9,9 +9,9 @@ import {
 
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
 const TOKEN = 'REVOKED39TOKEN'
-const REVOKE_HEADING = 'openai の認証情報を失効させますか？'
+const REVOKE_HEADING = 'OpenAI の認証情報を失効させますか？'
 const AFFECTED_TEXT =
-  'openai を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：メモ鳥、Kodama。'
+  'OpenAI を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：メモ鳥、Kodama。'
 
 test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credentials', () => {
   let page: Page

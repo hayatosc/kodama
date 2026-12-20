@@ -1,5 +1,6 @@
 import * as v from 'valibot'
 import type { AgentEvent, AgentSendEvent } from './protocol.ts'
+export { sseFrames } from './lib/sse.ts'
 
 /**
  * Runtime contract for the agent event stream, shared by the encoder in this Worker and the
@@ -9,6 +10,7 @@ import type { AgentEvent, AgentSendEvent } from './protocol.ts'
 
 const Id = v.pipe(v.number(), v.integer())
 const Ids = v.array(Id)
+const ContentIndex = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
 const JsonObject = v.record(v.string(), v.unknown())
 
 const ContentBlock = v.variant('type', [
@@ -43,7 +45,7 @@ const QueuedItem = v.looseObject({ id: Id, mode: v.string() })
 
 const Submission = v.looseObject({
   id: Id,
-  type: v.picklist(['input', 'write']),
+  type: v.picklist(['input', 'write', 'continue']),
   status: v.picklist(['queued', 'placed', 'done', 'unanswered']),
   requestId: v.optional(v.string()),
   entry: v.optional(Id),
@@ -79,17 +81,17 @@ const ToolCall = {
 const MessageChange = v.variant('type', [
   v.looseObject({
     type: v.picklist(['text_start', 'thinking_start', 'toolcall_start', 'block']),
-    contentIndex: v.number(),
+    contentIndex: ContentIndex,
     block: ContentBlock,
   }),
   v.looseObject({
     type: v.picklist(['text_delta', 'thinking_delta']),
-    contentIndex: v.number(),
+    contentIndex: ContentIndex,
     delta: v.string(),
   }),
   v.looseObject({
     type: v.literal('toolcall_delta'),
-    contentIndex: v.number(),
+    contentIndex: ContentIndex,
     path: v.array(v.union([v.string(), v.number()])),
     delta: v.string(),
   }),

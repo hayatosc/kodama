@@ -2,7 +2,7 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings } from '../testing/management.ts'
-import { modelResponse, useMockModel, waitForAnswer } from '../testing/rpc.ts'
+import { invokeTool, modelResponse, useMockModel, waitForAnswer } from '../testing/rpc.ts'
 import { requestBody, toolCallResponse, toolResults } from '../testing/model.ts'
 import { listPiEntryRecords } from '../testing/test-db.repository.ts'
 import * as code from '../tools/code/execute.ts'
@@ -118,6 +118,31 @@ it('executes selected binary files through the real tool loop and persists downl
   await exports.default.sendMessage(id, { requestId: 'delete-file', content: 'Delete the copy' })
   await waitForAnswer(id, 'delete-file')
   expect(await exports.default.listArtifacts(id)).toEqual([file])
+})
+
+it('retains artifact IDs and a bounded preview when a file run returns a large result', async () => {
+  const id = await newAgentId()
+  await updateSettings(id, {
+    tools: ['execute_code'],
+    memoryPolicy: { remember: true, extract: false },
+  })
+  const result: unknown = JSON.parse(
+    await invokeTool(id, 'execute_code', {
+      files: [],
+      code: `export default () => ({
+      result: 'start' + '🌳'.repeat(20_000) + 'finish',
+      files: [{filename:'result.txt',mediaType:'text/plain',bytes:new Uint8Array([65])}]
+    })`,
+    }),
+  )
+  const files = await exports.default.listArtifacts(id)
+  expect(files).toHaveLength(1)
+  expect(result).toMatchObject({
+    files,
+    truncated: true,
+    resultPreview: expect.stringMatching(/start.*finish/su),
+  })
+  expect(JSON.stringify(result)).not.toContain('�')
 })
 
 it('executes opted-in code through the real agent tool loop', async () => {

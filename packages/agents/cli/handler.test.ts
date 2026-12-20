@@ -3,12 +3,10 @@ import { runInDurableObject } from 'cloudflare:test'
 import { recordNotification } from '../src/agent/notifications.service.ts'
 import { openLocalDb } from '../src/agent/local-db/local.ts'
 import { expect, it } from 'vite-plus/test'
-import { newAgentId } from '../src/testing/management.ts'
-import { seedOnce } from '../src/testing/management.ts'
-import { waitForAnswer } from '../src/testing/rpc.ts'
+import { newAgentId, seedOnce } from '../src/testing/management.ts'
+import { decodeEvents, useMockModel, waitForAnswer } from '../src/testing/rpc.ts'
 import { commandRequest, toCommand } from './command.ts'
 import { handleCli } from './handler.ts'
-import { decodeEvents, useMockModel } from '../src/testing/rpc.ts'
 
 useMockModel()
 
@@ -45,8 +43,21 @@ it('uses ordinary sends for replies without a UI delivery ledger', async () => {
     whenBusy: 'followUp',
     content: 'Hello',
   }
-  expect((await post('send/round-trip', input)).status).toBe(200)
-  expect((await post('send/round-trip', input)).status).toBe(200)
+  const receipt = async (response: Response, requestId: string) => {
+    expect(response.status).toBe(200)
+    const events = decodeEvents(await response.text())
+    expect(events[0]).toMatchObject({ type: 'accepted', data: { requestId } })
+    const last = events.at(-1)
+    expect(last).toMatchObject({ type: 'submission', data: { record: { status: 'done' } } })
+    return last?.data
+  }
+  const first = await post('send/round-trip', input)
+  const replay = await post('send/round-trip', input)
+  const [original, repeated] = await Promise.all([
+    receipt(first, input.requestId),
+    receipt(replay, input.requestId),
+  ])
+  expect(repeated).toEqual(original)
   await waitForAnswer(agent.agentId, input.requestId)
   for (const removed of ['owner-reply', 'deliveries', 'delivery-report'])
     expect((await post(`${removed}/round-trip`, input)).status).toBe(404)
@@ -55,7 +66,7 @@ it('uses ordinary sends for replies without a UI delivery ledger', async () => {
     whenBusy: 'steer',
     content: 'Thanks',
   }
-  expect((await post('send/round-trip', second)).status).toBe(200)
+  await receipt(await post('send/round-trip', second), second.requestId)
   await waitForAnswer(agent.agentId, second.requestId)
   expect((await post('attention/round-trip')).status).toBe(200)
   expect(

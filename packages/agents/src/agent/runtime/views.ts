@@ -4,7 +4,7 @@ import {
   type Harness,
   type SubmissionRecord,
 } from '@earendil-works/pi-durable'
-import { watchEvents, type SnapshotEvent } from './agent-events.ts'
+import { readSnapshot, type SnapshotEvent } from './agent-events.ts'
 import type {
   AgentSnapshot,
   SubmissionStatus,
@@ -18,12 +18,7 @@ import { pendingDeferredCalls } from '../local-db/deferred.repository.ts'
 const context = BACKGROUND_CONTEXT
 
 export async function snapshotOf(harness: Harness): Promise<AgentSnapshot> {
-  const stream = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
-  try {
-    return toAgentSnapshot(stream.snapshot)
-  } finally {
-    await stream.stop()
-  }
+  return toAgentSnapshot(await readSnapshot(harness, context))
 }
 
 export async function submissionOf(
@@ -42,55 +37,50 @@ export async function attentionOf(
   db: LocalDb,
   now: number = Date.now(),
 ): Promise<AttentionItem[]> {
-  const watch = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
-  try {
-    const view = watch.snapshot
-    const items: AttentionItem[] = []
-    if (view.run || view.inbox.length > 0) {
-      const timestamps = view.entries.flatMap((entry) =>
-        (entry.model ?? []).map((message) => message.timestamp),
-      )
-      const partialAt = view.generation?.message?.timestamp
-      if (partialAt !== undefined) timestamps.push(partialAt)
-      items.push({
-        source: 'execution',
-        id: String(ROOT_CONVERSATION_ID),
-        reason: view.generation?.retry
-          ? 'model_retry_wait'
-          : view.generation?.deferred
-            ? 'model_deferred_wait'
-            : view.tools.length > 0
-              ? 'tool_execution'
-              : view.run
-                ? 'model_execution'
-                : 'queued_input',
-        lastProgressAt: timestamps.length ? Math.max(...timestamps) : null,
-        actions: ['cancel'],
-      })
-    }
-    for (const row of pendingContacts(db)) {
-      items.push({
-        source: 'contact',
-        id: row.id,
-        reason: row.state === 'dispatching' ? 'contact_delivery_wait' : 'contact_result_wait',
-        lastProgressAt: row.createdAt,
-        actions: [],
-      })
-    }
-    for (const call of pendingDeferredCalls(db, now)) {
-      items.push({
-        source: 'approval',
-        id: call.approvalId,
-        reason: call.reason,
-        lastProgressAt: call.createdAt,
-        actions: ['approve', 'deny'],
-        toolName: call.toolName,
-      })
-    }
-    return items
-  } finally {
-    await watch.stop()
+  const view = await readSnapshot(harness, context)
+  const items: AttentionItem[] = []
+  if (view.run || view.inbox.length > 0) {
+    const timestamps = view.entries.flatMap((entry) =>
+      (entry.model ?? []).map((message) => message.timestamp),
+    )
+    const partialAt = view.generation?.message?.timestamp
+    if (partialAt !== undefined) timestamps.push(partialAt)
+    items.push({
+      source: 'execution',
+      id: String(ROOT_CONVERSATION_ID),
+      reason: view.generation?.retry
+        ? 'model_retry_wait'
+        : view.generation?.deferred
+          ? 'model_deferred_wait'
+          : view.tools.length > 0
+            ? 'tool_execution'
+            : view.run
+              ? 'model_execution'
+              : 'queued_input',
+      lastProgressAt: timestamps.length ? Math.max(...timestamps) : null,
+      actions: ['cancel'],
+    })
   }
+  for (const row of pendingContacts(db)) {
+    items.push({
+      source: 'contact',
+      id: row.id,
+      reason: row.state === 'dispatching' ? 'contact_delivery_wait' : 'contact_result_wait',
+      lastProgressAt: row.createdAt,
+      actions: [],
+    })
+  }
+  for (const call of pendingDeferredCalls(db, now)) {
+    items.push({
+      source: 'approval',
+      id: call.approvalId,
+      reason: call.reason,
+      lastProgressAt: call.createdAt,
+      actions: ['approve', 'deny'],
+      toolName: call.toolName,
+    })
+  }
+  return items
 }
 
 type PiSnapshot = SnapshotEvent

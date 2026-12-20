@@ -47,6 +47,34 @@ describe('agent event contract', () => {
     expect(isAgentEvent({ type: 'turn_start', addedLater: true })).toBe(true)
   })
 
+  it('round-trips a continue submission that has no user entry', () => {
+    const event = {
+      type: 'submission',
+      record: {
+        type: 'continue',
+        id: 1,
+        conversationId: 1,
+        status: 'unanswered',
+        reason: 'nothing_to_answer',
+      },
+    }
+    expect(decodeAgentEvent(JSON.stringify(event))).toEqual(event)
+    expect(isAgentSendEvent(event)).toBe(true)
+  })
+
+  it.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects invalid content index %s',
+    (contentIndex) => {
+      expect(
+        isAgentEvent({
+          type: 'message_update',
+          usage: {},
+          changes: [{ type: 'text_delta', contentIndex, delta: 'text' }],
+        }),
+      ).toBe(false)
+    },
+  )
+
   it('rejects unknown types, malformed JSON and events missing fields consumers read', () => {
     expect(decodeAgentEvent('{"type":"brand_new_event"}')).toBeUndefined()
     expect(decodeAgentEvent('{"type":')).toBeUndefined()

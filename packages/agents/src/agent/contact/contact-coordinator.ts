@@ -399,7 +399,7 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
     using budget = deadline(CONTACT_ALARM_BUDGET_MS)
     const observing = withAbortSignal(budget.signal, BACKGROUND_CONTEXT)
     try {
-      for (const row of actionableContacts(await deps.local(), Date.now()).slice(0, 10)) {
+      for (const row of actionableContacts(await deps.local(), Date.now(), 10)) {
         if (budget.signal.aborted) break
         try {
           await awaitWithContext(collect(row.id), observing)

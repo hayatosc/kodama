@@ -1,8 +1,16 @@
-import type { Context } from '@earendil-works/chord/context'
+import {
+  awaitWithContext,
+  BACKGROUND_CONTEXT,
+  type Context,
+  withAbortSignal,
+} from '@earendil-works/chord/context'
 import { arr, map, obj, opt, str, unknown } from '@earendil-works/pi-schema'
-import { defineTool } from '@earendil-works/pi-durable'
+import { defineTool, type ToolExecutionApi } from '@earendil-works/pi-durable'
 import { createWorker } from '@cloudflare/worker-bundler'
+import { utf8ByteLength } from '@earendil-works/chord/output'
 import { sha256Hex } from '../../lib/hash.ts'
+import { streamChunks } from '../../lib/stream.ts'
+import { preview, TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
 import { MAX_ARTIFACT_BYTES, MAX_CODE_OUTPUT_FILES } from '../../contracts.ts'
 import type { ArtifactMetadata, ArtifactUpload } from '../../contracts.ts'
 import { ArtifactUploadSchema, ExtensionIdSchema, parseInput } from '../../validation.ts'
@@ -22,7 +30,13 @@ interface CodeFileStore {
   remove: (id: string) => Promise<void>
 }
 
-export type CodeCall = (input: CodeInput, context: Context) => Promise<string>
+type CodeOutput = (chunk: Uint8Array) => void
+export type CodeCall = (
+  input: CodeInput,
+  api: ToolExecutionApi,
+  context: Context,
+  output: CodeOutput,
+) => Promise<string | undefined>
 
 export function createCodeTool(call?: CodeCall) {
   return defineTool({
@@ -43,72 +57,89 @@ export function createCodeTool(call?: CodeCall) {
       { open: true },
     ),
     replay: 'unsafe',
-    execute: async (input, _api, context) => {
+    execute: async (input, api, context) => {
       if (!call) throw new Error('code_unavailable')
-      return { output: [{ type: 'text', text: await call(input, context) }] }
+      const receipt = await call(input, api, context, (chunk) => api.output(chunk))
+      return receipt === undefined ? {} : { output: [{ type: 'text', text: receipt }] }
     },
   })
 }
 
-export function createCodeExecutor(loader: WorkerLoader, agentId: string, files?: CodeFileStore) {
+interface CodeLoader {
+  get(
+    id: string,
+    getCode: () => WorkerLoaderWorkerCode,
+  ): {
+    getEntrypoint(): Pick<Fetcher, 'fetch'>
+  }
+}
+
+export function createCodeExecutor(loader: CodeLoader, agentId: string, files?: CodeFileStore) {
   let cached: { key: string; worker: ReturnType<typeof compileCode> } | undefined
 
   return async (
     source: CodeInput,
     beforeRun: () => Promise<void>,
-    signal?: AbortSignal,
-  ): Promise<string> => {
-    signal?.throwIfAborted()
-    await beforeRun()
-    signal?.throwIfAborted()
+    signal: AbortSignal | undefined,
+    output: CodeOutput,
+    beforeDispatch?: () => void,
+  ): Promise<string | undefined> => {
+    const context = signal ? withAbortSignal(signal, BACKGROUND_CONTEXT) : BACKGROUND_CONTEXT
+    const admit = async () => {
+      signal?.throwIfAborted()
+      await awaitWithContext(beforeRun(), context)
+      signal?.throwIfAborted()
+    }
+    await admit()
     const dependencies = orderedRecord(source.dependencies)
     const virtualModules = orderedRecord(source.virtualModules)
     const key = JSON.stringify([source.code, dependencies, virtualModules])
     if (cached?.key !== key) {
-      cached = { key, worker: compileCode(agentId, source.code, dependencies, virtualModules) }
+      const worker = compileCode(agentId, source.code, dependencies, virtualModules)
+      cached = { key, worker }
+      void worker.catch(() => {
+        if (cached?.worker === worker) cached = undefined
+      })
     }
-    const entry = cached
-    let compiled: Awaited<typeof entry.worker>
-    try {
-      compiled = await entry.worker
-    } catch (error) {
-      if (cached === entry) cached = undefined
-      throw error
-    }
-    signal?.throwIfAborted()
-    await beforeRun()
-    signal?.throwIfAborted()
+    const compiled = await awaitWithContext(cached.worker, context)
+    await admit()
     const fileMode = source.files !== undefined
     const body = fileMode
-      ? await fileRequest(source, beforeRun, files)
+      ? await fileRequest(source, admit, context, files)
       : JSON.stringify(source.input ?? null)
-    if (fileMode) {
-      signal?.throwIfAborted()
-      await beforeRun()
-      signal?.throwIfAborted()
-    }
+    if (fileMode) await admit()
     const id = fileMode ? `${compiled.id}:${crypto.randomUUID()}` : compiled.id
-    const worker = loader.get(id, () => compiled.code)
-    const response = await worker.getEntrypoint().fetch(
-      new Request('https://code.invalid', {
-        method: 'POST',
-        ...(fileMode ? {} : { headers: { 'content-type': 'application/json' } }),
-        body,
-        signal,
-      }),
-    )
+    const worker = loader.get(id, () => compiled.code).getEntrypoint()
+    const input = new Request('https://code.invalid', {
+      method: 'POST',
+      ...(fileMode ? {} : { headers: { 'content-type': 'application/json' } }),
+      body,
+      signal,
+    })
     signal?.throwIfAborted()
-    if (!response.ok) throw new Error(`code_execution_failed: HTTP ${response.status}`)
-    if (fileMode) return fileResponse(response, files, beforeRun, signal)
-    const result = await response.text()
+    beforeDispatch?.()
+    const request = worker.fetch(input)
+    const response = await awaitWithContext(request, context).catch((error: unknown) => {
+      if (signal?.aborted) void request.then((late) => late.body?.cancel()).catch(() => undefined)
+      throw error
+    })
+    if (signal?.aborted || !response.ok) {
+      await response.body?.cancel().catch(() => undefined)
+      signal?.throwIfAborted()
+      throw new Error(`code_execution_failed: HTTP ${response.status}`)
+    }
+    if (fileMode) return fileResponse(response, files, admit, signal)
+    if (response.body) {
+      for await (const chunk of streamChunks(response.body, signal)) output(chunk)
+    }
     signal?.throwIfAborted()
-    return result
   }
 }
 
 async function fileRequest(
   source: CodeInput,
-  beforeRun: () => Promise<void>,
+  admit: () => Promise<void>,
+  context: Context,
   store?: CodeFileStore,
 ): Promise<FormData> {
   if (!store) throw new Error('code_files_unavailable')
@@ -118,8 +149,9 @@ async function fileRequest(
   const metadata: { filename: string; mediaType: string }[] = []
   let size = 0
   for (const [i, id] of ids.entries()) {
-    await beforeRun()
-    const file = await store.read(id)
+    await admit()
+    const file = await awaitWithContext(store.read(id), context)
+    context.abortSignal?.throwIfAborted()
     size += file.bytes.byteLength
     if (size > MAX_ARTIFACT_BYTES) throw new TypeError('code_input_byte_limit')
     metadata.push({ filename: file.filename, mediaType: file.mediaType })
@@ -133,26 +165,19 @@ async function fileRequest(
 async function fileResponse(
   response: Response,
   store: CodeFileStore | undefined,
-  beforeRun: () => Promise<void>,
+  admit: () => Promise<void>,
   signal?: AbortSignal,
 ): Promise<string> {
   if (!store || !response.body) throw new Error('code_files_unavailable')
-  const reader = response.body.getReader()
   const chunks: Uint8Array<ArrayBuffer>[] = []
   let transportSize = 0
-  try {
-    while (true) {
-      signal?.throwIfAborted()
-      const chunk = await reader.read()
-      if (chunk.done) break
-      transportSize += chunk.value.byteLength
-      if (transportSize > MAX_ARTIFACT_BYTES + 64 * 1024)
-        throw new Error('code_output_transport_limit')
-      chunks.push(new Uint8Array(chunk.value))
-    }
-  } finally {
-    await reader.cancel()
+  for await (const chunk of streamChunks(response.body, signal)) {
+    transportSize += chunk.byteLength
+    if (transportSize > MAX_ARTIFACT_BYTES + 64 * 1024)
+      throw new Error('code_output_transport_limit')
+    chunks.push(new Uint8Array(chunk))
   }
+  signal?.throwIfAborted()
   const form = await new Response(new Blob(chunks), { headers: response.headers }).formData()
   const manifest = form.get('manifest')
   const result = form.get('result')
@@ -184,13 +209,15 @@ async function fileResponse(
   const saved: ArtifactMetadata[] = []
   try {
     for (const file of output) {
-      signal?.throwIfAborted()
-      await beforeRun()
-      signal?.throwIfAborted()
+      await admit()
       saved.push(await store.write(file))
     }
     signal?.throwIfAborted()
-    return JSON.stringify({ result: value, files: saved })
+    if (result.length <= TOOL_OUTPUT_BYTES) {
+      const serialized = JSON.stringify({ result: value, files: saved })
+      if (utf8ByteLength(serialized) <= TOOL_OUTPUT_BYTES) return serialized
+    }
+    return JSON.stringify({ resultPreview: preview(result), files: saved, truncated: true })
   } catch (error) {
     await Promise.allSettled(saved.map((file) => store.remove(file.artifactId)))
     throw error

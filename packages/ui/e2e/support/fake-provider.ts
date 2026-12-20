@@ -799,6 +799,8 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       releaseHold()
       state.failNext401 = 0
       state.chunkDelayMs = 0
+      state.calls.length = 0
+      sharedCaptures.clear()
     }
     if ('delayMs' in control && typeof control.delayMs === 'number') {
       state.delayMs = control.delayMs

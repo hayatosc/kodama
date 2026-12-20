@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test'
 import { activityOf, formatActivityTime } from './activity.js'
+import type { NotificationItem } from '@kodama/agents/protocol'
 
 const now = new Date(2026, 10, 25, 9, 30)
 const at = (...parts: [number, number, number, number, number]) => new Date(...parts).toISOString()
@@ -15,6 +16,85 @@ describe('formatActivityTime', () => {
 })
 
 describe('activityOf', () => {
+  const id = '12345678-1234-4321-8123-123456789012'
+  const mcp = 'mcp_0123456789abcdef0123_fedcba9876543210fedc'
+  const notice: NotificationItem = {
+    seq: 1,
+    source: 'contact',
+    sourceId: id,
+    outcome: 'succeeded',
+    summary: `Contact ${id} to agent ${id}: succeeded.`,
+    artifactIds: [],
+    createdAt: 1000,
+    expiresAt: 2000,
+    readAt: null,
+    referenceState: 'available',
+  }
+
+  test('names the recipient without leaking contact IDs even after the reference expires', () => {
+    const recipient = { targetAgentId: id }
+    const agents = [{ agentId: id, displayName: '調査係' }]
+    expect(activityOf({ ...notice, ...recipient }, { agents }).summary).toBe(
+      '調査係 から返信が届きました',
+    )
+    expect(activityOf({ ...notice, ...recipient, outcome: 'failed' }, { agents }).summary).toBe(
+      '調査係 への依頼',
+    )
+    expect(activityOf({ ...notice, referenceState: 'expired' }).summary).toBe(
+      '依頼先から返信が届きました',
+    )
+    expect(activityOf({ ...notice, source: 'outbox' }).summary).toBe(notice.summary)
+  })
+
+  test('uses MCP display names on approval requests and hides internal tool names', () => {
+    const request = {
+      ...notice,
+      source: 'approval' as const,
+      toolName: mcp,
+      summary: `Approval requested for ${mcp}`,
+    }
+    const mcpTools = { [mcp]: { serverName: 'Linear', remoteName: 'list_issues' } }
+    expect(activityOf(request, { mcpTools }).summary).toBe(
+      'Linear / list_issues の承認を依頼しました',
+    )
+    expect(activityOf(request).summary).toBe('MCP ツール の承認を依頼しました')
+    expect(
+      activityOf({ ...notice, source: 'approval', summary: request.summary }).summary,
+    ).not.toContain(mcp)
+  })
+
+  test('renders system notices without protocol messages, preserving custom summaries', () => {
+    const custom = 'Contact the vendor before Friday'
+    expect(activityOf({ ...notice, summary: custom }).summary).toBe(custom)
+    expect(
+      activityOf({
+        ...notice,
+        source: 'schedule',
+        outcome: 'failed',
+        summary: 'Scheduled execution failed.',
+      }).summary,
+    ).toBe('予約したタスクの実行')
+    expect(activityOf({ ...notice, source: 'schedule', summary: '週次の集計' }).summary).toBe(
+      '週次の集計',
+    )
+    expect(
+      activityOf({
+        ...notice,
+        source: 'mcp',
+        outcome: 'failed',
+        summary: `MCP server ${id} requires operator attention: schema_changed. No tools were automatically added or retried.`,
+      }).summary,
+    ).toContain('ツール一覧')
+    expect(
+      activityOf({
+        ...notice,
+        source: 'mcp',
+        outcome: 'failed',
+        summary: `MCP credential ${id} is unavailable (revoked).`,
+      }).summary,
+    ).toContain('認証情報')
+  })
+
   test('keeps a notification’s source, outcome, summary, and read state', () => {
     const createdAt = new Date(2026, 10, 25, 8, 12).getTime()
     expect(

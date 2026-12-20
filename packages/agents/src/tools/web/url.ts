@@ -61,7 +61,16 @@ export function normalizeUrl(input: string): string {
 }
 
 export function limitText(value: string, maximum: number): string {
-  return Array.from(value).slice(0, maximum).join('')
+  if (value.length <= maximum) return value
+  let end = 0
+  for (let count = 0; count < maximum && end < value.length; count++)
+    end += (value.codePointAt(end) ?? 0) > 0xffff ? 2 : 1
+  return value.slice(0, end)
+}
+
+export function boundedText(value: string, maximum: number) {
+  const text = limitText(value, maximum)
+  return { text, truncated: text.length < value.length }
 }
 
 export const LINK_LIMIT = 50
@@ -82,8 +91,12 @@ export function publicLinks(candidates: Iterable<string>, base?: string): string
 
 const URL_PATTERN = /https?:\/\/[^\s<>"'`)\]}）」』]+/giu
 
-export function urlsInText(text: string): string[] {
-  return publicLinks(
-    Array.from(text.matchAll(URL_PATTERN), (match) => match[0].replace(/[.,;:!?。、]+$/u, '')),
-  )
+export function urlsInText(text: string, end = text.length): string[] {
+  function* candidates() {
+    for (const match of text.slice(0, end + 1).matchAll(URL_PATTERN)) {
+      if (match.index + match[0].length > end) break
+      yield match[0].replace(/[.,;:!?。、]+$/u, '')
+    }
+  }
+  return publicLinks(candidates())
 }

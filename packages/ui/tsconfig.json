@@ -4,5 +4,13 @@
     "strict": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["src", ".storybook/**/*.ts", "vite.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    ".storybook/**/*.ts",
+    "e2e",
+    "playwright.config.ts",
+    "playwright.shared.ts",
+    "vite.config.ts",
+    "vitest.config.ts"
+  ]
 }

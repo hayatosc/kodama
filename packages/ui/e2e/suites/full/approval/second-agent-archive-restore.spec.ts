@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
+  expectCreateAgentDecision,
   fakeControl,
   userPillCount,
   waitIdle,
@@ -122,10 +123,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .poll(async () => cellText(kodamaStatusCell), { timeout: 30_000, intervals: [250] })
         .toBe('稼働中')
     }
-    const approvalEchoCount = async (): Promise<number> =>
-      ((await transcript.textContent()) ?? '').split(
-        'fake-answer[[Event source=approval (create_agent)]',
-      ).length - 1
     const deleteProbe61 = async (): Promise<void> => {
       await openAgentsSection()
       if ((await probeRow.count().catch(() => 0)) === 0) {
@@ -179,16 +176,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(card.locator('pre')).toContainText('"slug": "probe61"')
       await expect(approveButton).toBeEnabled()
       await expect(denyButton).toBeEnabled()
-      const approvalEchoesBefore = await approvalEchoCount()
       await approveButton.click()
       await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
-      await expect
-        .poll(async () => (await approvalEchoCount()) - approvalEchoesBefore, {
-          timeout: 60_000,
-          intervals: [250],
-        })
-        .toBe(1)
-      await waitIdle(page)
+      await expectCreateAgentDecision(page, MESSAGE)
       await expect(kodamaComposer).toBeEnabled()
       await expect
         .poll(async () => probeSidebarButton.count(), { timeout: 60_000, intervals: [250] })

@@ -1,16 +1,29 @@
-import { advanceExtractionProgress } from '../../agent/local-db/memory.repository.ts'
+import {
+  advanceExtractionProgress,
+  extractionProgress,
+} from '../../agent/local-db/memory.repository.ts'
+import { toolLines } from '../../lib/tool-output.ts'
+import type { EntryText } from '../transcript.ts'
 import { memoryDb, readableScopes } from '../store/db.ts'
 import { pageMemories } from '../store/records.repository.ts'
 import type { MemoryJobDeps } from './context.ts'
-import { extractionReadThrough } from './operations.ts'
 
 const COMPARISON_LIMIT = 10
+const COMPARISON_HEADER = 'Active memories citing this page (for comparison, not new evidence):'
+const MORE_MEMORIES =
+  'More active memories cite this page. Use memory_search to compare omitted claims before writing.'
 
-export async function readExtractionEntries(deps: MemoryJobDeps, after?: number, limit?: number) {
+export async function readExtractionEntries(
+  deps: MemoryJobDeps,
+  after?: number,
+  limit?: number,
+  offset = 0,
+) {
   const running = await deps.runningJob()
   if (running?.job.kind !== 'extract') throw new Error('read_entries needs an extract job')
   const { job } = running
-  const through = await extractionReadThrough(deps, running)
+  const progress = await extractionProgress(deps.storage, running.jobId)
+  const through = progress?.through ?? job.afterEntry
   if (after !== undefined && after > through) {
     throw new Error(`Start within the job's read range through ${through}`)
   }
@@ -21,21 +34,81 @@ export async function readExtractionEntries(deps: MemoryJobDeps, after?: number,
     limit: limit ?? 50,
     throughEntry: job.throughEntry,
   })
-  using config = page.through > start ? await source.getConfig() : undefined
+  const first = page.entries[0]
+  if (
+    offset &&
+    (!first ||
+      offset >= first.text.length ||
+      (first.text.codePointAt(offset - 1) ?? 0) > 0xffff ||
+      (first.id > through &&
+        (first.id !== progress?.partial?.entryId || offset > progress.partial.offset)))
+  )
+    throw new Error('Invalid read_entries continuation offset')
+
+  const continuation = (id: number, position: number) =>
+    `(continue with after=${id} offset=${position})`
+  const output = toolLines([
+    COMPARISON_HEADER,
+    MORE_MEMORIES,
+    continuation(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
+  ])
+  const entries: EntryText[] = []
+  let complete = page.through
+  let partial: { entryId: number; offset: number } | undefined
+  for (const entry of page.entries) {
+    const prefix = `#${entry.id} ${entry.role}: `
+    const text = entry === first ? entry.text.slice(offset) : entry.text
+    if (output.append(prefix + text)) {
+      entries.push({ ...entry, text })
+      continue
+    }
+    complete = entries.at(-1)?.id ?? start
+    if (entries.length === 0) {
+      const chunk = output.firstChunk(prefix, text)
+      entries.push({ ...entry, text: chunk })
+      partial = { entryId: entry.id, offset: offset + chunk.length }
+    }
+    break
+  }
+  const end = page.end && complete === page.through && !partial
+  using config = complete > start ? await source.getConfig() : undefined
   const memories = config
     ? await pageMemories(
         memoryDb(deps.env.MEMORY_DB),
         job.sourceAgentId,
         readableScopes(job.sourceAgentId, config.sharedSpaces),
         start,
-        page.through,
+        complete,
         COMPARISON_LIMIT + 1,
       )
     : []
-  await advanceExtractionProgress(deps.storage, running.jobId, through, page.through)
+  if (memories.length) {
+    output.lines.push(COMPARISON_HEADER)
+    for (const [index, memory] of memories.entries()) {
+      const line = `- id=${memory.id} revision=${memory.revision} kind=${memory.kind} entries=${memory.firstEntry}-${memory.lastEntry}: ${memory.content}`
+      if (index === COMPARISON_LIMIT || !output.append(line)) {
+        output.lines.push(MORE_MEMORIES)
+        break
+      }
+    }
+  }
+  output.lines.push(
+    partial
+      ? continuation(start, partial.offset)
+      : end
+        ? `(end of entries, through #${complete})`
+        : `(more after #${complete})`,
+  )
+  await advanceExtractionProgress(deps.storage, {
+    jobId: running.jobId,
+    through: complete,
+    ...(partial && { partial }),
+  })
   return {
-    ...page,
-    memories: memories.slice(0, COMPARISON_LIMIT),
-    moreMemories: memories.length > COMPARISON_LIMIT,
+    entries,
+    through: complete,
+    end,
+    nextOffset: partial?.offset,
+    text: output.lines.join('\n'),
   }
 }

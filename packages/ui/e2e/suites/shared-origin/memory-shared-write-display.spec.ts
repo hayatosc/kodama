@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
-  dispatchScheduled,
+  dispatchConsolidation,
   ensureWorkspace,
+  expectCreateAgentDecision,
   fakeControl,
   fakeState,
   userPillCount,
@@ -34,10 +35,10 @@ test.describe
       pageErrors.push(String(error))
     })
     await page.setViewportSize({ width: 1280, height: 800 })
+    await fakeControl({ reset: true })
     await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
     await waitTranscriptLoaded(page)
     await waitIdle(page)
-    await fakeControl({ delayMs: 0, chunkDelayMs: 0, failNext401: 0 })
   })
 
   test.afterAll(async () => {
@@ -352,23 +353,9 @@ test.describe
         .not.toBe('')
       await expect(denyButton).toBeEnabled()
       await expect(approveButton).toBeEnabled()
-      const approvalEchoesBefore = countInTranscript(
-        await transcriptText(),
-        'fake-answer[[Event source=approval (create_agent)]',
-      )
       await approveButton.click()
       await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
-      await expect
-        .poll(
-          async () =>
-            countInTranscript(
-              await transcriptText(),
-              'fake-answer[[Event source=approval (create_agent)]',
-            ) - approvalEchoesBefore,
-          { timeout: 60_000, intervals: [250] },
-        )
-        .toBe(1)
-      await waitIdle(page)
+      await expectCreateAgentDecision(page, CREATE_MESSAGE)
       await expect(kodamaComposer).toBeEnabled()
       await expect(page.getByText('すでに承認されています')).toHaveCount(0)
       await expect
@@ -405,21 +392,7 @@ test.describe
         (await fakeState()).calls.filter((call) => call.lastUserText.includes('Job: consolidate')),
       ).toHaveLength(0)
       callsBeforeDispatch = (await fakeState()).calls.length
-      const dispatch = await dispatchScheduled('17 3 * * *', Date.now() + 1)
-      const dispatchSuccess =
-        typeof dispatch === 'object' && dispatch !== null && 'success' in dispatch
-          ? dispatch.success
-          : undefined
-      const dispatchResult =
-        typeof dispatch === 'object' && dispatch !== null && 'result' in dispatch
-          ? dispatch.result
-          : undefined
-      const dispatchOutcome =
-        typeof dispatchResult === 'object' && dispatchResult !== null && 'outcome' in dispatchResult
-          ? dispatchResult.outcome
-          : undefined
-      expect(dispatchSuccess).toBe(true)
-      expect(dispatchOutcome).toBe('ok')
+      const dispatch = await dispatchConsolidation()
       test.info().annotations.push({
         type: 'dispatch-118',
         description: JSON.stringify(dispatch),

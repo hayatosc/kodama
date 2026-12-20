@@ -29,19 +29,17 @@ import getDueMemoryJob from './get_due_memory_job.sql'
 import getExternalData from './get_external_data.sql'
 import getInboxByRequestId from './get_inbox_by_request_id.sql'
 import getKnownUrl from './get_known_url.sql'
-import getLatestOccurrenceByTask from './get_latest_occurrence_by_task.sql'
 import getLatestOutboxNotification from './get_latest_outbox_notification.sql'
 import getLatestPiHead from './get_latest_pi_head.sql'
 import getLiveNotificationSeq from './get_live_notification_seq.sql'
 import getMemoryJobById from './get_memory_job_by_id.sql'
 import getNextActiveTaskDue from './get_next_active_task_due.sql'
+import getNextContactWake from './get_next_contact_wake.sql'
 import getNextMemoryJobDue from './get_next_memory_job_due.sql'
 import getNextNotificationExpiry from './get_next_notification_expiry.sql'
 import getNextOutboxWake from './get_next_outbox_wake.sql'
 import getNextPendingOccurrenceRetry from './get_next_pending_occurrence_retry.sql'
 import getNextQueuedInbox from './get_next_queued_inbox.sql'
-import getNextReceiverContactExpiry from './get_next_receiver_contact_expiry.sql'
-import getNextSenderContactExpiry from './get_next_sender_contact_expiry.sql'
 import getNextSettledInbox from './get_next_settled_inbox.sql'
 import getNotificationBySource from './get_notification_by_source.sql'
 import getOpenScheduledTasksCount from './get_open_scheduled_tasks_count.sql'
@@ -60,6 +58,7 @@ import getStarvedMemoryJob from './get_starved_memory_job.sql'
 import getUnfinishedOccurrenceIdByTask from './get_unfinished_occurrence_id_by_task.sql'
 import getUnfinishedPruneRun from './get_unfinished_prune_run.sql'
 import getUnfinishedUsageThrough from './get_unfinished_usage_through.sql'
+import getUnreadNotificationCount from './get_unread_notification_count.sql'
 import getUsageBySeq from './get_usage_by_seq.sql'
 import insertAlwaysLoadedUpsert from './insert_always_loaded_upsert.sql'
 import insertBackgroundRetainedUpsert from './insert_background_retained_upsert.sql'
@@ -87,6 +86,7 @@ import listContactRequests from './list_contact_requests.sql'
 import listDeferredCalls from './list_deferred_calls.sql'
 import listDuePendingOutbox from './list_due_pending_outbox.sql'
 import listDueScheduledTasks from './list_due_scheduled_tasks.sql'
+import listLatestOccurrencesByTask from './list_latest_occurrences_by_task.sql'
 import listMcpDeferredCandidates from './list_mcp_deferred_candidates.sql'
 import listNotifications from './list_notifications.sql'
 import listPendingContactReceipts from './list_pending_contact_receipts.sql'
@@ -130,6 +130,7 @@ import updateFinishScheduledTask from './update_finish_scheduled_task.sql'
 import updateFinishUsage from './update_finish_usage.sql'
 import updateFlushPendingOutbox from './update_flush_pending_outbox.sql'
 import updateInterruptUsage from './update_interrupt_usage.sql'
+import updateMarkAllNotificationsRead from './update_mark_all_notifications_read.sql'
 import updateMarkInboxAdmitted from './update_mark_inbox_admitted.sql'
 import updateMarkMemoryChecked from './update_mark_memory_checked.sql'
 import updateMarkNotificationRead from './update_mark_notification_read.sql'
@@ -185,19 +186,17 @@ export const queries = {
   getExternalData,
   getInboxByRequestId,
   getKnownUrl,
-  getLatestOccurrenceByTask,
   getLatestOutboxNotification,
   getLatestPiHead,
   getLiveNotificationSeq,
   getMemoryJobById,
   getNextActiveTaskDue,
+  getNextContactWake,
   getNextMemoryJobDue,
   getNextNotificationExpiry,
   getNextOutboxWake,
   getNextPendingOccurrenceRetry,
   getNextQueuedInbox,
-  getNextReceiverContactExpiry,
-  getNextSenderContactExpiry,
   getNextSettledInbox,
   getNotificationBySource,
   getOpenScheduledTasksCount,
@@ -216,6 +215,7 @@ export const queries = {
   getUnfinishedOccurrenceIdByTask,
   getUnfinishedPruneRun,
   getUnfinishedUsageThrough,
+  getUnreadNotificationCount,
   getUsageBySeq,
   insertAlwaysLoadedUpsert,
   insertBackgroundRetainedUpsert,
@@ -243,6 +243,7 @@ export const queries = {
   listDeferredCalls,
   listDuePendingOutbox,
   listDueScheduledTasks,
+  listLatestOccurrencesByTask,
   listMcpDeferredCandidates,
   listNotifications,
   listPendingContactReceipts,
@@ -286,6 +287,7 @@ export const queries = {
   updateFinishUsage,
   updateFlushPendingOutbox,
   updateInterruptUsage,
+  updateMarkAllNotificationsRead,
   updateMarkInboxAdmitted,
   updateMarkMemoryChecked,
   updateMarkNotificationRead,

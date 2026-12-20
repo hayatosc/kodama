@@ -16,17 +16,7 @@ export interface TaskProgress {
   updatedAt: number
 }
 
-function parseTaskProgress(row: {
-  agentId: string
-  slug: string
-  title: string
-  status: string
-  summary: string
-  body: string
-  revision: number
-  createdAt: number
-  updatedAt: number
-}): TaskProgress {
+function parseTaskProgress<T extends { status: string }>(row: T) {
   return {
     ...row,
     status: parseEnum(TASK_PROGRESS_STATUSES, row.status, 'task progress status'),
@@ -45,12 +35,19 @@ export async function readTaskProgress(
 export async function listTaskProgress(
   db: MemoryDb,
   agentId: string,
-  options: { includeArchived?: boolean; limit?: number } = {},
-): Promise<TaskProgress[]> {
-  const limit = options.limit ?? 50
-  const rows = options.includeArchived
-    ? await queries.listTaskProgressAll.run(db, { agentId, limit })
-    : await queries.listTaskProgressActive.run(db, { agentId, limit })
+  options: {
+    includeArchived?: boolean
+    limit?: number
+    before?: { updatedAt: number; slug: string }
+  } = {},
+) {
+  const rows = await queries.listTaskProgress.run(db, {
+    agentId,
+    before: options.before?.updatedAt ?? null,
+    cursor: options.before?.slug ?? '',
+    includeArchived: options.includeArchived ? 1 : 0,
+    limit: options.limit ?? 50,
+  })
   return rows.map(parseTaskProgress)
 }
 

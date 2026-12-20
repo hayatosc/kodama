@@ -1,4 +1,6 @@
 import * as v from 'valibot'
+import { utf8ByteLength } from '@earendil-works/chord/output'
+import { LARGE_TOOL_OUTPUT_BYTES, preview, TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
 import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
 import type { ContactResult } from '../../contracts.ts'
 import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
@@ -9,8 +11,9 @@ import { queries } from './queries/index.ts'
 
 const CONTACT_STATES = ['dispatching', 'submitted', 'settled', 'failed'] as const
 
+const outcomeSchema = v.picklist(['succeeded', 'failed', 'cancelled', 'unanswered'])
 const contactResultSchema = v.object({
-  outcome: v.picklist(['succeeded', 'failed', 'cancelled', 'unanswered']),
+  outcome: outcomeSchema,
   text: v.string(),
   truncated: v.boolean(),
   artifactIds: v.array(v.string()),
@@ -153,14 +156,12 @@ export function reserveContact(
   })
 }
 
-export function pendingContacts(db: LocalDb): ContactRequest[] {
-  return queries.listPendingContacts.runSync(db.sql).map(parseContactRequest)
+export function pendingContacts(db: LocalDb) {
+  return queries.listPendingContacts.runSync(db.sql)
 }
 
-export function actionableContacts(db: LocalDb, now?: number): ContactRequest[] {
-  return queries.listActionableContacts
-    .runSync(db.sql, { now: now === undefined ? null : now })
-    .map(parseContactRequest)
+export function actionableContacts(db: LocalDb, now: number, limit: number) {
+  return queries.listActionableContacts.runSync(db.sql, { now, limit })
 }
 
 export function acceptContact(db: LocalDb, id: string, submissionId: number, now: number): void {
@@ -283,50 +284,66 @@ export function retainContacts(db: LocalDb, now: number): void {
 }
 
 export function nextContactWake(db: LocalDb): number | undefined {
-  const now = Date.now()
-  const work = actionableContacts(db)[0]?.retryAt
-  const senderExpiry = queries.getNextSenderContactExpiry.runSync(db.sql, { now })?.at
-  const receiverExpiry = queries.getNextReceiverContactExpiry.runSync(db.sql, { now })?.at
-  const times = [work, senderExpiry, receiverExpiry].filter(
-    (at): at is number => at !== null && at !== undefined,
-  )
-  return times.length ? Math.min(...times) : undefined
+  return queries.getNextContactWake.runSync(db.sql).at ?? undefined
 }
 
 export function listContacts(db: LocalDb, cursor?: string, limit = 50) {
-  const rows = queries.listContactRequests
-    .runSync(db.sql, { cursor: cursor ?? null, limit: limit + 1 })
-    .map(parseContactRequest)
+  const rows = queries.listContactRequests.runSync(db.sql, {
+    cursor: cursor ?? null,
+    limit: limit + 1,
+  })
+  const now = Date.now()
   return {
-    contacts: rows.slice(0, limit).map((row) => contactView(row, false)),
+    contacts: rows
+      .slice(0, limit)
+      .map((row) =>
+        contactSummary(
+          row,
+          row.outcome === null ? undefined : v.parse(outcomeSchema, row.outcome),
+          now,
+        ),
+      ),
     nextCursor: rows.length > limit ? rows[limit - 1]?.id : undefined,
   }
 }
 
-export function contactView(row: ContactRequest, includeResult: boolean, now = Date.now()) {
+function contactSummary(
+  row: Pick<
+    ContactRequest,
+    'id' | 'targetAgentId' | 'requestId' | 'submissionId' | 'createdAt' | 'settledAt' | 'expiresAt'
+  > & { state: string },
+  outcome: ContactResult['outcome'] | undefined,
+  now: number,
+) {
   const expired = row.expiresAt !== null && row.expiresAt <= now
+  const status = expired ? 'expired' : outcome === 'succeeded' ? 'answered' : (outcome ?? 'expired')
   return {
     contactId: row.id,
     agentId: row.targetAgentId,
     requestId: row.requestId,
     submissionId: row.submissionId,
-    status:
-      row.settledAt === null
-        ? 'pending'
-        : row.result?.outcome === 'succeeded'
-          ? 'answered'
-          : (row.result?.outcome ?? 'expired'),
-    state: row.state,
+    status: row.settledAt === null ? 'pending' : status,
+    state: parseEnum(CONTACT_STATES, row.state, 'contact request state'),
     createdAt: row.createdAt,
     settledAt: row.settledAt,
     expiresAt: row.expiresAt,
     expired,
-    ...(includeResult && !expired && row.result
-      ? {
-          result: row.result,
-          answer: row.result.outcome === 'succeeded' ? row.result.text : undefined,
-          truncated: row.result.truncated,
-        }
-      : {}),
+  }
+}
+
+export function contactView(row: ContactRequest, includeResult: boolean, now = Date.now()) {
+  const { result } = row
+  const summary = contactSummary(row, result?.outcome, now)
+  if (!includeResult || summary.expired || !result) return summary
+  const view = { ...summary, result, truncated: result.truncated }
+  if (result.outcome === 'succeeded') {
+    const answered = { ...view, answer: result.text }
+    if (utf8ByteLength(JSON.stringify(answered)) <= TOOL_OUTPUT_BYTES) return answered
+  }
+  if (utf8ByteLength(JSON.stringify(view)) <= LARGE_TOOL_OUTPUT_BYTES) return view
+  return {
+    ...summary,
+    result: { ...result, text: preview(result.text), truncated: true },
+    truncated: true,
   }
 }

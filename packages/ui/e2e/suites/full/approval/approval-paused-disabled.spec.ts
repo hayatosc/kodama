@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
+  expectCreateAgentDecision,
   fakeControl,
   userPillCount,
   waitIdle,
@@ -41,7 +42,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
   test('Approval disabled while paused, re-enabled after resume', async () => {
     test.setTimeout(600_000)
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
-    const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav.getByRole('link').filter({ hasText: DISPLAY_NAME })
     const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
@@ -75,10 +75,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(agentsRegion).toBeVisible()
       await expect(agentsTable).toBeVisible()
     }
-    const approvalEchoCount = async (): Promise<number> =>
-      ((await transcript.textContent()) ?? '').split(
-        'fake-answer[[Event source=approval (create_agent)]',
-      ).length - 1
 
     try {
       await composer.fill(MESSAGE)
@@ -152,16 +148,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(denyButton).toBeEnabled()
       await expect(approveButton).toBeEnabled()
       await expect(composer).toBeEnabled()
-      const approvalEchoesBefore = await approvalEchoCount()
       await denyButton.click()
       await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
-      await expect
-        .poll(async () => (await approvalEchoCount()) - approvalEchoesBefore, {
-          timeout: 60_000,
-          intervals: [250],
-        })
-        .toBe(1)
-      await waitIdle(page)
+      await expectCreateAgentDecision(page, MESSAGE)
       await expect(composer).toBeEnabled()
       expect(await userPillCount(page, SLUG)).toBe(1)
       await openAgentsSection()

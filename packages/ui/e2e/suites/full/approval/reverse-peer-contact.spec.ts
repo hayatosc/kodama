@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
+  expectCreateAgentDecision,
   fakeControl,
   userPillCount,
   waitIdle,
@@ -104,13 +105,6 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
     }
     const countInTranscript = (text: string, needle: string): number =>
       text.split(needle).length - 1
-    const transcriptText = async (): Promise<string> =>
-      (await transcript.textContent().catch(() => '')) ?? ''
-    const approvalEchoCount = async (): Promise<number> =>
-      countInTranscript(
-        await transcriptText(),
-        'fake-answer[[Event source=approval (create_agent)]',
-      )
     const rowText = async (button: typeof probeSidebarButton): Promise<string> =>
       (
         (await button
@@ -241,16 +235,9 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await expect(card.locator('pre')).toContainText('"slug": "proberev110"')
       await expect(approveButton).toBeEnabled()
       await expect(denyButton).toBeEnabled()
-      const approvalEchoesBefore = await approvalEchoCount()
       await approveButton.click()
       await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
-      await expect
-        .poll(async () => (await approvalEchoCount()) - approvalEchoesBefore, {
-          timeout: 60_000,
-          intervals: [250],
-        })
-        .toBe(1)
-      await waitIdle(page)
+      await expectCreateAgentDecision(page, MESSAGE)
       await expect(kodamaComposer).toBeEnabled()
       await expect
         .poll(async () => probeSidebarButton.count(), { timeout: 60_000, intervals: [250] })
@@ -318,9 +305,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
           async () => {
             const current = await activityTexts()
             const fresh = current.filter((row) => !probeActivityBaseline.includes(row))
-            const hits = fresh.filter((row) =>
-              /依頼: Contact [0-9a-f-]+ to agent [0-9a-f-]+: succeeded\./.test(row),
-            )
+            const hits = fresh.filter((row) => row.includes('依頼: Kodama から返信が届きました'))
             probeContactRow = hits[0] ?? ''
             return hits.length
           },
@@ -328,7 +313,8 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
         )
         .toBe(1)
       expect(probeContactRow).toContain('依頼:')
-      expect(probeContactRow).toContain(': succeeded.')
+      expect(probeContactRow).toContain('Kodama から返信が届きました')
+      expect(probeContactRow).not.toMatch(/[0-9a-f]{8}-[0-9a-f-]{27}/u)
       test.info().annotations.push({
         type: 'sender-contact-activity-row-110',
         description:
@@ -377,9 +363,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       const kodamaActivityNow = await activityTexts()
       expect(
         kodamaActivityNow.some(
-          (row) =>
-            /依頼: Contact [0-9a-f-]+ to agent [0-9a-f-]+: succeeded\./.test(row) &&
-            !kodamaActivityBaseline.includes(row),
+          (row) => row.includes('依頼:') && !kodamaActivityBaseline.includes(row),
         ),
       ).toBe(false)
       test.info().annotations.push({

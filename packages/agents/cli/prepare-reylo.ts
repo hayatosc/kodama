@@ -1,15 +1,17 @@
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import * as v from 'valibot'
-
-const packageRoot = resolve(import.meta.dirname, '..')
-const reyloDir = join(packageRoot, '.reylo')
-const dbPath = join(reyloDir, 'typecheck.sqlite')
-const schemaHashPath = join(reyloDir, 'schema.sha256')
-const typesRoot = join(reyloDir, 'types')
 
 const mapperDiagnosticSchema = v.object({
   messageText: v.string(),
@@ -53,22 +55,22 @@ function isMapperHandlers(value: unknown): value is MapperHandlers {
   )
 }
 
-function listSqlFiles(dir: string): string[] {
+function listFiles(dir: string, suffix = '.sql'): string[] {
   if (!existsSync(dir)) return []
   const out: string[] = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name)
-    if (entry.isDirectory()) out.push(...listSqlFiles(full))
-    else if (entry.isFile() && entry.name.endsWith('.sql')) out.push(full)
+    if (entry.isDirectory()) out.push(...listFiles(full, suffix))
+    else if (entry.isFile() && entry.name.endsWith(suffix)) out.push(full)
   }
   return out.sort()
 }
 
-function loadSchemaStatements(): { combined: string; hash: string } {
+function loadSchemaStatements(packageRoot: string): { combined: string; hash: string } {
   const sources = [
-    ...listSqlFiles(join(packageRoot, 'sql/memory/migrations')),
-    ...listSqlFiles(join(packageRoot, 'sql/management/migrations')),
-    ...listSqlFiles(join(packageRoot, 'sql/durable-object/migrations')),
+    ...listFiles(join(packageRoot, 'sql/memory/migrations')),
+    ...listFiles(join(packageRoot, 'sql/management/migrations')),
+    ...listFiles(join(packageRoot, 'sql/durable-object/migrations')),
     join(packageRoot, 'sql/pi-tables.sql'),
   ]
   const chunks = sources.map((file) => readFileSync(file, 'utf8'))
@@ -77,20 +79,33 @@ function loadSchemaStatements(): { combined: string; hash: string } {
   return { combined, hash }
 }
 
-function rebuildTypecheckDb(): boolean {
+function replaceFile(target: string, write: (temporary: string) => void): void {
+  const temporary = `${target}.${randomUUID()}.tmp`
+  try {
+    write(temporary)
+    renameSync(temporary, target)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
+function rebuildTypecheckDb(packageRoot: string, reyloDir: string): boolean {
+  const dbPath = join(reyloDir, 'typecheck.sqlite')
+  const schemaHashPath = join(reyloDir, 'schema.sha256')
   mkdirSync(reyloDir, { recursive: true })
-  const { combined, hash } = loadSchemaStatements()
+  const { combined, hash } = loadSchemaStatements(packageRoot)
   const existingHash = existsSync(schemaHashPath) ? readFileSync(schemaHashPath, 'utf8') : undefined
   if (existsSync(dbPath) && existingHash === hash) return false
 
-  rmSync(dbPath, { force: true })
-  const db = new DatabaseSync(dbPath)
-  try {
-    db.exec(combined)
-  } finally {
-    db.close()
-  }
-  writeFileSync(schemaHashPath, hash, 'utf8')
+  replaceFile(dbPath, (temporary) => {
+    const db = new DatabaseSync(temporary)
+    try {
+      db.exec(combined)
+    } finally {
+      db.close()
+    }
+  })
+  replaceFile(schemaHashPath, (temporary) => writeFileSync(temporary, hash))
   return true
 }
 
@@ -100,7 +115,7 @@ interface ToolingModule {
 }
 
 function loadReyloTooling(): { handlers: MapperHandlers; release?: () => Promise<unknown> } {
-  const req = createRequire(join(packageRoot, 'package.json'))
+  const req = createRequire(import.meta.url)
   const requireModule: (id: string) => unknown = req
   const toolingPath = join(dirname(req.resolve('reylo/vite')), 'tooling.js')
   const rawModule = requireModule(toolingPath)
@@ -141,25 +156,18 @@ function loadReyloTooling(): { handlers: MapperHandlers; release?: () => Promise
   }
 }
 
-function declarationPathFor(sqlFile: string): string {
-  const rel = relative(packageRoot, sqlFile)
-  const withoutExt = rel.slice(0, -'.sql'.length)
-  return join(typesRoot, `${withoutExt}.d.sql.ts`)
-}
-
-async function prepareReylo(): Promise<void> {
-  const schemaChanged = rebuildTypecheckDb()
+export async function prepareReylo(packageRoot: string): Promise<void> {
+  const reyloDir = join(packageRoot, '.reylo')
+  const typesRoot = join(reyloDir, 'types')
+  const schemaChanged = rebuildTypecheckDb(packageRoot, reyloDir)
   const queryFiles = [
-    ...listSqlFiles(join(packageRoot, 'src')),
-    ...listSqlFiles(join(packageRoot, 'cli')),
+    ...listFiles(join(packageRoot, 'src')),
+    ...listFiles(join(packageRoot, 'cli')),
   ]
   if (schemaChanged) {
     rmSync(join(reyloDir, 'queries'), { recursive: true, force: true })
   }
-  rmSync(typesRoot, { recursive: true, force: true })
-  mkdirSync(typesRoot, { recursive: true })
-
-  if (queryFiles.length === 0) return
+  const declarations = new Map<string, string>()
 
   const { handlers, release } = loadReyloTooling()
   const projectHandle = 'prepare-reylo'
@@ -188,9 +196,8 @@ async function prepareReylo(): Promise<void> {
           }
         }
       }
-      const target = declarationPathFor(file)
-      mkdirSync(dirname(target), { recursive: true })
-      writeFileSync(target, parsed.text, 'utf8')
+      const target = join(typesRoot, relative(packageRoot, file).replace(/\.sql$/u, '.d.sql.ts'))
+      declarations.set(target, parsed.text)
     }
     if (errors.length > 0) {
       throw new Error(`Reylo SQL errors:\n${errors.join('\n')}`)
@@ -199,6 +206,14 @@ async function prepareReylo(): Promise<void> {
     await handlers.closeProject({ projectHandle })
     await release?.()
   }
+  for (const [target, text] of declarations) {
+    if (existsSync(target) && readFileSync(target, 'utf8') === text) continue
+    mkdirSync(dirname(target), { recursive: true })
+    replaceFile(target, (temporary) => writeFileSync(temporary, text))
+  }
+  for (const file of listFiles(typesRoot, '.d.sql.ts')) {
+    if (!declarations.has(file)) rmSync(file, { force: true })
+  }
 }
 
-if (import.meta.main) await prepareReylo()
+if (import.meta.main) await prepareReylo(resolve(import.meta.dirname, '..'))

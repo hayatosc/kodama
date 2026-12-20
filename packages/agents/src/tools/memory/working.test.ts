@@ -8,12 +8,13 @@ import { MEMORY_AGENT_NAME, parseMemoryJob } from '../../memory/jobs.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { insertDeferredCallRaw, listAllMemoryJobs } from '../../testing/test-db.repository.ts'
-import { waitForAnswer, modelResponse } from '../../testing/rpc.ts'
+import { invokeTool, waitForAnswer, modelResponse } from '../../testing/rpc.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings, seedOnce } from '../../testing/management.ts'
 import { mockModel, say } from '../../testing/conversation.ts'
-import { db, record, write } from '../../testing/memory.ts'
+import { context, db, record, write } from '../../testing/memory.ts'
+import { writeSkill } from '../../memory/store/skills.service.ts'
 import { isMemoryAgentRequest, requestBody, toolCallResponse } from '../../testing/model.ts'
 import type { ToolCall } from '../../testing/model.ts'
 import { REMEMBER_LIMIT_PER_TURN } from '../../memory/working/remember.service.ts'
@@ -132,6 +133,107 @@ function scriptedTurn(calls: readonly ToolCall[]) {
 }
 
 describe('working memory tools', () => {
+  it('returns each visible skill in complete JSON pages even for long Japanese descriptions', async () => {
+    const agentId = await newAgentId()
+    const skills = Array.from({ length: 19 }, (_, i) => ({
+      name: `skill-${String(i).padStart(2, '0')}`,
+      description: '検'.repeat(1024),
+    }))
+    for (const skill of skills)
+      await writeSkill(db, context(), { agentId, ...skill, body: 'Body', evidence: 'Evidence' })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const first = JSON.parse(await invokeTool(agentId, 'list_skills', {}))
+    expect(first.skills.length).toBeLessThan(skills.length)
+    expect(first.nextCursor).toBe(first.skills.at(-1).name)
+    const second = JSON.parse(
+      await invokeTool(agentId, 'list_skills', { cursor: first.nextCursor }),
+    )
+    expect([...first.skills, ...second.skills]).toEqual(skills)
+    expect(second.nextCursor).toBeUndefined()
+  })
+
+  it('keeps a skill readable through the end of long multibyte and multiline procedures', async () => {
+    const agentId = await newAgentId()
+    const body = '🪴'.repeat(14_000) + '\n' + '行\n'.repeat(2200) + '最後'
+    await writeSkill(db, context(), {
+      agentId,
+      name: 'long',
+      description: 'Long',
+      body,
+      evidence: 'Evidence',
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    let text = ''
+    for (let i = 0; i < 6; i++) {
+      const page = await invokeTool(agentId, 'skill_read', { name: 'long', offset: text.length })
+      const more = /\n\n\[Continue with offset=(\d+)\]$/u.exec(page)
+      text += more ? page.slice(0, more.index) : page
+      if (!more) break
+      expect(Number(more[1])).toBe(text.length)
+      expect(text.isWellFormed()).toBe(true)
+    }
+    expect(text.length).toBe(body.length)
+    expect(text).toBe(body)
+  })
+
+  it('pages through checkpoints with tied timestamps without fetching their bodies', async () => {
+    const agentId = await newAgentId()
+    const updatedAt = Date.now()
+    const slugs = Array.from({ length: 52 }, (_, i) => `task-${String(i).padStart(2, '0')}`)
+    for (const slug of slugs) {
+      await tasks.writeTaskProgress(db, context(updatedAt), {
+        agentId,
+        slug,
+        title: 'Progress',
+        status: 'blocked',
+        summary: 'Awaiting reply',
+        body: 'Private notes',
+      })
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const first = await invokeTool(agentId, 'task_read', {})
+    const cursor = /\[Continue with cursor=(\S+)\]$/u.exec(first)?.[1]
+    expect(cursor).toBeDefined()
+    const second = await invokeTool(agentId, 'task_read', { cursor })
+    expect(second).not.toContain('Continue with')
+    const listed = `${first}\n${second}`.matchAll(/\] (task-\d+) \(/gu)
+    expect(Array.from(listed, (match) => match[1])).toEqual(slugs.toReversed())
+    expect((await tasks.listTaskProgress(db, agentId))[0]).not.toHaveProperty('body')
+    expect((await tasks.readTaskProgress(db, agentId, 'task-01'))?.body).toBe('Private notes')
+  })
+
+  it('preserves full task notes when JSON escaping exceeds the default tool budget', async () => {
+    const agentId = await newAgentId()
+    const body = '\u0001'.repeat(16_000)
+    await tasks.writeTaskProgress(db, context(), {
+      agentId,
+      slug: 'resume',
+      title: 'Resume',
+      summary: 'Paused',
+      status: 'blocked',
+      body,
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const task = JSON.parse(await invokeTool(agentId, 'task_read', { slug: 'resume' }))
+    expect(task.body).toBe(body)
+  })
+
+  it('preserves all ten selected records when memory_list exceeds the default tool budget', async () => {
+    const agentId = await newAgentId()
+    const content = '大'.repeat(1999)
+    for (let i = 0; i < 10; i++)
+      await write({
+        scope: `agent:${agentId}`,
+        sourceAgentId: agentId,
+        kind: 'fact',
+        content: content + String(i),
+      })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    const result = JSON.parse(await invokeTool(agentId, 'memory_list', {}))
+    expect(result.memories).toHaveLength(10)
+    expect(result.memories[0].content).toContain(content)
+  })
+
   it('reports found records, empty history, and unknown skills to the model', async () => {
     const agentId = await newAgentId()
     await write({

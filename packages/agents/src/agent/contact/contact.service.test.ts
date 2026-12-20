@@ -5,8 +5,13 @@ import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { holdStatus, newAgentId, management, updateSettings } from '../../testing/management.ts'
-import { rejectionInObject, useMockModel, waitForAnswer as wait } from '../../testing/rpc.ts'
-import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
+import {
+  invokeTool,
+  rejectionInObject,
+  useMockModel,
+  waitForAnswer as wait,
+} from '../../testing/rpc.ts'
+import { requestBody, textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
 import { withHarness } from '../../testing/harness.ts'
 import { contactOrigin, MAX_CONTACT_HOPS, reserveToolContact } from './contact.service.ts'
 import { Agent } from '../agent.ts'
@@ -141,6 +146,73 @@ function contactBudgetTimers() {
 const CONTACT_LIVENESS_MS = 2_000
 
 describe('model contacts', () => {
+  it('delivers one copy of a long Unicode reply and returns it again through contact_result', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId()
+    const text = 'first-' + '🌱'.repeat(16_380) + '-last'
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'contact_agent',
+          arguments: { target: receiver, message: 'Send the report' },
+        }),
+      )
+      .mockImplementationOnce(async () => textResponse(text))
+    await exports.default.sendMessage(sender, {
+      requestId: 'report',
+      content: 'Ask the other agent.',
+    })
+    await waitForAnswer(sender, 'report')
+    const output = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1) ?? ''
+    const row = await runInDurableObject(
+      env.AGENTS.getByName(sender),
+      (_, state) => listAllContactRequests(state.storage.sql)[0],
+    )
+    if (!row) throw new Error('Missing contact')
+    for (const result of [
+      output,
+      await invokeTool(sender, 'contact_result', { contact_id: row.id }),
+    ]) {
+      expect(result.split('first-')).toHaveLength(2)
+      expect(JSON.parse(result)).toMatchObject({
+        status: 'answered',
+        result: { text, truncated: false },
+      })
+    }
+  })
+
+  it('preserves contact metadata when escaped text exceeds the tool budget without shortening the retained reply', async () => {
+    const sender = await enabled()
+    const row = await outbox(sender, await newAgentId())
+    const text = 'first-' + '\u0000'.repeat(40_000) + '-last'
+    await runInDurableObject(env.AGENTS.getByName(sender), async (_, state) => {
+      settleContact(
+        await openLocalDb(state.storage),
+        row.id,
+        {
+          outcome: 'succeeded',
+          text,
+          truncated: false,
+          artifactIds: ['report'],
+        },
+        Date.now(),
+        false,
+      )
+    })
+    const result = await invokeTool(sender, 'contact_result', { contact_id: row.id })
+    expect(JSON.parse(result)).toMatchObject({
+      contactId: row.id,
+      status: 'answered',
+      truncated: true,
+      result: {
+        text: expect.stringMatching(/^first-.*-last$/su),
+        truncated: true,
+        artifactIds: ['report'],
+      },
+    })
+    expect((await outbound(sender, row.id))?.result?.text).toBe(text)
+  })
+
   it.each(['uuid', 'slug', 'prefix'])(
     'a model contacts by %s and incorporates the correlated reply',
     async (address) => {
@@ -1022,6 +1094,22 @@ describe('durable contact recovery', () => {
     await evictDurableObject(env.AGENTS.getByName(receiver))
     await wake(sender)
     expect((await outbound(sender, row.id))?.result?.text).toBe('Hello from Kodama')
+  })
+
+  it('routes agent discovery by tool name even with extra model arguments', async () => {
+    const sender = await enabled()
+    const receiver = await newAgentId(uuidv7(Date.now() + 1))
+    await updateSettings(receiver, { labels: ['dispatch-test'] })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'discover_agents',
+        arguments: { label: 'dispatch-test', cursor: sender, operation: 'list' },
+      }),
+    )
+    await exports.default.sendMessage(sender, { requestId: 'discover', content: 'Find agents' })
+    await waitForAnswer(sender, 'discover')
+    const output = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
+    expect(JSON.parse(output ?? '')).toMatchObject({ agents: [{ agentId: receiver }] })
   })
 
   it('serves list, status, result and discovery through opt-in model tools after eviction', async () => {

@@ -3,6 +3,7 @@ import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
 import type { Schedule } from '../agent/scheduling/schedule-spec.ts'
+import { LARGE_TOOL_OUTPUT_BYTES } from '../lib/tool-output.ts'
 
 import type { SessionMode } from '../protocol.ts'
 
@@ -66,6 +67,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
   return [
     defineTool({
       name: 'schedule_task',
+      outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
         'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Only an owner run may create recurring schedules. Each reservation stops after 100 executions or at end_at, whichever comes first. Updates and resumes do not replenish the budget. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called.',
       replay: 'safe',
@@ -77,10 +79,11 @@ export function createScheduleTools(execute?: ScheduleTools) {
         },
         { open: true },
       ),
-      execute: (args, api, context) => run({ operation: 'create', ...args }, api, context),
+      execute: (args, api, context) => run({ ...args, operation: 'create' }, api, context),
     }),
     defineTool({
       name: 'list_scheduled_tasks',
+      outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
         "List this agent's reservations, next nominal times and retained execution receipts. submitted means accepted, not successful. Pass nextCursor to continue.",
       replay: 'safe',
@@ -91,10 +94,11 @@ export function createScheduleTools(execute?: ScheduleTools) {
         },
         { open: true },
       ),
-      execute: (args, api, context) => run({ operation: 'list', ...args }, api, context),
+      execute: (args, api, context) => run({ ...args, operation: 'list' }, api, context),
     }),
     defineTool({
       name: 'update_scheduled_task',
+      outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
         "Pause, resume, or revise the instruction, schedule, or session_mode of this agent's reservation. An owner-only run may update any reservation. A scheduled-only run may update only one-time follow-ups and cannot make them recurring.",
       replay: 'unsafe',
@@ -108,7 +112,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
         },
         { open: true },
       ),
-      execute: (args, api, context) => run({ operation: 'update', ...args }, api, context),
+      execute: (args, api, context) => run({ ...args, operation: 'update' }, api, context),
     }),
     defineTool({
       name: 'cancel_scheduled_task',
@@ -116,7 +120,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
         "Stop future executions of this agent's reservation. A claimed or admitted current execution may still finish; this never cancels the conversation. An owner-only run may cancel any reservation. A scheduled-only run may cancel only one-time follow-ups.",
       replay: 'safe',
       parameters: obj({ task_id: str({ minLength: 1, maxLength: 100 }) }, { open: true }),
-      execute: (args, api, context) => run({ operation: 'cancel', ...args }, api, context),
+      execute: (args, api, context) => run({ ...args, operation: 'cancel' }, api, context),
     }),
   ]
 }

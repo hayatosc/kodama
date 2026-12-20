@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
+  expectCreateAgentDecision,
   fakeControl,
   userPillCount,
   waitIdle,
@@ -216,7 +217,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
   test('Approval already-decided invariants (two pages, bounded exploratory)', async () => {
     test.setTimeout(600_000)
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
-    const transcript = page.locator('[data-slot="transcript"]')
     const cardA = page.locator('[data-slot="approval-request"]').filter({ hasText: RACE_SLUG })
     const approveA = cardA.getByRole('button', { name: '承認', exact: true })
     const denyA = cardA.getByRole('button', { name: '拒否', exact: true })
@@ -246,10 +246,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(agentsRegion).toBeVisible()
       await expect(agentsTable).toBeVisible()
     }
-    const approvalEchoCount = async (): Promise<number> =>
-      ((await transcript.textContent()) ?? '').split(
-        'fake-answer[[Event source=approval (create_agent)]',
-      ).length - 1
     const alreadyDecidedCount = async (target: Page): Promise<number> => {
       let total = 0
       for (const text of ALREADY_DECIDED_TOASTS) {
@@ -301,7 +297,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .toBeGreaterThanOrEqual(1)
       await expect(cardB.first()).toBeVisible()
       await expect(denyB.first()).toBeEnabled()
-      const approvalEchoesBefore = await approvalEchoCount()
       await approveA.click()
       let secondDecisionAttempted = false
       try {
@@ -329,13 +324,8 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       expect(maxToastsSeen).toBeLessThanOrEqual(1)
       await expect.poll(async () => cardA.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
       await expect.poll(async () => cardB.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
-      await expect
-        .poll(async () => (await approvalEchoCount()) - approvalEchoesBefore, {
-          timeout: 60_000,
-          intervals: [250],
-        })
-        .toBe(1)
-      await waitIdle(page)
+      await expectCreateAgentDecision(page, RACE_MESSAGE)
+      await expectCreateAgentDecision(bPage, RACE_MESSAGE)
       await expect(composer).toBeEnabled()
       expect(await userPillCount(page, RACE_SLUG)).toBe(1)
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
@@ -417,6 +407,4 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     }
     expect(cleaned).toBe(true)
   })
-
-  test.fixme('Approval real expiry (blocked: 24h TTL)', async () => {})
 })

@@ -134,7 +134,13 @@ import {
   mcpCredentialNotice,
 } from '../mcp/registration/notifications.service.ts'
 import { mcpRegistrationNotice } from '../mcp/registration/chat.service.ts'
-import { listNotifications, readNotification, recordNotification } from './notifications.service.ts'
+import {
+  listNotifications,
+  markAllNotificationsRead,
+  readNotification,
+  recordNotification,
+  unreadNotificationCount,
+} from './notifications.service.ts'
 import type { LocalDb } from './local-db/local.ts'
 import {
   parseAgentId,
@@ -535,8 +541,7 @@ export class Agent extends DurableObject<AgentEnv> {
           (operation) => this.#serial(operation),
           (source) => this.#prepareInbox(source),
           (draft, actorKind, options) => this.admit(draft, actorKind, options),
-          (id) =>
-            archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
+          (id) => this.#archivedEntry(id),
         ))().finally(() => {
         this.#inboxDispatch = undefined
       })
@@ -617,6 +622,10 @@ export class Agent extends DurableObject<AgentEnv> {
     return true
   }
 
+  #archivedEntry(id: number) {
+    return archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id)
+  }
+
   #agentId(): string {
     const name = this.ctx.id.name
     if (name === undefined) throw new Error('Agents are addressed by name')
@@ -677,8 +686,7 @@ export class Agent extends DurableObject<AgentEnv> {
       current,
       managementDb(this.env.MANAGEMENT_DB),
       (sender) => this.#contacts.isReceivingFrom(sender),
-      (id) =>
-        archivedEntryById(memoryDb(this.env.MEMORY_DB), this.env.ARCHIVE, this.#agentId(), id),
+      (id) => this.#archivedEntry(id),
     )
     if (
       this.#admissions ||
@@ -980,7 +988,7 @@ export class Agent extends DurableObject<AgentEnv> {
               },
             }
           : {
-              entry: { kind: 'kodama.operator-message' },
+              entry: { kind: 'kodama.operator-message', data: { requestId: message.requestId } },
             }),
       },
       origin ? 'agent' : 'user',
@@ -1004,8 +1012,11 @@ export class Agent extends DurableObject<AgentEnv> {
   protected async onSend(request: SendMessageRequest): Promise<ReadableStream<Uint8Array>> {
     const message = parseMessage(request)
     using _admission = this.#holdAdmission()
-    return await sendEvents(await this.#harness, message.requestId, () =>
-      this.onSendMessage(message),
+    return await sendEvents(
+      await this.#harness,
+      message.requestId,
+      () => this.onSendMessage(message),
+      (id) => this.#archivedEntry(id),
     )
   }
 
@@ -1361,6 +1372,14 @@ export class Agent extends DurableObject<AgentEnv> {
       content: `[Host MCP status event; not owner authorization.] ${notice.summary}`,
       entry: { kind: 'kodama.mcp-notice', data: { requestId } },
     })
+  }
+
+  async unreadNotificationCount(): Promise<number> {
+    return unreadNotificationCount(await this.#local, Date.now())
+  }
+
+  async markAllNotificationsRead(): Promise<void> {
+    markAllNotificationsRead(await this.#local, Date.now())
   }
 
   async readNotification(request: NotificationRead): Promise<boolean> {

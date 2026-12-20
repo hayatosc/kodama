@@ -57,7 +57,6 @@ test.describe
         await transcriptText(),
         'fake-answer[[e2e:remember] [instruction] Prefer tabs CUR84TOKEN',
       )
-      const resultsBefore = countInTranscript(await transcriptText(), '結果')
       await composer.fill(MESSAGE)
       await composer.press('Enter')
       await expect
@@ -76,36 +75,20 @@ test.describe
           { timeout: 60_000, intervals: [250] },
         )
         .toBe(1)
-      await expect
-        .poll(async () => countInTranscript(await transcriptText(), '結果') - resultsBefore, {
-          timeout: 60_000,
-          intervals: [250],
-        })
-        .toBeGreaterThanOrEqual(1)
       await waitIdle(page)
       expect(await userPillCount(page, TOKEN)).toBe(pillsBefore + 1)
       await expect(page.locator('[data-slot="approval-request"]')).toHaveCount(0)
-      const rememberRow = transcript.locator('details').filter({ hasText: 'remember' }).last()
-      await expect(rememberRow).toBeVisible()
-      await expect(rememberRow.locator('summary').first()).toContainText('accepted (job')
-      await rememberRow.locator('summary').first().click()
-      await expect(rememberRow.getByText('結果', { exact: true }).first()).toBeVisible()
-      await expect
-        .poll(
-          async () => {
-            const text = ((await rememberRow.textContent().catch(() => '')) ?? '').replace(
-              /\s+/g,
-              ' ',
-            )
-            const at = text.lastIndexOf('結果')
-            if (at < 0) return ''
-            let rest = text.slice(at + '結果'.length).trim()
-            if (rest.startsWith('コピー')) rest = rest.slice('コピー'.length).trim()
-            return rest
-          },
-          { timeout: 30_000, intervals: [250] },
-        )
-        .toMatch(/^accepted \(job /)
+      const rememberRow = transcript.locator('[data-slot="tool-call"]').filter({ hasText: TOKEN })
+      await expect(rememberRow).toHaveCount(1)
+      const summary = rememberRow.locator('summary')
+      await expect(summary).toContainText('remember')
+      await expect(summary).toContainText('記憶の保存依頼を受け付けました')
+      await summary.click()
+      await expect(rememberRow.getByText('結果', { exact: true })).toBeVisible()
+      await expect(
+        rememberRow.getByText('記憶の保存依頼を受け付けました', { exact: true }),
+      ).toBeVisible()
+      await expect(rememberRow).not.toContainText('jobId')
       await expect(rememberRow.getByText('失敗')).toHaveCount(0)
       await expect
         .poll(

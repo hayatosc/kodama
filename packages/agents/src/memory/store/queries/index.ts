@@ -56,8 +56,7 @@ import listResegmentRecords from './list_resegment_records.sql'
 import listScopeRevisions from './list_scope_revisions.sql'
 import listSkills from './list_skills.sql'
 import listStaleSkills from './list_stale_skills.sql'
-import listTaskProgressActive from './list_task_progress_active.sql'
-import listTaskProgressAll from './list_task_progress_all.sql'
+import listTaskProgress from './list_task_progress.sql'
 import listVisibleSkills from './list_visible_skills.sql'
 import listVisibleTasks from './list_visible_tasks.sql'
 import updateArchiveTaskProgress from './update_archive_task_progress.sql'
@@ -132,8 +131,7 @@ export const queries = {
   listScopeRevisions,
   listSkills,
   listStaleSkills,
-  listTaskProgressActive,
-  listTaskProgressAll,
+  listTaskProgress,
   listVisibleSkills,
   listVisibleTasks,
   updateArchiveTaskProgress,

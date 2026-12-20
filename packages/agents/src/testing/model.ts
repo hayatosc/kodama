@@ -1,5 +1,6 @@
 import type { Models } from '@earendil-works/pi-ai'
 import { vi } from 'vite-plus/test'
+import { isRecord } from '../lib/record.ts'
 
 export function retireModel(models: Models, provider: string, modelId: string): void {
   const lookup = models.getModel.bind(models)
@@ -94,6 +95,17 @@ export function requestBody(init: RequestInit | undefined): string {
 
 export function toolResults(body: string): number {
   return body.split('"function_call_output"').length - 1
+}
+
+export function toolOutputs(body: string): string[] {
+  const parsed: unknown = JSON.parse(body)
+  if (!isRecord(parsed) || !Array.isArray(parsed.input)) return []
+  const texts: string[] = []
+  for (const item of parsed.input) {
+    if (!isRecord(item) || item.type !== 'function_call_output' || !('output' in item)) continue
+    texts.push(typeof item.output === 'string' ? item.output : JSON.stringify(item.output))
+  }
+  return texts
 }
 
 export function isSummaryRequest(body: string): boolean {

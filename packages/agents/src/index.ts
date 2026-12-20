@@ -680,6 +680,14 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     }
   }
 
+  async unreadNotificationCount(agentId: string): Promise<number> {
+    return (await this.#agent(agentId, 'read')).unreadNotificationCount()
+  }
+
+  async markAllNotificationsRead(agentId: string): Promise<void> {
+    return (await this.#agent(agentId, 'read')).markAllNotificationsRead()
+  }
+
   async readNotification(agentId: string, request: NotificationRead): Promise<boolean> {
     const input = parseInput(NotificationReadSchema, request)
     return (await this.#agent(agentId, 'read')).readNotification(input)

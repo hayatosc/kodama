@@ -1,6 +1,6 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { EXTENSION_RETENTION_MS } from '../contracts.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import {
@@ -16,6 +16,7 @@ import {
   dispatchDueOutbox,
   enqueueOutboxNotification,
   listNotifications,
+  markAllNotificationsRead,
   nextNotificationExpiry,
   nextOutboxWake,
   OUTBOX_PACING_WINDOW_MS,
@@ -23,6 +24,7 @@ import {
   recentOutboxSummaries,
   recordNotification,
   retainNotifications,
+  unreadNotificationCount,
 } from './notifications.service.ts'
 
 const notice = {
@@ -38,6 +40,35 @@ function completion() {
 }
 
 describe('inbox operations', () => {
+  it('counts and acknowledges only live dispatched notices in one query each across pages', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
+      const db = await openLocalDb(state.storage)
+      const now = EXTENSION_RETENTION_MS + 1000
+      recordNotification(db, { ...completion(), sourceId: 'expired' }, 1000)
+      for (const deliveryState of ['pending', 'suppressed'] as const)
+        recordNotification(
+          db,
+          { ...completion(), source: 'outbox', sourceId: deliveryState, deliveryState },
+          now,
+        )
+      for (let i = 0; i < 112; i++)
+        recordNotification(db, { ...completion(), sourceId: String(i) }, now - 1)
+      expect(readNotification(db, 4, now - 1)).toBe(true)
+
+      using exec = vi.spyOn(db.sql, 'exec')
+      expect(unreadNotificationCount(db, now)).toBe(111)
+      markAllNotificationsRead(db, now + 1)
+      expect(exec).toHaveBeenCalledTimes(2)
+      expect(unreadNotificationCount(db, now + 2)).toBe(0)
+      markAllNotificationsRead(db, now + 2)
+      const rows = listAllNotifications(db.sql)
+      expect(rows.slice(0, 4).map((row) => row.readAt)).toEqual([null, null, null, now - 1])
+      expect(rows.slice(4).every((row) => row.readAt === now + 1)).toBe(true)
+      recordNotification(db, { ...completion(), sourceId: 'later' }, now + 3)
+      expect(unreadNotificationCount(db, now + 4)).toBe(1)
+    })
+  })
+
   it('paginates descending by exclusive sequence despite concurrent inserts and read changes', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
       const db = await openLocalDb(state.storage)
@@ -69,12 +100,13 @@ describe('inbox operations', () => {
   it('bounds pages, explicitly describes missing or expired results, and retains results on read', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_instance, state) => {
       const db = await openLocalDb(state.storage)
+      const targetAgentId = uuidv7()
       insertContactRequestRaw(db.sql, {
         id: 'contact-1',
         sourceTask: 'task',
         sourceEntry: 1,
         arguments: '{}',
-        targetAgentId: uuidv7(),
+        targetAgentId,
         requestId: 'request',
         content: 'Work',
         hop: 1,
@@ -91,7 +123,10 @@ describe('inbox operations', () => {
         expiresAt: 1500,
       })
       recordNotification(db, completion(), 1000)
-      expect(listNotifications(db, {}, 1200).notifications[0]?.referenceState).toBe('available')
+      expect(listNotifications(db, {}, 1200).notifications[0]).toMatchObject({
+        referenceState: 'available',
+        targetAgentId,
+      })
       expect(readNotification(db, 1, 1250)).toBe(true)
       expect(contactRequest(db, 'contact-1')?.result?.text).toBe('Answer')
       expect(listNotifications(db, {}, 1500).notifications[0]?.referenceState).toBe('expired')

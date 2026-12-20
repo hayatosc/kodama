@@ -148,7 +148,7 @@ function notification(
 
 export const activity: ActivityItem[] = [
   { id: 'run', at: iso(minutesAgo(30)), source: 'run', summary: 'まとめを作成中', active: true },
-  ...notifications.map(activityOf),
+  ...notifications.map((notification) => activityOf(notification)),
 ]
 
 export const tasks: ScheduledTaskView[] = [

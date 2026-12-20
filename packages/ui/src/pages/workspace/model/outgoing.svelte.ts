@@ -1,11 +1,10 @@
 import * as v from 'valibot'
 import { UNLABELED_QUEUE_TEXT } from './live.svelte.js'
-import { reconcileRestored, settleSends, type OptimisticSend } from './transcript.js'
+import { reconcileRestored, settleSends, type OptimisticSend, type UserItem } from './transcript.js'
 import type { QueuedMessage } from '#features/compose-message/index.js'
 
 const STORAGE_KEY = 'kodama.outgoing'
 
-type UserItem = { kind: string; key: string; text?: string }
 type QueueRow = { submissionId: number }
 
 export function localQueueId(requestId: string): number {

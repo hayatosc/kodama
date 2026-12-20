@@ -39,15 +39,7 @@
     registryReads,
   } from '../model/settings-reads.js'
   import { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
-  import AgentDetail from './AgentDetail.svelte'
-  import AgentsPanel from './AgentsPanel.svelte'
-  import AuditPanel from './AuditPanel.svelte'
-  import ConsistencyPanel from './ConsistencyPanel.svelte'
-  import CredentialsPanel from './CredentialsPanel.svelte'
-  import McpPanel from './McpPanel.svelte'
-  import McpServerDetail from './McpServerDetail.svelte'
-  import ProviderDetail from './ProviderDetail.svelte'
-  import UsagePanel from './UsagePanel.svelte'
+  import ReadFailed from './ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
@@ -69,6 +61,7 @@
   const configDraft = createConfigDrafts()
   const session = createSubscriptionLogin()
   const registrationId = createRegistrationIds()
+  let panelAttempt = $state(0)
   let settingsWrites = $state(0)
   function agentChanged(id: string): Promise<void> {
     settingsWrites++
@@ -293,55 +286,69 @@
       </header>
       <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
         {#if place}
-          {#if agentId}
-            {#key agentId}
-              <AgentDetail
-                {agentId}
-                {configDraft}
-                onconfigsettled={configSettled}
-                onchanged={agentChanged}
+          {#key panelAttempt}
+            {#await import('./panels.js')}
+              <p role="status" class="text-sm text-muted-foreground">読み込み中…</p>
+            {:then panels}
+              {#if agentId}
+                {#key agentId}
+                  <panels.AgentDetail
+                    {agentId}
+                    {configDraft}
+                    onconfigsettled={configSettled}
+                    onchanged={agentChanged}
+                  />
+                {/key}
+              {:else if section === 'agents'}
+                <panels.AgentsPanel
+                  onchanged={agentChanged}
+                  onopen={(id) => show({ section: 'agents', agentId: id })}
+                />
+              {:else if providerId && open}
+                {#key providerId}
+                  <panels.ProviderDetail
+                    provider={providerId}
+                    {session}
+                    {registrationId}
+                    onsettled={credentialSettled}
+                  />
+                {/key}
+              {:else if section === 'credentials' && open}
+                <panels.CredentialsPanel
+                  {registrationId}
+                  onsettled={credentialSettled}
+                  onopen={(id) => show({ section: 'credentials', provider: id })}
+                />
+              {:else if serverId && open}
+                {#key serverId}
+                  <panels.McpServerDetail
+                    {serverId}
+                    onchanged={mcpSettled}
+                    ondeleted={() => show({ section: 'mcp' })}
+                  />
+                {/key}
+              {:else if section === 'mcp' && open}
+                <panels.McpPanel
+                  onchanged={mcpSettled}
+                  onopen={(id) => show({ section: 'mcp', serverId: id })}
+                />
+              {:else if section === 'usage'}
+                <panels.UsagePanel visible={open} />
+              {:else if section === 'audit'}
+                <panels.AuditPanel
+                  visibleRevision={open ? workspaceSaves + settingsWrites : undefined}
+                />
+              {:else if section === 'consistency'}
+                <panels.ConsistencyPanel onsettled={consistencySettled} />
+              {/if}
+            {:catch error}
+              <ReadFailed
+                title="設定画面を読み込めませんでした"
+                {error}
+                onretry={() => panelAttempt++}
               />
-            {/key}
-          {:else if section === 'agents'}
-            <AgentsPanel
-              onchanged={agentChanged}
-              onopen={(id) => show({ section: 'agents', agentId: id })}
-            />
-          {:else if providerId && open}
-            {#key providerId}
-              <ProviderDetail
-                provider={providerId}
-                {session}
-                {registrationId}
-                onsettled={credentialSettled}
-              />
-            {/key}
-          {:else if section === 'credentials' && open}
-            <CredentialsPanel
-              {registrationId}
-              onsettled={credentialSettled}
-              onopen={(id) => show({ section: 'credentials', provider: id })}
-            />
-          {:else if serverId && open}
-            {#key serverId}
-              <McpServerDetail
-                {serverId}
-                onchanged={mcpSettled}
-                ondeleted={() => show({ section: 'mcp' })}
-              />
-            {/key}
-          {:else if section === 'mcp' && open}
-            <McpPanel
-              onchanged={mcpSettled}
-              onopen={(id) => show({ section: 'mcp', serverId: id })}
-            />
-          {:else if section === 'usage'}
-            <UsagePanel visible={open} />
-          {:else if section === 'audit'}
-            <AuditPanel visibleRevision={open ? workspaceSaves + settingsWrites : undefined} />
-          {:else if section === 'consistency'}
-            <ConsistencyPanel onsettled={consistencySettled} />
-          {/if}
+            {/await}
+          {/key}
         {/if}
       </div>
     </section>

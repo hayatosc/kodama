@@ -8,35 +8,22 @@ import { readExtractionEntries } from '../../../memory/extraction/entries.ts'
 export function extractionTools(deps: MemoryJobDeps): ToolRegistration[] {
   const readEntries = defineTool({
     name: 'read_entries',
-    description: 'Read the source agent entries of an extract job, oldest first.',
+    description:
+      'Read an extract job oldest first. Follow the returned after and offset values. Only fully read entries can be cited or checkpointed.',
     parameters: obj(
       {
         after: opt(int({ minimum: 0, description: 'Read entries after this ID' })),
+        offset: opt(
+          int({ minimum: 0, description: 'Continuation offset from the previous read.' }),
+        ),
         limit: opt(int({ minimum: 1, maximum: 200 })),
       },
       { open: true },
     ),
     replay: 'safe',
-    execute: async ({ after, limit }) => {
-      const page = await readExtractionEntries(deps, after, limit)
-      const lines = page.entries.map((entry) => `#${entry.id} ${entry.role}: ${entry.text}`)
-      if (page.memories.length) {
-        lines.push('Active memories citing this page (for comparison, not new evidence):')
-        for (const memory of page.memories) {
-          lines.push(
-            `- id=${memory.id} revision=${memory.revision} kind=${memory.kind} entries=${memory.firstEntry}-${memory.lastEntry}: ${memory.content}`,
-          )
-        }
-      }
-      if (page.moreMemories) {
-        lines.push(
-          'More active memories cite this page. Use memory_search to compare omitted claims before writing.',
-        )
-      }
-      lines.push(
-        page.end ? `(end of entries, through #${page.through})` : `(more after #${page.through})`,
-      )
-      return text(lines.join('\n'))
+    execute: async ({ after, limit, offset }) => {
+      const page = await readExtractionEntries(deps, after, limit, offset)
+      return text(page.text)
     },
   })
   const finishExtraction = writingTool(deps, {

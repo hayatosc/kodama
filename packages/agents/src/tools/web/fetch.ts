@@ -1,10 +1,11 @@
 import { int, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import { deadline as timed } from '../../lib/deadline.ts'
+import { LARGE_TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
 import { decodeDocument, extractHtml } from './extract.ts'
 import type { WebCall } from './search.ts'
 import { readBody } from './stream.ts'
-import { limitText, normalizeUrl, publicLinks, urlsInText } from './url.ts'
+import { boundedText, normalizeUrl, publicLinks, urlsInText } from './url.ts'
 
 export function createWebFetchTool(call?: WebCall) {
   return defineTool({
@@ -19,6 +20,7 @@ export function createWebFetchTool(call?: WebCall) {
       { open: true },
     ),
     replay: 'unsafe',
+    outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
     execute: async ({ url, max_chars }, _api, context) => {
       if (!call) throw new Error('web_unavailable')
       return {
@@ -87,14 +89,13 @@ export async function fetchPage(
         ? await extractHtml(decoded, maximum, deadline)
         : {
             title: '',
-            text: limitText(decoded, maximum),
-            truncated: Array.from(decoded).length > maximum,
+            ...boundedText(decoded, maximum),
             hrefs: undefined,
           }
     deadline.throwIfAborted()
     return {
       ...result,
-      links: hrefs ? publicLinks(hrefs, url) : urlsInText(result.text),
+      links: hrefs ? publicLinks(hrefs, url) : urlsInText(decoded, result.text.length),
       requestedUrl,
       finalUrl: url,
       fetchedAt: new Date().toISOString(),

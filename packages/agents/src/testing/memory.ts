@@ -21,6 +21,7 @@ import {
   requestBody,
   textResponse,
   toolCallResponse,
+  toolOutputs,
   toolResults,
 } from './model.ts'
 import type { ToolCall } from './model.ts'
@@ -115,22 +116,6 @@ export function renderedAlwaysLoaded(agentId: string, spaces: string[]): Promise
     await refreshAlwaysLoaded(memory)
     return storedMemoryText(memory)
   })
-}
-
-function toolOutputs(body: string): string[] {
-  const parsed: unknown = JSON.parse(body)
-  if (typeof parsed !== 'object' || parsed === null || !('input' in parsed)) return []
-  const input: unknown = parsed.input
-  if (!Array.isArray(input)) return []
-  const texts: string[] = []
-  for (const item of input) {
-    if (typeof item !== 'object' || item === null) continue
-    if (!('type' in item) || item.type !== 'function_call_output' || !('output' in item)) continue
-    const output: unknown = item.output
-    if (typeof output === 'string') texts.push(output)
-    else texts.push(JSON.stringify(output))
-  }
-  return texts
 }
 
 export async function runScriptedJob(job: MemoryJob, calls: readonly ToolCall[]) {

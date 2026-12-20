@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
+  expectCreateAgentDecision,
   fakeControl,
   userPillCount,
   waitIdle,
@@ -40,7 +41,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
   test('Second-agent delete: 7-day wording, 削除待ち row, deleting detail', async () => {
     test.setTimeout(600_000)
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
-    const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav.getByRole('link').filter({ hasText: DISPLAY_NAME })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
@@ -73,10 +73,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(agentsRegion).toBeVisible()
       await expect(agentsTable).toBeVisible()
     }
-    const approvalEchoCount = async (): Promise<number> =>
-      ((await transcript.textContent()) ?? '').split(
-        'fake-answer[[Event source=approval (create_agent)]',
-      ).length - 1
     const activeElementText = async (): Promise<string> =>
       page.evaluate(() => {
         const el = document.activeElement
@@ -148,16 +144,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect(card.locator('pre')).toContainText('"slug": "probe62"')
       await expect(approveButton).toBeEnabled()
       await expect(denyButton).toBeEnabled()
-      const approvalEchoesBefore = await approvalEchoCount()
       await approveButton.click()
       await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
-      await expect
-        .poll(async () => (await approvalEchoCount()) - approvalEchoesBefore, {
-          timeout: 60_000,
-          intervals: [250],
-        })
-        .toBe(1)
-      await waitIdle(page)
+      await expectCreateAgentDecision(page, MESSAGE)
       await expect(composer).toBeEnabled()
       await expect
         .poll(async () => probeSidebarButton.count(), { timeout: 60_000, intervals: [250] })

@@ -17,9 +17,9 @@ import {
   newAgentId,
   updateSettings,
 } from '../../testing/management.ts'
-import { textResponse, toolCallResponse } from '../../testing/model.ts'
+import { textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
-import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
+import { useMockModel, waitForAnswer, waitForAssistantText } from '../../testing/rpc.ts'
 import * as refresh from '../authorization/refresh.service.ts'
 import * as catalog from '../registration/catalog.service.ts'
 import { disconnectMcp } from '../authorization/refresh.service.ts'
@@ -312,6 +312,83 @@ it('archives raw MCP results separately from the model-visible resource text', a
   ).toContainEqual(expect.objectContaining({ role: 'mcp', name: 'read', result }))
 })
 
+it.each(['text', 'structured'] as const)(
+  'previews both ends of oversized %s MCP results without splitting Unicode characters',
+  async (format) => {
+    const text = 'start' + '🌲'.repeat(33_000) + 'finish'
+    const test = await fixture(
+      false,
+      1,
+      format === 'text'
+        ? { content: [{ type: 'text', text }] }
+        : { content: [], structuredContent: { details: text } },
+    )
+    await exports.default.sendMessage(test.agentId, { requestId: 'long', content: 'Read' })
+    await waitForAnswer(test.agentId, 'long')
+    const result = toolOutputs(test.observedOutput()).at(-1) ?? ''
+    expect(JSON.parse(result)).toMatchObject({ type: 'untrusted_external_data', truncated: true })
+    expect(result).toContain('start')
+    expect(result).toContain('finish')
+    expect(result).not.toContain('�')
+    expect(new TextEncoder().encode(result).byteLength).toBeLessThanOrEqual(128_000)
+  },
+)
+
+it.each([
+  { stage: 'initialize', remoteFailure: false },
+  { stage: 'tools/call', remoteFailure: false },
+  { stage: 'tools/call', remoteFailure: true },
+])(
+  'preserves a one-shot approval when the MCP bearer expires before $stage and consumes it at dispatch (remote failure: $remoteFailure)',
+  async ({ stage, remoteFailure }) => {
+    const test = await fixture(remoteFailure, 1)
+    const id = test.agentId
+    const name = test.tool.modelName
+    await updateSettings(id, { toolPolicy: { [name]: 'ask' } })
+    await exports.default.sendMessage(id, { requestId: 'read', content: 'Read the file.' })
+    await waitForAnswer(id, 'read')
+    const [pending] = await exports.default.deferredCalls(id)
+    if (!pending) throw new Error('Missing read approval')
+    const authorize = refresh.authorizeMcp
+    let requests = 0
+    using authorization = vi.spyOn(refresh, 'authorizeMcp').mockImplementation(async (...args) => {
+      const token = await authorize(...args)
+      if (args[6] === 'request' && ++requests === (stage === 'initialize' ? 1 : 3))
+        return { ...token, expiresAt: Date.now() - 1 }
+      return token
+    })
+    const call = async () => toolCallResponse({ name, arguments: {} })
+    vi.mocked(fetch).mockImplementationOnce(call)
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+      scope: 'once',
+    })
+    await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
+      await setAlarm(state.storage, 'inbox', Date.now() - 1)
+      await instance.alarm()
+    })
+    await waitForAssistantText(id, 'Finished')
+    expect(authorization).toHaveBeenCalled()
+    expect(test.observedOutput()).toContain('mcp_unavailable')
+    expect(test.remoteCalls()).toBe(0)
+    expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'approved' }])
+    vi.mocked(fetch).mockImplementationOnce(call)
+    await exports.default.sendMessage(id, { requestId: 'retry-read', content: 'Retry the read.' })
+    await waitForAnswer(id, 'retry-read')
+    expect(test.remoteCalls()).toBe(1)
+    expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'consumed' }])
+    vi.mocked(fetch).mockImplementationOnce(call)
+    await exports.default.sendMessage(id, { requestId: 'again-read', content: 'Read again.' })
+    await waitForAnswer(id, 'again-read')
+    expect(test.remoteCalls()).toBe(1)
+    expect((await exports.default.deferredCalls(id)).map((row) => row.state).sort()).toEqual([
+      'consumed',
+      'pending',
+    ])
+  },
+)
+
 it.each(['POST', 'DELETE'])(
   'does not dispatch a bearer expiring during the final %s selection guard',
   async (method) => {
@@ -376,18 +453,28 @@ it('reports remote tool errors as failed while keeping the result for the model'
   expect(report.submissions[0]?.failureSeqs).toContain(step?.seq)
 })
 
-it('keeps a preview when only structured output exceeds the model limit', async () => {
+it('keeps the text and a bounded preview when structured output exceeds the model limit', async () => {
   const test = await fixture(false, 1, {
-    content: [],
-    structuredContent: { value: 'preview-start' + 'a'.repeat(130_000) + 'preview-end' },
+    content: [{ type: 'text', text: 'File summary' }],
+    structuredContent: {
+      value:
+        'preview-start' +
+        'a'.repeat(65_000) +
+        'omitted-middle' +
+        'b'.repeat(65_000) +
+        'preview-end',
+    },
   })
   await exports.default.sendMessage(test.agentId, {
     requestId: 'long-result',
     content: 'Read data',
   })
   await waitForAnswer(test.agentId, 'long-result')
-  expect(test.observedOutput()).toContain('preview-start')
-  expect(test.observedOutput()).not.toContain('preview-end')
+  const output = toolOutputs(test.observedOutput()).at(-1) ?? ''
+  expect(JSON.parse(output)).toMatchObject({ data: { text: ['File summary'] }, truncated: true })
+  expect(output).toContain('preview-start')
+  expect(output).toContain('preview-end')
+  expect(output).not.toContain('omitted-middle')
 })
 
 it.each([{ readOnlyHint: false }, { readOnlyHint: true, destructiveHint: true }])(

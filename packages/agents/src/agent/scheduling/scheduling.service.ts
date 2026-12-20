@@ -36,6 +36,7 @@ import { setAlarm, setAlarmNoLaterThan } from '../runtime/alarms.ts'
 import { isIdle } from '../runtime/harness.ts'
 import { submissionOf, toSubmissionStatus } from '../runtime/views.ts'
 import type { ScheduleCall } from '../../tools/scheduled-tasks.ts'
+import { toolPage } from '../../lib/tool-output.ts'
 
 const CreateSchema = v.object({
   schedule: ScheduleSchema,
@@ -43,8 +44,18 @@ const CreateSchema = v.object({
   session_mode: v.optional(v.picklist(['new', 'resume'])),
 })
 
+function scheduleReceipt({
+  arguments: _args,
+  sourceTask: _task,
+  sourceEntry: _entry,
+  ...receipt
+}: ScheduledTask) {
+  return receipt
+}
+
 export function scheduledCreationReplay(db: LocalDb, task: string, args: unknown) {
-  return reservationReplay(db, task, JSON.stringify(v.parse(CreateSchema, args)))
+  const replay = reservationReplay(db, task, JSON.stringify(v.parse(CreateSchema, args)))
+  return replay && scheduleReceipt(replay)
 }
 
 const UpdateSchema = v.pipe(
@@ -165,7 +176,7 @@ export async function mutateSchedule(
         if (resumed === undefined) throw new TypeError('schedule_empty')
         nextDue = resumed
       }
-      return updateReservation(
+      const result = updateReservation(
         local,
         input.task_id,
         {
@@ -178,6 +189,9 @@ export async function mutateSchedule(
         },
         consumeApproval,
       )
+      return result.status === 'updated'
+        ? { ...result, task: scheduleReceipt(result.task) }
+        : result
     }
     const input = v.parse(CreateSchema, call)
     if (!ownerOnly && input.schedule.kind !== 'once') {
@@ -185,7 +199,7 @@ export async function mutateSchedule(
     }
     const args = JSON.stringify(input)
     const replay = reservationReplay(local, String(api.taskId), args)
-    if (replay) return { status: replay.state, taskId: replay.id }
+    if (replay) return scheduleReceipt(replay)
     const nextHop = ownerOnly ? 0 : currentHop + 1
     if (!ownerOnly && nextHop > MAX_FOLLOWUP_HOPS) {
       throw new Error(
@@ -196,7 +210,7 @@ export async function mutateSchedule(
     const rule = normalizeSchedule(input.schedule, now)
     const first = nextAfter(rule, rule.start - 1)
     if (first === undefined) throw new TypeError('schedule_empty')
-    return insertReservation(
+    const task = insertReservation(
       local,
       {
         sourceTask: String(api.taskId),
@@ -212,11 +226,15 @@ export async function mutateSchedule(
       now,
       consumeApproval,
     )
+    return scheduleReceipt(task)
   }, invocation)
 }
 
 export function readSchedules(local: LocalDb, call: Extract<ScheduleCall, { operation: 'list' }>) {
-  return listReservations(local, call.filter, call.cursor)
+  const page = listReservations(local, call.filter, call.cursor)
+  const tasks = toolPage(page.tasks, { tasks: [], nextCursor: page.tasks[0]?.taskId })
+  const nextCursor = tasks.length < page.tasks.length ? tasks.at(-1)?.taskId : page.nextCursor
+  return { tasks, nextCursor }
 }
 
 async function legacyReceipt(harness: Harness, occurrence: ScheduledOccurrence) {

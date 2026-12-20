@@ -113,6 +113,7 @@ describe('discoverAgents', () => {
             settingsJson: JSON.stringify({
               ...defaultAgentSettings(env),
               labels: agentId === match ? ['last-page-match'] : [],
+              description: '調'.repeat(1000),
             }),
             schemaVersion: 1,
             source: 'system',
@@ -134,6 +135,18 @@ describe('discoverAgents', () => {
     })
     expect(last.agents.map((agent) => agent.agentId)).toEqual([match])
     expect(last.nextCursor).toBeUndefined()
+
+    let cursor: string | undefined = uuidv7(start - 1)
+    const seen: string[] = []
+    do {
+      const page = await discoverAgents(management, { cursor })
+      expect(new TextEncoder().encode(JSON.stringify(page)).length).toBeLessThanOrEqual(50 * 1024)
+      seen.push(...page.agents.map((agent) => agent.agentId))
+      if (page.nextCursor) expect(page.nextCursor).toBe(seen.at(-1))
+      cursor = page.nextCursor
+    } while (cursor && seen.length < ids.length)
+    expect(cursor).toBeUndefined()
+    expect(seen).toEqual(ids)
   })
 
   it('searches public descriptions and exact labels, excluding inactive and dedicated agents', async () => {

@@ -2,6 +2,21 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, vi } from 'vite-plus/test'
 import { isAgentSendEvent } from '../events.ts'
+import { requestBody, toolCallResponse, toolOutputs } from './model.ts'
+
+export async function invokeTool(
+  agentId: string,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<string> {
+  vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse({ name, arguments: args }))
+  const requestId = crypto.randomUUID()
+  await exports.default.sendMessage(agentId, { requestId, content: `Call ${name}` })
+  await waitForAnswer(agentId, requestId)
+  const result = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
+  if (result === undefined) throw new Error('Missing tool result')
+  return result
+}
 
 export async function stopAgentObject(name: string): Promise<void> {
   const stub = env.AGENTS.getByName(name)
