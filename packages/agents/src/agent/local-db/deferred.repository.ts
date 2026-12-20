@@ -231,7 +231,11 @@ export function pendingApprovalPage(db: LocalDb, now: number, after: string, lim
   const rows = queries.listPendingApprovalPage.runSync(db.sql, { now, after, limit: limit + 1 })
   const calls = rows.slice(0, limit).map((row) => deferredCallView(parseDeferredCallRow(row)))
   const cursor = calls.at(-1)?.approvalId
-  return { calls, ...(rows.length > limit && cursor ? { nextCursor: cursor } : {}) }
+  const decisions = queries.listRecentDecisions.runSync(db.sql).map(({ approvalId, state }) => ({
+    approvalId,
+    state: parseEnum(DEFERRED_CALL_STATES, state, 'deferred call state'),
+  }))
+  return { calls, decisions, ...(rows.length > limit && cursor ? { nextCursor: cursor } : {}) }
 }
 
 export function listDeferredCalls(db: LocalDb, now: number, limit = 50): DeferredCallRow[] {

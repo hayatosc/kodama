@@ -165,10 +165,14 @@ export async function dispatchInbox(
                 data: {
                   source: batch.primarySource,
                   count: batch.batch.length,
-                  ...(batch.primarySource === 'approval' &&
-                  batch.batch.length === 1 &&
-                  batch.batch[0]
-                    ? { approvalId: batch.batch[0].requestId.split(':')[1] ?? '' }
+                  ...(batch.primarySource === 'approval' && batch.batch[0]
+                    ? {
+                        approvalId: batch.batch[0].requestId.split(':')[1] ?? '',
+                        decisions: batch.batch.map(({ requestId }) => {
+                          const [, approvalId = '', decision = ''] = requestId.split(':')
+                          return { approvalId, decision }
+                        }),
+                      }
                     : {}),
                 },
               },

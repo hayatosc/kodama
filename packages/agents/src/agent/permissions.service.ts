@@ -245,8 +245,14 @@ export function wrapToolWithPermissions(
       const steered = steeredApprovals(provenance?.entries)
       const inputs = steered?.inputs ?? provenance?.entries
       const notice = approvalNotice(provenance?.entries)
-      const resumed =
-        notice && getDeferredCall(await deps.local(), notice.approvalId, deps.now?.() ?? Date.now())
+      const localDb = notice && (await deps.local())
+      const decisions =
+        notice && localDb
+          ? (notice.ids ?? [notice.approvalId]).map((id) =>
+              getDeferredCall(localDb, id, deps.now?.() ?? Date.now()),
+            )
+          : []
+      const resumed = decisions.find((row) => row?.toolName === tool.name) ?? decisions[0]
       if (policy !== 'ask' && deps.automaticMcpWrite)
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
@@ -319,7 +325,23 @@ export function wrapToolWithPermissions(
           row.toolDigest === digest &&
           (row.decisionVersion === null || row.decisionVersion === deps.configVersion?.())
         const lookup = () => {
-          if (notice) return getDeferredCall(local, notice.approvalId, now)
+          if (notice) {
+            if (notice.ids) {
+              for (const id of notice.ids) {
+                const row = getDeferredCall(local, id, now)
+                if (
+                  row &&
+                  exact(row) &&
+                  row.inputEntries &&
+                  row.inputEntries === decisions[0]?.inputEntries
+                )
+                  return row
+              }
+              if (!resumed?.inputEntries || resumed.inputEntries !== decisions[0]?.inputEntries)
+                return undefined
+            }
+            return getDeferredCall(local, resumed?.approvalId ?? notice.approvalId, now)
+          }
           if (steered) {
             for (const decision of steered.notices) {
               const row = getDeferredCall(local, decision.approvalId, now)

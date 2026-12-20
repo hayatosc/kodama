@@ -293,6 +293,8 @@ describe('tool permissions and deferred approvals', () => {
     )
     const first = await exports.default.pendingApprovals(id, { limit: 1 })
     expect(first.calls.map((call) => call.approvalId)).toEqual(expected.slice(0, 1))
+    expect(first.decisions).toHaveLength(50)
+    expect(first.decisions.every(({ state }) => state === 'denied')).toBe(true)
     expect(first.nextCursor).toBe(expected[0])
     const second = await exports.default.pendingApprovals(id, {
       limit: 1,
@@ -329,6 +331,44 @@ describe('tool permissions and deferred approvals', () => {
     const protoPayload: unknown = JSON.parse('{"__proto__":{"mode":"write"}}')
     expect(stableArgsJson(protoPayload)).toBe('{"__proto__":{"mode":"write"}}')
     expect(stableArgsJson(protoPayload)).not.toBe(stableArgsJson({}))
+  })
+
+  it('resumes sibling decisions once and matches approvals by arguments in reverse order', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, { tools: ['create_artifact'], toolPolicy: { create_artifact: 'ask' } })
+    const save = (filename: string) => ({
+      name: 'create_artifact',
+      arguments: { filename, content: 'note' },
+    })
+    const first = save('one.txt')
+    const second = save('two.txt')
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(first, second))
+    await exports.default.sendMessage(id, { requestId: 'siblings', content: 'Save both notes' })
+    await waitForAnswer(id, 'siblings')
+    const [a, b] = await exports.default.deferredCalls(id)
+    if (!a || !b) throw new Error('Expected two requests')
+    await exports.default.resolveDeferredCall(id, { approvalId: a.approvalId, decision: 'approve' })
+    const before = vi.mocked(fetch).mock.calls.length
+    await wakeInbox(id)
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(before)
+    vi.mocked(fetch)
+      .mockImplementationOnce(async (_input, init) => {
+        expect(requestBody(init)).toContain('one.txt')
+        expect(requestBody(init)).toContain('two.txt')
+        return toolCallResponse(second, first)
+      })
+      .mockImplementationOnce(async () => textResponse('Both saved'))
+    await exports.default.resolveDeferredCall(id, { approvalId: b.approvalId, decision: 'approve' })
+    await wakeInbox(id)
+    await waitForAssistantText(id, 'Both saved')
+    await wakeInbox(id)
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(before + 2)
+    expect((await exports.default.deferredCalls(id)).map((row) => row.state)).toEqual([
+      'consumed',
+      'consumed',
+    ])
+    using artifacts = await exports.default.listArtifacts(id, {})
+    expect(artifacts).toHaveLength(2)
   })
 
   it('defers ask-gated calls non-blockingly, keeps Q&A responsive, and consumes approval once', async () => {

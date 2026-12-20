@@ -16,6 +16,15 @@ function isApproval(data: unknown): data is { source: 'approval'; approvalId: st
   )
 }
 
+function decisionIds(data: { approvalId: string }): string[] {
+  if (!('decisions' in data) || !Array.isArray(data.decisions)) return [data.approvalId]
+  return data.decisions.flatMap((item: unknown) =>
+    item && typeof item === 'object' && 'approvalId' in item && typeof item.approvalId === 'string'
+      ? [item.approvalId]
+      : [],
+  )
+}
+
 // Pi can append further operator steers before the retry. Keep those inputs and
 // never fall back to another turn's decision when a mixed run is ineligible.
 export function steeredApprovals(entries: readonly EntryRecord[] | undefined) {
@@ -36,7 +45,8 @@ export function steeredApprovals(entries: readonly EntryRecord[] | undefined) {
       data.ownerEntryId !== owner.id
     )
       return { inputs: entries, notices: [] }
-    notices.push({ entryId: entry.id, approvalId: data.approvalId, ownerEntryId: owner.id })
+    for (const approvalId of decisionIds(data))
+      notices.push({ entryId: entry.id, approvalId, ownerEntryId: owner.id })
   }
   if (!notices.length) return undefined
   if (!inputs.every(operatorInput)) return { inputs: entries, notices: [] }
@@ -75,7 +85,8 @@ export function approvalNotice(inputs: readonly EntryRecord[] | undefined) {
   const data = entry?.data
   if (inputs?.length !== 1 || entry?.kind !== 'kodama.event-message' || !isApproval(data))
     return undefined
-  return { approvalId: data.approvalId, entryId: entry.id }
+  const ids = decisionIds(data)
+  return { approvalId: data.approvalId, entryId: entry.id, ...(ids.length > 1 && { ids }) }
 }
 
 export interface MutationResume {

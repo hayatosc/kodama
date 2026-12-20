@@ -590,6 +590,7 @@
         agentId={currentAgentId}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
+        decisions={approvals?.current?.decisions}
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={(request) => void decide(request)}

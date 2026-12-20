@@ -92,6 +92,7 @@ import listNotifications from './list_notifications.sql'
 import listPendingContactReceipts from './list_pending_contact_receipts.sql'
 import listPendingContacts from './list_pending_contacts.sql'
 import listPendingApprovalPage from './list_pending_approval_page.sql'
+import alignApprovalInbox from './align_approval_inbox.sql'
 import listPendingDeferredCalls from './list_pending_deferred_calls.sql'
 import listPendingInboxEvents from './list_pending_inbox_events.sql'
 import listPendingOccurrences from './list_pending_occurrences.sql'
@@ -99,6 +100,7 @@ import listPiEntriesBetween from './list_pi_entries_between.sql'
 import listPiEntriesRange from './list_pi_entries_range.sql'
 import listReadyArtifacts from './list_ready_artifacts.sql'
 import listRecentOutboxSummaries from './list_recent_outbox_summaries.sql'
+import listRecentDecisions from './list_recent_decisions.sql'
 import listReservedInboxRows from './list_reserved_inbox_rows.sql'
 import listContinuationSources from './list_continuation_sources.sql'
 import listScheduledTasks from './list_scheduled_tasks.sql'
@@ -250,6 +252,7 @@ export const queries = {
   listPendingContactReceipts,
   listPendingContacts,
   listPendingApprovalPage,
+  alignApprovalInbox,
   listPendingDeferredCalls,
   listPendingInboxEvents,
   listPendingOccurrences,
@@ -257,6 +260,7 @@ export const queries = {
   listPiEntriesRange,
   listReadyArtifacts,
   listRecentOutboxSummaries,
+  listRecentDecisions,
   listReservedInboxRows,
   listContinuationSources,
   listScheduledTasks,

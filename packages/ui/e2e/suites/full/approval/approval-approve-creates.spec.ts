@@ -138,8 +138,15 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
           .toBe(true)
         await approveButton.click()
         await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
+        const transcript = page.locator('[data-slot="transcript"]')
+        const status = transcript.getByText('create_agent · 承認しました', { exact: true }).last()
+        await expect(status).toBeVisible()
+        await expect(transcript).toHaveText(
+          /create_agent · 承認しました[\s\S]*A separate request while approval is pending/,
+        )
         await page.reload()
         await waitTranscriptLoaded(page)
+        await expect(status).toBeVisible()
         await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible()
         await expect(page.getByRole('group', { name: 'キュー', exact: true })).toHaveCount(0)
       } finally {

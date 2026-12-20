@@ -8,6 +8,7 @@ import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
 import { revokeCredential } from '../../credentials/management.service.ts'
+import { reconcileStoredSettings } from './reconcile.service.ts'
 import { credentialCall, registerTestCredentials } from '../../testing/credentials.ts'
 import { agentService, management, seedOnce } from '../../testing/management.ts'
 import { activeContents, memoryAgent } from '../../testing/memory.ts'
@@ -315,7 +316,7 @@ describe('seed', () => {
         .bind(`agent.config:${MEMORY_AGENT_ID}:seed:memory-agent-preset`),
     ])
 
-    await agentService().seed()
+    await reconcileStoredSettings(credentialCall())
     const backfilledAgent = await agentService().getAgent(MEMORY_AGENT_ID)
     const backfilledConfig = await agentService().getConfig(MEMORY_AGENT_ID)
     expect(backfilledAgent.displayName).toBe('メモ鳥')

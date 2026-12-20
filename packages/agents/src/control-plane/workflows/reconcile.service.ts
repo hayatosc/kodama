@@ -1,12 +1,65 @@
 import { safeFailure } from '../../lib/errors.ts'
 import type { AgentStatus } from '../../protocol.ts'
-import { listAgentsForReconcile, listAgentsForReconcileWrap } from '../registry.repository.ts'
+import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
+import { inheritedReadAsks } from '../versions.repository.ts'
+import { reconcileMemoryPreset } from './seed.service.ts'
+import {
+  listAgentsAfterCursor,
+  listAgentsForReconcile,
+  listAgentsForReconcileWrap,
+} from '../registry.repository.ts'
 import { findSettingJson, upsertSetting } from '../settings.repository.ts'
-import { finishProvisioning, pushDesired } from './agents.service.ts'
+import {
+  finishProvisioning,
+  getConfig,
+  migrateConfigMetadata,
+  pushDesired,
+} from './agents.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 import { completePause, syncObject } from './lifecycle.service.ts'
 
 const RECONCILE_BATCH = 100
+
+export async function reconcileStoredSettings(call: ManagementCall) {
+  const key = 'settings_migration_cursor'
+  const cursor = await findSettingJson(call.db, key)
+  const limit = 20
+  const rows = await listAgentsAfterCursor(call.db, cursor ? String(JSON.parse(cursor)) : '', limit)
+  for (const row of rows) {
+    if (row.status !== 'active' && row.status !== 'paused') continue
+    try {
+      if (row.agentId === MEMORY_AGENT_ID) {
+        await reconcileMemoryPreset(call, row.displayName)
+        continue
+      }
+      if (row.kind !== 'working') continue
+      const inherited = await inheritedReadAsks(call.db, row.agentId, row.currentVersion)
+      if (!inherited.size) continue
+      const { settings, version } = await getConfig(call, row.agentId)
+      if (version !== row.currentVersion) continue
+      const toolPolicy = { ...settings.toolPolicy }
+      for (const tool of settings.mcp ?? []) {
+        if (
+          tool.readOnly !== false &&
+          inherited.has(tool.modelName) &&
+          toolPolicy[tool.modelName] === 'ask'
+        )
+          delete toolPolicy[tool.modelName]
+      }
+      await migrateConfigMetadata({ ...call, source: 'system' }, row.agentId, {
+        requestId: `migrate:inherited-read-asks:v${version}`,
+        expectedVersion: version,
+        settings: { ...settings, toolPolicy },
+        comment: 'Remove inherited MCP read confirmations',
+      })
+    } catch (error) {
+      console.error(`Migrating settings for agent ${row.agentId} failed`, safeFailure(error))
+    }
+  }
+  const next = rows.length === limit ? rows.at(-1)?.agentId : ''
+  if (next !== (cursor ? JSON.parse(cursor) : ''))
+    await upsertSetting(call.db, key, JSON.stringify(next))
+}
 
 interface ReconcileResult {
   pushed: number

@@ -14,6 +14,8 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
   import {
+    approvalSlots,
+    type ApprovalDecision,
     assistantReplyKeys,
     contactOutcome,
     contactRecipient,
@@ -32,6 +34,7 @@
     agents,
     agentId = '',
     approvals = [],
+    decisions = [],
     mcpTools,
     optimistic = [],
     readOnly = false,
@@ -42,6 +45,7 @@
     agents: readonly SidebarAgent[]
     agentId?: string
     approvals?: readonly DeferredCallView[]
+    decisions?: readonly ApprovalDecision[]
     mcpTools?: McpToolDisplayMap
     optimistic?: readonly { requestId: string; text: string; phase: 'sending' | 'failed' }[]
     readOnly?: boolean
@@ -49,7 +53,7 @@
     onretry?: (text: string) => void
   } = $props()
 
-  const pending = $derived(approvals.filter((call) => call.state === 'pending'))
+  const approvalRows = $derived(approvalSlots(live, approvals, decisions))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
   const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
   const stopped = $derived(awaitingEcho ? undefined : stoppedText(live))
@@ -160,9 +164,23 @@
     schedule: '予約',
     peer: '他のエージェント',
     mcp: 'MCP',
-    approval: '承認',
   }
 </script>
+
+{#snippet request(call: DeferredCallView)}
+  <ApprovalRequest
+    {call}
+    toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
+    {readOnly}
+    onresolve={(decision, agentPermissions, scope) =>
+      onresolve?.({
+        approvalId: call.approvalId,
+        decision,
+        ...(agentPermissions && { agentPermissions }),
+        ...(scope && { scope }),
+      })}
+  />
+{/snippet}
 
 {#snippet prose(content: string, streaming = false)}
   {#if typeof Streamdown === 'function'}
@@ -195,10 +213,12 @@
         <time datetime={new Date(item.nominalAt).toISOString()}>{clock(item.nominalAt)}</time>
       </p>
     {:else if item.kind === 'event'}
-      <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-        <Inbox class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-        {SOURCE_WORDS[item.source] ?? item.source} から {item.count} 件
-      </p>
+      {#if item.source !== 'approval'}
+        <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+          <Inbox class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+          {SOURCE_WORDS[item.source] ?? item.source} から {item.count} 件
+        </p>
+      {/if}
     {:else if item.kind === 'thinking'}
       <Message role="thinking" typing={cue === 'typing' && item.key === live.items.at(-1)?.key}>
         {lastLine(item.text)}
@@ -225,7 +245,12 @@
     {:else}
       {@const progress = live.tools[item.key]}
       {@const toolName = formatToolDisplayName(item.name, mcpTools)}
-      {#if progress?.state === 'done'}
+      {@const slot = approvalRows.slots.get(item.key)}
+      {#if typeof slot === 'string'}
+        <p role="status" class="text-sm text-muted-foreground">{toolName} · {slot}</p>
+      {:else if slot}
+        {@render request(slot)}
+      {:else if progress?.state === 'done'}
         {@const result = toolResultText(item.name, progress.result)}
         <ToolCall
           class="w-full max-w-message"
@@ -279,19 +304,8 @@
       {/if}
     </div>
   {/if}
-  {#each pending as call (call.approvalId)}
-    <ApprovalRequest
-      {call}
-      toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
-      {readOnly}
-      onresolve={(decision, agentPermissions, scope) =>
-        onresolve?.({
-          approvalId: call.approvalId,
-          decision,
-          ...(agentPermissions && { agentPermissions }),
-          ...(scope && { scope }),
-        })}
-    />
+  {#each approvalRows.remaining as call (call.approvalId)}
+    {@render request(call)}
   {/each}
   {#each live.draft ?? [] as block, index (index)}
     {#if block?.type === 'thinking' && block.text}
