@@ -11,6 +11,13 @@ SELECT
   outcome,
   settled_at AS settledAt
 FROM kodama_scheduled_occurrences
-WHERE task_id = :taskId
-ORDER BY nominal_at DESC
-LIMIT 1;
+WHERE id IN (
+  SELECT (
+    SELECT o.id
+    FROM kodama_scheduled_occurrences AS o
+    WHERE o.task_id = CAST(requested.value AS TEXT)
+    ORDER BY o.nominal_at DESC
+    LIMIT 1
+  )
+  FROM json_each(:idsJson::text) AS requested
+);

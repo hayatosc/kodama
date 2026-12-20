@@ -15,7 +15,7 @@ import {
 import { setAlarm } from '../../agent/runtime/alarms.ts'
 import { refuseWhenFull, STORAGE_MAINTENANCE_ERROR } from '../../agent/runtime/pruning.ts'
 import * as registry from '../../control-plane/registry.service.ts'
-import { waitForAnswer } from '../../testing/rpc.ts'
+import { decodeEvents, waitForAnswer } from '../../testing/rpc.ts'
 import { insertConfigVersionStatement } from '../../control-plane/versions.repository.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
@@ -693,6 +693,15 @@ describe('evaluation after pruning', () => {
       content: 'again',
     })
     expect(retried.submissionId).toBe(first?.submission.id)
+    if (first?.submission.status !== 'done') throw new Error('Missing initial answer')
+    const answer = first.submission.answerEntryId
+    expect(await storedEntryIds(agentId)).not.toContain(answer)
+    const replay = await exports.default.send(agentId, { requestId: 't0', content: 'again' })
+    const events = decodeEvents(await new Response(replay).text())
+    expect(events[1]).toMatchObject({
+      type: 'snapshot',
+      data: { entries: expect.arrayContaining([expect.objectContaining({ id: answer })]) },
+    })
     expect(bodies).toHaveLength(requests)
   })
 })

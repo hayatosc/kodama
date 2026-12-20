@@ -13,6 +13,7 @@ import { findProviderSearchModel } from '../control-plane/search-model.repositor
 import { agentRowByObjectName, resolveAgentRef } from '../control-plane/registry.service.ts'
 import type { agentCredentialStore } from '../credentials/runtime.service.ts'
 import { devClockNowMs, type AgentEnv } from '../env.ts'
+import { toolPage } from '../lib/tool-output.ts'
 import { createMcpRegistrationCall } from '../mcp/registration/chat-input.ts'
 import { archivedEntryById } from '../memory/archive/reader.ts'
 import { memoryDb } from '../memory/store/db.ts'
@@ -186,7 +187,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         await rearmScheduling(local, deps.storage)
         return JSON.stringify(result)
       }),
-    (input, context) =>
+    (input, context, output) =>
       deps.executeCode(
         input,
         () =>
@@ -200,6 +201,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
               throw new Error('code_disabled')
           }),
         context.abortSignal,
+        output,
       ),
     async (call) => {
       await deps.harness()
@@ -227,7 +229,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           )
         if (call.operation === 'list') {
           const { operation: _operation, ...page } = call
-          return JSON.stringify(readArtifacts(local, page))
+          return JSON.stringify(toolPage(readArtifacts(local, page)))
         }
         await deleteArtifact(local, deps.env.ARCHIVE, deps.agentId(), call.artifactId, (at) =>
           deps.artifactWake(at),

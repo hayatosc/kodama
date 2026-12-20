@@ -19,14 +19,18 @@ SELECT
   s.id AS scheduleId,
   s.settled_at AS scheduleSettledAt,
   c.id AS contactId,
-  c.result AS contactResultJson,
-  c.expires_at AS contactExpiresAt
+  c.target_agent_id AS targetAgentId,
+  c.result IS NOT NULL AS hasContactResult,
+  c.expires_at AS contactExpiresAt,
+  d.tool_name AS toolName
 FROM kodama_notifications AS n
 CROSS JOIN input
 LEFT JOIN kodama_scheduled_occurrences AS s
   ON n.source = 'schedule' AND n.source_id = s.id
 LEFT JOIN kodama_contact_requests AS c
   ON n.source = 'contact' AND n.source_id = c.id
+LEFT JOIN kodama_deferred_calls AS d
+  ON n.source = 'approval' AND n.source_id = d.approval_id
 WHERE n.expires_at > :now
   AND n.delivery_state = 'dispatched'
   AND (input.before_seq IS NULL OR n.seq < input.before_seq)

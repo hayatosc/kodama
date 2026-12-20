@@ -17,7 +17,7 @@ import {
   newAgentId,
   updateSettings,
 } from '../../testing/management.ts'
-import { textResponse, toolCallResponse } from '../../testing/model.ts'
+import { textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import * as refresh from '../authorization/refresh.service.ts'
@@ -312,6 +312,28 @@ it('archives raw MCP results separately from the model-visible resource text', a
   ).toContainEqual(expect.objectContaining({ role: 'mcp', name: 'read', result }))
 })
 
+it.each(['text', 'structured'] as const)(
+  'previews both ends of oversized %s MCP results without splitting Unicode characters',
+  async (format) => {
+    const text = 'start' + '🌲'.repeat(33_000) + 'finish'
+    const test = await fixture(
+      false,
+      1,
+      format === 'text'
+        ? { content: [{ type: 'text', text }] }
+        : { content: [], structuredContent: { details: text } },
+    )
+    await exports.default.sendMessage(test.agentId, { requestId: 'long', content: 'Read' })
+    await waitForAnswer(test.agentId, 'long')
+    const result = toolOutputs(test.observedOutput()).at(-1) ?? ''
+    expect(JSON.parse(result)).toMatchObject({ type: 'untrusted_external_data', truncated: true })
+    expect(result).toContain('start')
+    expect(result).toContain('finish')
+    expect(result).not.toContain('�')
+    expect(new TextEncoder().encode(result).byteLength).toBeLessThanOrEqual(128_000)
+  },
+)
+
 it.each(['POST', 'DELETE'])(
   'does not dispatch a bearer expiring during the final %s selection guard',
   async (method) => {
@@ -376,18 +398,28 @@ it('reports remote tool errors as failed while keeping the result for the model'
   expect(report.submissions[0]?.failureSeqs).toContain(step?.seq)
 })
 
-it('keeps a preview when only structured output exceeds the model limit', async () => {
+it('keeps the text and a bounded preview when structured output exceeds the model limit', async () => {
   const test = await fixture(false, 1, {
-    content: [],
-    structuredContent: { value: 'preview-start' + 'a'.repeat(130_000) + 'preview-end' },
+    content: [{ type: 'text', text: 'File summary' }],
+    structuredContent: {
+      value:
+        'preview-start' +
+        'a'.repeat(65_000) +
+        'omitted-middle' +
+        'b'.repeat(65_000) +
+        'preview-end',
+    },
   })
   await exports.default.sendMessage(test.agentId, {
     requestId: 'long-result',
     content: 'Read data',
   })
   await waitForAnswer(test.agentId, 'long-result')
-  expect(test.observedOutput()).toContain('preview-start')
-  expect(test.observedOutput()).not.toContain('preview-end')
+  const output = toolOutputs(test.observedOutput()).at(-1) ?? ''
+  expect(JSON.parse(output)).toMatchObject({ data: { text: ['File summary'] }, truncated: true })
+  expect(output).toContain('preview-start')
+  expect(output).toContain('preview-end')
+  expect(output).not.toContain('omitted-middle')
 })
 
 it.each([{ readOnlyHint: false }, { readOnlyHint: true, destructiveHint: true }])(

@@ -8,6 +8,7 @@ import {
   requestBody,
   textResponse,
   toolCallResponse,
+  toolOutputs,
 } from '../../testing/model.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
 import type { Operation } from '../../memory/store/records.service.ts'
@@ -46,6 +47,26 @@ import {
 beforeAll(seedOnce)
 
 useMockModel()
+
+it('delivers a complete multibyte web envelope to the next model turn', async () => {
+  const id = await newAgentId()
+  const url = 'https://example.org/data'
+  const text = '資料'.repeat(9_999) + '🌲終'
+  vi.mocked(fetch)
+    .mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'web_fetch', arguments: { url, max_chars: 20_000 } }),
+    )
+    .mockImplementationOnce(
+      async () => new Response(text, { headers: { 'content-type': 'text/plain' } }),
+    )
+  await exports.default.sendMessage(id, { requestId: 'long-page', content: `Read ${url}` })
+  await waitForAnswer(id, 'long-page')
+  const output = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
+  expect(JSON.parse(output ?? '')).toMatchObject({
+    type: 'untrusted_external_data',
+    data: { text, truncated: false },
+  })
+})
 
 it.each([
   ['web_fetch', 'paused'],

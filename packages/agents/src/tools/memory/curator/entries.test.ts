@@ -1,5 +1,5 @@
 import { uuidv7 } from '../../../lib/uuid.ts'
-import { exports } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, seedOnce, updateSettings } from '../../../testing/management.ts'
 import { mockModel, say } from '../../../testing/conversation.ts'
@@ -19,6 +19,27 @@ beforeAll(seedOnce)
 afterEach(() => vi.restoreAllMocks())
 
 describe('extraction read bounds', () => {
+  it('cannot checkpoint entries that did not fit in the model-visible page', async () => {
+    const agentId = await newAgentId()
+    mockModel({ usage: () => 5 })
+    const body = '語'.repeat(15_990)
+    for (const name of ['first', 'second', 'third']) await say(agentId, name, body + name)
+    const source = await env.AGENTS.getByName(agentId).readEntries({ after: 0, limit: 100 })
+    const { outputs } = await runScriptedJob(
+      { kind: 'extract', sourceAgentId: agentId, afterEntry: 0 },
+      [
+        { name: 'read_entries', arguments: {} },
+        { name: 'finish_extraction', arguments: { lastEntryId: source.through } },
+      ],
+    )
+    expect(await extractionCheckpoint(db, agentId)).toBe(0)
+    expect(outputs[0]).toContain(body + 'first')
+    expect(outputs[0]).not.toContain('third')
+    expect(outputs[0]).toMatch(/\(more after #\d+\)$/u)
+    expect(outputs[0]).not.toContain('Output truncated')
+    expect(outputs[1]).toContain('read range')
+  })
+
   it.each([true, false])(
     'filters readable required rules before limiting comparisons (subscribed=%s)',
     async (subscribed) => {

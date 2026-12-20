@@ -207,9 +207,9 @@ export function decideDeferredCall(
   return db.transactionSync(() => decideDeferredCallInTx(db, approvalId, decision, note, now))
 }
 
-export function pendingDeferredCalls(db: LocalDb, now: number): DeferredCallRow[] {
+export function pendingDeferredCalls(db: LocalDb, now: number) {
   expireDeferredCalls(db, now)
-  return queries.listPendingDeferredCalls.runSync(db.sql, { now }).map(parseDeferredCallRow)
+  return queries.listPendingDeferredCalls.runSync(db.sql, { now })
 }
 
 export function deferredCallView(row: DeferredCallRow): DeferredCallView {

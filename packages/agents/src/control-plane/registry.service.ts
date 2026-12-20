@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { toolPage } from '../lib/tool-output.ts'
 import { isUuid } from '../lib/uuid.ts'
 import type { AgentStatus, AgentSummary } from '../protocol.ts'
 import type { AgentRow, ManagementDb } from './db.ts'
@@ -115,7 +116,14 @@ export async function discoverAgents(
             .toLowerCase()
             .includes(query)),
     )
-  return { agents: found, nextCursor: rows.length > 50 ? rows[49]?.agentId : undefined }
+  const agents = toolPage(found, { agents: [], nextCursor: found[0]?.agentId })
+  const nextCursor =
+    agents.length < found.length
+      ? agents.at(-1)?.agentId
+      : rows.length > 50
+        ? rows[49]?.agentId
+        : undefined
+  return { agents, nextCursor }
 }
 
 export async function listAgentRows(

@@ -37,9 +37,24 @@ declare module 'vitest' {
 }
 
 const allow = async () => undefined
-let executeCode: ReturnType<typeof createCodeExecutor>
+function collectingExecutor(...args: Parameters<typeof createCodeExecutor>) {
+  const execute = createCodeExecutor(...args)
+  return async (
+    source: Parameters<typeof execute>[0],
+    beforeRun: () => Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<string> => {
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    const receipt = await execute(source, beforeRun, signal, (chunk) =>
+      chunks.push(new Uint8Array(chunk)),
+    )
+    return receipt ?? new Blob(chunks).text()
+  }
+}
+
+let executeCode: ReturnType<typeof collectingExecutor>
 beforeEach(() => {
-  executeCode = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID())
+  executeCode = collectingExecutor(env.CODE_LOADER, crypto.randomUUID())
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -50,7 +65,174 @@ function trackedLoader() {
   }
 }
 
+describe('worker responses', () => {
+  it('forwards output bytes before the worker finishes, including split UTF-8 characters', async () => {
+    const waiting = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const bytes = new TextEncoder().encode('"🌳"')
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(bytes.slice(0, 3))
+      },
+      async pull(stream) {
+        waiting.resolve()
+        await release.promise
+        stream.enqueue(bytes.slice(3))
+        stream.close()
+      },
+    })
+    const execute = createCodeExecutor(
+      {
+        get: () => ({ getEntrypoint: () => ({ fetch: async () => new Response(body) }) }),
+      },
+      crypto.randomUUID(),
+    )
+    const output = vi.fn()
+    const result = execute({ code: 'export default () => 1' }, allow, undefined, output)
+    await waiting.promise
+    try {
+      await scheduler.wait(0)
+      expect(output).toHaveBeenCalledWith(bytes.slice(0, 3))
+    } finally {
+      release.resolve()
+      await result
+    }
+    expect(output).toHaveBeenLastCalledWith(bytes.slice(3))
+    expect(body.locked).toBe(false)
+  })
+
+  it('cancels while awaiting worker headers and releases a late response', async () => {
+    const controller = new AbortController()
+    const started = Promise.withResolvers<void>()
+    const headers = Promise.withResolvers<Response>()
+    const cancel = vi.fn()
+    const execute = createCodeExecutor(
+      {
+        get: () => ({
+          getEntrypoint: () => ({
+            fetch: () => {
+              started.resolve()
+              return headers.promise
+            },
+          }),
+        }),
+      },
+      crypto.randomUUID(),
+    )
+    const rejected = vi.fn()
+    const output = vi.fn()
+    const result = execute(
+      { code: 'export default () => 1' },
+      allow,
+      controller.signal,
+      output,
+    ).catch(rejected)
+    await started.promise
+    controller.abort()
+    try {
+      await scheduler.wait(0)
+      expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ name: 'AbortError' }))
+    } finally {
+      headers.resolve(new Response(new ReadableStream({ cancel })))
+      await result
+    }
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(output).not.toHaveBeenCalled()
+  })
+
+  it('stops waiting for a queued permission check without compiling', async () => {
+    const controller = new AbortController()
+    const permission = Promise.withResolvers<void>()
+    const rejected = vi.fn()
+    const compile = vi.spyOn(bundler, 'createWorker')
+    const result = executeCode(
+      { code: 'export default () => 1' },
+      () => permission.promise,
+      controller.signal,
+    ).catch(rejected)
+    controller.abort()
+    try {
+      await scheduler.wait(0)
+      expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ name: 'AbortError' }))
+    } finally {
+      permission.resolve()
+      await result
+    }
+    expect(compile).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('cancels a stalled response body (file mode: %s)', async (fileMode) => {
+    const controller = new AbortController()
+    const reading = Promise.withResolvers<void>()
+    const cancel = vi.fn()
+    let close = () => {}
+    const body = new ReadableStream<Uint8Array>(
+      {
+        start(stream) {
+          close = () => stream.close()
+        },
+        pull() {
+          reading.resolve()
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    )
+    const store = fileStore()
+    const loader = {
+      get: () => ({ getEntrypoint: () => ({ fetch: async () => new Response(body) }) }),
+    }
+    const execute = collectingExecutor(loader, crypto.randomUUID(), store)
+    const rejected = vi.fn()
+    const result = execute(
+      { code: 'export default () => 1', ...(fileMode && { files: [] }) },
+      allow,
+      controller.signal,
+    ).catch(rejected)
+    await reading.promise
+    controller.abort()
+    try {
+      await scheduler.wait(0)
+      expect(cancel).toHaveBeenCalledOnce()
+      expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ name: 'AbortError' }))
+      expect(body.locked).toBe(false)
+      expect(store.write).not.toHaveBeenCalled()
+    } finally {
+      if (!cancel.mock.calls.length) close()
+      await result
+    }
+  })
+})
+
 describe('binary file execution', () => {
+  it.each(['admission', 'read'] as const)(
+    'stops loading inputs when cancelled during file %s',
+    async (phase) => {
+      const file = { filename: 'a', mediaType: 'text/plain', bytes: new Uint8Array([1]) }
+      const store = fileStore([file, file])
+      const controller = new AbortController()
+      if (phase === 'read')
+        store.read.mockImplementationOnce(async () => {
+          controller.abort()
+          return file
+        })
+      const loader = trackedLoader()
+      const execute = collectingExecutor(loader, crypto.randomUUID(), store)
+      let checks = 0
+      await expect(
+        execute(
+          { code: 'export default () => ({ files: [] })', files: ['input0', 'input1'] },
+          async () => {
+            if (++checks === 3 && phase === 'admission') controller.abort()
+          },
+          controller.signal,
+        ),
+      ).rejects.toMatchObject({ name: 'AbortError' })
+      expect(store.read).toHaveBeenCalledTimes(phase === 'read' ? 1 : 0)
+      expect(loader.get).not.toHaveBeenCalled()
+    },
+  )
+
   it('round trips image and ZIP bytes, selecting only explicitly named inputs', async () => {
     const image = Uint8Array.from(
       atob(
@@ -65,7 +247,7 @@ describe('binary file execution', () => {
       { filename: 'not-selected', mediaType: 'text/plain', bytes: new Uint8Array([99]) },
     ]
     const store = fileStore(inputs)
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     const result: unknown = JSON.parse(
       await execute(
         {
@@ -92,7 +274,7 @@ describe('binary file execution', () => {
         bytes: new Uint8Array([42]),
       },
     ])
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     const code = `import { existsSync, readFileSync, writeFileSync } from 'node:fs'
       let previous
       export default (_, files) => {
@@ -118,7 +300,7 @@ describe('binary file execution', () => {
 
   it('blocks outbound network and exposes no host bindings in file mode', async () => {
     const store = fileStore()
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     const result: unknown = JSON.parse(
       await execute(
         {
@@ -146,7 +328,7 @@ describe('binary file execution', () => {
       bytes: new Uint8Array([0, 128, 255, 42]),
     }
     const store = fileStore([input])
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     const result: unknown = JSON.parse(
       await execute(
         {
@@ -170,7 +352,7 @@ describe('binary file execution', () => {
 
   it('preserves Node-compatible imports in JSON and file calls sharing the same compilation', async () => {
     const compile = vi.spyOn(bundler, 'createWorker')
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), fileStore())
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), fileStore())
     const source = {
       code: `import { hex } from 'binary-util'; export default (_, files) => files ? {result: hex([1,2,255]), files: []} : hex([1,2,255])`,
       virtualModules: {
@@ -190,7 +372,7 @@ describe('binary file execution', () => {
     const path = `/tmp/parent-only-${crypto.randomUUID()}`
     writeFileSync(path, 'parent-private-bytes')
     try {
-      const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), fileStore())
+      const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), fileStore())
       const result: unknown = JSON.parse(
         await execute(
           {
@@ -231,7 +413,7 @@ describe('binary file execution', () => {
 
   it('refuses missing and duplicate IDs without executing or saving outputs', async () => {
     const store = fileStore()
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     for (const files of [['input0'], ['input0', 'input0']])
       await expect(
         execute(
@@ -250,7 +432,7 @@ describe('binary file execution', () => {
         bytes: new Uint8Array(MAX_ARTIFACT_BYTES / 2 + 1),
       })),
     )
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     await expect(
       execute({ code: 'export default () => ({ files: [] })', files: ['input0', 'input1'] }, allow),
     ).rejects.toThrow('code_input_byte_limit')
@@ -270,7 +452,7 @@ describe('binary file execution', () => {
     ['bytes', '[{filename:"x",mediaType:"text/plain",bytes:[1]}]'],
   ])('rejects invalid output %s before persisting any file', async (_, expression) => {
     const store = fileStore()
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     await expect(
       execute(
         { code: `export default () => ({result:null,files:${expression}})`, files: [] },
@@ -282,7 +464,7 @@ describe('binary file execution', () => {
 
   it('accepts four outputs and exactly 10 MiB of aggregate output bytes', async () => {
     const store = fileStore()
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     await execute(
       {
         code: `export default () => ({ result: 4, files: Array.from({length:4},(_,i)=>({filename:i+'.bin',mediaType:'application/octet-stream',bytes:new Uint8Array(${MAX_ARTIFACT_BYTES / 4})})) })`,
@@ -296,7 +478,7 @@ describe('binary file execution', () => {
 
   it('rechecks permission after reading inputs and before saving outputs', async () => {
     const store = fileStore()
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     let checks = 0
     await expect(
       execute(
@@ -314,7 +496,7 @@ describe('binary file execution', () => {
 
   it('checks cancellation after output admission before saving bytes', async () => {
     const store = fileStore()
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     const controller = new AbortController()
     let checks = 0
     await expect(
@@ -344,7 +526,7 @@ describe('binary file execution', () => {
     'host validates forged multipart output %s even when code replaces wrapper globals',
     async (_, manifest, size) => {
       const store = fileStore()
-      const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+      const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
       const code = `const OriginalResponse = Response
       globalThis.Response = function () {
         const form = new FormData()
@@ -362,7 +544,7 @@ describe('binary file execution', () => {
 
   it('rolls back already saved outputs when a later output fails', async () => {
     const store = fileStore()
-    const execute = createCodeExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
     store.write
       .mockResolvedValueOnce({
         artifactId: 'saved',
@@ -488,7 +670,7 @@ describe('code caching', () => {
   it('compiles concurrent identical sources once and sends each input separately', async () => {
     const compile = vi.spyOn(bundler, 'createWorker')
     const loader = trackedLoader()
-    const execute = createCodeExecutor(loader, crypto.randomUUID())
+    const execute = collectingExecutor(loader, crypto.randomUUID())
     const code = 'export default input => input * 2'
     expect(
       await Promise.all([execute({ code, input: 21 }, allow), execute({ code, input: 3 }, allow)]),
@@ -552,8 +734,8 @@ describe('code caching', () => {
     const loader = trackedLoader()
     const agentId = crypto.randomUUID()
     const source = { code: 'export default () => 1' }
-    expect(await createCodeExecutor(loader, agentId)(source, allow)).toBe('1')
-    expect(await createCodeExecutor(loader, agentId)(source, allow)).toBe('1')
+    expect(await collectingExecutor(loader, agentId)(source, allow)).toBe('1')
+    expect(await collectingExecutor(loader, agentId)(source, allow)).toBe('1')
     expect(loader.get).toHaveBeenCalledTimes(2)
     expect(loader.get.mock.calls[0]?.[0]).toBe(loader.get.mock.calls[1]?.[0])
   })
@@ -561,7 +743,7 @@ describe('code caching', () => {
   it('checks permissions and cancellation even when compilation is cached', async () => {
     const compile = vi.spyOn(bundler, 'createWorker')
     const loader = trackedLoader()
-    const execute = createCodeExecutor(loader, crypto.randomUUID())
+    const execute = collectingExecutor(loader, crypto.randomUUID())
     const source = { code: 'export default () => 1' }
     await execute(source, allow)
     await expect(
@@ -584,8 +766,8 @@ describe('code caching', () => {
 
   it('uses distinct Worker identities for different agents and shares no globals between them', async () => {
     const loader = trackedLoader()
-    const first = createCodeExecutor(loader, crypto.randomUUID())
-    const second = createCodeExecutor(loader, crypto.randomUUID())
+    const first = collectingExecutor(loader, crypto.randomUUID())
+    const second = collectingExecutor(loader, crypto.randomUUID())
     const source = { code: 'let calls = 0; export default () => ++calls' }
     expect(await first(source, allow)).toBe('1')
     expect(await second(source, allow)).toBe('1')
@@ -595,7 +777,7 @@ describe('code caching', () => {
   it('retains only the most recent compilation, but preserves content identities after eviction', async () => {
     const compile = vi.spyOn(bundler, 'createWorker')
     const loader = trackedLoader()
-    const execute = createCodeExecutor(loader, crypto.randomUUID())
+    const execute = collectingExecutor(loader, crypto.randomUUID())
     const first = { code: 'export default () => 1' }
     await execute(first, allow)
     await execute({ code: 'export default () => 2' }, allow)
@@ -624,15 +806,19 @@ describe('code caching', () => {
     })
     const controller = new AbortController()
     const source = { code: 'export default input => input' }
-    const first = executeCode({ ...source, input: 1 }, allow, controller.signal)
+    const rejected = vi.fn()
+    const first = executeCode({ ...source, input: 1 }, allow, controller.signal).catch(rejected)
     await started.promise
     const second = executeCode({ ...source, input: 2 }, allow)
     controller.abort()
-    release.resolve()
-    await Promise.all([
-      expect(first).rejects.toMatchObject({ name: 'AbortError' }),
-      expect(second).resolves.toBe('2'),
-    ])
+    try {
+      await scheduler.wait(0)
+      expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ name: 'AbortError' }))
+    } finally {
+      release.resolve()
+      await first
+      await expect(second).resolves.toBe('2')
+    }
     expect(compile).toHaveBeenCalledTimes(1)
   })
 
@@ -651,13 +837,13 @@ describe('code caching', () => {
       .mockResolvedValueOnce(output(3))
     const loader = trackedLoader()
     const agentId = crypto.randomUUID()
-    const execute = createCodeExecutor(loader, agentId)
+    const execute = collectingExecutor(loader, agentId)
     const source = { code: 'export default () => 1', dependencies: { a: '^1', b: '^2' } }
     await execute(source, allow)
     await execute({ ...source, dependencies: { b: '^2', a: '^1' } }, allow)
     expect(compile).toHaveBeenCalledTimes(1)
     await execute({ ...source, dependencies: { ...source.dependencies, a: '^3' } }, allow)
-    await createCodeExecutor(loader, agentId)(source, allow)
+    await collectingExecutor(loader, agentId)(source, allow)
     expect(compile).toHaveBeenCalledTimes(3)
     expect(new Set(loader.get.mock.calls.map(([id]) => id)).size).toBe(3)
   })

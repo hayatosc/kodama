@@ -342,6 +342,14 @@ it.each(models.slice(0, 2))(
 
 it.each([
   [
+    'contradictory stop reasons',
+    [
+      ...messages.slice(0, -1),
+      { type: 'message_delta', delta: { stop_reason: 'max_tokens' } },
+      { type: 'message_stop' },
+    ],
+  ],
+  [
     'orphan delta',
     messages.filter((event) => !(event.type === 'content_block_start' && event.index === 2)),
   ],
@@ -383,6 +391,92 @@ it.each([
   expect(() => readMessages(events.map((event) => JSON.stringify(event)))).toThrow(
     'provider_response_invalid',
   )
+})
+
+it('accepts cumulative usage across multiple message deltas without losing earlier counts', () => {
+  const events = [
+    ...messages.slice(0, -2),
+    {
+      type: 'message_delta',
+      delta: {},
+      usage: { input_tokens: 10, output_tokens: 2, server_tool_use: { web_search_requests: 2 } },
+    },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } },
+    { type: 'message_stop' },
+  ]
+  expect(readMessages(events.map((event) => JSON.stringify(event)))).toMatchObject({
+    inputTokens: 10,
+    outputTokens: 4,
+    searchCount: 2,
+    answer: 'Answer',
+  })
+})
+
+it.each(models.slice(2, 4))(
+  'finishes $provider searches at message_stop without waiting for EOF',
+  async (model) => {
+    const route = searchRoute(model)
+    if (!route) throw new Error('Missing native route')
+    const controller = new AbortController()
+    const cancel = vi.fn()
+    const stream = new ReadableStream(
+      {
+        start(output) {
+          for (const event of messages) {
+            output.enqueue(
+              new TextEncoder().encode(
+                `event: ${event.type}\r\ndata: ${JSON.stringify(event)}\r\n\r\n`,
+              ),
+            )
+          }
+        },
+        pull() {
+          controller.abort()
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    )
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(stream, { headers: { 'content-type': 'Text/Event-Stream; charset=utf-8' } }),
+    )
+    const result = await nativeSearch(
+      route,
+      model,
+      'q',
+      'fixture',
+      controller.signal,
+      async () => {},
+    )
+    expect(result.result).toEqual(readMessages(messages.map((event) => JSON.stringify(event))))
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(stream.locked).toBe(false)
+  },
+)
+
+it('requires the complete event-stream media type before reading a search result', async () => {
+  const model = models[0]
+  if (!model) throw new Error('Missing fixture')
+  const route = searchRoute(model)
+  if (!route) throw new Error('Missing fixture')
+  const reply = stream([response])
+  reply.headers.set('content-type', 'text/event-streaming')
+  vi.stubGlobal('fetch', async () => reply)
+  const diagnostics = {}
+  await expect(
+    nativeSearch(
+      route,
+      model,
+      'q',
+      'fixture',
+      new AbortController().signal,
+      async () => {},
+      diagnostics,
+    ),
+  ).rejects.toThrow('provider_response_invalid')
+  expect(diagnostics).toMatchObject({ stage: 'content_type', contentType: 'other' })
 })
 
 it.each(models)(

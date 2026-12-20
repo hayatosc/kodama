@@ -17,6 +17,7 @@ import {
   latestOutboxNotification,
   listDuePendingOutbox,
   listNotificationRows,
+  markAllNotificationsRead,
   markNotificationRead,
   nextNotificationExpiry,
   nextOutboxWake,
@@ -24,15 +25,18 @@ import {
   recentOutboxSummaries,
   retainNotifications,
   suppressOutboxRows,
+  unreadNotificationCount,
 } from './local-db/notifications.repository.ts'
 import type { NotificationRow } from './local-db/notifications.repository.ts'
 
 export {
   OUTBOX_PACING_WINDOW_MS,
+  markAllNotificationsRead,
   nextNotificationExpiry,
   nextOutboxWake,
   recentOutboxSummaries,
   retainNotifications,
+  unreadNotificationCount,
 }
 export type { NotificationRow }
 
@@ -194,12 +198,12 @@ export function listNotifications(db: LocalDb, query: unknown, now: number): Not
         (notification.source === 'schedule' ? row.scheduleId !== null : row.contactId !== null)
       const available =
         selfContained ||
-        (notification.source === 'schedule'
-          ? row.scheduleSettledAt !== null
-          : row.contactResultJson !== null)
+        (notification.source === 'schedule' ? row.scheduleSettledAt !== null : row.hasContactResult)
       const { details, deliverAfter, ...base } = notification
       return {
         ...base,
+        ...(row.targetAgentId === null ? {} : { targetAgentId: row.targetAgentId }),
+        ...(row.toolName === null ? {} : { toolName: row.toolName }),
         ...(details === null ? {} : { details }),
         ...(deliverAfter === null ? {} : { deliverAfter }),
         referenceState:

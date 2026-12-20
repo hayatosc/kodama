@@ -59,11 +59,8 @@ export interface ScheduledOccurrence {
   settledAt: number | null
 }
 
-function parseScheduledTask(row: {
+interface TaskFieldsRow {
   id: string
-  sourceTask: string
-  sourceEntry: number
-  arguments: string
   instruction: string
   ruleJson: string
   category: string
@@ -71,14 +68,11 @@ function parseScheduledTask(row: {
   sessionMode: string
   state: string
   nextDue: number | null
-  cursor: number | null
-  createdAt: number
-}): ScheduledTask {
+}
+
+function taskFields(row: TaskFieldsRow) {
   return {
     id: row.id,
-    sourceTask: row.sourceTask,
-    sourceEntry: row.sourceEntry,
-    arguments: row.arguments,
     instruction: row.instruction,
     rule: v.parse(scheduleSpecSchema, parseJsonValue(row.ruleJson)),
     category: parseEnum(TASK_CATEGORIES, row.category, 'scheduled task category'),
@@ -86,6 +80,18 @@ function parseScheduledTask(row: {
     sessionMode: parseEnum(SESSION_MODES, row.sessionMode, 'scheduled task sessionMode'),
     state: parseEnum(TASK_STATES, row.state, 'scheduled task state'),
     nextDue: row.nextDue,
+  }
+}
+
+function parseScheduledTask(
+  row: TaskFieldsRow &
+    Pick<ScheduledTask, 'sourceTask' | 'sourceEntry' | 'arguments' | 'cursor' | 'createdAt'>,
+): ScheduledTask {
+  return {
+    ...taskFields(row),
+    sourceTask: row.sourceTask,
+    sourceEntry: row.sourceEntry,
+    arguments: row.arguments,
     cursor: row.cursor,
     createdAt: row.createdAt,
   }
@@ -275,29 +281,24 @@ export function listReservations(
   cursor?: string,
 ) {
   const limit = filter === 'open' ? MAX_OPEN_RESERVATIONS : 50
-  const rows = queries.listScheduledTasks
-    .runSync(db.sql, {
-      state: filter ?? null,
-      cursor: cursor ?? null,
-      limit: limit + 1,
-    })
-    .map(parseScheduledTask)
+  const rows = queries.listScheduledTasks.runSync(db.sql, {
+    state: filter ?? null,
+    cursor: cursor ?? null,
+    limit: limit + 1,
+  })
+  const page = rows.slice(0, limit)
+  const latest = new Map<string, ScheduledOccurrence>()
+  if (page.length) {
+    const idsJson = JSON.stringify(page.map((row) => row.id))
+    for (const row of queries.listLatestOccurrencesByTask.runSync(db.sql, { idsJson }))
+      latest.set(row.taskId, parseScheduledOccurrence(row))
+  }
   return {
-    tasks: rows.slice(0, limit).map((row) => {
-      const latestRaw = queries.getLatestOccurrenceByTask.runSync(db.sql, { taskId: row.id })
-      return {
-        taskId: row.id,
-        schedule: row.rule,
-        instruction: row.instruction,
-        category: row.category,
-        followupHop: row.followupHop,
-        sessionMode: row.sessionMode,
-        state: row.state,
-        nextDue: row.nextDue,
-        latest: latestRaw === null ? undefined : parseScheduledOccurrence(latestRaw),
-      }
+    tasks: page.map((row) => {
+      const { id: taskId, rule: schedule, ...task } = taskFields(row)
+      return { taskId, schedule, ...task, latest: latest.get(taskId) }
     }),
-    nextCursor: rows.length > limit ? rows[limit - 1]?.id : undefined,
+    nextCursor: rows.length > limit ? page.at(-1)?.id : undefined,
   }
 }
 

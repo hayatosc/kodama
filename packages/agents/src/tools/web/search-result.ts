@@ -1,4 +1,5 @@
-import { limitText, normalizeUrl } from './url.ts'
+import { LARGE_TOOL_OUTPUT_BYTES } from '../../lib/tool-output.ts'
+import { boundedText, limitText, normalizeUrl } from './url.ts'
 
 export interface SearchSource {
   url: string
@@ -84,7 +85,8 @@ export function externalEnvelope(
     source: { tool, ref },
     data,
   })
-  if (new TextEncoder().encode(result).byteLength > 128 * 1_024) throw new Error('result_too_large')
+  if (new TextEncoder().encode(result).byteLength > LARGE_TOOL_OUTPUT_BYTES)
+    throw new Error('result_too_large')
   return result
 }
 
@@ -92,11 +94,12 @@ export function boundedSearch(
   result: Omit<SearchResult, 'answerTruncated' | 'sourcesTruncated'>,
 ): SearchResult {
   const sources = searchSources(result.sources)
+  const { text: answer, truncated: answerTruncated } = boundedText(result.answer, 12_000)
   return {
     ...result,
-    answer: limitText(result.answer, 12_000),
+    answer,
     sources: sources.slice(0, 20),
-    answerTruncated: Array.from(result.answer).length > 12_000,
+    answerTruncated,
     sourcesTruncated: sources.length > 20,
   }
 }
