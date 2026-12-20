@@ -3,7 +3,12 @@ import { utf8ByteLength } from '@earendil-works/chord/output'
 import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
 import {
+  AgentDoc,
+  InboxDoc,
+  LiveDoc,
   NestedCallDoc,
+  ProviderDoc,
+  UsageDoc,
   type CommitPublication,
   type ConversationId,
   type ConversationView,
@@ -79,6 +84,7 @@ const nestedStateSchema = v.custom<{ taskId?: TaskId; result?: JsonObject }>(isR
 
 export interface AgentEventStream {
   readonly snapshot: SnapshotEvent
+  hasQueuedSubmission(id: SubmissionId): boolean
   start(listener: (events: readonly AgentEvent[], context: Context) => Promise<void>): void
   stop(): Promise<WatchEnd>
   readonly closed: Promise<WatchEnd>
@@ -162,7 +168,24 @@ function snapshotOf(view: ConversationView): SnapshotEvent {
 }
 
 type Revision = Extract<WatchCall<ConversationView>, { kind: 'value' }>
-type Update = { publication: Publication; context: Context; view?: Revision }
+type Update = { publication: Publication; context: Context; changesView: boolean }
+
+const mountedKinds = new Set(
+  [AgentDoc, InboxDoc, LiveDoc, ProviderDoc, UsageDoc].map((doc) => doc.definition.kind),
+)
+
+function changesView(id: ConversationId, publication: Publication): boolean {
+  return publication.changes.some((change) => {
+    if (change.type === 'entry') return change.value.conversationId === id
+    return (
+      change.type === 'document' &&
+      change.conversationId === id &&
+      change.record.key === undefined &&
+      change.record.createdAt !== change.record.retiredAt &&
+      mountedKinds.has(change.record.kind)
+    )
+  })
+}
 
 const MAX_QUEUED_COMMITS = 256
 const MAX_QUEUED_BYTES = 4 * 1024 * 1024
@@ -187,8 +210,8 @@ export async function watchEvents(
   }, context)
   const nestedResults = new Map<TaskId, JsonObject>()
   let current: ConversationView | undefined
-  let revision: Revision | undefined
-  const early: Update[] = []
+  const revisions: Revision[] = []
+  const pending: Update[] = []
   let ended = false
   let detachView: (() => void) | undefined
   const closed = Promise.withResolvers<WatchEnd>()
@@ -202,7 +225,8 @@ export async function watchEvents(
     ended = true
     detachView?.()
     detachFollow()
-    early.length = 0
+    revisions.length = 0
+    pending.length = 0
     queue.length = 0
     queuedBytes = 0
     held.clear()
@@ -231,16 +255,16 @@ export async function watchEvents(
       pumping = false
     }
   }
-  const publish = (update: Update) => {
+  const publish = (update: Update, view?: Revision) => {
     if (ended || !current) return
     const before = current
-    current = update.view?.value ?? current
+    current = view?.value ?? current
     try {
       const events = translate(
         conversationId,
         before,
         current,
-        update.view?.ops ?? [],
+        view?.ops ?? [],
         update.publication,
         held,
         nestedResults,
@@ -256,21 +280,34 @@ export async function watchEvents(
     }
   }
 
-  // Pi advances the mounted view synchronously before later commit listeners.
-  // Advancements can start before observeConversation returns its initial value.
+  const flush = () => {
+    if (!current) return
+    while (pending.length) {
+      const next = pending[0]
+      if (!next || (next.changesView && !revisions.length)) return
+      pending.shift()
+      publish(next, next.changesView ? revisions.shift() : undefined)
+    }
+  }
   const detachFollow = harness.followCommits((publication, commitContext) => {
-    const update = { publication, context: commitContext, view: revision }
-    revision = undefined
-    if (current) publish(update)
-    else if (early.length >= MAX_QUEUED_COMMITS) overflow()
-    else if (update.view || early.length) early.push(update)
+    if (ended) return
+    if (pending.length >= MAX_QUEUED_COMMITS) return overflow()
+    pending.push({
+      publication,
+      context: commitContext,
+      changesView: changesView(conversationId, publication),
+    })
+    flush()
   })
   try {
     const observation = await harness.observeConversation(
       conversationId,
       {
         advance(call) {
-          if (call.kind === 'value') revision = call
+          if (ended || call.kind !== 'value') return
+          if (revisions.length >= MAX_QUEUED_COMMITS) return overflow()
+          revisions.push(call)
+          flush()
         },
         end: finish,
       },
@@ -280,10 +317,26 @@ export async function watchEvents(
     else detachView = () => observation.detach()
     current = observation.value
     const snapshot = snapshotOf(current)
-    for (const update of early) publish(update)
-    early.length = 0
+    // Pi attaches the view on the session line. Its initial value includes the
+    // prefix without revisions, but never includes task or submission records.
+    let reflected = pending.filter((update) => update.changesView).length - revisions.length
+    for (const update of pending) {
+      if (reflected <= 0) break
+      if (!update.changesView) continue
+      reflected--
+      update.changesView = false
+      update.publication = {
+        changes: update.publication.changes.filter((change) => change.type !== 'entry'),
+      }
+    }
+    flush()
     return {
       snapshot,
+      hasQueuedSubmission(id) {
+        return queue.some(({ events }) =>
+          events.some((event) => event.type === 'submission' && event.record.id === id),
+        )
+      },
       start(nextListener) {
         listener = nextListener
         void pump()

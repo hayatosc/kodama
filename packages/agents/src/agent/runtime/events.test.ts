@@ -1,9 +1,11 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { ROOT_CONVERSATION_ID, type Harness } from '@earendil-works/pi-durable'
+import { AgentDoc, configure, ROOT_CONVERSATION_ID, type Harness } from '@earendil-works/pi-durable'
 import { expect, it, vi } from 'vite-plus/test'
 import { withHarness } from '../../testing/harness.ts'
+import { createAgentOptions } from '../config.ts'
+import { openHarness } from './harness.ts'
 import { watchEvents } from './agent-events.ts'
 import { sendEvents, subscribeEvents } from './events.ts'
 import { newAgentId } from '../../testing/management.ts'
@@ -20,6 +22,159 @@ import {
 } from '../../testing/rpc.ts'
 
 useMockModel()
+
+it('does not wait for a view when a document is created and retired in one commit', async () => {
+  await withHarness({}, async (harness) => {
+    const id = ROOT_CONVERSATION_ID
+    await harness.commit((tx) => tx.retireDoc(AgentDoc, id), BACKGROUND_CONTEXT)
+    const stream = await watchEvents(harness, id, BACKGROUND_CONTEXT)
+    try {
+      const events: string[] = []
+      stream.start(async (batch) => {
+        events.push(...batch.map((event) => event.type))
+      })
+      await harness.commit(async (tx) => {
+        await configure(tx, id, { instructions: 'transient' })
+        await tx.retireDoc(AgentDoc, id)
+      }, BACKGROUND_CONTEXT)
+      await appendBatch(harness, ['after'], '')
+      expect(events).toEqual(['entry_appended'])
+    } finally {
+      await stream.stop()
+    }
+  })
+})
+
+it('delivers an operator stop during attachment once, after its input, and replays it on reconnect', async () => {
+  const id = await newAgentId()
+  await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+    const harness = await openHarness(state, createAgentOptions(env), async () => {})
+    try {
+      const observe = harness.observeConversation.bind(harness)
+      using attachment = vi
+        .spyOn(harness, 'observeConversation')
+        .mockImplementationOnce(async (...args) => {
+          const initial = await observe(...args)
+          await harness.commit(async (tx) => {
+            const entry = await tx.appendEntry(ROOT_CONVERSATION_ID, {
+              kind: 'kodama.operator-message',
+              model: [{ role: 'user', content: 'Stop this', timestamp: Date.now() }],
+            })
+            await tx.createSubmission({
+              conversationId: ROOT_CONVERSATION_ID,
+              type: 'input',
+              entry: entry.id,
+              status: 'unanswered',
+              reason: 'aborted',
+            })
+          }, BACKGROUND_CONTEXT)
+          return initial
+        })
+      const readUntilMarker = async () => {
+        const stream = readEvents(await subscribeEvents(harness))
+        try {
+          await appendBatch(harness, ['marker'], '')
+          const events: string[] = []
+          while (events.at(-1) !== 'entry_appended') events.push((await stream.next()).type)
+          return events
+        } finally {
+          await stream.cancel()
+        }
+      }
+      expect(await readUntilMarker()).toEqual([
+        'snapshot',
+        'message_start',
+        'message_end',
+        'submission',
+        'entry_appended',
+      ])
+      expect(attachment).toHaveBeenCalledOnce()
+      expect(await readUntilMarker()).toEqual(['snapshot', 'submission', 'entry_appended'])
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+})
+
+it.each(['views first', 'commits first'])(
+  'pairs successive conversation changes and viewless submissions during attachment (%s)',
+  async (order) => {
+    await withHarness({}, async (harness) => {
+      const pending: (() => void)[] = []
+      const follow = harness.followCommits.bind(harness)
+      const observe = harness.observeConversation.bind(harness)
+      const submit = (requestId: string, instructions?: string) =>
+        harness.commit(async (tx) => {
+          if (instructions) await configure(tx, ROOT_CONVERSATION_ID, { instructions })
+          await tx.createSubmission({
+            type: 'input',
+            status: 'queued',
+            conversationId: ROOT_CONVERSATION_ID,
+            requestId,
+          })
+        }, BACKGROUND_CONTEXT)
+      using commits = vi.spyOn(harness, 'followCommits').mockImplementationOnce((listener) =>
+        follow((...args) => {
+          if (order === 'views first') pending.push(() => listener(...args))
+          else listener(...args)
+        }),
+      )
+      using attachment = vi
+        .spyOn(harness, 'observeConversation')
+        .mockImplementationOnce(async (id, observer, context) => {
+          await submit('early')
+          await submit('reflected', 'initial')
+          const initial = await observe(
+            id,
+            {
+              ...observer,
+              advance(...args) {
+                if (order === 'commits first') pending.push(() => observer.advance(...args))
+                else observer.advance(...args)
+              },
+            },
+            context,
+          )
+          await submit('one', 'first')
+          await submit('between')
+          await submit('two', 'second')
+          for (const notify of pending.splice(0)) notify()
+          return initial
+        })
+      const stream = await watchEvents(harness, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+      try {
+        const batches: unknown[][] = []
+        stream.start(async (events) => {
+          batches.push(
+            events.map((event) => {
+              if (event.type === 'submission') return event.record.requestId
+              if (event.type === 'agent_changed') return event.agent.instructions
+              return event.type
+            }),
+          )
+        })
+        expect(attachment).toHaveBeenCalledOnce()
+        expect(commits).toHaveBeenCalledOnce()
+        expect(stream.snapshot.agent.instructions).toBe('initial')
+        await submit('three', 'third')
+        await submit('last')
+        for (const notify of pending.splice(0)) notify()
+        await expect.poll(() => batches.at(-1)).toEqual(['last'])
+        expect(batches).toEqual([
+          ['early'],
+          ['reflected'],
+          ['one', 'first'],
+          ['between'],
+          ['two', 'second'],
+          ['three', 'third'],
+          ['last'],
+        ])
+      } finally {
+        await stream.stop()
+      }
+    })
+  },
+)
 
 it('delivers commits made during attachment exactly once after the initial snapshot', async () => {
   await withHarness({}, async (harness) => {

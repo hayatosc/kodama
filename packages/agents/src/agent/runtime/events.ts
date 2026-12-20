@@ -135,7 +135,8 @@ export async function subscribeEvents(harness: Harness): Promise<ReadableStream<
   try {
     const stopped = await stoppedSubmission(harness, watch.snapshot.run !== undefined)
     const initial: AgentSendEvent[] = [watch.snapshot]
-    if (stopped) initial.push({ type: 'submission', record: stopped })
+    if (stopped && !watch.hasQueuedSubmission(stopped.id))
+      initial.push({ type: 'submission', record: stopped })
     return eventStream(harness, watch, { events: initial }, async (event) => ({
       events: [event],
     }))
