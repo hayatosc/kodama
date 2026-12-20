@@ -6,7 +6,6 @@ import {
   waitTranscriptLoaded,
 } from '../../../support/boot.ts'
 
-const CANDIDATE_MODELS = ['GPT-4', 'GPT-5.1', 'GPT-5.2', 'GPT-6 Sol', 'GPT-5', 'GPT-4o']
 const CONFIRM_TEXT = '未保存の設定があります。保存せずに移動しますか？'
 
 type ConflictRound = { aModel: string; bModel: string }
@@ -18,6 +17,7 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
   const pageErrorsA: string[] = []
   const pageErrorsB: string[] = []
   const dialogMessages: string[] = []
+  let originalModel: string
 
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(600_000)
@@ -45,6 +45,8 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
     await waitTranscriptLoaded(pageB)
     await waitIdle(pageB)
     await fakeControl({ delayMs: 0 })
+    await expect(modelButtonOf(pageA)).toBeEnabled()
+    originalModel = await modelTextOf(pageA)
   })
 
   test.afterAll(async () => {
@@ -73,9 +75,7 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
     }
   }
   const modelTextOf = async (page: Page): Promise<string> =>
-    (await modelButtonOf(page)
-      .textContent()
-      .catch(() => '')) ?? ''
+    (await modelButtonOf(page).innerText()).trim()
   const selectModel = async (page: Page, model: string): Promise<void> => {
     await closeToasts(page)
     await expect(modelButtonOf(page)).toBeEnabled({ timeout: 30_000 })
@@ -93,85 +93,70 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       .getByRole('region', { name: 'エージェント一覧' })
       .getByRole('row')
       .filter({ hasText: 'assistant' })
-    const settingsCell = kodamaRow.getByRole('cell').nth(2)
-    await expect
-      .poll(
-        async () => {
-          const text = ((await settingsCell.textContent().catch(() => '')) ?? '').trim()
-          const match = /^(\d+) \/ (\d+)$/.exec(text)
-          return match !== null && match[1] === match[2] ? text : ''
-        },
-        { timeout: 30_000, intervals: [250] },
-      )
-      .not.toBe('')
+    await expect(kodamaRow.getByText('適用済み', { exact: true })).toBeVisible()
+    await kodamaRow.getByRole('link', { name: 'Kodama', exact: true }).click()
+    await expect(page.getByText(/適用済み (\d+) \/ 最新 \1$/u)).toBeVisible()
     await page.keyboard.press('Escape')
   }
-  const loadFreshB = async (): Promise<string> => {
+  const produceConflict = async (): Promise<ConflictRound> => {
     await pageB.goto('/')
     await waitTranscriptLoaded(pageB)
     await waitIdle(pageB)
-    await closeToasts(pageB)
     await detailsTabOf(pageB).click()
-    await expect(modelButtonOf(pageB)).toBeEnabled({ timeout: 30_000 })
-    await expect
-      .poll(async () => modelTextOf(pageB), { timeout: 30_000, intervals: [250] })
-      .toContain('GPT-')
-    return modelTextOf(pageB)
-  }
-  const pickModel = (start: number, excludes: string[]): string => {
-    for (let i = 0; i < CANDIDATE_MODELS.length; i++) {
-      const candidate = CANDIDATE_MODELS[(start + i) % CANDIDATE_MODELS.length] ?? ''
-      if (candidate !== '' && !excludes.some((excluded) => excluded.includes(candidate))) {
-        return candidate
-      }
-    }
-    return 'GPT-4'
-  }
-  const produceConflict = async (startOffset: number): Promise<ConflictRound | null> => {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const appliedText = await loadFreshB()
-      const aModel = pickModel(startOffset + attempt, [appliedText])
-      const bModel = pickModel(startOffset + attempt + 1, [appliedText, aModel])
+    await expect(modelButtonOf(pageB)).toBeEnabled()
+    await expect(modelButtonOf(pageB)).toHaveText(originalModel)
+    await expect(modelButtonOf(pageA)).toHaveText(originalModel)
+
+    await modelButtonOf(pageA).click()
+    await expect(pageA.getByRole('combobox', { name: 'モデルを検索' })).toHaveValue('')
+    const alternatives = pageA
+      .getByRole('option', { disabled: false })
+      .filter({ hasNotText: '（選択中）' })
+    await expect(alternatives.nth(1)).toBeVisible()
+    const aModel = (await alternatives.nth(0).innerText()).trim()
+    const bModel = (await alternatives.nth(1).innerText()).trim()
+    await pageA.keyboard.press('Escape')
+
+    const release = Promise.withResolvers<void>()
+    let waiting = false
+    await pageB.route(
+      (url) => url.pathname.endsWith('/saveSettings'),
+      async (route) => {
+        waiting = true
+        await release.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    try {
+      await selectModel(pageB, bModel)
+      await expect.poll(() => waiting).toBe(true)
       await selectModel(pageA, aModel)
       await expectAppliedParity(pageA)
-      await selectModel(pageB, bModel)
-      const produced = await expect(conflictCalloutOf(pageB))
-        .toBeVisible({ timeout: 15_000 })
-        .then(() => true)
-        .catch(() => false)
-      if (produced) return { aModel, bModel }
+    } finally {
+      release.resolve()
     }
-    return null
+    await expect(conflictCalloutOf(pageB)).toBeVisible({ timeout: 30_000 })
+    return { aModel, bModel }
   }
   const assertDialogTextsIfAny = (): void => {
     for (const message of dialogMessages) {
       expect(message).toBe(CONFIRM_TEXT)
     }
   }
-  const restoreLuna = async (): Promise<void> => {
+  const restoreModel = async (): Promise<void> => {
     await pageA.goto('/')
     await waitTranscriptLoaded(pageA)
     await waitIdle(pageA)
-    await detailsTabOf(pageA)
-      .click()
-      .catch(() => {})
-    if (!(await modelTextOf(pageA)).includes('GPT-6 Luna')) {
-      await selectModel(pageA, 'GPT-6 Luna')
-    }
+    await detailsTabOf(pageA).click()
+    await expect(modelButtonOf(pageA)).toBeEnabled()
+    if ((await modelTextOf(pageA)) !== originalModel) await selectModel(pageA, originalModel)
     await expectAppliedParity(pageA)
   }
 
-  test('Autosave conflict across two tabs: callout and both resolutions', async () => {
+  test('resolves an autosave conflict by loading the latest settings', async () => {
     try {
-      const round = await produceConflict(0)
-      if (round === null) {
-        test.fixme(
-          true,
-          'Conflict callout could not be produced in two attempts (B edit applied cleanly or callout never appeared). Generator session verified production when B is fully loaded before A applies and B edits before its 30s registry refresh; interleaving remains timing-sensitive.',
-        )
-        throw new Error('unreachable: fixme abort above')
-      }
-      const producedRound = round
+      const producedRound = await produceConflict()
       await expect(conflictStatusOf(pageB)).toContainText('設定が別の場所で更新されました')
       await expect(
         panelOf(pageB).getByText('自動保存を止めています。編集中の内容は残っています。'),
@@ -194,22 +179,13 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       expect(pageErrorsA).toEqual([])
       expect(pageErrorsB).toEqual([])
     } finally {
-      await restoreLuna().catch(() => {})
-      await fakeControl({ delayMs: 0 }).catch(() => {})
+      await restoreModel()
     }
   })
 
-  test('Autosave conflict across two tabs: callout and both resolutions — overwrite resolution (second round)', async () => {
+  test('resolves an autosave conflict by saving the local edit', async () => {
     try {
-      const round = await produceConflict(2)
-      if (round === null) {
-        test.fixme(
-          true,
-          'Second-round conflict could not be produced in two attempts (B edit applied cleanly or callout never appeared); see the first resolution part for the verified interleaving and timing caveats.',
-        )
-        throw new Error('unreachable: fixme abort above')
-      }
-      const producedRound = round
+      const producedRound = await produceConflict()
       await expect(conflictStatusOf(pageB)).toContainText('設定が別の場所で更新されました')
       await expect(panelOf(pageB).getByRole('button', { name: '最新の設定に戻す' })).toBeVisible()
       await expect(panelOf(pageB).getByRole('button', { name: '自分の編集で上書き' })).toBeVisible()
@@ -231,8 +207,7 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       expect(pageErrorsA).toEqual([])
       expect(pageErrorsB).toEqual([])
     } finally {
-      await restoreLuna().catch(() => {})
-      await fakeControl({ delayMs: 0 }).catch(() => {})
+      await restoreModel()
     }
   })
 })

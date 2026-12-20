@@ -521,10 +521,10 @@
   parameters={at({ section: 'agents', agentId: ids.kodama })}
   play={async ({ canvas }) => {
     const editor = () => canvas.findByRole('textbox', { name: '設定（JSON）' })
-    const name = () => canvas.getByRole('textbox', { name: '名前' })
+    const name = () => canvas.findByRole('textbox', { name: '名前' })
     const slug = () => canvas.getByRole('textbox', { name: 'スラッグ' })
-    await userEvent.clear(name())
-    await userEvent.type(name(), 'Unfinished rename')
+    await userEvent.clear(await name())
+    await userEvent.type(await name(), 'Unfinished rename')
     await userEvent.clear(slug())
     await userEvent.type(slug(), 'unfinished-slug')
     await userEvent.clear(await editor())
@@ -533,13 +533,13 @@
     await userEvent.click(canvas.getByRole('button', { name: '監査' }))
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
     await userEvent.click(await canvas.findByRole('link', { name: 'writer' }))
-    await expect(name()).toHaveValue('writer')
+    await expect(await name()).toHaveValue('writer')
     await expect(slug()).toHaveValue('writer')
     await expect(await editor()).not.toHaveValue('unfinished')
     await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('')
     await userEvent.click(canvas.getByRole('button', { name: 'エージェントの一覧へ戻る' }))
     await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
-    await expect(name()).toHaveValue('Unfinished rename')
+    await expect(await name()).toHaveValue('Unfinished rename')
     await expect(slug()).toHaveValue('unfinished-slug')
     await expect(await editor()).toHaveValue('unfinished')
     await expect(canvas.getByRole('textbox', { name: 'メモ' })).toHaveValue('operator memo')
@@ -1048,12 +1048,12 @@
   parameters={at({ section: 'credentials' })}
   play={async ({ canvas }) => {
     revokeReviewedCredential.mockClear()
-    const trigger = (provider: RegExp) =>
-      within(canvas.getByRole('row', { name: provider })).getByRole('button', {
+    const trigger = async (provider: RegExp) =>
+      within(await canvas.findByRole('row', { name: provider })).getByRole('button', {
         name: '失効',
       })
-    const next = trigger(/OpenAI/)
-    await userEvent.click(trigger(/Anthropic/))
+    const next = await trigger(/OpenAI/)
+    await userEvent.click(await trigger(/Anthropic/))
     const first = await canvas.findByRole('alertdialog', { name: /Anthropic/ })
     const closed = new Promise((resolve) => on(first, 'close', resolve, { once: true }))
     // Dispatch both commands in the same task, before the native close event can run.
@@ -2197,6 +2197,41 @@
     await expect(modal.queryByText('認可内容の確認')).toBeNull()
     await expect(modal.queryByText('https://kodama.ishayato.net/oauth/mcp-client.json')).toBeNull()
     await modal.findByText('連携先での認可を待っています。')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="MCP OAuth dialog closes during preparation"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    beginMcpOAuth.mockClear()
+    cancelMcpOAuth.mockClear()
+    launchMcpAuthorization.mockClear()
+  }}
+  parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
+  play={async ({ canvas }) => {
+    const prepare = beginMcpOAuth.getMockImplementation()
+    if (!prepare) throw new Error('Missing OAuth preparation fixture')
+    const gate = Promise.withResolvers<void>()
+    beginMcpOAuth.mockImplementationOnce(async (request) => {
+      await gate.promise
+      return prepare(request)
+    })
+    await userEvent.click(await canvas.findByRole('button', { name: '再接続' }))
+    const dialog = await canvas.findByRole('dialog', { name: 'Linear に接続' })
+    await waitFor(() => expect(beginMcpOAuth).toHaveBeenCalledOnce())
+    await userEvent.click(within(dialog).getByRole('button', { name: '閉じる' }))
+    await waitFor(() => expect(canvas.queryByRole('dialog', { name: 'Linear に接続' })).toBeNull())
+    gate.resolve()
+    await waitFor(() => expect(cancelMcpOAuth).toHaveBeenCalledOnce())
+    await expect(cancelMcpOAuth).toHaveBeenCalledWith({
+      issuer: 'https://auth.linear.app',
+      authorizationUrl: expect.stringContaining('state=storybook-oauth-state'),
+    })
+    await expect(launchMcpAuthorization).not.toHaveBeenCalled()
   }}
 >
   {@render screen()}

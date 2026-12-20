@@ -1,6 +1,5 @@
 <script lang="ts">
-  import PlugIcon from '@lucide/svelte/icons/plug'
-  import PlusIcon from '@lucide/svelte/icons/plus'
+  import { Plug, Plus } from '@lucide/svelte'
   import { findMcpPreset, MCP_PRESETS, type McpServer } from '#shared/lib/mcp.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -104,7 +103,7 @@
       </p>
     </div>
     <Button type="button" onclick={openNewConnect}>
-      <PlusIcon class="size-4" aria-hidden="true" />
+      <Plus class="size-4" aria-hidden="true" />
       MCP サーバーを接続
     </Button>
   </div>
@@ -180,7 +179,7 @@
     {#if servers.length === 0}
       <Empty.Root>
         <Empty.Media>
-          <PlugIcon class="size-6 text-muted-foreground" aria-hidden="true" />
+          <Plug class="size-6 text-muted-foreground" aria-hidden="true" />
         </Empty.Media>
         <Empty.Title>MCP サーバーがありません</Empty.Title>
         <Empty.Description>

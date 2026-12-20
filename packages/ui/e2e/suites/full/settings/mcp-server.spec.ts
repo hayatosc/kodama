@@ -18,7 +18,12 @@ test('MCP settings allow editing and deleting a server even when discovery fails
   await page.locator('input[name=mcpEndpoint]').fill('https://kodama-mcp.example.com/mcp')
   await button('次へ（接続方法を確認）').click()
   await expect(page.getByText('Unconnected fixture に接続', { exact: true })).toBeVisible()
+  const failure = 'OAuth 接続を開始できませんでした'
+  const notice = page.getByRole('alert').filter({ hasText: failure })
+  await expect(notice).toContainText('メタデータを取得できませんでした')
   await page.keyboard.press('Escape')
+  await expect(notice).toBeHidden()
+  await expect(page.getByRole('region', { name: '通知' }).getByText(failure)).toHaveCount(0)
   const row = page.getByRole('row').filter({ hasText: 'Unconnected fixture' })
   await row.getByRole('button', { name: '編集' }).click()
   const name = page.locator('input[name=editName]')

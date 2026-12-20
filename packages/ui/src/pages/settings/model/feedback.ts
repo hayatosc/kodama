@@ -18,15 +18,17 @@ export function toastFailure(
   return outcome
 }
 
+export function mcpFailureMessage(titles: { refused: string; unknown: string }, failure: unknown) {
+  const outcome = outcomeOf(failure)
+  return { outcome, title: titles[outcome], description: mcpFailureWords(reasonOf(failure)) }
+}
+
 export function toastMcpFailure(
   titles: { refused: string; unknown: string },
   failure: unknown,
 ): Exclude<Outcome, 'done'> {
-  const outcome = outcomeOf(failure)
-  toast(titles[outcome], {
-    description: mcpFailureWords(reasonOf(failure)),
-    variant: 'destructive',
-  })
+  const { outcome, title, description } = mcpFailureMessage(titles, failure)
+  toast(title, { description, variant: 'destructive' })
   return outcome
 }
 

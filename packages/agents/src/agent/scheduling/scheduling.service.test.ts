@@ -10,7 +10,7 @@ import { recordNotification } from '../notifications.service.ts'
 import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { management, newAgentId, updateSettings } from '../../testing/management.ts'
-import { useMockModel, waitForAnswer, waitForScheduledRun } from '../../testing/rpc.ts'
+import { invokeTool, useMockModel, waitForAnswer, waitForScheduledRun } from '../../testing/rpc.ts'
 import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
 import { openLocalDb } from '../local-db/local.ts'
 import {
@@ -121,6 +121,22 @@ async function wake(id: string) {
   })
 }
 
+it('routes a schedule request by tool name even with extra model arguments', async () => {
+  const id = await enabled()
+  vi.mocked(fetch).mockImplementationOnce(async () =>
+    toolCallResponse({
+      name: 'schedule_task',
+      arguments: {
+        schedule: { kind: 'once', delay_seconds: 600 },
+        instruction: 'Check the report',
+        operation: 'list',
+      },
+    }),
+  )
+  await say(id, 'schedule', 'Schedule a check')
+  expect((await rows(id)).tasks).toMatchObject([{ instruction: 'Check the report' }])
+})
+
 it('uses the existing schedule alarm for idle inbox retention without waking the model', async () => {
   const id = await enabled()
   await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
@@ -208,6 +224,61 @@ it('global cancellation notifies the execution once but preserves future reserva
 })
 
 describe('agent-managed reservations', () => {
+  it('paginates complete reservations by serialized size and resumes after the last returned task', async () => {
+    const id = await enabled()
+    await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const start = Date.now() + 3_600_000
+      for (const instruction of ['集'.repeat(16_000), '\u0001'.repeat(16_000)]) {
+        insertReservation(
+          local,
+          {
+            sourceTask: crypto.randomUUID(),
+            sourceEntry: 1,
+            arguments: '{}',
+            instruction,
+            rule: { kind: 'once', start },
+            nextDue: start,
+          },
+          Date.now(),
+        )
+      }
+    })
+    const { tasks } = await rows(id)
+    expect(tasks).toHaveLength(2)
+    const cursor = tasks[0]?.taskId
+    expect(JSON.parse(await invokeTool(id, 'list_scheduled_tasks', {}))).toEqual({
+      tasks: tasks.slice(0, 1),
+      nextCursor: cursor,
+    })
+    expect(JSON.parse(await invokeTool(id, 'list_scheduled_tasks', { cursor }))).toEqual({
+      tasks: tasks.slice(1),
+    })
+  })
+
+  it('returns complete creation and update receipts for long instructions without duplicating the request', async () => {
+    const id = await enabled()
+    const instruction = '表'.repeat(16_000)
+    const created: unknown = JSON.parse(
+      await invokeTool(id, 'schedule_task', {
+        schedule: { kind: 'once', delay_seconds: 3600 },
+        instruction,
+      }),
+    )
+    const taskId = (await rows(id)).tasks[0]?.taskId
+    expect(created).toMatchObject({ id: taskId, instruction })
+    expect(created).not.toHaveProperty('arguments')
+    const edited: unknown = JSON.parse(
+      await invokeTool(id, 'update_scheduled_task', {
+        task_id: taskId,
+        action: 'edit',
+        instruction: '変更後',
+      }),
+    )
+    expect(edited).toMatchObject({ status: 'updated', task: { id: taskId, instruction: '変更後' } })
+    expect(edited).not.toHaveProperty('task.arguments')
+  })
+
   it('creates, lists and cancels through actual model tools even with legacy contact metadata', async () => {
     const id = await enabled()
     await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
@@ -1297,6 +1368,44 @@ describe('scheduled dispatch and receipts', () => {
 })
 
 describe('scheduledTasks', () => {
+  it('reads the latest receipt for each task with a bounded number of SQL queries', async () => {
+    const id = await newAgentId()
+    await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const db = await openLocalDb(state.storage)
+      const start = Date.now() - 120_000
+      const create = (sourceTask: string) =>
+        insertReservation(
+          db,
+          {
+            sourceTask,
+            sourceEntry: 1,
+            arguments: '{}',
+            instruction: sourceTask,
+            rule: { kind: 'interval', start, every: 60_000 },
+            nextDue: start,
+          },
+          start,
+        )
+      const repeated = create('repeated')
+      const single = create('single')
+      const waiting = create('waiting')
+      for (let i = 3; i < 100; i++) create(`other-${i}`)
+      const first = claimOccurrence(db, repeated, start, start + 60_000, start)
+      settleOccurrence(db, first, 'done', start)
+      const current = getReservation(db, repeated.id)
+      if (!current) throw new Error('Missing repeated task')
+      const latest = claimOccurrence(db, current, start + 60_000, start + 120_000, start + 60_000)
+      const other = claimOccurrence(db, single, start, start + 60_000, start)
+      using exec = vi.spyOn(db.sql, 'exec')
+      const page = listReservations(db, 'open')
+      expect(page.tasks).toHaveLength(100)
+      expect(page.tasks.find((task) => task.taskId === repeated.id)?.latest).toEqual(latest)
+      expect(page.tasks.find((task) => task.taskId === single.id)?.latest).toEqual(other)
+      expect(page.tasks.find((task) => task.taskId === waiting.id)?.latest).toBeUndefined()
+      expect(exec.mock.calls.length).toBeLessThanOrEqual(2)
+    })
+  })
+
   it('lists reservations with their rule and next time, filtered by state', async () => {
     const id = await enabled()
     const task = await due(id, true)

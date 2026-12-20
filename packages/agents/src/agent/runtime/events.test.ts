@@ -1,6 +1,13 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { AgentDoc, configure, ROOT_CONVERSATION_ID, type Harness } from '@earendil-works/pi-durable'
 import { expect, it, vi } from 'vite-plus/test'
+import { withHarness } from '../../testing/harness.ts'
+import { createAgentOptions } from '../config.ts'
+import { openHarness } from './harness.ts'
+import { watchEvents } from './agent-events.ts'
+import { sendEvents, subscribeEvents } from './events.ts'
 import { newAgentId } from '../../testing/management.ts'
 import { toolCallResponse } from '../../testing/model.ts'
 import { PRUNE_LIMITS_KEY } from '../../memory/prune/runs.ts'
@@ -15,6 +22,319 @@ import {
 } from '../../testing/rpc.ts'
 
 useMockModel()
+
+it('does not wait for a view when a document is created and retired in one commit', async () => {
+  await withHarness({}, async (harness) => {
+    const id = ROOT_CONVERSATION_ID
+    await harness.commit((tx) => tx.retireDoc(AgentDoc, id), BACKGROUND_CONTEXT)
+    const stream = await watchEvents(harness, id, BACKGROUND_CONTEXT)
+    try {
+      const events: string[] = []
+      stream.start(async (batch) => {
+        events.push(...batch.map((event) => event.type))
+      })
+      await harness.commit(async (tx) => {
+        await configure(tx, id, { instructions: 'transient' })
+        await tx.retireDoc(AgentDoc, id)
+      }, BACKGROUND_CONTEXT)
+      await appendBatch(harness, ['after'], '')
+      expect(events).toEqual(['entry_appended'])
+    } finally {
+      await stream.stop()
+    }
+  })
+})
+
+it('delivers an operator stop during attachment once, after its input, and replays it on reconnect', async () => {
+  const id = await newAgentId()
+  await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+    const harness = await openHarness(state, createAgentOptions(env), async () => {})
+    try {
+      const observe = harness.observeConversation.bind(harness)
+      using attachment = vi
+        .spyOn(harness, 'observeConversation')
+        .mockImplementationOnce(async (...args) => {
+          const initial = await observe(...args)
+          await harness.commit(async (tx) => {
+            const entry = await tx.appendEntry(ROOT_CONVERSATION_ID, {
+              kind: 'kodama.operator-message',
+              model: [{ role: 'user', content: 'Stop this', timestamp: Date.now() }],
+            })
+            await tx.createSubmission({
+              conversationId: ROOT_CONVERSATION_ID,
+              type: 'input',
+              entry: entry.id,
+              status: 'unanswered',
+              reason: 'aborted',
+            })
+          }, BACKGROUND_CONTEXT)
+          return initial
+        })
+      const readUntilMarker = async () => {
+        const stream = readEvents(await subscribeEvents(harness))
+        try {
+          await appendBatch(harness, ['marker'], '')
+          const events: string[] = []
+          while (events.at(-1) !== 'entry_appended') events.push((await stream.next()).type)
+          return events
+        } finally {
+          await stream.cancel()
+        }
+      }
+      expect(await readUntilMarker()).toEqual([
+        'snapshot',
+        'message_start',
+        'message_end',
+        'submission',
+        'entry_appended',
+      ])
+      expect(attachment).toHaveBeenCalledOnce()
+      expect(await readUntilMarker()).toEqual(['snapshot', 'submission', 'entry_appended'])
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT)
+    }
+  })
+})
+
+it.each(['views first', 'commits first'])(
+  'pairs successive conversation changes and viewless submissions during attachment (%s)',
+  async (order) => {
+    await withHarness({}, async (harness) => {
+      const pending: (() => void)[] = []
+      const follow = harness.followCommits.bind(harness)
+      const observe = harness.observeConversation.bind(harness)
+      const submit = (requestId: string, instructions?: string) =>
+        harness.commit(async (tx) => {
+          if (instructions) await configure(tx, ROOT_CONVERSATION_ID, { instructions })
+          await tx.createSubmission({
+            type: 'input',
+            status: 'queued',
+            conversationId: ROOT_CONVERSATION_ID,
+            requestId,
+          })
+        }, BACKGROUND_CONTEXT)
+      using commits = vi.spyOn(harness, 'followCommits').mockImplementationOnce((listener) =>
+        follow((...args) => {
+          if (order === 'views first') pending.push(() => listener(...args))
+          else listener(...args)
+        }),
+      )
+      using attachment = vi
+        .spyOn(harness, 'observeConversation')
+        .mockImplementationOnce(async (id, observer, context) => {
+          await submit('early')
+          await submit('reflected', 'initial')
+          const initial = await observe(
+            id,
+            {
+              ...observer,
+              advance(...args) {
+                if (order === 'commits first') pending.push(() => observer.advance(...args))
+                else observer.advance(...args)
+              },
+            },
+            context,
+          )
+          await submit('one', 'first')
+          await submit('between')
+          await submit('two', 'second')
+          for (const notify of pending.splice(0)) notify()
+          return initial
+        })
+      const stream = await watchEvents(harness, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+      try {
+        const batches: unknown[][] = []
+        stream.start(async (events) => {
+          batches.push(
+            events.map((event) => {
+              if (event.type === 'submission') return event.record.requestId
+              if (event.type === 'agent_changed') return event.agent.instructions
+              return event.type
+            }),
+          )
+        })
+        expect(attachment).toHaveBeenCalledOnce()
+        expect(commits).toHaveBeenCalledOnce()
+        expect(stream.snapshot.agent.instructions).toBe('initial')
+        await submit('three', 'third')
+        await submit('last')
+        for (const notify of pending.splice(0)) notify()
+        await expect.poll(() => batches.at(-1)).toEqual(['last'])
+        expect(batches).toEqual([
+          ['early'],
+          ['reflected'],
+          ['one', 'first'],
+          ['between'],
+          ['two', 'second'],
+          ['three', 'third'],
+          ['last'],
+        ])
+      } finally {
+        await stream.stop()
+      }
+    })
+  },
+)
+
+it('delivers commits made during attachment exactly once after the initial snapshot', async () => {
+  await withHarness({}, async (harness) => {
+    const append = (kind: string) =>
+      harness.commit((tx) => tx.appendEntry(ROOT_CONVERSATION_ID, { kind }), BACKGROUND_CONTEXT)
+    const observe = harness.observeConversation.bind(harness)
+    using attachment = vi
+      .spyOn(harness, 'observeConversation')
+      .mockImplementationOnce(async (...args) => {
+        await append('before')
+        const initial = await observe(...args)
+        await append('during-1')
+        await append('during-2')
+        return initial
+      })
+    const stream = await watchEvents(harness, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+    try {
+      const seen = stream.snapshot.entries.map((entry) => entry.kind)
+      const drained = Promise.withResolvers<void>()
+      stream.start(async (events) => {
+        for (const event of events) {
+          if (event.type !== 'entry_appended') continue
+          seen.push(event.entry.kind)
+          if (event.entry.kind === 'after') drained.resolve()
+        }
+      })
+      await append('after')
+      await drained.promise
+      expect(attachment).toHaveBeenCalledOnce()
+      expect(seen).toEqual(['before', 'during-1', 'during-2', 'after'])
+    } finally {
+      await stream.stop()
+    }
+  })
+})
+
+async function appendBatch(
+  harness: Harness,
+  kinds: readonly string[],
+  text: string,
+): Promise<void> {
+  for (const kind of kinds) {
+    await harness.commit(
+      (tx) => tx.appendEntry(ROOT_CONVERSATION_ID, { kind, data: { text } }),
+      BACKGROUND_CONTEXT,
+    )
+  }
+}
+
+it('drains successive bursts of replies in full while the reader pauses between them', async () => {
+  await withHarness({}, async (harness) => {
+    const events = readEvents(await subscribeEvents(harness))
+    const text = '文'.repeat(40_000)
+    try {
+      expect((await events.next()).type).toBe('snapshot')
+      for (let burst = 0; burst < 3; burst++) {
+        const kinds = Array.from({ length: 14 }, (_, i) => `entry-${burst}-${i}`)
+        await appendBatch(harness, kinds, text)
+        for (const kind of kinds) {
+          expect(await events.next()).toMatchObject({
+            type: 'entry_appended',
+            data: { entry: { kind, data: { text } } },
+          })
+        }
+      }
+    } finally {
+      await events.cancel()
+    }
+  })
+})
+
+it.each([
+  { count: 300, text: '' },
+  { count: 36, text: '文'.repeat(42_000) },
+])(
+  'disconnects only the stalled subscriber after $count buffered commits',
+  async ({ count, text }) => {
+    await withHarness({}, async (harness) => {
+      const reader = (await subscribeEvents(harness)).getReader()
+      const active = await watchEvents(harness, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+      const seen: string[] = []
+      const kinds = Array.from({ length: count }, (_, i) => `entry-${i}`)
+      const failed = vi.fn()
+      void reader.closed.catch(failed)
+      try {
+        await reader.read()
+        active.start(async (events) => {
+          for (const event of events)
+            if (event.type === 'entry_appended') seen.push(event.entry.kind)
+        })
+        await appendBatch(harness, kinds, text)
+        expect(seen).toEqual(kinds)
+        expect(failed).toHaveBeenCalledOnce()
+        await expect(reader.read()).rejects.toThrow('Agent event subscription failed')
+        const reconnect = await watchEvents(harness, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+        try {
+          expect(reconnect.snapshot.entries.at(-1)?.kind).toBe(kinds.at(-1))
+        } finally {
+          await reconnect.stop()
+        }
+      } finally {
+        if (!failed.mock.calls.length) await reader.cancel()
+        await active.stop()
+      }
+    })
+  },
+)
+
+it('replays the original answer outside the latest conversation window without a model call', async () => {
+  await withHarness({}, async (harness) => {
+    const root = await harness.root(BACKGROUND_CONTEXT)
+    const draft = { type: 'input' as const, requestId: 'past', content: 'Hello' }
+    const submit = () => root.submit(draft, BACKGROUND_CONTEXT)
+    await (await submit()).wait(BACKGROUND_CONTEXT)
+    await harness.commit(async (tx) => {
+      for (let i = 0; i < 51; i++) await tx.appendEntry(ROOT_CONVERSATION_ID, { kind: 'later' })
+    }, BACKGROUND_CONTEXT)
+    using inspect = vi.spyOn(harness, 'inspect')
+    using observe = vi.spyOn(harness, 'observeConversation')
+    const stream = await sendEvents(harness, draft.requestId, submit)
+    const events = decodeEvents(await new Response(stream).text())
+    expect(events.map((event) => event.type)).toEqual(['accepted', 'snapshot', 'submission'])
+    expect(JSON.stringify(events[1])).toContain('Hello from Kodama')
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(observe).toHaveBeenCalledOnce()
+    expect(inspect).not.toHaveBeenCalled()
+  })
+})
+
+it('reports initial snapshot delivery failures and detaches the failed subscription', async () => {
+  await withHarness({}, async (harness) => {
+    const observe = harness.observeConversation.bind(harness)
+    const detached = vi.fn()
+    using observation = vi
+      .spyOn(harness, 'observeConversation')
+      .mockImplementationOnce(async (...args) => {
+        const original = await observe(...args)
+        return {
+          ...original,
+          value: {
+            ...original.value,
+            docs: { ...original.value.docs, 'pi.inbox': { items: [{ id: 1, mode: 'followUp' }] } },
+          },
+          detach() {
+            detached()
+            original.detach()
+          },
+        }
+      })
+    const stream = await subscribeEvents(harness)
+    using snapshot = vi
+      .spyOn(harness, 'snapshot')
+      .mockRejectedValueOnce(new Error('inbox read failed'))
+    const reader = stream.getReader()
+    await expect(reader.read()).rejects.toThrow('Agent event subscription failed')
+    expect(observation).toHaveBeenCalledOnce()
+    expect(snapshot).toHaveBeenCalledOnce()
+    expect(detached).toHaveBeenCalledOnce()
+  })
+})
 
 it('streams an initial snapshot', async () => {
   const stream = await exports.default.subscribe(await newAgentId())
@@ -103,6 +423,7 @@ it('streams generation, completion and reconnect state without polling', async (
     })
     expect(received).toContain('message_start')
     expect(received).toContain('message_end')
+    expect(received.filter((type) => type === 'turn_end')).toHaveLength(1)
     await events.cancel()
     const reconnect = readEvents(await exports.default.subscribe(agentId))
     try {
@@ -136,6 +457,16 @@ it('sends and streams to completion in one RPC, including completed retries', as
     await new Response(await exports.default.send(agentId, message)).text(),
   )
   expect(retry.map((event) => event.type)).toEqual(['accepted', 'snapshot', 'submission'])
+  expect(retry[1]).toMatchObject({
+    data: {
+      entries: expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'kodama.operator-message',
+          data: { requestId: message.requestId },
+        }),
+      ]),
+    },
+  })
   expect(JSON.stringify(retry)).toContain('Hello from Kodama')
   expect(vi.mocked(fetch).mock.calls.length).toBe(calls)
 })

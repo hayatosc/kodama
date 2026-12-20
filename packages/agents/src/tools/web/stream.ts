@@ -1,3 +1,4 @@
+import { streamChunks } from '../../lib/stream.ts'
 import { isRecord } from '../../lib/record.ts'
 
 export async function* bodyChunks(
@@ -7,32 +8,17 @@ export async function* bodyChunks(
   observeBytes: (bytes: number) => void,
 ): AsyncGenerator<Uint8Array> {
   signal.throwIfAborted()
-  const reader = response.body?.getReader()
   observeBytes(0)
-  if (!reader) return
+  if (!response.body) return
   let bytes = 0
-  const abort = () => {
-    void reader.cancel().catch(() => undefined)
+  for await (const chunk of streamChunks(response.body, signal)) {
+    bytes += chunk.byteLength
+    observeBytes(bytes)
+    signal.throwIfAborted()
+    if (bytes > maximum) throw new Error('response_too_large')
+    yield chunk
   }
-  signal.addEventListener('abort', abort, { once: true })
-  try {
-    while (true) {
-      signal.throwIfAborted()
-      const chunk = await reader.read()
-      if (!chunk.done) {
-        bytes += chunk.value.byteLength
-        observeBytes(bytes)
-      }
-      signal.throwIfAborted()
-      if (chunk.done) break
-      if (bytes > maximum) throw new Error('response_too_large')
-      yield chunk.value
-    }
-  } finally {
-    signal.removeEventListener('abort', abort)
-    await reader.cancel().catch(() => undefined)
-    reader.releaseLock()
-  }
+  signal.throwIfAborted()
 }
 
 export async function readBody(

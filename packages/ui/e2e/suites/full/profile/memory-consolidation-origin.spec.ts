@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-  dispatchScheduled,
+  dispatchConsolidation,
   ensureWorkspace,
   fakeControl,
   fakeState,
@@ -155,21 +155,7 @@ test.describe.serial('2. 7. Profile panel - memory consolidation via scheduled d
       await seedRemember(DUPLICATE_CONTENT)
 
       await waitIdle(page)
-      const dispatch = await dispatchScheduled('17 3 * * *', Date.now() + 1)
-      const dispatchSuccess =
-        typeof dispatch === 'object' && dispatch !== null && 'success' in dispatch
-          ? dispatch.success
-          : undefined
-      const dispatchResult =
-        typeof dispatch === 'object' && dispatch !== null && 'result' in dispatch
-          ? dispatch.result
-          : undefined
-      const dispatchOutcome =
-        typeof dispatchResult === 'object' && dispatchResult !== null && 'outcome' in dispatchResult
-          ? dispatchResult.outcome
-          : undefined
-      expect(dispatchSuccess).toBe(true)
-      expect(dispatchOutcome).toBe('ok')
+      const dispatch = await dispatchConsolidation()
       test.info().annotations.push({
         type: 'dispatch-109',
         description: JSON.stringify(dispatch),

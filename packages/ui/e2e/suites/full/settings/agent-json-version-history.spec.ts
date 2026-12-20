@@ -179,9 +179,9 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       expect(headerTexts).toEqual(['バージョン', '日時', '変更元', 'メモ', '戻す'])
       const createRow = historyRegion.getByRole('row').filter({ hasText: 'create' })
       await expect(createRow).toHaveCount(1)
-      await expect(createRow.getByRole('cell').nth(0)).toHaveText('1')
-      await expect(createRow.getByRole('cell').nth(2)).toHaveText('手動')
-      await expect(createRow.getByRole('cell').nth(3)).toHaveText('create')
+      await expect(createRow.getByRole('cell').nth(0)).toHaveText('1', { useInnerText: true })
+      await expect(createRow.getByRole('cell').nth(2)).toHaveText('手動', { useInnerText: true })
+      await expect(createRow.getByRole('cell').nth(3)).toHaveText('create', { useInnerText: true })
       if (initialVersion === 1) {
         await expect(createRow.getByRole('cell').nth(4)).toHaveText('')
       }
@@ -241,9 +241,11 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       )
       const descRow = historyRegion.getByRole('row').filter({ hasText: MEMO_DESC })
       await expect(descRow).toBeVisible({ timeout: 30_000 })
-      await expect(descRow.getByRole('cell').nth(0)).toHaveText(String(initialVersion + 1))
-      await expect(descRow.getByRole('cell').nth(2)).toHaveText('手動')
-      await expect(descRow.getByRole('cell').nth(3)).toHaveText(MEMO_DESC)
+      await expect(descRow.getByRole('cell').nth(0)).toHaveText(String(initialVersion + 1), {
+        useInnerText: true,
+      })
+      await expect(descRow.getByRole('cell').nth(2)).toHaveText('手動', { useInnerText: true })
+      await expect(descRow.getByRole('cell').nth(3)).toHaveText(MEMO_DESC, { useInnerText: true })
       await expect(descRow.getByRole('cell').nth(4)).toHaveText('')
       await expect(saveButton).toBeDisabled()
       await expect(reloadButton).toBeDisabled()
@@ -252,10 +254,11 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
         .getByRole('row')
         .filter({ hasText: 'create' })
         .getByRole('button', { name: 'この内容に戻す', exact: true })
-      if ((await version1Rollback.count().catch(() => 0)) > 0) {
-        await version1Rollback.first().click()
-      }
+      await expect(version1Rollback).toBeEnabled()
+      await version1Rollback.click()
+      await expect(headingFor(initialVersion + 2)).toBeVisible({ timeout: 30_000 })
       await expectVersionConsistent()
+      await expect(jsonBox).not.toHaveValue(new RegExp(DESC_PROBE))
       await expect(jsonBox).toBeVisible()
       expect(jsonParses(await jsonBox.inputValue())).toBe(true)
       await expect(saveButton).toBeDisabled()

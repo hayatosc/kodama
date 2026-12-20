@@ -154,6 +154,7 @@ const execution = new AsyncLocalStorage<{
   name: string
   approved: boolean
   automaticMcpWrite: boolean
+  signal?: AbortSignal
   agentPermissions?: AgentPermissions
 }>()
 
@@ -171,6 +172,7 @@ export function assertExecutionPermission(
   toolName?: string,
 ): void {
   const call = execution.getStore()
+  call?.signal?.throwIfAborted()
   const name = toolName ?? call?.name
   if (!name) return
   const reason = toolRefusal(settings, name, 'working')
@@ -189,22 +191,27 @@ export function wrapToolWithPermissions(
   return {
     ...tool,
     execute: async (args, api, context) => {
+      const signal = context.abortSignal
+      signal?.throwIfAborted()
       const applied = await deps.settings()
+      signal?.throwIfAborted()
       const policy = applied?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)
       const refusal = toolRefusal(applied, tool.name, 'working')
       if (refusal) throw new Error(refusal)
       let automaticMcpWrite = false
-      const run = (approved: boolean, agentPermissions?: AgentPermissions) =>
+      const run = (approved: boolean, agentPermissions?: AgentPermissions, consume?: () => void) =>
         execution.run(
           {
             name: tool.name,
             approved,
             automaticMcpWrite,
+            signal,
             trace: { taskId: api.taskId, submissionIds: provenance?.submissionIds ?? [] },
             ...(agentPermissions && { agentPermissions }),
           },
           async () => {
             assertExecutionPermission(await deps.settings())
+            consume?.()
             return tool.execute(args, api, context)
           },
         )
@@ -219,6 +226,7 @@ export function wrapToolWithPermissions(
           return { output: [{ type: 'text', text: JSON.stringify(receipt) }] }
       }
       const provenance = await deps.provenance?.(context)
+      signal?.throwIfAborted()
       if (
         provenance?.entries.some(
           ({ kind, data }) =>
@@ -237,9 +245,11 @@ export function wrapToolWithPermissions(
       const steered = steeredApprovals(provenance?.entries)
       const inputs = steered?.inputs ?? provenance?.entries
       const notice = approvalNotice(provenance?.entries)
-      const resumed = notice && getDeferredCall(await deps.local(), notice.approvalId, Date.now())
+      const resumed =
+        notice && getDeferredCall(await deps.local(), notice.approvalId, deps.now?.() ?? Date.now())
       if (policy !== 'ask' && deps.automaticMcpWrite)
         automaticMcpWrite = await deps.automaticMcpWrite(args)
+      signal?.throwIfAborted()
       const automatic =
         resumed?.toolName !== tool.name && !needsApproval(applied, tool.name, automaticMcpWrite)
       if (automatic && tool.name !== 'create_agent') return run(false)
@@ -267,6 +277,7 @@ export function wrapToolWithPermissions(
         if (receipt !== undefined) return { output: [{ type: 'text', text: receipt }] }
       }
       const check = await deps.precheck?.(tool.name, args, api)
+      signal?.throwIfAborted()
       if (check?.committed === true) return run(true)
       if (automatic && !check?.elevation) return run(false)
       const base = check?.elevation
@@ -291,6 +302,7 @@ export function wrapToolWithPermissions(
       const version = deps.configVersion?.()
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
+        signal?.throwIfAborted()
         const now = deps.now?.() ?? Date.now()
         // Identical calls can be pending on different turns. A steered retry
         // must not spend another turn's approval or inherit its permission preset.
@@ -329,6 +341,7 @@ export function wrapToolWithPermissions(
         if (match && exact(match) && (!notice || !scoped || inputEntries)) {
           const consume = () =>
             local.transactionSync(() => {
+              signal?.throwIfAborted()
               if (
                 (match.decisionVersion !== null &&
                   match.decisionVersion !== deps.configVersion?.()) ||
@@ -347,9 +360,13 @@ export function wrapToolWithPermissions(
                 archivedEntry: deps.archivedEntry,
               })
           }
-          if (scoped || deps.toolDigest) mutationApprovals.set(api, consume)
-          else consume()
-          return { kind: 'approved' as const, agentPermissions: match.agentPermissions }
+          const consumeOnMutation = scoped || !!deps.toolDigest || tool.name === 'execute_code'
+          if (consumeOnMutation) mutationApprovals.set(api, consume)
+          return {
+            kind: 'approved' as const,
+            agentPermissions: match.agentPermissions,
+            consume: consumeOnMutation ? undefined : consume,
+          }
         }
         if (
           grantKey &&
@@ -388,7 +405,7 @@ export function wrapToolWithPermissions(
       })
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)
-        return run(true, outcome.agentPermissions)
+        return run(true, outcome.agentPermissions, outcome.consume)
       }
       if (provenance) {
         deps.recordChat?.(provenance.submissionIds, {

@@ -1,18 +1,49 @@
+import { sseFrames } from '../src/lib/sse.ts'
+
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function messageText(value: unknown): string {
-  if (!object(value) || value.role !== 'assistant' || !Array.isArray(value.content)) return ''
-  return value.content
-    .flatMap((block: unknown) =>
-      object(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [],
-    )
-    .join('')
+function blockText(block: unknown): string {
+  return object(block) && block.type === 'text' && typeof block.text === 'string' ? block.text : ''
+}
+
+function messageBlocks(value: unknown): string[] {
+  if (!object(value) || value.role !== 'assistant' || !Array.isArray(value.content)) return []
+  return value.content.map(blockText)
 }
 
 function entryText(value: unknown): string {
-  return object(value) && Array.isArray(value.model) ? value.model.map(messageText).join('') : ''
+  return object(value) && Array.isArray(value.model)
+    ? value.model.flatMap(messageBlocks).join('')
+    : ''
+}
+
+function updateBlocks(blocks: string[], changes: unknown[]) {
+  let appended: string | undefined = ''
+  for (const change of changes) {
+    if (!object(change)) continue
+    if (change.type === 'message') {
+      blocks = messageBlocks(change.message)
+      appended = undefined
+      continue
+    }
+    const index = change.contentIndex ?? 0
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > blocks.length)
+      continue
+    if (change.type === 'text_delta' && typeof change.delta === 'string') {
+      if (index < blocks.length - 1 && blocks.slice(index + 1).some(Boolean)) appended = undefined
+      else if (appended !== undefined) appended += change.delta
+      blocks[index] = (blocks[index] ?? '') + change.delta
+    } else if (change.type === 'block') {
+      blocks[index] = blockText(change.block)
+      appended = undefined
+    } else if ('block' in change) {
+      blocks.splice(index, 0, blockText(change.block))
+      appended = undefined
+    }
+  }
+  return { blocks, appended }
 }
 
 export function terminalSafe(text: string): string {
@@ -28,89 +59,71 @@ export async function printStream(
   write: (text: string) => void,
   events = false,
 ): Promise<void> {
-  const reader = stream.pipeThrough(new TextDecoderStream()).getReader()
-  let buffer = ''
-  let terminal = false
+  let submissionId: number | undefined
+  let blocks: string[] = []
   let printed = ''
   const entries = new Map<number, string>()
-  const rendered = new Set<number>()
   const render = (text: string) => {
+    if (text === printed) return
     if (text.startsWith(printed)) write(text.slice(printed.length))
-    else write(`\n${text}`)
+    else write('\n' + text)
     printed = text
   }
-  try {
-    while (true) {
-      const { value, done } = await reader.read()
-      if (done) break
-      buffer += value
-      let end = buffer.indexOf('\n\n')
-      while (end !== -1) {
-        const frame = buffer.slice(0, end)
-        buffer = buffer.slice(end + 2)
-        const data = frame
-          .split('\n')
-          .find((line) => line.startsWith('data: '))
-          ?.slice(6)
-        if (data) {
-          const event: unknown = JSON.parse(data)
-          if (!object(event)) throw new Error('Invalid agent event')
-          if (events) write(`${data}\n`)
-          if (!events && event.type === 'snapshot' && Array.isArray(event.entries)) {
-            for (const entry of event.entries) {
-              if (object(entry) && typeof entry.id === 'number')
-                entries.set(entry.id, entryText(entry))
-            }
-          }
-          if (!events && event.type === 'message_start') {
-            if (printed) write('\n')
-            printed = ''
-            render(messageText(event.message))
-          }
-          if (!events && event.type === 'message_update' && Array.isArray(event.changes)) {
-            for (const change of event.changes) {
-              if (
-                object(change) &&
-                change.type === 'text_delta' &&
-                typeof change.delta === 'string'
-              ) {
-                write(change.delta)
-                printed += change.delta
-              }
-            }
-          }
-          if (!events && event.type === 'message_end' && object(event.entry)) {
-            const text = entryText(event.entry)
-            render(text)
-            if (typeof event.entry.id === 'number') {
-              entries.set(event.entry.id, text)
-              rendered.add(event.entry.id)
-            }
-          }
-          if (event.type === 'submission' && object(event.record)) {
-            if (event.record.status === 'unanswered') {
-              throw new Error(`Agent did not answer: ${JSON.stringify(event.record)}`)
-            }
-            if (event.record.status === 'done') {
-              terminal = true
-              const answer = event.record.answer
-              if (!events && typeof answer === 'number' && !rendered.has(answer)) {
-                const text = entries.get(answer)
-                if (text !== undefined) render(text)
-              }
-            }
-          }
+  for await (const { data } of sseFrames(stream)) {
+    const event: unknown = JSON.parse(data)
+    if (!object(event)) throw new Error('Invalid agent event')
+    if (events) write(JSON.stringify(event) + '\n')
+    if (event.type === 'submission' && object(event.record)) {
+      if (event.record.status === 'unanswered') {
+        throw new Error('Agent did not answer: ' + JSON.stringify(event.record))
+      }
+      if (event.record.status === 'done') {
+        if (!events) {
+          const answer = event.record.answer
+          const text = typeof answer === 'number' ? entries.get(answer) : undefined
+          if (text !== undefined) render(text)
+          write('\n')
         }
-        end = buffer.indexOf('\n\n')
+        return
       }
     }
-    if (!terminal)
-      throw new Error(
-        'Connection closed before completion; retry only with the original agent UUID, request ID and content',
-      )
-    if (!events) write('\n')
-  } finally {
-    await reader.cancel()
-    reader.releaseLock()
+    if (events) continue
+    if (event.type === 'accepted' && typeof event.submissionId === 'number')
+      submissionId = event.submissionId
+    if (event.type === 'snapshot' && Array.isArray(event.entries)) {
+      entries.clear()
+      for (const entry of event.entries) {
+        if (object(entry) && typeof entry.id === 'number') entries.set(entry.id, entryText(entry))
+      }
+      if (
+        submissionId !== undefined &&
+        object(event.run) &&
+        Array.isArray(event.run.inputs) &&
+        event.run.inputs.includes(submissionId) &&
+        object(event.generation)
+      ) {
+        blocks = messageBlocks(event.generation.message)
+        render(blocks.join(''))
+      }
+    }
+    if (event.type === 'message_start') {
+      if (printed) write('\n')
+      printed = ''
+      blocks = messageBlocks(event.message)
+      render(blocks.join(''))
+    }
+    if (event.type === 'message_update' && Array.isArray(event.changes)) {
+      const updated = updateBlocks(blocks, event.changes)
+      blocks = updated.blocks
+      if (updated.appended === undefined) render(blocks.join(''))
+      else if (updated.appended) {
+        printed += updated.appended
+        write(updated.appended)
+      }
+    }
+    if (event.type === 'message_end' && object(event.entry)) render(entryText(event.entry))
   }
+  throw new Error(
+    'Connection closed before completion; retry only with the original agent UUID, request ID and content',
+  )
 }

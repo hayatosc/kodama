@@ -9,8 +9,6 @@ import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 
 const service = (): AgentServiceRpc => agentService()
 
-const UNREAD_COUNTED = 100
-
 const AgentId = v.pipe(v.string(), v.uuid())
 
 export const workspace = query(async () => {
@@ -22,11 +20,7 @@ export const workspace = query(async () => {
         .filter((agent) => agent.kind === 'working' && isReadable(agent.status))
         .map(async (agent) => {
           try {
-            const page = await rpc.notifications(agent.agentId, {
-              unreadOnly: true,
-              limit: UNREAD_COUNTED,
-            })
-            return [agent.agentId, page.notifications.length] as const
+            return [agent.agentId, await rpc.unreadNotificationCount(agent.agentId)] as const
           } catch {
             return [agent.agentId, null] as const
           }
@@ -92,22 +86,9 @@ export const agentOperations = query(AgentId, async (agentId) => {
 })
 
 export const readNotifications = command(AgentId, async (agentId) => {
-  const rpc = service()
-  let acknowledged = 0
-  for (;;) {
-    const page = await rpc.notifications(agentId, { unreadOnly: true, limit: UNREAD_COUNTED })
-    if (page.notifications.length === 0) break
-    await Promise.all(
-      page.notifications.map((notification) =>
-        rpc.readNotification(agentId, { seq: notification.seq }),
-      ),
-    )
-    acknowledged += page.notifications.length
-    if (page.notifications.length < UNREAD_COUNTED) break
-  }
+  await service().markAllNotificationsRead(agentId)
   void workspace().refresh()
   void agentOperations(agentId).refresh()
-  return acknowledged
 })
 
 export const agentApprovals = query(

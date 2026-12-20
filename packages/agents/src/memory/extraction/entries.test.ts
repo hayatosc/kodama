@@ -4,7 +4,8 @@ import { openLocalDb } from '../../agent/local-db/local.ts'
 import { context, record, renderedAlwaysLoaded } from '../../testing/memory.ts'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { beforeAll, expect, it } from 'vite-plus/test'
+import { beforeAll, expect, it, vi } from 'vite-plus/test'
+import { textResponse } from '../../testing/model.ts'
 import { newAgentId, seedOnce } from '../../testing/management.ts'
 import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import type { MemoryJobDeps } from './context.ts'
@@ -14,6 +15,54 @@ import { executeJobOperation, extractionReadThrough } from './operations.ts'
 beforeAll(seedOnce)
 
 useMockModel()
+
+it('requires contiguous reads of an oversized entry before accepting it as evidence', async () => {
+  const sourceAgentId = await newAgentId()
+  const source = env.AGENTS.getByName(sourceAgentId)
+  const body = '🪴'.repeat(14_000) + '\n' + '文字\n'.repeat(2100) + '最後'
+  vi.mocked(fetch).mockImplementationOnce(async () => textResponse(body))
+  await source.sendMessage({ requestId: 'long', content: 'Reply in full' })
+  await waitForAnswer(sourceAgentId, 'long')
+  const original = await source.readEntries({ after: 0, limit: 50 })
+  const user = original.entries.find((entry) => entry.role === 'user')
+  const answer = original.entries.find((entry) => entry.role === 'assistant')
+  if (!user || !answer) throw new Error('Missing source entries')
+  expect(answer.text.length).toBe(body.length)
+  await runInDurableObject(env.AGENTS.getByName(await newAgentId()), async (_, state) => {
+    const running = {
+      jobId: `${sourceAgentId}-long`,
+      job: { kind: 'extract', sourceAgentId, afterEntry: user.id },
+    } as const
+    const deps: MemoryJobDeps = {
+      env: { ...env, CLI_TOKEN: '' },
+      storage: state.storage,
+      runningJob: async () => running,
+    }
+    await expect(readExtractionEntries(deps, user.id, 50, 1)).rejects.toThrow('offset')
+    const first = await readExtractionEntries(deps, user.id, 50)
+    expect(first.through).toBe(user.id)
+    expect(first.end).toBe(false)
+    expect(await extractionReadThrough(deps, running)).toBe(user.id)
+    const offset = first.entries[0]?.text.length ?? 0
+    expect(offset).toBeGreaterThan(0)
+    expect(first.text).toContain(`(continue with after=${user.id} offset=${offset})`)
+    await expect(readExtractionEntries(deps, user.id, 50, offset - 1)).rejects.toThrow('offset')
+    await expect(readExtractionEntries(deps, user.id, 50, offset + 2)).rejects.toThrow('offset')
+    let text = first.entries[0]?.text ?? ''
+    for (let i = 0; i < 5; i++) {
+      const next = await readExtractionEntries(deps, user.id, 50, text.length)
+      text += next.entries[0]?.text ?? ''
+      if (next.end) break
+      expect(await extractionReadThrough(deps, running)).toBe(user.id)
+      expect(next.nextOffset).toBe(text.length)
+      expect((await readExtractionEntries(deps, user.id, 50)).text).toBe(first.text)
+    }
+    expect(text.length).toBe(body.length)
+    expect(text).toBe(body)
+    await readExtractionEntries(deps, user.id, 50)
+    expect(await extractionReadThrough(deps, running)).toBe(original.through)
+  })
+})
 
 it('learns reusable instructions despite historical contact and keeps configured policy unchanged', async () => {
   const sourceAgentId = await newAgentId()

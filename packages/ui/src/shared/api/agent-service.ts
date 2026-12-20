@@ -24,7 +24,6 @@ import type {
   MemoryQuery,
   NotificationPage,
   NotificationQuery,
-  NotificationRead,
   ResolveDeferredCallRequest,
   ResolveDeferredCallResponse,
   ScheduledTaskPage,
@@ -49,7 +48,8 @@ export interface AgentServiceRpc {
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
   cancel(agentId: string): Promise<void>
   notifications(agentId: string, query?: NotificationQuery): Promise<NotificationPage>
-  readNotification(agentId: string, request: NotificationRead): Promise<boolean>
+  unreadNotificationCount(agentId: string): Promise<number>
+  markAllNotificationsRead(agentId: string): Promise<void>
   scheduledTasks(agentId: string, query?: ScheduledTaskQuery): Promise<ScheduledTaskPage>
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>
   pendingApprovals(

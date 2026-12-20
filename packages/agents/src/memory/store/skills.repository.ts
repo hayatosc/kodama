@@ -50,9 +50,12 @@ export async function readSkill(
   return row === null ? undefined : parseSkill(row)
 }
 
-export async function listSkills(db: MemoryDb, agentId: string): Promise<Skill[]> {
-  const rows = await queries.listSkills.run(db, { agentId })
-  return rows.map(parseSkill)
+export async function listSkills(db: MemoryDb, agentId: string, cursor = '') {
+  const rows = await queries.listSkills.run(db, { agentId, cursor, limit: SKILL_LIST_LIMIT + 1 })
+  return rows.map((row) => ({
+    ...row,
+    status: parseEnum(SKILL_STATUSES, row.status, 'skill status'),
+  }))
 }
 
 export async function listVisibleSkillRows(

@@ -62,6 +62,8 @@ export interface NotificationRead {
 
 export interface NotificationItem extends AgentNotification {
   referenceState: 'available' | 'unavailable' | 'expired'
+  targetAgentId?: string
+  toolName?: string
 }
 
 export interface NotificationPage {

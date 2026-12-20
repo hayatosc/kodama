@@ -1,5 +1,6 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
+import * as bundler from '@cloudflare/worker-bundler'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { createAgentModels } from '../control-plane/models.ts'
 import { MCP_PROTOCOL } from '../mcp/connection/transport.ts'
@@ -10,7 +11,13 @@ import { manageMcp } from '../mcp/registration/operations.service.ts'
 import { discoverMcp } from '../mcp/registration/servers.service.ts'
 import { uuidv7 } from '../lib/uuid.ts'
 import { management, newAgentId, updateSettings } from '../testing/management.ts'
-import { isSummaryRequest, requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
+import {
+  isSummaryRequest,
+  requestBody,
+  textResponse,
+  toolCallResponse,
+  toolOutputs,
+} from '../testing/model.ts'
 import { compactedAgent, COMPACT_AFTER_TURN_7, headOf, mockModel } from '../testing/conversation.ts'
 import { readEvents, useMockModel, waitForAssistantText, waitForAnswer } from '../testing/rpc.ts'
 import {
@@ -19,9 +26,14 @@ import {
   listAllEventInbox,
 } from '../testing/test-db.repository.ts'
 import { obj, str } from '@earendil-works/pi-schema'
-import { defineExtension, defineTool, Harness } from '@earendil-works/pi-durable'
+import {
+  defineExtension,
+  defineTool,
+  Harness,
+  type ToolExecutionApi,
+} from '@earendil-works/pi-durable'
 import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/cloudflare'
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { BACKGROUND_CONTEXT, type Context, withAbortSignal } from '@earendil-works/chord/context'
 import { createAgentOptions } from './config.ts'
 import { defaultAgentSettings } from '../control-plane/config.ts'
 import { testCredentialStore } from '../testing/credentials.ts'
@@ -56,7 +68,160 @@ async function wakeInbox(id: string) {
   })
 }
 
+async function permissionProbe(
+  agentId: string,
+  state: DurableObjectState,
+  probe: (api: ToolExecutionApi, context: Context) => Promise<void>,
+) {
+  vi.mocked(fetch)
+    .mockImplementationOnce(async () => toolCallResponse({ name: 'perm_probe', arguments: {} }))
+    .mockImplementationOnce(async () => textResponse('Probe complete.'))
+  const extension = defineExtension({
+    name: 'perm-probe',
+    tools: [
+      defineTool({
+        name: 'perm_probe',
+        description: 'Invoke permission wrapper with a real ToolExecutionApi',
+        parameters: obj({}),
+        execute: async (_, api, context) => {
+          await probe(api, context)
+          return { output: [{ type: 'text', text: 'probed' }] }
+        },
+      }),
+    ],
+  })
+  const options = createAgentOptions(
+    env,
+    [extension],
+    undefined,
+    await testCredentialStore(agentId),
+  )
+  const storage = await openDurableObjectSqliteStorage(state.storage)
+  const harness = await Harness.open(storage, options, BACKGROUND_CONTEXT)
+  try {
+    const root = await harness.root(BACKGROUND_CONTEXT)
+    const submission = await root.submit(
+      { type: 'input', requestId: 'probe-run', content: 'Run permission probe' },
+      BACKGROUND_CONTEXT,
+    )
+    await submission.wait(BACKGROUND_CONTEXT)
+  } finally {
+    await harness.close(BACKGROUND_CONTEXT)
+  }
+}
+
 describe('tool permissions and deferred approvals', () => {
+  it.each(['return 9345', 'throw new Error("program_failed")'])(
+    'keeps a one-shot approval through compilation failure and consumes it on dispatch (%s)',
+    async (statement) => {
+      const id = await newAgentId()
+      await updateSettings(id, {
+        tools: ['execute_code'],
+        toolPolicy: { execute_code: 'ask' },
+        memoryPolicy: { remember: false, extract: false },
+      })
+      const call = async () =>
+        toolCallResponse({
+          name: 'execute_code',
+          arguments: { code: `export default () => { ${statement} }` },
+        })
+      vi.mocked(fetch).mockImplementationOnce(call)
+      await exports.default.sendMessage(id, { requestId: 'code', content: 'Run the program.' })
+      await waitForAnswer(id, 'code')
+      const [pending] = await exports.default.deferredCalls(id)
+      if (!pending) throw new Error('Missing code approval')
+      using compile = vi
+        .spyOn(bundler, 'createWorker')
+        .mockRejectedValueOnce(new Error('compile_failed'))
+      vi.mocked(fetch)
+        .mockImplementationOnce(call)
+        .mockImplementationOnce(async () => textResponse('Compilation failed.'))
+      await exports.default.resolveDeferredCall(id, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+        scope: 'once',
+      })
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Compilation failed.')
+      expect(compile).toHaveBeenCalledOnce()
+      expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'approved' }])
+      vi.mocked(fetch).mockImplementationOnce(call)
+      await exports.default.sendMessage(id, {
+        requestId: 'retry-code',
+        content: 'Retry the program.',
+      })
+      await waitForAnswer(id, 'retry-code')
+      expect(compile).toHaveBeenCalledTimes(2)
+      const result = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).at(-1)
+      expect(result).toContain(statement.startsWith('return') ? '9345' : 'program_failed')
+      expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'consumed' }])
+      vi.mocked(fetch).mockImplementationOnce(call)
+      await exports.default.sendMessage(id, { requestId: 'again-code', content: 'Run once more.' })
+      await waitForAnswer(id, 'again-code')
+      expect((await exports.default.deferredCalls(id)).map((row) => row.state).sort()).toEqual([
+        'consumed',
+        'pending',
+      ])
+    },
+  )
+
+  it.each(['allowed', 'pending', 'approved'] as const)(
+    'cancels a call in the %s state at the permission gate without changing approvals or starting work',
+    async (phase) => {
+      const id = await newAgentId()
+      await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+        const db = await openLocalDb(state.storage)
+        const controller = new AbortController()
+        const now = Date.now()
+        if (phase === 'approved')
+          insertDeferredCallRaw(db.sql, {
+            approvalId: uuidv7(),
+            toolName: 'create_artifact',
+            toolDigest: null,
+            argumentsJson: '{}',
+            reason: 'Ask gate',
+            sourceTask: 'earlier',
+            state: 'approved',
+            createdAt: now,
+            expiresAt: now + 60_000,
+            decidedAt: now,
+          })
+        const before = listAllDeferredCalls(db.sql)
+        const execute = vi.fn(async () => ({ output: [{ type: 'text' as const, text: 'ok' }] }))
+        let reads = 0
+        const tool = wrapToolWithPermissions(
+          { name: 'create_artifact', description: 'Create', parameters: obj({}), execute },
+          {
+            local: async () => db,
+            settings: async () => {
+              if (++reads === 2 && phase !== 'pending') controller.abort()
+              return {
+                ...defaultAgentSettings(env),
+                tools: ['create_artifact'],
+                toolPolicy: { create_artifact: phase === 'allowed' ? 'allow' : 'ask' },
+              }
+            },
+            serialize: async (operation) => {
+              if (phase === 'pending') controller.abort()
+              return operation()
+            },
+          },
+        )
+        let failure: unknown
+        await permissionProbe(id, state, async (api, context) => {
+          try {
+            await tool.execute({}, api, withAbortSignal(controller.signal, context))
+          } catch (error) {
+            failure = error
+          }
+        })
+        expect(controller.signal.aborted).toBe(true)
+        expect(execute).not.toHaveBeenCalled()
+        expect(listAllDeferredCalls(db.sql)).toEqual(before)
+        expect(failure).toMatchObject({ name: 'AbortError' })
+      })
+    },
+  )
   it('keeps approval resumes separate from public events and never redelivers retained decisions', async () => {
     const id = await newAgentId()
     await runInDurableObject(env.AGENTS.getByName(id), async (agent, state) => {
@@ -218,11 +383,16 @@ describe('tool permissions and deferred approvals', () => {
     })
 
     using notices = await exports.default.notifications(id, {})
-    expect(
-      notices.notifications.some(
-        (item) => item.source === 'approval' && item.sourceId === pending.approvalId,
-      ),
-    ).toBe(true)
+    expect(notices.notifications).toContainEqual(
+      expect.objectContaining({
+        source: 'approval',
+        sourceId: pending.approvalId,
+        toolName: 'create_artifact',
+      }),
+    )
+    expect(await exports.default.unreadNotificationCount(id)).toBe(1)
+    await exports.default.markAllNotificationsRead(id)
+    expect(await exports.default.unreadNotificationCount(id)).toBe(0)
 
     vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Normal Q&A works fine.'))
     await exports.default.sendMessage(id, {
@@ -1102,10 +1272,6 @@ describe('tool permissions and deferred approvals', () => {
       toolPolicy: { create_artifact: 'ask' as const },
       memoryPolicy: { remember: true, extract: false },
     }
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () => toolCallResponse({ name: 'perm_probe', arguments: {} }))
-      .mockImplementationOnce(async () => textResponse('Probe complete.'))
-
     await runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
       let executed = 0
@@ -1147,58 +1313,28 @@ describe('tool permissions and deferred approvals', () => {
 
       let firstText = ''
       let secondText = ''
-      const probeExtension = defineExtension({
-        name: 'perm-probe',
-        tools: [
-          defineTool({
-            name: 'perm_probe',
-            description: 'Invoke permission wrapper with a real ToolExecutionApi',
-            parameters: obj({}, { open: true }),
-            execute: async (_args, api, context) => {
-              const first = await wrapped.execute({ filename: 'first.txt' }, api, context)
-              const second = await wrapped.execute({ filename: 'second.txt' }, api, context)
-              firstText = first.output?.[0]?.type === 'text' ? first.output[0].text : ''
-              secondText = second.output?.[0]?.type === 'text' ? second.output[0].text : ''
+      await permissionProbe(agentId, state, async (api, context) => {
+        const first = await wrapped.execute({ filename: 'first.txt' }, api, context)
+        const second = await wrapped.execute({ filename: 'second.txt' }, api, context)
+        firstText = first.output?.[0]?.type === 'text' ? first.output[0].text : ''
+        secondText = second.output?.[0]?.type === 'text' ? second.output[0].text : ''
 
-              const now = Date.now()
-              insertDeferredCallRaw(local.sql, {
-                approvalId: '01950000-0000-7000-8000-000000000123',
-                toolName: 'create_artifact',
-                toolDigest: null,
-                argumentsJson: '{"filename":"expiring.txt"}',
-                reason: 'Ask gate',
-                sourceTask: 'expiring-source',
-                state: 'approved',
-                createdAt: now - 10_000,
-                expiresAt: now + 50,
-                decidedAt: now - 5_000,
-              })
+        const now = Date.now()
+        insertDeferredCallRaw(local.sql, {
+          approvalId: '01950000-0000-7000-8000-000000000123',
+          toolName: 'create_artifact',
+          toolDigest: null,
+          argumentsJson: '{"filename":"expiring.txt"}',
+          reason: 'Ask gate',
+          sourceTask: 'expiring-source',
+          state: 'approved',
+          createdAt: now - 10_000,
+          expiresAt: now + 50,
+          decidedAt: now - 5_000,
+        })
 
-              await delayedWrapped.execute({ filename: 'expiring.txt' }, api, context)
-              return { output: [{ type: 'text', text: 'probed' }] }
-            },
-          }),
-        ],
+        await delayedWrapped.execute({ filename: 'expiring.txt' }, api, context)
       })
-
-      const options = createAgentOptions(
-        env,
-        [probeExtension],
-        undefined,
-        await testCredentialStore(agentId),
-      )
-      const storage = await openDurableObjectSqliteStorage(state.storage)
-      const harness = await Harness.open(storage, options, BACKGROUND_CONTEXT)
-      try {
-        const root = await harness.root(BACKGROUND_CONTEXT)
-        const submission = await root.submit(
-          { type: 'input', requestId: 'probe-run', content: 'Run permission probe' },
-          BACKGROUND_CONTEXT,
-        )
-        await submission.wait(BACKGROUND_CONTEXT)
-      } finally {
-        await harness.close(BACKGROUND_CONTEXT)
-      }
 
       const firstId: unknown = JSON.parse(firstText)
       const secondId: unknown = JSON.parse(secondText)
@@ -1222,10 +1358,6 @@ describe('tool permissions and deferred approvals', () => {
       toolPolicy: { create_agent: 'ask' as const },
       memoryPolicy: { remember: true, extract: false },
     }
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () => toolCallResponse({ name: 'perm_probe', arguments: {} }))
-      .mockImplementationOnce(async () => textResponse('Probe complete.'))
-
     await runInDurableObject(env.AGENTS.getByName(agentId), async (_instance, state) => {
       const local = await openLocalDb(state.storage)
       let executed = 0
@@ -1254,41 +1386,12 @@ describe('tool permissions and deferred approvals', () => {
 
       let replayedText = ''
       let freshText = ''
-      const probeExtension = defineExtension({
-        name: 'perm-probe',
-        tools: [
-          defineTool({
-            name: 'perm_probe',
-            description: 'Invoke permission wrapper with a real ToolExecutionApi',
-            parameters: obj({}, { open: true }),
-            execute: async (_args, api, context) => {
-              const again = await replayed.execute({ displayName: 'Helper' }, api, context)
-              const other = await fresh.execute({ displayName: 'Helper' }, api, context)
-              replayedText = again.output?.[0]?.type === 'text' ? again.output[0].text : ''
-              freshText = other.output?.[0]?.type === 'text' ? other.output[0].text : ''
-              return { output: [{ type: 'text', text: 'probed' }] }
-            },
-          }),
-        ],
+      await permissionProbe(agentId, state, async (api, context) => {
+        const again = await replayed.execute({ displayName: 'Helper' }, api, context)
+        const other = await fresh.execute({ displayName: 'Helper' }, api, context)
+        replayedText = again.output?.[0]?.type === 'text' ? again.output[0].text : ''
+        freshText = other.output?.[0]?.type === 'text' ? other.output[0].text : ''
       })
-      const options = createAgentOptions(
-        env,
-        [probeExtension],
-        undefined,
-        await testCredentialStore(agentId),
-      )
-      const storage = await openDurableObjectSqliteStorage(state.storage)
-      const harness = await Harness.open(storage, options, BACKGROUND_CONTEXT)
-      try {
-        const root = await harness.root(BACKGROUND_CONTEXT)
-        const submission = await root.submit(
-          { type: 'input', requestId: 'probe-committed', content: 'Run permission probe' },
-          BACKGROUND_CONTEXT,
-        )
-        await submission.wait(BACKGROUND_CONTEXT)
-      } finally {
-        await harness.close(BACKGROUND_CONTEXT)
-      }
 
       expect(replayedText).toBe('{"agentId":"created"}')
       expect(JSON.parse(freshText)).toMatchObject({ status: 'deferred' })

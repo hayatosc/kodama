@@ -1,11 +1,17 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { InboxDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import type { Harness, Submission, SubmissionRecord } from '@earendil-works/pi-durable'
-import { watchEvents, type AgentEventStream } from './agent-events.ts'
+import type {
+  EntryId,
+  EntryRecord,
+  Harness,
+  Submission,
+  SubmissionRecord,
+} from '@earendil-works/pi-durable'
+import { readSnapshot, watchEvents, type AgentEventStream } from './agent-events.ts'
 import { encodeAgentEvent } from '../../events.ts'
 import { harnessStorage } from './harness.ts'
 import { operatorInput } from './inputs.ts'
-import type { AgentEvent, AgentSendEvent } from '../../protocol.ts'
+import type { AgentEvent, AgentSendEvent, SnapshotEvent } from '../../protocol.ts'
 
 const context = BACKGROUND_CONTEXT
 
@@ -72,14 +78,19 @@ function eventStream(
           if (delivery.close) return
         }
       })
-      void opening.catch(() => watch.stop())
-      void watch.closed.then((end) => {
+      const finish = (failed: boolean) => {
         if (ended) return
         ended = true
         wake?.()
-        if (end.kind === 'failed' || end.kind === 'listener_error') {
-          controller.error(new Error('Agent event subscription failed'))
-        } else controller.close()
+        if (failed) controller.error(new Error('Agent event subscription failed'))
+        else controller.close()
+      }
+      void opening.catch(() => {
+        finish(true)
+        return watch.stop()
+      })
+      void watch.closed.then((end) => {
+        finish(end.kind === 'failed' || end.kind === 'listener_error')
       })
     },
     pull() {
@@ -121,50 +132,77 @@ async function stoppedSubmission(
 
 export async function subscribeEvents(harness: Harness): Promise<ReadableStream<Uint8Array>> {
   const watch = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
-  const stopped = await stoppedSubmission(harness, watch.snapshot.run !== undefined)
-  const initial: AgentSendEvent[] = stopped
-    ? [watch.snapshot, { type: 'submission', record: stopped }]
-    : [watch.snapshot]
-  return eventStream(harness, watch, { events: initial }, async (event) => ({
-    events: [event],
-  }))
+  try {
+    const stopped = await stoppedSubmission(harness, watch.snapshot.run !== undefined)
+    const initial: AgentSendEvent[] = [watch.snapshot]
+    if (stopped && !watch.hasQueuedSubmission(stopped.id))
+      initial.push({ type: 'submission', record: stopped })
+    return eventStream(harness, watch, { events: initial }, async (event) => ({
+      events: [event],
+    }))
+  } catch (error) {
+    await watch.stop()
+    throw error
+  }
+}
+
+type ArchivedEntry = (id: EntryId) => Promise<EntryRecord | undefined>
+
+async function replaySnapshot(
+  harness: Harness,
+  record: SubmissionRecord,
+  archivedEntry?: ArchivedEntry,
+): Promise<SnapshotEvent> {
+  const snapshot = await readSnapshot(harness, context)
+  const answer = record.answer
+  if (answer === undefined || snapshot.entries.some((entry) => entry.id === answer)) return snapshot
+  const entry =
+    (await harness.commit((tx) => tx.entry(answer), context)) ?? (await archivedEntry?.(answer))
+  if (
+    !entry ||
+    entry.id !== answer ||
+    entry.conversationId !== ROOT_CONVERSATION_ID ||
+    entry.kind !== 'pi.assistant'
+  )
+    throw new Error('answer_unavailable')
+  return { ...snapshot, entries: [entry, ...snapshot.entries] }
 }
 
 export async function sendEvents(
   harness: Harness,
   requestId: string,
   admit: () => Promise<Submission>,
+  archivedEntry?: ArchivedEntry,
 ): Promise<ReadableStream<Uint8Array>> {
-  let watch = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
+  const watch = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
   try {
     const submission = await admit()
     const submissionId = submission.id
     const receipt = () => submission.status(context)
     const existing = await receipt()
-    const settled = isSettled(existing)
-    if (settled) {
+    const accepted = { type: 'accepted' as const, requestId, submissionId }
+    if (isSettled(existing)) {
       await watch.stop()
-      watch = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
+      const snapshot = await replaySnapshot(harness, existing, archivedEntry)
+      const events: AgentSendEvent[] = [
+        accepted,
+        await composerEvent(harness, snapshot),
+        { type: 'submission', record: existing },
+      ]
+      return new Blob(events.map(encodeAgentEvent)).stream()
     }
     let active = watch.snapshot.run?.inputs.some((id) => id === submissionId) ?? false
-    const initial: AgentSendEvent[] = [
-      { type: 'accepted', requestId, submissionId },
-      watch.snapshot,
-    ]
-    if (settled) initial.push({ type: 'submission', record: existing })
-    return eventStream(harness, watch, { events: initial, close: settled }, async (event) => {
+    return eventStream(harness, watch, { events: [accepted, watch.snapshot] }, async (event) => {
       if (event.type === 'snapshot') {
         active = event.run?.inputs.some((id) => id === submissionId) ?? false
         const current = await receipt()
         if (isSettled(current)) {
-          const latest = await watchEvents(harness, ROOT_CONVERSATION_ID, context)
-          try {
-            return {
-              events: [latest.snapshot, { type: 'submission', record: current }],
-              close: true,
-            }
-          } finally {
-            await latest.stop()
+          return {
+            events: [
+              await replaySnapshot(harness, current, archivedEntry),
+              { type: 'submission', record: current },
+            ],
+            close: true,
           }
         }
         return { events: [event] }

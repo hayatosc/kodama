@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { expect, type Page } from '@playwright/test'
 
 const DEBUG = !!process.env.KODAMA_E2E_DEBUG
@@ -132,6 +132,19 @@ export async function waitIdle(page: Page, timeout = 120_000): Promise<void> {
   await expect.poll(async () => isRunning(page), { timeout, intervals: [250] }).toBe(false)
 }
 
+export async function expectCreateAgentDecision(page: Page, request: string): Promise<void> {
+  const transcript = page.locator('[data-slot="transcript"]')
+  const decisions = async () => {
+    const text = (await transcript.textContent()) ?? ''
+    const index = text.indexOf(request)
+    if (index < 0) return 0
+    return text.slice(index).split('fake-answer[[Event source=approval (create_agent)]').length - 1
+  }
+  await expect.poll(decisions, { timeout: 60_000, intervals: [250] }).toBe(1)
+  await waitIdle(page)
+  expect(await decisions()).toBe(1)
+}
+
 export async function userPillCount(page: Page, marker: string): Promise<number> {
   return page.evaluate((m) => {
     const standalone = new RegExp(`(?<![0-9a-zA-Z-])${m}(?![0-9])`)
@@ -177,21 +190,29 @@ export async function fakeControl(control: {
   if (!res.ok) throw new Error(`fakeControl failed: HTTP ${res.status}`)
 }
 
-export async function dispatchScheduled(cron: string, scheduledTimeMs: number): Promise<unknown> {
+export async function dispatchConsolidation() {
+  const root = process.env.KODAMA_E2E_STATE_ROOT
+  if (!root) throw new Error('KODAMA_E2E_STATE_ROOT is not set')
+  // Consolidation advances a persistent cutoff and deduplicates jobs by UTC day.
+  const checkpoint = `${root}/last-consolidation`
+  const previous = new Date(existsSync(checkpoint) ? Number(readFileSync(checkpoint, 'utf8')) : 0)
+  const scheduledTime = Math.max(Date.now() + 1, previous.setUTCHours(24, 0, 0, 1))
   const port = process.env.KODAMA_E2E_AGENTS_PORT ?? '5190'
   const res = await fetch(
     `http://127.0.0.1:${port}/cdn-cgi/local/explorer/api/local/scheduled?worker=kodama-agents`,
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ cron, scheduled_time: scheduledTimeMs }),
+      body: JSON.stringify({ cron: '17 3 * * *', scheduled_time: scheduledTime }),
     },
   )
   const text = await res.text()
   if (!res.ok)
-    throw new Error(`dispatchScheduled failed: HTTP ${res.status}: ${text.slice(0, 300)}`)
-  const parsed: unknown = JSON.parse(text || '{}')
-  return parsed
+    throw new Error(`dispatchConsolidation failed: HTTP ${res.status}: ${text.slice(0, 300)}`)
+  const response: unknown = JSON.parse(text)
+  expect(response).toMatchObject({ success: true, result: { outcome: 'ok' } })
+  writeFileSync(checkpoint, String(scheduledTime))
+  return { scheduledTime, response }
 }
 
 export async function advanceServerClock(offsetMs: number): Promise<void> {
@@ -200,7 +221,6 @@ export async function advanceServerClock(offsetMs: number): Promise<void> {
   const agentsPort = process.env.KODAMA_E2E_AGENTS_PORT ?? '5190'
   const registryPath = process.env.MINIFLARE_REGISTRY_PATH ?? process.env.WRANGLER_REGISTRY_PATH
   const triggerPath = `${stateRoot}/clock-offset`
-  const { mkdirSync, writeFileSync, statSync } = await import('node:fs')
   mkdirSync(stateRoot, { recursive: true })
   writeFileSync(triggerPath, String(offsetMs))
   const writtenAt = Date.now()

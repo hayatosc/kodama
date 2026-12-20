@@ -93,6 +93,7 @@ export function validMcpSessionId(value: string | null): value is string {
 interface Exchange {
   signal: AbortSignal
   authorize: McpAuthorization
+  beforeDispatch?: () => void
   sent: boolean
   requestId?: number | string
   bytes: number
@@ -167,6 +168,7 @@ async function sendBound(
   const token = await authorize(signal, 'request')
   signal.throwIfAborted()
   setMcpBearer(headers, token)
+  exchange.beforeDispatch?.()
   const response = await fetch(binding.endpoint, {
     method: 'POST',
     headers,
@@ -263,10 +265,11 @@ function createSession(endpoint: string, modern: boolean) {
     parent: AbortSignal,
     operation: (signal: AbortSignal) => Promise<T>,
     invalid: string,
+    beforeDispatch?: () => void,
   ) {
     if (active) throw new Error('mcp_concurrency_limit')
     const signal = AbortSignal.any([parent, failed.signal])
-    const exchange: Exchange = { signal, authorize, bytes: 0, sent: false }
+    const exchange: Exchange = { signal, authorize, beforeDispatch, bytes: 0, sent: false }
     active = exchange
     try {
       const result = await operation(signal)
@@ -379,6 +382,7 @@ export async function callMcpTool(
   params: CallToolRequestParams,
   authorize: McpAuthorization,
   signal: AbortSignal,
+  beforeDispatch?: () => void,
 ) {
   const { result } = await session.run(
     authorize,
@@ -386,6 +390,7 @@ export async function callMcpTool(
     (signal) =>
       session.client.request({ method: 'tools/call', params }, v.looseObject({}), { signal }),
     'mcp_result_invalid',
+    beforeDispatch,
   )
   return result
 }

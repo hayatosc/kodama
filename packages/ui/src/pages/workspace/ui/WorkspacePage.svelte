@@ -2,6 +2,7 @@
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
+  import { tick } from 'svelte'
   import { SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
@@ -400,6 +401,10 @@
     getCurrentAgentId: () => currentAgentId,
     live,
     beforeSend: async (agentId) => {
+      if (!editors.has(agentId)) {
+        await Promise.all([agentDetails(agentId), tools])
+        await tick()
+      }
       const editor = editors.get(agentId)
       if (!editor) return 'unsaved'
       const shown = editor.base.version
@@ -473,7 +478,9 @@
       tools.current && editing
         ? modelOptions(tools.current, editing.draft.provider, editing.base.edit)
         : [],
-    activity: (operations?.current?.notifications ?? []).map(activityOf),
+    activity: (operations?.current?.notifications ?? []).map((notification) =>
+      activityOf(notification, { agents: summaries, mcpTools: tools.current?.mcpTools }),
+    ),
     memories: operations?.current?.memories ?? [],
     disabled: !editing || reloads.locked(currentAgentId),
     modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),

@@ -52,7 +52,6 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
     const composerB = pageB.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const transcriptA = pageA.locator('[data-slot="transcript"]')
     const transcriptB = pageB.locator('[data-slot="transcript"]')
-    let liveDeliveryFailed = false
     try {
       const callsBefore = (await fakeState()).calls.length
 
@@ -64,7 +63,6 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
       await expect
         .poll(async () => userPillCount(pageB, TOKEN_A), { timeout: 30_000, intervals: [250] })
         .toBe(1)
-        .catch(() => {})
       await waitIdle(pageA)
       expect(await userPillCount(pageA, TOKEN_A)).toBe(1)
       const callsA = (await fakeState()).calls
@@ -75,23 +73,6 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
       await expect(composerB).toBeVisible()
       await waitIdle(pageB)
 
-      const liveDelivered = await expect
-        .poll(async () => userPillCount(pageB, TOKEN_A), { timeout: 30_000, intervals: [250] })
-        .toBe(1)
-        .then(() => true)
-        .catch(() => false)
-      if (liveDelivered) {
-        expect(await userPillCount(pageB, TOKEN_A)).toBe(1)
-        await expect(transcriptB.getByText(new RegExp('fake-answer\\[' + TOKEN_A))).toHaveCount(1)
-      } else {
-        liveDeliveryFailed = true
-        await pageB.reload()
-        await waitTranscriptLoaded(pageB)
-        await expect
-          .poll(async () => userPillCount(pageB, TOKEN_A), { timeout: 60_000, intervals: [250] })
-          .toBe(1)
-        await waitIdle(pageB)
-      }
       expect(await userPillCount(pageB, TOKEN_A)).toBe(1)
       await expect(transcriptB.getByText(new RegExp('fake-answer\\[' + TOKEN_A))).toHaveCount(1)
       expect(await userPillCount(pageA, TOKEN_A)).toBe(1)
@@ -106,6 +87,7 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
         .poll(async () => userPillCount(pageA, DRAFT_A), { timeout: 30_000, intervals: [250] })
         .toBe(1)
       await waitIdle(pageA)
+      await expect.poll(() => userPillCount(pageB, DRAFT_A)).toBe(1)
       expect(await userPillCount(pageA, DRAFT_A)).toBe(1)
       await expect(composerA).toHaveValue('')
       await expect(composerB).toHaveValue(DRAFT_B)
@@ -121,13 +103,6 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
       expect(await userPillCount(pageB, TOKEN_A)).toBe(1)
       expect(pageErrorsA).toEqual([])
       expect(pageErrorsB).toEqual([])
-      if (liveDeliveryFailed) {
-        test.fixme(
-          true,
-          'Live cross-tab delivery not observed: page B converged on TAB52A only after reload (exploratory outcome asserted above), not via its live subscription without reload. Do not count this as a pass for live delivery (§9).',
-        )
-        throw new Error('unreachable: fixme abort above')
-      }
     } finally {
       await fakeControl({ delayMs: 0 }).catch(() => {})
       await pageA.unrouteAll({ behavior: 'wait' }).catch(() => {})

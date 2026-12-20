@@ -12,7 +12,7 @@ type DraftBlock = { type: 'text' | 'thinking'; text: string } | undefined
 type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
 
 export type TurnItem =
-  | { kind: 'user'; key: string; text: string }
+  | { kind: 'user'; key: string; text: string; requestId?: string }
   | { kind: 'peer'; key: string; senderAgentId: string; text: string }
   | { kind: 'scheduled'; key: string; nominalAt: number }
   | { kind: 'event'; key: string; source: string; count: number }
@@ -105,8 +105,12 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
   const message = firstMessage(entry)
   switch (entry.kind) {
     case 'kodama.operator-message':
-    case 'pi.user':
-      return [{ kind: 'user', key, text: textOf(message?.['content']) }]
+    case 'pi.user': {
+      const requestId = dataString(entry, 'requestId')
+      return [
+        { kind: 'user', key, text: textOf(message?.['content']), ...(requestId && { requestId }) },
+      ]
+    }
     case 'kodama.agent-message':
       return [
         {
@@ -357,29 +361,72 @@ function updateDraft(before: DraftBlock[], changes: readonly MessageChange[]): D
   return draft
 }
 
-function resultField(text: string, key: string): unknown {
+function resultObject(text: string): Record<string, unknown> | undefined {
   try {
     const value: unknown = JSON.parse(text)
-    return isRecord(value) ? value[key] : undefined
+    return isRecord(value) ? value : undefined
   } catch {
     return undefined
   }
 }
 
+export function toolResultText(name: string, text: string): string {
+  const contact = name === 'contact_agent' || name === 'contact_result' || name === 'contact_status'
+  if (!contact && name !== 'remember' && name !== 'create_agent' && !text.includes('"approvalId"'))
+    return text
+  const result = resultObject(text)
+  if (!result) return text
+  if (
+    result.status === 'deferred' &&
+    result.toolName === name &&
+    typeof result.approvalId === 'string'
+  )
+    return '承認を依頼しました'
+  if (contact) {
+    if (result.status === 'answered' && result.expired !== true) {
+      const reply = isRecord(result.result) ? result.result : undefined
+      const answer = reply?.text ?? result.answer
+      if (typeof answer === 'string' && answer.length > 0)
+        return reply?.truncated === true || result.truncated === true
+          ? `${answer}\n\n（返信の一部を省略しました）`
+          : answer
+    }
+    return contactStatusText(result) ?? text
+  }
+  if (name === 'remember' && result.status === 'accepted' && typeof result.jobId === 'string')
+    return '記憶の保存依頼を受け付けました'
+  if (
+    name === 'create_agent' &&
+    result.status === 'active' &&
+    typeof result.displayName === 'string'
+  )
+    return `「${result.displayName}」を作成しました`
+  return text
+}
+
 export function contactRecipient(text: string): string | undefined {
-  const id = resultField(text, 'agentId')
+  const id = resultObject(text)?.agentId
   return typeof id === 'string' && id.length > 0 ? id : undefined
 }
 
 export function answeringRecipient(entry: EntryRecord): string | undefined {
   const result = toolResultOf(entry)
-  return result && !result.error && resultField(result.result, 'status') === 'answered'
-    ? contactRecipient(result.result)
+  if (!result || result.error) return undefined
+  const receipt = resultObject(result.result)
+  if (receipt?.status !== 'answered' || receipt.expired === true) return undefined
+  return typeof receipt.agentId === 'string' && receipt.agentId.length > 0
+    ? receipt.agentId
     : undefined
 }
 
 export function contactOutcome(text: string): string | undefined {
-  switch (resultField(text, 'status')) {
+  const receipt = resultObject(text)
+  return receipt && contactStatusText(receipt)
+}
+
+function contactStatusText(receipt: Record<string, unknown>): string | undefined {
+  if (receipt.expired === true) return '期限切れ'
+  switch (receipt.status) {
     case 'deferred':
       return '承認待ち'
     case 'answered':
@@ -392,6 +439,8 @@ export function contactOutcome(text: string): string | undefined {
       return '取り消し'
     case 'expired':
       return '期限切れ'
+    case 'not_found':
+      return '依頼が見つかりません'
     case 'failed':
       return '連絡失敗'
     default:
@@ -411,7 +460,7 @@ export function changesApprovals(event: AgentEvent): boolean {
   if (!entry) return false
   if (entry.kind === 'kodama.event-message') return dataString(entry, 'source') === 'approval'
   const result = toolResultOf(entry)
-  return result !== undefined && resultField(result.result, 'status') === 'deferred'
+  return result !== undefined && resultObject(result.result)?.status === 'deferred'
 }
 
 export const FLASH_MS = 1200
@@ -638,56 +687,55 @@ export function userItemKeys(items: readonly { kind: string; key: string }[]): s
   return items.flatMap((item) => (item.kind === 'user' ? [item.key] : []))
 }
 
-export function pendingEchoes<T extends OptimisticSend>(
-  items: readonly { kind: string; key: string; text?: string }[],
-  echoes: readonly T[],
-): T[] {
-  const used = new Set<string>()
-  const consumed = new Set<string>()
-  for (const echo of echoes) {
-    if (echo.whenBusy !== 'steer') continue
-    const seen = new Set(echo.seenKeys)
-    const match = items.find(
-      (item) =>
-        item.kind === 'user' &&
-        item.text === echo.text &&
-        !seen.has(item.key) &&
-        !used.has(item.key),
-    )
-    if (match) {
-      used.add(match.key)
-      consumed.add(echo.requestId)
-    }
+export type UserItem = { kind: string; key: string; text?: string; requestId?: string }
+
+function matchSends(items: readonly UserItem[], echoes: readonly OptimisticSend[]) {
+  const requests = new Set<string>()
+  const legacy: UserItem[] = []
+  for (const item of items) {
+    if (item.kind !== 'user') continue
+    if (item.requestId) requests.add(item.requestId)
+    else legacy.push(item)
   }
-  return echoes.filter((echo) => echo.whenBusy === 'steer' && !consumed.has(echo.requestId))
+  const landed = new Set<string>()
+  const used = new Map<string, string[]>()
+  for (const echo of echoes) {
+    if (requests.has(echo.requestId)) {
+      landed.add(echo.requestId)
+      continue
+    }
+    const keys = used.get(echo.text) ?? []
+    const match = legacy.find(
+      (item) =>
+        item.text === echo.text && !echo.seenKeys.includes(item.key) && !keys.includes(item.key),
+    )
+    if (!match) continue
+    keys.push(match.key)
+    used.set(echo.text, keys)
+    landed.add(echo.requestId)
+  }
+  return { landed, used }
 }
 
 export function landedRequestIds(
-  items: readonly { kind: string; key: string; text?: string }[],
+  items: readonly UserItem[],
   echoes: readonly OptimisticSend[],
 ): Set<string> {
-  const used = new Set<string>()
-  const consumed = new Set<string>()
-  for (const echo of echoes) {
-    const seen = new Set(echo.seenKeys)
-    const match = items.find(
-      (item) =>
-        item.kind === 'user' &&
-        item.text === echo.text &&
-        !seen.has(item.key) &&
-        !used.has(item.key),
-    )
-    if (!match) continue
-    used.add(match.key)
-    consumed.add(echo.requestId)
-  }
-  return consumed
+  return matchSends(items, echoes).landed
+}
+
+export function pendingEchoes<T extends OptimisticSend>(
+  items: readonly UserItem[],
+  echoes: readonly T[],
+): T[] {
+  const landed = landedRequestIds(items, echoes)
+  return echoes.filter((echo) => echo.whenBusy === 'steer' && !landed.has(echo.requestId))
 }
 
 export function pendingFollowUps<T extends OptimisticSend>(
   queue: readonly { submissionId: number }[],
   echoes: readonly T[],
-  items: readonly { kind: string; key: string; text?: string }[] = [],
+  items: readonly UserItem[] = [],
 ): T[] {
   const ids = new Set(queue.map((item) => item.submissionId))
   const landed = landedRequestIds(items, echoes)
@@ -719,18 +767,20 @@ export function replyAnnouncement(text: string): string {
 export function settleSends(
   sends: readonly OptimisticSend[],
   agentId: string | undefined,
-  items: readonly { kind: string; key: string; text?: string }[],
+  items: readonly UserItem[],
   queue: readonly { submissionId: number }[],
 ): OptimisticSend[] {
   if (!agentId) return [...sends]
   const queued = new Set(queue.map((item) => item.submissionId))
-  const landed = landedRequestIds(
+  const { landed, used } = matchSends(
     items,
     sends.filter((send) => send.agentId === agentId),
   )
   return sends.flatMap((send) => {
     if (send.agentId !== agentId) return [send]
     if (landed.has(send.requestId)) return []
+    const keys = used.get(send.text)?.filter((key) => !send.seenKeys.includes(key))
+    if (keys?.length) send = { ...send, seenKeys: [...send.seenKeys, ...keys] }
     if (send.phase === 'failed') return [send]
     if (send.whenBusy === 'followUp' && send.submissionId !== undefined) {
       const inQueue = queued.has(send.submissionId)
@@ -744,7 +794,7 @@ export function settleSends(
 export function reconcileRestored(
   sends: readonly OptimisticSend[],
   agentId: string | undefined,
-  items: readonly { kind: string; key: string; text?: string }[],
+  items: readonly UserItem[],
   queue: readonly { submissionId: number }[],
 ): OptimisticSend[] {
   const settled = settleSends(sends, agentId, items, queue)

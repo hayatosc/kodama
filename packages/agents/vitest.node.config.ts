@@ -6,6 +6,7 @@ export const nodeTestFiles = [
   'cli/index.test.ts',
   'cli/mcp-login.test.ts',
   'cli/migrate.test.ts',
+  'cli/prepare-reylo.test.ts',
   'cli/stream.test.ts',
   'cli/token.test.ts',
   'src/agent/scheduling/cron.pbt.test.ts',

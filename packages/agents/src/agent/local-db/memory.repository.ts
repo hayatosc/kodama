@@ -21,22 +21,37 @@ interface AlwaysLoadedCopyInput {
 
 export const EXTRACTION_READ_KEY = 'kodama:extraction-read'
 
+interface ExtractionProgress {
+  jobId: string
+  through: number
+  partial?: { entryId: number; offset: number }
+}
+
 export async function extractionProgress(storage: DurableObjectStorage, jobId: string) {
-  const progress = await storage.get<{ jobId: string; through: number }>(EXTRACTION_READ_KEY)
-  return progress?.jobId === jobId ? progress.through : undefined
+  const progress = await storage.get<ExtractionProgress>(EXTRACTION_READ_KEY)
+  return progress?.jobId === jobId ? progress : undefined
 }
 
 export function advanceExtractionProgress(
   storage: DurableObjectStorage,
-  jobId: string,
-  fallback: number,
-  through: number,
+  next: ExtractionProgress,
 ): Promise<void> {
   return storage.transaction(async (txn) => {
-    const current = await txn.get<{ jobId: string; through: number }>(EXTRACTION_READ_KEY)
+    const current = await txn.get<ExtractionProgress>(EXTRACTION_READ_KEY)
+    if (current?.jobId !== next.jobId) return txn.put(EXTRACTION_READ_KEY, next)
+    const through = Math.max(current.through, next.through)
+    let partial = current.partial
+    if (
+      next.partial &&
+      (!partial ||
+        next.partial.entryId > partial.entryId ||
+        (next.partial.entryId === partial.entryId && next.partial.offset > partial.offset))
+    )
+      partial = next.partial
     await txn.put(EXTRACTION_READ_KEY, {
-      jobId,
-      through: Math.max(current?.jobId === jobId ? current.through : fallback, through),
+      jobId: next.jobId,
+      through,
+      ...(partial && partial.entryId > through && { partial }),
     })
   })
 }

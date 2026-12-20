@@ -1,6 +1,5 @@
 <script lang="ts">
-  import CheckIcon from '@lucide/svelte/icons/check'
-  import MinusIcon from '@lucide/svelte/icons/minus'
+  import { Check, Minus } from '@lucide/svelte'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import { choiceControl } from './control.js'
@@ -51,10 +50,10 @@
     )}
     {...restProps}
   />
-  <CheckIcon
+  <Check
     aria-hidden="true"
     strokeWidth={3.5}
     class={cn(mark, 'peer-checked:peer-not-indeterminate:scale-100')}
   />
-  <MinusIcon aria-hidden="true" strokeWidth={4} class={cn(mark, 'peer-indeterminate:scale-100')} />
+  <Minus aria-hidden="true" strokeWidth={4} class={cn(mark, 'peer-indeterminate:scale-100')} />
 </span>

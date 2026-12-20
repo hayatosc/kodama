@@ -1,7 +1,6 @@
 <script lang="ts">
   import { on } from 'svelte/events'
   import * as v from 'valibot'
-  import { reasonOf } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
   import {
     MCP_CALLBACK_OUTCOME_WORDS,
@@ -9,7 +8,6 @@
     MCP_OAUTH_BROADCAST_CHANNEL,
     MCP_SYNC_OUTCOME_WORDS,
     McpOAuthBroadcastSchema,
-    mcpFailureWords,
     type McpClientDocument,
     type McpDiscoveryOutcome,
     type McpOAuthBroadcast,
@@ -38,7 +36,7 @@
     syncMcpServer,
   } from '../api/settings.remote.js'
   import { CREDENTIAL_STATUS_WORDS } from '../model/admin.js'
-  import { toastMcpFailure } from '../model/feedback.js'
+  import { mcpFailureMessage, toastMcpFailure } from '../model/feedback.js'
   import { launchMcpAuthorization } from '../model/mcp-authorization.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpServerIcon from './McpServerIcon.svelte'
@@ -76,7 +74,15 @@
   let syncRetryNeeded = $state(false)
   let syncRetryCredentialId: string | undefined = $state()
   let syncRetryTransactionId: string | undefined = $state()
-  let startError: string | undefined = $state()
+  const syncFailure = {
+    title: '認証後のツール同期を完了できませんでした',
+    description: MCP_SYNC_OUTCOME_WORDS.failed,
+  }
+  let startError = $state.raw<{
+    title: string
+    description: string
+    tone?: 'live' | 'neutral' | 'destructive'
+  }>()
   let pending: McpOAuthStart | undefined = $state()
   let setup = $state.raw<McpSetup>()
   const github = $derived(activeServer?.endpoint === 'https://api.githubcopilot.com/mcp/')
@@ -104,7 +110,6 @@
 
   let dialogSession = 0
   let oauthAttempt = 0
-  let wasOpen = false
 
   const activeCredentials = $derived(credentials.filter((item) => item.status === 'active'))
   const attachCredentialId = $derived(
@@ -155,35 +160,40 @@
     attaching = false
   }
 
+  async function cancelAuthorization(started: McpOAuthStart) {
+    try {
+      return await cancelMcpOAuth({
+        authorizationUrl: started.authorizationUrl,
+        issuer: started.consent.issuer,
+      })
+    } catch (error) {
+      const { title, description } = mcpFailureMessage(
+        {
+          refused: 'OAuth 認可のキャンセル記録に失敗しました',
+          unknown: 'OAuth 認可をキャンセルできたか分かりません',
+        },
+        error,
+      )
+      toast(title, { description, variant: 'destructive', duration: 6000 })
+      return undefined
+    }
+  }
+
   watch(
     () => open,
     (isOpen) => {
-      if (isOpen && !wasOpen) {
-        wasOpen = true
+      if (!isOpen) return
+      dialogSession += 1
+      resetDialogState(server)
+      if (server && clientMetadata !== null) void startOAuth(server.serverId, dialogSession)
+      return () => {
         dialogSession += 1
-        const currentSession = dialogSession
-        const initialServer = server
-        const metadata = clientMetadata
-        resetDialogState(initialServer)
-        if (initialServer && metadata !== null) {
-          void startOAuth(initialServer.serverId, currentSession)
-        }
-      } else if (!isOpen && wasOpen) {
-        wasOpen = false
-        dialogSession += 1
-        oauthAttempt += 1
-        const leftoverPending = pending
-        if (leftoverPending) {
-          pending = undefined
-          void cancelMcpOAuth({
-            authorizationUrl: leftoverPending.authorizationUrl,
-            issuer: leftoverPending.consent.issuer,
-          }).catch(() => undefined)
-        }
+        if (pending) void cancelAuthorization(pending)
+        pending = undefined
         clientSecret = ''
         initSecret = ''
         bearerSecret = ''
-        onclose?.()
+        if (!open) onclose?.()
       }
     },
   )
@@ -215,7 +225,10 @@
         if (pending?.transactionId !== currentPending.transactionId) return
         oauthAttempt += 1
         pending = undefined
-        startError = '認可セッションの有効期限が切れました。もう一度 OAuth 接続を開始してください。'
+        startError = {
+          title: '認可セッションの有効期限が切れました',
+          description: 'もう一度 OAuth 接続を開始してください。',
+        }
       }, delay)
       return () => clearTimeout(timer)
     },
@@ -241,10 +254,7 @@
     syncRetryTransactionId = undefined
     try {
       if (previousPending) {
-        await cancelMcpOAuth({
-          authorizationUrl: previousPending.authorizationUrl,
-          issuer: previousPending.consent.issuer,
-        }).catch(() => undefined)
+        await cancelAuthorization(previousPending)
         if (!isCurrentSession(session, targetServerId, attempt)) return
       }
       const started = await beginMcpOAuth({
@@ -255,7 +265,10 @@
         initialTokenId: initialTokenIdInput.trim() || undefined,
         requestId: targetRequestId,
       })
-      if (!isCurrentSession(session, targetServerId, attempt)) return
+      if (!isCurrentSession(session, targetServerId, attempt)) {
+        if (!('setup' in started)) await cancelAuthorization(started)
+        return
+      }
       if ('setup' in started) {
         setup = started
         if (started.setup === 'client') {
@@ -270,8 +283,7 @@
       launchMcpAuthorization(started.authorizationUrl)
     } catch (error) {
       if (!isCurrentSession(session, targetServerId, attempt)) return
-      startError = mcpFailureWords(reasonOf(error))
-      toastMcpFailure(
+      startError = mcpFailureMessage(
         {
           refused: 'OAuth 接続を開始できませんでした',
           unknown: 'OAuth 接続を開始できたか分かりません',
@@ -305,8 +317,7 @@
       }
     } catch (error) {
       if (!isCurrentSession(session)) return
-      startError = mcpFailureWords(reasonOf(error))
-      toastMcpFailure(
+      startError = mcpFailureMessage(
         {
           refused: 'MCP サーバーを追加できませんでした',
           unknown: 'MCP サーバーを追加できたか分かりません',
@@ -343,12 +354,7 @@
       if (synced.failedAgents > 0) {
         if (synced.committedAgents === 0) {
           syncRetryNeeded = true
-          startError = MCP_SYNC_OUTCOME_WORDS.failed
-          toast('認証後のツール同期を完了できませんでした', {
-            description: MCP_SYNC_OUTCOME_WORDS.failed,
-            variant: 'destructive',
-            duration: 6000,
-          })
+          startError = syncFailure
           return
         }
         open = false
@@ -390,10 +396,9 @@
       await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
       if (!isCurrentSession(session, targetServerId)) return
       syncRetryNeeded = true
-      startError = mcpFailureWords(reasonOf(error))
-      toastMcpFailure(
+      startError = mcpFailureMessage(
         {
-          refused: '認証後のツール同期を完了できませんでした',
+          refused: syncFailure.title,
           unknown: '認証後のツール同期を完了できたか分かりません',
         },
         error,
@@ -468,12 +473,7 @@
         syncRetryNeeded = true
         syncRetryCredentialId = undefined
         syncRetryTransactionId = message.transactionId
-        startError = MCP_SYNC_OUTCOME_WORDS.failed
-        toast('認証後のツール同期を完了できませんでした', {
-          description: MCP_SYNC_OUTCOME_WORDS.failed,
-          variant: 'destructive',
-          duration: 6000,
-        })
+        startError = syncFailure
         await onconnected?.(targetServerId)
         return
       }
@@ -482,13 +482,7 @@
       return
     }
 
-    const words = MCP_CALLBACK_OUTCOME_WORDS[message.outcome]
-    startError = words.description
-    toast(words.title, {
-      description: words.description,
-      variant: words.tone === 'destructive' ? 'destructive' : undefined,
-      duration: 6000,
-    })
+    startError = MCP_CALLBACK_OUTCOME_WORDS[message.outcome]
   }
 
   async function cancelCurrentFlow(): Promise<void> {
@@ -503,25 +497,12 @@
     const currentPending = pending
     pending = undefined
     try {
-      const cancelled = await cancelMcpOAuth({
-        authorizationUrl: currentPending.authorizationUrl,
-        issuer: currentPending.consent.issuer,
-      })
-      if (!isCurrentSession(session, targetServerId)) return
-      open = false
+      const cancelled = await cancelAuthorization(currentPending)
+      if (!cancelled || !isCurrentSession(session, targetServerId)) return
       toast(
         cancelled.status === 'denied'
           ? 'OAuth 認可をキャンセルしました'
           : 'OAuth 認可ダイアログを閉じました',
-      )
-    } catch (error) {
-      if (!isCurrentSession(session, targetServerId)) return
-      toastMcpFailure(
-        {
-          refused: 'OAuth 認可のキャンセル記録に失敗しました',
-          unknown: 'OAuth 認可をキャンセルできたか分かりません',
-        },
-        error,
       )
     } finally {
       if (session === dialogSession) {
@@ -735,13 +716,9 @@
 
     <div class="@container -m-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain p-1">
       {#if startError}
-        <Callout.Root variant="destructive">
-          <Callout.Title>
-            {syncRetryNeeded
-              ? 'ツール同期を完了できませんでした'
-              : '接続の準備を完了できませんでした'}
-          </Callout.Title>
-          <Callout.Description>{startError}</Callout.Description>
+        <Callout.Root role="alert" variant={startError.tone ?? 'destructive'}>
+          <Callout.Title>{startError.title}</Callout.Title>
+          <Callout.Description>{startError.description}</Callout.Description>
         </Callout.Root>
         {#if syncRetryNeeded && activeServer && !requestId}
           <div>

@@ -13,7 +13,7 @@ export async function extractionReadThrough(
   running: RunningJob,
 ): Promise<number> {
   return (
-    (await extractionProgress(deps.storage, running.jobId)) ??
+    (await extractionProgress(deps.storage, running.jobId))?.through ??
     (running.job.kind === 'extract' ? running.job.afterEntry : 0)
   )
 }

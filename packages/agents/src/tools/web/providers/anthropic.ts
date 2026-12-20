@@ -141,13 +141,17 @@ export function readMessages(events: readonly string[]): SearchResult {
         break
       }
       case 'message_delta': {
-        if (blocks.size || terminal) throw new Error('provider_response_invalid')
+        if (blocks.size) throw new Error('provider_response_invalid')
         terminal = true
-        reason = record(event['delta'])['stop_reason']
+        const stop = record(event['delta'])['stop_reason']
+        if (stop != null && reason != null && stop !== reason)
+          throw new Error('provider_response_invalid')
+        reason = stop ?? reason
         const usage = record(event['usage'] ?? {})
         inputTokens = count(usage['input_tokens']) ?? inputTokens
-        outputTokens = count(usage['output_tokens'])
-        searchCount = count(record(usage['server_tool_use'] ?? {})['web_search_requests'])
+        outputTokens = count(usage['output_tokens']) ?? outputTokens
+        searchCount =
+          count(record(usage['server_tool_use'] ?? {})['web_search_requests']) ?? searchCount
         break
       }
       case 'message_stop':

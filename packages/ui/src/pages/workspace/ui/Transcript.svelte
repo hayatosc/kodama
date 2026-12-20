@@ -1,11 +1,15 @@
 <script lang="ts">
   import { CalendarClock, CircleAlert, Inbox, RotateCcw, Square } from '@lucide/svelte'
   import { validate } from 'uuid'
-  import { Message, Streamdown, ToolCall, type PeerSender } from '#entities/message/index.js'
+  import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
-  import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
+  import {
+    formatToolDisplayName,
+    mcpFailureWords,
+    type McpToolDisplayMap,
+  } from '#shared/lib/mcp.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'
@@ -15,6 +19,7 @@
     contactRecipient,
     replyAnnouncement,
     stoppedText,
+    toolResultText,
     workingCue,
     type AgentLive,
     type TurnItem,
@@ -50,6 +55,28 @@
   const stopped = $derived(awaitingEcho ? undefined : stoppedText(live))
   const cue = $derived(workingCue(live, awaitingEcho))
   const replyMark = $derived(live.loaded ? assistantReplyKeys(live.items) : '')
+
+  const hasProse = $derived(
+    live.draft?.some((block) => block?.type === 'text' && block.text) ||
+      live.items.some((item) => item.kind === 'assistant' || item.kind === 'peer'),
+  )
+  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'loading' | 'failed'>()
+
+  async function loadFormatting(): Promise<void> {
+    Streamdown = 'loading'
+    try {
+      Streamdown = await loadStreamdown()
+    } catch {
+      Streamdown = 'failed'
+    }
+  }
+
+  watch(
+    () => Streamdown === undefined && hasProse,
+    (needed) => {
+      if (needed) void loadFormatting()
+    },
+  )
 
   let seenAgent = ''
   let seenMark = ''
@@ -117,8 +144,10 @@
             : '不明なエージェント')
       return [label, contactOutcome(result)].filter(Boolean).join(' · ')
     }
-    const line = result.trim().split('\n')[0] ?? ''
-    return Array.from(line).length > 40 ? `${Array.from(line).slice(0, 39).join('')}…` : line
+    const line = result.trim().split('\n', 1)[0] ?? ''
+    const limit = 40
+    const characters = Array.from(line.slice(0, limit * 2))
+    return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : line
   }
 
   const clock = (at: number) => {
@@ -135,6 +164,14 @@
   }
 </script>
 
+{#snippet prose(content: string, streaming = false)}
+  {#if typeof Streamdown === 'function'}
+    <Streamdown {content} {streaming} />
+  {:else}
+    <p class="whitespace-pre-wrap">{content}</p>
+  {/if}
+{/snippet}
+
 <div data-slot="transcript" data-loaded={live.loaded} class="flex flex-col gap-3">
   {#if !live.loaded}
     <div role="status" class="flex flex-col gap-3">
@@ -149,7 +186,7 @@
       <Message role="user">{item.text}</Message>
     {:else if item.kind === 'peer'}
       <Message role="peer" from={senderOf(item)}>
-        <Streamdown content={item.text} />
+        {@render prose(item.text)}
       </Message>
     {:else if item.kind === 'scheduled'}
       <p class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
@@ -167,7 +204,7 @@
         {lastLine(item.text)}
       </Message>
     {:else if item.kind === 'assistant'}
-      <Message role="assistant"><Streamdown content={item.text} /></Message>
+      <Message role="assistant">{@render prose(item.text)}</Message>
     {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
       <Callout.Root
         variant={item.kind === 'failed' ? 'destructive' : 'neutral'}
@@ -189,14 +226,15 @@
       {@const progress = live.tools[item.key]}
       {@const toolName = formatToolDisplayName(item.name, mcpTools)}
       {#if progress?.state === 'done'}
+        {@const result = toolResultText(item.name, progress.result)}
         <ToolCall
           class="w-full max-w-message"
           name={toolName}
-          summary={summaryOf(item, progress.result)}
+          summary={summaryOf(item, item.name === 'contact_agent' ? progress.result : result)}
           state="done"
           durationMs={progress.durationMs}
           args={item.args}
-          result={progress.result}
+          {result}
         />
       {:else if !progress || progress.state === 'error' || !live.running}
         <ToolCall
@@ -206,7 +244,7 @@
           state="error"
           durationMs={progress?.durationMs ?? 0}
           args={item.args}
-          error={progress?.result || '結果がありません'}
+          error={progress?.result ? mcpFailureWords(progress.result) : '結果がありません'}
         />
       {:else}
         <ToolCall
@@ -259,7 +297,7 @@
     {#if block?.type === 'thinking' && block.text}
       <Message role="thinking" typing>{lastLine(block.text)}</Message>
     {:else if block?.type === 'text' && block.text}
-      <Message role="assistant" streaming><Streamdown content={block.text} streaming /></Message>
+      <Message role="assistant" streaming>{@render prose(block.text, true)}</Message>
     {/if}
   {/each}
   {#each optimistic as echo (echo.requestId)}
@@ -274,5 +312,14 @@
     <div role="status">
       <Message role="thinking" typing>考えています</Message>
     </div>
+  {/if}
+  {#if Streamdown === 'failed' && hasProse}
+    <Callout.Root role="status">
+      <CircleAlert aria-hidden="true" />
+      <Callout.Title>書式を読み込めないため、返信をテキストで表示しています</Callout.Title>
+      <div class="col-start-2 mt-2">
+        <Button size="sm" variant="secondary" onclick={loadFormatting}>書式を再読み込み</Button>
+      </div>
+    </Callout.Root>
   {/if}
 </div>
