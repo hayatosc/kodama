@@ -1,0 +1,194 @@
+import { readSkill, writeSkill } from '../../memory/store/skills.service.ts'
+import { memoryDb } from '../../memory/store/db.ts'
+import type { AgentEnv } from '../../env.ts'
+import type {
+  AgentSettings,
+  AgentSummary,
+  ApplyAgentPresetRequest,
+  ApplyAgentPresetResult,
+  CreateAgentFromPresetRequest,
+} from '../../protocol.ts'
+import { findAgentPreset, type AgentPreset } from '../agent-presets.ts'
+import { defaultAgentSettings, parseSettings } from '../config.ts'
+import { findAgentBySlug } from '../registry.repository.ts'
+import { agentRow } from '../registry.service.ts'
+import { createAgent, getConfig, updateConfig, type ManagementCall } from './agents.service.ts'
+
+export function resolveTimezone(timezone?: string): string {
+  if (!timezone) return 'UTC'
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: timezone })
+    return timezone
+  } catch {
+    return 'UTC'
+  }
+}
+
+async function resolveAvailableSlug(
+  call: ManagementCall,
+  requested: string | undefined,
+  fallback: string,
+): Promise<string> {
+  if (requested !== undefined) return requested
+  if (!(await findAgentBySlug(call.db, fallback))) return fallback
+  for (let suffix = 2; suffix <= 99; suffix++) {
+    const candidate = `${fallback.slice(0, 44)}-${suffix}`
+    if (!(await findAgentBySlug(call.db, candidate))) return candidate
+  }
+  return `${fallback.slice(0, 39)}-${String(call.now).slice(-8)}`
+}
+
+function buildPresetSettings(
+  call: ManagementCall,
+  env: AgentEnv,
+  preset: AgentPreset,
+  base?: AgentSettings,
+): AgentSettings {
+  const defaults = base ?? defaultAgentSettings(env, preset.permissions)
+  const mergedTools = [...new Set([...defaults.tools, ...(preset.extraTools ?? [])])]
+  const mergedToolPolicy = {
+    ...defaults.toolPolicy,
+    ...preset.toolPolicyOverrides,
+  }
+  return parseSettings(call.models, {
+    ...defaults,
+    systemPrompt: preset.systemPrompt,
+    description: preset.description,
+    labels: [...new Set([...(base?.labels ?? []), ...preset.labels])],
+    ...(preset.thinkingLevel !== undefined && base === undefined
+      ? { thinkingLevel: preset.thinkingLevel }
+      : {}),
+    tools: mergedTools,
+    toolPolicy: mergedToolPolicy,
+    preset: { id: preset.id, version: preset.version },
+  })
+}
+
+async function syncPresetSkills(
+  env: AgentEnv,
+  agentId: string,
+  preset: AgentPreset,
+  now: number,
+  requestKey: string,
+): Promise<number> {
+  const db = memoryDb(env.MEMORY_DB)
+  let written = 0
+  for (const skill of preset.skills) {
+    const existing = await readSkill(db, agentId, skill.name)
+    if (
+      existing !== undefined &&
+      existing.status === 'active' &&
+      existing.description === skill.description.trim() &&
+      existing.body === skill.body.trim()
+    ) {
+      continue
+    }
+    const outcome = await writeSkill(
+      db,
+      {
+        opId: `preset:${agentId}:${preset.id}:v${preset.version}:${skill.name}:${requestKey}`,
+        jobId: `preset:${requestKey}`,
+        runId: `preset:${requestKey}`,
+        actor: 'system:preset',
+        now,
+      },
+      {
+        agentId,
+        name: skill.name,
+        description: skill.description,
+        body: skill.body,
+        evidence: `Seeded by agent preset ${preset.id}@v${preset.version}`,
+        ...(existing === undefined ? {} : { revision: existing.revision }),
+      },
+    )
+    if (outcome.status === 'applied') written += 1
+  }
+  return written
+}
+
+async function syncPresetSchedules(
+  env: AgentEnv,
+  objectName: string,
+  preset: AgentPreset,
+  timezone: string,
+): Promise<number> {
+  if (preset.schedules.length === 0) return 0
+  const tasks = preset.schedules.map((item) => ({
+    key: `preset:${preset.id}:${item.key}`,
+    schedule:
+      item.schedule.kind === 'cron'
+        ? { kind: 'cron' as const, expression: item.schedule.expression, timezone }
+        : { kind: 'interval' as const, every_seconds: item.schedule.every_seconds },
+    instruction: item.instruction,
+    sessionMode: item.sessionMode ?? 'new',
+  }))
+  const result = await env.AGENTS.getByName(objectName).seedScheduledTasks(tasks)
+  return result.seeded
+}
+
+export async function createAgentFromPreset(
+  call: ManagementCall,
+  env: AgentEnv,
+  request: CreateAgentFromPresetRequest,
+): Promise<AgentSummary> {
+  const preset = findAgentPreset(request.presetId)
+  if (!preset) throw new TypeError(`Unknown agent preset: ${request.presetId}`)
+  const timezone = resolveTimezone(request.timezone)
+  const slug = await resolveAvailableSlug(call, request.slug, preset.defaultSlug)
+  const settings = buildPresetSettings(call, env, preset)
+  const created = await createAgent(call, {
+    requestId: request.requestId,
+    displayName: request.displayName ?? preset.displayName,
+    slug,
+    settings,
+  })
+  const row = await agentRow(call.db, created.agentId)
+  await syncPresetSkills(env, created.agentId, preset, call.now, request.requestId)
+  await syncPresetSchedules(env, row.objectName, preset, timezone)
+  return created
+}
+
+export async function applyAgentPreset(
+  call: ManagementCall,
+  env: AgentEnv,
+  agentId: string,
+  request: ApplyAgentPresetRequest,
+): Promise<ApplyAgentPresetResult> {
+  const preset = findAgentPreset(request.presetId)
+  if (!preset) throw new TypeError(`Unknown agent preset: ${request.presetId}`)
+  const row = await agentRow(call.db, agentId)
+  if (row.kind !== 'working') throw new TypeError('Presets can only be applied to working agents')
+  if (row.status === 'deleting' || row.status === 'deleted') {
+    throw new TypeError('Cannot apply preset to a deleted agent')
+  }
+  const timezone = resolveTimezone(request.timezone)
+  const current = await getConfig(call, agentId)
+  const nextSettings = buildPresetSettings(call, env, preset, current.settings)
+  const config = await updateConfig(call, agentId, {
+    requestId: request.requestId,
+    settings: nextSettings,
+    expectedVersion: current.version,
+    comment: `Apply preset ${preset.id}@v${preset.version}`,
+  })
+  const skillsWritten = await syncPresetSkills(env, agentId, preset, call.now, request.requestId)
+  const schedulesSeeded = await syncPresetSchedules(env, row.objectName, preset, timezone)
+  const refreshed = await agentRow(call.db, agentId)
+  return {
+    agent: {
+      agentId: refreshed.agentId,
+      kind: refreshed.kind,
+      displayName: refreshed.displayName,
+      ...(refreshed.slug === null ? {} : { slug: refreshed.slug }),
+      status: refreshed.status,
+      desiredVersion: refreshed.currentVersion,
+      appliedVersion: refreshed.appliedVersion,
+      pending: refreshed.appliedVersion < refreshed.currentVersion,
+      ...(refreshed.purgeAfter === null ? {} : { purgeAfter: refreshed.purgeAfter }),
+      createdAt: refreshed.createdAt,
+      updatedAt: refreshed.updatedAt,
+    },
+    config,
+    skillsWritten,
+    schedulesSeeded,
+  }
+}

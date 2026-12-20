@@ -8,6 +8,8 @@ import { DisplayName, Slug } from '../model/name.js'
 import type { AgentSummary } from '@kodama/agents/protocol'
 
 const AgentId = v.pipe(v.string(), v.uuid())
+const PresetId = v.pipe(v.string(), v.regex(/^[a-z0-9-]{1,64}$/))
+const Timezone = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
 
 function messageOf(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure)
@@ -25,6 +27,8 @@ async function attempt<T>(call: () => Promise<T>): Promise<T> {
 
 export const adminAgents = query(() => attempt(() => agentService().listAgents()))
 
+export const agentPresets = query(() => attempt(() => agentService().listAgentPresets()))
+
 export const createAgent = command(
   v.object({ requestId: RequestId, displayName: DisplayName, slug: v.optional(Slug) }),
   ({ requestId, displayName, slug }) =>
@@ -33,6 +37,43 @@ export const createAgent = command(
         requestId,
         displayName,
         ...(slug === undefined ? {} : { slug }),
+      }),
+    ),
+)
+
+export const createAgentFromPreset = command(
+  v.object({
+    requestId: RequestId,
+    presetId: PresetId,
+    displayName: v.optional(DisplayName),
+    slug: v.optional(Slug),
+    timezone: v.optional(Timezone),
+  }),
+  ({ requestId, presetId, displayName, slug, timezone }) =>
+    attempt(() =>
+      agentService().createAgentFromPreset({
+        requestId,
+        presetId,
+        ...(displayName === undefined ? {} : { displayName }),
+        ...(slug === undefined ? {} : { slug }),
+        ...(timezone === undefined ? {} : { timezone }),
+      }),
+    ),
+)
+
+export const applyAgentPreset = command(
+  v.object({
+    agentId: AgentId,
+    requestId: RequestId,
+    presetId: PresetId,
+    timezone: v.optional(Timezone),
+  }),
+  ({ agentId, requestId, presetId, timezone }) =>
+    attempt(() =>
+      agentService().applyAgentPreset(agentId, {
+        requestId,
+        presetId,
+        ...(timezone === undefined ? {} : { timezone }),
       }),
     ),
 )

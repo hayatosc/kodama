@@ -4,6 +4,8 @@ import { AGENT_KINDS, AGENT_STATUSES } from './control-plane/db.ts'
 import { UUID_PATTERN } from './lib/uuid.ts'
 import { MAX_ARTIFACT_BYTES } from './contracts.ts'
 import type {
+  ApplyAgentPresetRequest,
+  CreateAgentFromPresetRequest,
   IngestEventRequest,
   RenameAgentRequest,
   ResolveDeferredCallRequest,
@@ -298,3 +300,25 @@ export function parseIngestEvent(value: unknown): IngestEventRequest {
 export function parseResolveDeferredCall(value: unknown): ResolveDeferredCallRequest {
   return parseInput(ResolveDeferredCallSchema, value)
 }
+
+const presetIdMessage = 'presetId must contain 1–64 lowercase letters, digits, or hyphens'
+export const PresetIdSchema = v.pipe(
+  v.string(presetIdMessage),
+  v.regex(/^[a-z0-9-]{1,64}$/, presetIdMessage),
+)
+
+export const TimezoneSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
+
+export const CreateAgentFromPresetSchema = v.strictObject({
+  requestId: RequestIdSchema,
+  presetId: PresetIdSchema,
+  displayName: v.optional(DisplayNameSchema),
+  slug: v.optional(SlugSchema),
+  timezone: v.optional(TimezoneSchema),
+}) satisfies v.GenericSchema<unknown, CreateAgentFromPresetRequest>
+
+export const ApplyAgentPresetSchema = v.strictObject({
+  requestId: RequestIdSchema,
+  presetId: PresetIdSchema,
+  timezone: v.optional(TimezoneSchema),
+}) satisfies v.GenericSchema<unknown, ApplyAgentPresetRequest>

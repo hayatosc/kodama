@@ -185,7 +185,7 @@ export async function mutateSchedule(
     }
     const args = JSON.stringify(input)
     const replay = reservationReplay(local, String(api.taskId), args)
-    if (replay) return replay
+    if (replay) return { status: replay.state, taskId: replay.id }
     const nextHop = ownerOnly ? 0 : currentHop + 1
     if (!ownerOnly && nextHop > MAX_FOLLOWUP_HOPS) {
       throw new Error(
@@ -403,4 +403,152 @@ export async function dispatchSchedules(
     retainScheduledReceipts(local, Date.now())
     await rearmScheduling(local, storage)
   })
+}
+
+export interface SeedScheduledTaskInput {
+  key: string
+  schedule: v.InferOutput<typeof ScheduleSchema>
+  instruction: string
+  sessionMode?: 'new' | 'resume'
+}
+
+export async function seedScheduledTasks(
+  local: LocalDb,
+  storage: DurableObjectStorage,
+  tasks: readonly SeedScheduledTaskInput[],
+  now = Date.now(),
+): Promise<{ seeded: number; skipped: number }> {
+  let seeded = 0
+  let skipped = 0
+  for (const item of tasks) {
+    const existingId = local.kv.get<string>(`kodama:preset-schedule:${item.key}`)
+    if (existingId) {
+      const existing = getReservation(local, existingId)
+      if (existing && (existing.state === 'active' || existing.state === 'paused')) {
+        skipped += 1
+        continue
+      }
+    }
+    const schedule = v.parse(ScheduleSchema, item.schedule)
+    const args = JSON.stringify({
+      schedule,
+      instruction: item.instruction,
+      session_mode: item.sessionMode ?? 'new',
+    })
+    const replay = reservationReplay(local, item.key, args)
+    if (replay && (replay.state === 'active' || replay.state === 'paused')) {
+      local.kv.put(`kodama:preset-schedule:${item.key}`, replay.id)
+      skipped += 1
+      continue
+    }
+    const rule = normalizeSchedule(schedule, now)
+    const first = nextAfter(rule, rule.start - 1)
+    if (first === undefined) throw new TypeError('schedule_empty')
+    const inserted = insertReservation(
+      local,
+      {
+        sourceTask: item.key,
+        sourceEntry: 0,
+        arguments: args,
+        instruction: item.instruction,
+        rule,
+        nextDue: first,
+        category: 'schedule',
+        followupHop: 0,
+        sessionMode: item.sessionMode ?? 'new',
+      },
+      now,
+    )
+    local.kv.put(`kodama:preset-schedule:${item.key}`, inserted.id)
+    seeded += 1
+  }
+  if (seeded > 0) {
+    await armScheduling(storage)
+    await rearmScheduling(local, storage)
+  }
+  return { seeded, skipped }
+}
+
+export interface DirectScheduleManageInput {
+  sourceKey: string
+  operation: 'create' | 'pause' | 'resume' | 'edit' | 'cancel'
+  taskId?: string
+  schedule?: v.InferOutput<typeof ScheduleSchema>
+  instruction?: string
+  sessionMode?: 'new' | 'resume'
+}
+
+export async function manageScheduledTaskDirect(
+  local: LocalDb,
+  storage: DurableObjectStorage,
+  input: DirectScheduleManageInput,
+  now = Date.now(),
+): Promise<{ status: string; taskId?: string }> {
+  if (input.operation === 'cancel') {
+    if (!input.taskId) throw new TypeError('manage_agent_schedule cancel requires taskId')
+    const result = cancelReservation(local, input.taskId, undefined, input.sourceKey)
+    await rearmScheduling(local, storage)
+    return { status: result.status, taskId: input.taskId }
+  }
+  if (input.operation === 'create') {
+    if (!input.schedule || !input.instruction) {
+      throw new TypeError('manage_agent_schedule create requires schedule and instruction')
+    }
+    const schedule = v.parse(ScheduleSchema, input.schedule)
+    const args = JSON.stringify({
+      schedule,
+      instruction: input.instruction,
+      session_mode: input.sessionMode ?? 'new',
+    })
+    const replay = reservationReplay(local, input.sourceKey, args)
+    if (replay) return { status: replay.state, taskId: replay.id }
+    const rule = normalizeSchedule(schedule, now)
+    const first = nextAfter(rule, rule.start - 1)
+    if (first === undefined) throw new TypeError('schedule_empty')
+    const inserted = insertReservation(
+      local,
+      {
+        sourceTask: input.sourceKey,
+        sourceEntry: 0,
+        arguments: args,
+        instruction: input.instruction,
+        rule,
+        nextDue: first,
+        category: 'schedule',
+        followupHop: 0,
+        sessionMode: input.sessionMode ?? 'new',
+      },
+      now,
+    )
+    await armScheduling(storage)
+    await rearmScheduling(local, storage)
+    return { status: inserted.state, taskId: inserted.id }
+  }
+  if (!input.taskId) throw new TypeError(`manage_agent_schedule ${input.operation} requires taskId`)
+  const target = getReservation(local, input.taskId)
+  if (!target) return { status: 'not_found' }
+  const rule = input.schedule
+    ? normalizeSchedule(v.parse(ScheduleSchema, input.schedule), now)
+    : undefined
+  let nextDue: number | null | undefined = undefined
+  if (rule) {
+    const first = nextAfter(rule, rule.start - 1)
+    if (first === undefined) throw new TypeError('schedule_empty')
+    nextDue = first
+  } else if (input.operation === 'resume') {
+    const anchor = Math.max(now, target.cursor ?? target.rule.start - 1)
+    const resumed = nextAfter(target.rule, anchor)
+    if (resumed === undefined) throw new TypeError('schedule_empty')
+    nextDue = resumed
+  }
+  const updated = updateReservation(local, input.taskId, {
+    action: input.operation,
+    ...(input.instruction === undefined ? {} : { instruction: input.instruction }),
+    ...(rule === undefined ? {} : { rule }),
+    ...(nextDue === undefined ? {} : { nextDue }),
+    ...(input.sessionMode === undefined ? {} : { sessionMode: input.sessionMode }),
+  })
+  await armScheduling(storage)
+  await rearmScheduling(local, storage)
+  return { status: updated.status, taskId: input.taskId }
 }

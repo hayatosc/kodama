@@ -198,6 +198,10 @@ import {
   dispatchSchedules,
   rearmScheduling,
   reconcileSchedules,
+  manageScheduledTaskDirect,
+  seedScheduledTasks,
+  type DirectScheduleManageInput,
+  type SeedScheduledTaskInput,
 } from './scheduling/scheduling.service.ts'
 import {
   deferOccurrence,
@@ -1291,6 +1295,33 @@ export class Agent extends DurableObject<AgentEnv> {
       })),
       ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
     }
+  }
+
+  async seedScheduledTasks(
+    tasks: readonly SeedScheduledTaskInput[],
+  ): Promise<{ seeded: number; skipped: number }> {
+    this.#refuseAfterPurge()
+    return this.#serial(() =>
+      this.#local.then((local) => seedScheduledTasks(local, this.ctx.storage, tasks)),
+    )
+  }
+
+  async manageScheduledTask(
+    input: DirectScheduleManageInput,
+  ): Promise<{ status: string; taskId?: string }> {
+    this.#refuseAfterPurge()
+    return this.#serial(() =>
+      this.#local.then((local) => manageScheduledTaskDirect(local, this.ctx.storage, input)),
+    )
+  }
+
+  async recentEntries(limit: number): Promise<EntryPage> {
+    this.#refuseAfterPurge()
+    const bounded = Math.min(Math.max(Math.trunc(limit), 1), 100)
+    const latest = await latestEntryId(await this.#harness)
+    if (latest === undefined) return { entries: [], through: 0, end: true }
+    const after = Math.max(0, latest - bounded)
+    return this.onReadEntries({ after, limit: bounded })
   }
 
   async notifications(query: NotificationQuery = {}): Promise<NotificationPage> {

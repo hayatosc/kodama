@@ -1,11 +1,13 @@
 <script lang="ts">
+  import { Clock, Sparkles } from '@lucide/svelte'
   import { untrack } from 'svelte'
   import {
     adminAgents,
     agentConfig,
+    agentPresets,
     renameAgent,
   } from '#features/manage-agent/api/agent-management.remote.js'
-  import { reportMove } from '#features/manage-agent/index.js'
+  import { reportApplyPreset, reportMove } from '#features/manage-agent/index.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
@@ -60,6 +62,9 @@
 
   const loaded = $derived(agentConfig(agentId))
   const agents = adminAgents()
+  const presetQuery = agentPresets()
+  const presets = $derived(presetQuery.error ? [] : (presetQuery.current ?? []))
+  let applyingPreset = $state<string | undefined>()
   const registryRows = $derived(agents.error ? undefined : agents.current)
   const agent = $derived(
     newestAgent(
@@ -218,6 +223,19 @@
       draft.saving = false
     }
   }
+
+  async function applyPreset(presetId: string): Promise<void> {
+    if (applyingPreset !== undefined) return
+    applyingPreset = presetId
+    try {
+      await reportApplyPreset(agentId, { requestId: crypto.randomUUID(), presetId }, async (id) => {
+        await onconfigsettled(id)
+        await onchanged(id)
+      })
+    } finally {
+      if (applyingPreset === presetId) applyingPreset = undefined
+    }
+  }
 </script>
 
 <div class="flex flex-col gap-6">
@@ -284,6 +302,76 @@
     </div>
 
     {#if config && agent.status !== 'deleting' && agent.status !== 'deleted'}
+      {#if agent.kind === 'working' && presets.length > 0}
+        {@const appliedPreset = config.settings.preset}
+        <Card.Root>
+          <Card.Header>
+            <Card.Title class="flex items-center gap-2">
+              <Sparkles class="size-4" aria-hidden="true" strokeWidth={1.75} />
+              プリセット
+            </Card.Title>
+            <Card.Description>
+              既存のエージェントにプリセットの指示文・スキル・定期実行を適用または最新に更新できます。モデルと履歴は維持され、いつでも設定履歴から戻せます。
+            </Card.Description>
+          </Card.Header>
+          <Card.Content>
+            <ul class="flex flex-col gap-2.5">
+              {#each presets as preset (preset.id)}
+                {@const isCurrent = appliedPreset?.id === preset.id}
+                {@const hasUpdate = isCurrent && (appliedPreset?.version ?? 0) < preset.version}
+                <li
+                  class="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-start sm:justify-between"
+                >
+                  <div class="flex min-w-0 flex-1 flex-col gap-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="text-sm font-semibold">{preset.displayName}</span>
+                      {#if hasUpdate}
+                        <Badge variant="live">更新あり</Badge>
+                      {:else if isCurrent}
+                        <Badge variant="neutral">適用済み</Badge>
+                      {/if}
+                    </div>
+                    <p class="text-xs/relaxed text-muted-foreground">{preset.summary}</p>
+                    {#if preset.scheduleSummaries.length > 0}
+                      <ul class="mt-0.5 flex flex-col gap-1">
+                        {#each preset.scheduleSummaries as scheduleSummary (scheduleSummary)}
+                          <li class="flex items-start gap-1.5 text-xs text-muted-foreground">
+                            <Clock
+                              class="mt-0.5 size-3 shrink-0"
+                              aria-hidden="true"
+                              strokeWidth={1.75}
+                            />
+                            <span>{scheduleSummary}</span>
+                          </li>
+                        {/each}
+                      </ul>
+                    {/if}
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={hasUpdate ? 'primary' : 'secondary'}
+                    class="shrink-0 self-end sm:self-start"
+                    disabled={applyingPreset !== undefined}
+                    onclick={() => void applyPreset(preset.id)}
+                  >
+                    {#if applyingPreset === preset.id}
+                      適用中
+                    {:else if hasUpdate}
+                      最新に更新
+                    {:else if isCurrent}
+                      再同期
+                    {:else}
+                      適用
+                    {/if}
+                  </Button>
+                </li>
+              {/each}
+            </ul>
+          </Card.Content>
+        </Card.Root>
+      {/if}
+
       <Card.Root>
         <Card.Header>
           <Card.Title>名前とスラッグ</Card.Title>

@@ -27,6 +27,16 @@ export const CAPABILITIES = [
     ],
   },
   { label: 'エージェントの作成', names: ['create_agent'] },
+  {
+    label: '他のエージェントの点検・改善',
+    names: [
+      'inspect_agent',
+      'read_agent_transcript',
+      'update_agent_config',
+      'write_agent_skill',
+      'manage_agent_schedule',
+    ],
+  },
 ]
 
 export const CONFIRMATIONS = [

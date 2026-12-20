@@ -50,6 +50,10 @@ import type {
   AgentSummary,
   ConfigVersion,
   ConfigWriteResult,
+  AgentPresetSummary,
+  ApplyAgentPresetRequest,
+  ApplyAgentPresetResult,
+  CreateAgentFromPresetRequest,
   CreateAgentRequest,
   RenameAgentRequest,
   RollbackConfigRequest,
@@ -76,7 +80,9 @@ import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
 import { defaultToolPolicy } from './agent/runtime/tool-permissions.ts'
 import { standardToolPolicy } from './control-plane/config.ts'
+import { listAgentPresets as catalogAgentPresets } from './control-plane/agent-presets.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
+import * as presetFlows from './control-plane/workflows/presets.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed, seedProviders } from './control-plane/workflows/seed.service.ts'
 import * as lifecycle from './control-plane/workflows/lifecycle.service.ts'
@@ -87,6 +93,8 @@ import {
 } from './control-plane/workflows/consistency.service.ts'
 import { installationId } from './control-plane/installation.service.ts'
 import {
+  ApplyAgentPresetSchema,
+  CreateAgentFromPresetSchema,
   CreateAgentSchema,
   UpdateConfigSchema,
   RollbackConfigSchema,
@@ -387,6 +395,35 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       if (synced) return flows.getAgent(call, created.agentId)
     }
     return created
+  }
+
+  async listAgentPresets(): Promise<AgentPresetSummary[]> {
+    return catalogAgentPresets()
+  }
+
+  async createAgentFromPreset(request: CreateAgentFromPresetRequest): Promise<AgentSummary> {
+    const call = this.#call()
+    const input = parseInput(CreateAgentFromPresetSchema, request)
+    const created = await presetFlows.createAgentFromPreset(call, this.env, input)
+    if (created.status === 'active') {
+      const synced = await syncSyncedMcpServersToAgent(
+        call,
+        this.env.CREDENTIAL_KEK_V1,
+        created.agentId,
+      )
+      if (synced) return flows.getAgent(call, created.agentId)
+    }
+    return created
+  }
+
+  async applyAgentPreset(
+    agentId: string,
+    request: ApplyAgentPresetRequest,
+  ): Promise<ApplyAgentPresetResult> {
+    const call = this.#call()
+    const id = parseAgentId(agentId)
+    const input = parseInput(ApplyAgentPresetSchema, request)
+    return presetFlows.applyAgentPreset(call, this.env, id, input)
   }
 
   async listAgents(

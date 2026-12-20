@@ -50,7 +50,24 @@ function agentOf(agentId: string): AgentSummary {
   return found
 }
 
+const MOCK_PRESETS = [
+  {
+    id: 'agent-architect',
+    version: 1,
+    displayName: 'エージェント設計役',
+    defaultSlug: 'architect',
+    summary:
+      '新しいエージェントを対話で設計・作成し、既存エージェントの履歴や定期実行を点検して改善案を提案します。',
+    scheduleSummaries: [
+      '平日 8:44 に他エージェントの履歴を確認し、改善案があるときだけ通知',
+      '毎週月曜 8:49 に定期実行の無駄や残回数を点検し、見直し案があるときだけ通知',
+    ],
+  },
+]
+
 export const adminAgents = fn(() => read('adminAgents', () => scenario.agents))
+
+export const agentPresets = fn(() => read('agentPresets', () => MOCK_PRESETS))
 
 export const agentConfig = fn((agentId: string) =>
   read('agentConfig', () => {
@@ -82,6 +99,59 @@ export const createAgent = fn(
     }
     scenario.agents = [...scenario.agents, created]
     return answer(created)
+  },
+)
+
+export const createAgentFromPreset = fn(
+  ({
+    presetId,
+    displayName,
+    slug,
+  }: {
+    presetId: string
+    displayName?: string
+    slug?: string
+    timezone?: string
+  }): Promise<AgentSummary> => {
+    const preset = MOCK_PRESETS.find((item) => item.id === presetId) ?? MOCK_PRESETS[0]
+    const template = scenario.agents[0]
+    if (!template || !preset) throw new Error('No mock agent template')
+    const created: AgentSummary = {
+      ...template,
+      agentId: crypto.randomUUID(),
+      displayName: displayName ?? preset.displayName,
+      slug: slug ?? preset.defaultSlug,
+      status: 'active',
+      desiredVersion: 1,
+      appliedVersion: 1,
+      pending: false,
+      createdAt: now.getTime(),
+      updatedAt: now.getTime(),
+    }
+    scenario.agents = [...scenario.agents, created]
+    return answer(created)
+  },
+)
+
+export const applyAgentPreset = fn(
+  ({ agentId, presetId }: { agentId: string; presetId: string; timezone?: string }) => {
+    const agent = agentOf(agentId)
+    const nextVersion = agent.desiredVersion + 1
+    const updated: AgentSummary = {
+      ...agent,
+      desiredVersion: nextVersion,
+      appliedVersion: nextVersion,
+      updatedAt: now.getTime(),
+    }
+    return answer({
+      agent: updated,
+      config: {
+        version: nextVersion,
+        apply: { state: 'applied' as const, appliedVersion: nextVersion },
+      },
+      skillsWritten: 3,
+      schedulesSeeded: presetId ? 2 : 0,
+    })
   },
 )
 

@@ -1,0 +1,42 @@
+<script module lang="ts">
+  import { defineMeta } from '@storybook/sveltekit'
+  import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+  import AgentCreateDialog from './AgentCreateDialog.svelte'
+
+  const { Story } = defineMeta({
+    title: 'Kodama/AgentCreateDialog',
+    component: AgentCreateDialog,
+    tags: ['autodocs'],
+    args: {
+      open: true,
+      oncreated: fn(async () => {}),
+    },
+    parameters: {
+      docs: {
+        description: {
+          component:
+            'Dialog for creating a working agent either in one click from a built-in preset or with a custom display name and slug.',
+        },
+      },
+    },
+  })
+</script>
+
+<Story
+  name="WithPresets"
+  play={async () => {
+    const body = within(document.body)
+    await expect(body.getByRole('heading', { name: '新しいエージェントを作成' })).toBeVisible()
+    await expect(body.getByText('エージェント設計役')).toBeVisible()
+    await expect(body.getByRole('button', { name: '追加' })).toBeEnabled()
+  }}
+/>
+
+<Story
+  name="AddFromPreset"
+  play={async ({ args }) => {
+    const body = within(document.body)
+    await userEvent.click(body.getByRole('button', { name: '追加' }))
+    await waitFor(() => expect(args.oncreated).toHaveBeenCalledTimes(1))
+  }}
+/>

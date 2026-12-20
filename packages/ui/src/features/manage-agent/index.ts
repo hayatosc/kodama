@@ -10,7 +10,13 @@ export {
   newestAgent,
   type LifecycleMove,
 } from './model/agent.js'
-export { reportCreate, reportMove, reportRename } from './model/lifecycle.js'
+export {
+  reportApplyPreset,
+  reportCreate,
+  reportCreateFromPreset,
+  reportMove,
+  reportRename,
+} from './model/lifecycle.js'
 export {
   DISPLAY_NAME_MAX_LENGTH,
   DisplayName,

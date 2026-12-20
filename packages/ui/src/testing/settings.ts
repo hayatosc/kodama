@@ -526,6 +526,7 @@ export const mcpServerDetails: Record<string, McpServerDetailData> = {
 
 export type SettingsRead =
   | 'adminAgents'
+  | 'agentPresets'
   | 'agentConfig'
   | 'configHistoryPage'
   | 'credentials'

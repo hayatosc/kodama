@@ -232,6 +232,11 @@ export interface MemoryPolicy {
   remember: boolean
 }
 
+export interface AgentPresetRef {
+  id: string
+  version: number
+}
+
 export interface AgentSettings extends AgentConfig {
   schemaVersion: 1
   description?: string
@@ -239,6 +244,7 @@ export interface AgentSettings extends AgentConfig {
   disabledMcpServerIds?: string[]
   memoryPolicy: MemoryPolicy
   toolPolicy?: Record<string, 'allow' | 'ask' | 'auto' | 'deny'>
+  preset?: AgentPresetRef
 }
 
 export interface UsageQuery {
@@ -289,6 +295,36 @@ export interface CreateAgentRequest {
   displayName: string
   slug?: string
   settings?: AgentSettings
+}
+
+export interface AgentPresetSummary {
+  id: string
+  version: number
+  displayName: string
+  defaultSlug: string
+  summary: string
+  scheduleSummaries: readonly string[]
+}
+
+export interface CreateAgentFromPresetRequest {
+  requestId: string
+  presetId: string
+  displayName?: string
+  slug?: string
+  timezone?: string
+}
+
+export interface ApplyAgentPresetRequest {
+  requestId: string
+  presetId: string
+  timezone?: string
+}
+
+export interface ApplyAgentPresetResult {
+  agent: AgentSummary
+  config: ConfigWriteResult
+  skillsWritten: number
+  schedulesSeeded: number
 }
 
 export interface RenameAgentRequest {

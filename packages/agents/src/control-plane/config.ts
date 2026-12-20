@@ -161,6 +161,12 @@ function storedSettingsSchema() {
             ),
           ),
         ),
+        preset: v.optional(
+          v.strictObject({
+            id: v.pipe(v.string(), v.regex(/^[a-z0-9-]{1,64}$/, 'Invalid preset ID')),
+            version: v.pipe(v.number(), v.integer(), v.minValue(1)),
+          }),
+        ),
       },
       settingsMessage,
     ),

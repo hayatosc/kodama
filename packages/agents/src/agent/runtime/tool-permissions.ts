@@ -1,9 +1,14 @@
 import type { AgentSettings } from '../../protocol.ts'
+import { FLEET_MUTATION_TOOL_NAMES } from '../../tools/fleet.ts'
 
 export type ToolPermissions = Pick<AgentSettings, 'tools' | 'toolPolicy' | 'mcp' | 'memoryPolicy'>
 
+const FLEET_MUTATION_SET = new Set<string>(FLEET_MUTATION_TOOL_NAMES)
+
 export function defaultToolPolicy(name: string): 'ask' | 'allow' {
-  return name === 'create_agent' || name === 'delete_artifact' ? 'ask' : 'allow'
+  return name === 'create_agent' || name === 'delete_artifact' || FLEET_MUTATION_SET.has(name)
+    ? 'ask'
+    : 'allow'
 }
 
 export const workingExtensionTools = new Set([
@@ -24,7 +29,12 @@ export const workingExtensionTools = new Set([
 
 const priority = { allow: 0, auto: 1, ask: 2, deny: 3 }
 
-export const highRiskTools = new Set(['delete_artifact', 'mcp_registration', 'create_agent'])
+export const highRiskTools = new Set([
+  'delete_artifact',
+  'mcp_registration',
+  'create_agent',
+  ...FLEET_MUTATION_TOOL_NAMES,
+])
 
 function effectivePriority(settings: AgentSettings, name: string) {
   const policy = settings.toolPolicy?.[name] ?? defaultToolPolicy(name)
