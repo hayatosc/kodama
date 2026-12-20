@@ -85,7 +85,21 @@ async function nextInboxBatch(
 ) {
   retainInbox(local, now)
   const held = reservedInboxBatch(local)
-  if (held && (held.batch.length === 1 || held.requestId !== held.batch[0]?.requestId)) return held
+  if (held && (held.batch.length === 1 || held.requestId !== held.batch[0]?.requestId)) {
+    if (held.primarySource !== 'approval' || !held.requestId.startsWith('inbox:')) return held
+    // A committed submission owns exactly the rows reserved before admission.
+    if (await submissionOf(harness, held.requestId)) return held
+    const arrivals = pendingInboxEvents(local, now).filter((row) => row.batchRequestId === null)
+    const expanded = coalesceInboxBatch([...held.batch, ...arrivals])
+    if (
+      !expanded ||
+      expanded.requestId !== held.requestId ||
+      expanded.batch.length <= held.batch.length
+    )
+      return held
+    reserveInboxBatch(local, expanded)
+    return expanded
+  }
   const due = held?.batch ?? pendingInboxEvents(local, now)
   if (due.length === 0) return undefined
   const checked = await harness.commit(async (tx) => {

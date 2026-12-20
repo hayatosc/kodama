@@ -292,6 +292,11 @@ export function retryInboxBatch(db: LocalDb, rows: readonly InboxEventRow[], now
         })
       }
     }
+    const first = rows[0]
+    if (first?.source === 'approval') {
+      const { inputs } = parseInboxPayload(first.payloadJson)
+      if (inputs) queries.alignApprovalInbox.runSync(db.sql, { inputs, now })
+    }
   })
 }
 

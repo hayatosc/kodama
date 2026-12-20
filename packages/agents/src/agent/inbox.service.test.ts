@@ -8,8 +8,10 @@ import { isKnownUrl } from './local-db/external-data.repository.ts'
 import {
   coalesceInboxBatch,
   enqueueInboxEvent,
+  enqueueInboxEventInTx,
   pendingInboxEvents,
   reserveInboxBatch,
+  retryInboxBatch,
 } from './local-db/inbox.repository.ts'
 import { openLocalDb } from './local-db/local.ts'
 import { alarmAt, setAlarm } from './runtime/alarms.ts'
@@ -37,6 +39,54 @@ async function wakeInbox(id: string) {
 }
 
 describe('event inbox', () => {
+  it.each(['retry', 'reserved'] as const)(
+    'keeps late approval siblings together after %s',
+    async (mode) => {
+      await withHarness({}, async (harness, state) => {
+        const local = await openLocalDb(state.storage)
+        const now = Date.now() - 20_000
+        const add = (id: string, at: number) =>
+          local.transactionSync(() =>
+            enqueueInboxEventInTx(
+              local,
+              {
+                requestId: `approval:${id}:approve`,
+                source: 'approval',
+                sessionMode: 'resume',
+                whenBusy: 'followUp',
+                inputs: '[1]',
+                content: id,
+              },
+              at,
+            ),
+          )
+        add('first', now)
+        const batch = coalesceInboxBatch(pendingInboxEvents(local, now))
+        if (!batch) throw new Error('Missing batch')
+        reserveInboxBatch(local, batch)
+        if (mode === 'retry') retryInboxBatch(local, batch.batch, now)
+        add('second', now + 1)
+        if (mode === 'retry') expect(pendingInboxEvents(local, now + 1)).toHaveLength(0)
+        const admit = vi.fn(async () => ({ id: 1 }))
+        await dispatchInbox(
+          local,
+          harness,
+          state.storage,
+          async (operation) => operation(),
+          async () => {},
+          admit,
+          async () => undefined,
+        )
+        expect(admit).toHaveBeenCalledTimes(1)
+        expect(admit).toHaveBeenCalledWith(
+          expect.objectContaining({ content: expect.stringContaining('Coalesced 2') }),
+          'system',
+          expect.anything(),
+        )
+      })
+    },
+  )
+
   it('fast-acks into event_inbox, deduplicates requestId, and coalesces bursts into one turn', async () => {
     const id = await newAgentId()
     await updateSettings(id, { memoryPolicy: { remember: true, extract: false } })
