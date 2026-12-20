@@ -14,6 +14,7 @@
   import {
     adminAgents,
     agentConfig,
+    applyAgentPreset,
     audit,
     addMcpServer,
     beginMcpOAuth,
@@ -2255,6 +2256,104 @@
       discover: false,
       toolIds: [mcpIds.searchIssuesTool, mcpIds.getIssueTool],
       readOnly: true,
+    })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Preset card visibility and update"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    applyAgentPreset.mockClear()
+    const kodamaQuery = agentConfig(ids.kodama)
+    const researchQuery = agentConfig(ids.research)
+    const researchWithPreset = researchQuery.current?.config
+      ? {
+          ...researchQuery.current,
+          config: {
+            ...researchQuery.current.config,
+            settings: {
+              ...researchQuery.current.config.settings,
+              preset: { id: 'agent-architect', version: 0 },
+            },
+          },
+        }
+      : researchQuery.current
+    agentConfig.mockImplementation((agentId: string) => {
+      if (agentId !== ids.research) return kodamaQuery
+      return {
+        ...researchQuery,
+        get current() {
+          return researchWithPreset
+        },
+      }
+    })
+    return () => {
+      agentConfig.mockReset()
+      applyAgentPreset.mockClear()
+    }
+  }}
+  parameters={at({ section: 'agents', agentId: ids.kodama })}
+  play={async ({ canvas }) => {
+    await canvas.findByRole('heading', { name: 'Kodama' })
+    expect(canvas.queryByRole('heading', { name: 'プリセット' })).toBeNull()
+
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェントの一覧へ戻る' }))
+    await userEvent.click(await canvas.findByRole('link', { name: 'research' }))
+    await expect(await canvas.findByText('更新あり')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '最新に更新' }))
+    await waitFor(() => expect(applyAgentPreset).toHaveBeenCalledOnce())
+    expect(applyAgentPreset.mock.calls[0]?.[0]).toMatchObject({
+      agentId: ids.research,
+      presetId: 'agent-architect',
+    })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Dedicated agent preset card"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    applyAgentPreset.mockClear()
+    const memoryQuery = agentConfig(ids.memory)
+    const memoryWithPreset = memoryQuery.current?.config
+      ? {
+          ...memoryQuery.current,
+          config: {
+            ...memoryQuery.current.config,
+            settings: {
+              ...memoryQuery.current.config.settings,
+              preset: { id: 'memory-agent', version: 1 },
+            },
+          },
+        }
+      : memoryQuery.current
+    agentConfig.mockReturnValue({
+      ...memoryQuery,
+      get current() {
+        return memoryWithPreset
+      },
+    })
+    return () => {
+      agentConfig.mockReset()
+      applyAgentPreset.mockClear()
+    }
+  }}
+  parameters={at({ section: 'agents', agentId: ids.memory })}
+  play={async ({ canvas }) => {
+    await canvas.findByRole('heading', { name: 'メモ鳥' })
+    await expect(await canvas.findByText('最新')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '再同期' }))
+    await waitFor(() => expect(applyAgentPreset).toHaveBeenCalledOnce())
+    expect(applyAgentPreset.mock.calls[0]?.[0]).toMatchObject({
+      agentId: ids.memory,
+      presetId: 'memory-agent',
     })
   }}
 >

@@ -12,7 +12,7 @@
       docs: {
         description: {
           component:
-            'The management menu for a working agent, opened from the row ellipsis or a context click. It keeps the same lifecycle rules as the Settings agent list: the last working agent cannot be deleted, destructive and state-changing moves ask for confirmation, and renaming edits the display name and slug in place.',
+            'The management menu for an agent, opened from the row ellipsis or a context click. Working agents keep the same lifecycle rules as the Settings agent list; dedicated preset agents expose settings and rename without pause, archive, or delete.',
         },
       },
     },
@@ -22,8 +22,10 @@
 <script lang="ts">
   import { expect, userEvent, waitFor, within } from 'storybook/test'
   const [agent] = agentRows
-  if (!agent) throw new Error('Missing agent fixture')
+  const dedicatedAgent = agentRows.find((row) => row.kind === 'dedicated')
+  if (!agent || !dedicatedAgent) throw new Error('Missing agent fixture')
   const menuAgentId = agent.agentId
+  const dedicatedAgentId = dedicatedAgent.agentId
 
   let menu = $state<{ agentId: string; x: number; y: number } | null>(null)
   const onclose = fn(() => {
@@ -32,10 +34,10 @@
   const onchanged = fn(async () => {})
   const onsettings = fn()
 
-  function openMenu(event: MouseEvent): void {
+  function openMenu(event: MouseEvent, agentId = menuAgentId): void {
     if (!(event.currentTarget instanceof HTMLElement)) return
     const rect = event.currentTarget.getBoundingClientRect()
-    menu = { agentId: menuAgentId, x: rect.left, y: rect.bottom + 4 }
+    menu = { agentId, x: rect.left, y: rect.bottom + 4 }
   }
 </script>
 
@@ -115,5 +117,38 @@
       操作を開く
     </button>
     <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} />
+  </div>
+</Story>
+
+<Story
+  name="Dedicated agent menu"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    onsettings.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: 'メモ鳥の操作を開く' }))
+    const menuEl = await canvas.findByRole('menu', {
+      name: `${dedicatedAgent.displayName} の操作`,
+    })
+    await expect(within(menuEl).getByRole('menuitem', { name: '設定を開く' })).toBeInTheDocument()
+    await expect(within(menuEl).getByRole('menuitem', { name: '名前を変更' })).toBeInTheDocument()
+    expect(within(menuEl).queryByRole('menuitem', { name: '一時停止' })).toBeNull()
+    expect(within(menuEl).queryByRole('menuitem', { name: 'アーカイブ' })).toBeNull()
+    expect(within(menuEl).queryByRole('menuitem', { name: '削除' })).toBeNull()
+    await userEvent.click(within(menuEl).getByRole('menuitem', { name: '名前を変更' }))
+    const dialog = await within(document.body).findByRole('dialog')
+    await expect(within(dialog).getByLabelText('名前')).toHaveValue(dedicatedAgent.displayName)
+    await userEvent.keyboard('{Escape}')
+  }}
+>
+  <div class="flex h-64 items-start p-8">
+    <button
+      type="button"
+      class="rounded-lg border px-3 py-2 text-sm"
+      onclick={(event) => openMenu(event, dedicatedAgentId)}
+    >
+      メモ鳥の操作を開く
+    </button>
+    <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} {onsettings} />
   </div>
 </Story>

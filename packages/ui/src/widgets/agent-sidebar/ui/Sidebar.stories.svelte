@@ -36,6 +36,32 @@
 </Story>
 
 <Story
+  name="Unified agent list without system section"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByRole('heading', { name: 'エージェント' })).toBeVisible()
+    expect(canvas.queryByRole('heading', { name: 'システム' })).toBeNull()
+    await expect(canvas.getByRole('button', { name: /メモ鳥.*会話から覚える/ })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'メモ鳥 の操作' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Kodama の操作' })).toBeVisible()
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar
+      {agents}
+      {mainAgentId}
+      currentAgentId={current}
+      {account}
+      summaries={agentRows}
+      {onchanged}
+      {onselect}
+      {now}
+    />
+  </div>
+</Story>
+
+<Story
   name="Agent actions from the ellipsis"
   asChild
   parameters={{
@@ -119,17 +145,68 @@
 </Story>
 
 <Story
-  name="Without a main agent"
+  name="Adopt preset from sidebar"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const body = within(document.body)
+    onchanged.mockClear()
+    onselect.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
+    await userEvent.click(await body.findByRole('button', { name: 'プリセットから作成' }))
+    await expect(body.getByRole('heading', { name: 'プリセットから作成' })).toBeVisible()
+    await userEvent.click(body.getByRole('button', { name: 'お迎えする' }))
+    await waitFor(() => expect(onchanged).toHaveBeenCalledOnce())
+    await waitFor(() => expect(onselect).toHaveBeenCalledOnce())
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar
+      {agents}
+      {mainAgentId}
+      currentAgentId={current}
+      {account}
+      summaries={agentRows}
+      {onchanged}
+      {onselect}
+      {now}
+    />
+  </div>
+</Story>
+
+<Story
+  name="Escape closes inline search"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: 'エージェントを検索' }))
+    const search = await canvas.findByRole('searchbox', { name: 'エージェントを検索' })
+    await userEvent.type(search, 'メモ鳥')
+    await waitFor(() => expect(canvas.queryByText('Kodama')).toBeNull())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(canvas.queryByRole('searchbox', { name: 'エージェントを検索' })).toBeNull(),
+    )
+    await expect(canvas.getByRole('button', { name: /^メイン Kodama/ })).toBeVisible()
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar {agents} {mainAgentId} currentAgentId={current} {account} {onselect} {now} />
+  </div>
+</Story>
+
+<Story
+  name="Mobile"
   asChild
   parameters={{
     docs: {
       description: {
-        story: 'Until the operator picks one, every working agent is a plain row.',
+        story: 'On a phone, the list fills the screen under a large Kodama heading.',
       },
     },
   }}
 >
-  <div class="h-dvh">
-    <Sidebar {agents} {account} {now} />
+  <div class="h-dvh w-96">
+    <Sidebar {agents} {mainAgentId} currentAgentId={current} {account} {onselect} mobile {now} />
   </div>
 </Story>
