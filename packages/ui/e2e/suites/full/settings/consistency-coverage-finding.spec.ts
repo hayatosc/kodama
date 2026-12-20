@@ -12,7 +12,7 @@ const TOKEN = 'CONSIST70TOKEN'
 const RESTORE_TOKEN = 'RESTORE70TOKEN'
 const REVOKE_HEADING = 'openai の認証情報を失効させますか？'
 const AFFECTED_TEXT =
-  'openai を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：ふくろう書記、Kodama。'
+  'openai を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：メモ鳥、Kodama。'
 const CHECK_LABELS = [
   '再ログインが必要な認証情報',
   '認証情報のないモデル',
@@ -123,7 +123,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
         .poll(
           async () => {
             const text = (await revokeDialog.textContent()) ?? ''
-            return text.includes('ふくろう書記、Kodama')
+            return text.includes('メモ鳥、Kodama')
           },
           { timeout: 30_000, intervals: [250] },
         )
@@ -238,7 +238,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
         expect(cells[3]).toBe('要対応')
         findings.push(cells)
       }
-      expect(findings.map((cells) => cells[1]).sort()).toEqual(['Kodama', 'ふくろう書記'])
+      expect(findings.map((cells) => cells[1]).sort()).toEqual(['Kodama', 'メモ鳥'])
       await registerSeededKey()
       await runCheckAndPollClean()
       await expectBadgeTextsInOrder([0, 0, 0, 0, 0])

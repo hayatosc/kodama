@@ -39,7 +39,7 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
     const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
-    const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'ふくろう書記' })
+    const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'メモ鳥' })
     const agentsSectionHeading = sidebarNav.getByRole('heading', {
       name: 'エージェント',
       exact: true,
@@ -57,7 +57,7 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
     const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
-    const settingsMemoryRow = agentsTable.getByRole('row').filter({ hasText: 'ふくろう書記' })
+    const settingsMemoryRow = agentsTable.getByRole('row').filter({ hasText: 'メモ鳥' })
     const nameBox = settingsDialog.getByRole('textbox', { name: '名前', exact: true })
     const slugBox = settingsDialog.getByRole('textbox', { name: 'スラッグ', exact: true })
     const changeButton = settingsDialog.getByRole('button', { name: '変更', exact: true })
@@ -159,7 +159,7 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       await expect(kodamaRow).toHaveCount(1)
       await pollSlugCell(ORIGINAL_SLUG)
       await expect(
-        settingsMemoryRow.getByRole('link', { name: 'ふくろう書記', exact: true }),
+        settingsMemoryRow.getByRole('link', { name: 'メモ鳥', exact: true }),
       ).toBeVisible()
       await closeSettings()
       const pillABefore = await userPillCount(page, TOKEN_A)

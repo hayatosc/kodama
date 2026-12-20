@@ -66,7 +66,7 @@ export const agentRows: AgentSummary[] = [
     updatedAt: at(3 * DAY),
     purgeAfter: at(-4 * DAY),
   }),
-  agent(ids.memory, 'ふくろう書記', undefined, 'active', {
+  agent(ids.memory, 'メモ鳥', undefined, 'active', {
     kind: 'dedicated',
     desiredVersion: 1,
     appliedVersion: 1,

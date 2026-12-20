@@ -31,8 +31,8 @@ test.describe.serial('§3 Empty state and §4 Agent list', () => {
   test('Dedicated agent conversation is readable but refuses sending', async () => {
     const nav = page.getByRole('navigation', { name: 'エージェント' })
     const kodamaRow = nav.getByRole('link', { name: /^メイン Kodama/ })
-    const memoryRow = nav.getByRole('link', { name: /ふくろう書記/ })
-    const main = page.getByRole('main', { name: 'ふくろう書記 との会話' })
+    const memoryRow = nav.getByRole('link', { name: /メモ鳥/ })
+    const main = page.getByRole('main', { name: 'メモ鳥 との会話' })
     const refusalBox = page.getByRole('textbox', { name: REFUSAL })
     const preSendGroup = page.getByRole('group', { name: '送信前のメッセージ' })
 

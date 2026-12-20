@@ -63,7 +63,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       .filter({ hasText: DISPLAY_NAME })
       .filter({ hasNotText: 'メイン' })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
-    const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'ふくろう書記' })
+    const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'メモ鳥' })
     const card = page.locator('[data-slot="approval-request"]').filter({ hasText: SLUG })
     const contactCard = page
       .locator('[data-slot="approval-request"]')
@@ -468,7 +468,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
           .poll(async () => probeSidebarButton.count(), { timeout: 60_000, intervals: [250] })
           .toBe(0)
         await expect(kodamaSidebarButton).toContainText('メイン')
-        await expect(memorySidebarButton).toContainText('ふくろう書記')
+        await expect(memorySidebarButton).toContainText('メモ鳥')
       } catch {}
       try {
         if (

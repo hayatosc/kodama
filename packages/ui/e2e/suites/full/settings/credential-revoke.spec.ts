@@ -11,7 +11,7 @@ const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
 const TOKEN = 'REVOKED39TOKEN'
 const REVOKE_HEADING = 'openai の認証情報を失効させますか？'
 const AFFECTED_TEXT =
-  'openai を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：ふくろう書記、Kodama。'
+  'openai を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：メモ鳥、Kodama。'
 
 test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credentials', () => {
   let page: Page
@@ -108,7 +108,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
         .poll(
           async () => {
             const text = (await revokeDialog.textContent()) ?? ''
-            return text.includes('ふくろう書記、Kodama')
+            return text.includes('メモ鳥、Kodama')
           },
           { timeout: 30_000, intervals: [250] },
         )
