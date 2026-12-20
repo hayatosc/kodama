@@ -6,6 +6,7 @@
   import { activityOf } from '#entities/activity/index.js'
   import { isReadable } from '#entities/agent/index.js'
   import { Composer } from '#features/compose-message/index.js'
+  import { reportRename } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
@@ -480,6 +481,9 @@
     saveConflict: editing?.conflict ?? false,
     retrySave: editing?.retryNeeded ? () => editing?.retry() : undefined,
     onresolveconflict: (keep: boolean) => editing?.resolve(keep),
+    onrename: currentAgentId
+      ? (displayName: string) => reportRename(currentAgentId, { displayName }, agentChanged)
+      : undefined,
   })
 </script>
 

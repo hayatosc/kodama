@@ -31,8 +31,8 @@ test.describe.serial('§3 Empty state and §4 Agent list', () => {
   test('Dedicated agent conversation is readable but refuses sending', async () => {
     const nav = page.getByRole('navigation', { name: 'エージェント' })
     const kodamaRow = nav.getByRole('link', { name: /^メイン Kodama/ })
-    const memoryRow = nav.getByRole('link', { name: /Memory agent/ })
-    const main = page.getByRole('main', { name: 'Memory agent との会話' })
+    const memoryRow = nav.getByRole('link', { name: /ふくろう書記/ })
+    const main = page.getByRole('main', { name: 'ふくろう書記 との会話' })
     const refusalBox = page.getByRole('textbox', { name: REFUSAL })
     const preSendGroup = page.getByRole('group', { name: '送信前のメッセージ' })
 
@@ -42,8 +42,8 @@ test.describe.serial('§3 Empty state and §4 Agent list', () => {
       await expect(main.getByRole('region', { name: '会話履歴' })).toBeAttached()
       await expect(page.locator('[data-slot="transcript"]')).toHaveAttribute('data-loaded', 'true')
       const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
-      await expect(panel.getByRole('button', { name: /^プロバイダー / })).toBeDisabled()
-      await expect(panel.getByRole('button', { name: /^モデル / })).toBeDisabled()
+      await expect(panel.getByRole('button', { name: /^プロバイダー / })).toBeEnabled()
+      await expect(panel.getByRole('button', { name: /^モデル / })).toBeEnabled()
       await expect(refusalBox).toBeDisabled()
       await expect(preSendGroup.getByRole('status')).toHaveText(REFUSAL)
       await expect(main.getByRole('button', { name: '送信' })).toBeDisabled()

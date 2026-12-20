@@ -1,13 +1,16 @@
 <script lang="ts">
-  import { Search } from '@lucide/svelte'
+  import { Check, Pencil, Search, X } from '@lucide/svelte'
+  import { tick } from 'svelte'
   import { ActivityFeed, type ActivityItem } from '#entities/activity/index.js'
   import { AgentAvatar, StatusBadge } from '#entities/agent/index.js'
+  import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Combobox, type ComboboxOption } from '#shared/ui/combobox/index.js'
   import * as InputGroup from '#shared/ui/input-group/index.js'
+  import { Input } from '#shared/ui/input/index.js'
   import * as RadioGroup from '#shared/ui/radio-group/index.js'
   import * as SettingsList from '#shared/ui/settings-list/index.js'
   import { Switch } from '#shared/ui/switch/index.js'
@@ -52,6 +55,7 @@
     modelUnavailable = false,
     saveConflict = false,
     onresolveconflict,
+    onrename,
     retrySave,
     tab = $bindable('details'),
     sheet = false,
@@ -75,6 +79,7 @@
     modelUnavailable?: boolean
     saveConflict?: boolean
     onresolveconflict?: (keep: boolean) => void
+    onrename?: (displayName: string) => Promise<boolean>
     retrySave?: (() => void) | undefined
     tab?: 'details' | 'memory' | 'tools'
     sheet?: boolean
@@ -86,6 +91,49 @@
   const id = $props.id()
 
   let query = $state('')
+  let renaming = $state(false)
+  let renameDraft = $state('')
+  let renameSaving = $state(false)
+  let renameInput: HTMLInputElement | null = $state(null)
+
+  watch(
+    () => agent.displayName,
+    () => {
+      renaming = false
+      renameSaving = false
+    },
+  )
+
+  async function startRename(): Promise<void> {
+    if (!onrename) return
+    renameDraft = agent.displayName
+    renaming = true
+    await tick()
+    renameInput?.focus()
+    renameInput?.select()
+  }
+
+  function cancelRename(): void {
+    renaming = false
+  }
+
+  async function submitRename(event: SubmitEvent): Promise<void> {
+    event.preventDefault()
+    if (!onrename || renameSaving) return
+    const trimmed = renameDraft.trim()
+    if (!trimmed || trimmed === agent.displayName) {
+      renaming = false
+      return
+    }
+    renameSaving = true
+    try {
+      const ok = await onrename(trimmed)
+      if (ok) renaming = false
+    } finally {
+      renameSaving = false
+    }
+  }
+
   const shownMemories = $derived(filterMemories(memories, query))
   const shownTasks = $derived(currentTasks(tasks))
   const next = $derived(nextRun(tasks))
@@ -108,11 +156,69 @@
     className,
   )}
 >
+  {#snippet nameDisplay(centered: boolean)}
+    {#if renaming}
+      <form
+        class={cn('flex items-center gap-1', centered ? 'w-full justify-center px-2' : 'w-full')}
+        onsubmit={submitRename}
+      >
+        <Input
+          bind:ref={renameInput}
+          bind:value={renameDraft}
+          aria-label="エージェント名"
+          class="h-8 min-w-0 flex-1 text-sm"
+          maxlength={64}
+          readonly={renameSaving}
+          onkeydown={(event) => {
+            if (event.key === 'Escape') cancelRename()
+          }}
+        />
+        <Button
+          type="submit"
+          variant="ghost"
+          size="icon-sm"
+          class="shrink-0 rounded-full"
+          aria-label="名前を保存"
+          disabled={renameSaving || renameDraft.trim() === ''}
+        >
+          <Check class="size-4" aria-hidden="true" strokeWidth={1.75} />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          class="shrink-0 rounded-full"
+          aria-label="キャンセル"
+          disabled={renameSaving}
+          onclick={cancelRename}
+        >
+          <X class="size-4" aria-hidden="true" strokeWidth={1.75} />
+        </Button>
+      </form>
+    {:else}
+      <div class={cn('flex max-w-full items-center gap-1', centered && 'justify-center')}>
+        <h2 class="type-lg min-w-0 truncate">{agent.displayName}</h2>
+        {#if onrename}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            class="size-7 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+            aria-label={`${agent.displayName} の名前を変更`}
+            onclick={() => void startRename()}
+          >
+            <Pencil class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+        {/if}
+      </div>
+    {/if}
+  {/snippet}
+
   {#if sheet}
     <div class="flex items-center gap-3 pt-1">
       <AgentAvatar {...agent.avatar} size={56} />
       <div class="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <h2 class="type-lg max-w-full truncate">{agent.displayName}</h2>
+        {@render nameDisplay(false)}
         <StatusBadge status={agent.status} />
       </div>
       {@render close?.()}
@@ -124,7 +230,7 @@
 
     <div class="flex flex-col items-center gap-2 pt-4">
       <AgentAvatar {...agent.avatar} size={72} />
-      <h2 class="type-lg">{agent.displayName}</h2>
+      {@render nameDisplay(true)}
       <StatusBadge status={agent.status} />
     </div>
   {/if}
@@ -188,7 +294,7 @@
             label="プロバイダー"
             options={providers}
             variant="inline"
-            disabled={disabled || operationsState === 'unsupported'}
+            {disabled}
             bind:value={provider}
           />
         </SettingsList.Row>
@@ -198,7 +304,7 @@
             options={models}
             variant="inline"
             mono
-            disabled={disabled || operationsState === 'unsupported'}
+            {disabled}
             bind:value={model}
           />
         </SettingsList.Row>

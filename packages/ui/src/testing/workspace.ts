@@ -96,7 +96,7 @@ export const agents: SidebarAgent[] = [
   {
     agentId: ids.memory,
     kind: 'dedicated',
-    displayName: 'Memory agent',
+    displayName: 'ふくろう書記',
     status: 'live',
     avatar: { color: 'system', pose: 'idle' },
     latest: '会話から覚えることを整理します',

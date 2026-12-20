@@ -71,7 +71,7 @@
 
   function canManage(agentId: string): boolean {
     if (!summaries || !onchanged) return false
-    return summaries.some((agent) => agent.agentId === agentId && agent.kind === 'working')
+    return summaries.some((agent) => agent.agentId === agentId)
   }
 
   function openContext(event: MouseEvent, agentId: string): void {
@@ -110,10 +110,7 @@
   const main = $derived(
     agents.find((agent) => agent.kind === 'working' && agent.agentId === mainAgentId),
   )
-  const workingAgents = $derived(
-    sortAgents(agents.filter((agent) => agent.kind === 'working' && agent !== main)),
-  )
-  const systemAgents = $derived(sortAgents(agents.filter((agent) => agent.kind === 'dedicated')))
+  const otherAgents = $derived(sortAgents(agents.filter((agent) => agent !== main)))
   const needle = $derived(query.trim().toLocaleLowerCase())
   const matches = (agent: SidebarAgent): boolean =>
     needle === '' ||
@@ -121,11 +118,8 @@
       value.toLocaleLowerCase().includes(needle),
     )
   const shownMain = $derived(main && matches(main) ? main : undefined)
-  const shownWorking = $derived(workingAgents.filter(matches))
-  const shownSystem = $derived(systemAgents.filter(matches))
-  const noMatches = $derived(
-    needle !== '' && !shownMain && shownWorking.length === 0 && shownSystem.length === 0,
-  )
+  const shownOther = $derived(otherAgents.filter(matches))
+  const noMatches = $derived(needle !== '' && !shownMain && shownOther.length === 0)
 
   async function created(agent: AgentSummary): Promise<void> {
     await onchanged?.(agent.agentId)
@@ -259,12 +253,16 @@
     </div>
   {/if}
 
-  {#snippet agentList(list: readonly SidebarAgent[], dedicated: boolean)}
+  {#snippet agentList(list: readonly SidebarAgent[])}
     <ul class="flex flex-col gap-1">
       {#each list as agent (agent.agentId)}
         {@const manageable = canManage(agent.agentId)}
         {#snippet agentBody()}
-          <AgentAvatar {...agent.avatar} size={mobile ? 40 : 36} badge={!dedicated} />
+          <AgentAvatar
+            {...agent.avatar}
+            size={mobile ? 40 : 36}
+            badge={agent.kind !== 'dedicated'}
+          />
           <span class="min-w-0 flex-1">
             <span class="flex items-baseline gap-2">
               <span class="min-w-0 flex-1 truncate font-semibold">{agent.displayName}</span>
@@ -384,12 +382,8 @@
       一致するエージェントはありません。
     </p>
   {/if}
-  {#if shownWorking.length > 0}
-    {@render agentList(shownWorking, false)}
-  {/if}
-  {#if shownSystem.length > 0}
-    <h2 class="px-3 pt-3 pb-1 text-xs font-normal text-muted-foreground">システム</h2>
-    {@render agentList(shownSystem, true)}
+  {#if shownOther.length > 0}
+    {@render agentList(shownOther)}
   {/if}
 
   {#if !mobile}

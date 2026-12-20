@@ -39,7 +39,7 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
     const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
-    const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Memory agent' })
+    const memorySidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'ふくろう書記' })
     const agentsSectionHeading = sidebarNav.getByRole('heading', {
       name: 'エージェント',
       exact: true,
@@ -57,7 +57,7 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
     const agentsRegion = page.getByRole('region', { name: 'エージェント一覧' })
     const agentsTable = agentsRegion.getByRole('table')
     const kodamaRow = agentsTable.getByRole('row').filter({ hasText: 'Kodama' })
-    const settingsMemoryRow = agentsTable.getByRole('row').filter({ hasText: 'Memory agent' })
+    const settingsMemoryRow = agentsTable.getByRole('row').filter({ hasText: 'ふくろう書記' })
     const nameBox = settingsDialog.getByRole('textbox', { name: '名前', exact: true })
     const slugBox = settingsDialog.getByRole('textbox', { name: 'スラッグ', exact: true })
     const changeButton = settingsDialog.getByRole('button', { name: '変更', exact: true })
@@ -152,14 +152,14 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
       await expect(mainButton).toBeVisible()
       await expect(kodamaSidebarButton).toContainText('メイン')
       await expect(kodamaSidebarButton).toContainText('Kodama')
-      await expect(agentsSectionHeading).toHaveCount(0)
-      await expect(systemSectionHeading).toBeVisible()
+      await expect(agentsSectionHeading).toBeVisible()
+      await expect(systemSectionHeading).toHaveCount(0)
       await expect(memorySidebarButton.first()).toBeVisible()
       await openAgentsSection()
       await expect(kodamaRow).toHaveCount(1)
       await pollSlugCell(ORIGINAL_SLUG)
       await expect(
-        settingsMemoryRow.getByRole('link', { name: 'Memory agent', exact: true }),
+        settingsMemoryRow.getByRole('link', { name: 'ふくろう書記', exact: true }),
       ).toBeVisible()
       await closeSettings()
       const pillABefore = await userPillCount(page, TOKEN_A)
@@ -196,8 +196,8 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
           intervals: [250],
         })
         .toBe('true')
-      await expect(agentsSectionHeading).toHaveCount(0)
-      await expect(systemSectionHeading).toBeVisible()
+      await expect(agentsSectionHeading).toBeVisible()
+      await expect(systemSectionHeading).toHaveCount(0)
       await expect(memorySidebarButton.first()).toBeVisible()
       await expect(page.getByRole('main', { name: 'Kodama との会話' })).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Kodama', exact: true }).first()).toBeVisible()
@@ -238,8 +238,8 @@ test.describe.serial('8. Settings dialog - agents section (isolated slug-rename 
           intervals: [250],
         })
         .toBe('true')
-      await expect(agentsSectionHeading).toHaveCount(0)
-      await expect(systemSectionHeading).toBeVisible()
+      await expect(agentsSectionHeading).toBeVisible()
+      await expect(systemSectionHeading).toHaveCount(0)
       await expect(memorySidebarButton.first()).toBeVisible()
       await expect(page.getByRole('main', { name: 'Kodama との会話' })).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Kodama', exact: true }).first()).toBeVisible()

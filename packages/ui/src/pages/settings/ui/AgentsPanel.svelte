@@ -143,11 +143,8 @@
             >
               {agent.displayName}
             </a>
-            {@const note = [agent.slug, agent.kind === 'dedicated' ? 'システム' : undefined]
-              .filter((part) => part !== undefined && part !== null)
-              .join('・')}
-            {#if note}
-              <div class="mono-xs text-muted-foreground">{note}</div>
+            {#if agent.slug}
+              <div class="mono-xs text-muted-foreground">{agent.slug}</div>
             {/if}
           </Table.Cell>
           <Table.Cell
