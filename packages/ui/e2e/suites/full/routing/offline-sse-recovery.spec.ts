@@ -49,25 +49,15 @@ test.describe.serial('§8 Hash routing, §9 recovery/contracts, keyboard journey
       await expect(transcript.getByText(new RegExp('fake-answer\\[' + TOKEN_A))).toHaveCount(1)
       await expect(cutCallout).toHaveCount(0)
       await page.route(isEventsStream, async (route) => {
-        await route.abort().catch(() => {})
+        await route.abort()
       })
       await page.goto('/')
-      const calloutAppeared = await expect(cutCallout)
-        .toBeVisible({ timeout: 30_000 })
-        .then(() => true)
-        .catch(() => false)
-      if (!calloutAppeared) {
-        test.fixme(
-          true,
-          'SSE stream could not be cut selectively from the browser: aborting only same-origin /api/events and reloading never surfaced the live callout. An already-open EventSource cannot be severed by Playwright routing (new requests only), and the agents Worker is server-side proxied (not browser-addressable, batch 4); never fake-pass this part.',
-        )
-        throw new Error('unreachable: fixme abort above')
-      }
+      await expect(cutCallout).toBeVisible({ timeout: 30_000 })
       await expect(cutCallout).toContainText('会話の更新が途切れています')
       await expect(cutCallout).toContainText('再接続を待っています。')
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
 
-      await page.unrouteAll({ behavior: 'wait' }).catch(() => {})
+      await page.unrouteAll({ behavior: 'wait' })
       await expect
         .poll(async () => (await cutCallout.count().catch(() => 1)) === 0, {
           timeout: 120_000,

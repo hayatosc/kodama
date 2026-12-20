@@ -10,9 +10,9 @@ import {
 const SEEDED_KEY = 'sk-fake-e2e-key-0123456789'
 const TOKEN = 'CONSIST70TOKEN'
 const RESTORE_TOKEN = 'RESTORE70TOKEN'
-const REVOKE_HEADING = 'openai の認証情報を失効させますか？'
+const REVOKE_HEADING = 'OpenAI の認証情報を失効させますか？'
 const AFFECTED_TEXT =
-  'openai を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：Memory agent、Kodama。'
+  'OpenAI を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：Memory agent、Kodama。'
 const CHECK_LABELS = [
   '再ログインが必要な認証情報',
   '認証情報のないモデル',
@@ -24,7 +24,7 @@ const COVERAGE_LABEL = '認証情報のないモデル'
 const FINAL_CHECK_PREFIX = '最終チェック：'
 const CLEAN_TEXT = '不整合は見つかりませんでした。'
 const SUCCESS_TOAST = 'チェックしました'
-const FINDING_CONTENT = 'openai の認証情報がありません'
+const FINDING_CONTENT = 'OpenAI の認証情報がありません'
 
 test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
   let page: Page
@@ -229,8 +229,8 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await expect.poll(async () => allRows.count(), { timeout: 30_000, intervals: [250] }).toBe(3)
       const findings: string[][] = []
       for (let rowIndex = 1; rowIndex <= 2; rowIndex += 1) {
-        const cells = (await allRows.nth(rowIndex).getByRole('cell').allTextContents()).map(
-          (text) => text.replace(/\s+/g, ' ').trim(),
+        const cells = (await allRows.nth(rowIndex).getByRole('cell').allInnerTexts()).map((text) =>
+          text.replace(/\s+/g, ' ').trim(),
         )
         expect(cells).toHaveLength(4)
         expect(cells[0]).toBe(COVERAGE_LABEL)
@@ -238,7 +238,9 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
         expect(cells[3]).toBe('要対応')
         findings.push(cells)
       }
-      expect(findings.map((cells) => cells[1]).sort()).toEqual(['Kodama', 'Memory agent'])
+      expect(new Set(findings.map((cells) => cells[1]))).toEqual(
+        new Set(['Kodama', 'Memory agent']),
+      )
       await registerSeededKey()
       await runCheckAndPollClean()
       await expectBadgeTextsInOrder([0, 0, 0, 0, 0])

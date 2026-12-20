@@ -11,7 +11,9 @@ test.describe('§3 Empty state and §4 Agent list', () => {
     })
 
     const errorTitle = page.getByText('エージェントに接続できません')
-    const agentServiceText = page.getByText(/AGENT_SERVICE/)
+    const recoveryGuidance = page.getByText(
+      'しばらく待ってから再試行してください。改善しない場合は管理者に連絡してください。',
+    )
     const retryButton = page.getByRole('button', { name: '再試行' })
     const emptyTitle = page.getByText('エージェントはまだいません')
     const missingCredentialGuidance = page.getByText(
@@ -21,7 +23,8 @@ test.describe('§3 Empty state and §4 Agent list', () => {
 
     await page.goto('/')
     await expect(errorTitle).toBeVisible({ timeout: 60_000 })
-    await expect(agentServiceText).toBeVisible()
+    await expect(recoveryGuidance).toBeVisible()
+    await expect(page.getByText(/AGENT_SERVICE/)).toHaveCount(0)
     await expect(retryButton).toBeVisible()
     await expect(emptyTitle).toHaveCount(0)
     const noClickStartedAt = Date.now()
@@ -36,14 +39,13 @@ test.describe('§3 Empty state and §4 Agent list', () => {
       .toBe(true)
     await expect(retryButton).toBeVisible()
 
-    await retryButton.click()
-    await expect
-      .poll(async () => errorTitle.isVisible().catch(() => false), {
-        timeout: 30_000,
-        intervals: [500],
-      })
-      .toBe(true)
-    await expect(agentServiceText).toBeVisible()
+    await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/workspace')),
+      retryButton.click(),
+    ])
+    await expect(errorTitle).toBeVisible()
+    await expect(recoveryGuidance).toBeVisible()
+    await expect(page.getByText(/AGENT_SERVICE/)).toHaveCount(0)
     await expect(retryButton).toBeVisible()
     await expect(emptyTitle).toHaveCount(0)
 
@@ -72,7 +74,7 @@ test.describe('§3 Empty state and §4 Agent list', () => {
     }
     await expect(emptyTitle).toBeVisible()
     await expect(errorTitle).toHaveCount(0)
-    await expect(agentServiceText).toHaveCount(0)
+    await expect(recoveryGuidance).toHaveCount(0)
     await expect(missingCredentialGuidance).toBeVisible()
     await expect(kodamaComposer).toHaveCount(0)
 

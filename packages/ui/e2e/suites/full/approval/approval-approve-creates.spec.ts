@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
+  expectCreateAgentDecision,
   fakeControl,
   fakeState,
   userPillCount,
@@ -40,7 +41,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
     test.setTimeout(600_000)
     const panel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
-    const transcript = page.locator('[data-slot="transcript"]')
     const sidebarNav = page.getByRole('navigation', { name: 'エージェント' })
     const probeSidebarButton = sidebarNav.getByRole('link').filter({ hasText: DISPLAY_NAME })
     const kodamaSidebarButton = sidebarNav.getByRole('link').filter({ hasText: 'Kodama' })
@@ -123,10 +123,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .slice(callsBefore)
         .filter((call) => call.lastUserText.includes(MESSAGE))
       expect(pendingCalls.map((call) => call.kind)).toEqual(['tool'])
-      const approvalEchoesBefore =
-        ((await transcript.textContent()) ?? '').split(
-          'fake-answer[[Event source=approval (create_agent)]',
-        ).length - 1
       await card.getByRole('radio', { name: /^ウェブのみ/ }).check()
       await fakeControl({ hold: true })
       try {
@@ -149,20 +145,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       } finally {
         await fakeControl({ hold: false })
       }
-      await expect
-        .poll(
-          async () => {
-            const text = (await transcript.textContent()) ?? ''
-            return (
-              text.split('fake-answer[[Event source=approval (create_agent)]').length -
-              1 -
-              approvalEchoesBefore
-            )
-          },
-          { timeout: 60_000, intervals: [250] },
-        )
-        .toBe(1)
-      await waitIdle(page)
+      await expectCreateAgentDecision(page, MESSAGE)
       await expect(composer).toBeEnabled()
       await expect(page.getByText('すでに承認されています')).toHaveCount(0)
 
@@ -174,24 +157,12 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await openAgentsSection()
       await expect.poll(async () => probeRow.count(), { timeout: 60_000, intervals: [250] }).toBe(1)
       await expect(probeRow.getByRole('cell').nth(1)).toHaveText('稼働中')
-      await expect(probeRow.getByRole('cell').nth(2)).toContainText('適用済み')
+      await expect(probeRow.getByText('適用済み', { exact: true })).toBeVisible()
       await probeRow.getByRole('link', { name: DISPLAY_NAME, exact: true }).click()
       await expect(settingsDialog.getByText('適用済み 1 / 最新 1', { exact: true })).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(settingsDialog).toBeHidden()
-      await expect
-        .poll(
-          async () => {
-            const text = (await transcript.textContent()) ?? ''
-            return (
-              text.split('fake-answer[[Event source=approval (create_agent)]').length -
-              1 -
-              approvalEchoesBefore
-            )
-          },
-          { timeout: 60_000, intervals: [250] },
-        )
-        .toBe(1)
+      await expectCreateAgentDecision(page, MESSAGE)
       expect(await userPillCount(page, SLUG)).toBe(1)
       await expect
         .poll(
@@ -211,7 +182,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
           { timeout: 60_000, intervals: [250] },
         )
         .toBe(1)
-      await expect(panel.getByText('Approval requested for create_agent').first()).toBeVisible({
+      await expect(panel.getByText('create_agent の承認を依頼しました').first()).toBeVisible({
         timeout: 30_000,
       })
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)

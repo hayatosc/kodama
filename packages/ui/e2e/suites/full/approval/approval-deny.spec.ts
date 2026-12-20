@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   ensureWorkspace,
+  expectCreateAgentDecision,
   fakeControl,
   fakeState,
   userPillCount,
@@ -81,25 +82,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .not.toBe('')
       await expect(denyButton).toBeEnabled()
       await expect(approveButton).toBeEnabled()
-      const approvalEchoesBefore =
-        ((await transcript.textContent()) ?? '').split(
-          'fake-answer[[Event source=approval (create_agent)]',
-        ).length - 1
       await denyButton.click()
       await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
-      await expect
-        .poll(
-          async () => {
-            const text = (await transcript.textContent()) ?? ''
-            return (
-              text.split('fake-answer[[Event source=approval (create_agent)]').length -
-              1 -
-              approvalEchoesBefore
-            )
-          },
-          { timeout: 60_000, intervals: [250] },
-        )
-        .toBe(1)
+      await expectCreateAgentDecision(page, MESSAGE)
       await expect
         .poll(
           async () => {

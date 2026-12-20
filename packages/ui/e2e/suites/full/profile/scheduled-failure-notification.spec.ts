@@ -63,9 +63,7 @@ test.describe
     const failedScheduleRows = (rows: string[]): string[] =>
       rows.filter(
         (row) =>
-          row.includes('予約') &&
-          row.includes('Scheduled execution failed.') &&
-          row.includes('失敗'),
+          row.includes('予約') && row.includes('予約したタスクの実行') && row.includes('失敗'),
       )
     const mainButtonText = async (): Promise<string> =>
       (
@@ -281,7 +279,7 @@ test.describe
       const activityAfterSettle = await activityTexts()
       expect(
         failedScheduleRows(activityAfterSettle).some((row) =>
-          /予約: Scheduled execution failed\. · 失敗/.test(row),
+          row.includes('予約: 予約したタスクの実行 · 失敗'),
         ),
       ).toBe(true)
       await expect
