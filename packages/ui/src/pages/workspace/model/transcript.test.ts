@@ -16,6 +16,7 @@ import {
   contactRecipient,
   failed,
   applyEvent,
+  approvalSlots,
   emptyLive,
   FLASH_MS,
   lookOf,
@@ -35,6 +36,31 @@ import type { AgentEvent } from '@kodama/agents/protocol'
 function play(events: AgentEvent[], start = 1000, from: AgentLive = emptyLive()): AgentLive {
   return events.reduce((live, item, index) => applyEvent(live, item, start + index), from)
 }
+
+test('prefers current expiry over an earlier approval event', () => {
+  const live = emptyLive()
+  const approvalId = 'request'
+  live.items.push(
+    { kind: 'tool', key: 'tool', entryId: 1, toolCallId: 'call', name: 'save', args: {} },
+    {
+      kind: 'event',
+      key: 'event',
+      entryId: 2,
+      source: 'approval',
+      count: 1,
+      decisions: [{ approvalId, state: 'approved' }],
+    },
+  )
+  live.tools['tool'] = {
+    state: 'done',
+    durationMs: 1,
+    result: JSON.stringify({ status: 'deferred', approvalId, toolName: 'save' }),
+  }
+  expect(approvalSlots(live, [], []).slots.get('tool')).toBe('承認しました')
+  expect(approvalSlots(live, [], [{ approvalId, state: 'expired' }]).slots.get('tool')).toBe(
+    '期限切れ',
+  )
+})
 
 describe('contactOutcome', () => {
   test('uses the persisted peer outcome, not merely a nonempty result', () => {

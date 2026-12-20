@@ -93,7 +93,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
           async () => {
             const text = (await transcript.textContent()) ?? ''
             return text.includes('create_agent · 拒否しました') &&
-              !text.includes('承認 から 1 件') &&
+              !/(?:承認|approval)\s*から\s*\d+\s*件/.test(text) &&
               text.includes('Operator denied deferred tool call') &&
               text.includes('Do NOT invoke create_agent')
               ? text

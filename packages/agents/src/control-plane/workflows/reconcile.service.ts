@@ -1,6 +1,7 @@
 import { safeFailure } from '../../lib/errors.ts'
 import type { AgentStatus } from '../../protocol.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
+import { moveConsistencyCursor, readConsistencyCursors } from '../consistency.repository.ts'
 import { inheritedReadAsks } from '../versions.repository.ts'
 import { reconcileMemoryPreset } from './seed.service.ts'
 import {
@@ -22,9 +23,9 @@ const RECONCILE_BATCH = 100
 
 export async function reconcileStoredSettings(call: ManagementCall) {
   const key = 'settings_migration_cursor'
-  const cursor = await findSettingJson(call.db, key)
+  const cursor = (await readConsistencyCursors(call.db)).get(key)
   const limit = 20
-  const rows = await listAgentsAfterCursor(call.db, cursor ? String(JSON.parse(cursor)) : '', limit)
+  const rows = await listAgentsAfterCursor(call.db, cursor ?? '', limit)
   for (const row of rows) {
     if (row.status !== 'active' && row.status !== 'paused') continue
     try {
@@ -56,9 +57,8 @@ export async function reconcileStoredSettings(call: ManagementCall) {
       console.error(`Migrating settings for agent ${row.agentId} failed`, safeFailure(error))
     }
   }
-  const next = rows.length === limit ? rows.at(-1)?.agentId : ''
-  if (next !== (cursor ? JSON.parse(cursor) : ''))
-    await upsertSetting(call.db, key, JSON.stringify(next))
+  const next = rows.length === limit ? rows.at(-1)?.agentId : undefined
+  await moveConsistencyCursor(call.db, key, cursor, next)
 }
 
 interface ReconcileResult {

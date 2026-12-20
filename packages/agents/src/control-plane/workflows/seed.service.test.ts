@@ -28,7 +28,13 @@ import {
   listPiEntryRecords,
 } from '../../testing/test-db.repository.ts'
 import { findAgentById, findAgentBySlug } from '../registry.repository.ts'
-import { FIRST_AGENT_PROMPT, FIRST_AGENT_SLUG, seed, seedProviders } from './seed.service.ts'
+import {
+  FIRST_AGENT_PROMPT,
+  FIRST_AGENT_SLUG,
+  reconcileMemoryPreset,
+  seed,
+  seedProviders,
+} from './seed.service.ts'
 
 beforeAll(seedOnce)
 
@@ -349,7 +355,7 @@ describe('seed', () => {
         .bind(`agent.config:${MEMORY_AGENT_ID}:seed:memory-agent-preset`),
     ])
 
-    await agentService().seed()
+    await reconcileMemoryPreset(credentialCall(), 'Memory agent')
     const preservedAgent = await agentService().getAgent(MEMORY_AGENT_ID)
     const preservedConfig = await agentService().getConfig(MEMORY_AGENT_ID)
     expect(preservedAgent.displayName).toBe('Custom Memory')

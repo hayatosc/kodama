@@ -179,12 +179,15 @@ export async function reconcileMemoryPreset(call: ManagementCall, displayName: s
   const currentMemory = await getConfig(call, MEMORY_AGENT_ID)
   if (currentMemory.settings.preset === undefined) {
     const systemCall: ManagementCall = { ...call, source: 'system' }
-    // Rename before writing the preset marker so a transient failure retries both on the next
-    // seed() without ever overwriting a later operator rename once preset is recorded.
     if (displayName === LEGACY_MEMORY_AGENT_DISPLAY_NAME) {
-      await renameAgent(systemCall, MEMORY_AGENT_ID, {
-        displayName: memoryAgentPreset.displayName,
-      })
+      await renameAgent(
+        systemCall,
+        MEMORY_AGENT_ID,
+        {
+          displayName: memoryAgentPreset.displayName,
+        },
+        displayName,
+      )
     }
     await migrateConfigMetadata(systemCall, MEMORY_AGENT_ID, {
       requestId: `seed:memory-agent-preset:v${currentMemory.version}`,

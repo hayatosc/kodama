@@ -395,11 +395,12 @@ export function approvalSlots(
   approvals: readonly DeferredCallView[],
   decisions: readonly ApprovalDecision[],
 ) {
-  const states = new Map(decisions.map(({ approvalId, state }) => [approvalId, state]))
+  const states = new Map<string, ApprovalDecision['state']>()
   for (const item of live.items) {
     if (item.kind === 'event')
       for (const decision of item.decisions ?? []) states.set(decision.approvalId, decision.state)
   }
+  for (const decision of decisions) states.set(decision.approvalId, decision.state)
   const pending = new Map(
     approvals
       .filter((call) => call.state === 'pending' && !states.has(call.approvalId))
