@@ -82,6 +82,9 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .not.toBe('')
       await expect(denyButton).toBeEnabled()
       await expect(approveButton).toBeEnabled()
+      expect((await fakeState()).calls.slice(callsBefore)).toMatchObject([
+        { kind: 'tool', status: 'completed', lastUserText: MESSAGE },
+      ])
       await denyButton.click()
       await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
       await expectCreateAgentDecision(page, MESSAGE)
@@ -101,30 +104,15 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await waitIdle(page)
       await expect(composer).toBeEnabled()
       expect(await userPillCount(page, SLUG)).toBe(1)
-      await expect
-        .poll(
-          async () => {
-            const text = (await transcript.textContent()) ?? ''
-            return text.split('fake-answer[' + MESSAGE + ']').length - 1
-          },
-          { timeout: 30_000, intervals: [250] },
-        )
-        .toBe(1)
+      await expect(transcript).not.toContainText('fake-answer[' + MESSAGE + ']')
       await expect(page.getByText('すでに拒否されています')).toHaveCount(0)
       await expect(page.getByText('すでに承認されています')).toHaveCount(0)
-      await expect
-        .poll(
-          async () => {
-            const state = await fakeState().catch(() => null)
-            return state === null ? -1 : state.calls.slice(callsBefore).length
-          },
-          { timeout: 60_000, intervals: [250] },
-        )
-        .toBe(3)
       const slice = (await fakeState()).calls.slice(callsBefore)
-      expect(slice.map((call) => call.kind)).toEqual(['tool', 'text', 'text'])
-      expect(slice.map((call) => call.status)).toEqual(['completed', 'completed', 'completed'])
-      const deniedText = slice[2]?.lastUserText ?? ''
+      expect(slice).toMatchObject([
+        { kind: 'tool', status: 'completed', lastUserText: MESSAGE },
+        { kind: 'text', status: 'completed' },
+      ])
+      const deniedText = slice[1]?.lastUserText ?? ''
       expect(deniedText).toContain('Operator denied deferred tool call')
       expect(deniedText).toContain('Do NOT invoke create_agent')
 
