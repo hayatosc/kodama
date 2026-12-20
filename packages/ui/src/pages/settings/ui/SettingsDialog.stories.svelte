@@ -32,6 +32,7 @@
     renameAgent,
     rollbackConfig,
     runConsistency,
+    setProviderSearchModel,
     syncMcpServer,
     usage,
     writeConfig,
@@ -2355,6 +2356,32 @@
       agentId: ids.memory,
       presetId: 'memory-agent',
     })
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Provider search model"
+  asChild
+  beforeEach={() => {
+    useSettings({})
+    setProviderSearchModel.mockClear()
+  }}
+  parameters={at({ section: 'credentials', provider: 'openai' })}
+  play={async ({ canvas }) => {
+    await canvas.findByRole('heading', { name: 'OpenAI' })
+    const trigger = await canvas.findByRole('button', { name: /検索用モデル/ })
+    await userEvent.click(trigger)
+    const option = await within(document.body).findByRole('option', { name: /GPT-5 mini/ })
+    await userEvent.click(option)
+    await waitFor(() =>
+      expect(setProviderSearchModel).toHaveBeenCalledWith({
+        provider: 'openai',
+        searchModel: 'gpt-5-mini',
+      }),
+    )
+    await canvas.findByText('検索用モデルを保存しました')
   }}
 >
   {@render screen()}

@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
+  import { expect, userEvent } from 'storybook/test'
   import ToolCall from './ToolCall.svelte'
 
   const fetchedPage = `# Alarms
@@ -54,7 +55,13 @@ Each Durable Object can have one alarm set at a time.`
   })
 </script>
 
-<Story name="Default" />
+<Story
+  name="Default"
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('history_search'))
+    await expect(canvas.getByText(/アラームの再試行について/)).toBeVisible()
+  }}
+/>
 
 <Story
   asChild
@@ -66,6 +73,11 @@ Each Durable Object can have one alarm set at a time.`
           'A finished call, a long result clipped to five lines, a call still waiting for a peer agent, and a failed call.',
       },
     },
+  }}
+  play={async ({ canvas }) => {
+    const showAll = await canvas.findByRole('button', { name: 'すべて表示' })
+    await userEvent.click(showAll)
+    await expect(canvas.getByRole('button', { name: '折りたたむ' })).toBeVisible()
   }}
 >
   <div class="mx-auto flex max-w-message flex-col gap-3">

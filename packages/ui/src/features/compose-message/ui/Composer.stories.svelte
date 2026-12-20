@@ -348,3 +348,45 @@
     />
   </div>
 </Story>
+
+<Story
+  name="Send and queue"
+  args={{
+    agentName: 'assistant',
+    running: true,
+    mobile: true,
+    onsend: fn(),
+    onqueue: fn(),
+    oncancel: fn(),
+  }}
+  play={async ({ canvas, args }) => {
+    const input = canvas.getByRole('textbox')
+    await userEvent.type(input, '次の質問をキューへ')
+    await userEvent.click(canvas.getByRole('button', { name: 'キューに追加' }))
+    await expect(args.onqueue).toHaveBeenCalledWith('次の質問をキューへ')
+    await userEvent.type(input, '今すぐ送る')
+    await userEvent.click(canvas.getByRole('button', { name: '送信' }))
+    await expect(args.onsend).toHaveBeenCalledWith('今すぐ送る')
+  }}
+/>
+
+<Story
+  name="Failed sends retry and discard"
+  args={{
+    agentName: 'assistant',
+    failed: [
+      { requestId: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false },
+    ],
+    onretry: fn(),
+    ondiscard: fn(),
+    onsend: fn(),
+    onqueue: fn(),
+    oncancel: fn(),
+  }}
+  play={async ({ canvas, args }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '再送' }))
+    await expect(args.onretry).toHaveBeenCalledWith('a')
+    await userEvent.click(canvas.getByRole('button', { name: '破棄' }))
+    await expect(args.ondiscard).toHaveBeenCalledWith('a')
+  }}
+/>
