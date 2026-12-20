@@ -1,13 +1,14 @@
 <script lang="ts">
   import { Clock, Sparkles } from '@lucide/svelte'
   import { untrack } from 'svelte'
+  import { AgentAvatar } from '#entities/agent/index.js'
   import {
     adminAgents,
     agentConfig,
     agentPresets,
     renameAgent,
   } from '#features/manage-agent/api/agent-management.remote.js'
-  import { reportApplyPreset, reportMove } from '#features/manage-agent/index.js'
+  import { presetLook, reportApplyPreset, reportMove } from '#features/manage-agent/index.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
@@ -65,6 +66,7 @@
   const presetQuery = agentPresets()
   const presets = $derived(presetQuery.error ? [] : (presetQuery.current ?? []))
   let applyingPreset = $state<string | undefined>()
+  let hoveredPresetId = $state<string | undefined>()
   const registryRows = $derived(agents.error ? undefined : agents.current)
   const agent = $derived(
     newestAgent(
@@ -319,52 +321,83 @@
               {#each presets as preset (preset.id)}
                 {@const isCurrent = appliedPreset?.id === preset.id}
                 {@const hasUpdate = isCurrent && (appliedPreset?.version ?? 0) < preset.version}
+                {@const look = presetLook(preset.id)}
+                {@const excited = hoveredPresetId === preset.id || applyingPreset === preset.id}
                 <li
-                  class="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-start sm:justify-between"
+                  class="flex flex-col gap-3 rounded-2xl border p-3.5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-sm"
+                  onmouseenter={() => (hoveredPresetId = preset.id)}
+                  onmouseleave={() => {
+                    if (hoveredPresetId === preset.id) hoveredPresetId = undefined
+                  }}
+                  onfocusin={() => (hoveredPresetId = preset.id)}
+                  onfocusout={() => {
+                    if (hoveredPresetId === preset.id) hoveredPresetId = undefined
+                  }}
                 >
-                  <div class="flex min-w-0 flex-1 flex-col gap-1">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="text-sm font-semibold">{preset.displayName}</span>
-                      {#if hasUpdate}
-                        <Badge variant="live">更新あり</Badge>
-                      {:else if isCurrent}
-                        <Badge variant="neutral">適用済み</Badge>
-                      {/if}
+                  <div class="flex items-start gap-3">
+                    <AgentAvatar
+                      color={look.color}
+                      pose={excited ? look.hoverPose : look.idlePose}
+                      prop={excited ? null : look.prop}
+                      size={40}
+                      badge={false}
+                    />
+                    <div class="flex min-w-0 flex-1 flex-col gap-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-sm font-semibold">{preset.displayName}</span>
+                        <Badge variant="neutral">{preset.tagline}</Badge>
+                        {#if hasUpdate}
+                          <Badge variant="live">更新あり</Badge>
+                        {:else if isCurrent}
+                          <Badge variant="neutral">適用済み</Badge>
+                        {/if}
+                      </div>
+                      <p class="text-xs/relaxed text-muted-foreground">{preset.summary}</p>
                     </div>
-                    <p class="text-xs/relaxed text-muted-foreground">{preset.summary}</p>
-                    {#if preset.scheduleSummaries.length > 0}
-                      <ul class="mt-0.5 flex flex-col gap-1">
-                        {#each preset.scheduleSummaries as scheduleSummary (scheduleSummary)}
-                          <li class="flex items-start gap-1.5 text-xs text-muted-foreground">
-                            <Clock
-                              class="mt-0.5 size-3 shrink-0"
-                              aria-hidden="true"
-                              strokeWidth={1.75}
-                            />
-                            <span>{scheduleSummary}</span>
-                          </li>
-                        {/each}
-                      </ul>
-                    {/if}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={hasUpdate ? 'primary' : 'secondary'}
+                      class="shrink-0 rounded-full px-3"
+                      disabled={applyingPreset !== undefined}
+                      onclick={() => void applyPreset(preset.id)}
+                    >
+                      {#if applyingPreset === preset.id}
+                        適用中
+                      {:else if hasUpdate}
+                        最新に更新
+                      {:else if isCurrent}
+                        再同期
+                      {:else}
+                        適用
+                      {/if}
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={hasUpdate ? 'primary' : 'secondary'}
-                    class="shrink-0 self-end sm:self-start"
-                    disabled={applyingPreset !== undefined}
-                    onclick={() => void applyPreset(preset.id)}
-                  >
-                    {#if applyingPreset === preset.id}
-                      適用中
-                    {:else if hasUpdate}
-                      最新に更新
-                    {:else if isCurrent}
-                      再同期
-                    {:else}
-                      適用
-                    {/if}
-                  </Button>
+                  {#if preset.highlights.length > 0}
+                    <ul class="flex flex-wrap gap-1.5">
+                      {#each preset.highlights as highlight (highlight)}
+                        <li
+                          class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-foreground/80"
+                        >
+                          {highlight}
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                  {#if preset.scheduleSummaries.length > 0}
+                    <ul class="flex flex-col gap-1 border-t pt-2">
+                      {#each preset.scheduleSummaries as scheduleSummary (scheduleSummary)}
+                        <li class="flex items-start gap-1.5 text-xs text-muted-foreground">
+                          <Clock
+                            class="mt-0.5 size-3 shrink-0"
+                            aria-hidden="true"
+                            strokeWidth={1.75}
+                          />
+                          <span>{scheduleSummary}</span>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
                 </li>
               {/each}
             </ul>

@@ -24,7 +24,7 @@ describe('agent presets', () => {
       timezone: 'Asia/Tokyo',
     })
     expect(first.status).toBe('active')
-    expect(first.slug).toBe('architect')
+    expect(first.slug).toBe('tamago')
 
     const config = await exports.default.getConfig(first.agentId)
     expect(config.settings.preset).toEqual({ id: 'agent-architect', version: 1 })
@@ -61,7 +61,7 @@ describe('agent presets', () => {
       presetId: 'agent-architect',
       timezone: 'Invalid/Zone',
     })
-    expect(second.slug).toBe('architect-2')
+    expect(second.slug).toBe('tamago-2')
     const secondSchedules = await exports.default.scheduledTasks(second.agentId, { state: 'open' })
     expect(
       secondSchedules.tasks.every(

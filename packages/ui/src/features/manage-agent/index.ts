@@ -25,3 +25,4 @@ export {
   changedName,
   isSlug,
 } from './model/name.js'
+export { presetLook, type PresetLook } from './model/preset-look.js'

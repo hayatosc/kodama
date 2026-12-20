@@ -302,7 +302,9 @@ export interface AgentPresetSummary {
   version: number
   displayName: string
   defaultSlug: string
+  tagline: string
   summary: string
+  highlights: readonly string[]
   scheduleSummaries: readonly string[]
 }
 

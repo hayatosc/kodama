@@ -27,8 +27,8 @@
   play={async () => {
     const body = within(document.body)
     await expect(body.getByRole('heading', { name: '新しいエージェントを作成' })).toBeVisible()
-    await expect(body.getByText('エージェント設計役')).toBeVisible()
-    await expect(body.getByRole('button', { name: '追加' })).toBeEnabled()
+    await expect(body.getByText('たまご博士')).toBeVisible()
+    await expect(body.getByRole('button', { name: 'お迎えする' })).toBeEnabled()
   }}
 />
 
@@ -36,7 +36,7 @@
   name="AddFromPreset"
   play={async ({ args }) => {
     const body = within(document.body)
-    await userEvent.click(body.getByRole('button', { name: '追加' }))
+    await userEvent.click(body.getByRole('button', { name: 'お迎えする' }))
     await waitFor(() => expect(args.oncreated).toHaveBeenCalledTimes(1))
   }}
 />

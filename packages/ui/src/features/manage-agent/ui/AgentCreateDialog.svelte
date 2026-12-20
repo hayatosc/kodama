@@ -1,9 +1,11 @@
 <script lang="ts">
   import { Clock, Sparkles } from '@lucide/svelte'
   import { tick } from 'svelte'
+  import { AgentAvatar } from '#entities/agent/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
+  import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -12,6 +14,7 @@
   import { agentPresets } from '../api/agent-management.remote.js'
   import { reportCreate, reportCreateFromPreset } from '../model/lifecycle.js'
   import { DISPLAY_NAME_MAX_LENGTH, DisplayName, SLUG_MAX_LENGTH, Slug } from '../model/name.js'
+  import { presetLook } from '../model/preset-look.js'
   import type { AgentPresetSummary, AgentSummary } from '@kodama/agents/protocol'
 
   let {
@@ -28,6 +31,7 @@
   let draftName = $state('')
   let draftSlug = $state('')
   let session = $state(0)
+  let hoveredPresetId = $state<string | undefined>()
   let pending = $state<{ requestId: string; presetId?: string } | undefined>()
   let attempt: { key: string; requestId: string } | undefined
   const saving = $derived(pending !== undefined)
@@ -46,6 +50,7 @@
       if (!next) return
       session += 1
       attempt = undefined
+      hoveredPresetId = undefined
       draftName = ''
       draftSlug = ''
       void tick()
@@ -110,48 +115,79 @@
     <Dialog.Header>
       <Dialog.Title>新しいエージェントを作成</Dialog.Title>
       <Dialog.Description>
-        プリセットからワンクリックで追加するか、名前を付けて新しく作成できます。
+        プリセットの小鳥をワンクリックでお迎えするか、名前を付けて新しく作れます。
       </Dialog.Description>
     </Dialog.Header>
 
     {#if presets.length > 0}
-      <section aria-label="プリセットから追加" class="flex flex-col gap-2.5">
+      <section aria-label="プリセットでお迎え" class="flex flex-col gap-2.5">
         <h3 class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
           <Sparkles class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-          プリセットから追加
+          プリセットでお迎え
         </h3>
-        <ul class="flex flex-col gap-2">
+        <ul class="flex flex-col gap-2.5">
           {#each presets as preset (preset.id)}
+            {@const look = presetLook(preset.id)}
+            {@const excited = hoveredPresetId === preset.id || pending?.presetId === preset.id}
             <li
-              class="flex flex-col gap-2 rounded-xl border bg-card p-3 sm:flex-row sm:items-start sm:justify-between"
+              class="flex flex-col gap-3 rounded-2xl border bg-card p-4 shadow-sm transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-lg"
+              onmouseenter={() => (hoveredPresetId = preset.id)}
+              onmouseleave={() => {
+                if (hoveredPresetId === preset.id) hoveredPresetId = undefined
+              }}
+              onfocusin={() => (hoveredPresetId = preset.id)}
+              onfocusout={() => {
+                if (hoveredPresetId === preset.id) hoveredPresetId = undefined
+              }}
             >
-              <div class="flex min-w-0 flex-1 flex-col gap-1">
-                <div class="text-sm font-semibold">{preset.displayName}</div>
-                <p class="text-xs/relaxed text-muted-foreground">{preset.summary}</p>
-                {#if preset.scheduleSummaries.length > 0}
-                  <ul class="mt-0.5 flex flex-col gap-1">
-                    {#each preset.scheduleSummaries as scheduleSummary (scheduleSummary)}
-                      <li class="flex items-start gap-1.5 text-xs text-muted-foreground">
-                        <Clock
-                          class="mt-0.5 size-3 shrink-0"
-                          aria-hidden="true"
-                          strokeWidth={1.75}
-                        />
-                        <span>{scheduleSummary}</span>
-                      </li>
-                    {/each}
-                  </ul>
-                {/if}
+              <div class="flex items-center gap-3.5">
+                <AgentAvatar
+                  color={look.color}
+                  pose={excited ? look.hoverPose : look.idlePose}
+                  prop={excited ? null : look.prop}
+                  size={56}
+                  badge={false}
+                />
+                <div class="flex min-w-0 flex-1 flex-col gap-1">
+                  <span class="text-base font-semibold tracking-tight">{preset.displayName}</span>
+                  <div>
+                    <Badge variant="neutral">{preset.tagline}</Badge>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  class="shrink-0 rounded-full px-3.5"
+                  disabled={saving}
+                  onclick={() => void addPreset(preset)}
+                >
+                  {pending?.presetId === preset.id ? 'お迎え中' : 'お迎えする'}
+                </Button>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                class="shrink-0 self-end sm:self-start"
-                disabled={saving}
-                onclick={() => void addPreset(preset)}
-              >
-                {pending?.presetId === preset.id ? '追加中' : '追加'}
-              </Button>
+              <p class="text-xs/relaxed text-muted-foreground">{preset.summary}</p>
+
+              {#if preset.highlights.length > 0}
+                <ul class="flex flex-wrap gap-1.5">
+                  {#each preset.highlights as highlight (highlight)}
+                    <li
+                      class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-foreground/80"
+                    >
+                      {highlight}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+
+              {#if preset.scheduleSummaries.length > 0}
+                <ul class="flex flex-col gap-1 border-t pt-2.5">
+                  {#each preset.scheduleSummaries as scheduleSummary (scheduleSummary)}
+                    <li class="flex items-start gap-1.5 text-xs text-muted-foreground">
+                      <Clock class="mt-0.5 size-3 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+                      <span>{scheduleSummary}</span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
             </li>
           {/each}
         </ul>
