@@ -9,7 +9,7 @@
     variant = 'icon',
     oncreated,
   }: {
-    variant?: 'icon' | 'button'
+    variant?: 'icon' | 'ghost-icon' | 'button'
     oncreated?: (agent: AgentSummary) => void | Promise<void>
   } = $props()
 
@@ -18,7 +18,16 @@
 </script>
 
 <DropdownMenu.Root>
-  {#if variant === 'icon'}
+  {#if variant === 'ghost-icon'}
+    <DropdownMenu.Trigger
+      variant="ghost"
+      size="icon-sm"
+      class="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+      aria-label="新しいエージェントを作成"
+    >
+      <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
+    </DropdownMenu.Trigger>
+  {:else if variant === 'icon'}
     <DropdownMenu.Trigger
       variant="secondary"
       size="icon"
