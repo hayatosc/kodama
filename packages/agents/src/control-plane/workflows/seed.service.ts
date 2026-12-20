@@ -15,10 +15,11 @@ import { insertAgentStatement, providerWriteFence } from '../registry.repository
 import { findAgentBySlug } from '../registry.repository.ts'
 import { agentRowByObjectName } from '../registry.service.ts'
 import { insertConfigVersionStatement } from '../versions.repository.ts'
-import { createAgent, pushDesired } from './agents.service.ts'
+import { createAgent, getConfig, pushDesired, renameAgent, updateConfig } from './agents.service.ts'
 import type { ManagementCall } from './agents.service.ts'
 
 export const FIRST_AGENT_SLUG = 'assistant'
+const LEGACY_MEMORY_AGENT_DISPLAY_NAME = 'Memory agent'
 
 export const FIRST_AGENT_PROMPT = `You are a general-purpose assistant.
 
@@ -149,6 +150,25 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
       if (!(await agentRowByObjectName(db, MEMORY_AGENT_NAME))) {
         if (initialSettings) await requireProviderCredential(db, initialSettings.model.provider)
         throw error
+      }
+    }
+  } else if (existingMemory) {
+    const currentMemory = await getConfig(call, existingMemory.agentId)
+    if (currentMemory.settings.preset === undefined) {
+      const systemCall: ManagementCall = { ...call, source: 'system' }
+      await updateConfig(systemCall, existingMemory.agentId, {
+        requestId: 'seed:memory-agent-preset',
+        expectedVersion: currentMemory.version,
+        settings: {
+          ...currentMemory.settings,
+          preset: { id: memoryAgentPreset.id, version: memoryAgentPreset.version },
+        },
+        comment: 'Backfill memory-agent preset',
+      })
+      if (existingMemory.displayName === LEGACY_MEMORY_AGENT_DISPLAY_NAME) {
+        await renameAgent(systemCall, existingMemory.agentId, {
+          displayName: memoryAgentPreset.displayName,
+        })
       }
     }
   }

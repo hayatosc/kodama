@@ -26,6 +26,7 @@ import {
   retryOccurrence,
   settleOccurrence,
   updateReservation,
+  upsertSeededReservation,
 } from '../local-db/scheduled-tasks.repository.ts'
 import type { ScheduledOccurrence, ScheduledTask } from '../local-db/scheduled-tasks.repository.ts'
 import { latestAtOrBefore, nextAfter, normalizeSchedule, ScheduleSchema } from './schedule-spec.ts'
@@ -439,46 +440,31 @@ export async function seedScheduledTasks(
   let seeded = 0
   let skipped = 0
   for (const item of tasks) {
-    const existingId = local.kv.get<string>(`kodama:preset-schedule:${item.key}`)
-    if (existingId) {
-      const existing = getReservation(local, existingId)
-      if (existing && (existing.state === 'active' || existing.state === 'paused')) {
-        skipped += 1
-        continue
-      }
-    }
     const schedule = v.parse(ScheduleSchema, item.schedule)
+    const sessionMode = item.sessionMode ?? 'new'
     const args = JSON.stringify({
       schedule,
       instruction: item.instruction,
-      session_mode: item.sessionMode ?? 'new',
+      session_mode: sessionMode,
     })
-    const replay = reservationReplay(local, item.key, args)
-    if (replay && (replay.state === 'active' || replay.state === 'paused')) {
-      local.kv.put(`kodama:preset-schedule:${item.key}`, replay.id)
-      skipped += 1
-      continue
-    }
     const rule = normalizeSchedule(schedule, now)
     const first = nextAfter(rule, rule.start - 1)
     if (first === undefined) throw new TypeError('schedule_empty')
-    const inserted = insertReservation(
+    const result = upsertSeededReservation(
       local,
       {
         sourceTask: item.key,
-        sourceEntry: 0,
         arguments: args,
         instruction: item.instruction,
         rule,
         nextDue: first,
-        category: 'schedule',
-        followupHop: 0,
-        sessionMode: item.sessionMode ?? 'new',
+        sessionMode,
       },
       now,
     )
-    local.kv.put(`kodama:preset-schedule:${item.key}`, inserted.id)
-    seeded += 1
+    local.kv.put(`kodama:preset-schedule:${item.key}`, result.task.id)
+    if (result.seeded) seeded += 1
+    else skipped += 1
   }
   if (seeded > 0) {
     await armScheduling(storage)

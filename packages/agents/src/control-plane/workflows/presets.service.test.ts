@@ -1,3 +1,4 @@
+import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
 import { describe, expect, it } from 'vite-plus/test'
@@ -124,5 +125,96 @@ describe('agent presets', () => {
     expect(reapplied.schedulesSeeded).toBe(0)
     const schedules = await exports.default.scheduledTasks(id, { state: 'open' })
     expect(schedules.tasks).toHaveLength(2)
+  })
+
+  it('revives cancelled or exhausted preset schedules and converges changed arguments under the same key', async () => {
+    const id = await newAgentId()
+    const stub = env.AGENTS.getByName(id)
+
+    await exports.default.applyAgentPreset(id, {
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: 'Asia/Tokyo',
+    })
+    const initial = await exports.default.scheduledTasks(id, { state: 'open' })
+    expect(initial.tasks).toHaveLength(2)
+    const cancelledId = initial.tasks[0]?.taskId
+    if (!cancelledId) throw new Error('Expected seeded task')
+
+    // Cancel one seeded schedule, then re-apply the same preset
+    const cancelResult = await stub.manageScheduledTask({
+      sourceKey: crypto.randomUUID(),
+      operation: 'cancel',
+      taskId: cancelledId,
+    })
+    expect(cancelResult.status).toBe('cancelled')
+    expect((await exports.default.scheduledTasks(id, { state: 'open' })).tasks).toHaveLength(1)
+
+    const revived = await exports.default.applyAgentPreset(id, {
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: 'Asia/Tokyo',
+    })
+    expect(revived.schedulesSeeded).toBe(1)
+    const afterRevive = await exports.default.scheduledTasks(id, { state: 'open' })
+    expect(afterRevive.tasks).toHaveLength(2)
+
+    // Re-apply with a different timezone (changed schedule arguments under the same keys)
+    const updatedTz = await exports.default.applyAgentPreset(id, {
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: 'America/New_York',
+    })
+    expect(updatedTz.schedulesSeeded).toBe(2)
+    const afterTz = await exports.default.scheduledTasks(id, { state: 'open' })
+    expect(afterTz.tasks).toHaveLength(2)
+    expect(
+      afterTz.tasks.every(
+        (task) => task.rule.kind === 'cron' && task.rule.timezone === 'America/New_York',
+      ),
+    ).toBe(true)
+
+    // Direct re-seed with updated instruction/interval and after execution budget exhaustion
+    const firstSeed = await stub.seedScheduledTasks([
+      {
+        key: 'preset:test:check',
+        schedule: { kind: 'interval', every_seconds: 3600 },
+        instruction: 'v1 check',
+      },
+    ])
+    expect(firstSeed).toEqual({ seeded: 1, skipped: 0 })
+
+    const updatedSeed = await stub.seedScheduledTasks([
+      {
+        key: 'preset:test:check',
+        schedule: { kind: 'interval', every_seconds: 7200 },
+        instruction: 'v2 check',
+      },
+    ])
+    expect(updatedSeed).toEqual({ seeded: 1, skipped: 0 })
+    const afterUpdate = (await exports.default.scheduledTasks(id, { state: 'open' })).tasks.find(
+      (task) => task.instruction === 'v2 check',
+    )
+    expect(afterUpdate?.rule).toMatchObject({ kind: 'interval', every: 7_200_000 })
+
+    // Simulate execution budget exhaustion on the seeded task
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE kodama_scheduled_tasks SET executions = 100, state = 'completed', next_due = NULL WHERE source_task = 'preset:test:check'",
+      )
+    })
+    const revivedExhausted = await stub.seedScheduledTasks([
+      {
+        key: 'preset:test:check',
+        schedule: { kind: 'interval', every_seconds: 7200 },
+        instruction: 'v2 check',
+      },
+    ])
+    expect(revivedExhausted).toEqual({ seeded: 1, skipped: 0 })
+    const reopened = (await exports.default.scheduledTasks(id, { state: 'open' })).tasks.find(
+      (task) => task.instruction === 'v2 check',
+    )
+    expect(reopened?.state).toBe('active')
+    expect(reopened?.nextDue).not.toBeNull()
   })
 })

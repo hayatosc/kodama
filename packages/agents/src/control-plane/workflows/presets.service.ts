@@ -184,14 +184,16 @@ export async function applyAgentPreset(
   const timezone = resolveTimezone(request.timezone)
   const current = await getConfig(call, agentId)
   const nextSettings = buildPresetSettings(call, env, preset, current.settings)
+  // Sync idempotent skills and schedules before committing the config version so a transient
+  // sync failure never leaves a half-applied preset version behind.
+  const skillsWritten = await syncPresetSkills(env, agentId, preset, call.now, request.requestId)
+  const schedulesSeeded = await syncPresetSchedules(env, row.objectName, preset, timezone)
   const config = await updateConfig(call, agentId, {
     requestId: request.requestId,
     settings: nextSettings,
     expectedVersion: current.version,
     comment: `Apply preset ${preset.id}@v${preset.version}`,
   })
-  const skillsWritten = await syncPresetSkills(env, agentId, preset, call.now, request.requestId)
-  const schedulesSeeded = await syncPresetSchedules(env, row.objectName, preset, timezone)
   const refreshed = await agentRow(call.db, agentId)
   return {
     agent: {

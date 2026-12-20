@@ -1,5 +1,6 @@
 SELECT
   id,
+  executions,
   source_task AS sourceTask,
   source_entry AS sourceEntry,
   arguments,
