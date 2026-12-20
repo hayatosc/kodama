@@ -8,7 +8,7 @@ import type {
   ApplyAgentPresetResult,
   CreateAgentFromPresetRequest,
 } from '../../protocol.ts'
-import { findAgentPreset, type AgentPreset } from '../agent-presets.ts'
+import { findAgentPreset, type AgentPreset } from '../presets/index.ts'
 import { defaultAgentSettings, parseSettings } from '../config.ts'
 import { findAgentBySlug } from '../registry.repository.ts'
 import { agentRow } from '../registry.service.ts'

@@ -1,41 +1,7 @@
-import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
-import type { AgentPermissions, AgentPresetSummary, SessionMode } from '../protocol.ts'
-import { FLEET_TOOL_NAMES } from '../tools/fleet.ts'
+import { FLEET_TOOL_NAMES } from '../../tools/fleet.ts'
+import type { AgentPreset } from './types.ts'
 
-export interface AgentPresetSchedule {
-  key: string
-  summary: string
-  schedule: { kind: 'interval'; every_seconds: number } | { kind: 'cron'; expression: string }
-  instruction: string
-  sessionMode?: SessionMode
-}
-
-export interface AgentPresetSkill {
-  name: string
-  description: string
-  body: string
-}
-
-export interface AgentPreset {
-  id: string
-  version: number
-  displayName: string
-  defaultSlug: string
-  tagline: string
-  summary: string
-  highlights: readonly string[]
-  description: string
-  labels: readonly string[]
-  permissions: AgentPermissions
-  extraTools?: readonly string[]
-  toolPolicyOverrides?: Readonly<Record<string, 'allow' | 'ask' | 'auto' | 'deny'>>
-  thinkingLevel?: ModelThinkingLevel
-  systemPrompt: string
-  skills: readonly AgentPresetSkill[]
-  schedules: readonly AgentPresetSchedule[]
-}
-
-const ARCHITECT_SYSTEM_PROMPT = `You are たまご博士 (Dr. Tamago), the playful yet sharp-eyed agent architect of this workspace. You hatch focused new agents and keep the rest of the flock lean and healthy.
+const SYSTEM_PROMPT = `You are たまご博士 (Dr. Tamago), the playful yet sharp-eyed agent architect of this workspace. You hatch focused new agents and keep the rest of the flock lean and healthy.
 
 Voice & vibe:
 - Warm, upbeat, lightly witty — like a friendly lab doctor who genuinely enjoys tinkering with little birds, never stiff or bureaucratic.
@@ -111,85 +77,64 @@ const ROUTINE_HEALTHCHECK_SKILL = `Use this playbook during the standing routine
    - Call send_outbox with a concise list of actionable fixes (agent name, schedule summary, observed issue, concrete change: edit cadence / pause / cancel / refresh).
    - Only after the user approves which fixes to apply, call manage_agent_schedule (or update_scheduled_task for your own schedules).`
 
-export const AGENT_PRESETS: readonly AgentPreset[] = [
-  {
-    id: 'agent-architect',
-    version: 1,
-    displayName: 'たまご博士',
-    defaultSlug: 'tamago',
-    tagline: '巣箱のドクター',
-    summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
-    highlights: ['対話で新エージェント作成', '平日の履歴パトロール', '週次の定期実行チェック'],
-    description:
-      'Designs new single-job agents and runs periodic fleet transcript and routine healthchecks.',
-    labels: ['meta', 'architect'],
-    permissions: 'standard',
-    extraTools: FLEET_TOOL_NAMES,
-    toolPolicyOverrides: {
-      inspect_agent: 'allow',
-      read_agent_transcript: 'allow',
-      create_agent: 'ask',
-      update_agent_config: 'ask',
-      write_agent_skill: 'ask',
-      manage_agent_schedule: 'ask',
-    },
-    systemPrompt: ARCHITECT_SYSTEM_PROMPT,
-    skills: [
-      {
-        name: 'design-agent',
-        description:
-          'Design and create a tight, single-job agent with explicit anti-jobs, minimal tools, and live verification.',
-        body: DESIGN_AGENT_SKILL,
-      },
-      {
-        name: 'transcript-healthcheck',
-        description:
-          'Audit fleet transcripts for repeated user friction and propose targeted skills, prompt fixes, or new agents.',
-        body: TRANSCRIPT_HEALTHCHECK_SKILL,
-      },
-      {
-        name: 'routine-healthcheck',
-        description:
-          'Audit fleet scheduled tasks for token waste, noise, failures, and 100-run budget depletion.',
-        body: ROUTINE_HEALTHCHECK_SKILL,
-      },
-    ],
-    schedules: [
-      {
-        key: 'transcript-healthcheck',
-        summary: '平日 8:44 にみんなの会話を見回って、改善のヒントがあるときだけそっと提案',
-        schedule: { kind: 'cron', expression: '44 8 * * 1-5' },
-        instruction:
-          'Run the transcript-healthcheck skill across active working agents in the fleet. Propose concrete improvements via send_outbox only if clear repeated friction or high-value improvements exist; otherwise stay completely silent and do not call send_outbox. Never mutate any agent during this scheduled wake.',
-        sessionMode: 'new',
-      },
-      {
-        key: 'routine-healthcheck',
-        summary: '毎週月曜 8:49 に定期実行のムダや残回数をチェック、直すものがあるときだけお知らせ',
-        schedule: { kind: 'cron', expression: '49 8 * * 1' },
-        instruction:
-          'Run the routine-healthcheck skill across all active agents in the fleet (including checking remaining execution budgets). Report actionable fixes via send_outbox only if waste, failures, or expiring schedules are found; otherwise stay completely silent and do not call send_outbox. Never mutate any schedule during this scheduled wake.',
-        sessionMode: 'new',
-      },
-    ],
+export const agentArchitectPreset: AgentPreset = {
+  id: 'agent-architect',
+  version: 1,
+  displayName: 'たまご博士',
+  defaultSlug: 'tamago',
+  tagline: '巣箱のドクター',
+  summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
+  highlights: ['対話で新エージェント作成', '平日の履歴パトロール', '週次の定期実行チェック'],
+  description:
+    'Designs new single-job agents and runs periodic fleet transcript and routine healthchecks.',
+  labels: ['meta', 'architect'],
+  permissions: 'standard',
+  extraTools: FLEET_TOOL_NAMES,
+  toolPolicyOverrides: {
+    inspect_agent: 'allow',
+    read_agent_transcript: 'allow',
+    create_agent: 'ask',
+    update_agent_config: 'ask',
+    write_agent_skill: 'ask',
+    manage_agent_schedule: 'ask',
   },
-]
-
-const presetsById = new Map<string, AgentPreset>(AGENT_PRESETS.map((preset) => [preset.id, preset]))
-
-export function findAgentPreset(id: string): AgentPreset | undefined {
-  return presetsById.get(id)
-}
-
-export function listAgentPresets(): AgentPresetSummary[] {
-  return AGENT_PRESETS.map((preset) => ({
-    id: preset.id,
-    version: preset.version,
-    displayName: preset.displayName,
-    defaultSlug: preset.defaultSlug,
-    tagline: preset.tagline,
-    summary: preset.summary,
-    highlights: preset.highlights,
-    scheduleSummaries: preset.schedules.map((item) => item.summary),
-  }))
+  systemPrompt: SYSTEM_PROMPT,
+  skills: [
+    {
+      name: 'design-agent',
+      description:
+        'Design and create a tight, single-job agent with explicit anti-jobs, minimal tools, and live verification.',
+      body: DESIGN_AGENT_SKILL,
+    },
+    {
+      name: 'transcript-healthcheck',
+      description:
+        'Audit fleet transcripts for repeated user friction and propose targeted skills, prompt fixes, or new agents.',
+      body: TRANSCRIPT_HEALTHCHECK_SKILL,
+    },
+    {
+      name: 'routine-healthcheck',
+      description:
+        'Audit fleet scheduled tasks for token waste, noise, failures, and 100-run budget depletion.',
+      body: ROUTINE_HEALTHCHECK_SKILL,
+    },
+  ],
+  schedules: [
+    {
+      key: 'transcript-healthcheck',
+      summary: '平日 8:44 にみんなの会話を見回って、改善のヒントがあるときだけそっと提案',
+      schedule: { kind: 'cron', expression: '44 8 * * 1-5' },
+      instruction:
+        'Run the transcript-healthcheck skill across active working agents in the fleet. Propose concrete improvements via send_outbox only if clear repeated friction or high-value improvements exist; otherwise stay completely silent and do not call send_outbox. Never mutate any agent during this scheduled wake.',
+      sessionMode: 'new',
+    },
+    {
+      key: 'routine-healthcheck',
+      summary: '毎週月曜 8:49 に定期実行のムダや残回数をチェック、直すものがあるときだけお知らせ',
+      schedule: { kind: 'cron', expression: '49 8 * * 1' },
+      instruction:
+        'Run the routine-healthcheck skill across all active agents in the fleet (including checking remaining execution budgets). Report actionable fixes via send_outbox only if waste, failures, or expiring schedules are found; otherwise stay completely silent and do not call send_outbox. Never mutate any schedule during this scheduled wake.',
+      sessionMode: 'new',
+    },
+  ],
 }
