@@ -24,6 +24,7 @@ import {
 } from '../tools/fleet.ts'
 import { isRegisteredTool } from '../tools/index.ts'
 import { parseInput } from '../validation.ts'
+import { ChoicesSchema } from './choices.ts'
 import { ScheduleSchema } from './scheduling/schedule-spec.ts'
 
 const FLEET_TOOL_SET = new Set<string>(FLEET_TOOL_NAMES)
@@ -34,6 +35,7 @@ const MAX_RECENT_LIMIT = 50
 const TRANSCRIPT_CHAR_BUDGET = 16_000
 
 const UpdateConfigToolSchema = v.strictObject({
+  choices: v.optional(ChoicesSchema),
   target: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
   expectedVersion: v.pipe(v.number(), v.integer(), v.minValue(1)),
   reason: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),
@@ -231,6 +233,11 @@ function buildUpdatedSettings(
     next.toolPolicy = { ...next.toolPolicy, ...input.toolPolicy }
     changedFields.push('ツール確認ポリシー')
   }
+  if (input.choices) {
+    if (changedFields.length)
+      throw new TypeError('Instruction choices cannot include other changes')
+    changedFields.push('指示文に追記')
+  }
   if (changedFields.length === 0) {
     throw new TypeError(
       'update_agent_config requires at least one change (systemPrompt, description, labels, tools, or toolPolicy)',
@@ -266,6 +273,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
       op: 'update_agent_config',
       targetId: row.agentId,
       expectedVersion: current.version,
+      ...(input.choices && { choices: input.choices, displayName: row.displayName }),
       next,
     }),
   )
@@ -276,6 +284,7 @@ async function planUpdateConfig(env: FleetEnv, callerId: string, value: unknown,
     next,
     expectedVersion: current.version,
     reason: input.reason,
+    choices: input.choices,
     binding,
     detail: `${row.displayName} の設定を更新（${changedFields.join('・')}）: ${input.reason}`,
   }
@@ -407,6 +416,7 @@ export async function executeFleetTool(
   taskId: string,
   approved: string | undefined,
   beforeMutate?: () => void,
+  selection?: { approvalId: string; indices: number[] },
 ): Promise<string> {
   if (call.tool === 'inspect_agent') {
     return inspectAgentForFleet(env, call.input.target)
@@ -425,6 +435,15 @@ export async function executeFleetTool(
         'fleet_mutation_changed: target agent config changed after approval; inspect_agent and propose again',
       )
     }
+    if (plan.choices) {
+      if (!selection?.indices.length) throw new Error('approval_required')
+      const additions = plan.choices.filter((_, index) => selection.indices.includes(index))
+      if (additions.length !== selection.indices.length) throw new Error('Invalid selection')
+      plan.next.systemPrompt = [
+        plan.next.systemPrompt,
+        ...additions.map((item) => item.detail),
+      ].join('\n\n')
+    }
     beforeMutate?.()
     const result = await updateConfig(managementCall(env), plan.row.agentId, {
       requestId: plan.requestId,
@@ -432,6 +451,24 @@ export async function executeFleetTool(
       expectedVersion: plan.expectedVersion,
       comment: `Fleet update: ${plan.reason}`,
     })
+    if (plan.choices && selection) {
+      const saved = await getConfig(managementCall(env), plan.row.agentId)
+      const verified =
+        saved.version === result.version && saved.settings.systemPrompt === plan.next.systemPrompt
+      return JSON.stringify({
+        approvalId: selection.approvalId,
+        status:
+          verified && result.apply.appliedVersion === result.version
+            ? 'applied'
+            : verified
+              ? 'saved'
+              : 'unverified',
+        selected: selection.indices,
+        displayName: plan.row.displayName,
+        message:
+          'Report only the selected changes. Do not claim application unless status is applied. Check effectiveness at the next review.',
+      })
+    }
     return JSON.stringify({
       agentId: plan.row.agentId,
       displayName: plan.row.displayName,

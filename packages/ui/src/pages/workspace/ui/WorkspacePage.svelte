@@ -25,6 +25,7 @@
     agentDetails,
     agentOperations,
     agentVersions,
+    memoryReports,
     catalog,
     createFirstAgent,
     missingSeedProviders,
@@ -55,6 +56,7 @@
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
+  import { memoryTranscript } from '../model/transcript.js'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
@@ -128,6 +130,10 @@
     },
   )
   const operations = $derived(readable ? agentOperations(readable) : undefined)
+  const reports = $derived(
+    selected?.kind === 'dedicated' && isReadable(selected.status) ? memoryReports() : undefined,
+  )
+  const reportHistory = $derived(memoryTranscript(reports?.current))
   const ackInFlight = new SvelteSet<string>()
   watch(
     () => {
@@ -188,6 +194,7 @@
   useInterval(
     () => {
       void registryReads.refresh()
+      if (reports) void readAgain(reports)
       if (approvals) void readAgain(approvals)
       if (operations) void readAgain(operations)
     },
@@ -423,6 +430,7 @@
     approvalId,
     decision,
     scope,
+    selected: indices,
     agentPermissions,
   }: ResolveDeferredCallRequest): Promise<void> {
     if (!currentAgentId || selected?.status !== 'active') return
@@ -432,6 +440,7 @@
         agentId: currentAgentId,
         approvalId,
         decision,
+        ...(indices && { selected: indices }),
         ...(agentPermissions && { agentPermissions }),
         ...(scope && { scope }),
       })
@@ -585,7 +594,7 @@
   >
     {#if currentAgentId}
       <Transcript
-        live={live.live(currentAgentId)}
+        live={reports ? reportHistory : live.live(currentAgentId)}
         agents={agentsNow}
         agentId={currentAgentId}
         optimistic={composerState.transcriptOptimistic}
@@ -593,9 +602,14 @@
         decisions={approvals?.current?.decisions}
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
-        onresolve={(request) => void decide(request)}
+        onresolve={decide}
         onretry={(text) => void composerState.send(text, 'steer')}
       />
+      {#if reports?.error}
+        <p role="alert">整理結果を読み込めませんでした。</p>
+      {:else if reports?.current?.length === 0}
+        <p class="text-sm text-muted-foreground">記憶を整理すると、ここに結果が表示されます。</p>
+      {/if}
       {#if approvals?.current?.nextCursor}
         <p class="mt-3 text-sm text-muted-foreground">
           ほかにも承認待ちの操作があります。表示中の操作に応答すると続きが表示されます。

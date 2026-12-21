@@ -34,6 +34,7 @@ export interface UpdateAgentConfigInput {
   target: string
   expectedVersion: number
   reason: string
+  choices?: { label: string; detail: string }[]
   systemPrompt?: string
   description?: string
   labels?: string[]
@@ -138,12 +139,21 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'update_agent_config',
       description:
-        'Propose a targeted update to another working agent’s systemPrompt, description, labels, tools, or toolPolicy. Always requires operator approval and expectedVersion from inspect_agent. Cannot modify yourself, models, MCP assignments, or grant fleet-management tools. The host displays pending approvals; do not announce them in chat.',
+        'Propose a targeted update to another working agent’s systemPrompt, description, labels, tools, or toolPolicy. For proposed additions to the instructions, pass choices alone with target, expectedVersion and an evidence-based reason. Each label is a short title and detail is the EXACT instruction to append. The host asks which to apply; only checked instructions are appended. On approval replay the original call unchanged, then report the verified result. Always requires operator approval and expectedVersion from inspect_agent. Cannot modify yourself, models, MCP assignments, or grant fleet-management tools. The host displays pending approvals; do not announce them in chat.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),
         expectedVersion: int({ minimum: 1 }),
         reason: str({ minLength: 1, maxLength: 500 }),
+        choices: opt(
+          arr(
+            obj({
+              label: str({ minLength: 1, maxLength: 100 }),
+              detail: str({ minLength: 1, maxLength: 1000 }),
+            }),
+            { minItems: 1, maxItems: 8 },
+          ),
+        ),
         systemPrompt: opt(str({ minLength: 1, maxLength: 64000 })),
         description: opt(str({ maxLength: 1000 })),
         labels: opt(arr(str({ pattern: '^[a-z0-9-]{1,32}$' }), { maxItems: 16 })),

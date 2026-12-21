@@ -51,7 +51,8 @@ const TRANSCRIPT_HEALTHCHECK_SKILL = `Use this playbook during the standing tran
    - If nothing reaches the bar for a concrete, high-value improvement, DO NOT call send_outbox — finish silently.
 
 4. Propose cleanly (never auto-mutate on a scheduled wake):
-   - When you have 1-3 concrete proposals, call send_outbox with a crisp report:
+   - For 1-3 instruction additions per agent, inspect_agent first and call update_agent_config with target, expectedVersion, reason and choices only. This proposes edits, not a write. In the user's language, give concrete evidence and expected benefits in reason. Give each choice a short label and the exact standalone instruction in detail. Do not send a duplicate report. After selection, replay the unchanged proposal as directed by the host, verify with inspect_agent and report what changed. On the next review check whether the edits helped.
+   - For other proposals, call send_outbox with a crisp report and choices:
      - Which agent and what repeated friction was observed (brief factual evidence).
      - The exact minimal fix: (a) add/update a skill, (b) tighten systemPrompt / add an anti-job, (c) narrow tools, or (d) create a dedicated agent.
      - Ask the user which item(s) to apply.
@@ -74,12 +75,12 @@ const ROUTINE_HEALTHCHECK_SKILL = `Use this playbook during the standing routine
    - If all routines look healthy and lean, DO NOT call send_outbox — finish silently.
 
 4. Propose cleanly (never auto-mutate on a scheduled wake):
-   - Call send_outbox with a concise list of actionable fixes (agent name, schedule summary, observed issue, concrete change: edit cadence / pause / cancel / refresh).
+   - Call send_outbox with choices and a concise list of actionable fixes (agent name, schedule summary, observed issue, concrete change: edit cadence / pause / cancel / refresh).
    - Only after the user approves which fixes to apply, call manage_agent_schedule (or update_scheduled_task for your own schedules).`
 
 export const agentArchitectPreset: AgentPreset = {
   id: 'agent-architect',
-  version: 1,
+  version: 2,
   kind: 'working',
   displayName: 'たまご博士',
   defaultSlug: 'tamago',
@@ -126,7 +127,7 @@ export const agentArchitectPreset: AgentPreset = {
       summary: '平日 8:44 にみんなの会話を見回って、改善のヒントがあるときだけそっと提案',
       schedule: { kind: 'cron', expression: '44 8 * * 1-5' },
       instruction:
-        'Run the transcript-healthcheck skill across active working agents in the fleet. Propose concrete improvements via send_outbox only if clear repeated friction or high-value improvements exist; otherwise stay completely silent and do not call send_outbox. Never mutate any agent during this scheduled wake.',
+        'Run the transcript-healthcheck skill across active working agents in the fleet. Propose instruction additions with update_agent_config choices and other improvements with send_outbox choices only if clear repeated friction or high-value improvements exist; otherwise stay completely silent and do not call send_outbox. Never mutate any agent during this scheduled wake.',
       sessionMode: 'new',
     },
     {

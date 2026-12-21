@@ -88,7 +88,10 @@ async function storedProvider(call: ManagementCall, agentId: string, version: nu
 async function pushVersion(
   env: ManagementEnv,
   db: ManagementDb,
-  row: Pick<AgentRow, 'agentId' | 'objectName' | 'appliedVersion'>,
+  row: Pick<
+    AgentRow,
+    'agentId' | 'objectName' | 'appliedVersion' | 'status' | 'kind' | 'displayName'
+  >,
   version: number,
   settings: AgentSettings,
 ): Promise<ApplyResult> {
@@ -98,6 +101,8 @@ async function pushVersion(
       agentId: row.agentId,
       version,
       settings,
+      ...(row.status === 'provisioning' &&
+        row.kind === 'working' && { introductionName: row.displayName }),
     })
   } catch (error) {
     console.error(`Pushing version ${version} to agent ${row.agentId} failed`, safeFailure(error))

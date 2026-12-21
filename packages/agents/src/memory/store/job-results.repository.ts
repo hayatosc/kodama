@@ -3,6 +3,11 @@ import type { JobOutcome } from '../jobs.ts'
 import type { MemoryDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
+export async function listMemoryReports(db: MemoryDb) {
+  const rows = await queries.listMemoryReports.run(db)
+  return rows.flatMap(({ day, ...counts }) => (day ? [{ day, ...counts }] : [])).reverse()
+}
+
 export async function jobOutcome(db: MemoryDb, jobId: string): Promise<JobOutcome> {
   const row = await queries.getJobOutcome.run(db, { jobId })
   return parseEnum(['persisted', 'declined', 'conflict'], row.outcome, 'memory job outcome')

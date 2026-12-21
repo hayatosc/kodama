@@ -6,7 +6,7 @@ import { memoryDb } from '../memory/store/db.ts'
 import { readSkill } from '../memory/store/skills.service.ts'
 import { newAgentId } from '../testing/management.ts'
 import { textResponse, toolCallResponse } from '../testing/model.ts'
-import { useMockModel, waitForAnswer, waitForAssistantText } from '../testing/rpc.ts'
+import { rpcRejection, useMockModel, waitForAnswer, waitForAssistantText } from '../testing/rpc.ts'
 import {
   checkFleetMutation,
   inspectAgentForFleet,
@@ -99,6 +99,87 @@ describe('fleet tools', () => {
         'task-escalate',
       ),
     ).rejects.toThrow('Cannot grant fleet-management tool')
+  })
+
+  it('applies only selected instruction additions once and verifies the saved config', async () => {
+    const target = await newAgentId()
+    const { agentId } = await exports.default.createAgentFromPreset({
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: 'UTC',
+    })
+    const before = await exports.default.getConfig(target)
+    const choices = ['Explain options.', 'Ask before merging.', 'Check CI.'].map((detail) => ({
+      label: detail,
+      detail,
+    }))
+    const call = {
+      name: 'update_agent_config',
+      arguments: { target, expectedVersion: before.version, reason: 'Repeated feedback', choices },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId, content: 'Review instructions' })
+    await waitForAnswer(agentId, requestId)
+    const [pending] = await exports.default.deferredCalls(agentId)
+    expect(pending?.prompt).toMatchObject({ kind: 'instructions', choices })
+    if (!pending) throw new Error('Missing proposal')
+    const approval = { approvalId: pending.approvalId, decision: 'approve' as const }
+    for (const invalid of [
+      approval,
+      { ...approval, selected: [3] },
+      { ...approval, selected: [0, 0] },
+    ]) {
+      expect(await rpcRejection(exports.default.resolveDeferredCall(agentId, invalid))).toContain(
+        'Invalid selection',
+      )
+    }
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => toolCallResponse(call))
+      .mockImplementationOnce(async () => textResponse('Checked.'))
+    await exports.default.resolveDeferredCall(agentId, { ...approval, selected: [2, 0] })
+    await exports.default.resolveDeferredCall(agentId, { ...approval, selected: [0, 2] })
+    await wakeInbox(agentId)
+    await waitForAssistantText(agentId, 'Checked.')
+    const after = await exports.default.getConfig(target)
+    expect(after.version).toBe(before.version + 1)
+    expect(after.settings.systemPrompt).toBe(
+      `${before.settings.systemPrompt}\n\nExplain options.\n\nCheck CI.`,
+    )
+    expect(await exports.default.deferredCalls(agentId)).toMatchObject([{ state: 'consumed' }])
+  })
+
+  it('answers a general question without dispatching a notification or replaying a tool', async () => {
+    const { agentId } = await exports.default.createAgentFromPreset({
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: 'UTC',
+    })
+    const choices = [
+      { label: 'Weekly', detail: 'Each Monday' },
+      { label: 'Daily', detail: 'Every morning' },
+    ]
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'send_outbox', arguments: { summary: 'How often?', choices } }),
+    )
+    const requestId = crypto.randomUUID()
+    await exports.default.sendMessage(agentId, { requestId, content: 'Ask about frequency' })
+    await waitForAnswer(agentId, requestId)
+    const [pending] = await exports.default.deferredCalls(agentId)
+    expect(pending?.prompt).toMatchObject({ kind: 'question', choices })
+    if (!pending) throw new Error('Missing question')
+    vi.mocked(fetch).mockImplementationOnce(async (_, init) => {
+      expect(JSON.stringify(init?.body)).toContain('Operator answered')
+      return textResponse('Weekly noted.')
+    })
+    await exports.default.resolveDeferredCall(agentId, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+      selected: [0],
+    })
+    await wakeInbox(agentId)
+    await waitForAssistantText(agentId, 'Weekly noted.')
+    expect(await exports.default.deferredCalls(agentId)).toMatchObject([{ state: 'consumed' }])
   })
 
   it('requires approval and applies update_agent_config and write_agent_skill once approved', async () => {

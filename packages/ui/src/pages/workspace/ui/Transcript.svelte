@@ -2,7 +2,7 @@
   import { CalendarClock, CircleAlert, Inbox, RotateCcw, Square } from '@lucide/svelte'
   import { validate } from 'uuid'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
-  import { ApprovalRequest } from '#features/resolve-tool-call/index.js'
+  import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
   import {
@@ -50,7 +50,7 @@
     mcpTools?: McpToolDisplayMap
     optimistic?: readonly { requestId: string; text: string; phase: 'sending' | 'failed' }[]
     readOnly?: boolean
-    onresolve?: (request: ResolveDeferredCallRequest) => void
+    onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
     onretry?: (text: string) => void
   } = $props()
 
@@ -170,18 +170,25 @@
 </script>
 
 {#snippet request(call: DeferredCallView)}
-  <ApprovalRequest
-    {call}
-    toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
-    {readOnly}
-    onresolve={(decision, agentPermissions, scope) =>
-      onresolve?.({
-        approvalId: call.approvalId,
-        decision,
-        ...(agentPermissions && { agentPermissions }),
-        ...(scope && { scope }),
-      })}
-  />
+  {#if call.prompt}
+    <Message role="assistant"><p class="whitespace-pre-wrap">{call.prompt.question}</p></Message>
+    {#key call.approvalId}
+      <ChoiceRequest prompt={call.prompt} approvalId={call.approvalId} {readOnly} {onresolve} />
+    {/key}
+  {:else}
+    <ApprovalRequest
+      {call}
+      toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
+      {readOnly}
+      onresolve={(decision, agentPermissions, scope) =>
+        onresolve?.({
+          approvalId: call.approvalId,
+          decision,
+          ...(agentPermissions && { agentPermissions }),
+          ...(scope && { scope }),
+        })}
+    />
+  {/if}
 {/snippet}
 
 {#snippet prose(content: string, streaming = false)}
@@ -201,7 +208,7 @@
       <Skeleton class="ms-auto h-10 w-1/3 rounded-3xl" />
     </div>
   {/if}
-  {#each items as item (item.key)}
+  {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}
     {#if item.kind === 'user'}
       <Message role="user">{item.text}</Message>
     {:else if item.kind === 'peer'}
@@ -226,7 +233,11 @@
         {lastLine(item.text)}
       </Message>
     {:else if item.kind === 'assistant'}
-      <Message role="assistant">{@render prose(item.text)}</Message>
+      <Message role="assistant">
+        {#if item.plain}<p class="whitespace-pre-wrap">{item.text}</p>{:else}{@render prose(
+            item.text,
+          )}{/if}
+      </Message>
     {:else if item.kind === 'failed' || item.kind === 'attempt-error'}
       <Callout.Root
         variant={item.kind === 'failed' ? 'destructive' : 'neutral'}
@@ -249,7 +260,13 @@
       {@const toolName = formatToolDisplayName(item.name, mcpTools)}
       {@const slot = approvalRows.slots.get(item.key)}
       {#if typeof slot === 'string'}
-        <p role="status" class="text-sm text-muted-foreground">{toolName} · {slot}</p>
+        {@const report = approvalRows.reports.get(item.key)}
+        {#if report}
+          <Message role="assistant"><p class="whitespace-pre-wrap">{report}</p></Message>
+        {/if}
+        <p role="status" class="text-sm text-muted-foreground">
+          {report ? slot : `${toolName} · ${slot}`}
+        </p>
       {:else if slot}
         {@render request(slot)}
       {:else if progress?.state === 'done'}

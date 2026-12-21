@@ -17,6 +17,7 @@ import type { MemoryJob } from './memory/jobs.ts'
 import { jobId } from './memory/jobs.ts'
 import { management, newAgentId, seedOnce } from './testing/management.ts'
 import { context, db, memoryAgent, write } from './testing/memory.ts'
+import { recordLedger } from './memory/store/statements.repository.ts'
 import { applyOperation } from './memory/store/records.service.ts'
 import type { NewRecord } from './memory/store/records.service.ts'
 import { agentScope } from './memory/store/db.ts'
@@ -54,6 +55,40 @@ async function agentWithLostVersion(systemPrompt: string): Promise<string> {
 }
 
 describe('AgentService', () => {
+  it('reports committed curator changes by Japan day without exposing memory contents', async () => {
+    const at = Date.parse('2026-01-01T15:00:00Z')
+    const change = (action: string, now: number, actor = 'memory-agent') =>
+      recordLedger(db, { ...context(now), actor }, action, 'private-id', { content: 'private' })
+    await runBatch(db, [
+      change('write', at - 1),
+      change('write', at),
+      change('invalidate', at),
+      change('conflict', at),
+      change('write', at, 'operator'),
+      change('task_archived', at, 'consolidation'),
+    ])
+    expect(await exports.default.memoryReports()).toEqual([
+      {
+        day: '2026-01-01',
+        added: 1,
+        updated: 0,
+        invalidated: 0,
+        reprioritized: 0,
+        skills: 0,
+        tasks: 0,
+      },
+      {
+        day: '2026-01-02',
+        added: 1,
+        updated: 0,
+        invalidated: 1,
+        reprioritized: 0,
+        skills: 0,
+        tasks: 1,
+      },
+    ])
+  })
+
   it('does not expose credential rotation or KEK maintenance RPCs', () => {
     const service = new AgentService(createExecutionContext(), { ...env, CLI_TOKEN: '' })
     expect('rotateCredential' in service).toBe(false)

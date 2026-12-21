@@ -45,6 +45,19 @@ test.describe.serial('installationから最初のメッセージまで', () => {
 
   test('最初のエージェントを作成して会話画面を開く', async () => {
     await createFirstAgent(page)
+    const greeting = page
+      .getByRole('region', { name: '会話履歴' })
+      .getByText(/はじめまして、Kodamaです。/)
+    await expect(greeting).toBeVisible()
+    await page
+      .getByRole('link', { name: /メモ鳥/ })
+      .first()
+      .click()
+    await expect(page.getByText('記憶を整理すると、ここに結果が表示されます。')).toBeVisible()
+    await page.goBack()
+    await expect(greeting).toBeVisible()
+    await page.reload()
+    await expect(greeting).toHaveCount(1)
   })
 
   test('送信したメッセージが履歴に残り、応答がUIに表示される', async () => {

@@ -153,6 +153,14 @@ test.describe
       await expect(searchBox).toHaveValue('')
       await expect(row).toBeVisible()
       await expect(page.getByText('エージェントに接続できません')).toHaveCount(0)
+      await page
+        .getByRole('link', { name: /メモ鳥/ })
+        .first()
+        .click()
+      await expect(transcript).toContainText(/記憶を\d+件追加/)
+      await expect(transcript).not.toContainText(TOKEN)
+      await page.reload()
+      await expect(transcript).toContainText(/記憶を\d+件追加/)
       expect(pageErrors).toEqual([])
     } finally {
       await fakeControl({ delayMs: 0 }).catch(() => {})

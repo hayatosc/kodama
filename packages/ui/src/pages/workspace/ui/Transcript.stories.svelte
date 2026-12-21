@@ -105,6 +105,30 @@
     event.runEnd(2),
   ].reduce((state, item) => applyEvent(state, item, 0), emptyLive())
   const retry = fn()
+  const choose = fn()
+  const proposal = {
+    ...pendingApproval,
+    toolName: 'update_agent_config',
+    prompt: {
+      kind: 'instructions' as const,
+      question:
+        '昨日の会話を確認したら、こだまに同じお願いを何度かしていたよ。次から迷わないように、指示文に追加しておく？',
+      choices: [
+        {
+          label: '頼んでいないファイルを追加しない',
+          detail: '依頼にないファイルは追加せず、プッシュ前に変更一覧を確認する。',
+        },
+        {
+          label: '判断材料をそろえる',
+          detail: '判断をお願いするときは、背景と選択肢、おすすめの理由を伝える。',
+        },
+        {
+          label: 'CIの失敗を直す',
+          detail: 'CIが失敗したら原因を調べ、修正後にテストを再実行する。',
+        },
+      ],
+    },
+  }
 
   const { Story } = defineMeta({
     title: 'Screens/Transcript',
@@ -131,6 +155,27 @@
     await expect(canvas.getByText(/予約の確認が終わりました。/)).toBeVisible()
     await expect(canvas.getByText(/明日の予定が2件あります。/)).toBeVisible()
     await expect(canvas.queryByText(/send_outbox|dispatched/)).not.toBeInTheDocument()
+  }}
+/>
+
+<Story
+  name="Instruction choices"
+  args={{
+    live: applyEvent(emptyLive(), event.snapshot([]), 0),
+    approvals: [proposal],
+    onresolve: choose,
+  }}
+  play={async ({ canvas }) => {
+    choose.mockClear()
+    await expect(canvas.getByRole('button', { name: '0件を反映' })).toBeDisabled()
+    await userEvent.click(canvas.getByRole('button', { name: 'すべて選択' }))
+    await userEvent.click(canvas.getByRole('checkbox', { name: /判断材料/ }))
+    await userEvent.click(canvas.getByRole('button', { name: '2件を反映' }))
+    await expect(choose).toHaveBeenCalledExactlyOnceWith({
+      approvalId: proposal.approvalId,
+      decision: 'approve',
+      selected: [0, 2],
+    })
   }}
 />
 
