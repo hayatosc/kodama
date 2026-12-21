@@ -390,6 +390,22 @@ function resultObject(text: string): Record<string, unknown> | undefined {
   }
 }
 
+export function transcriptItems(live: AgentLive): AgentLive['items'] {
+  return live.items.map((item) => {
+    if (item.kind !== 'tool' || item.name !== 'send_outbox') return item
+    const receipt = live.tools[item.key]
+    if (receipt?.state !== 'done' || resultObject(receipt.result)?.deliveryState !== 'dispatched')
+      return item
+    const { summary, details } = item.args
+    if (typeof summary !== 'string' || !summary.trim()) return item
+    const text =
+      typeof details === 'string' && details.trim() && details !== summary
+        ? `${summary}\n\n${details}`
+        : summary
+    return { kind: 'assistant', entryId: item.entryId, key: item.key, text }
+  })
+}
+
 export function approvalSlots(
   live: AgentLive,
   approvals: readonly DeferredCallView[],

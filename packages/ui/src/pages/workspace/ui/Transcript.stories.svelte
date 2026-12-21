@@ -39,6 +39,27 @@
     event.thinking('出典のページを開いている'),
   ].reduce((state, item, index) => applyEvent(state, item, Date.now() + index), emptyLive())
 
+  const report = applyEvent(
+    emptyLive(),
+    event.snapshot([
+      scheduledEntry(1, 'morning', 5000),
+      assistantEntry(2, [
+        block.toolCall('report', 'send_outbox', {
+          summary: '予約の確認が終わりました。',
+          details: '明日の予定が2件あります。',
+        }),
+      ]),
+      toolResultEntry(
+        3,
+        'report',
+        'send_outbox',
+        JSON.stringify({ seq: 1, deliveryState: 'dispatched', deliverAfter: 5000 }),
+      ),
+      assistantEntry(4, []),
+    ]),
+    6000,
+  )
+
   const call = assistantEntry(2, [block.toolCall('timed', 'web_fetch', {})])
   const started = applyEvent(
     applyEvent(emptyLive(), event.messageEnd(call), 0),
@@ -102,6 +123,16 @@
 </script>
 
 <Story name="Default" />
+
+<Story
+  name="Scheduled report without a final reply"
+  args={{ live: report }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText(/予約の確認が終わりました。/)).toBeVisible()
+    await expect(canvas.getByText(/明日の予定が2件あります。/)).toBeVisible()
+    await expect(canvas.queryByText(/send_outbox|dispatched/)).not.toBeInTheDocument()
+  }}
+/>
 
 <Story
   name="Waiting for approval"
