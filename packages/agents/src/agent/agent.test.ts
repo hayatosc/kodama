@@ -17,7 +17,8 @@ import {
 import { recordNotification } from './notifications.service.ts'
 import { EXTENSION_RETENTION_MS } from '../contracts.ts'
 import { parseMessage } from '../validation.ts'
-import { requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
+import { COMPACT_AFTER_TURN_7, FILLER, mockModel, say } from '../testing/conversation.ts'
+import { isSummaryRequest, requestBody, textResponse, toolCallResponse } from '../testing/model.ts'
 import {
   modelResponse,
   readEvents,
@@ -218,6 +219,44 @@ describe('agent RPC', () => {
     )
     expect(fetch).toHaveBeenCalledTimes(2)
   })
+
+  it.each([false, true])(
+    'retains attachment-only references through compaction (peer: %s)',
+    async (peer) => {
+      const id = await newAgentId()
+      const file = await exports.default.uploadArtifact(id, {
+        filename: 'brief.txt',
+        mediaType: 'text/plain',
+        bytes: new TextEncoder().encode('PRIVATE_FILE_BODY'),
+      })
+      const bodies = mockModel({ usage: COMPACT_AFTER_TURN_7 })
+      await exports.default.sendMessage(id, {
+        requestId: 'files',
+        content: '',
+        attachmentIds: [file.artifactId],
+      })
+      await waitForAnswer(id, 'files')
+      if (peer) {
+        await env.AGENTS.getByName(uuidv7()).sendTo(id, {
+          requestId: 'peer',
+          content: 'ISOLATED_PEER_DATA',
+        })
+        await waitForAnswer(id, 'peer')
+      }
+      for (let n = peer ? 2 : 1; n <= 7; n++) await say(id, `t${n}`, `Long turn ${n}.${FILLER}`)
+      await say(id, 'compact', 'Continue.')
+      const prompt = vi
+        .mocked(fetch)
+        .mock.calls.map(([, init]) => requestBody(init))
+        .find(isSummaryRequest)
+      for (const body of [prompt, bodies.at(-1)]) {
+        expect(body).toContain('brief.txt')
+        expect(body).toContain(file.artifactId)
+        expect(body).not.toContain('PRIVATE_FILE_BODY')
+        expect(body).not.toContain('ISOLATED_PEER_DATA')
+      }
+    },
+  )
 
   it('isolates agents and deduplicates concurrent sends', async () => {
     const agentId = await newAgentId()

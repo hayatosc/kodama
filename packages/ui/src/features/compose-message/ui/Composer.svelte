@@ -91,10 +91,15 @@
   }
 
   function onpaste(event: ClipboardEvent): void {
-    const files = event.clipboardData?.files
-    if (!files?.length) return
+    const data = event.clipboardData
+    if (!data?.files.length) return
     event.preventDefault()
-    addFiles(files)
+    const text = data.getData('text/plain')
+    if (text && field) {
+      field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end')
+      value = field.value
+    }
+    addFiles(data.files)
   }
 
   function preview(file: File): Attachment<HTMLImageElement> {

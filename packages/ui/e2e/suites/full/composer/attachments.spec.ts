@@ -22,9 +22,9 @@ test('file picker, clipboard, removal, and retry preserve attachments without up
     if (request.url().endsWith('/uploadAttachment')) uploads++
   })
   await field.focus()
-  await page.evaluate(() => navigator.clipboard.writeText('添付の確認'))
+  await page.evaluate(() => navigator.clipboard.writeText('添付の仮文です'))
   await field.press('Control+v')
-  await expect(field).toHaveValue('添付の確認')
+  await expect(field).toHaveValue('添付の仮文です')
   const picker = page.locator('[data-slot="composer"] input[type="file"]')
   const file = { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('ATTACHMENT_BODY') }
   await picker.setInputFiles(Array.from({ length: 5 }, () => file))
@@ -45,12 +45,15 @@ test('file picker, clipboard, removal, and retry preserve attachments without up
     canvas.width = canvas.height = 10
     const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve))
     if (!png) throw new Error('Failed to encode PNG')
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    const text = new Blob(['確認'], { type: 'text/plain' })
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png, 'text/plain': text })])
   })
+  await field.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(3, 5))
   await field.press('Control+v')
   await expect(list.getByRole('listitem')).toHaveCount(2)
   await expect(list.locator('img')).toBeVisible()
-  await expect(field).toHaveValue('添付の確認')
+  await expect(field).toHaveValue('添付の確認です')
+  await expect(field).toHaveJSProperty('selectionStart', 5)
   expect(uploads).toBe(0)
   await page.route('**/sendInput', (route) => route.abort(), { times: 1 })
   await field.press('Enter')
@@ -79,7 +82,15 @@ test('file picker, clipboard, removal, and retry preserve attachments without up
   await waitTranscriptLoaded(page)
   await expect(user).toContainText('note.txt')
   await expect(send).toBeDisabled()
+  await page.evaluate(async () => {
+    const [mixed] = await navigator.clipboard.read()
+    if (!mixed) throw new Error('Missing clipboard image')
+    await navigator.clipboard.write([
+      new ClipboardItem({ 'image/png': await mixed.getType('image/png') }),
+    ])
+  })
   await field.press('Control+v')
+  await expect(field).toHaveValue('')
   await expect(send).toBeEnabled()
   await send.click()
   await expect(page.locator('[data-role="user"]').filter({ hasText: '.png' })).toHaveCount(2)

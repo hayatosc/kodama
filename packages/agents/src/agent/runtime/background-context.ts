@@ -19,6 +19,8 @@ import type {
   SubmissionDraft,
   UserInput,
 } from '@earendil-works/pi-durable'
+import { attachedInput } from '../../attachments.ts'
+import { attachmentListing } from './attachments.ts'
 import { currentRunInputs } from './inputs.ts'
 import type { LocalDb } from '../local-db/local.ts'
 import { continuationSources } from '../local-db/continuations.repository.ts'
@@ -264,7 +266,10 @@ function serializeConversation(messages: readonly Message[]) {
   const parts: string[] = []
   for (const message of messages) {
     if (message.role === 'user') {
-      const text = contentText(message.content)
+      const input = attachedInput(message.content)
+      const text = input
+        ? [input.text, attachmentListing(input.attachments)].filter(Boolean).join('\n')
+        : contentText(message.content)
       if (text.length > 0) parts.push(`[User]: ${text}`)
     } else if (message.role === 'assistant') {
       const text = message.content.flatMap((content) =>
@@ -350,7 +355,10 @@ async function summarizeWithoutBackground(
         : 'Summarization produced no valid summary',
     )
   }
-  return text
+  const files = source.flatMap((message) =>
+    message.role === 'user' ? (attachedInput(message.content)?.attachments ?? []) : [],
+  )
+  return files.length ? `${text}\n\n${attachmentListing(files)}` : text
 }
 
 async function latestCompaction(
@@ -411,8 +419,21 @@ export function backgroundContextExtension(
             const view = await (await (await harness()).root(context)).context(context)
             if (activeScope(view.messages)) return { kind: 'decline' as const }
           }
-          if (!compaction.messages.some((message) => backgroundScope(message) !== undefined))
-            return undefined
+          if (!compaction.messages.some((message) => backgroundScope(message) !== undefined)) {
+            if (
+              !compaction.messages.some(
+                (message) => message.role === 'user' && attachedInput(message.content),
+              )
+            )
+              return undefined
+            const summary = await summarizeWithoutBackground(
+              compaction.messages,
+              compaction.instructions,
+              api,
+              context,
+            )
+            return { kind: 'summary' as const, summary }
+          }
           const view = await (await (await harness()).root(context)).context(context)
           const cut = view.entries.findIndex((entry) => entry.id === compaction.firstKept)
           if (cut < 0) return { kind: 'decline' as const }
