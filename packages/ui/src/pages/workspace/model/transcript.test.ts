@@ -638,6 +638,17 @@ describe('a reply the provider failed to give', () => {
 })
 
 describe('lookOf', () => {
+  test('works from run start through reasoning until reply text arrives', () => {
+    const started = play([event.runStart(1)])
+    expect(lookOf(started, 1000)).toEqual({ pose: 'work' })
+    const waiting = applyEvent(started, event.messageStart(), 1001)
+    expect(lookOf(waiting, 1001)).toEqual({ pose: 'work' })
+    const thinking = applyEvent(waiting, event.thinking('調べ中'), 1002)
+    expect(lookOf(thinking, 1002)).toEqual({ pose: 'work' })
+    const replying = applyEvent(thinking, event.text('結果'), 1003)
+    expect(lookOf(replying, 1003)).toEqual({ pose: 'write' })
+  })
+
   test('works through a tool, holds a letter for contact_agent, and writes while replying', () => {
     const search = play([
       event.runStart(1),
@@ -718,8 +729,9 @@ describe('lookOf', () => {
   test('stretches when a reservation wakes it, and a new run ends a passing pose', () => {
     const live = play([event.messageEnd(scheduledEntry(1, 'task-1', 0)), event.runStart(1)])
     expect(lookOf(live, 1001)).toEqual({ pose: 'stretch' })
+    expect(lookOf(live, 1001 + FLASH_MS)).toEqual({ pose: 'work' })
     const next = play([event.unanswered(1, 'aborted'), event.runStart(2)])
-    expect(lookOf(next, 1001)).toEqual({ pose: 'idle' })
+    expect(lookOf(next, 1001)).toEqual({ pose: 'work' })
   })
 })
 

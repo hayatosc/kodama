@@ -820,6 +820,10 @@ function runningTool(live: AgentLive): string | undefined {
   return Object.entries(live.tools).find(([, tool]) => tool.state === 'running')?.[0]
 }
 
+function hasReplyText(live: AgentLive): boolean {
+  return live.draft?.some((block) => block?.type === 'text' && block.text) ?? false
+}
+
 export function lookOf(
   live: AgentLive,
   at: number,
@@ -832,10 +836,10 @@ export function lookOf(
         ? { pose: 'idle', prop: 'letter' }
         : { pose: 'work' }
     }
-    if (live.draft?.some((block) => block?.text)) return { pose: 'write' }
+    if (hasReplyText(live)) return { pose: 'write' }
   }
   if (live.flash && live.flash.until > at) return live.flash.look
-  if (live.running) return { pose: 'idle' }
+  if (live.running) return { pose: 'work' }
   if (failed(live)) return { pose: 'error' }
   if (live.outcome?.status === 'unanswered' && live.outcome.reason !== 'aborted') {
     return { pose: 'tilt', mark: '?' }
@@ -858,8 +862,7 @@ export function activityOf(
       return `${nameOf(target)} の返信待ち`
     return `${toolNameOf(call.name)} を実行中`
   }
-  if (live.draft?.some((block) => block?.type === 'text' && block.text))
-    return '返答を作成しています'
+  if (hasReplyText(live)) return '返答を作成しています'
   const thinking = live.draft
     ?.findLast((block) => block?.type === 'thinking' && block.text)
     ?.text.trim()
