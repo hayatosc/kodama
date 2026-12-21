@@ -8,10 +8,8 @@ import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { inheritedReadAsks } from '../../control-plane/versions.repository.ts'
-import {
-  reconcileAgents,
-  reconcileStoredSettings,
-} from '../../control-plane/workflows/reconcile.service.ts'
+import { reconcileAgents } from '../../control-plane/workflows/reconcile.service.ts'
+import { migrateSettingsPage } from '../../control-plane/workflows/settings-migration.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import {
   agentService,
@@ -162,12 +160,12 @@ describe('durable MCP sync policy', () => {
       }),
     )
     createdServerIds.push(serverId)
-    await svc.mcpManage({ operation: 'update', serverId, enabled: true })
     const { credentialId } = v.parse(
       CredentialIdSchema,
       await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' }),
     )
     await svc.mcpManage({ operation: 'discover', serverId })
+    await svc.mcpManage({ operation: 'update', serverId, enabled: true })
     const { server, tools } = v.parse(
       StatusSchema,
       await svc.mcpManage({ operation: 'status', serverId }),
@@ -218,9 +216,10 @@ describe('durable MCP sync policy', () => {
       source: 'system' as const,
       now: Date.now(),
     }
-    await reconcileStoredSettings(call)
-    await reconcileStoredSettings(call)
+    await migrateSettingsPage(call, '')
     const migrated = await svc.getConfig(agentId)
+    await migrateSettingsPage(call, '')
+    expect(await svc.getConfig(agentId)).toEqual(migrated)
     expect(migrated.version).toBe(version + 2)
     expect(migrated.settings.toolPolicy?.[inherited.modelName]).toBeUndefined()
     expect(migrated.settings.toolPolicy?.[explicit.modelName]).toBe('ask')

@@ -1,6 +1,7 @@
 import { createExecutionContext, createScheduledController } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { DAILY_MAINTENANCE_CRON } from './contracts.ts'
 import { defaultAgentSettings } from './control-plane/config.ts'
 import { findAgentById } from './control-plane/registry.repository.ts'
 import {
@@ -14,7 +15,7 @@ import { runBatch } from './lib/reylo.ts'
 import { uuidv7 } from './lib/uuid.ts'
 import { consolidationDay } from './memory/consolidation.service.ts'
 import type { MemoryJob } from './memory/jobs.ts'
-import { jobId } from './memory/jobs.ts'
+import { jobId, MEMORY_AGENT_ID } from './memory/jobs.ts'
 import { management, newAgentId, seedOnce } from './testing/management.ts'
 import { context, db, memoryAgent, write } from './testing/memory.ts'
 import { recordLedger } from './memory/store/statements.repository.ts'
@@ -30,7 +31,9 @@ afterEach(() => vi.restoreAllMocks())
 
 function runCron(now: number): Promise<void> {
   const service = new AgentService(createExecutionContext(), { ...env, CLI_TOKEN: '' })
-  return service.scheduled(createScheduledController({ scheduledTime: now, cron: '0 3 * * *' }))
+  return service.scheduled(
+    createScheduledController({ scheduledTime: now, cron: DAILY_MAINTENANCE_CRON }),
+  )
 }
 
 async function agentWithLostVersion(systemPrompt: string): Promise<string> {
@@ -109,8 +112,8 @@ describe('AgentService', () => {
     await response.body?.cancel()
   })
 
-  it('exports only the default RPC entrypoint and the Durable Object class', () => {
-    expect(Object.keys(entrypoint).sort()).toEqual(['Agent', 'default'])
+  it('exports only the RPC entrypoint, Durable Object and deployment workflow', () => {
+    expect(Object.keys(entrypoint).sort()).toEqual(['Agent', 'SettingsMigration', 'default'])
     for (const method of [
       'seed',
       'createAgent',
@@ -142,6 +145,30 @@ describe('AgentService', () => {
     const response = await exports.default.fetch('https://kodama.test/')
 
     expect(response.status).toBe(404)
+  })
+
+  it('ignores late deliveries from the retired ten-minute trigger without touching D1', async () => {
+    const prepare = vi.spyOn(env.MANAGEMENT_DB, 'prepare')
+    const service = new AgentService(createExecutionContext(), { ...env, CLI_TOKEN: '' })
+    await service.scheduled(
+      createScheduledController({ scheduledTime: Date.now(), cron: '*/10 * * * *' }),
+    )
+    expect(prepare).not.toHaveBeenCalled()
+  })
+
+  it('leaves legacy settings untouched on daily maintenance and config reads', async () => {
+    const { version } = await exports.default.getConfig(MEMORY_AGENT_ID)
+    await management
+      .prepare(
+        "UPDATE agent_config_versions SET settings_json = json_remove(settings_json, '$.preset') WHERE agent_id = ? AND version = ?",
+      )
+      .bind(MEMORY_AGENT_ID, version)
+      .run()
+    await runCron(Date.now())
+    expect((await findAgentById(management, MEMORY_AGENT_ID))?.currentVersion).toBe(version)
+    const legacy = await exports.default.getConfig(MEMORY_AGENT_ID)
+    expect(legacy.version).toBe(version)
+    expect(legacy.settings.preset).toBeUndefined()
   })
 
   it('pushes a lost version and queues consolidation of a changed scope on the daily cron', async () => {

@@ -1,3 +1,5 @@
+export const DAILY_MAINTENANCE_CRON = '17 3 * * *'
+export const SETTINGS_MIGRATION_WORKFLOW = 'kodama-agents-settings-migration'
 export const MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
 export const MAX_CODE_OUTPUT_FILES = 4
 export const EXTENSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000

@@ -10,6 +10,7 @@ import { stopAgentObject } from './src/testing/rpc.ts'
 declare global {
   namespace Cloudflare {
     interface Env {
+      TEST_SETTINGS_MIGRATION: Workflow
       TEST_MIGRATIONS: D1Migration[]
       TEST_MIGRATED_COLUMNS: Record<string, string[]>
       TEST_LOCAL_MIGRATED_COLUMNS: Record<string, string[]>

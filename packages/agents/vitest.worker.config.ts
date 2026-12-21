@@ -115,6 +115,12 @@ export default defineConfig({
           TEST_MANAGEMENT_MIGRATED_COLUMNS: migratedColumns('sql/management/migrations'),
           TEST_LOCAL_MIGRATED_COLUMNS: migratedColumns('sql/durable-object/migrations'),
         },
+        workflows: {
+          TEST_SETTINGS_MIGRATION: {
+            name: 'kodama-agents-settings-migration',
+            className: 'SettingsMigration',
+          },
+        },
         durableObjects: {
           AGENTS: { className: 'Agent', useSQLite: true },
         },

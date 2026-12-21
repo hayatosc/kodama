@@ -1,6 +1,7 @@
 import { bindings, defineConfig, defineWorker, exports, triggers } from 'cf/config'
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 import * as cliEntrypoint from './cli/worker.ts' with { type: 'cf-worker' }
+import { DAILY_MAINTENANCE_CRON, SETTINGS_MIGRATION_WORKFLOW } from './src/contracts.ts'
 import { createLocalToken } from './cli/token.ts'
 
 const agentWorker = defineWorker({
@@ -11,13 +12,11 @@ const agentWorker = defineWorker({
   compatibilityFlags: ['global_fetch_strictly_public', 'fetch_redirect_error'],
   exports: {
     Agent: exports.durableObject({ storage: 'sqlite' }),
+    SettingsMigration: exports.workflow({ name: SETTINGS_MIGRATION_WORKFLOW }),
   },
   // cf deploy forwards this deployment field via metadata; active objects otherwise lag by up to five minutes.
   unsafe: { metadata: { code_update_strategy: { mode: 'immediate' } } },
-  triggers: [
-    triggers.scheduled({ schedule: '17 3 * * *' }),
-    triggers.scheduled({ schedule: '*/10 * * * *' }),
-  ],
+  triggers: [triggers.scheduled({ schedule: DAILY_MAINTENANCE_CRON })],
   workersDev: false,
   observability: { enabled: true },
 })

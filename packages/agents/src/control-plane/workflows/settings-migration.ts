@@ -1,0 +1,84 @@
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers'
+import type { AgentEnv } from '../../env.ts'
+import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
+import type { ConfigVersion } from '../../protocol.ts'
+import { managementDb } from '../db.ts'
+import { createAgentModels } from '../models.ts'
+import { inheritedReadAsks, listSettingsMigrationCandidates } from '../versions.repository.ts'
+import {
+  currentConfig,
+  migrateConfigMetadata,
+  pushDesired,
+  type ManagementCall,
+} from './agents.service.ts'
+import { reconcileMemoryPreset } from './seed.service.ts'
+
+const PAGE_SIZE = 20
+
+async function migrateAgent(call: ManagementCall, agentId: string, retryVersion: number) {
+  const { row, config } = await currentConfig(call, agentId)
+  if (row.status !== 'active' && row.status !== 'paused') return
+  if (agentId !== MEMORY_AGENT_ID && row.kind !== 'working') return
+  const write =
+    agentId === MEMORY_AGENT_ID
+      ? await reconcileMemoryPreset(call, row.displayName, config)
+      : await migrateReadAsks(call, agentId, config)
+  // A previous attempt may have committed the version before the object received it.
+  const apply =
+    write?.apply ?? (retryVersion === config.version ? await pushDesired(call, agentId) : undefined)
+  if (apply?.state === 'failed') throw new Error(`Failed to apply settings for ${agentId}`)
+}
+
+async function migrateReadAsks(
+  call: ManagementCall,
+  agentId: string,
+  { settings, version }: ConfigVersion,
+) {
+  const inherited = await inheritedReadAsks(call.db, agentId, version)
+  if (!inherited.size) return
+  const toolPolicy = { ...settings.toolPolicy }
+  for (const name of inherited) delete toolPolicy[name]
+  return migrateConfigMetadata(call, agentId, {
+    requestId: `migrate:inherited-read-asks:v${version}`,
+    expectedVersion: version,
+    settings: { ...settings, toolPolicy },
+    comment: 'Remove inherited MCP read confirmations',
+  })
+}
+
+export async function migrateSettingsPage(call: ManagementCall, cursor: string) {
+  const rows = await listSettingsMigrationCandidates(call.db, {
+    cursor,
+    limit: PAGE_SIZE + 1,
+    memoryAgentId: MEMORY_AGENT_ID,
+  })
+  for (const row of rows.slice(0, PAGE_SIZE))
+    await migrateAgent(call, row.agentId, row.retryVersion)
+  return rows.length > PAGE_SIZE ? rows[PAGE_SIZE - 1]?.agentId : undefined
+}
+
+export class SettingsMigration extends WorkflowEntrypoint<AgentEnv> {
+  override async run(_event: WorkflowEvent<unknown>, step: WorkflowStep) {
+    let cursor: string | undefined = ''
+    for (let page = 1; cursor !== undefined; page++) {
+      const after: string = cursor
+      cursor = await step.do(
+        `Migrate settings page ${page}`,
+        {
+          retries: { limit: 3, delay: '2 seconds', backoff: 'exponential' },
+        },
+        () =>
+          migrateSettingsPage(
+            {
+              env: this.env,
+              db: managementDb(this.env.MANAGEMENT_DB),
+              models: createAgentModels(),
+              source: 'system',
+              now: Date.now(),
+            },
+            after,
+          ),
+      )
+    }
+  }
+}

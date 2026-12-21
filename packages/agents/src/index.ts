@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
-import type { ArtifactMetadata, ArtifactUpload } from './contracts.ts'
+import { DAILY_MAINTENANCE_CRON, type ArtifactMetadata, type ArtifactUpload } from './contracts.ts'
 import { listMcpToolNames } from './mcp/registration/catalog.repository.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
@@ -65,10 +65,7 @@ import type {
   ProviderCatalog,
   ProviderSearchSetting,
 } from './protocol.ts'
-import {
-  reconcileAgents,
-  reconcileStoredSettings,
-} from './control-plane/workflows/reconcile.service.ts'
+import { reconcileAgents } from './control-plane/workflows/reconcile.service.ts'
 import { aggregateUsage } from './control-plane/workflows/usage-sync.service.ts'
 import { readUsage } from './control-plane/usage.service.ts'
 import { UsageQuerySchema, AuditQuerySchema } from './validation.ts'
@@ -120,6 +117,7 @@ import {
 } from './validation.ts'
 
 export { AgentObject as Agent } from './agent-object.ts'
+export { SettingsMigration } from './control-plane/workflows/settings-migration.ts'
 
 export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   override async fetch(_request: Request): Promise<Response> {
@@ -127,10 +125,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   override async scheduled(controller: ScheduledController): Promise<void> {
-    if (controller.cron === '*/10 * * * *') {
-      await reconcileStoredSettings({ ...this.#systemCall(), now: controller.scheduledTime })
-      return
-    }
+    if (controller.cron !== DAILY_MAINTENANCE_CRON) return
     try {
       const result = await reconcileAgents(
         {

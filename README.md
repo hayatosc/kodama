@@ -55,5 +55,5 @@ pnpm test:e2e                          # Playwright browser E2E tests
 
 ## Deployment
 
-- `packages/agents`: `pnpm run deploy --secrets-file /path/to/agents-secrets.env` (first deploy with `CREDENTIAL_KEK_V1`), then `pnpm run deploy`.
+- `packages/agents`: `pnpm run deploy --secrets-file /path/to/agents-secrets.env` (first deploy with `CREDENTIAL_KEK_V1`), then `pnpm run deploy`. After publishing the Worker, the command starts the settings migration and waits for it to finish. The deployment token needs Workflows Write and Read access. A migration failure does not roll back the Worker; rerun the command after resolving the error. Already migrated settings are not rewritten. `--dry-run` skips migration.
 - `packages/ui`: Configure `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `packages/ui/wrangler.jsonc`, then `pnpm --filter @kodama/ui run deploy`.

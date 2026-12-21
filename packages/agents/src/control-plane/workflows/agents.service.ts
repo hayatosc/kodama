@@ -468,12 +468,16 @@ export async function rollbackConfig(
   })
 }
 
-export async function getConfig(call: ManagementCall, agentId: string): Promise<ConfigVersion> {
+export async function currentConfig(call: ManagementCall, agentId: string) {
   const row = await agentRow(call.db, agentId)
   assertNotRemoved(row)
   const stored = await versionRow(call.db, agentId, row.currentVersion)
   if (stored === undefined) throw new TypeError(`Agent ${agentId} has no configuration version`)
-  return configVersionOf(stored)
+  return { row, config: configVersionOf(stored) }
+}
+
+export async function getConfig(call: ManagementCall, agentId: string): Promise<ConfigVersion> {
+  return (await currentConfig(call, agentId)).config
 }
 
 const HISTORY_PAGE = { default: 20, max: 100 }

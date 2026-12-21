@@ -53,6 +53,7 @@ import listConsistencyCursors from './list_consistency_cursors.sql'
 import listConsistencyDrift from './list_consistency_drift.sql'
 import listConsistencyStuckPurges from './list_consistency_stuck_purges.sql'
 import listDiscoverAgents from './list_discover_agents.sql'
+import listSettingsMigrationCandidates from './list_settings_migration_candidates.sql'
 import listUsageByAgent from './list_usage_by_agent.sql'
 import listUsageByCredential from './list_usage_by_credential.sql'
 import listUsageByDay from './list_usage_by_day.sql'
@@ -131,6 +132,7 @@ export const queries = {
   listConsistencyDrift,
   listConsistencyStuckPurges,
   listDiscoverAgents,
+  listSettingsMigrationCandidates,
   listUsageByAgent,
   listUsageByCredential,
   listUsageByDay,

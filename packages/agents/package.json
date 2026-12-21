@@ -14,7 +14,7 @@
     "cli": "node --experimental-strip-types cli/index.ts",
     "db:prepare": "node --experimental-strip-types cli/prepare-reylo.ts",
     "dev": "pnpm db:prepare && node --experimental-strip-types cli/migrate.ts && vp dev",
-    "deploy": "pnpm db:prepare && cf deploy",
+    "deploy": "pnpm db:prepare && node cli/deploy.ts",
     "build": "pnpm db:prepare && cf build",
     "cf": "cf",
     "cf:types": "cf workers types",

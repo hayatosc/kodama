@@ -6,7 +6,7 @@ import { requireProviderCredential } from '../../credentials/validation.ts'
 import { isConstraintError } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { MEMORY_AGENT_ID, MEMORY_AGENT_NAME } from '../../memory/jobs.ts'
-import type { AgentSettings, SeedResult } from '../../protocol.ts'
+import type { AgentSettings, ConfigVersion, SeedResult } from '../../protocol.ts'
 import { auditStatement } from '../audit.service.ts'
 import type { DefaultModelEnv } from '../config.ts'
 import { defaultAgentSettings, parseSettings, SETTINGS_SCHEMA_VERSION } from '../config.ts'
@@ -159,7 +159,11 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
       }
     }
   } else if (existingMemory) {
-    await reconcileMemoryPreset(call, existingMemory.displayName)
+    await reconcileMemoryPreset(
+      call,
+      existingMemory.displayName,
+      await getConfig(call, MEMORY_AGENT_ID),
+    )
   }
   await createAgent(
     call,
@@ -175,8 +179,11 @@ export async function seed(call: ManagementCall): Promise<SeedResult> {
   return { installId, memoryAgentId: MEMORY_AGENT_ID }
 }
 
-export async function reconcileMemoryPreset(call: ManagementCall, displayName: string) {
-  const currentMemory = await getConfig(call, MEMORY_AGENT_ID)
+export async function reconcileMemoryPreset(
+  call: ManagementCall,
+  displayName: string,
+  currentMemory: ConfigVersion,
+) {
   if (currentMemory.settings.preset === undefined) {
     const systemCall: ManagementCall = { ...call, source: 'system' }
     if (displayName === LEGACY_MEMORY_AGENT_DISPLAY_NAME) {
@@ -189,7 +196,7 @@ export async function reconcileMemoryPreset(call: ManagementCall, displayName: s
         displayName,
       )
     }
-    await migrateConfigMetadata(systemCall, MEMORY_AGENT_ID, {
+    return migrateConfigMetadata(systemCall, MEMORY_AGENT_ID, {
       requestId: `seed:memory-agent-preset:v${currentMemory.version}`,
       expectedVersion: currentMemory.version,
       settings: {

@@ -1,24 +1,91 @@
-import { expect, it } from 'vite-plus/test'
-import { createExecutionContext, createScheduledController } from 'cloudflare:test'
+import { introspectWorkflowInstance } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import AgentService from '../../index.ts'
-import { management, newAgentId } from '../../testing/management.ts'
-import { readConsistencyCursors } from '../consistency.repository.ts'
-import { listAgentsAfterCursor } from '../registry.repository.ts'
+import { afterEach, beforeAll, expect, it, vi } from 'vite-plus/test'
+import { Agent } from '../../agent/agent.ts'
+import { uuidv7 } from '../../lib/uuid.ts'
+import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
+import { credentialCall } from '../../testing/credentials.ts'
+import { management, newAgentId, seedOnce } from '../../testing/management.ts'
+import { updateAgentStatus } from '../../testing/test-db.repository.ts'
+import { defaultAgentSettings } from '../config.ts'
+import { findAgentById } from '../registry.repository.ts'
+import { getConfig } from './agents.service.ts'
+import { migrateSettingsPage } from './settings-migration.ts'
 
-it('advances the settings sweep past a full page and wraps', async () => {
-  for (let i = 0; i < 21; i++) await newAgentId()
-  const rows = await listAgentsAfterCursor(management, '', 40)
-  expect(rows.length).toBeGreaterThan(20)
-  const cursor = async () =>
-    (await readConsistencyCursors(management)).get('settings_migration_cursor')
-  const service = new AgentService(createExecutionContext(), { ...env, CLI_TOKEN: '' })
-  const tick = () =>
-    service.scheduled(
-      createScheduledController({ scheduledTime: Date.now(), cron: '*/10 * * * *' }),
+beforeAll(seedOnce)
+afterEach(() => vi.restoreAllMocks())
+
+async function deploySettings() {
+  const id = crypto.randomUUID()
+  await using instance = await introspectWorkflowInstance(env.TEST_SETTINGS_MIGRATION, id)
+  await env.TEST_SETTINGS_MIGRATION.create({ id })
+  await instance.waitForStatus('complete')
+}
+
+it('checks the fleet with one query when there are no candidates', async () => {
+  await newAgentId()
+  const call = credentialCall()
+  const prepare = vi.spyOn(call.db, 'prepare')
+  expect(await migrateSettingsPage(call, '')).toBeUndefined()
+  expect(prepare).toHaveBeenCalledTimes(1)
+})
+
+it('migrates legacy settings during deployment without a config read and only once', async () => {
+  const call = credentialCall()
+  const { version } = await getConfig(call, MEMORY_AGENT_ID)
+  await management
+    .prepare(
+      "UPDATE agent_config_versions SET settings_json = json_remove(settings_json, '$.preset') WHERE agent_id = ? AND version = ?",
     )
-  await tick()
-  expect(await cursor()).toBe(rows[19]?.agentId)
-  await tick()
-  expect(await cursor()).toBeUndefined()
+    .bind(MEMORY_AGENT_ID, version)
+    .run()
+  await updateAgentStatus(management, { agentId: MEMORY_AGENT_ID, status: 'archived' })
+  await deploySettings()
+  expect((await getConfig(call, MEMORY_AGENT_ID)).version).toBe(version)
+  await updateAgentStatus(management, { agentId: MEMORY_AGENT_ID, status: 'active' })
+  vi.spyOn(Agent.prototype, 'applyConfig').mockRejectedValueOnce(new Error('push lost'))
+  await deploySettings()
+  expect((await findAgentById(management, MEMORY_AGENT_ID))?.appliedVersion).toBe(version + 1)
+  const migrated = await getConfig(call, MEMORY_AGENT_ID)
+  expect(migrated.version).toBe(version + 1)
+  expect(migrated.settings.preset?.id).toBe('memory-agent')
+  await deploySettings()
+  expect(await getConfig(call, MEMORY_AGENT_ID)).toEqual(migrated)
+})
+
+it('continues past a full page of explicit asks without rewriting them', async () => {
+  const modelName = 'mcp_0123456789abcdef0123_0123456789abcdef0123'
+  const settings = {
+    ...defaultAgentSettings(env),
+    mcp: [
+      {
+        serverId: uuidv7(),
+        serverRevision: 1,
+        toolId: uuidv7(),
+        credentialId: uuidv7(),
+        modelName,
+        digest: 'a'.repeat(64),
+        readOnly: true,
+      },
+    ],
+    toolPolicy: { [modelName]: 'ask' as const },
+  }
+  const ids = Array.from({ length: 21 }, () => uuidv7()).sort()
+  for (const id of ids) await newAgentId(id, settings)
+  await management.batch([
+    management
+      .prepare('UPDATE agent_config_versions SET version = 2 WHERE agent_id BETWEEN ? AND ?')
+      .bind(ids[0], ids.at(-1)),
+    management
+      .prepare('UPDATE agents SET current_version = 2 WHERE agent_id BETWEEN ? AND ?')
+      .bind(ids[0], ids.at(-1)),
+  ])
+  const id = crypto.randomUUID()
+  await using instance = await introspectWorkflowInstance(env.TEST_SETTINGS_MIGRATION, id)
+  await env.TEST_SETTINGS_MIGRATION.create({ id })
+  await instance.waitForStatus('complete')
+  expect(await instance.waitForStepResult({ name: 'Migrate settings page 1' })).toBe(ids[19])
+  expect(await instance.waitForStepResult({ name: 'Migrate settings page 2' })).toBeUndefined()
+  for (const agentId of ids)
+    expect((await findAgentById(management, agentId))?.currentVersion).toBe(2)
 })

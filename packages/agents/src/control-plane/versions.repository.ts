@@ -30,6 +30,13 @@ export async function findConfigVersion(
   return row === null ? undefined : parseVersionRow(row)
 }
 
+export async function listSettingsMigrationCandidates(
+  db: ManagementDb,
+  page: { cursor: string; limit: number; memoryAgentId: string },
+) {
+  return queries.listSettingsMigrationCandidates.run(db, page)
+}
+
 export async function inheritedReadAsks(db: ManagementDb, agentId: string, version: number) {
   const rows = await queries.listInheritedReadAsks.run(db, { agentId, version })
   return new Set(
