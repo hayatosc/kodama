@@ -47,7 +47,9 @@ import {
   cancelReservation,
 } from './local-db/scheduled-tasks.repository.ts'
 import { createOutboxTool } from '../tools/outbox.ts'
-import { sendAgentOutbox } from './outbox.service.ts'
+import { readSnapshot } from './runtime/agent-events.ts'
+import { enqueueOutboxNotification } from './notifications.service.ts'
+import { processOutbox, sendAgentOutbox } from './outbox.service.ts'
 import { retainNotifications } from './notifications.service.ts'
 import { EXTENSION_RETENTION_MS } from '../contracts.ts'
 import { reserveContact } from './local-db/contacts.repository.ts'
@@ -1449,6 +1451,35 @@ describe('tool permissions and deferred approvals', () => {
     })
   })
 
+  it('records all paced sequences when the alarm delivers a combined report', async () => {
+    const id = await newAgentId()
+    await runInDurableObject(env.AGENTS.getByName(id), async (_, state) => {
+      const local = await openLocalDb(state.storage)
+      const harness = await Harness.open(
+        await openDurableObjectSqliteStorage(state.storage),
+        createAgentOptions(env, [], undefined, await testCredentialStore(id)),
+        BACKGROUND_CONTEXT,
+      )
+      try {
+        const now = Date.now()
+        for (const sourceId of ['a', 'b', 'c'])
+          enqueueOutboxNotification(
+            local,
+            { sourceId, summary: sourceId, artifactIds: [], urgency: 'normal' },
+            now,
+          )
+        expect(await processOutbox(local, state.storage, harness, now + 60000)).toBe(2)
+        expect(await processOutbox(local, state.storage, harness, now + 60000)).toBe(0)
+        const { entries } = await readSnapshot(harness, BACKGROUND_CONTEXT)
+        expect(
+          entries.filter((row) => row.kind === 'kodama.outbox-dispatched').map((row) => row.data),
+        ).toEqual([{ sequences: [2, 3] }])
+      } finally {
+        await harness.close(BACKGROUND_CONTEXT)
+      }
+    })
+  })
+
   it('returns live and expired outbox receipts without consuming approval or authorizing another task', async () => {
     const id = await newAgentId()
     const args = { summary: 'Finished' }
@@ -1473,7 +1504,7 @@ describe('tool permissions and deferred approvals', () => {
       const wrapped = wrapToolWithPermissions(
         createOutboxTool((call, api, ctx) => {
           sends++
-          return sendAgentOutbox(local, state.storage, api, ctx, call, () => {})
+          return sendAgentOutbox(local, state.storage, api, ctx, call, () => {}, harness)
         }),
         {
           settings: async () => ({

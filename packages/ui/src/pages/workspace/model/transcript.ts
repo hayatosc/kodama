@@ -41,6 +41,7 @@ export type AgentLive = {
   loaded: boolean
   items: (TurnItem & { entryId: number })[]
   headId?: number
+  delivered?: number[]
   tools: Record<string, ToolProgress>
   draft: DraftBlock[] | undefined
   running: boolean
@@ -264,6 +265,19 @@ function append(
       tools: Object.fromEntries(Object.entries(live.tools).filter(([key]) => calls.has(key))),
     }
   }
+  if (entry.kind === 'kodama.outbox-dispatched' && isRecord(entry.data)) {
+    const seq = entry.data.sequences
+    if (Array.isArray(seq))
+      return {
+        ...live,
+        delivered: [
+          ...new Set([
+            ...(live.delivered ?? []),
+            ...seq.filter((id): id is number => typeof id === 'number'),
+          ]),
+        ],
+      }
+  }
   const result = toolResultOf(entry)
   if (result) {
     const key = toolKey(live, result.toolCallId, entry.id)
@@ -388,6 +402,54 @@ function resultObject(text: string): Record<string, unknown> | undefined {
   } catch {
     return undefined
   }
+}
+
+export function transcriptItems(live: AgentLive): AgentLive['items'] {
+  const delivered = new Set(live.delivered)
+  const replies = new Set<string>()
+  const output: AgentLive['items'] = []
+  let running = live.running
+  for (const item of live.items.toReversed()) {
+    if (item.kind === 'assistant') replies.add(item.text.trim())
+    if (
+      item.kind === 'scheduled' ||
+      item.kind === 'event' ||
+      item.kind === 'user' ||
+      item.kind === 'peer'
+    ) {
+      replies.clear()
+      running = false
+    }
+    if (item.kind !== 'tool' || item.name !== 'send_outbox') {
+      output.push(item)
+      continue
+    }
+    const receipt = live.tools[item.key]
+    const result = receipt?.state === 'done' ? resultObject(receipt.result) : undefined
+    if (
+      result?.deliveryState !== 'dispatched' &&
+      !(
+        result?.deliveryState === 'pending' &&
+        typeof result.seq === 'number' &&
+        delivered.has(result.seq)
+      )
+    ) {
+      output.push(item)
+      continue
+    }
+    const { summary, details } = item.args
+    if (typeof summary !== 'string' || !summary.trim()) {
+      output.push(item)
+      continue
+    }
+    const text =
+      typeof details === 'string' && details.trim() && details !== summary
+        ? `${summary}\n\n${details}`
+        : summary
+    if (replies.has(text.trim())) continue
+    output.push(running ? item : { kind: 'assistant', entryId: item.entryId, key: item.key, text })
+  }
+  return output.reverse()
 }
 
 export function approvalSlots(

@@ -22,6 +22,7 @@
     replyAnnouncement,
     stoppedText,
     toolResultText,
+    transcriptItems,
     workingCue,
     type AgentLive,
     type TurnItem,
@@ -58,11 +59,12 @@
   const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
   const stopped = $derived(awaitingEcho ? undefined : stoppedText(live))
   const cue = $derived(workingCue(live, awaitingEcho))
-  const replyMark = $derived(live.loaded ? assistantReplyKeys(live.items) : '')
+  const items = $derived(transcriptItems(live))
+  const replyMark = $derived(live.loaded ? assistantReplyKeys(items) : '')
 
   const hasProse = $derived(
     live.draft?.some((block) => block?.type === 'text' && block.text) ||
-      live.items.some((item) => item.kind === 'assistant' || item.kind === 'peer'),
+      items.some((item) => item.kind === 'assistant' || item.kind === 'peer'),
   )
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'loading' | 'failed'>()
 
@@ -96,7 +98,7 @@
       if (next.mark === seenMark) return
       const previous = new Set(seenMark.split('\n'))
       seenMark = next.mark
-      for (const item of live.items) {
+      for (const item of items) {
         if (item.kind !== 'assistant' || previous.has(item.key)) continue
         announce(replyAnnouncement(item.text))
       }
@@ -199,7 +201,7 @@
       <Skeleton class="ms-auto h-10 w-1/3 rounded-3xl" />
     </div>
   {/if}
-  {#each live.items as item (item.key)}
+  {#each items as item (item.key)}
     {#if item.kind === 'user'}
       <Message role="user">{item.text}</Message>
     {:else if item.kind === 'peer'}

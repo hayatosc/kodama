@@ -268,8 +268,14 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         const settings = await deps.toolSettings()
         if (!settings?.tools.includes('send_outbox') || settings.toolPolicy?.send_outbox === 'deny')
           throw new Error('outbox_disabled')
-        return sendAgentOutbox(await deps.local(), deps.storage, api, invocation, call, () =>
-          assertAllowed(deps.refusal),
+        return sendAgentOutbox(
+          await deps.local(),
+          deps.storage,
+          api,
+          invocation,
+          call,
+          () => assertAllowed(deps.refusal),
+          await deps.harness(),
         )
       }),
     deps.permissions,

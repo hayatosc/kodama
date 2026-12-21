@@ -1,5 +1,10 @@
 import * as v from 'valibot'
-import type { ToolExecutionApi } from '@earendil-works/pi-durable'
+import {
+  ROOT_CONVERSATION_ID,
+  type Harness,
+  type ToolExecutionApi,
+} from '@earendil-works/pi-durable'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { Context } from '@earendil-works/chord/context'
 import type { LocalDb } from './local-db/local.ts'
 import {
@@ -8,6 +13,7 @@ import {
   nextOutboxWake,
 } from './notifications.service.ts'
 import {
+  listDuePendingOutbox,
   hasOutboxReceipt,
   findNotificationBySource,
   type NotificationRow,
@@ -64,6 +70,18 @@ export function outboxReplay(local: LocalDb, task: string) {
   return outboxResult(row && row.expiresAt > Date.now() ? row : undefined)
 }
 
+async function recordDispatch(harness: Harness, rows: NotificationRow[]) {
+  if (!rows.length) return
+  await harness.commit(
+    (tx) =>
+      tx.appendEntry(ROOT_CONVERSATION_ID, {
+        kind: 'kodama.outbox-dispatched',
+        data: { sequences: rows.map((row) => row.seq) },
+      }),
+    BACKGROUND_CONTEXT,
+  )
+}
+
 export async function sendAgentOutbox(
   local: LocalDb,
   storage: DurableObjectStorage,
@@ -71,6 +89,7 @@ export async function sendAgentOutbox(
   context: Context,
   call: OutboxCall,
   checkAllowed: () => void,
+  harness: Harness,
 ): Promise<string> {
   context.abortSignal?.throwIfAborted()
   checkAllowed()
@@ -78,17 +97,28 @@ export async function sendAgentOutbox(
   const now = Date.now()
   await setAlarmNoLaterThan(storage, 'outbox', now + 60_000)
   context.abortSignal?.throwIfAborted()
-  const row = enqueueOutboxNotification(
-    local,
-    {
-      sourceId: outboxSource(String(api.taskId)),
-      summary: input.summary,
-      ...(input.details === undefined ? {} : { details: input.details }),
-      artifactIds: input.artifactIds ?? [],
-      urgency: input.urgency ?? 'normal',
-    },
-    now,
-  )
+  const enqueue = () =>
+    enqueueOutboxNotification(
+      local,
+      {
+        sourceId: outboxSource(String(api.taskId)),
+        summary: input.summary,
+        ...(input.details === undefined ? {} : { details: input.details }),
+        artifactIds: input.artifactIds ?? [],
+        urgency: input.urgency ?? 'normal',
+      },
+      now,
+    )
+  const row =
+    input.urgency === 'immediate'
+      ? await storage.transaction(async () => {
+          const pending = listDuePendingOutbox(local, Number.MAX_SAFE_INTEGER)
+          const replay = hasOutboxReceipt(local, outboxSource(String(api.taskId)))
+          const inserted = enqueue()
+          if (!replay) await recordDispatch(harness, pending)
+          return inserted
+        })
+      : enqueue()
   await rearmOutbox(local, storage)
   return JSON.stringify(outboxResult(row))
 }
@@ -96,9 +126,15 @@ export async function sendAgentOutbox(
 export async function processOutbox(
   local: LocalDb,
   storage: DurableObjectStorage,
+  harness: Harness,
   now = Date.now(),
 ): Promise<number> {
-  const dispatched = dispatchDueOutbox(local, now)
+  const dispatched = await storage.transaction(async () => {
+    const rows = listDuePendingOutbox(local, now)
+    const count = dispatchDueOutbox(local, now)
+    await recordDispatch(harness, rows)
+    return count
+  })
   await rearmOutbox(local, storage)
   return dispatched
 }

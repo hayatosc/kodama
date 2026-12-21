@@ -541,7 +541,9 @@ export class Agent extends DurableObject<AgentEnv> {
         ),
       )
     if (purpose === 'outbox')
-      await this.#serial(async () => processOutbox(await this.#local, this.ctx.storage))
+      await this.#serial(async () =>
+        processOutbox(await this.#local, this.ctx.storage, await this.#harness),
+      )
     if (purpose === 'inbox') {
       this.#inboxDispatch ??= (async () =>
         dispatchInbox(

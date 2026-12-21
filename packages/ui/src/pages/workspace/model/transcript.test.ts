@@ -17,6 +17,7 @@ import {
   failed,
   applyEvent,
   approvalSlots,
+  transcriptItems,
   emptyLive,
   FLASH_MS,
   lookOf,
@@ -36,6 +37,77 @@ import type { AgentEvent } from '@kodama/agents/protocol'
 function play(events: AgentEvent[], start = 1000, from: AgentLive = emptyLive()): AgentLive {
   return events.reduce((live, item, index) => applyEvent(live, item, start + index), from)
 }
+
+test('promotes paced reports only after their batch dispatch and keeps a repeated final reply once', () => {
+  const reports = [1, 2, 3].flatMap((seq) => [
+    assistantEntry(seq * 2, [
+      block.toolCall(`call${seq}`, 'send_outbox', { summary: `Report ${seq}` }),
+    ]),
+    toolResultEntry(
+      seq * 2 + 1,
+      `call${seq}`,
+      'send_outbox',
+      JSON.stringify({ seq, deliveryState: 'pending' }),
+    ),
+  ])
+  const entries = [...reports, assistantEntry(8, [block.text('Report 2')])]
+  const sent = {
+    ...userEntry(9, ''),
+    kind: 'kodama.outbox-dispatched',
+    data: { sequences: [1, 2] },
+  }
+  const live = play([event.snapshot(entries)])
+  for (const state of [
+    play([event.entry(sent)], 2000, live),
+    play([event.snapshot([...entries, sent])]),
+  ])
+    expect(transcriptItems(state)).toMatchObject([
+      { kind: 'assistant', text: 'Report 1' },
+      { kind: 'tool' },
+      { kind: 'assistant', text: 'Report 2' },
+    ])
+})
+
+test('renders each dispatched report once on live delivery and replay', () => {
+  const entries = ['First', 'Second'].flatMap((summary, index) => {
+    const id = index * 3 + 1
+    return [
+      scheduledEntry(id, summary, 5000),
+      assistantEntry(id + 1, [block.toolCall(summary, 'send_outbox', { summary })]),
+      toolResultEntry(
+        id + 2,
+        summary,
+        'send_outbox',
+        JSON.stringify({ deliveryState: 'dispatched' }),
+      ),
+    ]
+  })
+  const live = play(entries.map((entry) => event.entry(entry)))
+  const replay = play([event.snapshot(entries)], 2000, live)
+  for (const state of [live, replay]) {
+    expect(transcriptItems(state)).toMatchObject([
+      { kind: 'scheduled' },
+      { kind: 'assistant', text: 'First' },
+      { kind: 'scheduled' },
+      { kind: 'assistant', text: 'Second' },
+    ])
+  }
+})
+
+test.each(['pending', 'expired', 'failed'])(
+  'does not present a %s notification as delivered',
+  (deliveryState) => {
+    const live = play([
+      event.snapshot([
+        assistantEntry(1, [block.toolCall('report', 'send_outbox', { summary: 'Draft' })]),
+        toolResultEntry(2, 'report', 'send_outbox', JSON.stringify({ deliveryState }), {
+          isError: deliveryState === 'failed',
+        }),
+      ]),
+    ])
+    expect(transcriptItems(live)).toMatchObject([{ kind: 'tool' }])
+  },
+)
 
 test('prefers current expiry over an earlier approval event', () => {
   const live = emptyLive()
