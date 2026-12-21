@@ -38,6 +38,36 @@ function play(events: AgentEvent[], start = 1000, from: AgentLive = emptyLive())
   return events.reduce((live, item, index) => applyEvent(live, item, start + index), from)
 }
 
+test('promotes paced reports only after their batch dispatch and keeps a repeated final reply once', () => {
+  const reports = [1, 2, 3].flatMap((seq) => [
+    assistantEntry(seq * 2, [
+      block.toolCall(`call${seq}`, 'send_outbox', { summary: `Report ${seq}` }),
+    ]),
+    toolResultEntry(
+      seq * 2 + 1,
+      `call${seq}`,
+      'send_outbox',
+      JSON.stringify({ seq, deliveryState: 'pending' }),
+    ),
+  ])
+  const entries = [...reports, assistantEntry(8, [block.text('Report 2')])]
+  const sent = {
+    ...userEntry(9, ''),
+    kind: 'kodama.outbox-dispatched',
+    data: { sequences: [1, 2] },
+  }
+  const live = play([event.snapshot(entries)])
+  for (const state of [
+    play([event.entry(sent)], 2000, live),
+    play([event.snapshot([...entries, sent])]),
+  ])
+    expect(transcriptItems(state)).toMatchObject([
+      { kind: 'assistant', text: 'Report 1' },
+      { kind: 'tool' },
+      { kind: 'assistant', text: 'Report 2' },
+    ])
+})
+
 test('renders each dispatched report once on live delivery and replay', () => {
   const entries = ['First', 'Second'].flatMap((summary, index) => {
     const id = index * 3 + 1
