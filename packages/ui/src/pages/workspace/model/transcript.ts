@@ -1,7 +1,9 @@
+import { attachedInput, type AttachmentRef } from '@kodama/agents/events'
 import { formatToolDisplayName } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
+import type { DraftFile } from '#features/compose-message/index.js'
 import type { AgentEvent, DeferredCallView, MemoryReport } from '@kodama/agents/protocol'
 
 type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
@@ -12,7 +14,7 @@ type DraftBlock = { type: 'text' | 'thinking'; text: string } | undefined
 type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
 
 export type TurnItem =
-  | { kind: 'user'; key: string; text: string; requestId?: string }
+  | { kind: 'user'; key: string; text: string; requestId?: string; attachments?: AttachmentRef[] }
   | { kind: 'peer'; key: string; senderAgentId: string; text: string }
   | { kind: 'scheduled'; key: string; nominalAt: number }
   | { kind: 'event'; key: string; source: string; count: number; decisions?: ApprovalDecision[] }
@@ -172,9 +174,9 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
     case 'kodama.operator-message':
     case 'pi.user': {
       const requestId = dataString(entry, 'requestId')
-      return [
-        { kind: 'user', key, text: textOf(message?.['content']), ...(requestId && { requestId }) },
-      ]
+      const content = message?.['content']
+      const input = attachedInput(content) ?? { text: textOf(content) }
+      return [{ kind: 'user', key, ...input, ...(requestId && { requestId }) }]
     }
     case 'kodama.agent-message':
       return [
@@ -807,13 +809,13 @@ export function failed(live: AgentLive): boolean {
   return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
 }
 
-export function stoppedText(live: AgentLive): string | undefined {
+export function stoppedInput(live: AgentLive) {
   if (live.running || live.outcome?.status !== 'unanswered' || live.outcome.reason !== 'aborted')
     return undefined
   const inputEntryId = live.outcome.inputEntryId
   if (inputEntryId === undefined) return undefined
   const item = live.items.find((item) => item.entryId === inputEntryId)
-  return item?.kind === 'user' ? item.text : undefined
+  return item?.kind === 'user' ? item : undefined
 }
 
 function runningTool(live: AgentLive): string | undefined {
@@ -889,6 +891,7 @@ export function workingCue(live: AgentLive, awaitingEcho = false): 'none' | 'pil
 }
 
 export type OptimisticSend = {
+  attachments?: DraftFile[]
   requestId: string
   agentId: string
   text: string
@@ -921,6 +924,7 @@ function matchSends(items: readonly UserItem[], echoes: readonly OptimisticSend[
       landed.add(echo.requestId)
       continue
     }
+    if (echo.attachments?.length) continue
     const keys = used.get(echo.text) ?? []
     const match = legacy.find(
       (item) =>

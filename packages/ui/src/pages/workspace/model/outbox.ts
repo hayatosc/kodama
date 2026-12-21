@@ -1,3 +1,5 @@
+import type { DraftFile } from '#features/compose-message/index.js'
+
 export type SaveResult = 'saved' | 'unsaved' | 'unapplied'
 
 export function createSaveQueue() {
@@ -89,6 +91,7 @@ export function createApplyGate(
 
 export type Outgoing = {
   agentId: string
+  attachments?: DraftFile[]
   content: string
   whenBusy: 'steer' | 'followUp'
   requestId: string
@@ -164,8 +167,9 @@ export function createOutbox(
       content: string,
       whenBusy: Outgoing['whenBusy'],
       requestId: string = newId(),
+      attachments?: DraftFile[],
     ): Promise<SendOutcome> {
-      return dispatch({ agentId, content, whenBusy, requestId })
+      return dispatch({ agentId, content, whenBusy, requestId, attachments })
     },
     retry: dispatch,
     async stop(agentId: string, cancel: (agentId: string) => Promise<void>): Promise<void> {

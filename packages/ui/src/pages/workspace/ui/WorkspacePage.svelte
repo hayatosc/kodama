@@ -506,6 +506,7 @@
 {#snippet composer(mobile: boolean)}
   <Composer
     bind:value={() => composerState.draft, composerState.setDraft}
+    bind:attachments={() => composerState.attachments, composerState.setAttachments}
     agentName={current?.displayName ?? ''}
     {running}
     queue={composerState.queue}
@@ -519,8 +520,8 @@
     onsendunsent={composerState.sendUnsent}
     onrestoreunsent={composerState.restoreUnsent}
     ondropunsent={composerState.dropUnsent}
-    onsend={(text) => void composerState.send(text, 'steer')}
-    onqueue={(text) => void composerState.send(text, 'followUp')}
+    onsend={(text, files) => void composerState.send(text, 'steer', files)}
+    onqueue={(text, files) => void composerState.send(text, 'followUp', files)}
     oncancel={() => void composerState.cancel()}
   />
 {/snippet}
@@ -603,7 +604,7 @@
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
-        onretry={(text) => void composerState.send(text, 'steer')}
+        onretry={(text, files) => void composerState.send(text, 'steer', files)}
       />
       {#if reports?.error}
         <p role="alert">整理結果を読み込めませんでした。</p>

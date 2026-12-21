@@ -1,10 +1,11 @@
 import { untrack } from 'svelte'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
+import { messageLabel, type DraftFile } from '#features/compose-message/index.js'
 import { formatFailureReason } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
 import { toast } from '#shared/ui/toast/index.js'
-import { cancelRun, sendInput } from '../api/workspace.remote.js'
+import { cancelRun, sendInput, uploadAttachment } from '../api/workspace.remote.js'
 import { createOutbox, type Outgoing } from './outbox.js'
 import { createOutgoing, shownQueue } from './outgoing.svelte.js'
 import {
@@ -33,6 +34,16 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   function setDraft(text: string): void {
     const agentId = deps.getCurrentAgentId()
     if (agentId) drafts[agentId] = text
+  }
+
+  const files = new SvelteMap<string, DraftFile[]>()
+  const attachments = $derived(files.get(deps.getCurrentAgentId() ?? '') ?? [])
+
+  function setAttachments(next: DraftFile[]): void {
+    const agentId = deps.getCurrentAgentId()
+    if (!agentId) return
+    if (next.length) files.set(agentId, next)
+    else files.delete(agentId)
   }
 
   const unknownLabels = new SvelteMap<string, (submissionId: number) => void>()
@@ -91,11 +102,27 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     )
   })
 
-  const outbox = createOutbox(deps.beforeSend, async (message) => {
+  const outbox = createOutbox(deps.beforeSend, async ({ attachments = [], ...message }) => {
+    const pending = [...attachments]
+    const attachmentIds: string[] = []
+    for (const [index, item] of pending.entries()) {
+      if ('file' in item) {
+        const uploaded = await uploadAttachment({
+          agentId: message.agentId,
+          filename: item.filename,
+          mediaType: item.file.type || 'application/octet-stream',
+          bytes: new Uint8Array(await item.file.arrayBuffer()),
+        })
+        pending[index] = uploaded
+        outgoing.patch(message.requestId, { attachments: [...pending] })
+        attachmentIds.push(uploaded.artifactId)
+      } else attachmentIds.push(item.artifactId)
+    }
     const label =
-      unknownLabels.get(message.requestId) ?? deps.live.labelOnAck(message.agentId, message.content)
+      unknownLabels.get(message.requestId) ??
+      deps.live.labelOnAck(message.agentId, messageLabel(message.content, pending))
     try {
-      const ack = await sendInput(message)
+      const ack = await sendInput({ ...message, ...(attachmentIds.length && { attachmentIds }) })
       if (ack !== 'stale') {
         label(ack.submissionId)
         unknownLabels.delete(message.requestId)
@@ -152,18 +179,23 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       .filter((send) => send.phase === 'failed' && !landed.has(send.requestId))
       .map((send) => ({
         requestId: send.requestId,
-        text: send.text,
+        text: messageLabel(send.text, send.attachments),
         sending: retrying.includes(send.requestId),
       }))
   })
 
-  let unsent: { id: string; agentId: string; text: string; whenBusy: Outgoing['whenBusy'] }[] =
-    $state([])
+  let unsent: {
+    id: string
+    agentId: string
+    text: string
+    whenBusy: Outgoing['whenBusy']
+    attachments: DraftFile[]
+  }[] = $state.raw([])
   const unsentNow = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
     return unsent
       .filter((message) => message.agentId === agentId)
-      .map((message) => ({ id: message.id, text: message.text }))
+      .map((message) => ({ id: message.id, text: messageLabel(message.text, message.attachments) }))
   })
 
   function stopped(agentId: string, status: 'unsaved' | 'unapplied' | 'stale'): void {
@@ -179,7 +211,11 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     })
   }
 
-  async function send(text: string, whenBusy: 'steer' | 'followUp'): Promise<void> {
+  async function send(
+    text: string,
+    whenBusy: 'steer' | 'followUp',
+    attachments: DraftFile[] = [],
+  ): Promise<void> {
     const agentId = deps.getCurrentAgentId()
     if (!agentId) return
     const requestId = crypto.randomUUID()
@@ -187,13 +223,14 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       requestId,
       agentId,
       text,
+      attachments,
       whenBusy,
       phase: 'sending',
       seenKeys: userItemKeys(deps.live.live(agentId).items),
     }
     outgoing.add(echo)
     caughtUp()
-    const outcome = await outbox.send(agentId, text, whenBusy, requestId)
+    const outcome = await outbox.send(agentId, text, whenBusy, requestId, attachments)
     if (outcome.status === 'accepted') {
       if (whenBusy === 'followUp') {
         outgoing.patch(requestId, { submissionId: outcome.submissionId })
@@ -212,10 +249,15 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       return
     }
     if (outcome.status === 'sending') return
+    const saved =
+      outgoing.all.find((item) => item.requestId === requestId)?.attachments ?? attachments
     outgoing.remove(requestId)
     caughtUp()
-    if (!(drafts[agentId] ?? '').trim()) drafts[agentId] = text
-    else unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy }]
+    if (!(drafts[agentId] ?? '').trim() && !files.get(agentId)?.length) {
+      drafts[agentId] = text
+      if (saved.length) files.set(agentId, saved)
+    } else
+      unsent = [...unsent, { id: crypto.randomUUID(), agentId, text, whenBusy, attachments: saved }]
     if (outcome.status !== 'stopped') stopped(agentId, outcome.status)
   }
 
@@ -224,15 +266,16 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const message = unsent.find((each) => each.id === id)
     if (!message || message.agentId !== agentId) return
     unsent = unsent.filter((each) => each.id !== id)
-    void send(message.text, message.whenBusy)
+    void send(message.text, message.whenBusy, message.attachments)
   }
 
   function restoreUnsent(id: string): void {
     const agentId = deps.getCurrentAgentId()
     const message = unsent.find((each) => each.id === id)
-    if (!message || message.agentId !== agentId || draft.trim() !== '') return
+    if (!message || message.agentId !== agentId || draft.trim() !== '' || attachments.length) return
     unsent = unsent.filter((each) => each.id !== id)
     setDraft(message.text)
+    setAttachments(message.attachments)
   }
 
   function dropUnsent(id: string): void {
@@ -246,6 +289,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const outcome = await outbox.retry({
       agentId: message.agentId,
       content: message.text,
+      attachments: message.attachments,
       whenBusy: message.whenBusy,
       requestId: message.requestId,
     })
@@ -286,6 +330,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     optimistic.map((echo) => ({
       requestId: echo.requestId,
       text: echo.text,
+      attachments: echo.attachments,
       phase: retrying.includes(echo.requestId) ? ('sending' as const) : echo.phase,
     })),
   )
@@ -295,6 +340,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       return draft
     },
     setDraft,
+    get attachments() {
+      return attachments
+    },
+    setAttachments,
     get queue() {
       return composerQueue
     },

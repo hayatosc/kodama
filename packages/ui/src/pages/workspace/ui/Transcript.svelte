@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CalendarClock, CircleAlert, Inbox, RotateCcw, Square } from '@lucide/svelte'
+  import { CalendarClock, CircleAlert, Inbox, Paperclip, RotateCcw, Square } from '@lucide/svelte'
   import { validate } from 'uuid'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'
   import { ApprovalRequest, ChoiceRequest } from '#features/resolve-tool-call/index.js'
@@ -20,7 +20,7 @@
     contactOutcome,
     contactRecipient,
     replyAnnouncement,
-    stoppedText,
+    stoppedInput,
     toolResultText,
     transcriptItems,
     workingCue,
@@ -28,6 +28,7 @@
     type TurnItem,
   } from '../model/transcript.js'
   import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
+  import type { AttachmentRef } from '@kodama/agents/events'
   import type { DeferredCallView, ResolveDeferredCallRequest } from '@kodama/agents/protocol'
 
   let {
@@ -48,16 +49,21 @@
     approvals?: readonly DeferredCallView[]
     decisions?: readonly ApprovalDecision[]
     mcpTools?: McpToolDisplayMap
-    optimistic?: readonly { requestId: string; text: string; phase: 'sending' | 'failed' }[]
+    optimistic?: readonly {
+      requestId: string
+      text: string
+      phase: 'sending' | 'failed'
+      attachments?: { filename: string }[]
+    }[]
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
-    onretry?: (text: string) => void
+    onretry?: (text: string, attachments?: AttachmentRef[]) => void
   } = $props()
 
   const approvalRows = $derived(approvalSlots(live, approvals, decisions))
   const awaitingEcho = $derived(optimistic.some((echo) => echo.phase === 'sending'))
   const failedEcho = $derived(optimistic.some((echo) => echo.phase === 'failed'))
-  const stopped = $derived(awaitingEcho ? undefined : stoppedText(live))
+  const stopped = $derived(awaitingEcho ? undefined : stoppedInput(live))
   const cue = $derived(workingCue(live, awaitingEcho))
   const items = $derived(transcriptItems(live))
   const replyMark = $derived(live.loaded ? assistantReplyKeys(items) : '')
@@ -169,6 +175,14 @@
   }
 </script>
 
+{#snippet userContent(item: { text: string; attachments?: { filename: string }[] })}
+  {item.text}{#each item.attachments ?? [] as file (file)}
+    <span class="flex items-center gap-1.5 text-sm">
+      <Paperclip class="size-4 shrink-0" aria-hidden="true" />{file.filename}
+    </span>
+  {/each}
+{/snippet}
+
 {#snippet request(call: DeferredCallView)}
   {#if call.prompt}
     <Message role="assistant"><p class="whitespace-pre-wrap">{call.prompt.question}</p></Message>
@@ -210,7 +224,7 @@
   {/if}
   {#each items.filter((item) => !approvalRows.hidden.has(item.key)) as item (item.key)}
     {#if item.kind === 'user'}
-      <Message role="user">{item.text}</Message>
+      <Message role="user">{@render userContent(item)}</Message>
     {:else if item.kind === 'peer'}
       <Message role="peer" from={senderOf(item)}>
         {@render prose(item.text)}
@@ -315,7 +329,7 @@
           size="sm"
           variant="secondary"
           disabled={readOnly}
-          onclick={() => onretry(stopped)}
+          onclick={() => onretry(stopped.text, stopped.attachments)}
         >
           <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
           再試行
@@ -335,7 +349,7 @@
   {/each}
   {#each optimistic as echo (echo.requestId)}
     <div class="flex flex-col items-end gap-1">
-      <Message role="user" delivery={echo.phase}>{echo.text}</Message>
+      <Message role="user" delivery={echo.phase}>{@render userContent(echo)}</Message>
       <p class="px-1 text-xs text-muted-foreground" role="status">
         {echo.phase === 'failed' ? '送信に失敗しました' : '送信中'}
       </p>

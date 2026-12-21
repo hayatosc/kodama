@@ -1,7 +1,8 @@
+import { AttachmentRef } from '@kodama/agents/events'
 import * as v from 'valibot'
+import { messageLabel, type QueuedMessage } from '#features/compose-message/index.js'
 import { UNLABELED_QUEUE_TEXT } from './live.svelte.js'
 import { reconcileRestored, settleSends, type OptimisticSend, type UserItem } from './transcript.js'
-import type { QueuedMessage } from '#features/compose-message/index.js'
 
 const STORAGE_KEY = 'kodama.outgoing'
 
@@ -32,7 +33,7 @@ export function shownQueue(
     ...extras.map((send) => ({
       submissionId: send.submissionId ?? localQueueId(send.requestId),
       mode: 'followUp' as const,
-      text: send.text,
+      text: messageLabel(send.text, send.attachments),
     })),
     ...labeled,
   ]
@@ -42,6 +43,7 @@ const StoredSend: v.GenericSchema<OptimisticSend> = v.object({
   requestId: v.string(),
   agentId: v.string(),
   text: v.string(),
+  attachments: v.optional(v.array(AttachmentRef)),
   whenBusy: v.picklist(['steer', 'followUp']),
   phase: v.picklist(['sending', 'failed']),
   seenKeys: v.array(v.string()),
@@ -82,7 +84,9 @@ function sameSends(left: readonly OptimisticSend[], right: readonly OptimisticSe
 
 function writeStored(sends: readonly OptimisticSend[]): void {
   try {
-    const stored = sends.map(({ session: _session, ...send }) => send)
+    const stored = sends
+      .filter((send) => !send.attachments?.some((item) => 'file' in item))
+      .map(({ session: _session, ...send }) => send)
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
   } catch {}
 }

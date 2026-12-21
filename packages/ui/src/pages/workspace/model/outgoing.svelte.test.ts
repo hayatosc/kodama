@@ -49,6 +49,25 @@ describe('outgoing store', () => {
     seenKeys: ['e1'],
   })
 
+  test('restores a failed attachment-only send by reference, never as a partial upload', () => {
+    const outgoing = createOutgoing()
+    const file = new File(['hello'], 'note.txt')
+    const ref = { artifactId: crypto.randomUUID(), filename: file.name, size: file.size }
+    outgoing.add({
+      ...follow('files'),
+      text: '',
+      attachments: [{ file, filename: file.name, size: file.size }],
+    })
+    expect(sessionStorage.getItem('kodama.outgoing')).toBe('[]')
+    outgoing.patch('files', { attachments: [ref], phase: 'failed' })
+    const restored = createOutgoing()
+    restored.load()
+    restored.reconcile('agent', [], [])
+    expect(restored.all).toMatchObject([
+      { requestId: 'files', text: '', attachments: [ref], phase: 'failed' },
+    ])
+  })
+
   test('forgets a follow-up once it was queued and then drained, and keeps that out of storage', () => {
     sessionStorage.clear()
     const outgoing = createOutgoing()
