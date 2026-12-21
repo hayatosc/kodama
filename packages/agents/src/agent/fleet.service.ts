@@ -452,9 +452,9 @@ export async function executeFleetTool(
       comment: `Fleet update: ${plan.reason}`,
     })
     if (plan.choices && selection) {
-      const saved = await getConfig(managementCall(env), plan.row.agentId)
+      const saved = await getConfig(managementCall(env), plan.row.agentId).catch(() => undefined)
       const verified =
-        saved.version === result.version && saved.settings.systemPrompt === plan.next.systemPrompt
+        saved?.version === result.version && saved.settings.systemPrompt === plan.next.systemPrompt
       return JSON.stringify({
         approvalId: selection.approvalId,
         status:

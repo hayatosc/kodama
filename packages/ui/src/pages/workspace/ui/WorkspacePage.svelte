@@ -133,7 +133,7 @@
   const reports = $derived(
     selected?.kind === 'dedicated' && isReadable(selected.status) ? memoryReports() : undefined,
   )
-  const reportHistory = $derived(memoryTranscript(reports?.current))
+  const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
   const ackInFlight = new SvelteSet<string>()
   watch(
     () => {

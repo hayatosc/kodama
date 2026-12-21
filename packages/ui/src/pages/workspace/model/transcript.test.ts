@@ -110,6 +110,27 @@ test.each(['pending', 'expired', 'failed'])(
   },
 )
 
+test('stops loading on an initial memory report error', () => {
+  expect(memoryTranscript(undefined).loaded).toBe(false)
+  expect(memoryTranscript(undefined, true)).toMatchObject({ loaded: true, items: [] })
+})
+
+test('shows a readable outcome when a proposal is no longer retained', () => {
+  const name = 'update_agent_config'
+  const live = play([
+    event.snapshot([
+      assistantEntry(1, [block.toolCall('b', name, {})]),
+      toolResultEntry(
+        2,
+        'b',
+        name,
+        JSON.stringify({ approvalId: 'old', status: 'unverified', selected: [1] }),
+      ),
+    ]),
+  ])
+  expect(approvalSlots(live, [], []).slots.get('e1.0')).toBe('反映を確認できませんでした')
+})
+
 test('replaces a proposal in place only after receiving the verified result', () => {
   const approvalId = 'proposal'
   const toolName = 'update_agent_config'

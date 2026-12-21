@@ -33,6 +33,9 @@ import {
   toolSettings,
   PENDING_CONFIG_KEY,
 } from './config-apply.ts'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { readSnapshot } from './agent-events.ts'
+import { CONFIG_VERSION_KEY } from './config-apply.ts'
 import { withHarness } from '../../testing/harness.ts'
 
 afterEach(() => vi.restoreAllMocks())
@@ -293,6 +296,29 @@ describe('convergence', () => {
     await exports.default.sendMessage(agentId, { requestId: 'after-refresh', content: 'Hello' })
     await waitForAnswer(agentId, 'after-refresh')
     expect(bodies[0]).toContain(fact)
+  })
+  it('introduces once when version two supersedes a failed initial push', async () => {
+    const agentId = await newAgentId()
+    const settings = await desiredSettings(agentId)
+    await withHarness(undefined, async (harness, { storage }) => {
+      await storage.delete(CONFIG_VERSION_KEY)
+      const deps = {
+        harness,
+        storage,
+        change: () => ({}),
+        prepareSettings: vi.fn(async () => {}).mockRejectedValueOnce(new Error('offline')),
+        report: async () => {},
+      }
+      const push = (version: number) =>
+        applyOrHold(deps, { agentId, version, settings, introductionName: `Agent ${version}` })
+      expect((await push(1)).state).toBe('failed')
+      expect((await push(2)).state).toBe('applied')
+      expect((await push(3)).state).toBe('applied')
+      const { entries } = await readSnapshot(harness, BACKGROUND_CONTEXT)
+      expect(entries.filter((entry) => entry.kind === 'kodama.introduction')).toMatchObject([
+        { data: { name: 'Agent 2' } },
+      ])
+    })
   })
   it('retries approval invalidation before publishing an applied version', async () => {
     const agentId = await newAgentId()

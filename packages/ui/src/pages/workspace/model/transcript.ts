@@ -63,9 +63,12 @@ export function emptyLive(): AgentLive {
   }
 }
 
-export function memoryTranscript(reports: readonly MemoryReport[] | undefined): AgentLive {
+export function memoryTranscript(
+  reports: readonly MemoryReport[] | undefined,
+  failed = false,
+): AgentLive {
   const live = emptyLive()
-  if (!reports) return live
+  if (!reports) return { ...live, loaded: failed }
   live.loaded = true
   for (const report of reports) {
     const changes = [
@@ -529,6 +532,7 @@ export function approvalSlots(
         : receipt.status === 'saved'
           ? `${count}件を保存しました。反映待ちです`
           : '反映を確認できませんでした'
+    slots.set(item.key, message)
     results.set(receipt.approvalId, { key: item.key, message })
   }
   for (const item of live.items) {

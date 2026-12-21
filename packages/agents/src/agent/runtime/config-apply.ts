@@ -116,6 +116,7 @@ async function applyAll(
     await deps.storage.transaction(async (transaction) => {
       prepared?.install()
       await deps.invalidateApprovals?.(settings)
+      const firstApply = ((await transaction.get<number>(CONFIG_VERSION_KEY)) ?? 0) === 0
       await transaction.put({
         [SHARED_SPACES_KEY]: [...settings.sharedSpaces],
         [APPLIED_SETTINGS_KEY]: settings,
@@ -127,7 +128,7 @@ async function applyAll(
         await transaction.delete(PENDING_CONFIG_KEY)
       await deps.harness.commit(async (tx) => {
         await configure(tx, ROOT_CONVERSATION_ID, deps.change(settings))
-        if (version === 1 && introductionName) {
+        if (firstApply && introductionName) {
           await tx.appendEntry(ROOT_CONVERSATION_ID, {
             kind: 'kodama.introduction',
             data: { name: introductionName, description: settings.description ?? '' },

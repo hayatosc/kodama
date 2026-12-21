@@ -76,7 +76,7 @@ const ROUTINE_HEALTHCHECK_SKILL = `Use this playbook during the standing routine
 
 4. Propose cleanly (never auto-mutate on a scheduled wake):
    - Call send_outbox with choices and a concise list of actionable fixes (agent name, schedule summary, observed issue, concrete change: edit cadence / pause / cancel / refresh).
-   - Only after the user approves which fixes to apply, call manage_agent_schedule (or update_scheduled_task for your own schedules).`
+   - A choice answer only expresses a preference. Do not edit schedules in the answer turn. Summarize the selected fixes and ask the operator to send a fresh message explicitly requesting the specific changes. Only on that new operator input, inspect the current schedule and call manage_agent_schedule (or update_scheduled_task for your own schedules).`
 
 export const agentArchitectPreset: AgentPreset = {
   id: 'agent-architect',
