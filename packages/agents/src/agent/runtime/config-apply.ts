@@ -17,6 +17,7 @@ export const PENDING_CONFIG_KEY = 'kodama:pending-config'
 const AGENT_ID_KEY = 'kodama:agent-id'
 
 export interface PushedConfig {
+  introductionName?: string
   agentId: string
   version: number
   settings: AgentSettings
@@ -106,12 +107,16 @@ async function applyHeld(deps: ApplyDeps): Promise<ApplyResult> {
   return { state: 'applied', appliedVersion: held.version }
 }
 
-async function applyAll(deps: ApplyDeps, { agentId, version, settings }: PushedConfig) {
+async function applyAll(
+  deps: ApplyDeps,
+  { agentId, version, settings, introductionName }: PushedConfig,
+) {
   const prepared = await deps.prepareSettings(settings)
   try {
     await deps.storage.transaction(async (transaction) => {
       prepared?.install()
       await deps.invalidateApprovals?.(settings)
+      const firstApply = ((await transaction.get<number>(CONFIG_VERSION_KEY)) ?? 0) === 0
       await transaction.put({
         [SHARED_SPACES_KEY]: [...settings.sharedSpaces],
         [APPLIED_SETTINGS_KEY]: settings,
@@ -121,10 +126,15 @@ async function applyAll(deps: ApplyDeps, { agentId, version, settings }: PushedC
       const held = await transaction.get<PushedConfig>(PENDING_CONFIG_KEY)
       if (held !== undefined && held.version <= version)
         await transaction.delete(PENDING_CONFIG_KEY)
-      await deps.harness.commit(
-        (tx) => configure(tx, ROOT_CONVERSATION_ID, deps.change(settings)),
-        BACKGROUND_CONTEXT,
-      )
+      await deps.harness.commit(async (tx) => {
+        await configure(tx, ROOT_CONVERSATION_ID, deps.change(settings))
+        if (firstApply && introductionName) {
+          await tx.appendEntry(ROOT_CONVERSATION_ID, {
+            kind: 'kodama.introduction',
+            data: { name: introductionName, description: settings.description ?? '' },
+          })
+        }
+      }, BACKGROUND_CONTEXT)
     })
   } catch (error) {
     prepared?.rollback()
@@ -146,5 +156,11 @@ export async function pullIfBehind(deps: ApplyDeps, pull: PullDeps): Promise<voi
   const stored = await versionRow(pull.db, row.agentId, row.currentVersion)
   if (stored === undefined) return
   const settings = pull.parse(JSON.parse(stored.settingsJson))
-  await applyOrHold(deps, { agentId: row.agentId, version: stored.version, settings })
+  await applyOrHold(deps, {
+    agentId: row.agentId,
+    version: stored.version,
+    settings,
+    ...(row.status === 'provisioning' &&
+      row.kind === 'working' && { introductionName: row.displayName }),
+  })
 }

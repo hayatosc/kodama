@@ -2,7 +2,7 @@ import { formatToolDisplayName } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
 import type { AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
-import type { AgentEvent, DeferredCallView } from '@kodama/agents/protocol'
+import type { AgentEvent, DeferredCallView, MemoryReport } from '@kodama/agents/protocol'
 
 type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
 type SnapshotEvent = Extract<AgentEvent, { type: 'snapshot' }>
@@ -17,7 +17,7 @@ export type TurnItem =
   | { kind: 'scheduled'; key: string; nominalAt: number }
   | { kind: 'event'; key: string; source: string; count: number; decisions?: ApprovalDecision[] }
   | { kind: 'thinking'; key: string; text: string }
-  | { kind: 'assistant'; key: string; text: string }
+  | { kind: 'assistant'; key: string; text: string; plain?: boolean }
   | { kind: 'attempt-error'; key: string; detail: string }
   | { kind: 'failed'; key: string; detail: string }
   | { kind: 'tool'; key: string; toolCallId: string; name: string; args: ToolArgs }
@@ -61,6 +61,34 @@ export function emptyLive(): AgentLive {
     outcome: undefined,
     flash: undefined,
   }
+}
+
+export function memoryTranscript(
+  reports: readonly MemoryReport[] | undefined,
+  failed = false,
+): AgentLive {
+  const live = emptyLive()
+  if (!reports) return { ...live, loaded: failed }
+  live.loaded = true
+  for (const report of reports) {
+    const changes = [
+      report.added && `記憶を${report.added}件追加`,
+      report.updated && `記憶を${report.updated}件更新`,
+      report.invalidated && `古い記憶を${report.invalidated}件無効化`,
+      report.reprioritized && `重要度を${report.reprioritized}件調整`,
+      report.skills && `スキルを${report.skills}件整理`,
+      report.tasks && `タスクを${report.tasks}件整理`,
+    ].filter(Boolean)
+    if (changes.length)
+      live.items.push({
+        kind: 'assistant',
+        key: report.day,
+        entryId: live.items.length + 1,
+        plain: true,
+        text: `${report.day} の整理結果\n${changes.join('、')}しました。`,
+      })
+  }
+  return live
 }
 
 function textOf(content: unknown): string {
@@ -122,6 +150,25 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
   const key = `e${entry.id}`
   const message = firstMessage(entry)
   switch (entry.kind) {
+    case 'kodama.introduction': {
+      const name = dataString(entry, 'name')
+      if (!name) return []
+      const description = dataString(entry, 'description').trim()
+      const role =
+        description === 'General-purpose assistant.'
+          ? '調べものや文章作成、日々のタスクをお手伝いします。'
+          : description
+      return [
+        {
+          kind: 'assistant',
+          key,
+          plain: true,
+          text: [`はじめまして、${name}です。`, role, 'まずは何から始めましょうか？']
+            .filter(Boolean)
+            .join('\n'),
+        },
+      ]
+    }
     case 'kodama.operator-message':
     case 'pi.user': {
       const requestId = dataString(entry, 'requestId')
@@ -469,6 +516,25 @@ export function approvalSlots(
       .map((call) => [call.approvalId, call]),
   )
   const slots = new Map<string, DeferredCallView | string>()
+  const reports = new Map<string, string>()
+  const results = new Map<string, { key: string; message: string }>()
+  const hidden = new Set<string>()
+  for (const item of live.items) {
+    if (item.kind !== 'tool' || item.name !== 'update_agent_config') continue
+    const progress = live.tools[item.key]
+    if (progress?.state !== 'done') continue
+    const receipt = resultObject(progress.result)
+    if (typeof receipt?.approvalId !== 'string' || !Array.isArray(receipt.selected)) continue
+    const count = receipt.selected.length
+    const message =
+      receipt.status === 'applied'
+        ? `${count}件を反映しました`
+        : receipt.status === 'saved'
+          ? `${count}件を保存しました。反映待ちです`
+          : '反映を確認できませんでした'
+    slots.set(item.key, message)
+    results.set(receipt.approvalId, { key: item.key, message })
+  }
   for (const item of live.items) {
     if (item.kind !== 'tool') continue
     const text = live.tools[item.key]?.result
@@ -482,6 +548,27 @@ export function approvalSlots(
       continue
     const id = result.approvalId
     const call = pending.get(id)
+    if (result.choiceKind === 'instructions' || result.choiceKind === 'question') {
+      if (typeof result.question === 'string') reports.set(item.key, result.question)
+      const receipt = results.get(id)
+      const state = states.get(id)
+      if (receipt || state) {
+        slots.set(
+          item.key,
+          receipt?.message ??
+            (state === 'denied'
+              ? '今回は見送りました'
+              : state === 'expired'
+                ? '期限切れ'
+                : result.choiceKind === 'question'
+                  ? '回答しました'
+                  : '選択した内容を承認しました'),
+        )
+        if (receipt) hidden.add(receipt.key)
+        pending.delete(id)
+        continue
+      }
+    }
     if (call?.toolName === item.name) {
       slots.set(item.key, call)
       pending.delete(id)
@@ -494,7 +581,7 @@ export function approvalSlots(
         )
     }
   }
-  return { slots, remaining: [...pending.values()] }
+  return { slots, reports, hidden, remaining: [...pending.values()] }
 }
 
 export function toolResultText(name: string, text: string): string {

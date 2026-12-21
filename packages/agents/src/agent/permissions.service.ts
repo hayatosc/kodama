@@ -9,6 +9,7 @@ import type { currentRunProvenance } from './runtime/inputs.ts'
 import { approvalNotice, steeredApprovals, type MutationResume } from './approval-resume.ts'
 import type { RecordChat } from './local-db/chat.repository.ts'
 import type { SubmissionId, ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
+import { choicePrompt, readSelection } from './choices.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import {
@@ -71,6 +72,10 @@ function mutationReceipt(db: LocalDb, tool: string, task: string, args: unknown)
 }
 
 const approvedBindings = new WeakMap<ToolExecutionApi, string>()
+const selections = new WeakMap<ToolExecutionApi, { approvalId: string; indices: number[] }>()
+export function approvedSelection(api: ToolExecutionApi) {
+  return selections.get(api)
+}
 const mutationApprovals = new WeakMap<ToolExecutionApi, () => void>()
 
 const mutationResumes = new WeakMap<ToolExecutionApi, MutationResume>()
@@ -256,8 +261,11 @@ export function wrapToolWithPermissions(
       if (policy !== 'ask' && deps.automaticMcpWrite)
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
+      const prompt = choicePrompt(tool.name, args, '')
       const automatic =
-        resumed?.toolName !== tool.name && !needsApproval(applied, tool.name, automaticMcpWrite)
+        !prompt &&
+        resumed?.toolName !== tool.name &&
+        !needsApproval(applied, tool.name, automaticMcpWrite)
       const mandatoryApproval =
         tool.name === 'create_agent' ||
         tool.name === 'update_agent_config' ||
@@ -296,7 +304,7 @@ export function wrapToolWithPermissions(
         : policy === 'ask'
           ? `Tool ${tool.name} requires operator approval before execution`
           : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
-      const reason = check ? `${base}. ${check.detail}` : base
+      const reason = prompt && check ? check.detail : check ? `${base}. ${check.detail}` : base
       const argumentsJson = stableArgsJson(args)
       const digest =
         [deps.toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
@@ -305,7 +313,11 @@ export function wrapToolWithPermissions(
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
       const continuation = resumed?.state === 'consumed' ? resumed.approvalId : undefined
       const target =
-        (owner || continuation) && !deps.toolDigest && LOW_RISK_TOOLS.has(tool.name) && !scoped
+        !prompt &&
+        (owner || continuation) &&
+        !deps.toolDigest &&
+        LOW_RISK_TOOLS.has(tool.name) &&
+        !scoped
           ? tool.name
           : undefined
       const grantKey =
@@ -358,6 +370,13 @@ export function wrapToolWithPermissions(
         }
         const match = lookup()
         if (settled && !exact(match)) return { kind: 'settled' as const, state: settled }
+        if (
+          prompt &&
+          match &&
+          sameCall(match) &&
+          (match.state === 'denied' || match.state === 'consumed')
+        )
+          return { kind: 'settled' as const, state: match.state }
         // A follow-up schedule change needs its own approval, but its provenance is
         // the original request, not the system event that resumed the first change.
         const scheduleFollowUp =
@@ -369,6 +388,12 @@ export function wrapToolWithPermissions(
             ? match.inputEntries
             : inputs && JSON.stringify(inputs.map(({ id }) => id))
         if (match && exact(match) && (!notice || !scoped || inputEntries)) {
+          if (prompt?.kind === 'question') throw new Error('Question already answered')
+          if (prompt)
+            selections.set(api, {
+              approvalId: match.approvalId,
+              indices: readSelection(match.operatorNote, prompt.choices.length),
+            })
           const consume = () =>
             local.transactionSync(() => {
               signal?.throwIfAborted()
@@ -466,6 +491,10 @@ export function wrapToolWithPermissions(
             type: 'text',
             text: JSON.stringify({
               status: 'deferred',
+              ...(prompt && {
+                choiceKind: prompt.kind,
+                question: prompt.kind === 'instructions' ? reason : prompt.question,
+              }),
               ...(tool.name === 'contact_agent' && check ? { agentId: check.binding } : {}),
               approvalId: outcome.row.approvalId,
               toolName: tool.name,

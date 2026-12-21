@@ -70,6 +70,8 @@ export const agentDetails = query(AgentId, async (agentId) => {
   return { config, mcpServers: servers.map(({ serverId, name }) => ({ serverId, name })) }
 })
 
+export const memoryReports = query(() => service().memoryReports())
+
 export const agentOperations = query(AgentId, async (agentId) => {
   const rpc = service()
   const [reservations, notifications, memories] = await Promise.all([
@@ -124,6 +126,7 @@ export const resolveApproval = command(
     agentId: AgentId,
     approvalId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
     decision: v.picklist(['approve', 'deny']),
+    selected: v.optional(v.array(v.number())),
     scope: v.optional(v.picklist(['once', 'session', 'always'])),
     agentPermissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
   }),

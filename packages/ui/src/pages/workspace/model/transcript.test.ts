@@ -21,6 +21,7 @@ import {
   emptyLive,
   FLASH_MS,
   lookOf,
+  memoryTranscript,
   assistantReplyKeys,
   pendingEchoes,
   pendingFollowUps,
@@ -109,6 +110,75 @@ test.each(['pending', 'expired', 'failed'])(
   },
 )
 
+test('stops loading on an initial memory report error', () => {
+  expect(memoryTranscript(undefined).loaded).toBe(false)
+  expect(memoryTranscript(undefined, true)).toMatchObject({ loaded: true, items: [] })
+})
+
+test('shows a readable outcome when a proposal is no longer retained', () => {
+  const name = 'update_agent_config'
+  const live = play([
+    event.snapshot([
+      assistantEntry(1, [block.toolCall('b', name, {})]),
+      toolResultEntry(
+        2,
+        'b',
+        name,
+        JSON.stringify({ approvalId: 'old', status: 'unverified', selected: [1] }),
+      ),
+    ]),
+  ])
+  expect(approvalSlots(live, [], []).slots.get('e1.0')).toBe('反映を確認できませんでした')
+})
+
+test('replaces a proposal in place only after receiving the verified result', () => {
+  const approvalId = 'proposal'
+  const toolName = 'update_agent_config'
+  const question = '指示を追加しますか？'
+  const entries = [
+    assistantEntry(1, [block.toolCall('a', toolName, {})]),
+    toolResultEntry(
+      2,
+      'a',
+      toolName,
+      JSON.stringify({
+        status: 'deferred',
+        toolName,
+        approvalId,
+        choiceKind: 'instructions',
+        question,
+      }),
+    ),
+  ]
+  const decision = { approvalId, state: 'consumed' as const }
+  const waiting = approvalSlots(play([event.snapshot(entries)]), [], [decision])
+  expect(waiting.slots.get('e1.0')).toBe('選択した内容を承認しました')
+  const done = approvalSlots(
+    play([
+      event.snapshot([
+        ...entries,
+        assistantEntry(3, [block.toolCall('b', toolName, {})]),
+        toolResultEntry(
+          4,
+          'b',
+          toolName,
+          JSON.stringify({ status: 'applied', approvalId, selected: [0, 2] }),
+        ),
+      ]),
+    ]),
+    [],
+    [],
+  )
+  expect(done.slots.get('e1.0')).toBe('2件を反映しました')
+  expect(done.reports.get('e1.0')).toBe(question)
+  expect(done.hidden.has('e3.0')).toBe(true)
+  expect(
+    approvalSlots(play([event.snapshot(entries)]), [], [{ approvalId, state: 'denied' }]).slots.get(
+      'e1.0',
+    ),
+  ).toBe('今回は見送りました')
+})
+
 test('prefers current expiry over an earlier approval event', () => {
   const live = emptyLive()
   const approvalId = 'request'
@@ -132,6 +202,40 @@ test('prefers current expiry over an earlier approval event', () => {
   expect(approvalSlots(live, [], [{ approvalId, state: 'expired' }]).slots.get('tool')).toBe(
     '期限切れ',
   )
+})
+
+test('shows a new agent’s introduction once on replay, without interpreting Markdown', () => {
+  const entry = {
+    ...scheduledEntry(1, 'task', 0),
+    kind: 'kodama.introduction',
+    data: { name: 'たまご', description: '文章を校正します。' },
+  }
+  const live = play([event.snapshot([entry]), event.entry(entry)])
+  expect(live.items).toMatchObject([
+    {
+      kind: 'assistant',
+      plain: true,
+      text: 'はじめまして、たまごです。\n文章を校正します。\nまずは何から始めましょうか？',
+    },
+  ])
+  expect(play([event.snapshot([])]).items).toEqual([])
+})
+
+test('shows only actual changes in the memory chat', () => {
+  const live = memoryTranscript([
+    {
+      day: '2026-01-02',
+      added: 3,
+      updated: 1,
+      invalidated: 0,
+      reprioritized: 0,
+      skills: 0,
+      tasks: 0,
+    },
+  ])
+  expect(live.items).toMatchObject([
+    { kind: 'assistant', text: '2026-01-02 の整理結果\n記憶を3件追加、記憶を1件更新しました。' },
+  ])
 })
 
 describe('contactOutcome', () => {

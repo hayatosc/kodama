@@ -40,6 +40,7 @@ import { sendAgentOutbox } from './outbox.service.ts'
 import {
   approvedAgentPermissions,
   approvedBinding,
+  approvedSelection,
   consumeMutationApproval,
   currentToolTrace,
   mutationResume,
@@ -307,6 +308,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         String(api.taskId),
         approvedBinding(api),
         deps.assertToolAllowed,
+        approvedSelection(api),
       )
     },
   )

@@ -43,6 +43,7 @@ import type {
   SendMessageResponse,
   SubmissionResponse,
   MemoryPage,
+  MemoryReport,
   MemoryQuery,
   ScheduledTaskPage,
   ScheduledTaskQuery,
@@ -78,6 +79,7 @@ import type { AgentUse } from './control-plane/lifecycle-rules.ts'
 import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { memoryDb, readableScopes } from './memory/store/db.ts'
+import { listMemoryReports } from './memory/store/job-results.repository.ts'
 import { listMemories } from './memory/store/records.repository.ts'
 import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
@@ -676,6 +678,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       tasks: page.tasks,
       ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
     }
+  }
+
+  async memoryReports(): Promise<MemoryReport[]> {
+    return listMemoryReports(memoryDb(this.env.MEMORY_DB))
   }
 
   async memories(agentId: string, query: MemoryQuery = {}): Promise<MemoryPage> {

@@ -270,6 +270,13 @@ const IngestEventSchema = v.strictObject({
 }) satisfies v.GenericSchema<unknown, IngestEventRequest>
 
 const ResolveDeferredCallSchema = v.strictObject({
+  selected: v.optional(
+    v.pipe(
+      v.array(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(7))),
+      v.minLength(1),
+      v.maxLength(8),
+    ),
+  ),
   approvalId: v.pipe(v.string(), v.regex(UUID_PATTERN, 'approvalId must be a lowercase UUID v7')),
   decision: v.picklist(['approve', 'deny']),
   scope: v.optional(v.picklist(['once', 'session', 'always'])),

@@ -7,7 +7,7 @@ import { agentScope } from '../../memory/store/db.ts'
 import { listActiveRecordContents } from '../../memory/store/records.repository.ts'
 import { agentService, caller, management, newAgentId, seedOnce } from '../../testing/management.ts'
 import { db, write } from '../../testing/memory.ts'
-import { useMockModel, waitForAnswer } from '../../testing/rpc.ts'
+import { readEvents, useMockModel, waitForAnswer } from '../../testing/rpc.ts'
 import {
   listAllAgents,
   listAllAuditLog,
@@ -332,6 +332,21 @@ describe('createAgent', () => {
     ])
 
     expect(second.agentId).toBe(first.agentId)
+    const stream = readEvents(await exports.default.subscribe(first.agentId))
+    try {
+      const snapshot = await stream.next()
+      expect(snapshot.data).toMatchObject({
+        entries: expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'kodama.introduction',
+            data: expect.objectContaining({ name: 'Twice' }),
+          }),
+        ]),
+      })
+      expect(JSON.stringify(snapshot.data).match(/kodama\.introduction/g)).toHaveLength(1)
+    } finally {
+      await stream.cancel()
+    }
     const rows = (await listAllAgents(management)).filter((row) => row.slug === request.slug)
     expect(rows).toHaveLength(1)
   })

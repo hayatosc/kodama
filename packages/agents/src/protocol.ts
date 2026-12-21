@@ -43,7 +43,14 @@ export interface IngestEventResponse {
 
 export type AgentPermissions = 'standard' | 'ask' | 'web'
 
+export interface ChoicePrompt {
+  kind: 'question' | 'instructions'
+  question: string
+  choices: { label: string; detail: string }[]
+}
+
 export interface ResolveDeferredCallRequest {
+  selected?: number[]
   approvalId: string
   decision: 'approve' | 'deny'
   scope?: 'once' | 'session' | 'always'
@@ -58,6 +65,7 @@ export interface ResolveDeferredCallResponse {
 }
 
 export interface DeferredCallView {
+  prompt?: ChoicePrompt
   approvalId: string
   grantTarget?: string
   toolName: string
@@ -576,6 +584,16 @@ export interface MemoryQuery {
   kind?: MemoryKind
   before?: string
   limit?: number
+}
+
+export interface MemoryReport {
+  day: string
+  added: number
+  updated: number
+  invalidated: number
+  reprioritized: number
+  skills: number
+  tasks: number
 }
 
 export interface MemoryPage {

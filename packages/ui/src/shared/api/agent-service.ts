@@ -25,6 +25,7 @@ import type {
   UsageReport,
   DeferredCallView,
   MemoryPage,
+  MemoryReport,
   MemoryQuery,
   NotificationPage,
   NotificationQuery,
@@ -55,6 +56,7 @@ export interface AgentServiceRpc {
   unreadNotificationCount(agentId: string): Promise<number>
   markAllNotificationsRead(agentId: string): Promise<void>
   scheduledTasks(agentId: string, query?: ScheduledTaskQuery): Promise<ScheduledTaskPage>
+  memoryReports(): Promise<MemoryReport[]>
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>
   pendingApprovals(
     agentId: string,
