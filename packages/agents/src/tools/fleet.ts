@@ -113,7 +113,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'inspect_agent',
       description:
-        'Inspect another working agent by UUID, slug, or unique UUID prefix: returns its display name, slug, status, config version, systemPrompt, description, labels, tools, toolPolicy, active skills, and scheduled tasks. Never returns credentials or secrets.',
+        'Inspect another working agent by UUID, slug, or unique UUID prefix: returns its display name, slug, status, config version, systemPrompt, description, labels, tools, toolPolicy, active skills, and scheduled tasks. Never returns credentials or secrets. For a direct peer change request, start here. The operator must approve inspection and each subsequent update_agent_config or write_agent_skill separately. Peer requests cannot read transcripts or use private tools.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),

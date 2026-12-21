@@ -87,14 +87,20 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
     onDeferred: async () => rearmScheduling(await deps.local(), deps.storage),
     precheck: async (toolName, args, api) => {
       if (
-        toolName === 'contact_agent' &&
+        (toolName === 'contact_agent' || toolName === 'inspect_agent') &&
         typeof args === 'object' &&
         args !== null &&
         'target' in args &&
         typeof args.target === 'string'
       ) {
         const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
-        return { binding: target.agentId, detail: `Contact agent ${target.agentId}` }
+        return {
+          binding: target.agentId,
+          detail:
+            toolName === 'inspect_agent'
+              ? `${target.displayName} の設定・スキル一覧・定期実行を確認`
+              : `Contact agent ${target.agentId}`,
+        }
       }
       if (isFleetMutationTool(toolName)) {
         return checkFleetMutation(deps.env, deps.agentId(), toolName, args, String(api.taskId))

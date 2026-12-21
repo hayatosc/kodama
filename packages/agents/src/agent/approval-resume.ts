@@ -16,6 +16,19 @@ function isApproval(data: unknown): data is { source: 'approval'; approvalId: st
   )
 }
 
+// A peer decision must not match an identical call from the operator's conversation.
+export const peerApprovalPrefix = 'peer:'
+
+export function isPeerApproval(entry: EntryRecord) {
+  const { data } = entry
+  return (
+    entry.kind === 'kodama.event-message' &&
+    isApproval(data) &&
+    'peer' in data &&
+    data.peer === true
+  )
+}
+
 function decisionIds(data: { approvalId: string }): string[] {
   if (!('decisions' in data) || !Array.isArray(data.decisions)) return [data.approvalId]
   return data.decisions.flatMap((item: unknown) =>
@@ -64,10 +77,18 @@ export async function routeApproval(
   const data = draft.entry.data
   if (!isApproval(data)) return draft
   const decision = getDeferredCall(local, data.approvalId, now)
-  if ((decision?.state !== 'approved' && decision?.state !== 'denied') || !decision.inputEntries)
+  const peer = decision?.toolDigest?.startsWith(peerApprovalPrefix)
+  if (!decision?.inputEntries) {
+    if (peer) throw new Error('approval_inputs_unavailable')
     return draft
+  }
+  if (!peer && decision.state !== 'approved' && decision.state !== 'denied') return draft
   const source = inputIds(decision.inputEntries).at(-1)
   if (source === undefined) throw new Error('approval_inputs_unavailable')
+  if (peer) {
+    const marked = { ...draft, entry: { ...draft.entry, data: { ...data, peer: true } } }
+    return resumeInput(harness, marked, source, local)
+  }
   const entries = await currentRunInputs(harness, context)
   const sources = steeredApprovals(entries)?.inputs ?? entries
   const owner = sources?.length === 1 ? sources[0] : undefined

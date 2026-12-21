@@ -107,6 +107,12 @@ export function createDeferredCall(
   })
 }
 
+export function hasDeferredInput(db: LocalDb, entryId: number) {
+  return (
+    queries.getDeferredCallByInput.runSync(db.sql, { inputs: JSON.stringify([entryId]) }) !== null
+  )
+}
+
 export function getDeferredCall(db: LocalDb, approvalId: string, now: number) {
   expireDeferredCalls(db, now)
   const row = queries.getDeferredCallById.runSync(db.sql, { approvalId })
