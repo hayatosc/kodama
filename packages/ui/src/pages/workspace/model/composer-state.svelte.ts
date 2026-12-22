@@ -1,4 +1,5 @@
 import { untrack } from 'svelte'
+import { on } from 'svelte/events'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { messageLabel, type DraftFile } from '#features/compose-message/index.js'
 import { formatFailureReason } from '#shared/api/failure.js'
@@ -48,6 +49,8 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   }
 
   const unknownLabels = new SvelteMap<string, (submissionId: number) => void>()
+  const uploads = new SvelteMap<string, string>()
+  const uploading = $derived([...uploads.values()].some((id) => id === deps.getCurrentAgentId()))
   const outgoing = createOutgoing()
   const userItems = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
@@ -158,7 +161,16 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       }
     },
     undefined,
-    prepareAttachments,
+    async (message, signal) => {
+      const finish = () => uploads.delete(message.requestId)
+      uploads.set(message.requestId, message.agentId)
+      on(signal, 'abort', finish, { once: true })
+      try {
+        return await prepareAttachments(message, signal)
+      } finally {
+        finish()
+      }
+    },
   )
 
   let retrying: string[] = $state.raw<string[]>([])
@@ -393,6 +405,9 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       return attachments
     },
     setAttachments,
+    get uploading() {
+      return uploading
+    },
     get queue() {
       return composerQueue
     },

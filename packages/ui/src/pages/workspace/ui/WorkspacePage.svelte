@@ -509,7 +509,7 @@
     bind:value={() => composerState.draft, composerState.setDraft}
     bind:attachments={() => composerState.attachments, composerState.setAttachments}
     agentName={current?.displayName ?? ''}
-    {running}
+    running={running || composerState.uploading}
     queue={composerState.queue}
     {mobile}
     focusToken={currentAgentId ?? ''}

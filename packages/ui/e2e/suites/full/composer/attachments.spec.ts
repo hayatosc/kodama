@@ -182,3 +182,43 @@ test('Stop during upload withdraws the message and puts the attachment back in t
     await fakeControl({ delayMs: 0 })
   }
 })
+
+test('Stop withdraws an upload while the agent is idle', async ({ page }) => {
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await waitIdle(page)
+  const field = page.getByLabel(/にメッセージ/)
+  const stop = page.getByRole('button', { name: '停止', exact: true })
+  const release = Promise.withResolvers<void>()
+  await page.route('**/uploadAttachment', async (route) => {
+    await release.promise
+    await route.continue()
+  })
+  let admissions = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/sendInput')) admissions++
+  })
+  try {
+    await field.fill('withdraw while idle')
+    await page.locator('[data-slot="composer"] input[type="file"]').setInputFiles({
+      name: 'idle.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('idle'),
+    })
+    await expect(stop).toHaveCount(0)
+    await field.press('Enter')
+    await stop.click()
+    await expect(field).toHaveValue('withdraw while idle')
+    await expect(page.getByRole('list', { name: '添付ファイル' })).toContainText('idle.txt')
+    await expect(stop).toHaveCount(0)
+    const uploaded = page.waitForResponse((response) =>
+      response.url().endsWith('/uploadAttachment'),
+    )
+    release.resolve()
+    await uploaded
+    await expect(field).toHaveValue('withdraw while idle')
+    expect(admissions).toBe(0)
+  } finally {
+    release.resolve()
+  }
+})
