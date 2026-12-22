@@ -1014,9 +1014,11 @@ describe('durable contact recovery', () => {
     const woken = wake(sender)
     await started.promise
     const object = env.AGENTS.getByName(sender)
+    contactBudgetTimers()
     expect(await rejectionInObject(object, (instance) => instance.purgeStorage())).toMatch(
       /contact_in_flight/,
     )
+    vi.mocked(globalThis.setTimeout).mockRestore()
     held.resolve()
     await woken
     await object.purgeStorage()
@@ -1045,7 +1047,9 @@ describe('durable contact recovery', () => {
       const first = accept()
       await started.promise
       try {
+        contactBudgetTimers()
         await expect(instance.purgeStorage()).rejects.toThrow('contact_in_flight')
+        vi.mocked(globalThis.setTimeout).mockRestore()
         await expect(accept()).rejects.toThrow('agent_purging')
         const drain = instance.purgeStorage()
         held.resolve()
