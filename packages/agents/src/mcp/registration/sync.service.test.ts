@@ -146,7 +146,7 @@ describe('durable MCP sync policy', () => {
     },
   )
 
-  it.each(['deploy', 'restore', 'restore with a failed push'])(
+  it.each(['deploy', 'restore', 'restore with a failed push', 'restore with a version conflict'])(
     'migrates only inherited read asks once on %s',
     async (trigger) => {
       const inputSchema = { type: 'object' as const }
@@ -230,13 +230,18 @@ describe('durable MCP sync policy', () => {
         expect((await svc.getAgent(agentId)).desiredVersion).toBe(version + 1)
         using sync = vi.spyOn(fleet, 'syncSyncedMcpServersToAgent')
         using push = vi.spyOn(Agent.prototype, 'applyConfig')
-        if (trigger !== 'restore') push.mockRejectedValueOnce(new Error('push lost'))
+        using migrate = vi.spyOn(workflows, 'migrateConfigMetadata')
+        const conflict = trigger === 'restore with a version conflict'
+        const failedPush = trigger === 'restore with a failed push'
+        if (failedPush) push.mockRejectedValueOnce(new Error('push lost'))
+        if (conflict) migrate.mockRejectedValueOnce(new Error('version_conflict'))
         expect(await svc.restoreAgent(agentId)).toMatchObject({
           status: 'active',
-          desiredVersion: version + 2,
-          pending: trigger !== 'restore',
+          desiredVersion: version + (conflict ? 1 : 2),
+          pending: failedPush,
         })
         expect(sync).toHaveBeenCalledOnce()
+        if (conflict) await migrateSettingsPage(call, '')
       }
       const migrated = await svc.getConfig(agentId)
       await migrateSettingsPage(call, '')

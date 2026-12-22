@@ -481,8 +481,12 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const id = parseAgentId(agentId)
     const restored = await lifecycle.restoreAgent(call, id)
     if (restored.status !== 'active') return restored
-    const delivery = await migrateAgentSettings({ ...call, source: 'system' }, id)
-    if (delivery === 'failed') console.warn(`Restored ${id} with a pending settings version`)
+    try {
+      const delivery = await migrateAgentSettings({ ...call, source: 'system' }, id)
+      if (delivery === 'failed') console.warn(`Restored ${id} with a pending settings version`)
+    } catch (error) {
+      console.warn(`Settings migration failed after restoring ${id}`, safeFailure(error))
+    }
     await syncSyncedMcpServersToAgent(call, this.env.CREDENTIAL_KEK_V1, id)
     return flows.getAgent(call, id)
   }

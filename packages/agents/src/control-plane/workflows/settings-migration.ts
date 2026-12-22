@@ -1,5 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers'
 import type { AgentEnv } from '../../env.ts'
+import { safeFailure } from '../../lib/errors.ts'
 import { MEMORY_AGENT_ID } from '../../memory/jobs.ts'
 import type { ConfigVersion } from '../../protocol.ts'
 import { managementDb } from '../db.ts'
@@ -73,7 +74,7 @@ export async function migrateSettingsPage(
       if (state === 'failed') throw new Error(`Failed to apply settings for ${agentId}`)
     } catch (error) {
       if (onlyAgent) throw error
-      console.warn(`Settings migration failed for ${agentId}`, error)
+      console.warn(`Settings migration failed for ${agentId}`, safeFailure(error))
       failed.push(agentId)
     }
   }
