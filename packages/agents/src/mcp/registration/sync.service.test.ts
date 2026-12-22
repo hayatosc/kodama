@@ -110,7 +110,6 @@ describe('durable MCP sync policy', () => {
         ServerIdSchema,
         await svc.mcpManage({ operation: 'add', name: 'GitHub', endpoint }),
       )
-      createdServerIds.push(serverId)
       await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' })
       await svc.mcpManage({
         operation: 'sync',
@@ -137,6 +136,11 @@ describe('durable MCP sync policy', () => {
       expect((await findAgentById(management, agentId))?.currentVersion).toBe(
         before?.currentVersion,
       )
+      await svc.mcpManage({
+        operation: 'delete',
+        serverId,
+        expectedRevision: (await mcpServer(management, serverId)).revision,
+      })
       await holdStatus(agentId, 'deleting')
     },
   )
@@ -162,6 +166,7 @@ describe('durable MCP sync policy', () => {
         }),
       )
       createdServerIds.push(serverId)
+      expect((await mcpServer(management, serverId)).syncEnabled).toBe(false)
       const { credentialId } = v.parse(
         CredentialIdSchema,
         await svc.mcpManage({ operation: 'bearer', serverId, secret: 'fixture' }),
