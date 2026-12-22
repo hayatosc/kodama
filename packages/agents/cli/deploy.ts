@@ -1,21 +1,37 @@
 import { execFileSync } from 'node:child_process'
 import * as v from 'valibot'
 import parseArgs from 'yargs-parser'
-import { SETTINGS_MIGRATION_WORKFLOW } from './deployment.ts'
+import { MANAGEMENT_DATABASE, MEMORY_DATABASE, SETTINGS_MIGRATION_WORKFLOW } from './deployment.ts'
+
+const DATABASES = [
+  { name: MANAGEMENT_DATABASE, migrations: 'sql/management/migrations' },
+  { name: MEMORY_DATABASE, migrations: 'sql/memory/migrations' },
+]
+
+const DatabaseList = v.array(v.object({ name: v.string(), uuid: v.string() }))
 
 function cf(args: string[]) {
+  const shown = args[0] === 'deploy' || args[1] === 'migrations'
   return execFileSync('cf', args, {
-    stdio: ['inherit', args[0] === 'deploy' ? 'inherit' : 'pipe', 'inherit'],
+    stdio: ['inherit', shown ? 'inherit' : 'pipe', 'inherit'],
     encoding: 'utf8',
   })
 }
 
+function migrateExisting(databases: typeof DATABASES, target: string[], run: typeof cf) {
+  return databases.filter(({ name, migrations }) => {
+    const listed = run(['d1', 'list', '--name', name, ...target])
+    const database = v.parse(DatabaseList, JSON.parse(listed)).find((row) => row.name === name)
+    if (!database) return true
+    run(['d1', 'migrations', 'apply', database.uuid, '--dir', migrations, ...target])
+    return false
+  })
+}
+
 export async function deploy(args: string[], run = cf) {
-  run(['deploy', ...args])
   // cf intercepts exact version tokens before parsing boolean option values.
   const end = args.indexOf('--')
   const options = end === -1 ? args : args.slice(0, end)
-  if (options.includes('--version') || options.includes('-v')) return
   const values: Record<string, unknown> = parseArgs(options, {
     boolean: ['dry-run', 'local', 'help', 'version', 'quiet', 'force'],
     string: ['mode', 'profile', 'zone'],
@@ -29,11 +45,21 @@ export async function deploy(args: string[], run = cf) {
       zone: 'z',
     },
   })
-  if (values.help || values.version || values.dryRun || values.local) return
+  const printsVersion = options.includes('--version') || options.includes('-v') || values.version
+  if (printsVersion || values.help || values.dryRun || values.local) {
+    run(['deploy', ...args])
+    return
+  }
 
   const target: string[] = []
   if (typeof values.profile === 'string') target.push('--profile', values.profile)
   if (typeof values.mode === 'string') target.push('--mode', values.mode)
+
+  const absent = migrateExisting(DATABASES, target, run)
+  run(['deploy', ...args])
+  const [missing] = migrateExisting(absent, target, run)
+  if (missing) throw new Error(`Worker deployed, but database ${missing.name} was not found`)
+
   const id = crypto.randomUUID()
   const workflow = SETTINGS_MIGRATION_WORKFLOW
   console.log(`Starting settings migration ${id}`)

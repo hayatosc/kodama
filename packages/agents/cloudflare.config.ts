@@ -1,7 +1,11 @@
 import { bindings, defineConfig, defineWorker, exports, triggers } from 'cf/config'
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 import * as cliEntrypoint from './cli/worker.ts' with { type: 'cf-worker' }
-import { SETTINGS_MIGRATION_WORKFLOW } from './cli/deployment.ts'
+import {
+  MANAGEMENT_DATABASE,
+  MEMORY_DATABASE,
+  SETTINGS_MIGRATION_WORKFLOW,
+} from './cli/deployment.ts'
 import { createLocalToken } from './cli/token.ts'
 
 const agentWorker = defineWorker({
@@ -28,8 +32,8 @@ export const agentConfig = defineWorker({
       worker: agentWorker,
       exportName: 'Agent',
     }),
-    MANAGEMENT_DB: bindings.d1({ name: 'kodama-management' }),
-    MEMORY_DB: bindings.d1({ name: 'kodama-memory' }),
+    MANAGEMENT_DB: bindings.d1({ name: MANAGEMENT_DATABASE }),
+    MEMORY_DB: bindings.d1({ name: MEMORY_DATABASE }),
     ARCHIVE: bindings.r2({ name: 'kodama-archive' }),
     WORKER_VERSION: bindings.versionMetadata(),
     HARNESS_COMMIT: bindings.text(process.env.WORKERS_CI_COMMIT_SHA ?? ''),
