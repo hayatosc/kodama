@@ -4,11 +4,19 @@ import { deploy } from './deploy.ts'
 
 const both = [MANAGEMENT_DATABASE, MEMORY_DATABASE]
 
-function fakeCf({ databases = both, statuses = ['complete'] } = {}) {
+function fakeCf({
+  databases = both,
+  pending = [],
+  statuses = ['complete'],
+}: { databases?: string[]; pending?: string[]; statuses?: string[] } = {}) {
   const remaining = [...statuses]
   return vi.fn((args: string[]): string => {
     if (args[0] === 'd1' && args[1] === 'list')
       return JSON.stringify(databases.map((name) => ({ name, uuid: `${name}-id` })))
+    if (args[0] === 'd1' && args[1] === 'create')
+      return JSON.stringify({ name: args[3], uuid: `${args[3]}-id` })
+    if (args[1] === 'migrations' && args[2] === 'list')
+      return JSON.stringify(pending.map((name) => ({ name })))
     if (args[0] === 'workflows' && args[2] === 'get')
       return JSON.stringify({ status: remaining.shift() })
     return ''
@@ -22,7 +30,11 @@ function commands(run: ReturnType<typeof fakeCf>): string[] {
 it('applies database migrations before publishing the Worker', async () => {
   const run = fakeCf()
   await deploy(['--prebuilt', '--profile', 'staging'], run)
-  expect(commands(run).slice(0, 5)).toEqual([
+  expect(
+    commands(run)
+      .filter((command) => !command.startsWith('d1 migrations list'))
+      .slice(0, 5),
+  ).toEqual([
     'd1 list --name kodama-management --profile staging',
     'd1 migrations apply kodama-management-id --dir sql/management/migrations --profile staging',
     'd1 list --name kodama-memory --profile staging',
@@ -42,31 +54,28 @@ it('does not publish the Worker when a database migration fails', async () => {
   expect(commands(run)).not.toContain('deploy')
 })
 
-it('migrates databases that the first deployment creates', async () => {
-  const databases: string[] = []
-  const run = fakeCf({ databases })
-  const respond = run.getMockImplementation()
-  run.mockImplementation((args) => {
-    if (args[0] === 'deploy') databases.push(...both)
-    return respond?.(args) ?? ''
-  })
+it('creates and migrates absent databases before the first deployment', async () => {
+  const run = fakeCf({ databases: [] })
   await deploy([], run)
-  expect(
-    commands(run)
-      .filter((command) => !command.startsWith('d1 list'))
-      .slice(0, 3),
-  ).toEqual([
-    'deploy',
+  expect(commands(run).slice(0, 9)).toEqual([
+    'd1 list --name kodama-management',
+    'd1 create --name kodama-management',
     'd1 migrations apply kodama-management-id --dir sql/management/migrations',
+    'd1 migrations list kodama-management-id --dir sql/management/migrations',
+    'd1 list --name kodama-memory',
+    'd1 create --name kodama-memory',
     'd1 migrations apply kodama-memory-id --dir sql/memory/migrations',
+    'd1 migrations list kodama-memory-id --dir sql/memory/migrations',
+    'deploy',
   ])
 })
 
-it('reports a database that is still absent after deployment', async () => {
-  const run = fakeCf({ databases: [MANAGEMENT_DATABASE] })
+it('does not publish the Worker when the operator declines the migrations', async () => {
+  const run = fakeCf({ pending: ['0012_agent_avatar.sql'] })
   await expect(deploy([], run)).rejects.toThrow(
-    'Worker deployed, but database kodama-memory was not found',
+    'Not deployed: kodama-management still has pending migrations',
   )
+  expect(commands(run)).not.toContain('deploy')
 })
 
 it('runs the migration on the deployment target and waits for completion', async () => {
@@ -139,7 +148,7 @@ it.each([
   const run = fakeCf()
   await deploy([flag], run)
   expect(commands(run).map((command) => command.split(' ', 1)[0])).toEqual(
-    'd1 d1 d1 d1 deploy workflows workflows'.split(' '),
+    'd1 d1 d1 d1 d1 d1 deploy workflows workflows'.split(' '),
   )
 })
 

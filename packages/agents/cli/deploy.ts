@@ -8,24 +8,34 @@ const DATABASES = [
   { name: MEMORY_DATABASE, migrations: 'sql/memory/migrations' },
 ]
 
-const DatabaseList = v.array(v.object({ name: v.string(), uuid: v.string() }))
+const Database = v.object({ name: v.string(), uuid: v.string() })
 
 function cf(args: string[]) {
-  const shown = args[0] === 'deploy' || args[1] === 'migrations'
+  const shown = args[0] === 'deploy' || args[2] === 'apply'
   return execFileSync('cf', args, {
     stdio: ['inherit', shown ? 'inherit' : 'pipe', 'inherit'],
     encoding: 'utf8',
   })
 }
 
-function migrateExisting(databases: typeof DATABASES, target: string[], run: typeof cf) {
-  return databases.filter(({ name, migrations }) => {
-    const listed = run(['d1', 'list', '--name', name, ...target])
-    const database = v.parse(DatabaseList, JSON.parse(listed)).find((row) => row.name === name)
-    if (!database) return true
-    run(['d1', 'migrations', 'apply', database.uuid, '--dir', migrations, ...target])
-    return false
-  })
+function migrateDatabases(target: string[], run: typeof cf) {
+  for (const { name, migrations } of DATABASES) {
+    const listed = v.parse(
+      v.array(Database),
+      JSON.parse(run(['d1', 'list', '--name', name, ...target])),
+    )
+    const { uuid } =
+      listed.find((row) => row.name === name) ??
+      v.parse(Database, JSON.parse(run(['d1', 'create', '--name', name, ...target])))
+    const selected = [uuid, '--dir', migrations, ...target]
+    run(['d1', 'migrations', 'apply', ...selected])
+    // cf exits successfully when the operator declines the confirmation.
+    const pending = v.parse(
+      v.array(v.unknown()),
+      JSON.parse(run(['d1', 'migrations', 'list', ...selected])),
+    )
+    if (pending.length > 0) throw new Error(`Not deployed: ${name} still has pending migrations`)
+  }
 }
 
 export async function deploy(args: string[], run = cf) {
@@ -55,10 +65,8 @@ export async function deploy(args: string[], run = cf) {
   if (typeof values.profile === 'string') target.push('--profile', values.profile)
   if (typeof values.mode === 'string') target.push('--mode', values.mode)
 
-  const absent = migrateExisting(DATABASES, target, run)
+  migrateDatabases(target, run)
   run(['deploy', ...args])
-  const [missing] = migrateExisting(absent, target, run)
-  if (missing) throw new Error(`Worker deployed, but database ${missing.name} was not found`)
 
   const id = crypto.randomUUID()
   const workflow = SETTINGS_MIGRATION_WORKFLOW
