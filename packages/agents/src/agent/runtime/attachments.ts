@@ -5,16 +5,18 @@ import { encodeBase64Bytes, rasterMime } from '../../lib/raster.ts'
 import { artifactRow } from '../local-db/artifacts.repository.ts'
 import type { LocalDb } from '../local-db/local.ts'
 
-export function attachFiles(db: LocalDb, text: string, ids: string[]): UserInput {
-  let total = 0
-  const attachments = ids.map((artifactId) => {
+export function attachFiles(db: LocalDb, text: string, ids: string[], now: number): UserInput {
+  const attachments: AttachmentRef[] = []
+  const unavailable: string[] = []
+  for (const artifactId of ids) {
     const row = artifactRow(db, artifactId)
-    if (!row || row.state !== 'ready' || row.expiresAt <= Date.now())
-      throw new Error('artifact_unavailable')
-    total += row.size
-    if (total > MAX_ATTACHMENT_BYTES) throw new TypeError('Attachments exceed byte limit')
-    return { artifactId, filename: row.filename, size: row.size }
-  })
+    if (row?.state === 'ready' && row.expiresAt > now)
+      attachments.push({ artifactId, filename: row.filename, size: row.size })
+    else unavailable.push(artifactId)
+  }
+  if (unavailable.length > 0) throw new Error(`attachment_unavailable:${unavailable.join(',')}`)
+  if (attachments.reduce((total, { size }) => total + size, 0) > MAX_ATTACHMENT_BYTES)
+    throw new TypeError('Attachments exceed byte limit')
   const block = { type: 'text' as const, text, kodamaAttachments: attachments }
   return [block]
 }

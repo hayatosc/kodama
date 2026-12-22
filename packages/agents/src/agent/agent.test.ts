@@ -187,8 +187,18 @@ describe('agent RPC', () => {
     }
     const otherId = await newAgentId()
     await expect(Promise.resolve(exports.default.sendMessage(otherId, message))).rejects.toThrow(
-      'artifact_unavailable',
+      `attachment_unavailable:${image.artifactId},${note.artifactId}`,
     )
+    const deleted = await exports.default.uploadArtifact(agentId, {
+      filename: 'deleted.txt',
+      mediaType: 'text/plain',
+      bytes: new TextEncoder().encode('gone'),
+    })
+    await exports.default.deleteArtifact(agentId, deleted.artifactId)
+    const partial = { ...message, attachmentIds: [image.artifactId, deleted.artifactId] }
+    await expect(
+      Promise.resolve(exports.default.sendAttachedMessage(agentId, partial)),
+    ).rejects.toHaveProperty('message', `attachment_unavailable:${deleted.artifactId}`)
     const receipt = await exports.default.sendAttachedMessage(agentId, message)
     await waitForAnswer(agentId, message.requestId)
     const body = requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])

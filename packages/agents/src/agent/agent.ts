@@ -855,7 +855,12 @@ export class Agent extends DurableObject<AgentEnv> {
           throw new TypeError('Only operator messages can have attachments')
         routed = {
           ...draft,
-          content: attachFiles(await this.#local, draft.content, options.attachmentIds),
+          content: attachFiles(
+            await this.#local,
+            draft.content,
+            options.attachmentIds,
+            devClockNowMs(this.env),
+          ),
         }
       }
       if (options?.interrupt && !(await isIdle(harness))) {

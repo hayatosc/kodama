@@ -139,6 +139,9 @@ export const sendInput = command(
     } catch (error) {
       if (error instanceof Error && error.message === 'stale_message_settings')
         return 'stale' as const
+      const unavailable =
+        error instanceof Error && /^attachment_unavailable:(.+)$/.exec(error.message)?.[1]
+      if (unavailable) return { unavailable: unavailable.split(',') }
       throw error
     }
   },

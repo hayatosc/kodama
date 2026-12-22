@@ -137,6 +137,16 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
         deps.live.labelOnAck(message.agentId, messageLabel(message.content, attachments))
       try {
         const ack = await sendInput({ ...message, ...(attachmentIds.length && { attachmentIds }) })
+        if (ack !== 'stale' && 'unavailable' in ack) {
+          outgoing.patch(message.requestId, {
+            attachments: attachments.map(({ artifactId, filename, size }) =>
+              ack.unavailable.includes(artifactId)
+                ? { missing: true, filename, size }
+                : { artifactId, filename, size },
+            ),
+          })
+          throw new Error('attachment_unavailable')
+        }
         if (ack !== 'stale') {
           label(ack.submissionId)
           unknownLabels.delete(message.requestId)
