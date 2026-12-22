@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Bird, SearchX, Unplug } from '@lucide/svelte'
+  import Bird from '@lucide/svelte/icons/bird'
+  import SearchX from '@lucide/svelte/icons/search-x'
+  import Unplug from '@lucide/svelte/icons/unplug'
   import { Button } from '#shared/ui/button/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
   import { Skeleton } from '#shared/ui/skeleton/index.js'

@@ -51,8 +51,7 @@ export function stackConfig(ports: StackPorts): PlaywrightTestConfig {
     webServer: {
       command: 'node --experimental-strip-types e2e/support/serve-stack.ts',
       cwd: '.',
-      url: `http://127.0.0.1:${ports.uiPort}/`,
-      reuseExistingServer: false,
+      wait: { stdout: /E2E_STACK_READY/ },
       timeout: 600_000,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
       env: stackEnv,

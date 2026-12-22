@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Check, Minus } from '@lucide/svelte'
+  import Check from '@lucide/svelte/icons/check'
+  import Minus from '@lucide/svelte/icons/minus'
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
   import { fieldControlAttributes, getFieldState } from '../field/context.js'
   import { choiceControl } from './control.js'

@@ -62,15 +62,6 @@ runs:
         fi
     # Node.js and pnpm come from mise.toml.
     - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
-    - name: Locate the pnpm store
-      id: pnpm-store
-      shell: bash
-      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.pnpm-store.outputs.path }}
-        key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-        restore-keys: pnpm-store-${{ runner.os }}-
     # pnpm records a passing supply-chain check in this file, keyed by the lockfile
     # contents and the policy. A later install of the same lockfile reuses it instead
     # of scanning every entry again. The file is a few kilobytes. The rest of the

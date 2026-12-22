@@ -90,6 +90,11 @@ const controlPlaneBoundaryPattern = {
 
 const uiBaseImportPatterns = [
   {
+    regex: '^@lucide/svelte$',
+    message:
+      'Import each icon from `@lucide/svelte/icons/<name>`; the barrel makes dev and tests transform every icon.',
+  },
+  {
     regex: '^(?:clsx|tailwind-merge|tailwind-variants)(?:/.*)?$',
     message: 'Use `cn` and `variants` from `#shared/lib/utils.js` instead.',
   },

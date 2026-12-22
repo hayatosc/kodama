@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Shuffle } from '@lucide/svelte'
+  import Shuffle from '@lucide/svelte/icons/shuffle'
   import { tick } from 'svelte'
   import { AvatarPicker, avatarFrom } from '#entities/agent/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'

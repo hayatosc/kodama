@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { CalendarClock, CircleAlert, Inbox, Paperclip, RotateCcw, Square } from '@lucide/svelte'
+  import CalendarClock from '@lucide/svelte/icons/calendar-clock'
+  import CircleAlert from '@lucide/svelte/icons/circle-alert'
+  import Inbox from '@lucide/svelte/icons/inbox'
+  import Paperclip from '@lucide/svelte/icons/paperclip'
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
+  import Square from '@lucide/svelte/icons/square'
   import { validate } from 'uuid'
   import { DEDICATED_IDENTITY } from '#entities/agent/index.js'
   import { loadStreamdown, Message, ToolCall, type PeerSender } from '#entities/message/index.js'

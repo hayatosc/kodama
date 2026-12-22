@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { ArrowUp, FileText, Paperclip, Square, X } from '@lucide/svelte'
+  import ArrowUp from '@lucide/svelte/icons/arrow-up'
+  import FileText from '@lucide/svelte/icons/file-text'
+  import Paperclip from '@lucide/svelte/icons/paperclip'
+  import Square from '@lucide/svelte/icons/square'
+  import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import * as v from 'valibot'
   import { MESSAGE_CONTENT_MAX_LENGTH, MessageContent } from '#shared/config/message-limit.js'

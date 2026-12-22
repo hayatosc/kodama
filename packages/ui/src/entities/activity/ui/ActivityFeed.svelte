@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { ArrowLeftRight, CalendarClock, Plug, Send, ShieldCheck } from '@lucide/svelte'
+  import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right'
+  import CalendarClock from '@lucide/svelte/icons/calendar-clock'
+  import Plug from '@lucide/svelte/icons/plug'
+  import Send from '@lucide/svelte/icons/send'
+  import ShieldCheck from '@lucide/svelte/icons/shield-check'
   import { cn } from '#shared/lib/utils.js'
   import {
     ACTIVITY_SOURCE_WORDS,

@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { ArrowDown, ChevronLeft, Info, Mail, X } from '@lucide/svelte'
+  import ArrowDown from '@lucide/svelte/icons/arrow-down'
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left'
+  import Info from '@lucide/svelte/icons/info'
+  import Mail from '@lucide/svelte/icons/mail'
+  import X from '@lucide/svelte/icons/x'
   import { on } from 'svelte/events'
   import { createSubscriber, MediaQuery } from 'svelte/reactivity'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'

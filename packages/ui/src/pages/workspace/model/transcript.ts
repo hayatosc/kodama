@@ -992,6 +992,7 @@ export function settleSends(
   agentId: string | undefined,
   items: readonly UserItem[],
   queue: readonly { submissionId: number }[],
+  running: boolean,
 ): OptimisticSend[] {
   if (!agentId) return [...sends]
   const queued = new Set(queue.map((item) => item.submissionId))
@@ -1005,10 +1006,11 @@ export function settleSends(
     const keys = used.get(send.text)?.filter((key) => !send.seenKeys.includes(key))
     if (keys?.length) send = { ...send, seenKeys: [...send.seenKeys, ...keys] }
     if (send.phase === 'failed') return [send]
-    if (send.whenBusy === 'followUp' && send.submissionId !== undefined) {
+    if (send.submissionId !== undefined) {
       const inQueue = queued.has(send.submissionId)
       if (inQueue) return [send.seenQueued ? send : { ...send, seenQueued: true }]
-      if (send.seenQueued) return []
+      if (send.seenQueued && send.whenBusy === 'followUp') return []
+      if (send.seenQueued && !running) return [{ ...send, phase: 'failed' }]
     }
     return [send]
   })
@@ -1019,8 +1021,9 @@ export function reconcileRestored(
   agentId: string | undefined,
   items: readonly UserItem[],
   queue: readonly { submissionId: number }[],
+  running: boolean,
 ): OptimisticSend[] {
-  const settled = settleSends(sends, agentId, items, queue)
+  const settled = settleSends(sends, agentId, items, queue, running)
   if (!agentId) return settled
   const queued = new Set(queue.map((item) => item.submissionId))
   return settled.map((send) => {

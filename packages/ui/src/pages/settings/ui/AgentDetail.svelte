@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Clock, Sparkles } from '@lucide/svelte'
+  import Clock from '@lucide/svelte/icons/clock'
+  import Sparkles from '@lucide/svelte/icons/sparkles'
   import { untrack } from 'svelte'
   import { AgentAvatar, AvatarPicker, agentIdentity, mainAgentOf } from '#entities/agent/index.js'
   import {

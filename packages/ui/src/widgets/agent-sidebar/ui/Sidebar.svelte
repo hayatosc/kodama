@@ -1,6 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { EllipsisVertical, Search, Settings, X } from '@lucide/svelte'
+  import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical'
+  import Search from '@lucide/svelte/icons/search'
+  import Settings from '@lucide/svelte/icons/settings'
+  import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
   import { AgentCreateMenu, AgentMenu } from '#features/manage-agent/index.js'

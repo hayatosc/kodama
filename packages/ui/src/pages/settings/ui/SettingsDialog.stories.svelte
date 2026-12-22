@@ -56,6 +56,7 @@
     type SettingsScenario,
   } from '#testing/settings.js'
   import { ids } from '#testing/workspace.js'
+  import './panels.js'
   import SettingsDialog from './SettingsDialog.svelte'
   import type { AgentSummary, UsageQuery } from '@kodama/agents/protocol'
 

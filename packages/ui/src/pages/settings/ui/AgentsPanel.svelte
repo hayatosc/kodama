@@ -1,7 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import { Search, X } from '@lucide/svelte'
+  import Search from '@lucide/svelte/icons/search'
+  import X from '@lucide/svelte/icons/x'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { AgentCreateMenu, reportMove } from '#features/manage-agent/index.js'
   import { settingsHash } from '#shared/config/settings-route.js'

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { KeyRound } from '@lucide/svelte'
+  import KeyRound from '@lucide/svelte/icons/key-round'
   import { cn } from '#shared/lib/utils.js'
   import { providerIcon } from '../model/provider-icons.js'
 

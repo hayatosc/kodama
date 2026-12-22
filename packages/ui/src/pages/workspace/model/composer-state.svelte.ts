@@ -6,7 +6,7 @@ import { formatFailureReason } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
 import { toast } from '#shared/ui/toast/index.js'
-import { cancelRun, sendInput, uploadAttachment } from '../api/workspace.remote.js'
+import { cancelRun, sendInput, uploadAttachment, wasWithdrawn } from '../api/workspace.remote.js'
 import { createOutbox, type Outgoing } from './outbox.js'
 import { createOutgoing, shownQueue } from './outgoing.svelte.js'
 import {
@@ -59,6 +59,14 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   const serverQueue = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
     return agentId ? deps.live.queue(agentId) : []
+  })
+  const loaded = $derived.by(() => {
+    const agentId = deps.getCurrentAgentId()
+    return agentId !== undefined && deps.live.live(agentId).loaded
+  })
+  const running = $derived.by(() => {
+    const agentId = deps.getCurrentAgentId()
+    return agentId !== undefined && deps.live.live(agentId).running
   })
   const echoed = $derived(
     `${deps.getCurrentAgentId() ?? ''}\n${userItemKeys(userItems).join('\n')}`,
@@ -134,6 +142,12 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   const outbox = createOutbox(
     deps.beforeSend,
     async ({ attachments = [], ...message }) => {
+      // The agent answers a known request ID with its first submission, even one that was withdrawn.
+      if (
+        retrying.includes(message.requestId) &&
+        (await wasWithdrawn({ agentId: message.agentId, requestId: message.requestId }))
+      )
+        message.requestId = renew(message.requestId)
       const attachmentIds = attachments.map((item) => item.artifactId)
       const label =
         unknownLabels.get(message.requestId) ??
@@ -174,6 +188,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   )
 
   let retrying: string[] = $state.raw<string[]>([])
+  const renewals = new Map<string, string>()
   let storageReady = $state(false)
   const reconciled = new SvelteSet<string>()
 
@@ -190,21 +205,15 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     (id) => {
       if (!id || reconciled.has(id)) return
       reconciled.add(id)
-      outgoing.reconcile(id, deps.live.live(id).items, deps.live.queue(id))
+      const live = deps.live.live(id)
+      outgoing.reconcile(id, live.items, deps.live.queue(id), live.running)
     },
   )
 
-  watch(
-    () => `${echoed}\0${queueSig}`,
-    () => {
-      const agentId = deps.getCurrentAgentId()
-      if (!agentId) return
-      outgoing.settle(agentId, userItems, serverQueue)
-    },
-  )
+  watch(() => `${echoed}\0${queueSig}\0${running}\0${loaded}`, caughtUp)
 
   function caughtUp(): void {
-    outgoing.settle(deps.getCurrentAgentId(), userItems, serverQueue)
+    if (loaded) outgoing.settle(deps.getCurrentAgentId(), userItems, serverQueue, running)
   }
 
   const failedNow = $derived.by(() => {
@@ -272,11 +281,9 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     caughtUp()
     const outcome = await outbox.send(agentId, text, whenBusy, requestId, attachments)
     if (outcome.status === 'accepted') {
-      if (whenBusy === 'followUp') {
-        outgoing.patch(requestId, { submissionId: outcome.submissionId })
-        caughtUp()
-        announce('メッセージが受け付けられました')
-      }
+      outgoing.patch(requestId, { submissionId: outcome.submissionId })
+      caughtUp()
+      if (whenBusy === 'followUp') announce('メッセージが受け付けられました')
       return
     }
     if (outcome.status === 'failed') {
@@ -338,6 +345,15 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     outgoing.patch(requestId, { attachments })
   }
 
+  function renew(requestId: string): string {
+    const next = crypto.randomUUID()
+    unknownLabels.delete(requestId)
+    outgoing.patch(requestId, { requestId: next })
+    renewals.set(requestId, next)
+    retrying = retrying.map((each) => (each === requestId ? next : each))
+    return next
+  }
+
   async function retry(requestId: string): Promise<void> {
     const message = outgoing.all.find((send) => send.requestId === requestId)
     if (
@@ -352,11 +368,18 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       content: message.text,
       attachments: message.attachments,
       whenBusy: message.whenBusy,
-      requestId: message.requestId,
+      requestId,
     })
+    const renewed = renewals.get(requestId)
+    renewals.delete(requestId)
+    requestId = renewed ?? requestId
     retrying = retrying.filter((each) => each !== requestId)
     if (outcome.status === 'accepted') {
-      outgoing.patch(requestId, { phase: 'sending', submissionId: outcome.submissionId })
+      outgoing.patch(requestId, {
+        phase: 'sending',
+        submissionId: outcome.submissionId,
+        seenQueued: false,
+      })
       caughtUp()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
     } else if (outcome.status === 'failed') {

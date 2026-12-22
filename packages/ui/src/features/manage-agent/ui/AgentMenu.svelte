@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { Archive, Pause, Pencil, Play, RotateCcw, Settings, Trash2 } from '@lucide/svelte'
+  import Archive from '@lucide/svelte/icons/archive'
+  import Pause from '@lucide/svelte/icons/pause'
+  import Pencil from '@lucide/svelte/icons/pencil'
+  import Play from '@lucide/svelte/icons/play'
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
+  import Settings from '@lucide/svelte/icons/settings'
+  import Trash2 from '@lucide/svelte/icons/trash-2'
   import { tick } from 'svelte'
   import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'

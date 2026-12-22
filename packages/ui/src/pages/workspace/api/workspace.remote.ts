@@ -147,6 +147,14 @@ export const sendInput = command(
   },
 )
 
+export const wasWithdrawn = command(
+  v.object({ agentId: AgentId, requestId: v.pipe(v.string(), v.uuid()) }),
+  async ({ agentId, requestId }) => {
+    const submission = (await service().submission(agentId, requestId))?.submission
+    return submission?.status === 'unanswered' && submission.reason === 'aborted'
+  },
+)
+
 export const cancelRun = command(AgentId, async (agentId) => {
   await service().cancel(agentId)
 })

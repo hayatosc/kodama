@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ShieldQuestionMark } from '@lucide/svelte'
+  import ShieldQuestionMark from '@lucide/svelte/icons/shield-question-mark'
   import { AgentAvatar, AvatarPicker, avatarFrom } from '#entities/agent/index.js'
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { focusableWhileScrolling } from '#shared/lib/scroll-focus.js'
